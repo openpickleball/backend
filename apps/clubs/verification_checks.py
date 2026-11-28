@@ -81,7 +81,7 @@ from apps.outbound_http.client import (
 )
 
 if TYPE_CHECKING:
-    from django.contrib.auth.models import _User
+    from django.contrib.auth.models import AnonymousUser, _User
 
 logger = logging.getLogger(__name__)
 
@@ -663,16 +663,26 @@ def _unverified_ids(organizer_ids: set[int]) -> set[int]:
     return {int(pk) for pk in targets}
 
 
-def repeat_applicants(request: OrganizerVerificationRequest) -> list[RepeatApplicant]:
+def repeat_applicants(
+    request: OrganizerVerificationRequest, *, viewer: "_User | AnonymousUser"
+) -> list[RepeatApplicant]:
     """Other Organizers that share this request's domain (its website host
     equals or is a parent of one of their request's website or event link
     hosts) or a current or past member with its Organizer, and were
     refused (a request closed by a moderator), unverified (any unverify),
     or reported (any Organizer Report). By OPEN Code; never a name or an
-    Account. Information only: it changes no evidence level."""
+    Account. Information only: it changes no evidence level. Every
+    Organizer ``viewer`` is a current member of is left out, as reports
+    on it are (Clubs and organizers)."""
     by_domain = _domain_organizer_ids(request)
     by_member = _member_organizer_ids(request.organizer)
     candidates = by_domain | by_member
+    if candidates and viewer.pk is not None:
+        candidates -= set(
+            OrganizerMember.objects.filter(account_id=viewer.pk).values_list(
+                "organizer_id", flat=True
+            )
+        )
     if not candidates:
         return []
     refused = _refused_ids(candidates)

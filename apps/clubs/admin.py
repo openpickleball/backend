@@ -546,6 +546,11 @@ def _checked_at(at: Any) -> str:
     return f", {at.astimezone(UTC).isoformat()} (UTC)" if at is not None else ""
 
 
+# The viewing Account, set on the request row this admin page loaded
+# (``get_object``), so the checklist can leave out the viewer's own
+# Organizers. Never on a shared object.
+_VIEWER_ATTRIBUTE = "_checklist_viewer"
+
 _ON_DOMAIN_TEXT = {
     True: "on the organizer's domain",
     False: "not on the organizer's domain",
@@ -594,8 +599,13 @@ def _matched_by(applicant: RepeatApplicant) -> str:
 
 def _repeat_applicants(request: OrganizerVerificationRequest) -> SafeString:
     """Other Organizers, by OPEN Code only, that share the domain or a
-    member and were refused, unverified, or reported (#373)."""
-    applicants = repeat_applicants(request)
+    member and were refused, unverified, or reported (#373), leaving out
+    every Organizer the viewing Account is a member of. With no viewer
+    known, none is listed."""
+    viewer = getattr(request, _VIEWER_ATTRIBUTE, None)
+    if viewer is None:
+        return format_html("<li>{}</li>", "Repeat applicants: not shown")
+    applicants = repeat_applicants(request, viewer=viewer)
     if not applicants:
         return format_html("<li>{}</li>", "Repeat applicants: none found")
     return format_html(
@@ -873,6 +883,14 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
             .get_queryset(request)
             .exclude(organizer_id__in=_member_organizer_ids(request))
         )
+
+    def get_object(
+        self, request: HttpRequest, object_id: str, from_field: str | None = None
+    ) -> OrganizerVerificationRequest | None:
+        found = super().get_object(request, object_id, from_field)
+        if found is not None:
+            setattr(found, _VIEWER_ATTRIBUTE, request.user)
+        return found
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False
