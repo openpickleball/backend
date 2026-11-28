@@ -247,7 +247,7 @@ def evidence_problem(
 
     Basic: at least one event link, all three attestations, and a current
     grant from a Club the request names. Strong: basic, plus a passed
-    domain check (#373; nothing passes it yet).
+    domain check (#373, ``apps.clubs.verification_checks``).
     """
     if not request.event_links:
         return NO_LISTING_MESSAGE

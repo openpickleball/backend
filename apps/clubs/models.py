@@ -963,9 +963,11 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     Clubs it runs events for, a note, and three attestations. Account
     deletion blanks the free-text fields with the Organizer's name.
     ``statement`` is the old free-text form (ADR 0054), kept read-only on
-    closed old requests. The check fields are for the automated checks
-    (#373), which nothing sets yet; ``accepted_evidence_level`` is the
-    level the verify that closed it accepted.
+    closed old requests. The check fields hold the automated checks
+    (#373, ``apps.clubs.verification_checks``), which only its task
+    writes; ``request_verification`` sets ``domain_token``.
+    ``accepted_evidence_level`` is the level the verify that closed it
+    accepted.
     """
 
     organizer = models.ForeignKey(
@@ -999,7 +1001,8 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     attests_honest_results = models.BooleanField(default=False)
     attests_no_players_under_13 = models.BooleanField(default=False)
     attests_void_and_unverify = models.BooleanField(default=False)
-    # The automated checks (#373). Nothing sets them yet.
+    # The automated checks (#373), written only by
+    # apps.clubs.verification_checks.run_verification_checks.
     domain_token = models.CharField(max_length=100, blank=True)
     domain_check = models.CharField(
         max_length=10,
@@ -1015,7 +1018,8 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
         error_messages=_CHOICE_MESSAGES,
     )
     listings_checked_at = models.DateTimeField(null=True, blank=True)
-    # Per link results, never page content.
+    # Per link results with fixed keys (position, result, reason, status,
+    # on_domain, redirect_host), never page content.
     listing_results = models.JSONField(default=list, blank=True)
     # The level the verify that closed it accepted (rule ``verified``).
     accepted_evidence_level = models.CharField(
