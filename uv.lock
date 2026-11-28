@@ -1376,6 +1376,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "celery", extra = ["redis"] },
+    { name = "certifi" },
     { name = "cryptography" },
     { name = "django" },
     { name = "django-allauth", extra = ["headless", "headless-spec", "mfa"] },
@@ -1393,6 +1394,7 @@ dependencies = [
     { name = "psycopg", extra = ["binary"] },
     { name = "redis" },
     { name = "sentry-sdk" },
+    { name = "urllib3" },
     { name = "whitenoise" },
 ]
 
@@ -1419,6 +1421,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "celery", extras = ["redis"], specifier = ">=5.7.0" },
+    { name = "certifi", specifier = ">=2026.10.23" },
     { name = "cryptography", specifier = ">=50.0.2" },
     { name = "django", specifier = ">=5.2,<5.3" },
     { name = "django-allauth", extras = ["headless", "headless-spec", "mfa"], specifier = ">=65.22,<66" },
@@ -1436,6 +1439,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.8" },
     { name = "redis", specifier = ">=8.1.0" },
     { name = "sentry-sdk", specifier = ">=2.74,<3" },
+    { name = "urllib3", specifier = ">=2.8,<3" },
     { name = "whitenoise", specifier = ">=6.12.0" },
 ]
 
