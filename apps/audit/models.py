@@ -82,6 +82,10 @@ class AuditAction(models.TextChoices):
         "organizer_verification_request.close",
         "Organizer verification request closed",
     )
+    ORGANIZER_VERIFICATION_REQUEST_CHECK = (
+        "organizer_verification_request.check",
+        "Organizer verification request checked",
+    )
     ORGANIZER_REPORT_CREATE = "organizer_report.create", "Organizer reported"
     ORGANIZER_REPORT_CLOSE = "organizer_report.close", "Organizer report closed"
     ORGANIZER_MEMBER_ADD = "organizer_member.add", "Organizer member added"

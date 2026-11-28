@@ -28,6 +28,7 @@ check results) of an Organizer whose only member deletes their Account
 (ADR 0048).
 """
 
+import secrets
 import unicodedata
 from typing import TYPE_CHECKING, Final
 from urllib.parse import urlsplit
@@ -84,6 +85,13 @@ _LINK_REFUSED_CATEGORIES = frozenset({"Cc", "Cs", "Cf", "Zl", "Zp"})
 _TEXT_REFUSED_CATEGORIES = frozenset({"Cc", "Cs"})
 # A note may have line breaks and tabs.
 NOTE_ALLOWED: Final = frozenset({"\n", "\r", "\t"})
+
+
+def new_domain_token() -> str:
+    """A random token for a new request's domain check (#373): 43 URL-safe
+    characters, which fits ``domain_token``. The Organizer publishes it;
+    it proves nothing about a person and is not personal data."""
+    return secrets.token_urlsafe(32)
 
 
 def has_refused_characters(value: str, allowed: frozenset[str] = frozenset()) -> bool:
@@ -239,7 +247,7 @@ def evidence_problem(
 
     Basic: at least one event link, all three attestations, and a current
     grant from a Club the request names. Strong: basic, plus a passed
-    domain check (#373; nothing passes it yet).
+    domain check (#373, ``apps.clubs.verification_checks``).
     """
     if not request.event_links:
         return NO_LISTING_MESSAGE

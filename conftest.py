@@ -12,6 +12,8 @@ testing what they did. Tests of the MFA rules use real logins.
 request returns, as a commit would; tests that read allauth's emails use
 it (the accounts tests always do). `breach_service` stands in for the
 breached password service in every test, so none reaches the network.
+`verification_network` does the same for the Organizer evidence checks'
+web pages and DNS lookups (#373).
 """
 
 from typing import TYPE_CHECKING, Any
@@ -26,6 +28,8 @@ from apps.accounts.sessions import start_lifetime
 from apps.accounts.tests.breach import FakeBreachService
 from apps.accounts.tests.factories import UserFactory
 from apps.accounts.tests.headless import pass_mfa, run_on_commit_after_each_request
+from apps.clubs import verification_checks
+from apps.clubs.tests.network import FakeNetwork
 from config.api import api
 
 if TYPE_CHECKING:
@@ -73,6 +77,23 @@ def breach_service(monkeypatch: pytest.MonkeyPatch) -> FakeBreachService:
     service = FakeBreachService(original=breached.fetch_range)
     monkeypatch.setattr(breached, "fetch_range", service)
     return service
+
+
+@pytest.fixture(autouse=True)
+def verification_network(monkeypatch: pytest.MonkeyPatch) -> FakeNetwork:
+    """The evidence checks' network, replaced for every test (#373).
+
+    No test fetches a real page or asks a real nameserver. It answers only
+    what a test sets (``verification_network.pages``, ``.records``, and
+    ``.public_hosts``); anything else fails as a check would offline.
+    """
+    network = FakeNetwork()
+    monkeypatch.setattr(verification_checks, "_fetch", network.fetch)
+    monkeypatch.setattr(verification_checks, "_txt_strings", network.txt_strings)
+    monkeypatch.setattr(
+        verification_checks, "_public_destination", network.public_destination
+    )
+    return network
 
 
 @pytest.fixture(autouse=True)

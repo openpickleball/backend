@@ -29,7 +29,7 @@ A check at registration is not enough. A name that resolves to a public address 
 
 - #84, #86, and #373 send every HTTP request through this client and add no HTTP code of their own. Their tasks catch `OutboundHTTPError`. The DNS TXT lookup for #373's domain check (ADR 0064) is not an HTTP request and is outside this client.
 - The fixed URL of the breached password check (ADR 0047) is chosen by OPEN, not by a partner or organizer, so it stays outside this client.
-- A partner cannot use a plain http endpoint, a non-standard port, or an endpoint that redirects. Whether #373's evidence checks need http or redirects is an open question for the maintainers; this record does not allow either.
+- A partner cannot use a plain http endpoint, a non-standard port, or an endpoint that redirects. #373's evidence checks get neither (the maintainer's decision on #373): an `http` link or a redirect is a failed check result with a plain reason, and the client is unchanged.
 - A host with both a public and a private address is refused, even though the public one alone would be safe. That is the cost of not trusting a mixed answer.
 - Only the first checked address is tried. If it is down, the request fails rather than trying the next one.
 - 6to4 is refused whatever it embeds, and so are IPv4-mapped and IPv4-compatible forms of public addresses. A real endpoint almost never has one.

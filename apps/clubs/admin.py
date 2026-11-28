@@ -33,7 +33,15 @@ which needs a typed reason and calls
 request page shows every field of the structured form (#372), the old
 statement, the automated check fields (#373), and a read-only moderator
 checklist from ``evidence_level_met``, the rule ``verify_organizer``
-uses. Nothing of the request is shown anywhere else.
+uses, with the automated checks' results (#373): each event listing's
+result by position, whether the submitting admin's verified address is
+on the website host, and repeat applicants by OPEN Code. These are
+information only and change no evidence level, and the repeat applicants
+leave out every Organizer the viewer is a member of. Outside the admin,
+the Organizer's admin members read only the open request's creation
+time, domain token, and check states and times
+(``get_organizer_verification_request``, #373), never the form or the
+listing results, and the submitting admin's data export holds the form.
 """
 
 from collections.abc import Callable, Sequence
@@ -83,6 +91,12 @@ from apps.clubs.services import (
     verify_organizer,
 )
 from apps.clubs.trials import trial_progress
+from apps.clubs.verification_checks import (
+    RepeatApplicant,
+    address_on_website,
+    listing_reason_text,
+    repeat_applicants,
+)
 from apps.clubs.verification_requests import (
     NotAllowedToCloseRequest,
     close_verification_request,
@@ -536,6 +550,93 @@ def _checked_at(at: Any) -> str:
     return f", {at.astimezone(UTC).isoformat()} (UTC)" if at is not None else ""
 
 
+# The viewing Account, set on the request row this admin page loaded
+# (``get_object``), so the checklist can leave out the viewer's own
+# Organizers. Never on a shared object.
+_VIEWER_ATTRIBUTE = "_checklist_viewer"
+
+_ON_DOMAIN_TEXT = {
+    True: "on the organizer's domain",
+    False: "not on the organizer's domain",
+    None: "no domain to compare",
+}
+
+
+def _listing_line(result: object) -> tuple[str, str, str, str]:
+    """One stored listing result as plain text, by fixed values only."""
+    stored = result if isinstance(result, dict) else {}
+    position = stored.get("position")
+    outcome = stored.get("result")
+    on_domain = stored.get("on_domain")
+    return (
+        str(position) if isinstance(position, int) else "unknown",
+        outcome if outcome in {"passed", "failed"} else "unknown",
+        listing_reason_text(stored),
+        _ON_DOMAIN_TEXT.get(on_domain, "unknown")
+        if on_domain is None or isinstance(on_domain, bool)
+        else "unknown",
+    )
+
+
+def _listing_results(request: OrganizerVerificationRequest) -> SafeString:
+    """Each event listing's last check result, by position (#373)."""
+    results = (
+        request.listing_results if isinstance(request.listing_results, list) else []
+    )
+    if not results:
+        return SafeString("")
+    return format_html(
+        "<li>Listing results:<ul>{}</ul></li>",
+        format_html_join(
+            "",
+            "<li>Listing {}: {}, {}; {}</li>",
+            (_listing_line(result) for result in results),
+        ),
+    )
+
+
+def _matched_by(applicant: RepeatApplicant) -> str:
+    if applicant.by_domain and applicant.by_member:
+        return "domain and member"
+    return "domain" if applicant.by_domain else "member"
+
+
+def _repeat_applicants(request: OrganizerVerificationRequest) -> SafeString:
+    """Other Organizers, by OPEN Code only, that share the domain or a
+    member and were refused, unverified, or reported (#373), leaving out
+    every Organizer the viewing Account is a member of. With no viewer
+    known, none is listed."""
+    viewer = getattr(request, _VIEWER_ATTRIBUTE, None)
+    if viewer is None:
+        return format_html("<li>{}</li>", "Repeat applicants: not shown")
+    applicants = repeat_applicants(request, viewer=viewer)
+    if not applicants:
+        return format_html("<li>{}</li>", "Repeat applicants: none found")
+    return format_html(
+        "<li>Repeat applicants:<ul>{}</ul></li>",
+        format_html_join(
+            "",
+            "<li>{}: {}; matched by {}</li>",
+            (
+                (
+                    applicant.organizer,
+                    ", ".join(
+                        name
+                        for name, flagged in (
+                            ("refused", applicant.refused),
+                            ("unverified", applicant.unverified),
+                            ("reported", applicant.reported),
+                        )
+                        if flagged
+                    ),
+                    _matched_by(applicant),
+                )
+                for applicant in applicants
+            ),
+        ),
+    )
+
+
 def _member_organizer_ids(request: HttpRequest) -> QuerySet[OrganizerMember, Any]:
     """The Organizers the signed-in Account is a member of, as a subquery."""
     return OrganizerMember.objects.filter(account_id=request.user.pk).values(
@@ -787,6 +888,14 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
             .exclude(organizer_id__in=_member_organizer_ids(request))
         )
 
+    def get_object(
+        self, request: HttpRequest, object_id: str, from_field: str | None = None
+    ) -> OrganizerVerificationRequest | None:
+        found = super().get_object(request, object_id, from_field)
+        if found is not None:
+            setattr(found, _VIEWER_ATTRIBUTE, request.user)
+        return found
+
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False
 
@@ -877,7 +986,9 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
             "<li>Named clubs:<ul>{}</ul></li>"
             "<li>Attestations: {}</li>"
             "<li>Domain check: {}{}</li>"
-            "<li>Listing check: {}{}</li>{}</ul>",
+            "<li>Listing check: {}{}</li>{}"
+            "<li>Submitting admin's verified address is on the website host: {}</li>"
+            "{}{}</ul>",
             len(links),
             clubs or format_html("<li>{}</li>", "None"),
             "all given" if attested else "missing",
@@ -885,6 +996,11 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
             _checked_at(request.domain_checked_at),
             request.get_listing_check_display(),
             _checked_at(request.listings_checked_at),
+            _listing_results(request),
+            # Information only: weaker evidence that never sets the
+            # domain check, and never the address itself.
+            address_on_website(request),
+            _repeat_applicants(request),
             status,
         )
 

@@ -24,6 +24,7 @@ from apps.clubs.invites import (
     normalized_invite_email,
 )
 from apps.clubs.models import (
+    CheckState,
     MemberRole,
     Organizer,
     OrganizerReportReason,
@@ -452,6 +453,29 @@ class OrganizerVerificationRequestOut(Schema):
 
     organizer: str
     created_at: datetime
+
+
+class OrganizerVerificationChecksOut(Schema):
+    """The open request's domain token and its automated check states
+    (#373), for the Organizer's admins. To prove it controls its website's
+    domain, the Organizer publishes ``expected_value`` either as a DNS TXT
+    record named ``dns_record_name`` in front of its website's host (for
+    ``https://example.com``, the record ``_open-verification.example.com``)
+    or as a line of the file at ``well_known_path`` on that host. Each
+    check is ``not_run``, ``passed``, or ``failed``, with when it last ran
+    (null until then). No check verifies the Organizer: a moderator
+    decides. Nothing of the form or the per-link results is shown."""
+
+    organizer: str
+    created_at: datetime
+    domain_token: str
+    dns_record_name: str
+    well_known_path: str
+    expected_value: str
+    domain_check: CheckState
+    domain_checked_at: datetime | None
+    listing_check: CheckState
+    listings_checked_at: datetime | None
 
 
 class ClubOut(Schema):

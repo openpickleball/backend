@@ -15,7 +15,9 @@ Organizer made here stays unverified until a moderator verifies it.
   Organizer, so the answer never says who is a member.
 - ``rename_organizer``, ``invite_member``, ``list_members``,
   ``change_member_role``, ``remove_member``, ``request_verification``,
-  and ``list_club_grants`` (the Clubs that granted it, #230).
+  ``open_verification_request`` (to read the domain token and check
+  states, #373), and ``list_club_grants`` (the Clubs that granted it,
+  #230).
 - ``accept_invite``: the invited Account, signed in with the invited
   login address, verified, and with a Player, joins with the invited
   role, while the invite's sender still has admin authority there
@@ -55,6 +57,7 @@ Organizer lock, so the last admin count cannot pass twice.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from django.conf import settings
@@ -91,6 +94,7 @@ from apps.clubs.models import (
     admin_account_refused,
     not_held,
 )
+from apps.clubs.verification_checks import queue_checks
 from apps.clubs.verification_requests import (
     CLUBS_MAX,
     EVENT_LINKS_MAX,
@@ -101,6 +105,7 @@ from apps.clubs.verification_requests import (
     PLATFORM_NAME_MAX_LENGTH,
     free_text_ok,
     https_link,
+    new_domain_token,
 )
 from apps.emails.services import queue_email
 from apps.players.models import Player
@@ -662,7 +667,8 @@ def request_verification(
     not exist. ``Conflict``
     when it is already verified or has an open request. Records one
     ``organizer_verification_request.create`` event with the Organizer's
-    OPEN Code only. Changes nothing about verification.
+    OPEN Code only, and queues the automated evidence checks (#373) after
+    commit. Changes nothing about verification.
     """
     _check_form(form)
     # Read without locks, so a non-admin holds no Club row; the full check
@@ -693,6 +699,7 @@ def request_verification(
             attests_no_players_under_13=True,
             attests_void_and_unverify=True,
             club_codes=list(form.club_codes),
+            domain_token=new_domain_token(),
         )
         record_event(
             action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CREATE,
@@ -700,6 +707,24 @@ def request_verification(
             actor=actor,
             after={"organizer": organizer.public_code},
         )
+        # The automated evidence checks (#373), once the request exists.
+        transaction.on_commit(partial(queue_checks, request.pk))
+    return request
+
+
+def open_verification_request(
+    organizer_id: int, *, actor: "_User"
+) -> OrganizerVerificationRequest:
+    """The Organizer's open verification request, for an admin member
+    (``_admin_organizer``), to read its domain token and check states
+    (#373). ``NotFound`` for anyone else and when no request is open."""
+    with transaction.atomic():
+        organizer = _admin_organizer(organizer_id, actor)
+        request = OrganizerVerificationRequest.objects.filter(
+            organizer_id=organizer.pk, closed_at__isnull=True
+        ).first()
+    if request is None:
+        raise NotFound
     return request
 
 
