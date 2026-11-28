@@ -384,6 +384,7 @@ def _check_request_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
     The errors never name the header or its value, which may be a secret.
     """
     checked: dict[str, str] = {}
+    seen: set[str] = set()
     for name, value in (headers or {}).items():
         if (
             not isinstance(name, str)
@@ -393,8 +394,13 @@ def _check_request_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
             or not set(value) <= _VALUE_CHARACTERS
         ):
             raise ValueError(_HEADER_REFUSED)
-        if name.lower() in _CLIENT_OWNED_HEADERS:
+        lowered = name.lower()
+        if lowered in _CLIENT_OWNED_HEADERS:
             raise ValueError(_HEADER_OWNED)
+        if lowered in seen:
+            # Two names that differ only in case would both be sent.
+            raise ValueError(_HEADER_REFUSED)
+        seen.add(lowered)
         checked[name] = value
     return checked
 
@@ -493,12 +499,25 @@ class _DeadlineHTTPSConnection(urllib3.connection.HTTPSConnection):
         sock = super()._new_conn()
         deadline = _DEADLINE.get()
         if deadline is not None:
-            deadline.track(sock)
+            try:
+                deadline.track(sock)
+            except OSError:
+                # No descriptor left for the duplicate: never connect
+                # without the deadline.
+                sock.close()
+                raise _failed(FailureReason.CONNECTION) from None
         return sock
 
 
 def _has_no_body(method: str, status: int) -> bool:
-    return method == "HEAD" or 100 <= status < 200 or status in _BODILESS_STATUSES
+    """True when the body is never read: a HEAD, 1xx, 204, or 304 response
+    has none, and a 3xx is returned for its status and headers only."""
+    return (
+        method == "HEAD"
+        or 100 <= status < 200
+        or 300 <= status < 400
+        or status in _BODILESS_STATUSES
+    )
 
 
 def _read_body(
@@ -560,9 +579,13 @@ def _failure(error: BaseException, deadline: _Deadline) -> OutboundRequestFailed
     return OutboundRequestFailed(reason)
 
 
+def _failed(reason: FailureReason) -> OutboundRequestFailed:
+    logger.warning("Outbound request failed: %s.", reason)
+    return OutboundRequestFailed(reason)
+
+
 def _timed_out() -> OutboundRequestFailed:
-    logger.warning("Outbound request failed: %s.", FailureReason.TIMEOUT)
-    return OutboundRequestFailed(FailureReason.TIMEOUT)
+    return _failed(FailureReason.TIMEOUT)
 
 
 _TRANSPORT_ERRORS = (Urllib3HTTPError, OSError, http.client.HTTPException)
@@ -577,8 +600,9 @@ def request(
 ) -> OutboundResponse:
     """Send one request under the rules above and return the response.
 
-    A 3xx response is returned as it is, never followed. A HEAD, 1xx,
-    204, or 304 response has no body. Raises ``DestinationRefused`` before
+    A 3xx response is returned with its status and headers, never
+    followed, and its body is not read. A HEAD, 1xx, 204, or 304 response
+    has no body. Raises ``DestinationRefused`` before
     any connection, ``OutboundRequestFailed`` for a timeout (including the
     total deadline), TLS, or connection error, ``ResponseTooLarge``, and
     ``ValueError`` (with fixed text) for a bad method or header.
@@ -606,18 +630,38 @@ def request(
         assert_hostname=destination.host,
         server_hostname=None if is_literal else destination.host,
     )
-    pool.ConnectionCls = _DeadlineHTTPSConnection
-    deadline = _Deadline(settings.OUTBOUND_HTTP_TOTAL_TIMEOUT_SECONDS)
-    in_request = _IN_REQUEST.set(True)
-    deadline_token = _DEADLINE.set(deadline)
-    deadline.start()
     try:
-        return _exchange(pool, method, destination, request_headers, body, deadline)
+        pool.ConnectionCls = _DeadlineHTTPSConnection
+        # The request's context variables are set in a copy of the
+        # caller's context, so nothing (a thread that cannot start, a
+        # Celery soft time limit mid-cleanup) can leave them set in the
+        # caller's: a leaked flag would drop every later urllib3 record.
+        context = contextvars.copy_context()
+        return context.run(_guarded, pool, method, destination, request_headers, body)
+    finally:
+        pool.close()
+
+
+def _guarded(
+    pool: urllib3.HTTPSConnectionPool,
+    method: str,
+    destination: Destination,
+    headers: dict[str, str],
+    body: bytes | None,
+) -> OutboundResponse:
+    """Run one exchange under the total deadline. Called in a copied context."""
+    _IN_REQUEST.set(True)
+    deadline = _Deadline(settings.OUTBOUND_HTTP_TOTAL_TIMEOUT_SECONDS)
+    _DEADLINE.set(deadline)
+    try:
+        try:
+            deadline.start()
+        except RuntimeError:
+            # No thread for the timer: never send without the deadline.
+            raise _failed(FailureReason.CONNECTION) from None
+        return _exchange(pool, method, destination, headers, body, deadline)
     finally:
         deadline.cancel()
-        _DEADLINE.reset(deadline_token)
-        pool.close()
-        _IN_REQUEST.reset(in_request)
 
 
 def _exchange(

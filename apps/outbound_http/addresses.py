@@ -38,6 +38,8 @@ _REFUSED_V4: tuple[IPv4Network, ...] = (
     IPv4Network("127.0.0.0/8"),
     IPv4Network("169.254.0.0/16"),
     IPv4Network("172.16.0.0/12"),
+    # Deprecated 6to4 relay anycast (RFC 7526), refused like 6to4 itself.
+    IPv4Network("192.88.99.0/24"),
     IPv4Network("192.168.0.0/16"),
     IPv4Network("198.18.0.0/15"),
     IPv4Network("240.0.0.0/4"),
