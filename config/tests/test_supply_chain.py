@@ -103,12 +103,12 @@ def test_audit_workflow_runs_on_pull_requests_main_and_weekly() -> None:
 def test_dependabot_covers_each_ecosystem_weekly_and_grouped() -> None:
     config = _load(GITHUB_DIR / "dependabot.yml")
     updates = {update["package-ecosystem"]: update for update in config["updates"]}
-    assert set(updates) == {"uv", "github-actions", "docker"}
+    assert set(updates) == {"uv", "github-actions", "docker", "pre-commit"}
     for update in updates.values():
         assert update["directory"] == "/"
         assert update["schedule"]["interval"] == "weekly"
         assert update["groups"]
-    for ecosystem in ("uv", "github-actions"):
+    for ecosystem in ("uv", "github-actions", "pre-commit"):
         (group,) = updates[ecosystem]["groups"].values()
         assert group["update-types"] == ["minor", "patch"]
     # The engine is upgraded by hand (docs/engine.md).

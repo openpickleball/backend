@@ -39,3 +39,14 @@ updates:
       # of the current tag is updated. Change the minor by hand.
       - dependency-name: python
         update-types: [version-update:semver-major, version-update:semver-minor]
+
+  # The hooks in .pre-commit-config.yaml: pre-commit-hooks and the
+  # organization's commit-message hook, pinned to a release commit SHA.
+  # Local hooks (ruff, mypy) are skipped; their versions come from uv.lock.
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      hooks-minor-and-patch:
+        update-types: [minor, patch]
