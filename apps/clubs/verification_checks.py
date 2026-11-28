@@ -391,6 +391,12 @@ def run_checks(website: str, event_links: Sequence[object], token: str) -> Check
     return CheckOutcome(domain_check, listing_check, results)
 
 
+def _links(request: OrganizerVerificationRequest) -> list[object]:
+    """The request's event links; a value that is not a list is none."""
+    links = request.event_links
+    return list(links) if isinstance(links, list) else []
+
+
 def run_verification_checks(request_id: int) -> bool:
     """Check the open request ``request_id`` and store what was found.
 
@@ -410,7 +416,7 @@ def run_verification_checks(request_id: int) -> bool:
     if request is None or request.closed_at is not None:
         return False
     website = request.website
-    links = request.event_links if isinstance(request.event_links, list) else []
+    links = _links(request)
     token = request.domain_token
     # Taken before the network, so a later run's time is always later.
     started = timezone.now()
@@ -425,7 +431,7 @@ def run_verification_checks(request_id: int) -> bool:
             locked is None
             or locked.closed_at is not None
             or locked.website != website
-            or locked.event_links != links
+            or _links(locked) != links
             or locked.domain_token != token
         ):
             logger.info(
