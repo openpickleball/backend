@@ -21,6 +21,7 @@ from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.tests.factories import (
     OrganizerFactory,
     OrganizerMemberFactory,
+    qualify_for_verify,
     verified_organizer,
 )
 from apps.events.models import Event
@@ -120,6 +121,7 @@ def _post_action(
         "action": action,
         "_selected_action": [str(pk) for pk in pks],
         "reason": REASON,
+        "evidence_level": "basic",
     }
     if confirm:
         data["post"] = "yes"
@@ -165,6 +167,7 @@ def test_group_member_runs_every_moderator_action(
     assert AuditEvent.objects.filter(action=AuditAction.MATCH_BULK_VOID).count() == 2
 
     organizer = OrganizerFactory.create()
+    qualify_for_verify(organizer)
     _post_action(
         client,
         reverse("admin:clubs_organizer_changelist"),
@@ -205,6 +208,7 @@ def test_staff_without_the_group_forged_posts_change_nothing(
     first = _confirmed(players, ((11, 7), (11, 9)), event, member, batch)
     second = _confirmed(players, ((11, 3), (11, 2)), event, member)
     organizer = OrganizerFactory.create()
+    qualify_for_verify(organizer)
     before = AuditEvent.objects.count()
 
     for action in MATCH_ACTIONS:

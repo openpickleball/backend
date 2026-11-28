@@ -3,8 +3,10 @@
 Every name and email comes from Faker through the factories under
 ``apps/*/tests/factories.py``, so nothing here is real player data
 (CLAUDE.md, hard rule 1). Organizers are verified through
-``verify_organizer()`` and Matches go through ``record_match()``, the same
-paths real data takes, so the rows obey every rule the services enforce.
+``verify_organizer()``, on basic evidence from an open Verification
+Request that names a seeded Club with its grant (#372), and Matches go
+through ``record_match()``, the same paths real data takes, so the rows
+obey every rule the services enforce.
 One step is test setup, not a real path: the factory ends each seeded
 Organizer's trial (#371) at once, so the seeded Organizers are past
 their trial and their matches are created confirmed.
@@ -28,10 +30,11 @@ from apps.accounts.tests.factories import UserFactory
 from apps.clubs.models import Club, Organizer
 from apps.clubs.tests.factories import (
     ClubFactory,
-    ClubOrganizerGrantFactory,
     ClubRoleFactory,
+    OrganizerFactory,
     OrganizerMemberFactory,
-    verified_organizer,
+    verification_request,
+    verify,
 )
 from apps.events.models import Event, EventKind
 from apps.events.tests.factories import EventFactory
@@ -168,8 +171,22 @@ def seed(*, players: int) -> SeedSummary:
     kinds = list(EventKind)
     sources: list[_Source] = []
     hosts: list[tuple[_User, Event]] = []
+    # A match that names a Club needs an Event, and the Club's grant to the
+    # Event's Organizer (ADR 0021). Each Club has an admin, who would make
+    # the grant, and grants one of the seeded Organizers, which names it on
+    # its Verification Request (#372).
+    clubs: list[Club] = []
+    for _ in range(CLUBS):
+        club: Club = ClubFactory.create()
+        ClubRoleFactory.create(club=club)
+        clubs.append(club)
     for index in range(ORGANIZERS):
-        organizer: Organizer = verified_organizer()
+        organizer: Organizer = OrganizerFactory.create()
+        verification_request(
+            organizer,
+            clubs=[c for i, c in enumerate(clubs) if i % ORGANIZERS == index],
+        )
+        verify(organizer)
         member = OrganizerMemberFactory.create(organizer=organizer)
         start, end = _event_dates(rng, today)
         event: Event = EventFactory.create(
@@ -184,14 +201,8 @@ def seed(*, players: int) -> SeedSummary:
                 submitter=member.account, event=event, first_day=start, last_day=end
             )
         )
-    # A match that names a Club needs an Event, and the Club's grant to the
-    # Event's Organizer (ADR 0021). Each Club has an admin, who would make
-    # the grant, and grants one of the seeded Organizers.
-    for index in range(CLUBS):
-        club: Club = ClubFactory.create()
-        ClubRoleFactory.create(club=club)
+    for index, club in enumerate(clubs):
         submitter, host = hosts[index % len(hosts)]
-        ClubOrganizerGrantFactory.create(club=club, organizer=host.organizer)
         sources.append(
             _Source(
                 submitter=submitter,

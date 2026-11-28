@@ -10,6 +10,7 @@ from django.urls import reverse
 from apps.accounts.tests.factories import UserFactory
 from apps.clubs.models import Organizer
 from apps.clubs.services import verify_organizer
+from apps.clubs.tests.factories import qualify_for_verify
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -34,7 +35,8 @@ def superuser_client(client: Client, superuser: "_User") -> Client:
 def _organizer(verified_by: "_User | None" = None) -> Organizer:
     organizer = Organizer.objects.create(name="Made-up Events")
     if verified_by is not None:
-        verify_organizer(organizer, actor=verified_by)
+        qualify_for_verify(organizer)
+        verify_organizer(organizer, actor=verified_by, evidence_level="basic")
     return organizer
 
 

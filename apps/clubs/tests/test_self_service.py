@@ -43,6 +43,7 @@ from apps.clubs.tests.factories import (
     OrganizerFactory,
     OrganizerInviteFactory,
     OrganizerMemberFactory,
+    qualify_for_verify,
     verify,
 )
 from apps.emails.models import QueuedEmail
@@ -381,7 +382,8 @@ def test_the_verifier_cannot_accept_an_invite_to_the_organizer() -> None:
     admin = _admin_of(organizer)
     verifier = _account()
     verifier.user_permissions.add(Permission.objects.get(codename="verify_organizer"))
-    verify_organizer(organizer, actor=verifier)
+    qualify_for_verify(organizer)
+    verify_organizer(organizer, actor=verifier, evidence_level="basic")
     key = _invite_key(organizer, admin, verifier.email, MemberRole.ADMIN)
 
     with pytest.raises(NotFound):

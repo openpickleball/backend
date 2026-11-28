@@ -10,6 +10,7 @@ from django.urls import reverse
 from apps.accounts.tests.factories import UserFactory
 from apps.clubs.models import Organizer
 from apps.clubs.services import verify_organizer
+from apps.clubs.tests.factories import qualify_for_verify
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -38,6 +39,7 @@ def _run(client: Client, action: str, organizers: list[Organizer]) -> list[str]:
             "action": action,
             "_selected_action": [str(o.pk) for o in organizers],
             "reason": REASON,
+            "evidence_level": "basic",
         },
         follow=True,
     )
@@ -48,7 +50,8 @@ def test_verifying_a_verified_organizer_reports_no_change(
     superuser_client: Client, superuser: "_User"
 ) -> None:
     organizer = Organizer.objects.create(name="Made-up Events")
-    verify_organizer(organizer, actor=superuser)
+    qualify_for_verify(organizer)
+    verify_organizer(organizer, actor=superuser, evidence_level="basic")
 
     messages = _run(superuser_client, "verify_selected", [organizer])
 
@@ -69,8 +72,10 @@ def test_mixed_selection_counts_only_changes(
     superuser_client: Client, superuser: "_User"
 ) -> None:
     already = Organizer.objects.create(name="Made-up Events")
-    verify_organizer(already, actor=superuser)
+    qualify_for_verify(already)
+    verify_organizer(already, actor=superuser, evidence_level="basic")
     new = Organizer.objects.create(name="Made-up Other Events")
+    qualify_for_verify(new)
 
     messages = _run(superuser_client, "verify_selected", [already, new])
 

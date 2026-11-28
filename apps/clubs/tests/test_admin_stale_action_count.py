@@ -12,6 +12,7 @@ from apps.audit.models import AuditEvent
 from apps.clubs import admin as clubs_admin
 from apps.clubs import services
 from apps.clubs.models import Organizer
+from apps.clubs.tests.factories import qualify_for_verify
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -28,6 +29,7 @@ def _run(client: Client, action: str, organizer: Organizer) -> list[str]:
             "action": action,
             "_selected_action": [str(organizer.pk)],
             "reason": REASON,
+            "evidence_level": "basic",
         },
         follow=True,
     )
@@ -42,10 +44,13 @@ def test_verified_by_someone_else_first_is_not_counted(
     other: _User = UserFactory.create(is_staff=True, is_superuser=True)
     client.force_login(superuser)
     organizer = Organizer.objects.create(name="Made-up Events")
+    qualify_for_verify(organizer)
 
     def other_verifies_first(target: Organizer, **kwargs: Any) -> Organizer:
         # Another verifier gets there after the action loaded the row.
-        services.verify_organizer(Organizer.objects.get(pk=target.pk), actor=other)
+        services.verify_organizer(
+            Organizer.objects.get(pk=target.pk), actor=other, evidence_level="basic"
+        )
         return services.verify_organizer(target, **kwargs)
 
     monkeypatch.setattr(clubs_admin, "verify_organizer", other_verifies_first)
@@ -53,7 +58,8 @@ def test_verified_by_someone_else_first_is_not_counted(
     messages = _run(client, "verify_selected", organizer)
 
     assert Organizer.objects.get(pk=organizer.pk).verified_by_id == other.pk
-    assert AuditEvent.objects.count() == 1
+    # The other verifier's verify and the request's close (#372).
+    assert AuditEvent.objects.count() == 2
     assert not any("verified." in message for message in messages)
 
 
@@ -64,7 +70,8 @@ def test_unverified_by_someone_else_first_is_not_counted(
     other: _User = UserFactory.create(is_staff=True, is_superuser=True)
     client.force_login(superuser)
     organizer = Organizer.objects.create(name="Made-up Events")
-    services.verify_organizer(organizer, actor=other)
+    qualify_for_verify(organizer)
+    services.verify_organizer(organizer, actor=other, evidence_level="basic")
 
     def other_unverifies_first(target: Organizer, **kwargs: Any) -> Organizer:
         services.unverify_organizer(Organizer.objects.get(pk=target.pk), actor=other)
@@ -75,13 +82,18 @@ def test_unverified_by_someone_else_first_is_not_counted(
     messages = _run(client, "unverify_selected", organizer)
 
     assert Organizer.objects.get(pk=organizer.pk).is_verified is False
-    assert AuditEvent.objects.count() == 2
+    # The verify, the request's close (#372), and the other's unverify.
+    assert AuditEvent.objects.count() == 3
     assert not any("unverified." in message for message in messages)
 
 
 def test_service_returns_are_unchanged() -> None:
     verifier: _User = UserFactory.create(is_staff=True, is_superuser=True)
     organizer = Organizer.objects.create(name="Made-up Events")
+    qualify_for_verify(organizer)
 
-    assert services.verify_organizer(organizer, actor=verifier) is organizer
+    assert (
+        services.verify_organizer(organizer, actor=verifier, evidence_level="basic")
+        is organizer
+    )
     assert services.unverify_organizer(organizer, actor=verifier) is organizer

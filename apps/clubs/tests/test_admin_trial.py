@@ -17,7 +17,11 @@ from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.admin import TRIAL_DAYS_PROBLEM
 from apps.clubs.models import Organizer
-from apps.clubs.tests.factories import OrganizerFactory, verified_organizer
+from apps.clubs.tests.factories import (
+    OrganizerFactory,
+    qualify_for_verify,
+    verified_organizer,
+)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -38,10 +42,13 @@ def superuser_client(client: Client) -> Client:
 def _verify(
     client: Client, organizer: Organizer, trial_days: str | None
 ) -> list[Message]:
+    """Verify on strong evidence, whose shortest trial is the setting."""
+    qualify_for_verify(organizer, evidence_level="strong")
     data = {
         "action": "verify_selected",
         "_selected_action": [str(organizer.pk)],
         "reason": REASON,
+        "evidence_level": "strong",
     }
     if trial_days is not None:
         data["trial_days"] = trial_days

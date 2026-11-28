@@ -24,7 +24,7 @@ from django_celery_beat.models import IntervalSchedule, PeriodicTask
 from apps.accounts.tests.factories import UserFactory, enroll_totp
 from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.models import Club, ClubOrganizerGrant
-from apps.clubs.tests.factories import ClubFactory, OrganizerFactory
+from apps.clubs.tests.factories import ClubFactory, OrganizerFactory, qualify_for_verify
 from apps.events.models import Event
 
 if TYPE_CHECKING:
@@ -410,6 +410,7 @@ def test_a_custom_action_records_one_event_per_object(
 
 def test_a_service_action_records_only_its_own_events(admin_client: Client) -> None:
     organizer = OrganizerFactory.create()
+    qualify_for_verify(organizer)
 
     admin_client.post(
         reverse("admin:clubs_organizer_changelist"),
@@ -417,6 +418,7 @@ def test_a_service_action_records_only_its_own_events(admin_client: Client) -> N
             "action": "verify_selected",
             "_selected_action": [str(organizer.pk)],
             "reason": "Made-up checked identity.",
+            "evidence_level": "basic",
         },
     )
 

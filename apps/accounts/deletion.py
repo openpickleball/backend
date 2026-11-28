@@ -98,7 +98,7 @@ from apps.clubs.models import (
     OrganizerReport,
 )
 from apps.clubs.reports import delete_reporter_reports
-from apps.clubs.verification_requests import blank_statements
+from apps.clubs.verification_requests import blank_free_text
 from apps.emails.models import QueuedEmail
 from apps.exports.services import delete_exports_for
 from apps.players.models import NameFormat, Player, PlayerPrivacy, Visibility
@@ -345,8 +345,8 @@ def _remove_memberships(
             .exists()
         )
         if alone:
-            # The statement may describe the person, like the name.
-            blank_statements(organizer.pk)
+            # The request free text may name the person, like the name.
+            blank_free_text(organizer.pk)
         if alone and organizer.name != REMOVED_ORGANIZER_NAME:
             organizer.name = REMOVED_ORGANIZER_NAME
             organizer.save(update_fields=["name"])

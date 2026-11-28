@@ -22,7 +22,11 @@ from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.models import Organizer
 from apps.clubs.services import unverify_organizer, verify_organizer
-from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organizer
+from apps.clubs.tests.factories import (
+    OrganizerMemberFactory,
+    qualify_for_verify,
+    verified_organizer,
+)
 from apps.clubs.trials import end_organizer_trials
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
@@ -78,7 +82,8 @@ def ratings_queue() -> Iterator[mock.MagicMock]:
 
 @pytest.fixture
 def trial_organizer() -> Organizer:
-    return verified_organizer(trial=True)
+    # Strong evidence, so the trial is ORGANIZER_TRIAL_DAYS long (#372).
+    return verified_organizer(trial=True, evidence_level="strong")
 
 
 @pytest.fixture
@@ -318,7 +323,8 @@ def test_an_older_match_is_not_settled_by_the_organizer_in_trial(
     match = _record(event, players, user=member)
     dispute_match(match, actor=players[0].account)
     unverify_organizer(organizer, actor=moderator)
-    verify_organizer(organizer, actor=moderator)
+    qualify_for_verify(organizer)
+    verify_organizer(organizer, actor=moderator, evidence_level="basic")
     assert not can_confirm_as_organizer(member, match)
     assert not settles_dispute(member, match)
 
@@ -429,7 +435,8 @@ def test_a_correction_during_the_trial_is_pending(
         )
     )
     unverify_organizer(organizer, actor=moderator)
-    verify_organizer(organizer, actor=moderator)
+    qualify_for_verify(organizer)
+    verify_organizer(organizer, actor=moderator, evidence_level="basic")
     corrected = edit_match(
         match,
         actor=member,

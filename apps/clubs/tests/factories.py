@@ -5,6 +5,7 @@ Organizer authority needs MFA, unless the Account already has a method
 or the test passes ``mfa=False``.
 """
 
+from collections.abc import Iterable
 from datetime import timedelta
 from typing import Any
 
@@ -19,16 +20,19 @@ from apps.accounts.mfa import has_mfa
 from apps.accounts.tests.factories import UserFactory, enroll_totp
 from apps.clubs.invites import hash_invite_key, new_invite_key
 from apps.clubs.models import (
+    CheckState,
     Club,
     ClubInvite,
     ClubOrganizerGrant,
     ClubRole,
     ClubRoleKind,
+    EvidenceLevel,
     MemberRole,
     Organizer,
     OrganizerInvite,
     OrganizerMember,
     OrganizerVerificationRequest,
+    SubmissionMethod,
 )
 from apps.clubs.services import verify_organizer
 
@@ -153,13 +157,65 @@ class ClubInviteFactory(DjangoModelFactory[ClubInvite]):
 class OrganizerVerificationRequestFactory(
     DjangoModelFactory[OrganizerVerificationRequest]
 ):
-    """An open verification request with a made-up statement."""
+    """An open verification request on the structured form (#372), with
+    one made-up event link and all three attestations, naming no Club.
+    ``verification_request`` also names a Club that granted the
+    Organizer, so the request meets basic evidence."""
 
     class Meta:
         model = OrganizerVerificationRequest
 
     organizer = SubFactory(OrganizerFactory)  # type: ignore[no-untyped-call]
-    statement = "Made-up weekly ladder at a community center."
+    website = "https://example.com/made-up-ladder"
+    event_links = LazyFunction(lambda: ["https://example.com/made-up-ladder/events"])  # type: ignore[no-untyped-call]
+    events_per_month = 4
+    matches_per_month = 60
+    submission_method = SubmissionMethod.CSV
+    note = "Made-up weekly ladder at a community center."
+    attests_honest_results = True
+    attests_no_players_under_13 = True
+    attests_void_and_unverify = True
+
+
+def verification_request(
+    organizer: Organizer | None = None,
+    *,
+    clubs: Iterable[Club] | None = None,
+    grant: bool = True,
+    **fields: Any,
+) -> OrganizerVerificationRequest:
+    """An open structured request on ``organizer`` naming ``clubs`` (one
+    new Club by default), each of which granted the Organizer unless
+    ``grant`` is False, so it meets basic evidence. ``fields`` go to the
+    factory. Records no Audit Event."""
+    organizer = organizer or OrganizerFactory.create()
+    request: OrganizerVerificationRequest = OrganizerVerificationRequestFactory.create(
+        organizer=organizer, **fields
+    )
+    named = list(clubs) if clubs is not None else [ClubFactory.create()]
+    request.clubs.set(named)
+    if grant:
+        for club in named:
+            ClubOrganizerGrant.objects.get_or_create(club=club, organizer=organizer)
+    return request
+
+
+def qualify_for_verify(
+    organizer: Organizer, *, evidence_level: str = EvidenceLevel.BASIC
+) -> None:
+    """Give ``organizer`` an open request that meets ``evidence_level``,
+    unless it already has an open request. Strong sets the request's
+    domain check to passed, which only #373's check does for real."""
+    if OrganizerVerificationRequest.objects.filter(
+        organizer=organizer, closed_at__isnull=True
+    ).exists():
+        return
+    domain_check = (
+        CheckState.PASSED
+        if evidence_level == EvidenceLevel.STRONG
+        else CheckState.NOT_RUN
+    )
+    verification_request(organizer, domain_check=domain_check)
 
 
 def end_trial_for_test(organizer: Organizer) -> Organizer:
@@ -174,11 +230,19 @@ def end_trial_for_test(organizer: Organizer) -> Organizer:
     return organizer
 
 
-def verify(organizer: Organizer, *, trial: bool = False) -> Organizer:
+def verify(
+    organizer: Organizer,
+    *,
+    trial: bool = False,
+    evidence_level: str = EvidenceLevel.BASIC,
+) -> Organizer:
     """Verify ``organizer`` through ``verify_organizer``, the real path.
 
     The verifier is a new Account with ``clubs.verify_organizer`` that is
-    not a member of the Organizer. Records one Audit Event. Verifying
+    not a member of the Organizer. Verifying needs an open request that
+    meets ``evidence_level`` (#372): unless one is open, a qualifying one
+    is built first (``qualify_for_verify``), with a Club grant. Records
+    the verify Audit Event and the request's close event. Verifying
     starts a trial (#371, ADR 0064); unless ``trial`` is True, it is ended
     at once with ``end_trial_for_test``, so the Organizer is a trusted
     submitter as before the trial existed.
@@ -189,14 +253,22 @@ def verify(organizer: Organizer, *, trial: bool = False) -> Organizer:
             content_type__app_label="clubs", codename="verify_organizer"
         )
     )
-    verified = verify_organizer(organizer, actor=verifier)
+    qualify_for_verify(organizer, evidence_level=evidence_level)
+    verified = verify_organizer(
+        organizer, actor=verifier, evidence_level=evidence_level
+    )
     if not trial:
         end_trial_for_test(verified)
     return verified
 
 
-def verified_organizer(*, trial: bool = False, **kwargs: Any) -> Organizer:
-    """A new Organizer, verified through the services, out of its trial
-    unless ``trial`` is True."""
+def verified_organizer(
+    *,
+    trial: bool = False,
+    evidence_level: str = EvidenceLevel.BASIC,
+    **kwargs: Any,
+) -> Organizer:
+    """A new Organizer, verified through the services on ``evidence_level``,
+    out of its trial unless ``trial`` is True."""
     organizer: Organizer = OrganizerFactory.create(**kwargs)
-    return verify(organizer, trial=trial)
+    return verify(organizer, trial=trial, evidence_level=evidence_level)

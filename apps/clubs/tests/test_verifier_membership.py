@@ -10,6 +10,7 @@ from django.urls import reverse
 from apps.accounts.tests.factories import UserFactory
 from apps.clubs.models import MemberRole, Organizer, OrganizerMember
 from apps.clubs.services import unverify_organizer, verify_organizer
+from apps.clubs.tests.factories import qualify_for_verify
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -26,7 +27,8 @@ def verifier() -> "_User":
 @pytest.fixture
 def organizer(verifier: "_User") -> Organizer:
     organizer = Organizer.objects.create(name="Made-up Events")
-    verify_organizer(organizer, actor=verifier)
+    qualify_for_verify(organizer)
+    verify_organizer(organizer, actor=verifier, evidence_level="basic")
     return organizer
 
 

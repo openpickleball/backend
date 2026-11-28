@@ -14,13 +14,13 @@ from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.models import MemberRole
 from apps.clubs.services import unverify_organizer, verify_organizer
 from apps.clubs.tests.factories import (
-    OrganizerFactory,
     OrganizerMemberFactory,
     OrganizerVerificationRequestFactory,
+    verification_request,
 )
 from apps.clubs.verification_requests import (
     NotAllowedToCloseRequest,
-    blank_statements,
+    blank_free_text,
     close_verification_request,
 )
 
@@ -42,25 +42,29 @@ def _closes() -> list[AuditEvent]:
 
 
 def test_verify_closes_the_open_request() -> None:
-    request = OrganizerVerificationRequestFactory.create()
+    request = verification_request()
     moderator = _moderator()
 
-    verify_organizer(request.organizer, actor=moderator, reason="Checked it.")
+    verify_organizer(
+        request.organizer, actor=moderator, reason="Checked it.", evidence_level="basic"
+    )
 
     request.refresh_from_db()
     assert request.closed_at is not None
+    assert request.accepted_evidence_level == "basic"
     [event] = _closes()
     assert event.after is not None
     assert event.after["rule"] == "verified"
+    assert "evidence_level" not in event.after
     assert event.actor_user_id == moderator.pk
     assert event.reason == "Checked it."
 
 
 def test_unverify_and_a_repeat_verify_close_nothing_more() -> None:
-    request = OrganizerVerificationRequestFactory.create()
+    request = verification_request()
     moderator = _moderator()
-    verify_organizer(request.organizer, actor=moderator)
-    verify_organizer(request.organizer, actor=moderator)
+    verify_organizer(request.organizer, actor=moderator, evidence_level="basic")
+    verify_organizer(request.organizer, actor=moderator, evidence_level="basic")
     unverify_organizer(request.organizer, actor=moderator)
 
     assert len(_closes()) == 1
@@ -112,15 +116,25 @@ def test_a_member_moderator_or_a_non_moderator_cannot_close() -> None:
     assert _closes() == []
 
 
-def test_blank_statements_clears_only_that_organizers() -> None:
-    request = OrganizerVerificationRequestFactory.create(statement="Made-up text.")
-    other = OrganizerVerificationRequestFactory.create(
-        organizer=OrganizerFactory.create(), statement="Other made-up text."
+def test_blank_free_text_clears_only_that_organizers() -> None:
+    request = verification_request(
+        statement="Made-up text.", platform_name="Made-up Bracket App"
     )
+    other = verification_request(statement="Other made-up text.")
 
-    blank_statements(request.organizer_id)
+    blank_free_text(request.organizer_id)
 
     request.refresh_from_db()
     other.refresh_from_db()
     assert request.statement == ""
+    assert request.website == ""
+    assert request.event_links == []
+    assert request.platform_name == ""
+    assert request.note == ""
+    # The counts, method, Clubs, and attestations stay: not free text.
+    assert request.events_per_month == 4
+    assert request.clubs.count() == 1
+    assert request.attests_honest_results is True
     assert other.statement == "Other made-up text."
+    assert other.note != ""
+    assert other.event_links != []

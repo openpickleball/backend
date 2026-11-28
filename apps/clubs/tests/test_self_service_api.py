@@ -28,6 +28,7 @@ from apps.clubs.models import (
 from apps.clubs.tests.factories import (
     OrganizerFactory,
     OrganizerMemberFactory,
+    qualify_for_verify,
     verify,
 )
 from apps.emails.models import QueuedEmail
@@ -445,7 +446,10 @@ def test_the_verifier_cannot_accept() -> None:
     verifier.user_permissions.add(Permission.objects.get(codename="verify_organizer"))
     from apps.clubs.services import verify_organizer
 
-    verify_organizer(organizer, actor=User.objects.get(pk=verifier.pk))
+    qualify_for_verify(organizer)
+    verify_organizer(
+        organizer, actor=User.objects.get(pk=verifier.pk), evidence_level="basic"
+    )
     key = _invite_key(admin, organizer, verifier.email, "admin")
 
     response = _send(verifier, "post", "/invites/accept", {"key": key})

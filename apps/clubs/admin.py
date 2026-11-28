@@ -6,9 +6,12 @@ shown only to Accounts with ``clubs.verify_organizer``. Both need a typed
 reason (``ReasonActionForm``), which goes into the Audit Event. So does
 "End new member holds" (#232), which calls
 ``apps.clubs.services.end_member_holds``. The verify action also takes
-an optional "trial days" input for a longer trial (#371, ADR 0064);
-the list shows whether each Organizer is in its trial, and its page the
-trial fields and progress (counts and a date only).
+an optional "trial days" input for a longer trial (#371, ADR 0064) and
+a required evidence level (#372): the Organizer's open Verification
+Request must meet it, and an Organizer whose request does not is warned
+by OPEN Code while the rest of the selection goes through. The list
+shows whether each Organizer is in its trial, and its page the trial
+fields and progress (counts and a date only) and the accepted level.
 
 Organizer Reports (#271) are read-only here. A moderator closes open
 ones with the close action, which needs a typed reason and calls
@@ -26,7 +29,11 @@ leaving out requests on an Organizer the viewer is a member of. A
 moderator verifies through the Organizer's verify action, which closes
 the open request, or closes one without verifying with the close action,
 which needs a typed reason and calls
-``apps.clubs.verification_requests.close_verification_request``.
+``apps.clubs.verification_requests.close_verification_request``. The
+request page shows every field of the structured form (#372), the old
+statement, the automated check fields (#373), and a read-only moderator
+checklist from ``evidence_level_met``, the rule ``verify_organizer``
+uses. Nothing of the request is shown anywhere else.
 """
 
 from collections.abc import Callable, Sequence
@@ -35,7 +42,6 @@ from functools import partial
 from typing import Any
 
 from django import forms
-from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.admin.actions import delete_selected as django_delete_selected
 from django.db import transaction
@@ -58,6 +64,7 @@ from apps.clubs.models import (
     Club,
     ClubOrganizerGrant,
     ClubRole,
+    EvidenceLevel,
     Organizer,
     OrganizerMember,
     OrganizerReport,
@@ -69,7 +76,9 @@ from apps.clubs.services import (
     MAX_TRIAL_DAYS,
     NotAllowedToEndHolds,
     NotAllowedToVerify,
+    VerificationEvidenceRefused,
     end_member_holds,
+    minimum_trial_days,
     unverify_organizer,
     verify_organizer,
 )
@@ -77,23 +86,35 @@ from apps.clubs.trials import trial_progress
 from apps.clubs.verification_requests import (
     NotAllowedToCloseRequest,
     close_verification_request,
+    evidence_level_met,
+    granted_club_ids,
 )
 from apps.players.models import Player
 
 BLANK_REASON = "Give a reason to verify or unverify organizers."
 TRIAL_DAYS_PROBLEM = (
-    "Give trial days as a whole number of at least the default trial, or "
-    "leave it empty."
+    "Give trial days as a whole number of at least the shortest trial for "
+    "the evidence level, or leave it empty."
 )
+EVIDENCE_LEVEL_PROBLEM = "Choose the evidence level you accept: strong or basic."
 _TRIAL_DAYS_DIGITS = 5
 
 
 class OrganizerActionForm(ReasonActionForm):
-    """The reason, plus the optional longer trial for a verify (#371).
+    """The reason, plus the evidence level (#372) and the optional longer
+    trial (#371) for a verify.
 
     Not required or checked here (an invalid action form makes Django say
-    only "No action selected."): the verify action checks it.
+    only "No action selected."): the verify action checks both.
     """
+
+    # A select, but a plain text field, so a posted value outside the
+    # choices reaches the action's own check (and its warning).
+    evidence_level = forms.CharField(
+        required=False,
+        label="Evidence level:",
+        widget=forms.Select(choices=[("", "---------"), *EvidenceLevel.choices]),
+    )
 
     trial_days = forms.CharField(
         required=False,
@@ -102,12 +123,18 @@ class OrganizerActionForm(ReasonActionForm):
     )
 
 
-def _trial_days(request: HttpRequest) -> tuple[int | None, bool]:
+def _evidence_level(request: HttpRequest) -> str | None:
+    """The posted evidence level, or None when blank or not one of the two."""
+    raw = request.POST.get("evidence_level", "")
+    return raw if isinstance(raw, str) and raw in EvidenceLevel.values else None
+
+
+def _trial_days(request: HttpRequest, evidence_level: str) -> tuple[int | None, bool]:
     """The posted trial days and whether they are acceptable.
 
-    Empty gives (None, True): the setting applies. A value that is not a
-    whole number from ``ORGANIZER_TRIAL_DAYS`` to ``MAX_TRIAL_DAYS`` gives
-    (None, False).
+    Empty gives (None, True): the shortest trial for the level applies. A
+    value that is not a whole number from ``minimum_trial_days`` for
+    ``evidence_level`` to ``MAX_TRIAL_DAYS`` gives (None, False).
     """
     raw = request.POST.get("trial_days", "")
     value = raw.strip() if isinstance(raw, str) else ""
@@ -116,7 +143,7 @@ def _trial_days(request: HttpRequest) -> tuple[int | None, bool]:
     if not value.isascii() or not value.isdigit() or len(value) > _TRIAL_DAYS_DIGITS:
         return None, False
     days = int(value)
-    if not settings.ORGANIZER_TRIAL_DAYS <= days <= MAX_TRIAL_DAYS:
+    if not minimum_trial_days(evidence_level) <= days <= MAX_TRIAL_DAYS:
         return None, False
     return days, True
 
@@ -178,6 +205,7 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
         "trial_ended_at",
         "trial_days",
         "trial_progress_display",
+        "evidence_level",
     )
     search_fields = ("public_code", "name")
     inlines = (OrganizerMemberInline,)
@@ -387,15 +415,24 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
     def verify_selected(
         self, request: HttpRequest, queryset: QuerySet[Organizer]
     ) -> None:
-        """Verify the selection, with the optional longer trial (#371)."""
-        trial_days, acceptable = _trial_days(request)
+        """Verify the selection on the chosen evidence level (#372), with
+        the optional longer trial (#371)."""
+        evidence_level = _evidence_level(request)
+        if evidence_level is None:
+            self.message_user(request, EVIDENCE_LEVEL_PROBLEM, level=messages.WARNING)
+            return
+        trial_days, acceptable = _trial_days(request, evidence_level)
         if not acceptable:
             self.message_user(request, TRIAL_DAYS_PROBLEM, level=messages.WARNING)
             return
         self._apply(
             request,
             queryset,
-            partial(verify_organizer, trial_days=trial_days),
+            partial(
+                verify_organizer,
+                evidence_level=evidence_level,
+                trial_days=trial_days,
+            ),
             "verified",
         )
 
@@ -465,6 +502,14 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
                     level=messages.WARNING,
                 )
                 continue
+            except VerificationEvidenceRefused as refused:
+                # The OPEN Code and the fixed reason only.
+                self.message_user(
+                    request,
+                    f"{organizer.public_code} was not verified: {refused}",
+                    level=messages.WARNING,
+                )
+                continue
             except Organizer.DoesNotExist:
                 # Deleted after the action loaded it. The OPEN Code only.
                 self.message_user(
@@ -479,6 +524,10 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
                 count += 1
         if count:
             self.message_user(request, f"{count} organizer(s) {done}.")
+
+
+def _checked_at(at: Any) -> str:
+    return f", {at.astimezone(UTC).isoformat()} (UTC)" if at is not None else ""
 
 
 def _member_organizer_ids(request: HttpRequest) -> QuerySet[OrganizerMember, Any]:
@@ -680,8 +729,48 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
     ordering = ("-created_at", "-pk")
     actions = ("close_selected",)
     action_form = ReasonActionForm
-    fields = ("organizer_code", "statement", "created_at", "closed_at")
-    readonly_fields = fields
+    fieldsets = (
+        (
+            None,
+            {
+                "fields": (
+                    "organizer_code",
+                    "website",
+                    "event_links_display",
+                    "events_per_month",
+                    "matches_per_month",
+                    "submission_method",
+                    "platform_name",
+                    "clubs_display",
+                    "note",
+                    "attests_honest_results",
+                    "attests_no_players_under_13",
+                    "attests_void_and_unverify",
+                    "statement",
+                    "created_at",
+                    "closed_at",
+                    "accepted_evidence_level",
+                )
+            },
+        ),
+        (
+            "Automated checks",
+            {
+                "fields": (
+                    "domain_token",
+                    "domain_check",
+                    "domain_checked_at",
+                    "listing_check",
+                    "listings_checked_at",
+                    "listing_results",
+                )
+            },
+        ),
+        ("Moderator checklist", {"fields": ("moderator_checklist",)}),
+    )
+    readonly_fields = tuple(
+        name for _, options in fieldsets for name in options["fields"]
+    )
 
     def get_queryset(
         self, request: HttpRequest
@@ -718,6 +807,62 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
     @admin.display(boolean=True, description="Open")
     def is_open(self, request: OrganizerVerificationRequest) -> bool:
         return request.is_open
+
+    @admin.display(description="Event listings")
+    def event_links_display(self, request: OrganizerVerificationRequest) -> SafeString:
+        """Each link as escaped text, one per line, never a live link."""
+        links = request.event_links if isinstance(request.event_links, list) else []
+        return format_html_join(
+            "", "<div>{}</div>", ((str(link),) for link in links)
+        ) or SafeString("-")
+
+    @admin.display(description="Clubs")
+    def clubs_display(self, request: OrganizerVerificationRequest) -> str:
+        """The named Clubs by OPEN Code."""
+        codes = sorted(request.clubs.values_list("public_code", flat=True))
+        return ", ".join(codes) or "-"
+
+    @admin.display(description="Checklist")
+    def moderator_checklist(self, request: OrganizerVerificationRequest) -> SafeString:
+        """What the request gives, and the evidence level it meets now
+        (``evidence_level_met``, the rule ``verify_organizer`` uses)."""
+        granted = granted_club_ids(request)
+        clubs = format_html_join(
+            "",
+            "<li>{}: {}</li>",
+            (
+                (
+                    club.public_code,
+                    "allowed this organizer"
+                    if club.pk in granted
+                    else "has not allowed this organizer",
+                )
+                for club in request.clubs.order_by("public_code")
+            ),
+        )
+        attested = (
+            request.attests_honest_results
+            and request.attests_no_players_under_13
+            and request.attests_void_and_unverify
+        )
+        level = evidence_level_met(request)
+        links = request.event_links if isinstance(request.event_links, list) else []
+        return format_html(
+            "<ul><li>Event listings given: {}</li>"
+            "<li>Named clubs:<ul>{}</ul></li>"
+            "<li>Attestations: {}</li>"
+            "<li>Domain check: {}{}</li>"
+            "<li>Listing check: {}{}</li>"
+            "<li>Evidence level met now: {}</li></ul>",
+            len(links),
+            clubs or format_html("<li>{}</li>", "None"),
+            "all given" if attested else "missing",
+            request.get_domain_check_display(),
+            _checked_at(request.domain_checked_at),
+            request.get_listing_check_display(),
+            _checked_at(request.listings_checked_at),
+            level.label if level is not None else "Not enough to verify",
+        )
 
     @audited_by_service
     @admin.action(permissions=["verify"], description="Close selected requests")
