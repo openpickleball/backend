@@ -403,6 +403,15 @@ class RatingReplay(_InsertOnlyModel):
     )
     engine_version = models.CharField(max_length=VERSION_MAX_LENGTH)
     spec_version = models.CharField(max_length=VERSION_MAX_LENGTH)
+    duration = models.DurationField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text=(
+            "Wall time from reading the counted ledger to the engine's result, "
+            "before the rating writes; empty for replays stored before this field"
+        ),
+    )
 
     objects = RatingReplayQuerySet.as_manager()
 

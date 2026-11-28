@@ -35,9 +35,10 @@ with a dry run that writes nothing.
 """
 
 import logging
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -174,13 +175,17 @@ def _check(
 
 
 def record_replay(
-    provenance: ReplayProvenance, *, spec_version: str | None = None
+    provenance: ReplayProvenance,
+    *,
+    spec_version: str | None = None,
+    duration: timedelta | None = None,
 ) -> RatingReplay:
     """Store one replay's provenance (hard rule 4) and return it.
 
     The spec version is ``spec_version`` when given (the recompute, #48,
     passes the version it replays under), otherwise
-    ``settings.OPEN_RATING_SPEC_VERSION``. Raises ``ValidationError`` for a
+    ``settings.OPEN_RATING_SPEC_VERSION``. ``duration`` is how long the
+    replay took (#141), stored as given; None stores no duration. Raises ``ValidationError`` for a
     value the model refuses, before any write. No Audit
     Event: a replay itself changes no rating, and each rating it changes
     records its own through ``apply_rating()``.
@@ -204,6 +209,7 @@ def record_replay(
         spec_version=(
             settings.OPEN_RATING_SPEC_VERSION if spec_version is None else spec_version
         ),
+        duration=duration,
     )
     replay.full_clean()
     replay.save()
@@ -911,9 +917,15 @@ def _replay_and_write(
     runs the replay, stores its provenance, applies and removes ratings,
     saves the snapshot on ``row``, and deletes exactly ``requests``. The
     caller holds the transaction and has locked ``row`` first.
+
+    The replay's ``duration`` (#141) runs from just before the ledger read
+    to just after the engine returns: the row is insert-only, so the
+    rating writes after it cannot be counted.
     """
+    started = time.monotonic()
     run = run_replay(counted_engine_matches(), replay_date)
-    replay = record_replay(run.provenance, spec_version=spec_version)
+    duration = timedelta(seconds=time.monotonic() - started)
+    replay = record_replay(run.provenance, spec_version=spec_version, duration=duration)
     changes = _apply_replay(run, replay)
     _save_engine_snapshot(row, run)
     RatingReplayRequest.objects.filter(
