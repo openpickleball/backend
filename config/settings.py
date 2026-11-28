@@ -1210,7 +1210,7 @@ OPEN_PUBLIC_PROFILE_URL = _base_url(
 
 # The security contact the organization security policy (SECURITY.md)
 # names. SECURITY_TXT_CONTACT overrides it in an environment.
-SECURITY_TXT_CONTACT_DEFAULT = "mailto:info@openpb.org"
+SECURITY_TXT_CONTACT_DEFAULT = "mailto:security@openpb.org"
 
 # A security.txt value: printable ASCII with no space, so it cannot break
 # the file into extra lines or fields.
