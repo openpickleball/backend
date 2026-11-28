@@ -51,8 +51,12 @@ def test_the_club_delete_page_lists_no_request() -> None:
     page = client.get(
         reverse("admin:clubs_club_delete", args=[club.pk])
     ).content.decode()
+    # The page's own content, not the admin's navigation, which links
+    # every model's list. Django names cascaded link rows without a space
+    # ("Organizerverificationrequest-club relationships").
+    content = page.split('id="content"', 1)[1]
 
-    assert "verification request" not in page.lower()
+    assert "verificationrequest" not in content.lower().replace(" ", "")
 
 
 def test_the_evidence_reads_current_grants_by_code() -> None:
