@@ -98,6 +98,7 @@ from oauth2_provider.models import get_application_model
 from apps.accounts.locks import hold_active_account
 from apps.audit.models import AuditAction, AuditEvent
 from apps.audit.services import record_event, snapshot
+from apps.clubs.models import Organizer
 from apps.events.models import Event
 from apps.matches.models import (
     MAX_GAMES,
@@ -117,7 +118,11 @@ from apps.matches.models import (
     Team,
     source_match_type,
 )
-from apps.matches.notices import schedule_hold_notices, schedule_recorded_notice
+from apps.matches.notices import (
+    schedule_hold_notices,
+    schedule_recorded_notice,
+    schedule_trial_notice,
+)
 from apps.matches.permissions import (
     Actor,
     MatchPermissionDenied,
@@ -1224,6 +1229,40 @@ def hold_event(
         )
 
 
+def hold_organizer_trial(event_id: int | None) -> bool:
+    """Share-lock the Event's Organizer row and say whether it is in trial.
+
+    True when the Organizer is verified and its trial has not ended
+    (#371, ADR 0064), read under ``FOR KEY SHARE``. That lock conflicts
+    with the ``FOR UPDATE`` that ``verify_organizer``,
+    ``unverify_organizer``, and the trial end take, so a trial that starts
+    or ends while this match is written waits for its commit, or this call
+    waits and reads the new state. Call it right after ``hold_event``
+    (the Event row's share lock), before ``lock_draft``: the Organizer
+    paths that take it ``FOR UPDATE`` lock no Event or Match, so there is
+    no cycle. False with no Event.
+    """
+    if event_id is None:
+        return False
+    organizer_id: int | None = (
+        Event.objects.filter(pk=event_id).values_list("organizer_id", flat=True).first()
+    )
+    if organizer_id is None:
+        return False
+    pk_column = Organizer._meta.pk.column
+    assert pk_column is not None
+    quote = connection.ops.quote_name
+    table, column = quote(Organizer._meta.db_table), quote(pk_column)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT verified_at IS NOT NULL AND trial_ended_at IS NULL "
+            f"FROM {table} WHERE {column} = %s FOR KEY SHARE",
+            [organizer_id],
+        )
+        row = cursor.fetchone()
+    return bool(row and row[0])
+
+
 def lock_draft(draft: MatchDraft, *, also: Sequence[int] = ()) -> None:
     """Take the draft's advisory locks: its external id's, then the lineups'.
 
@@ -1291,7 +1330,11 @@ def duplicate_error(existing: Match, viewer: "Actor | None") -> DuplicateMatchEr
 
 
 def insert_draft(
-    draft: MatchDraft, *, status: MatchStatus, corrects: Match | None = None
+    draft: MatchDraft,
+    *,
+    status: MatchStatus,
+    corrects: Match | None = None,
+    organizer_trial: bool = False,
 ) -> tuple[Match, list[Match]]:
     """Write the draft's Match, participants, games, and flags.
 
@@ -1304,13 +1347,17 @@ def insert_draft(
     and no Submission Batch (a trusted submitter's match, or the Event's
     Organizer's correction), it schedules the recorded match notice for
     its players (``schedule_recorded_notice``, #208); a batch path sends
-    one notice per player for the whole batch instead.
+    one notice per player for the whole batch instead. A trial match
+    (``organizer_trial``, #371) is written pending, and outside a batch it
+    schedules the confirmation request for its players instead
+    (``schedule_trial_notice``).
     """
     match = draft.match
     near = _near_matches(draft.keys_a, draft.keys_b, match.played_on)
     was_counting = [earlier for earlier in near if earlier.is_counted()]
     match.status = status
     match.corrects = corrects
+    match.organizer_trial = organizer_trial
     _save_new(match)
     # Set the links again now that the Match has its primary key.
     for participant in draft.participants:
@@ -1337,6 +1384,12 @@ def insert_draft(
         and match.submission_batch_id is None
     ):
         schedule_recorded_notice(match)
+    if (
+        organizer_trial
+        and status == MatchStatus.PENDING
+        and match.submission_batch_id is None
+    ):
+        schedule_trial_notice(match)
     return match, was_counting
 
 
@@ -1391,6 +1444,10 @@ def _confirm_pending_duplicate(existing: Match, actor: "Actor") -> Match | None:
         return locked
     if locked.status != MatchStatus.PENDING:
         return None
+    if locked.organizer_trial:
+        # A trial match counts only on its players' confirmations or a
+        # moderator's release, never on an Organizer's duplicate (#371).
+        raise duplicate_error(locked, actor)
     before = snapshot(locked, ["status"])
     locked.status = MatchStatus.CONFIRMED
     locked.save(update_fields=["status"])
@@ -1503,7 +1560,13 @@ def record_match(
     A match with an Event comes from a permitted non-self submitter, one
     with event authority (decision F4, ADR 0021), and is created
     confirmed, with a ``match.confirm`` Audit Event naming the submitter
-    and one ``match_confirmed`` signal. A match with a Club and no Event
+    and one ``match_confirmed`` signal. The exception is an Organizer in
+    its trial (#371, ADR 0064), read under its share lock
+    (``hold_organizer_trial``): its match is a trial match
+    (``organizer_trial``), created pending with no Audit Event or signal,
+    and its exact duplicate of a pending Match raises instead of
+    confirming it. No submitter's duplicate ever confirms a pending trial
+    match. A match with a Club and no Event
     is refused with ``MatchPermissionDenied`` (ADR 0021). A self-submission
     (no Event, no Club, decision F1) is created pending. Such a submitter's
     exact duplicate of a pending Match, sent without a batch, confirms
@@ -1603,7 +1666,9 @@ def record_match(
     )
     # A permitted submission with an Event comes from a submitter with event
     # authority. One with a Club and no Event was refused above (ADR 0021).
-    confirms = event is not None
+    # It is created confirmed unless the Organizer is in its trial (read
+    # under the lock below, #371).
+    trusted = event is not None
     submitter: Actor | None = submitted_by_user or submitted_by_application
 
     with transaction.atomic():
@@ -1614,6 +1679,9 @@ def record_match(
         # Holds the Event fixed until commit, checks the submitters again,
         # and takes the kind under that lock (ADR 0035).
         hold_event(draft, check_submitters)
+        # The Organizer's trial, read under its share lock (#371, ADR 0064).
+        trial = trusted and hold_organizer_trial(event.pk if event else None)
+        confirms = trusted and not trial
         lock_draft(draft)
         # Again under the Players' share locks: an Account deletion that
         # holds a Player commits before this reads it (ADR 0048).
@@ -1621,7 +1689,8 @@ def record_match(
         check_external_id(draft)
         existing = exact_duplicate(draft)
         # A batch submission never confirms a pending match: it is reported
-        # as a duplicate instead (ADR 0036).
+        # as a duplicate instead (ADR 0036). Nor does an Organizer in its
+        # trial: its duplicate raises too (#371).
         if (
             existing is not None
             and confirms
@@ -1642,7 +1711,7 @@ def record_match(
             raise duplicate_error(existing, submitter)
 
         status = MatchStatus.CONFIRMED if confirms else MatchStatus.PENDING
-        match, held = insert_draft(draft, status=status)
+        match, held = insert_draft(draft, status=status, organizer_trial=trial)
         if confirms:
             record_event(
                 action=AuditAction.MATCH_CONFIRM,
@@ -1653,7 +1722,7 @@ def record_match(
             )
             match_confirmed.send(sender=Match, match=match)
         send_holds(held)
-        if confirms and submitter is not None:
+        if trusted and submitter is not None:
             # Last: the submitter's lock, then the signal-only flags
             # (#206). No new lock after this one. Everything locked before
             # it is a share lock, an advisory lock, or a Match row the

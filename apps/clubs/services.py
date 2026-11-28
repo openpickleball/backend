@@ -16,12 +16,17 @@ nothing records nothing. Each call sets
 ``organizer.verification_changed`` to whether that call changed the
 status, so a caller (the admin) reports only its own changes.
 
+A verify that changes the status starts the Organizer's trial (#371,
+ADR 0064): ``trial_ended_at`` is cleared and ``trial_days`` holds the
+moderator's longer trial, if any. ``apps.clubs.trials`` ends it.
+
 ``end_member_holds`` lets a moderator end an Organizer's New Member Holds
 early (#232, ADR 0057), with a required reason in each event.
 """
 
 from typing import TYPE_CHECKING
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models.functions import Now
 from django.utils import timezone
@@ -48,7 +53,13 @@ from apps.clubs.verification_requests import close_open_verification_requests
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
 
-_FIELDS = ["verified_at", "verified_by"]
+# The trial fields are not personal data (#371). Every verification that
+# changes the status clears ``trial_ended_at``, so it starts a new trial.
+_FIELDS = ["verified_at", "verified_by", "trial_ended_at", "trial_days"]
+
+
+# The longest trial a moderator may give, in days (the setting's range).
+MAX_TRIAL_DAYS = 36500
 
 
 class NotAllowedToVerify(PermissionError):
@@ -95,14 +106,38 @@ def end_member_holds(
 
 
 def verify_organizer(
-    organizer: Organizer, *, actor: "_User", reason: str = ""
+    organizer: Organizer,
+    *,
+    actor: "_User",
+    reason: str = "",
+    trial_days: int | None = None,
 ) -> Organizer:
     """Mark ``organizer`` verified by ``actor`` and return it.
 
     Raises ``NotAllowedToVerify`` for an actor who may not. Does nothing
     and records nothing when the Organizer is already verified.
+
+    A verification that changes the status starts a new trial (#371, ADR
+    0064). ``trial_days`` gives a longer trial than ``ORGANIZER_TRIAL_DAYS``
+    (for weaker evidence): a whole number from that setting to 36500, else
+    ``ValueError`` before any write. It is stored on the Organizer and in
+    the Audit Event.
     """
-    return _set_verified(organizer, actor=actor, reason=reason, verified=True)
+    if trial_days is not None and (
+        isinstance(trial_days, bool)
+        or not isinstance(trial_days, int)
+        or not settings.ORGANIZER_TRIAL_DAYS <= trial_days <= MAX_TRIAL_DAYS
+    ):
+        raise ValueError(
+            "A longer trial is a whole number of days, at least the default trial."
+        )
+    return _set_verified(
+        organizer,
+        actor=actor,
+        reason=reason,
+        verified=True,
+        trial_days=trial_days,
+    )
 
 
 def unverify_organizer(
@@ -120,7 +155,12 @@ def unverify_organizer(
 
 
 def _set_verified(
-    organizer: Organizer, *, actor: "_User", reason: str, verified: bool
+    organizer: Organizer,
+    *,
+    actor: "_User",
+    reason: str,
+    verified: bool,
+    trial_days: int | None = None,
 ) -> Organizer:
     organizer.verification_changed = False
     if not (
@@ -140,12 +180,17 @@ def _set_verified(
         changed = locked.is_verified != verified
         if changed:
             before = snapshot(locked, _FIELDS)
+            # Each verification starts a new trial (#371); an unverify
+            # leaves no trial behind.
+            locked.trial_ended_at = None
             if verified:
                 locked.verified_at = timezone.now()
                 locked.verified_by = actor
+                locked.trial_days = trial_days
             else:
                 locked.verified_at = None
                 locked.verified_by = None
+                locked.trial_days = None
             locked.save(update_fields=_FIELDS)
             record_event(
                 action=(
@@ -189,4 +234,6 @@ def _set_verified(
     organizer.verified_at = locked.verified_at
     organizer.verification_changed = changed
     organizer.verified_by_id = locked.verified_by_id
+    organizer.trial_ended_at = locked.trial_ended_at
+    organizer.trial_days = locked.trial_days
     return organizer

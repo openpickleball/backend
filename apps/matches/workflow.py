@@ -149,6 +149,7 @@ from apps.matches.services import (
     duplicate_error,
     exact_duplicate,
     hold_event,
+    hold_organizer_trial,
     hold_submitting_account,
     insert_draft,
     keep_rating_format,
@@ -710,7 +711,10 @@ def edit_match(
     The correction keeps the old match's external id, Event, and Club,
     and links to it through ``corrects``. Off the player path it keeps the
     old match's submitter (ADR 0013) and is confirmed when the old one was
-    confirmed or disputed, else pending. On the player path its submitter
+    confirmed or disputed, else pending. A correction of a trial match, or
+    one made while the Event's Organizer is in its trial (read under the
+    Organizer's share lock), is a trial match and always pending (#371,
+    ADR 0064), even of a confirmed match. On the player path its submitter
     is the corrector's Account (the maintainer's decision on #267), and it
     is always pending, with the corrector's ``confirm`` row. It goes
     through validation, the model rules, and the duplicate checks
@@ -839,6 +843,9 @@ def edit_match(
         # The correction keeps the old match's type (the maintainer's
         # decision on #163).
         hold_event(draft, check_editor, keep_type_of=stored)
+        # A correction made while the Organizer is in its trial, or of a
+        # trial match, is a trial match (#371), read under the share lock.
+        trial = stored.organizer_trial or hold_organizer_trial(stored.event_id)
         lock_draft(draft, also=[stored_lineup_lock_key(stored)])
         locked = _lock_row(match)
         if locked.status == MatchStatus.VOIDED:
@@ -872,10 +879,12 @@ def edit_match(
             raise duplicate_error(existing, actor)
         new_status = (
             MatchStatus.PENDING
-            if player_path or old_status == MatchStatus.PENDING
+            if player_path or trial or old_status == MatchStatus.PENDING
             else MatchStatus.CONFIRMED
         )
-        corrected, _held = insert_draft(draft, status=new_status, corrects=locked)
+        corrected, _held = insert_draft(
+            draft, status=new_status, corrects=locked, organizer_trial=trial
+        )
         if corrector is not None:
             # The corrector's own confirmation, as a submission is the
             # submitter's (#197). One team never confirms a self-reported
@@ -1140,14 +1149,18 @@ def vouchable_holds(account: "_User") -> QuerySet[Match]:
     self_reported = held_matches.filter(plays, event__isnull=True, club__isnull=True)
     organizer = held_matches.filter(
         ~plays,
+        # No Organizer level for a trial match, or while the Organizer is
+        # in its trial (#371), as in can_confirm_as_organizer.
         Exists(
             OrganizerMember.objects.filter(
                 not_held(),
                 organizer_id=OuterRef("event__organizer_id"),
                 organizer__verified_at__isnull=False,
+                organizer__trial_ended_at__isnull=False,
                 account_id=account.pk,
             ).filter(account_id__in=accounts_with_mfa())
         ),
+        organizer_trial=False,
     )
     in_chain = Q(corrects__isnull=False) | Exists(
         Match.objects.filter(corrects_id=OuterRef("pk"))
@@ -1212,6 +1225,10 @@ def organizer_disputes(account: "_User") -> QuerySet[Match]:
             not_held("event__organizer__members__"),
             status=MatchStatus.DISPUTED,
             event__organizer__verified_at__isnull=False,
+            # No trial match, and no Organizer in its trial (#371), as in
+            # settles_dispute.
+            event__organizer__trial_ended_at__isnull=False,
+            organizer_trial=False,
             event__organizer__members__account=account,
             # Organizer authority needs MFA (ADR 0043), as in settles_dispute.
             event__organizer__members__account_id__in=accounts_with_mfa(),

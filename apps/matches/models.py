@@ -662,6 +662,16 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
         default=MatchStatus.PENDING,
         error_messages=CHOICE_MESSAGES,
     )
+    # Set once at creation by record_match() and edit_match(): True when
+    # the match was recorded while its Event's Organizer was in its trial
+    # (#371, ADR 0064). Such a match counts only once a player on each team
+    # confirms it or a moderator releases it, never on the Organizer's own
+    # confirmation.
+    organizer_trial = models.BooleanField(
+        default=False,
+        editable=False,
+        help_text="Recorded during its Organizer's trial, set only at creation",
+    )
     best_of = models.PositiveSmallIntegerField(
         choices=BestOf, error_messages=_INTEGER_CHOICE_MESSAGES
     )
@@ -792,6 +802,11 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
             models.CheckConstraint(
                 condition=Q(status__in=MatchStatus.values),
                 name="matches_match_status_valid",
+            ),
+            # Only a match with an Event has an Organizer, so a trial.
+            models.CheckConstraint(
+                condition=Q(organizer_trial=False) | Q(event__isnull=False),
+                name="matches_match_organizer_trial_needs_event",
             ),
             models.CheckConstraint(
                 condition=Q(scoring_type__in=ScoringType.values),

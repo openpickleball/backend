@@ -76,7 +76,10 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   match (``get_match``).
 - ``can_confirm_as_organizer``: event authority over the stored match's
   Event (as above, a granted application included). Such an actor's
-  confirmation confirms a pending match alone. ``record_match``'s
+  confirmation confirms a pending match alone. Never for a trial match
+  (``Match.organizer_trial``) or while the Organizer is in its trial
+  (#371, ADR 0064), which also refuses ``settles_dispute`` and the
+  Organizer level of ``vouch_level`` for those matches. ``record_match``'s
   duplicate path confirms one too: a permitted submitter of a match with
   an Event, so one with event authority and the Clubs' consent, whose
   exact duplicate matches a pending match confirms it (ADR 0013, ADR
@@ -103,11 +106,13 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   match, and an Event match whose Organizer is not verified, have no
   level: nobody vouches for them.
 - ``is_moderator``: an active Account with the ``matches.moderate_match``
-  permission. A moderator's only match action is the bulk void
-  (``void_submission_batch``, ``void_submitter_matches``): moderators do
-  not confirm, resolve, edit, or void a single match, and resolve no
-  flag (#273, ADR 0034).
-- ``moderates``: the bulk void's rule for each match. A moderator whose
+  permission. A moderator's only match actions are the bulk void
+  (``void_submission_batch``, ``void_submitter_matches``) and the bulk
+  release of a trial Organizer's pending trial matches
+  (``release_submission_batch``, ``release_organizer_matches``, #371):
+  moderators do not confirm, resolve, edit, or void a single match, and
+  resolve no flag (#273, ADR 0034).
+- ``moderates``: the bulk void's and bulk release's rule for each match. A moderator whose
   Account has a Player in any match of the match's correction chain (the
   match, the matches it corrects, and the matches that correct it) does
   not moderate it, so no one voids their own result as moderator (hard
@@ -432,13 +437,27 @@ def can_confirm_as_organizer(actor: Actor, match: Match) -> bool:
     Organizer Application Grant. A match with no Event has no organizer to
     confirm it. Club consent is not checked: confirming files nothing new
     under a Club's name.
+
+    Never for a trial match (``Match.organizer_trial``, stored), nor for
+    any match while its Event's Organizer is in its trial (#371, ADR
+    0064): such a match counts only once a player on each team confirms
+    it or a moderator releases it. So ``settles_dispute`` and the
+    Organizer level of ``vouch_level`` refuse them too: a dispute or a
+    hold on such a match ends by the players or by expiry.
     """
     if match.pk is None:
         return False
-    event_id: int | None = (
-        Match.objects.filter(pk=match.pk).values_list("event_id", flat=True).first()
+    stored = (
+        Match.objects.filter(pk=match.pk).values("event_id", "organizer_trial").first()
     )
-    if event_id is None:
+    if stored is None or stored["event_id"] is None or stored["organizer_trial"]:
+        return False
+    event_id: int = stored["event_id"]
+    if Event.objects.filter(
+        pk=event_id,
+        organizer__verified_at__isnull=False,
+        organizer__trial_ended_at__isnull=True,
+    ).exists():
         return False
     account = _account(actor)
     if account is not None:
