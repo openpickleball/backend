@@ -29,8 +29,9 @@ _REFUSED_V6: tuple[IPv6Network, ...] = (
     IPv6Network("2002::/16"),
 )
 
-# Ranges is_global already refuses; listed so a change in Python's tables
-# cannot quietly allow them.
+# Ranges is_global already refuses (except the 6to4 relay range, which
+# Python counts as global); listed so a change in Python's tables cannot
+# quietly allow them.
 _REFUSED_V4: tuple[IPv4Network, ...] = (
     IPv4Network("0.0.0.0/8"),
     IPv4Network("10.0.0.0/8"),
