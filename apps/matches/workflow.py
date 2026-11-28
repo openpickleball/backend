@@ -2121,41 +2121,49 @@ def _bulk_release(
     target, the scope, the date, and the three counts, with the reason.
     Then the players of the batched matches this run released get one
     recorded match notice each, listing only those matches
-    (``schedule_release_notices``, ADR 0041); a released match with no
-    batch was told on its own. Nothing else in a batch is told again.
+    (``schedule_release_notices``, ADR 0041), also when the run stops on
+    an error; a released match with no batch was told on its own.
+    Nothing else in a batch is told again.
     """
     released = skipped = refused = 0
     batched: list[int] = []
-    for match in list(matches):
-        if match.status != MatchStatus.PENDING:
-            skipped += 1
-            continue
-        try:
-            _release_as_moderator(match, actor=actor, reason=reason)
-        except MatchStateError:
-            skipped += 1
-        except MatchActionDenied:
-            refused += 1
-        else:
-            released += 1
-            if match.submission_batch_id is not None:
-                batched.append(match.pk)
-    with transaction.atomic():
-        record_event(
-            action=AuditAction.MATCH_BULK_RELEASE,
-            target=target,
-            after={
-                "scope": scope,
-                "recorded_since": (
-                    recorded_since.isoformat() if recorded_since is not None else None
-                ),
-                "released": released,
-                "skipped": skipped,
-                "refused": refused,
-            },
-            reason=reason,
-            **audit_actor(actor),
-        )
-    if batched:
-        schedule_release_notices(batched)
+    try:
+        for match in list(matches):
+            if match.status != MatchStatus.PENDING:
+                skipped += 1
+                continue
+            try:
+                _release_as_moderator(match, actor=actor, reason=reason)
+            except MatchStateError:
+                skipped += 1
+            except MatchActionDenied:
+                refused += 1
+            else:
+                released += 1
+                if match.submission_batch_id is not None:
+                    batched.append(match.pk)
+        with transaction.atomic():
+            record_event(
+                action=AuditAction.MATCH_BULK_RELEASE,
+                target=target,
+                after={
+                    "scope": scope,
+                    "recorded_since": (
+                        recorded_since.isoformat()
+                        if recorded_since is not None
+                        else None
+                    ),
+                    "released": released,
+                    "skipped": skipped,
+                    "refused": refused,
+                },
+                reason=reason,
+                **audit_actor(actor),
+            )
+    finally:
+        # Also when the run stops on an error: each release committed in
+        # its own transaction, and a rerun skips it, so its players are
+        # told now or never. The error still propagates.
+        if batched:
+            schedule_release_notices(batched)
     return BulkReleaseResult(released=released, skipped=skipped, refused=refused)
