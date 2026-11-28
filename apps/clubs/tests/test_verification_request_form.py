@@ -146,7 +146,7 @@ def test_a_full_form_is_stored_and_answers_with_the_code_only() -> None:
     assert request.matches_per_month == 60
     assert request.submission_method == SubmissionMethod.PLATFORM
     assert request.platform_name == "Made-up Bracket App"
-    assert set(request.clubs.all()) == {first, second}
+    assert request.club_codes == [second.public_code, first.public_code]
     assert request.note == NOTE.strip()
     assert request.attests_honest_results
     assert request.attests_no_players_under_13
@@ -170,7 +170,7 @@ def test_the_website_note_and_clubs_are_optional() -> None:
     assert response.status_code == 201
     request = OrganizerVerificationRequest.objects.get()
     assert (request.website, request.note) == ("", "")
-    assert request.clubs.count() == 0
+    assert request.club_codes == []
 
 
 def test_a_statement_is_refused() -> None:
@@ -281,7 +281,7 @@ BAD_LINK = "Give an https link of at most 2000 characters."
             "note",
             "Remove control or invalid characters.",
         ),
-        ({"clubs": "C-MARKER"}, "clubs", "Name at most 20 clubs."),
+        ({"clubs": "C-MARKER"}, "clubs", "Give the clubs as a list of club codes."),
         ({"clubs": ["MARKER"]}, "clubs", UNKNOWN_CLUB),
         ({"clubs": [7]}, "clubs", UNKNOWN_CLUB),
     ],
@@ -452,4 +452,4 @@ def test_the_service_stores_named_clubs() -> None:
         organizer.pk, actor=admin, form=_form(club_codes=(club.public_code,))
     )
 
-    assert list(made.clubs.all()) == [club]
+    assert made.club_codes == [club.public_code]

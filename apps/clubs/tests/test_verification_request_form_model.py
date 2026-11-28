@@ -38,7 +38,7 @@ def test_a_new_request_has_fixed_defaults_for_the_automated_checks() -> None:
     assert request.listing_results == []
     assert request.accepted_evidence_level == ""
     assert request.event_links == []
-    assert list(request.clubs.all()) == []
+    assert request.club_codes == []
 
 
 def test_a_full_save_of_a_stale_organizer_never_writes_the_evidence_level() -> None:

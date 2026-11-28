@@ -8,6 +8,10 @@ one event link, so each open request with none is closed, with one
 ``form_changed``). The statement stays on the row for moderators. No
 email is sent: an admin may submit a new request on the new form.
 Insert only, which the audit log's append-only trigger allows.
+
+The request's new columns from 0011 have no database default, on
+purpose: code from before #372 still running during a deploy cannot
+insert a statement-only request after this migration has run.
 """
 
 from django.apps.registry import Apps

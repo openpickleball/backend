@@ -528,8 +528,9 @@ def request_organizer_verification(
     """Ask OPEN moderators to verify the Organizer. For an admin member
     with MFA.
 
-    The structured form (#372) is for moderators only, and nothing of it
-    is repeated in the answer. It needs at least one public event listing
+    The structured form (#372) is shown to moderators, and to the
+    submitting admin in their own data export; nothing of it is repeated
+    in the answer. It needs at least one public event listing
     and all three attestations. A named Club that does not exist gets 422
     on ``clubs``. A moderator decides; nothing is verified automatically.
     To be verified, the Organizer needs a grant from at least one Club it
@@ -565,6 +566,17 @@ def request_organizer_verification(
     except self_service.UnknownClub:
         # Deleted after the check above.
         _unknown_club()
+    except self_service.InvalidRequestForm:
+        # The schema refuses these first; a 422, never a 500, if they drift.
+        raise NinjaValidationError(
+            [
+                {
+                    "loc": ("body",),
+                    "type": "invalid",
+                    "msg": self_service.FORM_INVALID_MESSAGE,
+                }
+            ]
+        ) from None
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:

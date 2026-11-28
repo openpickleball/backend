@@ -87,7 +87,8 @@ from apps.clubs.verification_requests import (
     NotAllowedToCloseRequest,
     close_verification_request,
     evidence_level_met,
-    granted_club_ids,
+    granted_club_codes,
+    shared_admin_codes,
 )
 from apps.players.models import Player
 
@@ -526,6 +527,11 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
             self.message_user(request, f"{count} organizer(s) {done}.")
 
 
+def _club_codes(request: OrganizerVerificationRequest) -> list[str]:
+    codes = request.club_codes if isinstance(request.club_codes, list) else []
+    return [str(code) for code in codes]
+
+
 def _checked_at(at: Any) -> str:
     return f", {at.astimezone(UTC).isoformat()} (UTC)" if at is not None else ""
 
@@ -735,7 +741,7 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
             {
                 "fields": (
                     "organizer_code",
-                    "website",
+                    "website_display",
                     "event_links_display",
                     "events_per_month",
                     "matches_per_month",
@@ -808,6 +814,12 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
     def is_open(self, request: OrganizerVerificationRequest) -> bool:
         return request.is_open
 
+    @admin.display(description="Website")
+    def website_display(self, request: OrganizerVerificationRequest) -> str:
+        """Escaped text, never a live link (Django renders a read-only URL
+        field as one)."""
+        return request.website or "-"
+
     @admin.display(description="Event listings")
     def event_links_display(self, request: OrganizerVerificationRequest) -> SafeString:
         """Each link as escaped text, one per line, never a live link."""
@@ -818,26 +830,32 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
 
     @admin.display(description="Clubs")
     def clubs_display(self, request: OrganizerVerificationRequest) -> str:
-        """The named Clubs by OPEN Code."""
-        codes = sorted(request.clubs.values_list("public_code", flat=True))
-        return ", ".join(codes) or "-"
+        """The named Clubs by OPEN Code, as the request stores them."""
+        return ", ".join(_club_codes(request)) or "-"
 
     @admin.display(description="Checklist")
     def moderator_checklist(self, request: OrganizerVerificationRequest) -> SafeString:
         """What the request gives, and the evidence level it meets now
         (``evidence_level_met``, the rule ``verify_organizer`` uses)."""
-        granted = granted_club_ids(request)
+        granted = granted_club_codes(request)
+        shared = shared_admin_codes(request)
         clubs = format_html_join(
             "",
-            "<li>{}: {}</li>",
+            "<li>{}: {}; {}: {}</li>",
             (
                 (
-                    club.public_code,
+                    code,
                     "allowed this organizer"
-                    if club.pk in granted
+                    if code in granted
                     else "has not allowed this organizer",
+                    code,
+                    # Information only: a grant the Organizer may have made
+                    # itself. It changes no evidence level.
+                    "shares an admin with this organizer"
+                    if code in shared
+                    else "shares no admin with this organizer",
                 )
-                for club in request.clubs.order_by("public_code")
+                for code in sorted(_club_codes(request))
             ),
         )
         attested = (
@@ -845,15 +863,21 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
             and request.attests_no_players_under_13
             and request.attests_void_and_unverify
         )
-        level = evidence_level_met(request)
         links = request.event_links if isinstance(request.event_links, list) else []
+        if request.closed_at is not None:
+            status = format_html("<li>{}</li>", "Status: Closed")
+        else:
+            level = evidence_level_met(request)
+            status = format_html(
+                "<li>Evidence level met now: {}</li>",
+                level.label if level is not None else "Not enough to verify",
+            )
         return format_html(
             "<ul><li>Event listings given: {}</li>"
             "<li>Named clubs:<ul>{}</ul></li>"
             "<li>Attestations: {}</li>"
             "<li>Domain check: {}{}</li>"
-            "<li>Listing check: {}{}</li>"
-            "<li>Evidence level met now: {}</li></ul>",
+            "<li>Listing check: {}{}</li>{}</ul>",
             len(links),
             clubs or format_html("<li>{}</li>", "None"),
             "all given" if attested else "missing",
@@ -861,7 +885,7 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
             _checked_at(request.domain_checked_at),
             request.get_listing_check_display(),
             _checked_at(request.listings_checked_at),
-            level.label if level is not None else "Not enough to verify",
+            status,
         )
 
     @audited_by_service

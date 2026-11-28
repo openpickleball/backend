@@ -484,7 +484,6 @@ def _verification_requests(account: "_User") -> list[ExportVerificationRequestOu
     rows = (
         OrganizerVerificationRequest.objects.filter(pk__in=ids)
         .select_related("organizer")
-        .prefetch_related("clubs")
         .order_by("created_at", "pk")
     )
     return [
@@ -502,7 +501,10 @@ def _verification_requests(account: "_User") -> list[ExportVerificationRequestOu
                 else None
             ),
             platform_name=row.platform_name,
-            clubs=sorted(club.public_code for club in row.clubs.all()),
+            clubs=sorted(
+                str(code)
+                for code in (row.club_codes if isinstance(row.club_codes, list) else [])
+            ),
             note=row.note,
             attests_honest_results=row.attests_honest_results,
             attests_no_players_under_13=row.attests_no_players_under_13,

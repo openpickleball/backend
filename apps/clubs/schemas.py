@@ -36,8 +36,10 @@ from apps.clubs.verification_requests import (
     EVENTS_PER_MONTH_MAX,
     LINK_MAX_LENGTH,
     MATCHES_PER_MONTH_MAX,
+    NOTE_ALLOWED,
     NOTE_MAX_LENGTH,
     PLATFORM_NAME_MAX_LENGTH,
+    has_refused_characters,
     https_link,
 )
 from apps.public_ids.codes import CodeType, normalize
@@ -60,11 +62,10 @@ _PLATFORM_TOO_LONG = (
 )
 _NOTE_TOO_LONG = f"Keep the note to {NOTE_MAX_LENGTH} characters or fewer."
 _CLUBS_TOO_MANY = f"Name at most {CLUBS_MAX} clubs."
+_CLUBS_NOT_A_LIST = "Give the clubs as a list of club codes."
 _CLUB_UNKNOWN = "Choose an existing club."
 _CLUB_TWICE = "Name each club once."
 _ATTESTATION = "Confirm this to send the request."
-# A note may have line breaks and tabs.
-_NOTE_ALLOWED = frozenset({"\n", "\r", "\t"})
 
 
 def _has_refused(value: str, allowed: frozenset[str] = frozenset()) -> bool:
@@ -306,20 +307,24 @@ _matches_per_month = _whole_number(MATCHES_PER_MONTH_MAX)
 
 
 class OrganizerVerificationRequestIn(Schema):
-    """A request that moderators verify the Organizer (#372, ADR 0064),
-    for moderators only. It never asks for a phone number, a street
+    """A request that moderators verify the Organizer (#372, ADR 0064).
+    Moderators see it, and the submitting admin gets it in their own data
+    export; no one else does. It never asks for a phone number, a street
     address, an ID document, or payment.
 
     - ``website``: optional, an ``https`` link to the Organizer's public
       website or social page (empty means none).
     - ``event_links``: 1 to 5 ``https`` links to public event listings,
-      past or upcoming.
+      past or upcoming. A link has an ASCII host (give an
+      internationalized one in its punycode form, ``xn--``), no user name
+      or password, and no whitespace or control, format, or separator
+      character anywhere.
     - ``events_per_month``, ``matches_per_month``: expected numbers, 0 to
       1000 and 0 to 100000.
     - ``submission_method``: ``csv``, ``platform``, or
       ``own_integration``; ``platform_name`` (1 to 100 characters) only
       with ``platform``.
-    - ``clubs``: up to 20 OPEN Codes of the Clubs it runs events for,
+    - ``clubs``: a list of up to 20 OPEN Codes of the Clubs it runs events for,
       each named once and existing. A named Club's grant to the
       Organizer is evidence for verification.
     - ``note``: optional, at most 1000 characters, line breaks and tabs
@@ -391,7 +396,7 @@ class OrganizerVerificationRequestIn(Schema):
             raise PydanticCustomError("required", _PLATFORM_REQUIRED)
         if len(value) > PLATFORM_NAME_MAX_LENGTH:
             raise PydanticCustomError("too_long", _PLATFORM_TOO_LONG)
-        if _has_refused(value):
+        if has_refused_characters(value):
             raise PydanticCustomError("invalid_characters", _CONTROL_CHARACTER)
         return value
 
@@ -402,7 +407,9 @@ class OrganizerVerificationRequestIn(Schema):
         as an unknown one (the operation checks that they exist)."""
         if value is None:
             return []
-        if not isinstance(value, list) or len(value) > CLUBS_MAX:
+        if not isinstance(value, list):
+            raise PydanticCustomError("list_type", _CLUBS_NOT_A_LIST)
+        if len(value) > CLUBS_MAX:
             raise PydanticCustomError("clubs", _CLUBS_TOO_MANY)
         codes = []
         for item in value:
@@ -422,7 +429,7 @@ class OrganizerVerificationRequestIn(Schema):
         value = value.strip()
         if len(value) > NOTE_MAX_LENGTH:
             raise PydanticCustomError("too_long", _NOTE_TOO_LONG)
-        if _has_refused(value, _NOTE_ALLOWED):
+        if has_refused_characters(value, NOTE_ALLOWED):
             raise PydanticCustomError("invalid_characters", _CONTROL_CHARACTER)
         return value
 

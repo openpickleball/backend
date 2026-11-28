@@ -193,7 +193,8 @@ def verification_request(
         organizer=organizer, **fields
     )
     named = list(clubs) if clubs is not None else [ClubFactory.create()]
-    request.clubs.set(named)
+    request.club_codes = [club.public_code for club in named]
+    request.save(update_fields=["club_codes"])
     if grant:
         for club in named:
             ClubOrganizerGrant.objects.get_or_create(club=club, organizer=organizer)

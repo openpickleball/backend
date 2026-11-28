@@ -182,10 +182,14 @@ def seed(*, players: int) -> SeedSummary:
         clubs.append(club)
     for index in range(ORGANIZERS):
         organizer: Organizer = OrganizerFactory.create()
-        verification_request(
-            organizer,
-            clubs=[c for i, c in enumerate(clubs) if i % ORGANIZERS == index],
-        )
+        # Every Organizer names, and is granted by, at least one Club: Club
+        # i goes to Organizer i % ORGANIZERS (the Club matches below use
+        # that grant), and an Organizer no Club reaches that way names
+        # Club index % CLUBS.
+        named = [c for i, c in enumerate(clubs) if i % ORGANIZERS == index]
+        if not named:
+            named = [clubs[index % len(clubs)]]
+        verification_request(organizer, clubs=named)
         verify(organizer)
         member = OrganizerMemberFactory.create(organizer=organizer)
         start, end = _event_dates(rng, today)

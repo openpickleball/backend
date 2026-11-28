@@ -92,7 +92,8 @@ def test_the_request_page_shows_every_field_and_the_checklist() -> None:
         platform_name=PLATFORM,
         note=NOTE,
     )
-    request.clubs.add(named)
+    request.club_codes = [granted.public_code, named.public_code]
+    request.save(update_fields=["club_codes"])
 
     page = _page(_client(_moderator()), request)
 

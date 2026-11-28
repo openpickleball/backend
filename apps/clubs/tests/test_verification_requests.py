@@ -133,7 +133,7 @@ def test_blank_free_text_clears_only_that_organizers() -> None:
     assert request.note == ""
     # The counts, method, Clubs, and attestations stay: not free text.
     assert request.events_per_month == 4
-    assert request.clubs.count() == 1
+    assert len(request.club_codes) == 1
     assert request.attests_honest_results is True
     assert other.statement == "Other made-up text."
     assert other.note != ""

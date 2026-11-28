@@ -297,16 +297,23 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
     # verified and this is empty. Every verification clears it, so each
     # starts a new trial; only the daily task apps.clubs.trials sets it.
     trial_ended_at = models.DateTimeField(null=True, blank=True, editable=False)
-    # A longer trial a moderator gave at verification, in days. Empty means
-    # the ORGANIZER_TRIAL_DAYS setting.
+    # The trial's length a moderator gave at verification, in days: at
+    # least the shortest trial for the evidence level, which a basic
+    # verification always stores (#372). Empty means the
+    # ORGANIZER_TRIAL_DAYS setting (a strong verification with no longer
+    # trial, or one from before #372).
     trial_days = models.PositiveIntegerField(null=True, blank=True, editable=False)
     # The evidence level the moderator accepted for the current
     # verification (#372, ADR 0064); empty while unverified.
+    # The database default keeps an insert that does not name the column
+    # (code from before #372, during a deploy) working.
     evidence_level = models.CharField(
         max_length=10,
         choices=EvidenceLevel.choices,
         blank=True,
         editable=False,
+        default="",
+        db_default="",
         error_messages=_CHOICE_MESSAGES,
     )
 
@@ -983,9 +990,11 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
         error_messages=_CHOICE_MESSAGES,
     )
     platform_name = models.CharField(max_length=100, blank=True)
-    # The Clubs the Organizer says it runs events for. Only a current
-    # ClubOrganizerGrant from one of them counts as evidence.
-    clubs = models.ManyToManyField(Club, blank=True, related_name="+")
+    # The canonical OPEN Codes of the Clubs the Organizer says it runs
+    # events for. Codes, not links: a Club delete keeps them (a code is
+    # never issued again, ADR 0008). Only a current ClubOrganizerGrant
+    # from one of them counts as evidence.
+    club_codes = models.JSONField(default=list, blank=True)
     note = models.TextField(blank=True)
     attests_honest_results = models.BooleanField(default=False)
     attests_no_players_under_13 = models.BooleanField(default=False)

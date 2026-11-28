@@ -96,8 +96,10 @@ from apps.clubs.verification_requests import (
     EVENT_LINKS_MAX,
     EVENTS_PER_MONTH_MAX,
     MATCHES_PER_MONTH_MAX,
+    NOTE_ALLOWED,
     NOTE_MAX_LENGTH,
     PLATFORM_NAME_MAX_LENGTH,
+    free_text_ok,
     https_link,
 )
 from apps.emails.services import queue_email
@@ -160,9 +162,11 @@ class UnknownClub(ValueError):
 class VerificationRequestForm:
     """The structured verification request (#372, ADR 0064).
 
-    ``club_codes`` are canonical Club OPEN Codes. Text is already trimmed
-    by the caller (the API schema); ``request_verification`` checks the
-    event links, the attestations, and the other limits again.
+    ``club_codes`` are canonical Club OPEN Codes. The caller (the API
+    schema) trims the text; ``request_verification`` refuses text that is
+    not trimmed, and checks the event links, the attestations, the note
+    and platform name (length and characters), and the other limits
+    again, by the schema's own rules.
     """
 
     event_links: tuple[str, ...]
@@ -616,8 +620,8 @@ def _check_form(form: VerificationRequestForm) -> None:
         or form.submission_method not in SubmissionMethod.values
         or (form.website and https_link(form.website) != form.website)
         or platform != bool(form.platform_name)
-        or len(form.platform_name) > PLATFORM_NAME_MAX_LENGTH
-        or len(form.note) > NOTE_MAX_LENGTH
+        or not free_text_ok(form.platform_name, max_length=PLATFORM_NAME_MAX_LENGTH)
+        or not free_text_ok(form.note, max_length=NOTE_MAX_LENGTH, allowed=NOTE_ALLOWED)
         or len(form.club_codes) > CLUBS_MAX
         or len(set(form.club_codes)) != len(form.club_codes)
     ):
@@ -652,17 +656,23 @@ def request_verification(
 
     ``InvalidRequestForm`` for a form with no event link, a link that is
     not ``https``, a missing attestation, or another broken limit, before
-    any lock. ``UnknownClub`` when a named Club does not exist, and
-    ``NotFound`` for an actor who is not an admin member. ``Conflict``
+    any lock. ``NotFound`` for an actor who is not an admin member,
+    checked first without locks (so a non-admin holds no Club row) and
+    again under the Organizer lock. ``UnknownClub`` when a named Club does
+    not exist. ``Conflict``
     when it is already verified or has an open request. Records one
     ``organizer_verification_request.create`` event with the Organizer's
     OPEN Code only. Changes nothing about verification.
     """
     _check_form(form)
+    # Read without locks, so a non-admin holds no Club row; the full check
+    # runs again under the Organizer lock (_admin_organizer).
+    if actor.pk is None or not _is_admin(actor.pk, organizer_id):
+        raise NotFound
     with transaction.atomic():
-        if actor.pk is None or not hold_active_account(actor.pk):
+        if not hold_active_account(actor.pk):
             raise NotFound
-        club_ids = _hold_clubs(form.club_codes)
+        _hold_clubs(form.club_codes)
         organizer = _admin_organizer(organizer_id, actor)
         if organizer.is_verified:
             raise Conflict(ALREADY_VERIFIED_MESSAGE)
@@ -682,8 +692,8 @@ def request_verification(
             attests_honest_results=True,
             attests_no_players_under_13=True,
             attests_void_and_unverify=True,
+            club_codes=list(form.club_codes),
         )
-        request.clubs.set(club_ids)
         record_event(
             action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CREATE,
             target=request,

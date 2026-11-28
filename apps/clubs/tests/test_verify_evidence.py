@@ -18,6 +18,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.models import (
     CheckState,
+    Club,
     ClubOrganizerGrant,
     EvidenceLevel,
     Organizer,
@@ -312,7 +313,9 @@ def test_verifying_again_after_an_unverify_needs_a_new_request() -> None:
     with pytest.raises(VerificationEvidenceRefused, match="no open verification"):
         verify_organizer(organizer, actor=_verifier(), evidence_level="basic")
 
-    verification_request(organizer, clubs=list(request.clubs.all()))
+    verification_request(
+        organizer, clubs=list(Club.objects.filter(public_code__in=request.club_codes))
+    )
     verify_organizer(organizer, actor=_verifier(), evidence_level="basic")
     assert Organizer.objects.get(pk=organizer.pk).is_verified
 
