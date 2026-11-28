@@ -403,7 +403,8 @@ def run_verification_checks(request_id: int) -> bool:
     Returns False and writes nothing when the request is missing or
     closed, when its website, event links, or token changed while the
     checks ran (Account deletion may have blanked them), or when a newer
-    run (one that started later) stored its result meanwhile. Each check
+    run (one that started later) stored its result meanwhile, or when
+    neither check ran (no website and no links). Each check
     time is when this run started. Every network
     step runs with no lock held. Then, in one transaction, it locks only
     the request row (``verify_organizer`` takes the Organizer, then the
@@ -421,6 +422,9 @@ def run_verification_checks(request_id: int) -> bool:
     # Taken before the network, so a later run's time is always later.
     started = timezone.now()
     outcome = run_checks(website, list(links), token)
+    if outcome.domain_check is None and outcome.listing_check is None:
+        # No website and no links: nothing ran, so nothing is written.
+        return False
     with transaction.atomic():
         locked = (
             OrganizerVerificationRequest.objects.select_for_update()
@@ -458,8 +462,7 @@ def run_verification_checks(request_id: int) -> bool:
             locked.listings_checked_at = started
             locked.listing_results = outcome.listing_results
             fields += ["listing_check", "listings_checked_at", "listing_results"]
-        if fields:
-            locked.save(update_fields=fields)
+        locked.save(update_fields=fields)
         record_event(
             action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CHECK,
             target=locked,
