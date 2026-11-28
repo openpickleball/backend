@@ -1,6 +1,6 @@
 """SECURITY_TXT_CONTACT and SECURITY_TXT_CANONICAL (issue #105).
 
-Both are optional. Unset or empty, the contact is mailto:info@openpb.org,
+Both are optional. Unset or empty, the contact is mailto:security@openpb.org,
 the address the organization security policy names, and the canonical URL
 is '' (the view builds it from the request). A contact must be a mailto:
 URI or an https URL (http too with DEBUG on). A canonical URL must be an
@@ -21,7 +21,7 @@ from config.tests.test_settings import BASE_DIR, LOCAL_DEBUG, PRODUCTION_LIKE, _
 
 CONTACT = "SECURITY_TXT_CONTACT"
 CANONICAL = "SECURITY_TXT_CANONICAL"
-DEFAULT_CONTACT = "mailto:info@openpb.org"
+DEFAULT_CONTACT = "mailto:security@openpb.org"
 
 # A made-up host that must never appear in any output.
 MARKER = "sectxt-q7z.example.org"
