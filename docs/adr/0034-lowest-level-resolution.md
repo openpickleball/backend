@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-24
-- Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#371: during an Organizer's trial, and for its trial matches afterwards, the Organizer does not settle disputes or vouch on them; the players vouch for a trial match's holds as for a self-reported match, and a dispute on it ends by withdrawal or expiry)
+- Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#371: during an Organizer's trial the Organizer does not settle disputes or vouch on any of its Event matches, and never on its trial matches; the players vouch for a trial match's holds as for a self-reported match)
 
 ## Context
 

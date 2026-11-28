@@ -52,7 +52,7 @@ Partner Application approval (#29) has no written review rules yet. Some applica
 ## Consequences
 
 - A wrongly verified Organizer cannot move ratings with fake matches until players on both teams confirm them or a moderator releases them.
-- During the trial, and for trial matches afterwards, the Organizer cannot settle disputes or vouch on them, since settling a dispute as confirmed is confirming alone. Its players vouch for a trial match's holds as for a self-reported match, and a dispute on it ends by withdrawal or expiry.
+- During the trial the Organizer cannot settle disputes or vouch on any of its Event matches, and it never can for its trial matches, since settling a dispute as confirmed is confirming alone. Its players vouch for a trial match's holds as for a self-reported match. A dispute on any of these matches ends by withdrawal or expiry, and a hold on one of its Event matches recorded before this verification ends by a void or the hold period.
 - A new Organizer's results count later than today, and before launch a moderator must release most of them by hand.
 - Moderators review structured evidence that a program has already checked, so reviews are faster and more alike.
 - A grassroots Organizer with no domain can still be verified. It waits longer in its trial.
