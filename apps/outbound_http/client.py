@@ -15,21 +15,40 @@ service. The rules (ADR 0065):
   and the Host header, so a changed DNS answer cannot redirect it.
 - No redirects are followed, nothing is retried, timeouts and the body
   limit come from settings, and no proxy is used.
+- ``OUTBOUND_HTTP_TOTAL_TIMEOUT_SECONDS`` bounds the whole exchange
+  (connect, TLS, headers, and body) by the wall clock: a timer shuts the
+  socket down, so a server that drips bytes or sends endless interim
+  responses cannot hold a worker. Name resolution is not under it: it is
+  bounded by the system resolver's timeout and the calling task's Celery
+  time limit, since a resolver call cannot be stopped without leaving a
+  thread behind.
+- urllib3 percent-encodes some characters in the target (``[`` becomes
+  ``%5B``). A ``%`` not followed by two hex digits is refused, because
+  urllib3 would encode every ``%`` in the target.
 - Errors and log lines carry a fixed reason code, never the URL or an
-  address: webhook URLs often hold secrets.
+  address: webhook URLs often hold secrets. urllib3's own log records for
+  these requests, which name the target, host, and address, are dropped
+  (``install_log_filter``, run from the app's ``ready()``).
 """
 
+import contextlib
+import contextvars
 import http.client
 import logging
+import re
 import socket
-from collections.abc import Mapping
-from dataclasses import dataclass
+import ssl
+import threading
+import time
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field
 from enum import StrEnum
 from ipaddress import IPv4Address, IPv6Address
 from urllib.parse import urlsplit
 
 import certifi
 import urllib3
+import urllib3.connection
 from django.conf import settings
 from urllib3.exceptions import (
     HTTPError as Urllib3HTTPError,
@@ -53,6 +72,32 @@ _LABEL_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-")
 _MAX_HOST_LENGTH = 253
 _MAX_LABEL_LENGTH = 63
 _READ_CHUNK_BYTES = 64 * 1024
+_MAX_PORT_DIGITS = 5
+_BAD_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+# RFC 9110 token characters, for header names.
+_TOKEN_CHARACTERS = frozenset(
+    "!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+)
+# Visible ASCII, space, and tab, for header values.
+_VALUE_CHARACTERS = frozenset(chr(c) for c in range(0x20, 0x7F)) | {"\t"}
+# Headers the client sets or that only the HTTP layer may set.
+_CLIENT_OWNED_HEADERS = frozenset(
+    {"host", "accept-encoding", "content-length", "transfer-encoding", "connection"}
+)
+_BODILESS_STATUSES = frozenset({204, 304})
+# The loggers urllib3 writes to. Their records name the request target,
+# host, and address, so records for this client's requests are dropped.
+URLLIB3_LOGGERS = (
+    "urllib3",
+    "urllib3.connection",
+    "urllib3.connectionpool",
+    "urllib3.poolmanager",
+    "urllib3.response",
+    "urllib3.util.retry",
+    "urllib3.util.ssl_",
+    "urllib3.contrib.pyopenssl",
+    "urllib3.http2.connection",
+)
 
 
 class RefusalReason(StrEnum):
@@ -106,8 +151,9 @@ class Destination:
 
     host: str
     port: int
-    target: str
-    ip_literal: IPAddress | None
+    # Left out of the repr: webhook secrets live in the path and query.
+    target: str = field(repr=False)
+    ip_literal: IPAddress | None = None
 
     @property
     def host_header(self) -> str:
@@ -115,10 +161,41 @@ class Destination:
         return host if self.port == HTTPS_PORT else f"{host}:{self.port}"
 
 
+class ResponseHeaders(Mapping[str, str]):
+    """Read-only response headers. Keys are lowercase; lookups ignore case.
+
+    A header the server sent more than once is joined with ", ".
+    """
+
+    __slots__ = ("_items",)
+
+    def __init__(self, source: Mapping[str, str]) -> None:
+        items: dict[str, str] = {}
+        for name in source:
+            key = name.lower()
+            value = source[name]
+            items[key] = f"{items[key]}, {value}" if key in items else value
+        self._items = items
+
+    def __getitem__(self, key: str) -> str:
+        if not isinstance(key, str):
+            raise KeyError(key)
+        return self._items[key.lower()]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._items)
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    def __repr__(self) -> str:
+        return f"ResponseHeaders({self._items!r})"
+
+
 @dataclass(frozen=True, slots=True)
 class OutboundResponse:
     status: int
-    headers: Mapping[str, str]
+    headers: ResponseHeaders
     body: bytes
 
 
@@ -215,6 +292,8 @@ def validate_url(url: str) -> Destination:
         raise _refuse(RefusalReason.SYNTAX) from None
     if not f"{parts.path}{parts.query}{parts.fragment}".isascii():
         raise _refuse(RefusalReason.SYNTAX)
+    if _BAD_ESCAPE.search(parts.path) or _BAD_ESCAPE.search(parts.query):
+        raise _refuse(RefusalReason.SYNTAX)
     if parts.scheme != "https":
         raise _refuse(RefusalReason.SCHEME)
     authority = parts.netloc
@@ -229,7 +308,12 @@ def validate_url(url: str) -> Destination:
     port = HTTPS_PORT
     if port_part:
         digits = port_part[1:]
-        if port_part[0] != ":" or not digits.isdigit() or not digits.isascii():
+        if (
+            port_part[0] != ":"
+            or not digits.isascii()
+            or not digits.isdigit()
+            or len(digits) > _MAX_PORT_DIGITS
+        ):
             raise _refuse(RefusalReason.PORT)
         port = int(digits)
     if port not in _allowed_ports():
@@ -287,20 +371,147 @@ def validate_destination(url: str) -> Destination:
     return destination
 
 
+_HEADER_REFUSED = "A request header name or value is not allowed."
+_HEADER_OWNED = (
+    "Host, Accept-Encoding, Content-Length, Transfer-Encoding, and "
+    "Connection are set by the outbound client."
+)
+
+
 def _check_request_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
-    checked = dict(headers or {})
-    if any(name.lower() == "host" for name in checked):
-        raise ValueError("The Host header is set by the outbound client.")
+    """Copy the caller's headers, refusing unsafe or client-owned ones.
+
+    The errors never name the header or its value, which may be a secret.
+    """
+    checked: dict[str, str] = {}
+    for name, value in (headers or {}).items():
+        if (
+            not isinstance(name, str)
+            or not isinstance(value, str)
+            or not name
+            or not set(name) <= _TOKEN_CHARACTERS
+            or not set(value) <= _VALUE_CHARACTERS
+        ):
+            raise ValueError(_HEADER_REFUSED)
+        if name.lower() in _CLIENT_OWNED_HEADERS:
+            raise ValueError(_HEADER_OWNED)
+        checked[name] = value
     return checked
 
 
-def _read_body(response: urllib3.BaseHTTPResponse, limit: int) -> bytes:
+# Set while this client's request runs, in its thread or task.
+_IN_REQUEST: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "outbound_http_in_request", default=False
+)
+_DEADLINE: contextvars.ContextVar["_Deadline | None"] = contextvars.ContextVar(
+    "outbound_http_deadline", default=None
+)
+
+
+class _DropOwnRequests(logging.Filter):
+    """Drop urllib3's records for this client's requests; keep all others."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not _IN_REQUEST.get()
+
+
+_LOG_FILTER = _DropOwnRequests()
+
+
+def install_log_filter() -> None:
+    """Put the filter on every urllib3 logger. Safe to call more than once.
+
+    A logger's filters see only the records it creates, not its children's,
+    so each module logger gets the filter, including any not listed that
+    exists already.
+    """
+    names = set(URLLIB3_LOGGERS) | {
+        name
+        for name in logging.root.manager.loggerDict
+        if name == "urllib3" or name.startswith("urllib3.")
+    }
+    for name in sorted(names):
+        log = logging.getLogger(name)
+        if _LOG_FILTER not in log.filters:
+            log.addFilter(_LOG_FILTER)
+
+
+class _Deadline:
+    """A wall-clock limit on one request. When it passes, a timer shuts
+    the connection's socket down, which ends any blocked read.
+
+    It keeps a duplicate of each socket's descriptor: TLS takes over the
+    original socket object, but shutting down the duplicate still ends
+    the connection, during the TLS handshake too.
+    """
+
+    def __init__(self, seconds: float) -> None:
+        self._ends = time.monotonic() + seconds
+        self._lock = threading.Lock()
+        self._sockets: list[socket.socket] = []
+        self.expired = False
+        self._timer = threading.Timer(seconds, self._expire)
+        self._timer.daemon = True
+
+    def start(self) -> None:
+        self._timer.start()
+
+    def cancel(self) -> None:
+        self._timer.cancel()
+        with self._lock:
+            for sock in self._sockets:
+                sock.close()
+            self._sockets.clear()
+
+    def track(self, sock: socket.socket) -> None:
+        with self._lock:
+            duplicate = sock.dup()
+            self._sockets.append(duplicate)
+            if self.expired:
+                _shut(duplicate)
+
+    def passed(self) -> bool:
+        return self.expired or time.monotonic() >= self._ends
+
+    def _expire(self) -> None:
+        with self._lock:
+            self.expired = True
+            for sock in self._sockets:
+                _shut(sock)
+
+
+def _shut(sock: socket.socket) -> None:
+    # The reader in the other thread then sees the end of the stream.
+    with contextlib.suppress(OSError):
+        sock.shutdown(socket.SHUT_RDWR)
+
+
+class _DeadlineHTTPSConnection(urllib3.connection.HTTPSConnection):
+    """urllib3's connection, with its socket handed to the request's deadline."""
+
+    def _new_conn(self) -> socket.socket:
+        sock = super()._new_conn()
+        deadline = _DEADLINE.get()
+        if deadline is not None:
+            deadline.track(sock)
+        return sock
+
+
+def _has_no_body(method: str, status: int) -> bool:
+    return method == "HEAD" or 100 <= status < 200 or status in _BODILESS_STATUSES
+
+
+def _read_body(
+    response: urllib3.BaseHTTPResponse, limit: int, deadline: _Deadline
+) -> bytes:
     length = response.headers.get("content-length")
     if length is not None and length.strip().isdigit() and int(length) > limit:
         raise ResponseTooLarge
     chunks: list[bytes] = []
     total = 0
     while total <= limit:
+        if deadline.passed():
+            raise _timed_out()
         chunk = response.read(
             min(_READ_CHUNK_BYTES, limit + 1 - total), decode_content=False
         )
@@ -313,20 +524,48 @@ def _read_body(response: urllib3.BaseHTTPResponse, limit: int) -> bytes:
     return b"".join(chunks)
 
 
-def _failure(error: Exception) -> OutboundRequestFailed:
+def _wrapped(error: BaseException) -> BaseException | None:
+    """The error a urllib3 ProtocolError wraps, if any."""
+    if len(error.args) > 1 and isinstance(error.args[1], BaseException):
+        return error.args[1]
+    return error.__cause__ or error.__context__
+
+
+def _reason(error: BaseException) -> FailureReason:
     # NewConnectionError subclasses urllib3's TimeoutError, so it comes first.
     if isinstance(error, (NewConnectionError, ConnectionError)):
-        reason = FailureReason.CONNECTION
-    elif isinstance(error, (Urllib3TimeoutError, TimeoutError)):
-        reason = FailureReason.TIMEOUT
-    elif isinstance(error, SSLError):
-        reason = FailureReason.TLS
-    elif isinstance(error, (ProtocolError, http.client.HTTPException)):
-        reason = FailureReason.PROTOCOL
-    else:
-        reason = FailureReason.CONNECTION
+        return FailureReason.CONNECTION
+    if isinstance(error, (Urllib3TimeoutError, TimeoutError)):
+        return FailureReason.TIMEOUT
+    if isinstance(error, (SSLError, ssl.SSLError)):
+        return FailureReason.TLS
+    if isinstance(error, ProtocolError):
+        # With retries off, urllib3 wraps a reset or abort in ProtocolError.
+        inner = _wrapped(error)
+        if isinstance(inner, ssl.SSLError):
+            return FailureReason.TLS
+        if isinstance(inner, OSError):
+            return FailureReason.CONNECTION
+        return FailureReason.PROTOCOL
+    if isinstance(error, http.client.HTTPException):
+        return FailureReason.PROTOCOL
+    return FailureReason.CONNECTION
+
+
+def _failure(error: BaseException, deadline: _Deadline) -> OutboundRequestFailed:
+    if deadline.passed():
+        return _timed_out()
+    reason = _reason(error)
     logger.warning("Outbound request failed: %s.", reason)
     return OutboundRequestFailed(reason)
+
+
+def _timed_out() -> OutboundRequestFailed:
+    logger.warning("Outbound request failed: %s.", FailureReason.TIMEOUT)
+    return OutboundRequestFailed(FailureReason.TIMEOUT)
+
+
+_TRANSPORT_ERRORS = (Urllib3HTTPError, OSError, http.client.HTTPException)
 
 
 def request(
@@ -338,9 +577,11 @@ def request(
 ) -> OutboundResponse:
     """Send one request under the rules above and return the response.
 
-    A 3xx response is returned as it is, never followed. Raises
-    ``DestinationRefused`` before any connection, ``OutboundRequestFailed``
-    for a timeout, TLS, or connection error, and ``ResponseTooLarge``.
+    A 3xx response is returned as it is, never followed. A HEAD, 1xx,
+    204, or 304 response has no body. Raises ``DestinationRefused`` before
+    any connection, ``OutboundRequestFailed`` for a timeout (including the
+    total deadline), TLS, or connection error, ``ResponseTooLarge``, and
+    ``ValueError`` (with fixed text) for a bad method or header.
     """
     if method not in ALLOWED_METHODS:
         raise ValueError("Unsupported method for the outbound client.")
@@ -365,33 +606,62 @@ def request(
         assert_hostname=destination.host,
         server_hostname=None if is_literal else destination.host,
     )
+    pool.ConnectionCls = _DeadlineHTTPSConnection
+    deadline = _Deadline(settings.OUTBOUND_HTTP_TOTAL_TIMEOUT_SECONDS)
+    in_request = _IN_REQUEST.set(True)
+    deadline_token = _DEADLINE.set(deadline)
+    deadline.start()
     try:
-        try:
-            response = pool.urlopen(
-                method,
-                destination.target,
-                body=body,
-                headers=request_headers,
-                retries=False,
-                redirect=False,
-                preload_content=False,
-                decode_content=False,
-            )
-        except (Urllib3HTTPError, OSError, http.client.HTTPException) as error:
-            raise _failure(error) from None
-        try:
+        return _exchange(pool, method, destination, request_headers, body, deadline)
+    finally:
+        deadline.cancel()
+        _DEADLINE.reset(deadline_token)
+        pool.close()
+        _IN_REQUEST.reset(in_request)
+
+
+def _exchange(
+    pool: urllib3.HTTPSConnectionPool,
+    method: str,
+    destination: Destination,
+    headers: dict[str, str],
+    body: bytes | None,
+    deadline: _Deadline,
+) -> OutboundResponse:
+    try:
+        response = pool.urlopen(
+            method,
+            destination.target,
+            body=body,
+            headers=headers,
+            retries=False,
+            redirect=False,
+            preload_content=False,
+            decode_content=False,
+        )
+    except _TRANSPORT_ERRORS as error:
+        raise _failure(error, deadline) from None
+    try:
+        if deadline.expired:
+            # The timer shut the socket while headers arrived, so they
+            # may be cut short.
+            raise _timed_out()
+        if _has_no_body(method, response.status):
+            content = b""
+        else:
             try:
                 content = _read_body(
-                    response, settings.OUTBOUND_HTTP_MAX_RESPONSE_BYTES
+                    response, settings.OUTBOUND_HTTP_MAX_RESPONSE_BYTES, deadline
                 )
-            except (Urllib3HTTPError, OSError, http.client.HTTPException) as error:
-                raise _failure(error) from None
-        finally:
-            response.release_conn()
-        return OutboundResponse(
-            status=response.status,
-            headers=dict(response.headers),
-            body=content,
-        )
+            except _TRANSPORT_ERRORS as error:
+                raise _failure(error, deadline) from None
     finally:
-        pool.close()
+        response.release_conn()
+    if deadline.expired:
+        # The timer shut the socket, so the body may be cut short.
+        raise _timed_out()
+    return OutboundResponse(
+        status=response.status,
+        headers=ResponseHeaders(response.headers),
+        body=content,
+    )

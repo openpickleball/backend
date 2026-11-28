@@ -1601,6 +1601,11 @@ OUTBOUND_HTTP_ALLOWED_PORTS: tuple[int, ...] = ()
 # Seconds to wait for the connection (TCP and TLS), then for each read.
 OUTBOUND_HTTP_CONNECT_TIMEOUT_SECONDS = 3
 OUTBOUND_HTTP_READ_TIMEOUT_SECONDS = 5
+# Seconds the whole exchange (connect, TLS, headers, and body) may take
+# by the wall clock, so a server that drips bytes cannot hold a worker.
+# Name resolution is outside it: the system resolver's timeout and the
+# calling task's time limit bound it.
+OUTBOUND_HTTP_TOTAL_TIMEOUT_SECONDS = 15
 # A larger response body raises ResponseTooLarge instead of being read.
 OUTBOUND_HTTP_MAX_RESPONSE_BYTES = 1024 * 1024
 
