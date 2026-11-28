@@ -15,6 +15,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.clubs.models import (
     ClubOrganizerGrant,
     ClubRole,
+    ClubRoleKind,
     EvidenceLevel,
     MemberRole,
     OrganizerMember,
@@ -52,7 +53,7 @@ def test_a_club_sharing_an_admin_is_named_and_the_level_is_unchanged() -> None:
     shared, separate = ClubFactory.create_batch(2)
     request = _request(club_codes=[shared.public_code, separate.public_code])
     person = UserFactory.create()
-    ClubRole.objects.create(club=shared, account=person)
+    ClubRole.objects.create(club=shared, account=person, role=ClubRoleKind.ADMIN)
     OrganizerMember.objects.create(
         organizer=request.organizer, account=person, role=MemberRole.ADMIN
     )
