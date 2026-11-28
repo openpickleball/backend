@@ -50,5 +50,9 @@
 # its single-use download key (ADR 0051).
 /apps/exports/ @openpickleball/maintainers
 
+# The SSRF-safe outbound HTTP client: every request to a URL a partner
+# or organizer gives (ADR 0065).
+/apps/outbound_http/ @openpickleball/maintainers
+
 # CI, the DCO check, and this file.
 /.github/ @openpickleball/maintainers
