@@ -59,13 +59,21 @@ States and transitions:
   ``match.bulk_void`` Audit Event for the run.
 - ``void_submitter_matches``: the same for every match one submitter (an
   Account or a Partner Application) recorded on or after a date.
+- ``release_submission_batch`` and ``release_organizer_matches`` (#371,
+  ADR 0064): a moderator confirms the pending trial matches of one
+  Submission Batch, or of one Organizer's Events recorded on or after a
+  date, each in its own transaction with its own ``match.confirm`` Audit
+  Event (``after.rule = "trial_release"``) and one ``match.bulk_release``
+  Audit Event for the run. A moderator who played in a match, or who is a
+  member of its Organizer, never releases it.
 
 Moderators do not review single matches (#273, ADR 0034): they never
 confirm, resolve, edit, or void one match, and no flag is resolved by a
-moderator. Their only match action is the bulk void, which applies
+moderator. Their only match actions are the bulk void and the bulk
+release of trial matches (#371), which apply
 ``apps.matches.permissions.moderates`` to each match: a match whose
 correction chain holds the moderator's own Player is refused, and so is
-a match an open flag links to such a match, since voiding it would end
+a match an open flag links to such a match when voiding it would end
 that hold (#326).
 
 Each service checks permission first and raises ``MatchActionDenied``
@@ -165,6 +173,7 @@ from apps.players.models import Player
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
+    from apps.clubs.models import Organizer
     from apps.partners.models import PartnerApplication
 
 logger = logging.getLogger(__name__)
@@ -1877,3 +1886,202 @@ def _bulk_void(
             **audit_actor(actor),
         )
     return BulkVoidResult(voided=voided, skipped=skipped, refused=refused)
+
+
+_RELEASE_REASON = "Give a reason for the bulk release."
+_UNSAVED_RELEASE_TARGET = "Save the submission batch or organizer before releasing."
+TRIAL_RELEASE_RULE = "trial_release"
+
+
+@dataclass(frozen=True)
+class BulkReleaseResult:
+    """What a bulk release did, as counts of trial matches (#371).
+
+    ``released``: confirmed by this run. ``skipped``: no longer pending
+    (confirmed, disputed, or voided), including one changed by someone
+    else while the run went on. ``refused``: the actor may not release it
+    (``moderates`` is False, or the actor is a member of the match's
+    Organizer), or stopped being a moderator partway through the run.
+    """
+
+    released: int
+    skipped: int
+    refused: int
+
+
+def trial_batch_matches(batch: SubmissionBatch) -> QuerySet[Match]:
+    """The trial matches of ``batch``, by the batch link, in row order."""
+    return Match.objects.filter(
+        submission_batch_id=batch.pk, organizer_trial=True
+    ).order_by("pk")
+
+
+def trial_organizer_matches(
+    organizer: "Organizer", recorded_since: date
+) -> QuerySet[Match]:
+    """The trial matches on ``organizer``'s Events recorded (``created_at``,
+    UTC) on or after ``recorded_since``, in row order. Read only."""
+    start = datetime.combine(recorded_since, time.min, tzinfo=UTC)
+    return Match.objects.filter(
+        event__organizer_id=organizer.pk,
+        organizer_trial=True,
+        created_at__gte=start,
+    ).order_by("pk")
+
+
+def _check_release(actor: Actor, reason: str) -> None:
+    """Refuse anyone but a moderator first, then a blank reason."""
+    if not is_moderator(actor):
+        raise MatchActionDenied
+    if not reason.strip():
+        raise ValueError(_RELEASE_REASON)
+
+
+def release_submission_batch(
+    batch: SubmissionBatch, *, actor: Actor, reason: str
+) -> BulkReleaseResult:
+    """A moderator confirms every pending trial match of ``batch`` (#371).
+
+    Anyone but a moderator (``is_moderator``) gets ``MatchActionDenied``
+    before anything is read or written. Then a blank ``reason``, and a
+    batch that is unsaved, built in memory, or has no stored row, raise
+    ``ValueError`` (fixed text) before any match is read. Only trial
+    matches (``organizer_trial``) are found, by the batch link. See
+    ``_bulk_release`` for how each is released and what is recorded.
+    """
+    _check_release(actor, reason)
+    if not _stored(batch, SubmissionBatch):
+        raise ValueError(_UNSAVED_RELEASE_TARGET)
+    return _bulk_release(
+        trial_batch_matches(batch),
+        actor=actor,
+        reason=reason,
+        target=batch,
+        scope="batch",
+        recorded_since=None,
+    )
+
+
+def release_organizer_matches(
+    organizer: "Organizer",
+    *,
+    recorded_since: date,
+    actor: Actor,
+    reason: str,
+) -> BulkReleaseResult:
+    """A moderator confirms every pending trial match on ``organizer``'s
+    Events recorded on or after ``recorded_since`` (``created_at``, UTC).
+
+    The same checks as ``release_submission_batch``, in the same order;
+    an Organizer with no stored row raises ``ValueError``.
+    """
+    from apps.clubs.models import Organizer
+
+    _check_release(actor, reason)
+    if not _stored(organizer, Organizer):
+        raise ValueError(_UNSAVED_RELEASE_TARGET)
+    return _bulk_release(
+        trial_organizer_matches(organizer, recorded_since),
+        actor=actor,
+        reason=reason,
+        target=organizer,
+        scope="organizer",
+        recorded_since=recorded_since,
+    )
+
+
+def _releases(actor: Actor, match: Match) -> bool:
+    """True when ``actor`` may release ``match`` as moderator.
+
+    ``moderates`` (a moderator with no Player in its correction chain),
+    and not a member of the match's Event's Organizer: an Organizer's
+    member never releases its own trial matches. Read from the database.
+    """
+    if not moderates(actor, match):
+        return False
+    return not OrganizerMember.objects.filter(
+        account_id=getattr(actor, "pk", None),
+        organizer__events__matches__pk=match.pk,
+    ).exists()
+
+
+def _release_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
+    """Confirm one pending trial match of a bulk release, in its own
+    transaction.
+
+    A moderator who may not release it (``_releases``) gets
+    ``MatchActionDenied`` before anything is read. Under the match's
+    lineup and row locks, a match that is not a pending trial match
+    raises ``MatchStateError``. Otherwise it is confirmed with one
+    ``match.confirm`` Audit Event (the moderator, the run's reason, and
+    ``after.rule = "trial_release"``) and ``match_confirmed``.
+    """
+    if not _releases(actor, match):
+        raise MatchActionDenied
+    with transaction.atomic():
+        locked = _lock(match)
+        if locked.status != MatchStatus.PENDING or not locked.organizer_trial:
+            raise MatchStateError
+        before = _set_status(locked, MatchStatus.CONFIRMED)
+        after = snapshot(locked, ["status"])
+        after["rule"] = TRIAL_RELEASE_RULE
+        record_event(
+            action=AuditAction.MATCH_CONFIRM,
+            target=locked,
+            before=before,
+            after=after,
+            reason=reason,
+            **audit_actor(actor),
+        )
+        match_confirmed.send(sender=Match, match=locked)
+
+
+def _bulk_release(
+    matches: QuerySet[Match],
+    *,
+    actor: Actor,
+    reason: str,
+    target: "SubmissionBatch | Organizer",
+    scope: str,
+    recorded_since: date | None,
+) -> BulkReleaseResult:
+    """Release each match through ``_release_as_moderator``, then record
+    the run.
+
+    A match that is not pending in the list counts as skipped without a
+    call. Each other match is released in its own transaction, so never
+    call this inside an outer ``transaction.atomic()``. ``MatchStateError``
+    counts as skipped, and ``MatchActionDenied`` as refused. Then one
+    ``match.bulk_release`` Audit Event, recorded every run, names the
+    target, the scope, the date, and the three counts, with the reason.
+    """
+    released = skipped = refused = 0
+    for match in list(matches):
+        if match.status != MatchStatus.PENDING:
+            skipped += 1
+            continue
+        try:
+            _release_as_moderator(match, actor=actor, reason=reason)
+        except MatchStateError:
+            skipped += 1
+        except MatchActionDenied:
+            refused += 1
+        else:
+            released += 1
+    with transaction.atomic():
+        record_event(
+            action=AuditAction.MATCH_BULK_RELEASE,
+            target=target,
+            after={
+                "scope": scope,
+                "recorded_since": (
+                    recorded_since.isoformat() if recorded_since is not None else None
+                ),
+                "released": released,
+                "skipped": skipped,
+                "refused": refused,
+            },
+            reason=reason,
+            **audit_actor(actor),
+        )
+    return BulkReleaseResult(released=released, skipped=skipped, refused=refused)
