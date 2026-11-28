@@ -104,6 +104,7 @@ class ListingReason(StrEnum):
     REDIRECT = "redirect"
     STATUS = "status"
     REFUSED = "refused"
+    UNSUPPORTED_LINK = "unsupported_link"
     DNS = "dns"
     TIMEOUT = "timeout"
     TLS = "tls"
@@ -119,6 +120,7 @@ _REASON_TEXT: dict[str, str] = {
     ListingReason.REDIRECT: "redirected",
     ListingReason.STATUS: "answered",
     ListingReason.REFUSED: "address not allowed",
+    ListingReason.UNSUPPORTED_LINK: "link form not supported by the check",
     ListingReason.DNS: "name not found",
     ListingReason.TIMEOUT: "timed out",
     ListingReason.TLS: "secure connection failed",
@@ -132,6 +134,11 @@ _FAILURE_REASONS: dict[FailureReason, ListingReason] = {
     FailureReason.CONNECTION: ListingReason.CONNECTION,
     FailureReason.PROTOCOL: ListingReason.PROTOCOL,
 }
+
+
+_UNSUPPORTED_REFUSALS = frozenset(
+    {RefusalReason.SYNTAX, RefusalReason.PORT, RefusalReason.CREDENTIALS}
+)
 
 
 def expected_value(token: str) -> str:
@@ -293,6 +300,9 @@ def _refusal(error: DestinationRefused) -> ListingReason:
         return ListingReason.NOT_HTTPS
     if error.reason == RefusalReason.DNS:
         return ListingReason.DNS
+    if error.reason in _UNSUPPORTED_REFUSALS:
+        # The link's form, not its address: refused before any lookup.
+        return ListingReason.UNSUPPORTED_LINK
     return ListingReason.REFUSED
 
 
