@@ -32,9 +32,16 @@ _NOT_TEXT = "Enter text."
 _ORGANIZER_MESSAGES = {"invalid": "Choose an existing organizer."}
 _ACCOUNT_MESSAGES = {"invalid": "Choose an existing account."}
 _CLUB_MESSAGES = {"invalid": "Choose an existing club."}
-# Written only by apps.clubs.services (verification and the trial start)
-# and apps.clubs.trials (the trial end, #371).
-VERIFICATION_FIELDS = ("verified_at", "verified_by", "trial_ended_at", "trial_days")
+# Written only by apps.clubs.services (verification, the trial start, and
+# the accepted evidence level, #372) and apps.clubs.trials (the trial end,
+# #371).
+VERIFICATION_FIELDS = (
+    "verified_at",
+    "verified_by",
+    "trial_ended_at",
+    "trial_days",
+    "evidence_level",
+)
 # The permission to verify and unverify an Organizer, which also lets a
 # moderator close Organizer Reports (apps.clubs.reports).
 VERIFY_PERMISSION = "clubs.verify_organizer"
@@ -199,6 +206,32 @@ class MemberRole(models.TextChoices):
     MATCH_MANAGER = "match_manager", "Match manager"
 
 
+class EvidenceLevel(models.TextChoices):
+    """The evidence a moderator accepted to verify an Organizer (#372,
+    ADR 0064). Only these two exist: a new one needs an ADR."""
+
+    # Domain or website control (a passed domain check, #373), plus basic.
+    STRONG = "strong", "Strong"
+    # A public event listing and a grant from a Club the request names.
+    BASIC = "basic", "Basic"
+
+
+class CheckState(models.TextChoices):
+    """Where an automated check on a Verification Request stands (#373)."""
+
+    NOT_RUN = "not_run", "Not run"
+    PASSED = "passed", "Passed"
+    FAILED = "failed", "Failed"
+
+
+class SubmissionMethod(models.TextChoices):
+    """How an Organizer will submit its results (#372)."""
+
+    CSV = "csv", "CSV upload"
+    PLATFORM = "platform", "A platform"
+    OWN_INTEGRATION = "own_integration", "Its own integration"
+
+
 class ClubRoleKind(models.TextChoices):
     """A role an Account holds at a Club. A Club has only admins (ADR 0021)."""
 
@@ -267,6 +300,15 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
     # A longer trial a moderator gave at verification, in days. Empty means
     # the ORGANIZER_TRIAL_DAYS setting.
     trial_days = models.PositiveIntegerField(null=True, blank=True, editable=False)
+    # The evidence level the moderator accepted for the current
+    # verification (#372, ADR 0064); empty while unverified.
+    evidence_level = models.CharField(
+        max_length=10,
+        choices=EvidenceLevel.choices,
+        blank=True,
+        editable=False,
+        error_messages=_CHOICE_MESSAGES,
+    )
 
     class Meta:
         permissions = (("verify_organizer", "Can verify or unverify an organizer"),)
@@ -290,10 +332,10 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         """Save, without writing verification on a full save.
 
         A full save of an existing Organizer writes every loaded field
-        except ``verified_at``, ``verified_by``, and the trial fields
-        (``trial_ended_at``, ``trial_days``, #371), so an instance loaded
-        before a verify, an unverify, or a trial end cannot write the old
-        values back. A
+        except ``verified_at``, ``verified_by``, the trial fields
+        (``trial_ended_at``, ``trial_days``, #371), and ``evidence_level``
+        (#372), so an instance loaded before a verify, an unverify, or a
+        trial end cannot write the old values back. A
         new Organizer must start unverified, so a copy of a verified one is
         refused before any code is issued.
 
@@ -906,9 +948,17 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     and close it only through ``apps.clubs.verification_requests``: a
     verify closes it, or a moderator closes it with a reason. A request
     changes nothing about verification. One open request per Organizer
-    (a partial unique constraint). ``statement`` is the member's short
-    account of what the Organizer runs, shown only to moderators in the
-    admin; Account deletion blanks it with the Organizer's name.
+    (a partial unique constraint).
+
+    The structured form (#372, ADR 0064) is the evidence a moderator
+    verifies on, shown only to moderators in the admin: a website, public
+    event listings, expected volume, how the Organizer will submit, the
+    Clubs it runs events for, a note, and three attestations. Account
+    deletion blanks the free-text fields with the Organizer's name.
+    ``statement`` is the old free-text form (ADR 0054), kept read-only on
+    closed old requests. The check fields are for the automated checks
+    (#373), which nothing sets yet; ``accepted_evidence_level`` is the
+    level the verify that closed it accepted.
     """
 
     organizer = models.ForeignKey(
@@ -917,8 +967,54 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
         related_name="verification_requests",
         error_messages=_ORGANIZER_MESSAGES,
     )
-    # Blank only after Account deletion removes it; the API requires one.
+    # The old form's text (ADR 0054). The new form has none; kept on old
+    # closed requests for moderators, blanked by Account deletion.
     statement = models.TextField(blank=True)
+    # The structured form (#372). Every request made since has at least
+    # one event link and all three attestations (request_verification).
+    website = models.URLField(max_length=2000, blank=True)
+    event_links = models.JSONField(default=list, blank=True)
+    events_per_month = models.PositiveIntegerField(null=True, blank=True)
+    matches_per_month = models.PositiveIntegerField(null=True, blank=True)
+    submission_method = models.CharField(
+        max_length=20,
+        choices=SubmissionMethod.choices,
+        blank=True,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    platform_name = models.CharField(max_length=100, blank=True)
+    # The Clubs the Organizer says it runs events for. Only a current
+    # ClubOrganizerGrant from one of them counts as evidence.
+    clubs = models.ManyToManyField(Club, blank=True, related_name="+")
+    note = models.TextField(blank=True)
+    attests_honest_results = models.BooleanField(default=False)
+    attests_no_players_under_13 = models.BooleanField(default=False)
+    attests_void_and_unverify = models.BooleanField(default=False)
+    # The automated checks (#373). Nothing sets them yet.
+    domain_token = models.CharField(max_length=100, blank=True)
+    domain_check = models.CharField(
+        max_length=10,
+        choices=CheckState.choices,
+        default=CheckState.NOT_RUN,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    domain_checked_at = models.DateTimeField(null=True, blank=True)
+    listing_check = models.CharField(
+        max_length=10,
+        choices=CheckState.choices,
+        default=CheckState.NOT_RUN,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    listings_checked_at = models.DateTimeField(null=True, blank=True)
+    # Per link results, never page content.
+    listing_results = models.JSONField(default=list, blank=True)
+    # The level the verify that closed it accepted (rule ``verified``).
+    accepted_evidence_level = models.CharField(
+        max_length=10,
+        choices=EvidenceLevel.choices,
+        blank=True,
+        error_messages=_CHOICE_MESSAGES,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     closed_at = models.DateTimeField(null=True, blank=True)
 
