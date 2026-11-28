@@ -103,7 +103,7 @@ def test_the_address_line_reads_the_same_domain() -> None:
 
 def test_an_ip_website_gives_no_domain_to_the_address_line() -> None:
     request = verification_request(website="https://203.0.113.5/made-up")
-    admin = verify_login_address(UserFactory.create(email="made.up@203.0.113.5"))
+    admin = verify_login_address(UserFactory.create(email="made.up@example.com"))
     record_event(
         action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CREATE,
         target=request,
