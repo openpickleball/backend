@@ -181,11 +181,22 @@ def _destination(url: str) -> Destination | None:
 
 
 def website_domain(website: str) -> str | None:
-    """The website's host, lowercase, or None when there is no website,
-    the client refuses it, or the host is an IP address."""
+    """The domain: the ``https`` website's host only, lowercase, with one
+    trailing dot dropped, or None when there is no website, the host is
+    an IP address, or the client refuses the host. The rest of the URL
+    (path, query, port) plays no part: only ``https://<host>/`` is
+    checked, and the file is fetched on port 443. The domain check,
+    ``on_domain``, the address line, and repeat applicants all read it."""
     if not website:
         return None
-    destination = _destination(website)
+    try:
+        scheme = urlsplit(website).scheme
+    except ValueError:
+        return None
+    host = _link_host(website)
+    if scheme != "https" or host is None:
+        return None
+    destination = _destination(f"https://{host}/")
     if destination is None or destination.ip_literal is not None:
         return None
     return destination.host
@@ -249,7 +260,9 @@ def _link_host(url: object) -> str | None:
         host = urlsplit(url).hostname
     except ValueError:
         return None
-    return host.rstrip(".") or None if host else None
+    if not host:
+        return None
+    return host.removesuffix(".") or None
 
 
 def on_domain(host: str | None, domain: str) -> bool:
@@ -478,9 +491,11 @@ def address_on_website(request: OrganizerVerificationRequest) -> str:
     and on the website's host exactly: yes, no, no website, or unknown
     (no submitter found). Weaker evidence, for the moderator only: it
     never sets ``domain_check``, and the address is never shown."""
-    host = _link_host(request.website) if request.website else None
-    if host is None:
+    if not request.website:
         return ADDRESS_NO_WEBSITE
+    host = website_domain(request.website)
+    if host is None:
+        return ADDRESS_NO
     account_id = _submitter_id(request)
     account: _User | None = (
         get_user_model().objects.filter(pk=account_id).first()
@@ -519,7 +534,7 @@ _MEMBER_ACTIONS = (
 def _domain_organizer_ids(request: OrganizerVerificationRequest) -> set[int]:
     """Other Organizers with a request whose website or an event link is on
     this request's website host or a subdomain of it."""
-    domain = _link_host(request.website) if request.website else None
+    domain = website_domain(request.website)
     if domain is None:
         return set()
     # A text prefilter keeps the rows few; hosts are compared in Python.
