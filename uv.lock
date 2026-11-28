@@ -1438,7 +1438,7 @@ requires-dist = [
     { name = "openpickleball-engine", git = "https://github.com/openpickleball/engine?rev=v1.0.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.8" },
     { name = "redis", specifier = ">=8.1.0" },
-    { name = "sentry-sdk", specifier = ">=2.74,<4" },
+    { name = "sentry-sdk", specifier = ">=3.0.1,<4" },
     { name = "urllib3", specifier = ">=2.8,<3" },
     { name = "whitenoise", specifier = ">=6.12.0" },
 ]
