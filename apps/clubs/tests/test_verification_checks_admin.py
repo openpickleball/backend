@@ -231,7 +231,7 @@ def test_a_refused_organizer_on_the_same_domain_is_listed() -> None:
     # Closed by a verify, not refused.
     verify(OrganizerFactory.create())
 
-    applicants = repeat_applicants(request)
+    applicants = repeat_applicants(request, viewer=_moderator())
 
     assert applicants == sorted(
         [
@@ -246,14 +246,14 @@ def test_a_parent_domain_is_not_a_match() -> None:
     request, _ = _submitted("https://events.example.com/")
     _refused("https://example.com/")
 
-    assert repeat_applicants(request) == []
+    assert repeat_applicants(request, viewer=_moderator()) == []
 
 
 def test_no_website_matches_no_domain() -> None:
     request, _ = _submitted(website="")
     _refused("https://example.com/")
 
-    assert repeat_applicants(request) == []
+    assert repeat_applicants(request, viewer=_moderator()) == []
 
 
 def test_a_closed_unflagged_organizer_is_not_listed() -> None:
@@ -261,7 +261,7 @@ def test_a_closed_unflagged_organizer_is_not_listed() -> None:
     clean = verification_request(website="https://example.com/clean")
     OrganizerMemberFactory.create(organizer=clean.organizer, account=admin)
 
-    assert repeat_applicants(request) == []
+    assert repeat_applicants(request, viewer=_moderator()) == []
 
 
 def test_a_current_member_of_an_unverified_organizer_is_listed() -> None:
@@ -276,7 +276,7 @@ def test_a_current_member_of_an_unverified_organizer_is_listed() -> None:
     OrganizerMemberFactory.create(organizer=other, account=admin)
     unverify_organizer(other, actor=_verifier(), reason="Made-up reason.")
 
-    [applicant] = repeat_applicants(request)
+    [applicant] = repeat_applicants(request, viewer=_moderator())
 
     assert applicant == RepeatApplicant(
         other.public_code, False, True, False, False, True
@@ -298,7 +298,7 @@ def test_a_past_member_from_the_audit_events_is_listed() -> None:
         reason=OrganizerReportReason.values[0],
     )
 
-    [applicant] = repeat_applicants(request)
+    [applicant] = repeat_applicants(request, viewer=_moderator())
 
     assert applicant == RepeatApplicant(
         reported.public_code, False, False, True, False, True
@@ -322,9 +322,10 @@ def test_a_past_member_of_this_organizer_links_to_their_current_one() -> None:
         reason=OrganizerReportReason.values[0],
     )
 
-    assert [applicant.organizer for applicant in repeat_applicants(request)] == [
-        elsewhere.public_code
-    ]
+    assert [
+        applicant.organizer
+        for applicant in repeat_applicants(request, viewer=_moderator())
+    ] == [elsewhere.public_code]
 
 
 def test_the_page_lists_repeat_applicants_by_code_only() -> None:
