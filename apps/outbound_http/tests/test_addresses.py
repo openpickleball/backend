@@ -61,6 +61,20 @@ REFUSED = [
     # Teredo, refused outright
     "2001::1",
     "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+    # IPv4-translated (::ffff:0:0:0/96), embedding 127.0.0.1, 10.0.0.1,
+    # and a public address: refused outright.
+    "::ffff:0:7f00:1",
+    "::ffff:0:a00:1",
+    "::ffff:0:808:808",
+    # Every IPv4-mapped and IPv4-compatible form, public or not.
+    "::ffff:8.8.8.8",
+    "::8.8.8.8",
+    # Outside 2000::/3 global unicast.
+    "5f00::1",
+    "4000::1",
+    "8000::1",
+    "e000::1",
+    "1::1",
 ]
 
 ALLOWED = [
@@ -69,7 +83,6 @@ ALLOWED = [
     "93.184.215.14",
     "2606:4700:4700::1111",
     "2a00:1450:4001:81c::200e",
-    "::ffff:8.8.8.8",
     "64:ff9b::808:808",
 ]
 

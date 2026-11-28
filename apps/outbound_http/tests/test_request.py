@@ -300,6 +300,22 @@ def test_oversized_content_length_raises_before_reading(
             FailureReason.CONNECTION,
         ),
         (ProtocolError("hooks.example.com reset"), FailureReason.PROTOCOL),
+        # What urllib3 raises with retries off when the peer resets or
+        # closes the connection: a ProtocolError wrapping the OSError.
+        (
+            ProtocolError(
+                "Connection aborted.", ConnectionResetError("reset by 93.184.215.14")
+            ),
+            FailureReason.CONNECTION,
+        ),
+        (
+            ProtocolError("Connection aborted.", BrokenPipeError("hooks.example.com")),
+            FailureReason.CONNECTION,
+        ),
+        (
+            ProtocolError("Connection aborted.", OSError("hooks.example.com")),
+            FailureReason.CONNECTION,
+        ),
         (ConnectionResetError("reset by 93.184.215.14"), FailureReason.CONNECTION),
         (TimeoutError("hooks.example.com"), FailureReason.TIMEOUT),
         (OSError("hooks.example.com"), FailureReason.CONNECTION),

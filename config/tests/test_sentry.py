@@ -761,3 +761,45 @@ def test_recompute_ratings_checks_in(sentry_on: None) -> None:
     assert [c["status"] for c in check_ins] == ["in_progress", "ok"]
     assert {c["monitor_slug"] for c in check_ins} == {"recompute-ratings"}
     assert check_ins[0]["monitor_config"]["max_runtime"] == 60
+
+
+# The outbound HTTP client (#120): urllib3's records name hosts, addresses,
+# and request targets, where webhook secrets live, and Sentry's trace
+# headers would go to partner and organizer hosts.
+
+URLLIB3_LOGGERS = [
+    "urllib3",
+    "urllib3.connection",
+    "urllib3.connectionpool",
+    "urllib3.response",
+    "urllib3.util.retry",
+    "urllib3.poolmanager",
+]
+
+
+@pytest.mark.parametrize("name", URLLIB3_LOGGERS)
+def test_urllib3_records_are_not_sent(sentry_on: None, name: str) -> None:
+    logging.getLogger(name).error(
+        "Failed to parse headers (url=https://%s/deliver/s3cr3t?token=%s)",
+        MARKER,
+        TOKEN,
+    )
+    logging.getLogger(name).warning("Certificate did not match %s", MARKER)
+    sentry_sdk.get_client().flush()
+
+    assert _items("event") == []
+    assert _items("log") == []
+    assert MARKER not in _everything_sent()
+
+
+def test_trace_headers_go_to_no_outbound_host(sentry_on: None) -> None:
+    from sentry_sdk.tracing_utils import should_propagate_trace
+
+    sentry_client = sentry_sdk.get_client()
+    assert list(sentry_client.options["trace_propagation_targets"]) == []
+    for url in (
+        "https://hooks.example.com/deliver",
+        f"https://{MARKER}/x",
+        "https://api.openpb.org/",
+    ):
+        assert should_propagate_trace(sentry_client, url) is False
