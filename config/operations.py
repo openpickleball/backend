@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 from functools import wraps
 from typing import Any
 
+from django.conf import settings
 from django.db import connection, transaction
 from django.db.models import Count, Max, Min, Q
 from kombu import Connection
@@ -227,7 +228,8 @@ def _email_outbox() -> EmailOutbox:
 
 
 def _queue_names() -> tuple[str, ...]:
-    return tuple(queue.name for queue in celery_app.amqp.queues.values())
+    """The four queues, as settings declare them (static, so it cannot fail)."""
+    return tuple(str(queue.name) for queue in settings.CELERY_TASK_QUEUES)
 
 
 def _broker_connection() -> Connection:
