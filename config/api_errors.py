@@ -62,7 +62,9 @@ upload's size limit) is "too_large".
 
 A request a throttle refuses (ninja's `Throttled`, an `HttpError`, see
 `config/throttling.py`) returns 429 with code "throttled", ninja's fixed
-text, and no items. ninja sets the `Retry-After` header.
+text, and no items. ninja sets the `Retry-After` header; for a `Throttled`
+an operation raises itself (a per-Organizer limit, #373), the handler sets
+it from the exception's wait.
 
 These handlers do not see a wrong method on a known path (ninja answers with
 a plain-text 405) or a path that matches no operation (Django's 404 page).
@@ -70,6 +72,7 @@ Unexpected exceptions keep ninja's default handler, which re-raises when
 DEBUG is off so Django's own 500 handling applies.
 """
 
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -77,7 +80,7 @@ from django.core.exceptions import NON_FIELD_ERRORS
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import Http404, HttpRequest, HttpResponse
 from ninja import NinjaAPI, Schema
-from ninja.errors import AuthenticationError, HttpError, ValidationError
+from ninja.errors import AuthenticationError, HttpError, Throttled, ValidationError
 
 from apps.matches.permissions import MatchActionDenied, MatchPermissionDenied
 from apps.matches.services import (
@@ -223,7 +226,12 @@ def install_error_handlers(api: NinjaAPI) -> None:
             message=str(exc),
             errors=[],
         )
-        return _respond(api, request, exc.status_code, body)
+        response = _respond(api, request, exc.status_code, body)
+        # A limit an operation counts itself (#373) raises Throttled with
+        # its wait; ninja sets the header only for its own throttles.
+        if isinstance(exc, Throttled) and exc.wait is not None:
+            response["Retry-After"] = str(math.ceil(exc.wait))
+        return response
 
     @api.exception_handler(MFARequired)
     def on_mfa_required(request: HttpRequest, exc: MFARequired) -> HttpResponse:
