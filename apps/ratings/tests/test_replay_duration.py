@@ -44,7 +44,7 @@ def _request() -> None:
 
 def _fake_clock(monkeypatch: pytest.MonkeyPatch, *readings: float) -> None:
     values: Iterator[float] = iter(readings)
-    monkeypatch.setattr(services.time, "monotonic", lambda: next(values))
+    monkeypatch.setattr(services, "monotonic", lambda: next(values))
 
 
 def test_a_replay_stores_a_non_negative_duration() -> None:
