@@ -54,6 +54,7 @@ from apps.clubs.models import (
     OrganizerReport,
     OrganizerReportReason,
     OrganizerVerificationRequest,
+    SubmissionMethod,
 )
 from apps.clubs.schemas import OrganizerMembershipOut, OrganizerTrialOut
 from apps.exports.schemas import (
@@ -77,8 +78,10 @@ from apps.exports.schemas import (
     ExportSessionOut,
     ExportSubmissionBatchOut,
     ExportSubmittedMatchOut,
+    ExportVerificationRequestOut,
     ExportVouchOut,
     OAuthRecordKind,
+    VerificationRequestStatus,
     _RatingDetail,
 )
 from apps.matches.models import (
@@ -137,6 +140,7 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         organizer_memberships=_memberships(account),
         club_roles=_club_roles(account),
         organizer_reports=_organizer_reports(account),
+        organizer_verification_requests=_verification_requests(account),
         partner_applications=_partner_applications(account),
         oauth=_oauth(account),
         audit_events=_audit_events(account, player),
@@ -456,6 +460,58 @@ def _organizer_reports(account: "_User") -> list[ExportOrganizerReportOut]:
         ExportOrganizerReportOut(
             organizer=row.organizer.public_code,
             reason=OrganizerReportReason(row.reason),
+            created_at=row.created_at,
+            closed_at=row.closed_at,
+        )
+        for row in rows
+    ]
+
+
+def _verification_requests(account: "_User") -> list[ExportVerificationRequestOut]:
+    """The verification requests the Account submitted (#372): those whose
+    create event it made. No requester field exists (ADR 0054), so other
+    admins of the Organizer do not get them. Never the old statement,
+    the close reason or closer, the check results, or the accepted level.
+    """
+    target_ids = AuditEvent.objects.filter(
+        action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CREATE,
+        actor_user_id=account.pk,
+        target_content_type=ContentType.objects.get_for_model(
+            OrganizerVerificationRequest
+        ),
+    ).values_list("target_object_id", flat=True)
+    ids = [int(value) for value in target_ids if str(value).isdigit()]
+    rows = (
+        OrganizerVerificationRequest.objects.filter(pk__in=ids)
+        .select_related("organizer")
+        .prefetch_related("clubs")
+        .order_by("created_at", "pk")
+    )
+    return [
+        ExportVerificationRequestOut(
+            organizer=row.organizer.public_code,
+            website=row.website,
+            event_links=[str(link) for link in row.event_links]
+            if isinstance(row.event_links, list)
+            else [],
+            events_per_month=row.events_per_month,
+            matches_per_month=row.matches_per_month,
+            submission_method=(
+                SubmissionMethod(row.submission_method)
+                if row.submission_method
+                else None
+            ),
+            platform_name=row.platform_name,
+            clubs=sorted(club.public_code for club in row.clubs.all()),
+            note=row.note,
+            attests_honest_results=row.attests_honest_results,
+            attests_no_players_under_13=row.attests_no_players_under_13,
+            attests_void_and_unverify=row.attests_void_and_unverify,
+            status=(
+                VerificationRequestStatus.OPEN
+                if row.closed_at is None
+                else VerificationRequestStatus.CLOSED
+            ),
             created_at=row.created_at,
             closed_at=row.closed_at,
         )

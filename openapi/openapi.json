@@ -375,6 +375,13 @@
             "title": "Organizer Reports",
             "type": "array"
           },
+          "organizer_verification_requests": {
+            "items": {
+              "$ref": "#/components/schemas/ExportVerificationRequestOut"
+            },
+            "title": "Organizer Verification Requests",
+            "type": "array"
+          },
           "partner_applications": {
             "items": {
               "$ref": "#/components/schemas/ExportPartnerApplicationOut"
@@ -457,6 +464,7 @@
           "organizer_memberships",
           "club_roles",
           "organizer_reports",
+          "organizer_verification_requests",
           "partner_applications",
           "oauth",
           "audit_events"
@@ -1914,6 +1922,126 @@
           "submitted_at"
         ],
         "title": "ExportSubmittedMatchOut",
+        "type": "object"
+      },
+      "ExportVerificationRequestOut": {
+        "description": "A verification request the Account submitted (#372, ADR 0054 as\namended): the form as sent and whether it is open. Never the old\nstatement, the close reason, who closed it, the automated check\nresults, or the evidence level a moderator accepted.",
+        "properties": {
+          "attests_honest_results": {
+            "title": "Attests Honest Results",
+            "type": "boolean"
+          },
+          "attests_no_players_under_13": {
+            "title": "Attests No Players Under 13",
+            "type": "boolean"
+          },
+          "attests_void_and_unverify": {
+            "title": "Attests Void And Unverify",
+            "type": "boolean"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "clubs": {
+            "description": "The named Clubs' OPEN Codes.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Clubs",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "event_links": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Event Links",
+            "type": "array"
+          },
+          "events_per_month": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Events Per Month"
+          },
+          "matches_per_month": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matches Per Month"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "organizer": {
+            "description": "The Organizer's OPEN Code.",
+            "title": "Organizer",
+            "type": "string"
+          },
+          "platform_name": {
+            "title": "Platform Name",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/VerificationRequestStatus"
+          },
+          "submission_method": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubmissionMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "website": {
+            "title": "Website",
+            "type": "string"
+          }
+        },
+        "required": [
+          "organizer",
+          "website",
+          "event_links",
+          "events_per_month",
+          "matches_per_month",
+          "submission_method",
+          "platform_name",
+          "clubs",
+          "note",
+          "attests_honest_results",
+          "attests_no_players_under_13",
+          "attests_void_and_unverify",
+          "status",
+          "created_at",
+          "closed_at"
+        ],
+        "title": "ExportVerificationRequestOut",
         "type": "object"
       },
       "ExportVouchOut": {
@@ -3861,6 +3989,15 @@
         ],
         "title": "TeamConfirmationsOut",
         "type": "object"
+      },
+      "VerificationRequestStatus": {
+        "description": "Whether a verification request is still open.",
+        "enum": [
+          "open",
+          "closed"
+        ],
+        "title": "VerificationRequestStatus",
+        "type": "string"
       },
       "Visibility": {
         "description": "Who may see a profile detail. ``PRIVATE`` is the most restrictive.",

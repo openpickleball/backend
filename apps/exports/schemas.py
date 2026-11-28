@@ -18,7 +18,7 @@ from typing import Final, Literal
 from ninja import Field, Schema
 from pydantic import JsonValue
 
-from apps.clubs.models import ClubRoleKind, OrganizerReportReason
+from apps.clubs.models import ClubRoleKind, OrganizerReportReason, SubmissionMethod
 from apps.clubs.schemas import OrganizerMembershipOut
 from apps.matches.models import (
     ConfirmationDecision,
@@ -172,6 +172,36 @@ class ExportOrganizerReportOut(Schema):
     closed_at: datetime | None
 
 
+class VerificationRequestStatus(StrEnum):
+    """Whether a verification request is still open."""
+
+    OPEN = "open"
+    CLOSED = "closed"
+
+
+class ExportVerificationRequestOut(Schema):
+    """A verification request the Account submitted (#372, ADR 0054 as
+    amended): the form as sent and whether it is open. Never the old
+    statement, the close reason, who closed it, the automated check
+    results, or the evidence level a moderator accepted."""
+
+    organizer: str = Field(description="The Organizer's OPEN Code.")
+    website: str
+    event_links: list[str]
+    events_per_month: int | None
+    matches_per_month: int | None
+    submission_method: SubmissionMethod | None
+    platform_name: str
+    clubs: list[str] = Field(description="The named Clubs' OPEN Codes.")
+    note: str
+    attests_honest_results: bool
+    attests_no_players_under_13: bool
+    attests_void_and_unverify: bool
+    status: VerificationRequestStatus
+    created_at: datetime
+    closed_at: datetime | None
+
+
 class ExportPartnerApplicationOut(Schema):
     """A Partner Application the Account owns, never its secret or who
     approved it."""
@@ -321,6 +351,7 @@ class DataExportOut(Schema):
     organizer_memberships: list[OrganizerMembershipOut]
     club_roles: list[ExportClubRoleOut]
     organizer_reports: list[ExportOrganizerReportOut]
+    organizer_verification_requests: list[ExportVerificationRequestOut]
     partner_applications: list[ExportPartnerApplicationOut]
     oauth: list[ExportOAuthRecordOut]
     audit_events: list[ExportAuditEventOut]
