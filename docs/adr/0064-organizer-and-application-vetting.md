@@ -34,7 +34,7 @@ Partner Application approval (#29) has no written review rules yet. Some applica
 ### Automated checks (#373)
 
 - A program gathers evidence for the moderator: domain or website control through a token published as a DNS TXT record or a file under `/.well-known/`, whether each event listing answers and is on the Organizer's domain, earlier Organizers with the same domain or members that were refused, unverified, or reported, and which named Clubs have granted the Organizer.
-- Stale requests close after a set number of days. A verified Organizer goes back into the review queue when it adds an admin member or its unusual submission flags pass a threshold.
+- Stale requests close after a set number of days. A verified Organizer goes back into the review queue when it adds an admin member or its unusual submission flags pass a threshold. (Not part of #373: the amendment below moves both to a follow-up issue.)
 - No check verifies, refuses, unverifies, or closes a request for a reason of its own judgment. A person makes every approve, reject, and revoke decision, with a reason and an Audit Event.
 - Amendment (#373, the maintainer's decisions):
   - The checks run when a request is made and when an Organizer admin asks again, limited per Organizer per hour. There is no schedule. An admin reads the request's token and the check states through the API.
@@ -43,6 +43,7 @@ Partner Application approval (#29) has no written review rules yet. Some applica
   - The shared outbound client stays `https` only with no redirects (ADR 0065). An `http` link or a redirect is a failed result with a plain reason, and a redirect target's host is shown only when it is public.
   - The submitting admin's verified primary address on the website host is shown to the moderator as information only. It never sets the domain check.
   - Repeat applicants are information only. "Refused" is a request closed by a moderator, "reported" is any Organizer Report ever, "unverified" is any unverify, "same members" are current members plus past members the Audit Events record, and "same domain" is matched against other requests' website and event link hosts.
+  - A check run records one `organizer_verification_request.check` Audit Event (no actor, only the two check states), besides the request's `.create` and `.close` from ADR 0054. A run that checks nothing records none.
   - Stale request closing and re-review are not part of #373. They move to a follow-up issue, which first adds a way for a moderator to ask for information.
 
 ### A trial for every new Organizer (#371)

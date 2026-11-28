@@ -1001,7 +1001,9 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     attests_honest_results = models.BooleanField(default=False)
     attests_no_players_under_13 = models.BooleanField(default=False)
     attests_void_and_unverify = models.BooleanField(default=False)
-    # The automated checks (#373), written only by
+    # The automated checks (#373). request_verification sets domain_token
+    # (migration 0013 filled it on open requests made before); every other
+    # check field is written only by
     # apps.clubs.verification_checks.run_verification_checks.
     domain_token = models.CharField(max_length=100, blank=True)
     domain_check = models.CharField(

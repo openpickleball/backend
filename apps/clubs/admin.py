@@ -36,8 +36,12 @@ checklist from ``evidence_level_met``, the rule ``verify_organizer``
 uses, with the automated checks' results (#373): each event listing's
 result by position, whether the submitting admin's verified address is
 on the website host, and repeat applicants by OPEN Code. These are
-information only and change no evidence level. Nothing of the request is
-shown anywhere else.
+information only and change no evidence level, and the repeat applicants
+leave out every Organizer the viewer is a member of. Outside the admin,
+the Organizer's admin members read only the open request's creation
+time, domain token, and check states and times
+(``get_organizer_verification_request``, #373), never the form or the
+listing results, and the submitting admin's data export holds the form.
 """
 
 from collections.abc import Callable, Sequence
