@@ -19,6 +19,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 from kombu import Connection, Exchange, Queue
+from kombu.pidbox import Mailbox
 
 from apps.accounts.tests.admin import (
     age_mfa_steps,
@@ -41,7 +42,6 @@ from apps.ratings.tests.builders import saved_match
 from apps.ratings.tests.factories import make_history, make_replay, make_state
 from config import operations
 from config.admin import MFA_REQUIRED_MESSAGE
-from config.celery import app as celery_app
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -558,19 +558,42 @@ def test_no_worker_reply_means_no_queue_is_consumed(
 def test_worker_replies_name_the_consumed_queues(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class FakeInspect:
-        def active_queues(self) -> dict[str, list[dict[str, str]]]:
-            return {
-                "celery@made-up-a": [{"name": "default"}, {"name": "email"}],
-                "celery@made-up-b": [{"name": "ratings"}],
-            }
+    calls: list[dict[str, Any]] = []
 
-    monkeypatch.setattr(
-        operations, "_broker_connection", lambda: Connection("memory://")
-    )
-    monkeypatch.setattr(celery_app.control, "inspect", lambda **kwargs: FakeInspect())
+    def broadcast(self: Mailbox, command: str, **kwargs: Any) -> object:
+        calls.append({"command": command, "connection": self.connection, **kwargs})
+        return [
+            {"celery@made-up-a": [{"name": "default"}, {"name": "email"}]},
+            {"celery@made-up-b": [{"name": "ratings"}]},
+        ]
+
+    memory = Connection("memory://")
+    monkeypatch.setattr(operations, "_broker_connection", lambda: memory)
+    monkeypatch.setattr(Mailbox, "_broadcast", broadcast)
 
     assert _REAL_CONSUMING_QUEUES() == frozenset({"default", "email", "ratings"})
+    [call] = calls
+    assert call["command"] == "active_queues"
+    assert call["connection"] is memory
+    assert call["reply"] is True
+
+
+@pytest.mark.parametrize(
+    ("replies", "expected"),
+    [
+        (None, frozenset()),
+        ([], frozenset()),
+        ({"celery@made-up-a": [{"name": "default"}]}, frozenset()),
+        (["not a mapping", {"celery@made-up-a": [{"name": "email"}]}], {"email"}),
+        ([{"celery@made-up-a": "not a list"}], frozenset()),
+        ([{"celery@made-up-a": [{"routing_key": "x"}, {"name": 7}]}], frozenset()),
+        ([{"celery@made-up-a": ["webhooks", {"name": "ratings"}]}], {"ratings"}),
+    ],
+)
+def test_queue_names_are_read_from_raw_replies(
+    replies: object, expected: frozenset[str] | set[str]
+) -> None:
+    assert operations._queues_from_replies(replies) == frozenset(expected)
 
 
 # No personal data
