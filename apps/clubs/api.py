@@ -79,6 +79,7 @@ from apps.clubs.schemas import (
     OrganizerMembershipOut,
     OrganizerReportIn,
     OrganizerReportOut,
+    OrganizerTrialOut,
     OrganizerUpdateIn,
     OrganizerVerificationRequestIn,
     OrganizerVerificationRequestOut,
@@ -190,7 +191,8 @@ def list_my_organizers(request: HttpRequest) -> list[OrganizerMembershipOut]:
     Account's own role there. Ordered by OPEN Code. Empty for an Account
     with no memberships. No other member is listed. ``verified`` is the
     Organizer's state: acting for a verified Organizer also needs MFA on
-    the Account (ADR 0043).
+    the Account (ADR 0043). ``in_trial`` and ``trial`` show the verified
+    Organizer's trial and its progress (#371, ADR 0064).
     """
     account = request_account(request)
     return _memberships(account)
@@ -211,6 +213,8 @@ def _memberships(
             "organizer__public_code",
             "organizer__name",
             "organizer__verified_at",
+            "organizer__trial_ended_at",
+            "organizer__trial_days",
         )
         .annotate(
             verification_requested=Exists(
@@ -228,6 +232,8 @@ def _memberships(
             verified=membership.organizer.is_verified,
             verification_requested=membership.verification_requested,
             role=MemberRole(membership.role),
+            in_trial=membership.organizer.in_trial,
+            trial=OrganizerTrialOut.for_organizer(membership.organizer),
         )
         for membership in rows
     ]

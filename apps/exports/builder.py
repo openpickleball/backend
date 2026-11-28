@@ -55,7 +55,7 @@ from apps.clubs.models import (
     OrganizerReportReason,
     OrganizerVerificationRequest,
 )
-from apps.clubs.schemas import OrganizerMembershipOut
+from apps.clubs.schemas import OrganizerMembershipOut, OrganizerTrialOut
 from apps.exports.schemas import (
     FORMAT_VERSION,
     AuditActor,
@@ -422,6 +422,8 @@ def _memberships(account: "_User") -> list[OrganizerMembershipOut]:
             verified=row.organizer.is_verified,
             verification_requested=row.verification_requested,
             role=MemberRole(row.role),
+            in_trial=row.organizer.in_trial,
+            trial=OrganizerTrialOut.for_organizer(row.organizer),
         )
         for row in rows
     ]

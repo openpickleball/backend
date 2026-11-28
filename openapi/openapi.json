@@ -2690,8 +2690,12 @@
         "type": "object"
       },
       "OrganizerMembershipOut": {
-        "description": "One of the signed-in Account's own Organizer memberships.\n\n``organizer`` is the Organizer's OPEN Code, the value\n``EventCreateIn.organizer`` takes. ``name`` is the Organizer's name,\nshown only to its own members. ``verified`` says whether the Organizer\nis verified; it does not say whether the Account may act for it now\n(Organizer authority also needs MFA, ADR 0043).\n``verification_requested`` says whether a request that moderators\nverify it is open (#229). ``role`` is the Account's own role there.\nIt names no other member.",
+        "description": "One of the signed-in Account's own Organizer memberships.\n\n``organizer`` is the Organizer's OPEN Code, the value\n``EventCreateIn.organizer`` takes. ``name`` is the Organizer's name,\nshown only to its own members. ``verified`` says whether the Organizer\nis verified; it does not say whether the Account may act for it now\n(Organizer authority also needs MFA, ADR 0043).\n``verification_requested`` says whether a request that moderators\nverify it is open (#229). ``role`` is the Account's own role there.\n``in_trial`` says whether the verified Organizer is in its trial\n(#371, ADR 0064): its matches count only once a player on each team\nconfirms them. ``trial`` is the trial's progress while it lasts, else\nnull. It names no other member.",
         "properties": {
+          "in_trial": {
+            "title": "In Trial",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -2702,6 +2706,16 @@
           },
           "role": {
             "$ref": "#/components/schemas/MemberRole"
+          },
+          "trial": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrganizerTrialOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "verification_requested": {
             "title": "Verification Requested",
@@ -2717,7 +2731,9 @@
           "name",
           "verified",
           "verification_requested",
-          "role"
+          "role",
+          "in_trial",
+          "trial"
         ],
         "title": "OrganizerMembershipOut",
         "type": "object"
@@ -2771,6 +2787,31 @@
         ],
         "title": "OrganizerReportReason",
         "type": "string"
+      },
+      "OrganizerTrialOut": {
+        "description": "Where an Organizer's trial stands (#371, ADR 0064).\n\n``confirmed_matches`` is how many of its trial matches are confirmed\n(by players on both teams, or released by a moderator), out of\n``matches_required``. ``earliest_end`` is the soonest date (UTC) the\ntrial can end on its days alone; it also needs the matches, and no\nopen dispute or possible duplicate hold on the Organizer's matches.",
+        "properties": {
+          "confirmed_matches": {
+            "title": "Confirmed Matches",
+            "type": "integer"
+          },
+          "earliest_end": {
+            "format": "date",
+            "title": "Earliest End",
+            "type": "string"
+          },
+          "matches_required": {
+            "title": "Matches Required",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirmed_matches",
+          "matches_required",
+          "earliest_end"
+        ],
+        "title": "OrganizerTrialOut",
+        "type": "object"
       },
       "OrganizerUpdateIn": {
         "additionalProperties": false,
@@ -7854,7 +7895,7 @@
     },
     "/api/v1/organizer/organizers": {
       "get": {
-        "description": "The Organizers the signed-in Account is a member of.\n\nVerified or not, each with its OPEN Code (the value an Event create\ntakes as ``organizer``), its name, whether it is verified, and the\nAccount's own role there. Ordered by OPEN Code. Empty for an Account\nwith no memberships. No other member is listed. ``verified`` is the\nOrganizer's state: acting for a verified Organizer also needs MFA on\nthe Account (ADR 0043).",
+        "description": "The Organizers the signed-in Account is a member of.\n\nVerified or not, each with its OPEN Code (the value an Event create\ntakes as ``organizer``), its name, whether it is verified, and the\nAccount's own role there. Ordered by OPEN Code. Empty for an Account\nwith no memberships. No other member is listed. ``verified`` is the\nOrganizer's state: acting for a verified Organizer also needs MFA on\nthe Account (ADR 0043). ``in_trial`` and ``trial`` show the verified\nOrganizer's trial and its progress (#371, ADR 0064).",
         "operationId": "list_my_organizers",
         "parameters": [],
         "responses": {

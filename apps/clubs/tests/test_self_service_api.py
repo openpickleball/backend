@@ -125,6 +125,8 @@ def test_create_makes_the_account_the_only_admin_of_an_unverified_organizer() ->
         "name": "Made-up Ladder",
         "verified": False,
         "verification_requested": False,
+        "in_trial": False,
+        "trial": None,
         "role": "admin",
     }
     assert organizer.verified_at is None
@@ -402,6 +404,8 @@ def test_accept_makes_the_account_a_member_with_the_role() -> None:
         "name": "Made-up Club Ladder",
         "verified": False,
         "verification_requested": False,
+        "in_trial": False,
+        "trial": None,
         "role": "match_manager",
     }
     assert not OrganizerInvite.objects.exists()

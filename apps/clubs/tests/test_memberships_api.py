@@ -64,6 +64,8 @@ def test_a_member_sees_verified_and_unverified_organizers_with_role() -> None:
                 "name": "Made-up Verified Ladder",
                 "verified": True,
                 "verification_requested": False,
+                "in_trial": False,
+                "trial": None,
                 "role": "match_manager",
             },
             {
@@ -71,6 +73,8 @@ def test_a_member_sees_verified_and_unverified_organizers_with_role() -> None:
                 "name": "Made-up Unverified League",
                 "verified": False,
                 "verification_requested": False,
+                "in_trial": False,
+                "trial": None,
                 "role": "admin",
             },
         ],
@@ -103,6 +107,8 @@ def test_no_other_account_or_member_is_listed() -> None:
         "verified",
         "verification_requested",
         "role",
+        "in_trial",
+        "trial",
     }
     assert other.email not in str(items)
 
