@@ -1,0 +1,337 @@
+"""The checks behind the staff Operations page in the admin (#141).
+
+``build_report()`` reads whether ratings, replays, moderation, and
+background work are keeping up, for ``OpenAdminSite.operations``. It reads
+only, and it holds no personal data: times, counts, versions, and
+fingerprints, never a name, an address, or an OPEN Code.
+
+Each check (each value with its own query or broker call) runs on its own
+through ``_run()``: a check that raises shows "unavailable", and the log
+gets the check's name and the exception class only, never its text
+(driver and broker errors name hosts and ports), as ``config/health.py``
+does. Database checks run each in their own transaction with a
+``SET LOCAL statement_timeout``, so a slow query fails only its check.
+The broker calls use short socket timeouts and no connection retries,
+and the worker inspection waits at most ``INSPECT_TIMEOUT_SECONDS``.
+"""
+
+import logging
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from functools import wraps
+from typing import Any
+
+from django.db import connection, transaction
+from django.db.models import Count, Max, Min, Q
+from kombu import Connection
+
+from apps.emails.models import QueuedEmail
+from apps.matches.admin import disputed_or_held
+from apps.matches.models import Match, RatingFormat
+from apps.ratings.engine_adapter import live_config, snapshot_considered_match_ids
+from apps.ratings.models import EngineSnapshot, RatingHistory, RatingReplay, RatingState
+from config.celery import app as celery_app
+
+logger = logging.getLogger(__name__)
+
+# How long one database check may run before Postgres cancels it.
+OPERATIONS_CHECK_TIMEOUT_MS = 2000
+# The broker's connect and read timeouts, in seconds.
+BROKER_TIMEOUT_SECONDS = 2
+# How long the worker inspection waits for replies, in seconds.
+INSPECT_TIMEOUT_SECONDS = 1.0
+REPLAYS_SHOWN = 10
+
+
+@dataclass(frozen=True)
+class Check[T]:
+    """One check's result: its value, or unavailable (``ok`` False)."""
+
+    value: T | None
+    ok: bool
+
+
+@dataclass(frozen=True)
+class FormatCount:
+    label: str
+    count: int
+
+
+@dataclass(frozen=True)
+class RatingsSection:
+    latest_change: Check[datetime | None]
+    oldest_unrated: Check[datetime | None]
+    provisional: Check[tuple[FormatCount, ...]]
+
+
+@dataclass(frozen=True)
+class ReplayRow:
+    created_at: datetime
+    as_of: Any
+    config_version: str
+    config_fingerprint: str
+    duration: timedelta | None
+
+    @property
+    def duration_text(self) -> str:
+        if self.duration is None:
+            return "not recorded"
+        return f"{self.duration.total_seconds():.2f} s"
+
+
+@dataclass(frozen=True)
+class ModerationSection:
+    disputed_or_held: Check[int]
+
+
+@dataclass(frozen=True)
+class QueueRow:
+    name: str
+    waiting: Check[int]
+    consumed: Check[bool]
+
+
+@dataclass(frozen=True)
+class EmailOutbox:
+    waiting: int
+    oldest: datetime | None
+
+
+@dataclass(frozen=True)
+class OperationsReport:
+    ratings: RatingsSection
+    replays: Check[tuple[ReplayRow, ...]]
+    moderation: ModerationSection
+    queues: tuple[QueueRow, ...]
+    email: Check[EmailOutbox]
+
+
+def _run[T](name: str, fn: Callable[[], T]) -> Check[T]:
+    """Run one check. Any failure means unavailable, never an error page."""
+    try:
+        value = fn()
+    except Exception as exc:  # Any failure shows unavailable.
+        logger.warning("Operations check %s failed: %s", name, type(exc).__name__)
+        return Check(value=None, ok=False)
+    return Check(value=value, ok=True)
+
+
+def _db_check[T](fn: Callable[[], T]) -> Callable[[], T]:
+    """``fn`` in its own transaction, under the statement timeout.
+
+    ``SET LOCAL`` lasts until the transaction ends, so it is safe behind a
+    pool in transaction mode (ADR 0038). Inside an outer transaction (a
+    test) ``atomic()`` is a savepoint, and a failed query rolls back only
+    this check.
+    """
+
+    @wraps(fn)
+    def run() -> T:
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f"SET LOCAL statement_timeout = {int(OPERATIONS_CHECK_TIMEOUT_MS)}"
+                )
+            return fn()
+
+    return run
+
+
+# Ratings
+
+
+def _latest_rating_change() -> datetime | None:
+    latest: datetime | None = RatingHistory.objects.aggregate(latest=Max("created_at"))[
+        "latest"
+    ]
+    return latest
+
+
+def _oldest_unrated_match() -> datetime | None:
+    """When the oldest counted Match the stored snapshot has not considered
+    was recorded, or None when it has considered every one.
+
+    A Match counts as considered once the engine snapshot for the loaded
+    config processed or reserved it. With no row for that config (a new
+    config after an engine upgrade), no counted Match is considered yet.
+    """
+    row = EngineSnapshot.objects.filter(
+        parameter_fingerprint=live_config().parameter_fingerprint
+    ).first()
+    considered = snapshot_considered_match_ids(None if row is None else row.snapshot)
+    oldest: datetime | None = (
+        Match.objects.counted()
+        .exclude(public_code__in=considered)
+        .order_by("created_at", "pk")
+        .values_list("created_at", flat=True)
+        .first()
+    )
+    return oldest
+
+
+def _provisional_ratings() -> tuple[FormatCount, ...]:
+    rows = (
+        RatingState.objects.filter(
+            Q(calculated_as_of__isnull=True) | Q(live_updates_since_recalculation__gt=0)
+        )
+        .values("rating_format")
+        .annotate(count=Count("pk"))
+        .order_by("rating_format")
+    )
+    labels = dict(RatingFormat.choices)
+    return tuple(
+        FormatCount(
+            label=str(labels.get(row["rating_format"], row["rating_format"])),
+            count=row["count"],
+        )
+        for row in rows
+        if row["count"]
+    )
+
+
+# Replays
+
+
+def _recent_replays() -> tuple[ReplayRow, ...]:
+    return tuple(
+        ReplayRow(
+            created_at=replay.created_at,
+            as_of=replay.as_of,
+            config_version=replay.config_version,
+            config_fingerprint=replay.config_fingerprint,
+            duration=replay.duration,
+        )
+        for replay in RatingReplay.objects.order_by("-created_at", "-id")[
+            :REPLAYS_SHOWN
+        ]
+    )
+
+
+# Moderation
+
+
+def _disputed_or_held_count() -> int:
+    """What the match admin's "Disputed or held" filter shows."""
+    return disputed_or_held(Match.objects.all()).count()
+
+
+# Background work
+
+
+def _email_outbox() -> EmailOutbox:
+    totals = QueuedEmail.objects.aggregate(
+        waiting=Count("pk"), oldest=Min("created_at")
+    )
+    return EmailOutbox(waiting=totals["waiting"], oldest=totals["oldest"])
+
+
+def _queue_names() -> tuple[str, ...]:
+    return tuple(queue.name for queue in celery_app.amqp.queues.values())
+
+
+def _broker_connection() -> Connection:
+    """A broker connection that gives up fast: short socket timeouts and no
+    connection retries. The settings' transport options still apply."""
+    conn: Connection = celery_app.connection_for_read(
+        connect_timeout=BROKER_TIMEOUT_SECONDS,
+        transport_options={
+            "socket_timeout": BROKER_TIMEOUT_SECONDS,
+            "socket_connect_timeout": BROKER_TIMEOUT_SECONDS,
+            "max_retries": 0,
+        },
+    )
+    return conn
+
+
+def _no_retries(conn: Connection) -> None:
+    """Make ``conn.ensure`` (which kombu's publish calls, with no limit of
+    its own) give up at the first connection error instead of retrying."""
+    ensure = conn.ensure
+
+    def ensure_once(obj: Any, fun: Any, **options: Any) -> Any:
+        options["max_retries"] = 0
+        return ensure(obj, fun, **options)
+
+    conn.ensure = ensure_once  # type: ignore[method-assign,assignment]
+
+
+def _broker_queue_sizes() -> Mapping[str, int]:
+    """How many tasks wait in each queue.
+
+    On the Redis transport a passive declare raises for an empty queue
+    (there is no key), so this declares each queue on the default channel,
+    which writes nothing to Redis and returns the message count (the
+    lengths of the queue's list keys). Nothing is bound or published.
+    """
+    with _broker_connection() as conn:
+        conn.ensure_connection(max_retries=0)
+        # kombu's stubs type it as StdChannel, which lacks queue_declare.
+        channel: Any = conn.default_channel
+        return {
+            name: int(channel.queue_declare(queue=name, passive=False).message_count)
+            for name in _queue_names()
+        }
+
+
+def _consuming_queues() -> frozenset[str]:
+    """The queues at least one worker consumes; empty when no worker replies.
+
+    The inspection broadcasts a control message and waits
+    ``INSPECT_TIMEOUT_SECONDS`` for replies. It changes no data.
+    """
+    with _broker_connection() as conn:
+        conn.ensure_connection(max_retries=0)
+        _no_retries(conn)
+        replies = celery_app.control.inspect(
+            timeout=INSPECT_TIMEOUT_SECONDS, connection=conn
+        ).active_queues()
+    names: set[str] = set()
+    for queues in (replies or {}).values():
+        for queue in queues or ():
+            name = queue.get("name") if isinstance(queue, Mapping) else None
+            if isinstance(name, str):
+                names.add(name)
+    return frozenset(names)
+
+
+def _queue_rows() -> tuple[QueueRow, ...]:
+    sizes = _run("broker_queue_sizes", _broker_queue_sizes)
+    consuming = _run("consuming_queues", _consuming_queues)
+    rows = []
+    for name in _queue_names():
+        waiting: Check[int] = (
+            Check(value=sizes.value.get(name, 0), ok=True)
+            if sizes.ok and sizes.value is not None
+            else Check(value=None, ok=False)
+        )
+        consumed: Check[bool] = (
+            Check(value=name in consuming.value, ok=True)
+            if consuming.ok and consuming.value is not None
+            else Check(value=None, ok=False)
+        )
+        rows.append(QueueRow(name=name, waiting=waiting, consumed=consumed))
+    return tuple(rows)
+
+
+def build_report() -> OperationsReport:
+    """Run every check and return the page's data."""
+    return OperationsReport(
+        ratings=RatingsSection(
+            latest_change=_run(
+                "latest_rating_change", _db_check(_latest_rating_change)
+            ),
+            oldest_unrated=_run(
+                "oldest_unrated_match", _db_check(_oldest_unrated_match)
+            ),
+            provisional=_run("provisional_ratings", _db_check(_provisional_ratings)),
+        ),
+        replays=_run("recent_replays", _db_check(_recent_replays)),
+        moderation=ModerationSection(
+            disputed_or_held=_run(
+                "disputed_or_held", _db_check(_disputed_or_held_count)
+            ),
+        ),
+        queues=_queue_rows(),
+        email=_run("email_outbox", _db_check(_email_outbox)),
+    )

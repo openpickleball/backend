@@ -1,0 +1,81 @@
+{% extends "admin/base_site.html" %}
+{% comment %}
+The staff Operations page (#141): config.operations builds the report.
+It reads only: no form but the header's logout form, and no inline
+script or style (the Content Security Policy). Times, counts, versions,
+and fingerprints only, never personal data or an OPEN Code. A check that
+failed shows "unavailable". Times are UTC (TIME_ZONE).
+{% endcomment %}
+
+{% block nav-sidebar %}{% endblock %}
+
+{% block content %}
+<div id="content-main">
+
+<div class="module" id="ops-ratings">
+<h2>Ratings</h2>
+<table>
+<tr>
+<th scope="row">Latest rating change</th>
+<td>{% with check=report.ratings.latest_change %}{% if not check.ok %}unavailable{% elif check.value %}{{ check.value|date:"Y-m-d H:i" }} UTC ({{ check.value|timesince }} ago){% else %}No ratings yet{% endif %}{% endwith %}</td>
+</tr>
+<tr>
+<th scope="row">Oldest unrated match</th>
+<td>{% with check=report.ratings.oldest_unrated %}{% if not check.ok %}unavailable{% elif check.value %}{{ check.value|date:"Y-m-d H:i" }} UTC ({{ check.value|timesince }} ago){% else %}none{% endif %}{% endwith %}</td>
+</tr>
+<tr>
+<th scope="row">Provisional ratings</th>
+<td>{% with check=report.ratings.provisional %}{% if not check.ok %}unavailable{% elif check.value %}<ul>{% for row in check.value %}<li>{{ row.label }} {{ row.count }}</li>{% endfor %}</ul>{% else %}none{% endif %}{% endwith %}</td>
+</tr>
+</table>
+</div>
+
+<div class="module" id="ops-replays">
+<h2>Replays</h2>
+{% with check=report.replays %}{% if not check.ok %}<p>unavailable</p>{% elif check.value %}
+<table>
+<thead>
+<tr><th scope="col">Created</th><th scope="col">As of</th><th scope="col">Config version</th><th scope="col">Config fingerprint</th><th scope="col">Duration</th></tr>
+</thead>
+<tbody>
+{% for replay in check.value %}<tr><td>{{ replay.created_at|date:"Y-m-d H:i" }} UTC</td><td>{{ replay.as_of|date:"Y-m-d" }}</td><td>{{ replay.config_version }}</td><td>{{ replay.config_fingerprint }}</td><td>{{ replay.duration_text }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% else %}<p>No replays yet</p>{% endif %}{% endwith %}
+</div>
+
+<div class="module" id="ops-moderation">
+<h2>Moderation</h2>
+<table>
+<tr>
+<th scope="row">Disputed or held matches</th>
+<td>{% with check=report.moderation.disputed_or_held %}{% if check.ok %}{{ check.value }}{% else %}unavailable{% endif %}{% endwith %}</td>
+{% if can_view_matches %}<td><a href="{% url 'admin:matches_match_changelist' %}?held=yes">Review</a></td>{% endif %}
+</tr>
+</table>
+</div>
+
+<div class="module" id="ops-work">
+<h2>Background work</h2>
+<table>
+<thead>
+<tr><th scope="col">Queue</th><th scope="col">Tasks waiting</th><th scope="col">Worker</th></tr>
+</thead>
+<tbody>
+{% for queue in report.queues %}<tr><th scope="row">{{ queue.name }}</th><td>{% if queue.waiting.ok %}{{ queue.waiting.value }}{% else %}unavailable{% endif %}</td><td>{% if not queue.consumed.ok %}unavailable{% elif queue.consumed.value %}yes{% else %}no worker{% endif %}</td></tr>
+{% endfor %}</tbody>
+</table>
+<table>
+<tr>
+<th scope="row">Emails waiting</th>
+<td>{% if report.email.ok %}{{ report.email.value.waiting }}{% else %}unavailable{% endif %}</td>
+</tr>
+<tr>
+<th scope="row">Oldest email</th>
+<td>{% with check=report.email %}{% if not check.ok %}unavailable{% elif check.value.oldest %}{{ check.value.oldest|date:"Y-m-d H:i" }} UTC ({{ check.value.oldest|timesince }} ago){% else %}none{% endif %}{% endwith %}</td>
+</tr>
+</table>
+</div>
+
+</div>
+{% endblock %}

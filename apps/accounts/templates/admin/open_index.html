@@ -1,0 +1,15 @@
+{% extends "admin/index.html" %}
+{% comment %}
+Django's admin index with a link to the staff Operations page (#141)
+above the app list, which block.super keeps unchanged.
+{% endcomment %}
+
+{% block content %}
+<div class="module" id="open-operations">
+<table>
+<caption><a href="{% url 'admin:operations' %}" class="section">Operations</a></caption>
+<tr><th scope="row"><a href="{% url 'admin:operations' %}">Ratings, replays, moderation, and background work</a></th></tr>
+</table>
+</div>
+{{ block.super }}
+{% endblock %}
