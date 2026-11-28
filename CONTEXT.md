@@ -56,8 +56,12 @@ A Club admin's invite of an email address to become an admin of the Club (ADR 00
 _Avoid_: invitation code, join request.
 
 **Verification Request**:
-An admin member's request that OPEN Moderators verify an Organizer, with a short statement of what it runs (ADR 0054). It changes nothing by itself: a moderator verifies the Organizer, which closes the request, or closes it without verifying. An Organizer has at most one open request. Backend: `clubs.OrganizerVerificationRequest`.
+An admin member's request that OPEN Moderators verify an Organizer (ADR 0054), on a structured form: a website, public event listings, expected volume, how it will submit, the Clubs it runs events for, a note, and attestations (ADR 0064, #372). It changes nothing by itself: a moderator verifies the Organizer on the Evidence Level the request meets, which closes the request, or closes it without verifying. An Organizer has at most one open request, and a verify needs one. Backend: `clubs.OrganizerVerificationRequest`.
 _Avoid_: application, verification ticket.
+
+**Evidence Level**:
+What a moderator accepted to verify an Organizer (ADR 0064): **strong** (proved domain or website control, plus basic) or **basic** (a public event listing and a grant from a Club the request names). Only these two exist. Basic gets a longer trial. Backend: `clubs.EvidenceLevel`, stored on the Organizer, in the verify Audit Event, and on the closed request.
+_Avoid_: trust level, verification tier.
 
 **Organizer Report**:
 A player's report of a verified Organizer to OPEN Moderators, with one reason from a fixed list and no free text (ADR 0037). An Account has at most one open report per Organizer. A moderator closes a report, or an unverify of the Organizer closes all of them. A report changes nothing by itself: moderators decide only whether the Organizer stays verified, and may void its matches in bulk. The Organizer never learns who reported it. Backend: `clubs.OrganizerReport`.

@@ -15,7 +15,9 @@
   so each removal records an Audit Event. An Organizer whose only member
   is this Account is treated as that person: its name becomes
   ``REMOVED_ORGANIZER_NAME``, with an ``organizer.name_remove`` event,
-  and its verification request statements are blanked;
+  and the free text of its verification requests (the old statement,
+  the website, the event links, the platform name, and the note) is
+  blanked;
 - its Player's personal data. A Player that nothing protects (no Match,
   confirmation, or rating points at it) is deleted with its privacy row.
   Any other Player stays in the Ledger with its OPEN Code: its display

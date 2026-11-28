@@ -20,21 +20,22 @@ CLOSE_ACTION = "organizer_verification_request.close"
 
 
 def close_statement_only_requests(apps, schema_editor):
+    alias = schema_editor.connection.alias
     request_model = apps.get_model("clubs", "OrganizerVerificationRequest")
     audit_event = apps.get_model("audit", "AuditEvent")
     content_type_model = apps.get_model("contenttypes", "ContentType")
-    open_requests = request_model.objects.filter(
+    open_requests = request_model.objects.using(alias).filter(
         closed_at__isnull=True, event_links=[]
     ).order_by("pk")
     if not open_requests.exists():
         return
-    content_type, _ = content_type_model.objects.get_or_create(
+    content_type, _ = content_type_model.objects.using(alias).get_or_create(
         app_label="clubs", model="organizerverificationrequest"
     )
     for request in open_requests:
         request.closed_at = timezone.now()
-        request.save(update_fields=["closed_at"])
-        audit_event.objects.create(
+        request.save(using=alias, update_fields=["closed_at"])
+        audit_event.objects.using(alias).create(
             action=CLOSE_ACTION,
             target_content_type=content_type,
             target_object_id=str(request.pk),
