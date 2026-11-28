@@ -197,8 +197,10 @@ def render_recorded_notice(
     """Tell a Player that a trusted submitter recorded matches for them (#208).
 
     A match from a verified Organizer's Event (or an approved application
-    acting for it) counts at once, without the players' confirmation, so
-    the players are told and can dispute a wrong one (ADR 0041). Each
+    acting for it) counts at once, without the players' confirmation, and
+    so does a trial match a moderator released (#371), so the players are
+    told and can dispute a wrong one (ADR 0041). A pending trial match
+    gets the confirmation request instead. Each
     Match is listed in the order given, as in the confirmation request:
     its OPEN Code, date, scores from the Player's side, and a link to it
     (``match_url``). The email names no player, location, submitter,

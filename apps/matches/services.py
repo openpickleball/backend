@@ -46,7 +46,8 @@ The same teams playing the same scores twice on one day count as one
 match: ``sequence`` is not part of the fingerprint.
 
 Last, for a new match with an Event (a trusted submitter's, which counts
-at once), it takes the submitter's advisory lock and writes one
+at once, or, during its Organizer's trial, once its players confirm it,
+ADR 0064), it takes the submitter's advisory lock and writes one
 signal-only ``unusual_submission`` flag per unusual submission rule that
 fires (``apps.matches.unusual``, #206, ADR 0049). Such a flag holds
 nothing, changes no rating, and sends no signal or notice. A

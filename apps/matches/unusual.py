@@ -2,7 +2,8 @@
 
 A match with an Event comes from a trusted submitter (its verified
 Organizer's member, or an approved application acting for it, ADR 0021)
-and counts at once. ``record_match()`` calls ``flag_unusual_submission``
+and counts at once, or, during its Organizer's trial, once a player on
+each team confirms it (ADR 0064). ``record_match()`` calls ``flag_unusual_submission``
 on each new one, last in its write transaction, under the submitter's
 advisory lock, and it writes one ``unusual_submission`` flag per rule
 that fires (ADR 0049):

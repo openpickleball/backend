@@ -1,6 +1,7 @@
 """The admin's bulk void refuses a match the moderator played in (#40, #273).
 
-A moderator's only match actions are the bulk voids. A match whose
+A moderator's only match actions are the bulk voids and the bulk
+releases of trial matches (#371). A match whose
 correction chain holds the moderator's own Player is counted as refused:
 it stays as it was, and the message shows only the counts, never which
 rule failed. A moderator who did not play voids every match. Made-up data

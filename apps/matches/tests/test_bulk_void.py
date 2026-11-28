@@ -5,7 +5,8 @@ by the batch link, and ``void_submitter_matches`` every match one
 submitter recorded on or after a date. Each match is voided in its own
 transaction, with its own ``match.void`` Audit Event and signals, and each
 run records one ``match.bulk_void`` event. Only a moderator may run them
-(the bulk void is a moderator's only match action, #273), a match whose
+(the bulk void and the bulk release of trial matches are a moderator's
+only match actions, #273, #371), a match whose
 correction chain holds the moderator's own Player counts as refused, and
 a rerun voids nothing.
 """

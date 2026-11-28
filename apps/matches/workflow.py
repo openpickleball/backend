@@ -1829,7 +1829,8 @@ def _notify_left_counting(batch_ids: list[int]) -> None:
 def _void_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
     """Void one match of a bulk void, in its own transaction.
 
-    The bulk void is a moderator's only match action (#273). A moderator
+    The bulk void is one of a moderator's two match actions, with the
+    bulk release of trial matches (#273, #371). A moderator
     who does not moderate ``match`` (``moderates``: their own Player is in
     its correction chain, or they are no longer a moderator) gets
     ``MatchActionDenied`` before anything is read. Under the match's

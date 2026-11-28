@@ -233,7 +233,8 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
     """A person or a body that runs events (CONTEXT.md, Organizer).
 
     A person who organizes alone is an Organizer with one OrganizerMember.
-    A verified Organizer's submissions count as confirmed, so change
+    A verified Organizer's submissions count as confirmed once its trial
+    has ended (#371, ADR 0064), so change
     ``verified_at`` and ``verified_by`` only through
     ``apps.clubs.services.verify_organizer`` and ``unverify_organizer``. A
     raw write skips the actor checks and the Audit Event.

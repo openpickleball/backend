@@ -80,7 +80,8 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   (``Match.organizer_trial``) or while the Organizer is in its trial
   (#371, ADR 0064), which also refuses ``settles_dispute`` and the
   Organizer level of ``vouch_level`` for those matches. ``record_match``'s
-  duplicate path confirms one too: a permitted submitter of a match with
+  duplicate path confirms one too, except for an Organizer in its trial
+  or a pending trial match: a permitted submitter of a match with
   an Event, so one with event authority and the Clubs' consent, whose
   exact duplicate matches a pending match confirms it (ADR 0013, ADR
   0021), except in a Submission Batch: a batch submission never confirms
@@ -90,7 +91,8 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   ``can_confirm_as_organizer``, and, for an Account, has no Player in the
   match's correction chain or, for a correction, in the new teams. Such an actor resolves a
   dispute or corrects a disputed match, with a required reason. A match
-  with no Event has no Organizer level.
+  with no Event, a trial match, and any match of an Organizer in its
+  trial have no Organizer level.
 - ``can_correct_as_player`` and ``corrects_as_player``: a participant
   correcting a self-reported match (no Event, no Club) with the same two
   teams, in either order (#267). The correction is pending until the
@@ -101,8 +103,8 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   by a possible duplicate flag (ADR 0034, #270). An Event match is
   vouched for by its Event's verified Organizer, with the actors and
   conflict rule of ``settles_dispute`` (``VouchLevel.ORGANIZER``). A
-  self-reported match is vouched for by its players
-  (``participant_player``, ``VouchLevel.PLAYER``). A legacy club-only
+  self-reported match, and a trial match (#371), are vouched for by
+  their players (``participant_player``, ``VouchLevel.PLAYER``). A legacy club-only
   match, and an Event match whose Organizer is not verified, have no
   level: nobody vouches for them.
 - ``is_moderator``: an active Account with the ``matches.moderate_match``
@@ -112,7 +114,9 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   (``release_submission_batch``, ``release_organizer_matches``, #371):
   moderators do not confirm, resolve, edit, or void a single match, and
   resolve no flag (#273, ADR 0034).
-- ``moderates``: the bulk void's and bulk release's rule for each match. A moderator whose
+- ``moderates``: the bulk void's rule for each match, and part of the
+  bulk release's (``workflow._releases`` adds the moderator's own
+  Organizer and submissions). A moderator whose
   Account has a Player in any match of the match's correction chain (the
   match, the matches it corrects, and the matches that correct it) does
   not moderate it, so no one voids their own result as moderator (hard

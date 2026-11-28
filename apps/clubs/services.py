@@ -1,7 +1,7 @@
 """Verify and unverify Organizers.
 
-A verified Organizer's submissions count as confirmed (CLAUDE.md, hard
-rule 8), so these are the only ways to change ``verified_at`` and
+A verified Organizer's submissions count as confirmed once its trial has
+ended (ADR 0064; CLAUDE.md, hard rule 8), so these are the only ways to change ``verified_at`` and
 ``verified_by``. Each refuses, before any write, an actor that is not an
 active Account with ``clubs.verify_organizer``, or that is a member of the
 Organizer. A change records one Audit Event in the same transaction. An

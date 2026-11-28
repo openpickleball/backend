@@ -2,7 +2,8 @@
 
 A data migration creates the group with exactly the permissions a
 moderator needs. Staff in the group can run the two bulk void actions
-(a moderator's only match actions) and verify an Organizer; staff
+(with the two bulk releases of trial matches, #371, a moderator's only
+match actions) and verify an Organizer; staff
 without it see no actions, and a forged action changes nothing. Made-up
 data only.
 """
