@@ -38,6 +38,9 @@ from .conftest import FakeDNS
         ("https://-example.com/", RefusalReason.HOST),
         ("https://%31%32%37.0.0.1/", RefusalReason.IP_LITERAL_FORM),
         ("https://" + "a" * 64 + ".com/", RefusalReason.HOST),
+        ("https://" + "a." * 127 + "com/", RefusalReason.HOST),
+        ("https://\u00e9x_ample.com/", RefusalReason.HOST),
+        ("https://" + "\u00e9" * 70 + ".com/", RefusalReason.HOST),
         ("https://exa\tmple.com/", RefusalReason.SYNTAX),
         ("https://example.com/a b", RefusalReason.SYNTAX),
         ("https://example.com/\nx", RefusalReason.SYNTAX),
@@ -128,6 +131,10 @@ def test_other_ports_stay_refused_when_one_is_allowed() -> None:
 
 def test_internationalized_host_is_idna_encoded() -> None:
     assert validate_url("https://bücher.example/").host == "xn--bcher-kva.example"
+
+
+def test_full_width_letters_map_to_ascii() -> None:
+    assert validate_url("https://\uff45xample.com/").host == "example.com"
 
 
 def test_public_ipv4_literal() -> None:

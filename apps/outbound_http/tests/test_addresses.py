@@ -82,3 +82,7 @@ def test_refused_addresses(address: str) -> None:
 @pytest.mark.parametrize("address", ALLOWED)
 def test_allowed_addresses(address: str) -> None:
     assert is_allowed_address(ipaddress.ip_address(address)) is True
+
+
+def test_an_address_with_a_zone_is_refused() -> None:
+    assert is_allowed_address(ipaddress.IPv6Address("2606:4700::1%eth0")) is False

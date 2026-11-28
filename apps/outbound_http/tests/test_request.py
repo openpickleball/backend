@@ -302,6 +302,7 @@ def test_oversized_content_length_raises_before_reading(
         (ProtocolError("hooks.example.com reset"), FailureReason.PROTOCOL),
         (ConnectionResetError("reset by 93.184.215.14"), FailureReason.CONNECTION),
         (TimeoutError("hooks.example.com"), FailureReason.TIMEOUT),
+        (OSError("hooks.example.com"), FailureReason.CONNECTION),
     ],
 )
 def test_transport_errors_are_wrapped_without_the_url(
@@ -400,3 +401,21 @@ def test_the_real_pool_takes_the_arguments_without_connecting(
         assert real.proxy is None
     finally:
         real.close()
+
+
+def test_an_error_while_reading_the_body_is_wrapped(
+    dns: FakeDNS, pool: FakePoolFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dns.answers["hooks.example.com"] = addrinfo("93.184.215.14")
+
+    def broken_read(
+        amt: int | None = None, decode_content: bool | None = None
+    ) -> bytes:
+        raise ProtocolError("connection to hooks.example.com broken")
+
+    monkeypatch.setattr(pool.response, "read", broken_read)
+    with pytest.raises(OutboundRequestFailed) as caught:
+        request("GET", HOOK)
+    assert caught.value.reason is FailureReason.PROTOCOL
+    assert pool.response.released is True
+    assert pool.closed == 1
