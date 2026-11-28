@@ -262,8 +262,12 @@ def _redirect_host(link: str, response: OutboundResponse) -> str | None:
     location = response.headers.get("location", "").strip()
     if not location:
         return None
-    target = urljoin(link, location)
-    if urlsplit(target).scheme != "https":
+    try:
+        target = urljoin(link, location)
+        if urlsplit(target).scheme != "https":
+            return None
+    except ValueError:
+        # A malformed Location (an unclosed IPv6 bracket, for example).
         return None
     try:
         return _public_destination(target).host
