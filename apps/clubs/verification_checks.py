@@ -234,7 +234,9 @@ def _file_passes(host: str, expected: bytes) -> bool:
     if not 200 <= response.status < 300:
         return False
     found = False
-    for line in response.body.splitlines():
+    # A UTF-8 byte order mark some editors write before the first line.
+    body = response.body.removeprefix(b"\xef\xbb\xbf")
+    for line in body.splitlines():
         text = line.decode("ascii", errors="replace").strip()
         found = _matches(text, expected) or found
     return found
