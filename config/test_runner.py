@@ -19,7 +19,8 @@ from django.test.utils import override_settings
 # With DEBUG off, settings turn on SECURE_SSL_REDIRECT, so every test
 # client request would get a 301 to https. Tests run over plain http.
 # Settings point the cache at Valkey. Tests use LocMemCache instead.
-# Settings point Celery at a Valkey broker. Tests run tasks eagerly.
+# Settings point Celery at a Valkey broker. Tests run tasks eagerly, with
+# an in-memory broker, so no test can publish to a running Valkey.
 # Settings store static files with hashed names from a manifest that
 # collectstatic writes. Tests use the plain storage instead.
 # Settings hash passwords with production-strength PBKDF2. Tests hash with
@@ -38,6 +39,7 @@ _TEST_OVERRIDES: dict[str, Any] = {
     "CACHES": {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}},
     "CELERY_TASK_ALWAYS_EAGER": True,
     "CELERY_TASK_EAGER_PROPAGATES": True,
+    "CELERY_BROKER_URL": "memory://",
     "STORAGES": {
         "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
         "staticfiles": {

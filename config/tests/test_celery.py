@@ -131,9 +131,18 @@ class RoutingTests(SimpleTestCase):
 
 
 class DefaultsTests(SimpleTestCase):
-    def test_broker_is_redis_url(self) -> None:
-        # Compared, never printed: the URL may carry a password.
-        assert celery_app.conf.broker_url == settings.REDIS_URL
+    def test_settings_broker_is_redis_url(self) -> None:
+        # Compared, never printed: the URL may carry a password. The test
+        # settings replace it (below), so read the settings module itself.
+        import config.settings
+
+        assert config.settings.CELERY_BROKER_URL == config.settings.REDIS_URL
+
+    def test_tests_use_the_in_memory_broker(self) -> None:
+        # Even a test that turns eager mode off never reaches the Valkey
+        # in a developer's .env (#373).
+        assert settings.CELERY_BROKER_URL == "memory://"
+        assert celery_app.conf.broker_url == "memory://"
 
     def test_acks_late_with_prefetch_of_one(self) -> None:
         assert celery_app.conf.task_acks_late is True

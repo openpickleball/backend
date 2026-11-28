@@ -3,8 +3,8 @@
 pytest loads this module (see [tool.pytest.ini_options] in pyproject.toml).
 It applies the same overrides as config/test_runner.py, the `manage.py test`
 counterpart, and nothing else: tests run over plain http, with an
-in-memory cache, with Celery tasks run eagerly in the caller, with
-plain static file storage, with a fast password hasher, with the
+in-memory cache, with Celery tasks run eagerly in the caller and an
+in-memory broker, with plain static file storage, with a fast password hasher, with the
 admin at admin/, with a field encryption key generated at import, and
 with the breached password check pointed at a local port nothing listens
 on. The overrides live in the settings module, so
@@ -31,6 +31,9 @@ CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"
 # the caller, raising its errors, so no broker is needed.
 CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = True
+# And the broker is in memory, so even a test that turns eager mode off
+# never reaches the Valkey in a developer's .env (#373).
+CELERY_BROKER_URL = _test_runner._TEST_OVERRIDES["CELERY_BROKER_URL"]
 
 # Settings store static files with hashed names from a manifest that
 # collectstatic writes. Tests use the plain storage, so no collectstatic.

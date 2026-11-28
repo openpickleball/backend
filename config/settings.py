@@ -1175,6 +1175,12 @@ API_ORGANIZER_INVITE_THROTTLE_PER_DAY = _rate(
 # Club admin invites per Account per day (#230), the invite operation's
 # own throttle, apart from the Account throttle: each one sends an email.
 API_CLUB_INVITE_THROTTLE_PER_DAY = _rate("API_CLUB_INVITE_THROTTLE_PER_DAY", 20)
+# Evidence check runs an Organizer's admins may ask for per Organizer per
+# hour (#373), counted after the admin check, apart from the Account
+# throttle: each run fetches the Organizer's links.
+API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR = _rate(
+    "API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR", 5
+)
 # The request header the proxy in front of the app sets to the client IP.
 # DigitalOcean App Platform sets do-connecting-ip. X-Forwarded-For is never
 # read: a client can forge it.
@@ -1613,6 +1619,12 @@ OUTBOUND_HTTP_READ_TIMEOUT_SECONDS = 5
 OUTBOUND_HTTP_TOTAL_TIMEOUT_SECONDS = 15
 # A larger response body raises ResponseTooLarge instead of being read.
 OUTBOUND_HTTP_MAX_RESPONSE_BYTES = 1024 * 1024
+# The DNS TXT lookup of the Organizer domain check (#373, ADR 0064) is not
+# HTTP, so it is outside the client. It uses the system resolver only,
+# with these fixed limits, never read from the environment: seconds to
+# wait for each nameserver, then for the whole lookup.
+ORGANIZER_CHECK_DNS_TIMEOUT_SECONDS = 3
+ORGANIZER_CHECK_DNS_LIFETIME_SECONDS = 6
 
 
 # Internationalization
