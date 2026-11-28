@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.django_db
 
-FIELDS = ["verified_at", "verified_by"]
+FIELDS = ["verified_at", "verified_by", "trial_ended_at", "trial_days"]
 REASON = "Made-up reason: checked the organizer's documents."
 
 
@@ -78,7 +78,12 @@ def test_verify_sets_fields_and_records_one_event(organizer: Organizer) -> None:
     assert event.action == AuditAction.ORGANIZER_VERIFY
     assert event.actor_user_id == actor.pk
     assert event.target_object_id == str(organizer.pk)
-    assert event.before == {"verified_at": None, "verified_by": None}
+    assert event.before == {
+        "verified_at": None,
+        "verified_by": None,
+        "trial_ended_at": None,
+        "trial_days": None,
+    }
     # As the audit log stores it (to the millisecond).
     assert event.after == snapshot(stored, FIELDS)
     assert event.after["verified_by"] == actor.pk
@@ -111,7 +116,12 @@ def test_unverify_clears_fields_and_records_one_event() -> None:
     assert event.before == stored_before
     assert event.before["verified_by"] == actor.pk
     assert event.before["verified_at"] is not None
-    assert event.after == {"verified_at": None, "verified_by": None}
+    assert event.after == {
+        "verified_at": None,
+        "verified_by": None,
+        "trial_ended_at": None,
+        "trial_days": None,
+    }
     assert event.reason == REASON
 
 

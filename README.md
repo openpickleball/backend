@@ -123,6 +123,8 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `UNUSUAL_SUBMISSION_BATCH_SIZE` | Unusual submission flag: matches in one upload. Default 100. | no | no | `100` | default |
 | `UNUSUAL_SUBMISSION_DAILY_MATCHES` | Unusual submission flag: a submitter's matches in one UTC day. Default 200. | no | no | `200` | default |
 | `UNUSUAL_SUBMISSION_PLAYER_DAILY_MATCHES` | Unusual submission flag: a player's matches on one date (ADR 0052). Default 30. | no | no | `30` | default |
+| `ORGANIZER_TRIAL_MATCHES` | Confirmed matches a new Organizer's trial needs before it ends (ADR 0064). Default 25. | no | no | `25` | default |
+| `ORGANIZER_TRIAL_DAYS` | Days since verification before a new Organizer's trial can end (ADR 0064). Default 30. | no | no | `30` | default |
 | `ORGANIZER_REVIEW_WINDOW_DAYS` | Days back the moderator review counts disputes and flags. Default 90. | no | no | `90` | default |
 | `ORGANIZER_CREATE_LIMIT_PER_ACCOUNT` | Organizers an Account may be an admin of. Default 5. | no | no | `5` | default |
 | `ORGANIZER_OPEN_INVITES_LIMIT` | Unexpired invites an Organizer may have. Default 50. | no | no | `50` | default |

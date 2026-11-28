@@ -126,3 +126,19 @@ def send_batch_notices(batch_id: int) -> int:
     least once, like the outbox, ADR 0016).
     """
     return notices.send_batch_notices(batch_id)
+
+
+@shared_task(
+    name="apps.matches.tasks.send_release_notices",
+    soft_time_limit=600,
+    time_limit=720,
+)
+def send_release_notices(match_ids: list[int]) -> int:
+    """Queue the recorded match notices for one bulk release's batched
+    trial matches (#371).
+
+    Takes the released matches' row ids only and returns only the count,
+    so no personal data passes through the broker or the worker log. Not
+    retried. A redelivery sends the notices again (at least once).
+    """
+    return notices.send_release_notices(match_ids)

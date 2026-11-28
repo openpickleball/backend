@@ -141,14 +141,20 @@ def test_workflow_has_no_moderator_review_services() -> None:
     assert not hasattr(workflow, "void_match")
 
 
-def test_admin_actions_are_only_the_bulk_voids(moderator: User) -> None:
+def test_admin_actions_are_only_the_bulk_voids_and_releases(moderator: User) -> None:
     from django.contrib import admin
 
     request = RequestFactory().get("/")
     request.user = moderator
     model_admin = MatchAdmin(Match, admin.site)
     actions = set(model_admin.get_actions(request))
-    assert actions == {"void_batch_selected", "void_submitter_selected"}
+    # The bulk releases confirm only trial matches, in bulk (#371).
+    assert actions == {
+        "void_batch_selected",
+        "void_submitter_selected",
+        "release_batch_selected",
+        "release_organizer_selected",
+    }
 
 
 def test_admin_has_no_edit_page() -> None:

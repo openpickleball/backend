@@ -11,7 +11,7 @@ Validation messages are fixed text and never repeat the submitted value.
 
 import unicodedata
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, date, datetime
 from typing import Final
 
 from ninja import Field, Schema
@@ -23,7 +23,8 @@ from apps.clubs.invites import (
     InvalidInviteEmail,
     normalized_invite_email,
 )
-from apps.clubs.models import MemberRole, OrganizerReportReason
+from apps.clubs.models import MemberRole, Organizer, OrganizerReportReason
+from apps.clubs.trials import trial_progress
 
 NAME_MAX_LENGTH: Final = 200
 PLACE_MAX_LENGTH: Final = 100
@@ -113,6 +114,33 @@ class OrganizerReportOut(Schema):
     created_at: datetime
 
 
+class OrganizerTrialOut(Schema):
+    """Where an Organizer's trial stands (#371, ADR 0064).
+
+    ``confirmed_matches`` is how many of its trial matches are confirmed
+    (by players on both teams, or released by a moderator), out of
+    ``matches_required``. ``earliest_end`` is the soonest date (UTC) the
+    trial can end on its days alone; it also needs the matches, and no
+    open dispute or possible duplicate hold on the Organizer's matches.
+    """
+
+    confirmed_matches: int
+    matches_required: int
+    earliest_end: date
+
+    @classmethod
+    def for_organizer(cls, organizer: Organizer) -> "OrganizerTrialOut | None":
+        """The trial's progress while ``organizer`` is in its trial, else None."""
+        progress = trial_progress(organizer)
+        if not progress.in_trial or progress.earliest_end is None:
+            return None
+        return cls(
+            confirmed_matches=progress.confirmed_matches,
+            matches_required=progress.matches_required,
+            earliest_end=progress.earliest_end.astimezone(UTC).date(),
+        )
+
+
 class OrganizerMembershipOut(Schema):
     """One of the signed-in Account's own Organizer memberships.
 
@@ -123,7 +151,10 @@ class OrganizerMembershipOut(Schema):
     (Organizer authority also needs MFA, ADR 0043).
     ``verification_requested`` says whether a request that moderators
     verify it is open (#229). ``role`` is the Account's own role there.
-    It names no other member.
+    ``in_trial`` says whether the verified Organizer is in its trial
+    (#371, ADR 0064): its matches count only once a player on each team
+    confirms them. ``trial`` is the trial's progress while it lasts, else
+    null. It names no other member.
     """
 
     organizer: str
@@ -131,6 +162,8 @@ class OrganizerMembershipOut(Schema):
     verified: bool
     verification_requested: bool
     role: MemberRole
+    in_trial: bool
+    trial: OrganizerTrialOut | None
 
 
 class OrganizerCreateIn(Schema):

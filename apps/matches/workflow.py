@@ -59,13 +59,21 @@ States and transitions:
   ``match.bulk_void`` Audit Event for the run.
 - ``void_submitter_matches``: the same for every match one submitter (an
   Account or a Partner Application) recorded on or after a date.
+- ``release_submission_batch`` and ``release_organizer_matches`` (#371,
+  ADR 0064): a moderator confirms the pending trial matches of one
+  Submission Batch, or of one Organizer's Events recorded on or after a
+  date, each in its own transaction with its own ``match.confirm`` Audit
+  Event (``after.rule = "trial_release"``) and one ``match.bulk_release``
+  Audit Event for the run. A moderator who played in a match, or who is a
+  member of its Organizer, never releases it.
 
 Moderators do not review single matches (#273, ADR 0034): they never
 confirm, resolve, edit, or void one match, and no flag is resolved by a
-moderator. Their only match action is the bulk void, which applies
+moderator. Their only match actions are the bulk void and the bulk
+release of trial matches (#371), which apply
 ``apps.matches.permissions.moderates`` to each match: a match whose
 correction chain holds the moderator's own Player is refused, and so is
-a match an open flag links to such a match, since voiding it would end
+a match an open flag links to such a match when voiding it would end
 that hold (#326).
 
 Each service checks permission first and raises ``MatchActionDenied``
@@ -123,7 +131,12 @@ from apps.matches.models import (
     SubmissionBatch,
     Team,
 )
-from apps.matches.notices import schedule_batch_notices, schedule_dispute_notices
+from apps.matches.notices import (
+    schedule_batch_notices,
+    schedule_dispute_notices,
+    schedule_recorded_notice,
+    schedule_release_notices,
+)
 from apps.matches.permissions import (
     Actor,
     MatchActionDenied,
@@ -149,6 +162,7 @@ from apps.matches.services import (
     duplicate_error,
     exact_duplicate,
     hold_event,
+    hold_organizer_trial,
     hold_submitting_account,
     insert_draft,
     keep_rating_format,
@@ -164,6 +178,7 @@ from apps.players.models import Player
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
+    from apps.clubs.models import Organizer
     from apps.partners.models import PartnerApplication
 
 logger = logging.getLogger(__name__)
@@ -710,7 +725,10 @@ def edit_match(
     The correction keeps the old match's external id, Event, and Club,
     and links to it through ``corrects``. Off the player path it keeps the
     old match's submitter (ADR 0013) and is confirmed when the old one was
-    confirmed or disputed, else pending. On the player path its submitter
+    confirmed or disputed, else pending. A correction of a trial match, or
+    one made while the Event's Organizer is in its trial (read under the
+    Organizer's share lock), is a trial match and always pending (#371,
+    ADR 0064), even of a confirmed match. On the player path its submitter
     is the corrector's Account (the maintainer's decision on #267), and it
     is always pending, with the corrector's ``confirm`` row. It goes
     through validation, the model rules, and the duplicate checks
@@ -844,6 +862,14 @@ def edit_match(
         if locked.status == MatchStatus.VOIDED:
             raise MatchStateError
         _keep_deleted_players(draft, locked)
+        # A correction made while the Organizer is in its trial, or of a
+        # trial match, is a trial match (#371). Read under the Organizer's
+        # share lock, after the Players' locks as Account deletion orders
+        # them; an Organizer no longer verified refuses the edit.
+        try:
+            trial = hold_organizer_trial(stored.event_id) or stored.organizer_trial
+        except MatchPermissionDenied:
+            raise MatchActionDenied from None
         # Same teams, same rating format, even after a division removal (#318).
         keep_rating_format(draft, locked)
         if player_path:
@@ -872,10 +898,12 @@ def edit_match(
             raise duplicate_error(existing, actor)
         new_status = (
             MatchStatus.PENDING
-            if player_path or old_status == MatchStatus.PENDING
+            if player_path or trial or old_status == MatchStatus.PENDING
             else MatchStatus.CONFIRMED
         )
-        corrected, _held = insert_draft(draft, status=new_status, corrects=locked)
+        corrected, _held = insert_draft(
+            draft, status=new_status, corrects=locked, organizer_trial=trial
+        )
         if corrector is not None:
             # The corrector's own confirmation, as a submission is the
             # submitter's (#197). One team never confirms a self-reported
@@ -973,14 +1001,20 @@ def _flag_vouched(flag: MatchFlag, match_pk: int) -> bool:
 
     Levels are decided per match, from the stored match: an Event match
     by any vouch row (only its Organizer's actors write one), a
-    self-reported match by vouches from Accounts whose Players play on
-    each team, and a legacy club-only match never.
+    self-reported match and a trial match (#371) by vouches from Accounts
+    whose Players play on each team, and a legacy club-only match never.
     """
-    links = Match.objects.filter(pk=match_pk).values("event_id", "club_id").get()
+    links = (
+        Match.objects.filter(pk=match_pk)
+        .values("event_id", "club_id", "organizer_trial")
+        .get()
+    )
     vouches = MatchVouch.objects.filter(flag=flag, match_id=match_pk)
-    if links["event_id"] is not None:
+    if links["event_id"] is not None and not links["organizer_trial"]:
         return vouches.exists()
-    if links["club_id"] is not None:
+    if links["event_id"] is None and links["club_id"] is not None:
+        # A legacy club-only match: no level. A trial match with a Club
+        # is vouched for by its players below.
         return False
     teams = set(
         MatchParticipant.objects.filter(
@@ -998,7 +1032,7 @@ def vouch_for_match(match: Match, *, actor: Actor) -> Match:
 
     For an actor ``vouch_level`` allows: an Event match is vouched for by
     its Event's verified Organizer (``settles_dispute``), a self-reported
-    match by its players. Anyone else gets ``MatchActionDenied`` first.
+    match and a trial match (#371) by its players. Anyone else gets ``MatchActionDenied`` first.
     Under the match's lineup and row locks, a voided match, and a match
     that no open possible duplicate flag holds (one whose other match is
     not voided), raise ``MatchStateError``.
@@ -1075,13 +1109,16 @@ def vouched_at_own_level(match: Match, account: "_User") -> bool:
     open flag that holds it. Read only.
 
     For an Event match, any vouch on the flag for it (only its Organizer's
-    actors write one). For a self-reported match, a vouch from a player
-    on ``account``'s own team. False when no open flag holds the match.
+    actors write one). For a self-reported match or a trial match (#371),
+    a vouch from a player on ``account``'s own team. False when no open
+    flag holds the match.
     """
     flags = list(_open_holds_of(match))
     if not flags:
         return False
-    stored = Match.objects.filter(pk=match.pk).values("event_id").get()
+    stored = (
+        Match.objects.filter(pk=match.pk).values("event_id", "organizer_trial").get()
+    )
     team = (
         MatchParticipant.objects.filter(match_id=match.pk, player__account=account)
         .values_list("team", flat=True)
@@ -1092,7 +1129,7 @@ def vouched_at_own_level(match: Match, account: "_User") -> bool:
     )
     for flag in flags:
         vouches = MatchVouch.objects.filter(flag=flag, match_id=match.pk)
-        if stored["event_id"] is None:
+        if stored["event_id"] is None or stored["organizer_trial"]:
             if team is None:
                 return False
             vouches = vouches.filter(account_id__in=teammates)
@@ -1108,7 +1145,8 @@ def vouchable_holds(account: "_User") -> QuerySet[Match]:
     holds (its other match not voided), that ``account`` may vouch for
     (``vouch_level``). An inactive Account may vouch for none. The rule is
     applied in SQL, so the cost does not grow with the held matches:
-    self-reported matches its Player plays in (the player level), and
+    self-reported and trial matches its Player plays in (the player
+    level, #371), and
     Event matches of verified Organizers it is a member of that its Player
     does not play in, while its Account has a method (the Organizer level,
     ADR 0043). Only an Event match with a
@@ -1137,17 +1175,24 @@ def vouchable_holds(account: "_User") -> QuerySet[Match]:
         )
     )
     held_matches = Match.objects.exclude(status=MatchStatus.VOIDED).filter(held)
-    self_reported = held_matches.filter(plays, event__isnull=True, club__isnull=True)
+    # The player level: a self-reported match, and a trial match (#371).
+    self_reported = held_matches.filter(plays).filter(
+        Q(event__isnull=True, club__isnull=True) | Q(organizer_trial=True)
+    )
     organizer = held_matches.filter(
         ~plays,
+        # No Organizer level for a trial match, or while the Organizer is
+        # in its trial (#371), as in can_confirm_as_organizer.
         Exists(
             OrganizerMember.objects.filter(
                 not_held(),
                 organizer_id=OuterRef("event__organizer_id"),
                 organizer__verified_at__isnull=False,
+                organizer__trial_ended_at__isnull=False,
                 account_id=account.pk,
             ).filter(account_id__in=accounts_with_mfa())
         ),
+        organizer_trial=False,
     )
     in_chain = Q(corrects__isnull=False) | Exists(
         Match.objects.filter(corrects_id=OuterRef("pk"))
@@ -1212,6 +1257,10 @@ def organizer_disputes(account: "_User") -> QuerySet[Match]:
             not_held("event__organizer__members__"),
             status=MatchStatus.DISPUTED,
             event__organizer__verified_at__isnull=False,
+            # No trial match, and no Organizer in its trial (#371), as in
+            # settles_dispute.
+            event__organizer__trial_ended_at__isnull=False,
+            organizer_trial=False,
             event__organizer__members__account=account,
             # Organizer authority needs MFA (ADR 0043), as in settles_dispute.
             event__organizer__members__account_id__in=accounts_with_mfa(),
@@ -1783,7 +1832,8 @@ def _notify_left_counting(batch_ids: list[int]) -> None:
 def _void_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
     """Void one match of a bulk void, in its own transaction.
 
-    The bulk void is a moderator's only match action (#273). A moderator
+    The bulk void is one of a moderator's two match actions, with the
+    bulk release of trial matches (#273, #371). A moderator
     who does not moderate ``match`` (``moderates``: their own Player is in
     its correction chain, or they are no longer a moderator) gets
     ``MatchActionDenied`` before anything is read. Under the match's
@@ -1860,3 +1910,260 @@ def _bulk_void(
             **audit_actor(actor),
         )
     return BulkVoidResult(voided=voided, skipped=skipped, refused=refused)
+
+
+_RELEASE_REASON = "Give a reason for the bulk release."
+_UNSAVED_RELEASE_TARGET = "Save the submission batch or organizer before releasing."
+TRIAL_RELEASE_RULE = "trial_release"
+
+
+@dataclass(frozen=True)
+class BulkReleaseResult:
+    """What a bulk release did, as counts of trial matches (#371).
+
+    ``released``: confirmed by this run. ``skipped``: no longer pending
+    (confirmed, disputed, or voided), including one changed by someone
+    else while the run went on. ``refused``: the actor may not release it
+    (``_releases``), its Organizer is no longer verified (checked under
+    the Organizer's share lock), or the actor stopped being a moderator
+    partway through the run.
+    """
+
+    released: int
+    skipped: int
+    refused: int
+
+
+def trial_batch_matches(batch: SubmissionBatch) -> QuerySet[Match]:
+    """The trial matches of ``batch``, by the batch link, in row order."""
+    return Match.objects.filter(
+        submission_batch_id=batch.pk, organizer_trial=True
+    ).order_by("pk")
+
+
+def trial_organizer_matches(
+    organizer: "Organizer", recorded_since: date
+) -> QuerySet[Match]:
+    """The trial matches on ``organizer``'s Events recorded (``created_at``,
+    UTC) on or after ``recorded_since``, in row order. Read only."""
+    start = datetime.combine(recorded_since, time.min, tzinfo=UTC)
+    return Match.objects.filter(
+        event__organizer_id=organizer.pk,
+        organizer_trial=True,
+        created_at__gte=start,
+    ).order_by("pk")
+
+
+def _check_release(actor: Actor, reason: str) -> None:
+    """Refuse anyone but a moderator first, then a blank reason."""
+    if not is_moderator(actor):
+        raise MatchActionDenied
+    if not reason.strip():
+        raise ValueError(_RELEASE_REASON)
+
+
+def release_submission_batch(
+    batch: SubmissionBatch, *, actor: Actor, reason: str
+) -> BulkReleaseResult:
+    """A moderator confirms every pending trial match of ``batch`` (#371).
+
+    Anyone but a moderator (``is_moderator``) gets ``MatchActionDenied``
+    before anything is read or written. Then a blank ``reason``, and a
+    batch that is unsaved, built in memory, or has no stored row, raise
+    ``ValueError`` (fixed text) before any match is read. Only trial
+    matches (``organizer_trial``) are found, by the batch link. See
+    ``_bulk_release`` for how each is released and what is recorded.
+    """
+    _check_release(actor, reason)
+    if not _stored(batch, SubmissionBatch):
+        raise ValueError(_UNSAVED_RELEASE_TARGET)
+    return _bulk_release(
+        trial_batch_matches(batch),
+        actor=actor,
+        reason=reason,
+        target=batch,
+        scope="batch",
+        recorded_since=None,
+    )
+
+
+def release_organizer_matches(
+    organizer: "Organizer",
+    *,
+    recorded_since: date,
+    actor: Actor,
+    reason: str,
+) -> BulkReleaseResult:
+    """A moderator confirms every pending trial match on ``organizer``'s
+    Events recorded on or after ``recorded_since`` (``created_at``, UTC).
+
+    The same checks as ``release_submission_batch``, in the same order;
+    an Organizer with no stored row raises ``ValueError``.
+    """
+    from apps.clubs.models import Organizer
+
+    _check_release(actor, reason)
+    if not _stored(organizer, Organizer):
+        raise ValueError(_UNSAVED_RELEASE_TARGET)
+    return _bulk_release(
+        trial_organizer_matches(organizer, recorded_since),
+        actor=actor,
+        reason=reason,
+        target=organizer,
+        scope="organizer",
+        recorded_since=recorded_since,
+    )
+
+
+def _releases(actor: Actor, match: Match) -> bool:
+    """True when ``actor`` may release ``match`` as moderator.
+
+    ``moderates`` (a moderator with no Player in its correction chain),
+    and none of these: a member of the match's Event's Organizer, the
+    match's submitting Account, or, for a match a Partner Application
+    submitted, the application's owning Account or a member of its owning
+    Organizer. So no one releases their own Organizer's or their own
+    submissions. Read from the database by ids.
+    """
+    if not moderates(actor, match):
+        return False
+    account_id = getattr(actor, "pk", None)
+    stored = (
+        Match.objects.filter(pk=match.pk)
+        .values(
+            "submitted_by_user_id",
+            "submitted_by_application__user_id",
+            "submitted_by_application__organizer_id",
+            "event__organizer_id",
+        )
+        .get()
+    )
+    if account_id in (
+        stored["submitted_by_user_id"],
+        stored["submitted_by_application__user_id"],
+    ):
+        return False
+    organizers = {
+        stored["event__organizer_id"],
+        stored["submitted_by_application__organizer_id"],
+    } - {None}
+    return not OrganizerMember.objects.filter(
+        account_id=account_id, organizer_id__in=organizers
+    ).exists()
+
+
+def _release_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
+    """Confirm one pending trial match of a bulk release, in its own
+    transaction.
+
+    A moderator who may not release it (``_releases``) gets
+    ``MatchActionDenied`` before anything is read. Then the match's
+    lineup lock, then its Event's Organizer row ``FOR KEY SHARE``
+    (``hold_organizer_trial``, the order ``record_match`` takes them in),
+    then its row lock. An Organizer that is no longer verified refuses
+    the release (``MatchActionDenied``, counted as refused), so an
+    unverified Organizer's trial matches never count this way. A match
+    that is not a pending trial match raises ``MatchStateError``.
+    Otherwise it is confirmed with one ``match.confirm`` Audit Event (the
+    moderator, the run's reason, and ``after.rule = "trial_release"``)
+    and ``match_confirmed``, and, outside a Submission Batch, its players
+    get the recorded match notice (ADR 0041): it counts without their
+    confirmation. ``_bulk_release`` tells the players of the batched
+    matches it released once, at the end of the run.
+    """
+    if not _releases(actor, match):
+        raise MatchActionDenied
+    with transaction.atomic():
+        advisory_lock(stored_lineup_lock_key(match))
+        event_id = (
+            Match.objects.filter(pk=match.pk).values_list("event_id", flat=True).get()
+        )
+        try:
+            hold_organizer_trial(event_id)
+        except MatchPermissionDenied:
+            raise MatchActionDenied from None
+        locked = _lock_row(match)
+        if locked.status != MatchStatus.PENDING or not locked.organizer_trial:
+            raise MatchStateError
+        before = _set_status(locked, MatchStatus.CONFIRMED)
+        after = snapshot(locked, ["status"])
+        after["rule"] = TRIAL_RELEASE_RULE
+        record_event(
+            action=AuditAction.MATCH_CONFIRM,
+            target=locked,
+            before=before,
+            after=after,
+            reason=reason,
+            **audit_actor(actor),
+        )
+        match_confirmed.send(sender=Match, match=locked)
+        if locked.submission_batch_id is None:
+            schedule_recorded_notice(locked)
+
+
+def _bulk_release(
+    matches: QuerySet[Match],
+    *,
+    actor: Actor,
+    reason: str,
+    target: "SubmissionBatch | Organizer",
+    scope: str,
+    recorded_since: date | None,
+) -> BulkReleaseResult:
+    """Release each match through ``_release_as_moderator``, then record
+    the run.
+
+    A match that is not pending in the list counts as skipped without a
+    call. Each other match is released in its own transaction, so never
+    call this inside an outer ``transaction.atomic()``. ``MatchStateError``
+    counts as skipped, and ``MatchActionDenied`` as refused. Then one
+    ``match.bulk_release`` Audit Event, recorded every run, names the
+    target, the scope, the date, and the three counts, with the reason.
+    Then the players of the batched matches this run released get one
+    recorded match notice each, listing only those matches
+    (``schedule_release_notices``, ADR 0041), also when the run stops on
+    an error; a released match with no batch was told on its own.
+    Nothing else in a batch is told again.
+    """
+    released = skipped = refused = 0
+    batched: list[int] = []
+    try:
+        for match in list(matches):
+            if match.status != MatchStatus.PENDING:
+                skipped += 1
+                continue
+            try:
+                _release_as_moderator(match, actor=actor, reason=reason)
+            except MatchStateError:
+                skipped += 1
+            except MatchActionDenied:
+                refused += 1
+            else:
+                released += 1
+                if match.submission_batch_id is not None:
+                    batched.append(match.pk)
+        with transaction.atomic():
+            record_event(
+                action=AuditAction.MATCH_BULK_RELEASE,
+                target=target,
+                after={
+                    "scope": scope,
+                    "recorded_since": (
+                        recorded_since.isoformat()
+                        if recorded_since is not None
+                        else None
+                    ),
+                    "released": released,
+                    "skipped": skipped,
+                    "refused": refused,
+                },
+                reason=reason,
+                **audit_actor(actor),
+            )
+    finally:
+        # Also when the run stops on an error: each release committed in
+        # its own transaction, and a rerun skips it, so its players are
+        # told now or never. The error still propagates.
+        if batched:
+            schedule_release_notices(batched)
+    return BulkReleaseResult(released=released, skipped=skipped, refused=refused)

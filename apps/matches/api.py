@@ -45,9 +45,11 @@ The Event's verified Organizer settles a dispute on its match (ADR 0034):
 each with a required reason (``workflow.resolve_dispute`` and
 ``workflow.edit_match``). Both refuse anyone ``permissions.settles_dispute``
 refuses, a member whose Player plays in the match included, with the
-unknown-code 404, before any team code is read. A moderator who is not a
-member is refused the same way: moderators do not review matches (#273,
-ADR 0034). The disputed matches of the signed-in Account's verified
+unknown-code 404, before any team code is read. During the Organizer's
+trial, and for a trial match afterwards, ``settles_dispute`` refuses the
+Organizer too (#371, ADR 0064): such a dispute ends by withdrawal or
+expiry. A moderator who is not a member is refused the same way:
+moderators do not review single matches (#273, ADR 0034). The disputed matches of the signed-in Account's verified
 Organizers' Events are at /api/v1/me/matches/organizer-disputes, and the
 disputed matches the signed-in Account's Player played in are at
 /api/v1/me/matches/disputes (#272).
@@ -70,8 +72,8 @@ yet, so the lock order stays the same and nothing can wait on it.
 A possible duplicate flag holds both its matches from counting until
 each is vouched for at its own level (ADR 0034, #270):
 ``vouch_for_match`` (``workflow.vouch_for_match``) lets the Event's
-verified Organizer vouch for an Event match (``permissions.settles_dispute``)
-and a player vouch for a self-reported match. Anyone else gets the
+verified Organizer vouch for an Event match (``permissions.settles_dispute``),
+and a player vouch for a self-reported match or a trial match (#371). Anyone else gets the
 unknown-code 404 before the match's status or flags are read. Once both
 matches of a flag are vouched for, the flag is resolved and both count
 again when confirmed. The held matches the signed-in Account may vouch
@@ -378,7 +380,9 @@ def dispute_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     """Dispute a match you played in.
 
     A disputed match stops counting. For a match with an Event, the
-    Event's organizer then settles it. You can withdraw your dispute
+    Event's organizer then settles it, except during the organizer's
+    trial and for a match recorded in it: then only a withdrawal or the
+    dispute period ends it. You can withdraw your dispute
     (``/withdraw-dispute``), and for a match with no Event you can
     correct it yourself (``/correction``).
 
@@ -514,8 +518,9 @@ def resolve_match_dispute(
     """Settle a dispute on your Event's match as confirmed or voided.
 
     For a member of the verified organizer that ran the match's Event,
-    with two-factor authentication, who did not play in the match. The
-    reason is required and is kept in
+    with two-factor authentication, who did not play in the match, once
+    the organizer's trial has ended and for a match not recorded during
+    it. The reason is required and is kept in
     the match's audit log, which cannot be erased, so do not name a
     player in it. A confirmed match counts again. A match that is not
     disputed gets 409. Anyone else gets 404, as for an unknown code.
@@ -547,7 +552,8 @@ def correct_disputed_match(
 
     For a member of the verified organizer that ran the match's Event, with
     two-factor authentication, who plays neither in the match nor in the
-    correction. The correction also
+    correction, once the organizer's trial has ended and for a match not
+    recorded during it. The correction also
     needs the consent of every Club the match names to your organizer;
     without it you get 404 as well. The disputed match is voided and the
     correction, given as for a new match, is created confirmed and returned.
@@ -622,8 +628,9 @@ def vouch_for_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     vouched for at its own level. A match with an Event is vouched for by
     a member, with two-factor authentication, of the verified organizer
     that ran it whose player is in no match of the match's correction
-    chain. A match with no Event is
-    vouched for by one player of each team. A match with a club and no
+    chain, once its trial has ended. A match with no Event, and a match
+    recorded during its organizer's trial, are vouched for by one player
+    of each team. A match with a club and no
     Event has no level: nobody vouches for it, and a hold against it ends
     only when a match is voided or the hold period ends. Once both
     matches are vouched for, each counts again once it is confirmed and
@@ -649,10 +656,11 @@ def list_my_holds(request: HttpRequest) -> QuerySet[Match]:
 
     Lists each match that is not voided and that a possible duplicate
     hold keeps from counting, when you may vouch for it: a match with no
-    Event you played in, or a match of an Event run by a verified
-    organizer you are a member of, when you have two-factor
-    authentication and your player is in no match of its correction
-    chain. A match with a club and no Event is never listed:
+    Event you played in, a match recorded during its organizer's trial
+    that you played in, or another match of an Event run by a verified
+    organizer you are a member of, once its trial has ended, when you
+    have two-factor authentication and your player is in no match of its
+    correction chain. A match with a club and no Event is never listed:
     nobody vouches for it. ``vouched`` says
     whether your side has vouched for it already. The other match of the
     hold is never named. A match leaves the list once the hold ends.
@@ -676,7 +684,8 @@ def list_organizer_disputes(request: HttpRequest) -> QuerySet[Match]:
     Lists every disputed match of an Event run by a verified organizer
     you are a member of, when you have two-factor authentication, except
     a match your player plays in, or plays in
-    an earlier or later version of (a corrected match): you cannot settle
+    an earlier or later version of (a corrected match), and every match
+    of an organizer in its trial or recorded during it: you cannot settle
     those. Anyone else gets an empty page. A match leaves the list once
     its dispute is settled or ends.
     """

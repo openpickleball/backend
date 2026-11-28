@@ -2,7 +2,8 @@
 
 ``match_confirmed`` is sent with ``sender=Match`` and ``match``, the Match
 that became confirmed: a pending match confirmed by both teams or by an
-organizer, a match created confirmed by ``record_match()``, an existing
+organizer, a trial match a moderator released (#371), a match created
+confirmed by ``record_match()``, an existing
 pending match confirmed by a permitted duplicate submission, a disputed
 match the Event's verified Organizer resolved as confirmed, and a
 confirmed correction of a match that was not counting (such as a

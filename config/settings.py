@@ -1028,6 +1028,13 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=10),
         "options": {"expire_seconds": 3600},
     },
+    # Ends the trial of each verified Organizer that meets every condition
+    # (#371, ADR 0064). A run missed for an hour is dropped.
+    "end-organizer-trials": {
+        "task": "apps.clubs.tasks.end_organizer_trials",
+        "schedule": crontab(hour=4, minute=15),
+        "options": {"expire_seconds": 3600},
+    },
     # Runs django-oauth-toolkit's clear_expired(), as cleartokens does
     # (#52): deletes expired access tokens with no refresh token, expired
     # ID tokens with no access token, expired grants, and orphaned refresh
@@ -1079,6 +1086,16 @@ UNUSUAL_SUBMISSION_DAILY_MATCHES = _version("UNUSUAL_SUBMISSION_DAILY_MATCHES", 
 UNUSUAL_SUBMISSION_PLAYER_DAILY_MATCHES = _version(
     "UNUSUAL_SUBMISSION_PLAYER_DAILY_MATCHES", 30
 )
+
+# The trial of a newly verified Organizer (#371, ADR 0064). While it lasts,
+# a match recorded for one of its Events is created pending and counts only
+# once a player on each team confirms it or a moderator releases it. The
+# daily task ends the trial once this many of its trial matches are
+# confirmed and this many days have passed since its verification (a
+# moderator may give a longer trial), with no open dispute or possible
+# duplicate hold on its matches. Unset or empty gives 25 and 30.
+ORGANIZER_TRIAL_MATCHES = _version("ORGANIZER_TRIAL_MATCHES", 25)
+ORGANIZER_TRIAL_DAYS = _days("ORGANIZER_TRIAL_DAYS", 30)
 
 
 # Organizer review (#271)

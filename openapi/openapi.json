@@ -2690,8 +2690,12 @@
         "type": "object"
       },
       "OrganizerMembershipOut": {
-        "description": "One of the signed-in Account's own Organizer memberships.\n\n``organizer`` is the Organizer's OPEN Code, the value\n``EventCreateIn.organizer`` takes. ``name`` is the Organizer's name,\nshown only to its own members. ``verified`` says whether the Organizer\nis verified; it does not say whether the Account may act for it now\n(Organizer authority also needs MFA, ADR 0043).\n``verification_requested`` says whether a request that moderators\nverify it is open (#229). ``role`` is the Account's own role there.\nIt names no other member.",
+        "description": "One of the signed-in Account's own Organizer memberships.\n\n``organizer`` is the Organizer's OPEN Code, the value\n``EventCreateIn.organizer`` takes. ``name`` is the Organizer's name,\nshown only to its own members. ``verified`` says whether the Organizer\nis verified; it does not say whether the Account may act for it now\n(Organizer authority also needs MFA, ADR 0043).\n``verification_requested`` says whether a request that moderators\nverify it is open (#229). ``role`` is the Account's own role there.\n``in_trial`` says whether the verified Organizer is in its trial\n(#371, ADR 0064): its matches count only once a player on each team\nconfirms them. ``trial`` is the trial's progress while it lasts, else\nnull. It names no other member.",
         "properties": {
+          "in_trial": {
+            "title": "In Trial",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -2702,6 +2706,16 @@
           },
           "role": {
             "$ref": "#/components/schemas/MemberRole"
+          },
+          "trial": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrganizerTrialOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "verification_requested": {
             "title": "Verification Requested",
@@ -2717,7 +2731,9 @@
           "name",
           "verified",
           "verification_requested",
-          "role"
+          "role",
+          "in_trial",
+          "trial"
         ],
         "title": "OrganizerMembershipOut",
         "type": "object"
@@ -2771,6 +2787,31 @@
         ],
         "title": "OrganizerReportReason",
         "type": "string"
+      },
+      "OrganizerTrialOut": {
+        "description": "Where an Organizer's trial stands (#371, ADR 0064).\n\n``confirmed_matches`` is how many of its trial matches are confirmed\n(by players on both teams, or released by a moderator), out of\n``matches_required``. ``earliest_end`` is the soonest date (UTC) the\ntrial can end on its days alone; it also needs the matches, and no\nopen dispute or possible duplicate hold on the Organizer's matches.",
+        "properties": {
+          "confirmed_matches": {
+            "title": "Confirmed Matches",
+            "type": "integer"
+          },
+          "earliest_end": {
+            "format": "date",
+            "title": "Earliest End",
+            "type": "string"
+          },
+          "matches_required": {
+            "title": "Matches Required",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirmed_matches",
+          "matches_required",
+          "earliest_end"
+        ],
+        "title": "OrganizerTrialOut",
+        "type": "object"
       },
       "OrganizerUpdateIn": {
         "additionalProperties": false,
@@ -5637,7 +5678,7 @@
     },
     "/api/v1/matches/{code}/dispute": {
       "post": {
-        "description": "Dispute a match you played in.\n\nA disputed match stops counting. For a match with an Event, the\nEvent's organizer then settles it. You can withdraw your dispute\n(``/withdraw-dispute``), and for a match with no Event you can\ncorrect it yourself (``/correction``).\n\nDisputing again changes nothing, also after you withdrew your dispute. A voided match cannot be disputed\n(409). Anyone who did not play in the match gets 404, as for an\nunknown code.",
+        "description": "Dispute a match you played in.\n\nA disputed match stops counting. For a match with an Event, the\nEvent's organizer then settles it, except during the organizer's\ntrial and for a match recorded in it: then only a withdrawal or the\ndispute period ends it. You can withdraw your dispute\n(``/withdraw-dispute``), and for a match with no Event you can\ncorrect it yourself (``/correction``).\n\nDisputing again changes nothing, also after you withdrew your dispute. A voided match cannot be disputed\n(409). Anyone who did not play in the match gets 404, as for an\nunknown code.",
         "operationId": "dispute_match",
         "parameters": [
           {
@@ -5757,7 +5798,7 @@
     },
     "/api/v1/matches/{code}/dispute-correction": {
       "post": {
-        "description": "Settle a dispute on your Event's match by correcting it.\n\nFor a member of the verified organizer that ran the match's Event, with\ntwo-factor authentication, who plays neither in the match nor in the\ncorrection. The correction also\nneeds the consent of every Club the match names to your organizer;\nwithout it you get 404 as well. The disputed match is voided and the\ncorrection, given as for a new match, is created confirmed and returned.\nA scoring type or game target left out is the disputed match's, and a\nmissing best-of is inferred from the games. Its location, labels, and\norder come from the disputed match. The reason is required and is kept\nin the match's audit log, which cannot be erased, so do not name a\nplayer in it. A match that is not disputed gets 409. Anyone else gets\n404, as for an unknown code.",
+        "description": "Settle a dispute on your Event's match by correcting it.\n\nFor a member of the verified organizer that ran the match's Event, with\ntwo-factor authentication, who plays neither in the match nor in the\ncorrection, once the organizer's trial has ended and for a match not\nrecorded during it. The correction also\nneeds the consent of every Club the match names to your organizer;\nwithout it you get 404 as well. The disputed match is voided and the\ncorrection, given as for a new match, is created confirmed and returned.\nA scoring type or game target left out is the disputed match's, and a\nmissing best-of is inferred from the games. Its location, labels, and\norder come from the disputed match. The reason is required and is kept\nin the match's audit log, which cannot be erased, so do not name a\nplayer in it. A match that is not disputed gets 409. Anyone else gets\n404, as for an unknown code.",
         "operationId": "correct_disputed_match",
         "parameters": [
           {
@@ -5887,7 +5928,7 @@
     },
     "/api/v1/matches/{code}/resolve-dispute": {
       "post": {
-        "description": "Settle a dispute on your Event's match as confirmed or voided.\n\nFor a member of the verified organizer that ran the match's Event,\nwith two-factor authentication, who did not play in the match. The\nreason is required and is kept in\nthe match's audit log, which cannot be erased, so do not name a\nplayer in it. A confirmed match counts again. A match that is not\ndisputed gets 409. Anyone else gets 404, as for an unknown code.",
+        "description": "Settle a dispute on your Event's match as confirmed or voided.\n\nFor a member of the verified organizer that ran the match's Event,\nwith two-factor authentication, who did not play in the match, once\nthe organizer's trial has ended and for a match not recorded during\nit. The reason is required and is kept in\nthe match's audit log, which cannot be erased, so do not name a\nplayer in it. A confirmed match counts again. A match that is not\ndisputed gets 409. Anyone else gets 404, as for an unknown code.",
         "operationId": "resolve_match_dispute",
         "parameters": [
           {
@@ -6017,7 +6058,7 @@
     },
     "/api/v1/matches/{code}/vouch": {
       "post": {
-        "description": "Vouch that a held match is not a duplicate of the other match.\n\nA match recorded with the same teams and date as another, with other\nscores, is held from counting along with that match until each one is\nvouched for at its own level. A match with an Event is vouched for by\na member, with two-factor authentication, of the verified organizer\nthat ran it whose player is in no match of the match's correction\nchain. A match with no Event is\nvouched for by one player of each team. A match with a club and no\nEvent has no level: nobody vouches for it, and a hold against it ends\nonly when a match is voided or the hold period ends. Once both\nmatches are vouched for, each counts again once it is confirmed and\nno other open hold keeps it. The response is this match only: the\nother match is never named. A vouch cannot be undone. Vouching again\nrecords nothing new unless another hold has opened on the match since.\nA voided match, and a match nothing holds (a released one included),\nget 409. Anyone else gets 404, as for an unknown code.",
+        "description": "Vouch that a held match is not a duplicate of the other match.\n\nA match recorded with the same teams and date as another, with other\nscores, is held from counting along with that match until each one is\nvouched for at its own level. A match with an Event is vouched for by\na member, with two-factor authentication, of the verified organizer\nthat ran it whose player is in no match of the match's correction\nchain, once its trial has ended. A match with no Event, and a match\nrecorded during its organizer's trial, are vouched for by one player\nof each team. A match with a club and no\nEvent has no level: nobody vouches for it, and a hold against it ends\nonly when a match is voided or the hold period ends. Once both\nmatches are vouched for, each counts again once it is confirmed and\nno other open hold keeps it. The response is this match only: the\nother match is never named. A vouch cannot be undone. Vouching again\nrecords nothing new unless another hold has opened on the match since.\nA voided match, and a match nothing holds (a released one included),\nget 409. Anyone else gets 404, as for an unknown code.",
         "operationId": "vouch_for_match",
         "parameters": [
           {
@@ -6647,7 +6688,7 @@
     },
     "/api/v1/me/matches/holds": {
       "get": {
-        "description": "The held matches you may vouch for, newest first.\n\nLists each match that is not voided and that a possible duplicate\nhold keeps from counting, when you may vouch for it: a match with no\nEvent you played in, or a match of an Event run by a verified\norganizer you are a member of, when you have two-factor\nauthentication and your player is in no match of its correction\nchain. A match with a club and no Event is never listed:\nnobody vouches for it. ``vouched`` says\nwhether your side has vouched for it already. The other match of the\nhold is never named. A match leaves the list once the hold ends.",
+        "description": "The held matches you may vouch for, newest first.\n\nLists each match that is not voided and that a possible duplicate\nhold keeps from counting, when you may vouch for it: a match with no\nEvent you played in, a match recorded during its organizer's trial\nthat you played in, or another match of an Event run by a verified\norganizer you are a member of, once its trial has ended, when you\nhave two-factor authentication and your player is in no match of its\ncorrection chain. A match with a club and no Event is never listed:\nnobody vouches for it. ``vouched`` says\nwhether your side has vouched for it already. The other match of the\nhold is never named. A match leaves the list once the hold ends.",
         "operationId": "list_my_holds",
         "parameters": [
           {
@@ -6752,7 +6793,7 @@
     },
     "/api/v1/me/matches/organizer-disputes": {
       "get": {
-        "description": "The disputed matches of your organizers' Events you can settle,\nnewest first.\n\nLists every disputed match of an Event run by a verified organizer\nyou are a member of, when you have two-factor authentication, except\na match your player plays in, or plays in\nan earlier or later version of (a corrected match): you cannot settle\nthose. Anyone else gets an empty page. A match leaves the list once\nits dispute is settled or ends.",
+        "description": "The disputed matches of your organizers' Events you can settle,\nnewest first.\n\nLists every disputed match of an Event run by a verified organizer\nyou are a member of, when you have two-factor authentication, except\na match your player plays in, or plays in\nan earlier or later version of (a corrected match), and every match\nof an organizer in its trial or recorded during it: you cannot settle\nthose. Anyone else gets an empty page. A match leaves the list once\nits dispute is settled or ends.",
         "operationId": "list_organizer_disputes",
         "parameters": [
           {
@@ -7854,7 +7895,7 @@
     },
     "/api/v1/organizer/organizers": {
       "get": {
-        "description": "The Organizers the signed-in Account is a member of.\n\nVerified or not, each with its OPEN Code (the value an Event create\ntakes as ``organizer``), its name, whether it is verified, and the\nAccount's own role there. Ordered by OPEN Code. Empty for an Account\nwith no memberships. No other member is listed. ``verified`` is the\nOrganizer's state: acting for a verified Organizer also needs MFA on\nthe Account (ADR 0043).",
+        "description": "The Organizers the signed-in Account is a member of.\n\nVerified or not, each with its OPEN Code (the value an Event create\ntakes as ``organizer``), its name, whether it is verified, and the\nAccount's own role there. Ordered by OPEN Code. Empty for an Account\nwith no memberships. No other member is listed. ``verified`` is the\nOrganizer's state: acting for a verified Organizer also needs MFA on\nthe Account (ADR 0043). ``in_trial`` and ``trial`` show the verified\nOrganizer's trial and its progress (#371, ADR 0064).",
         "operationId": "list_my_organizers",
         "parameters": [],
         "responses": {

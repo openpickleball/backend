@@ -5,6 +5,9 @@ Every name and email comes from Faker through the factories under
 (CLAUDE.md, hard rule 1). Organizers are verified through
 ``verify_organizer()`` and Matches go through ``record_match()``, the same
 paths real data takes, so the rows obey every rule the services enforce.
+One step is test setup, not a real path: the factory ends each seeded
+Organizer's trial (#371) at once, so the seeded Organizers are past
+their trial and their matches are created confirmed.
 
 This module imports factory_boy and Faker, which are development
 dependencies. Only ``seed_dev_data`` imports it, after its DEBUG check.

@@ -48,6 +48,23 @@ they can dispute a wrong one:
   left counting. The ``send_batch_notices`` task in
   ``apps.matches.tasks`` sends them.
 
+Trial matches (#371, ADR 0064): a match recorded while its Organizer is
+in its trial is pending and counts only once a player on each team
+confirms it, so its players get the match confirmation request
+(``render_confirmation_request``) in place of the recorded notice:
+
+- ``insert_draft`` calls ``schedule_trial_notice`` for a pending trial
+  match with no Submission Batch. The callback reads the match again and
+  sends nothing once it is no longer pending.
+- ``send_batch_notices`` also sends each player of the batch one
+  confirmation request listing their trial matches in it that are still
+  pending.
+- A moderator's bulk release (#371) tells the players of the matches it
+  released that they count: one recorded notice per match with no
+  batch, and, for batched matches, ``send_release_notices`` sends each
+  player one recorded notice listing only the matches that run released.
+  It sends no confirmation request.
+
 Recipients are the players ``permissions.participant_player`` allows to
 dispute the match: each participant whose Account is active.
 
@@ -79,6 +96,8 @@ from apps.matches.emails import (
     DISPUTE_NOTICE,
     HOLD_NOTICE,
     RECORDED_NOTICE,
+    TEMPLATE_PREFIX,
+    render_confirmation_request,
     render_dispute_notice,
     render_hold_notice,
     render_recorded_notice,
@@ -119,6 +138,34 @@ def schedule_recorded_notice(match: Match) -> None:
     """Queue the recorded match notices for ``match`` once the transaction
     commits (#208)."""
     transaction.on_commit(partial(send_recorded_notice, match.pk))
+
+
+def schedule_trial_notice(match: Match) -> None:
+    """Queue the confirmation request for the trial ``match``'s players
+    once the transaction commits (#371)."""
+    transaction.on_commit(partial(send_trial_notice, match.pk))
+
+
+def schedule_release_notices(match_ids: list[int]) -> None:
+    """Queue the ``send_release_notices`` task for the batched trial
+    matches one bulk release confirmed (#371), once the transaction
+    commits, or at once outside one.
+
+    The task sends each of their players one recorded match notice
+    listing only those matches. Row ids only go to the broker.
+    """
+    transaction.on_commit(partial(_enqueue_release_notices, list(match_ids)))
+
+
+def _enqueue_release_notices(match_ids: list[int]) -> None:
+    """Queue the task. A broker error is logged by class only, and the
+    run's notices are lost (ADR 0041)."""
+    from apps.matches.tasks import send_release_notices as task
+
+    try:
+        task.delay(match_ids)
+    except (OperationalError, OSError) as exc:
+        logger.error("Could not queue release notices (%s).", type(exc).__name__)
 
 
 def schedule_batch_notices(batch_id: int) -> None:
@@ -399,11 +446,11 @@ def _side_vouched(flag: MatchFlag, match: Match, team: str | None) -> bool:
 
     For an Event match the side is its Organizer: any vouch row on the
     flag for the match (only the Organizer's actors write one). For a
-    self-reported match it is the recipient's team: a vouch from an
+    self-reported match or a trial match (#371) it is the recipient's team: a vouch from an
     Account whose Player plays on that team in the match.
     """
     vouches = MatchVouch.objects.filter(flag=flag, match_id=match.pk)
-    if match.event_id is not None:
+    if match.event_id is not None and not match.organizer_trial:
         return vouches.exists()
     if team is None:
         return False
@@ -434,26 +481,94 @@ def send_recorded_notice(match_pk: int) -> int:
         return _failed(match_pk, exc)
 
 
-def send_batch_notices(batch_id: int) -> int:
-    """Queue one recorded match notice per player for the Submission Batch
-    ``batch_id``, listing each of their matches in it that is confirmed or
-    disputed, in the batch's order. Returns how many."""
+def send_trial_notice(match_pk: int) -> int:
+    """Queue the confirmation request for the trial match ``match_pk``'s
+    players (#371). Returns how many.
+
+    Runs after the match committed, so it reads the match again and sends
+    nothing when it is gone, no longer pending, or not a trial match.
+    """
     # The broad catch is safe for the same reasons as in
     # send_dispute_notices.
     try:
         matches = list(
             Match.objects.filter(
-                submission_batch_id=batch_id, status__in=_RECORDED_STATUSES
-            ).order_by("sequence", "pk")
+                pk=match_pk, status=MatchStatus.PENDING, organizer_trial=True
+            )
         )
-        return _send_recorded(matches, batch_id, what="submission batch")
+        return _send_trial(matches, match_pk, what="match")
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception as exc:
+        return _failed(match_pk, exc)
+
+
+def send_batch_notices(batch_id: int) -> int:
+    """Queue one recorded match notice per player for the Submission Batch
+    ``batch_id``, listing each of their matches in it that is confirmed or
+    disputed, in the batch's order, and one confirmation request per
+    player listing their trial matches in it that are still pending
+    (#371). Returns how many."""
+    # The broad catch is safe for the same reasons as in
+    # send_dispute_notices.
+    try:
+        in_batch = Match.objects.filter(submission_batch_id=batch_id).order_by(
+            "sequence", "pk"
+        )
+        recorded = list(in_batch.filter(status__in=_RECORDED_STATUSES))
+        trial = list(in_batch.filter(status=MatchStatus.PENDING, organizer_trial=True))
+        return _send_recorded(recorded, batch_id, what="submission batch") + (
+            _send_trial(trial, batch_id, what="submission batch")
+        )
     except SoftTimeLimitExceeded:
         raise
     except Exception as exc:
         return _failed(batch_id, exc, what="submission batch")
 
 
+def send_release_notices(match_ids: list[int]) -> int:
+    """Queue one recorded match notice per player listing the matches of
+    ``match_ids`` (one bulk release's batched matches, #371) that are
+    still confirmed or disputed, in row order. Returns how many."""
+    # The broad catch is safe for the same reasons as in
+    # send_dispute_notices.
+    log_pk = min(match_ids, default=0)
+    try:
+        matches = list(
+            Match.objects.filter(
+                pk__in=match_ids, status__in=_RECORDED_STATUSES
+            ).order_by("pk")
+        )
+        return _send_recorded(matches, log_pk, what="release")
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception as exc:
+        return _failed(log_pk, exc, what="release")
+
+
 def _send_recorded(matches: list[Match], log_pk: int, *, what: str) -> int:
+    """One recorded notice per participating Player listing their ``matches``."""
+    return _send_per_player(
+        matches, log_pk, what=what, template=RECORDED_NOTICE, build=_recorded_notice
+    )
+
+
+def _send_trial(matches: list[Match], log_pk: int, *, what: str) -> int:
+    """One confirmation request per participating Player listing their
+    pending trial ``matches`` (#371)."""
+    return _send_per_player(
+        matches, log_pk, what=what, template=TEMPLATE_PREFIX, build=_trial_notice
+    )
+
+
+def _send_per_player(
+    matches: list[Match],
+    log_pk: int,
+    *,
+    what: str,
+    template: str,
+    build: Callable[[Player, list[Match]], EmailMultiAlternatives | None],
+) -> int:
     """One notice per participating Player listing their ``matches``."""
     order = {match.pk: index for index, match in enumerate(matches)}
     by_pk = {match.pk: match for match in matches}
@@ -469,8 +584,8 @@ def _send_recorded(matches: list[Match], log_pk: int, *, what: str) -> int:
     for player, listed in players.values():
         count += _queue_one(
             log_pk,
-            RECORDED_NOTICE,
-            partial(_recorded_notice, player, listed),
+            template,
+            partial(build, player, listed),
             what=what,
         )
     return count
@@ -486,6 +601,19 @@ def _recorded_notice(
     if not mine:
         return None
     return render_recorded_notice(player, mine)
+
+
+def _trial_notice(
+    player: Player, matches: list[Match]
+) -> EmailMultiAlternatives | None:
+    """The player's confirmation request, listing only the trial matches
+    they may confirm (#371)."""
+    if not player.account.is_active:
+        return None
+    mine = [match for match in matches if participant_player(player.account, match)]
+    if not mine:
+        return None
+    return render_confirmation_request(player, mine)
 
 
 def _ends_on(start: datetime, days: int) -> date:

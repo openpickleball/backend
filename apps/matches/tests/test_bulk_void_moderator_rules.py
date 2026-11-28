@@ -1,6 +1,7 @@
 """How the bulk void voids each match as moderator (#273). Made-up data only.
 
-The bulk void is a moderator's only match action. Each match is voided in
+The bulk void is one of a moderator's two match actions, with the bulk
+release of trial matches (#371). Each match is voided in
 its own transaction through ``workflow._void_as_moderator``, which takes
 the match's lineup advisory lock before its row lock, as every other
 status change does, and checks ``moderates`` again for each match, so an

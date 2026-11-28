@@ -39,6 +39,7 @@ class AuditAction(models.TextChoices):
     MATCH_FLAG_RESOLVE = "match.flag_resolve", "Match flag resolved"
     MATCH_VOUCH = "match.vouch", "Match vouched for"
     MATCH_BULK_VOID = "match.bulk_void", "Matches voided in bulk"
+    MATCH_BULK_RELEASE = "match.bulk_release", "Trial matches released in bulk"
     RESULTS_FILE_CREATE = "results_file.create", "Results file uploaded"
     EVENT_CREATE = "event.create", "Event created"
     EVENT_CHANGE = "event.change", "Event changed"
@@ -65,6 +66,7 @@ class AuditAction(models.TextChoices):
     )
     ORGANIZER_VERIFY = "organizer.verify", "Organizer verification"
     ORGANIZER_UNVERIFY = "organizer.unverify", "Organizer verification removed"
+    ORGANIZER_TRIAL_END = "organizer.trial_end", "Organizer trial ended"
     ORGANIZER_NAME_REMOVE = (
         "organizer.name_remove",
         "Organizer name removed at Account deletion",

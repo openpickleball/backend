@@ -17,12 +17,20 @@ Moderators
   submitter recorded on or after the day (UTC) the selected match was
   recorded (``void_submitter_matches``).
 
-Both first show a confirmation page with how many matches the run would
-void and how many are already voided, and change nothing until the
-moderator confirms. Each needs a typed reason (``ReasonActionForm``),
+- release upload batch: for one selected trial match (#371, ADR 0064),
+  confirms every pending trial match of its Submission Batch
+  (``release_submission_batch``).
+- release Organizer since: for one selected trial match, confirms every
+  pending trial match on its Organizer's Events recorded on or after the
+  day (UTC) the selected match was recorded
+  (``release_organizer_matches``).
+
+Each first shows a confirmation page with how many matches the run would
+change, and changes nothing until the moderator confirms. Each needs a typed reason (``ReasonActionForm``),
 which goes into its Audit Events. A match whose correction chain holds
-the moderator's own Player is counted as refused, and so is a match an
-open flag links to such a match (#326). Pages and messages show
+the moderator's own Player is counted as refused, and so is, for a void,
+a match an open flag links to such a match (#326), and, for a release, a
+match of an Organizer the moderator is a member of. Pages and messages show
 matches and players by OPEN Code only, never a name or an email.
 """
 
@@ -51,9 +59,14 @@ from apps.matches.models import (
 )
 from apps.matches.permissions import MatchActionDenied, is_moderator
 from apps.matches.workflow import (
+    BulkReleaseResult,
     BulkVoidResult,
+    release_organizer_matches,
+    release_submission_batch,
     submission_batch_matches,
     submitter_matches,
+    trial_batch_matches,
+    trial_organizer_matches,
     void_submission_batch,
     void_submitter_matches,
 )
@@ -62,6 +75,9 @@ BLANK_REASON = "Give a reason for this action."
 BULK_SELECT_ONE = "Select exactly one match to void in bulk."
 NO_BATCH = "The selected match did not come in an upload batch."
 BULK_CONFIRMATION = "admin/matches/match/bulk_void_confirmation.html"
+RELEASE_SELECT_ONE = "Select exactly one trial match to release in bulk."
+NOT_TRIAL = "The selected match is not a trial match."
+RELEASE_CONFIRMATION = "admin/matches/match/bulk_release_confirmation.html"
 
 # Open flags that hold a match. Signal flags (SIGNAL_FLAG_REASONS, #206)
 # hold nothing and are never shown here: moderators see them only as
@@ -147,13 +163,21 @@ class FlagsNamingMatchInline(_FlagInline):
 class MatchAdmin(admin.ModelAdmin[Match]):
     """Read-only matches, with the moderator's bulk void actions."""
 
-    list_display = ("public_code", "status", "played_on", "format", "review")
-    list_filter = (DisputedOrHeldFilter, "status")
+    list_display = (
+        "public_code",
+        "status",
+        "organizer_trial",
+        "played_on",
+        "format",
+        "review",
+    )
+    list_filter = (DisputedOrHeldFilter, "status", "organizer_trial")
     search_fields = ("public_code",)
     ordering = ("-played_on", "-pk")
     fields = (
         "public_code",
         "status",
+        "organizer_trial",
         "review",
         "format",
         "rating_format",
@@ -182,6 +206,8 @@ class MatchAdmin(admin.ModelAdmin[Match]):
     actions = (
         "void_batch_selected",
         "void_submitter_selected",
+        "release_batch_selected",
+        "release_organizer_selected",
     )
     action_form = ReasonActionForm
 
@@ -356,6 +382,113 @@ class MatchAdmin(admin.ModelAdmin[Match]):
         assert submitter is not None
         return void_submitter_matches(
             submitter,
+            recorded_since=match.created_at.astimezone(UTC).date(),
+            actor=request.user,
+            reason=reason,
+        )
+
+    # The bulk release services record their own events, and must never
+    # run inside an outer transaction (#371).
+    @audited_by_service
+    @admin.action(
+        permissions=["moderate"],
+        description="Release every pending trial match in the selected match's upload batch",
+    )
+    def release_batch_selected(
+        self, request: HttpRequest, queryset: QuerySet[Match]
+    ) -> HttpResponse | None:
+        return self._release(request, queryset, "batch")
+
+    @audited_by_service
+    @admin.action(
+        permissions=["moderate"],
+        description=(
+            "Release every pending trial match of the selected match's organizer "
+            "recorded on or after its day (UTC)"
+        ),
+    )
+    def release_organizer_selected(
+        self, request: HttpRequest, queryset: QuerySet[Match]
+    ) -> HttpResponse | None:
+        return self._release(request, queryset, "organizer")
+
+    def _release(
+        self, request: HttpRequest, queryset: QuerySet[Match], scope: str
+    ) -> HttpResponse | None:
+        """Show the bulk release confirmation page, or run it on ``post=yes``.
+
+        As ``_bulk``: both POSTs check the reason and the single selection
+        again, the selected match must be a trial match, and the page
+        shows OPEN Codes and counts only, never a name or an email.
+        """
+        reason = action_reason(request)
+        problem = reason_problem(reason, BLANK_REASON)
+        if problem is not None:
+            self.message_user(request, problem, level=messages.WARNING)
+            return None
+        pks = list(queryset.order_by("pk").values_list("pk", flat=True)[:2])
+        if len(pks) != 1:
+            self.message_user(request, RELEASE_SELECT_ONE, level=messages.WARNING)
+            return None
+        match = Match.objects.select_related(
+            "submission_batch", "event__organizer"
+        ).get(pk=pks[0])
+        if not match.organizer_trial or match.event is None:
+            self.message_user(request, NOT_TRIAL, level=messages.WARNING)
+            return None
+        batch: SubmissionBatch | None = match.submission_batch
+        organizer = match.event.organizer
+        recorded_since = match.created_at.astimezone(UTC).date()
+        if scope == "batch":
+            if batch is None:
+                self.message_user(request, NO_BATCH, level=messages.WARNING)
+                return None
+            matches = trial_batch_matches(batch)
+        else:
+            matches = trial_organizer_matches(organizer, recorded_since)
+        if request.POST.get("post") != "yes":
+            context = {
+                **self.admin_site.each_context(request),
+                "title": "Release trial matches in bulk",
+                "opts": self.opts,
+                "match": match,
+                "scope": scope,
+                "batch": batch,
+                "organizer": organizer.public_code,
+                "recorded_since": recorded_since.isoformat(),
+                "to_release": matches.filter(status=MatchStatus.PENDING).count(),
+                "not_pending": matches.exclude(status=MatchStatus.PENDING).count(),
+                "reason": reason,
+                "action": request.POST.get("action", ""),
+                "selected": match.pk,
+            }
+            return TemplateResponse(request, RELEASE_CONFIRMATION, context)
+        try:
+            result = self._run_release(request, match, scope, reason)
+        except MatchActionDenied:
+            self.message_user(
+                request, MatchActionDenied.message, level=messages.WARNING
+            )
+            return None
+        self.message_user(
+            request,
+            f"{result.released} match(es) released, {result.skipped} not pending, "
+            f"{result.refused} refused.",
+        )
+        return None
+
+    @staticmethod
+    def _run_release(
+        request: HttpRequest, match: Match, scope: str, reason: str
+    ) -> BulkReleaseResult:
+        if scope == "batch":
+            assert match.submission_batch is not None
+            return release_submission_batch(
+                match.submission_batch, actor=request.user, reason=reason
+            )
+        assert match.event is not None
+        return release_organizer_matches(
+            match.event.organizer,
             recorded_since=match.created_at.astimezone(UTC).date(),
             actor=request.user,
             reason=reason,

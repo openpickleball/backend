@@ -32,8 +32,9 @@ _NOT_TEXT = "Enter text."
 _ORGANIZER_MESSAGES = {"invalid": "Choose an existing organizer."}
 _ACCOUNT_MESSAGES = {"invalid": "Choose an existing account."}
 _CLUB_MESSAGES = {"invalid": "Choose an existing club."}
-# Written only by apps.clubs.services.
-VERIFICATION_FIELDS = ("verified_at", "verified_by")
+# Written only by apps.clubs.services (verification and the trial start)
+# and apps.clubs.trials (the trial end, #371).
+VERIFICATION_FIELDS = ("verified_at", "verified_by", "trial_ended_at", "trial_days")
 # The permission to verify and unverify an Organizer, which also lets a
 # moderator close Organizer Reports (apps.clubs.reports).
 VERIFY_PERMISSION = "clubs.verify_organizer"
@@ -232,7 +233,8 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
     """A person or a body that runs events (CONTEXT.md, Organizer).
 
     A person who organizes alone is an Organizer with one OrganizerMember.
-    A verified Organizer's submissions count as confirmed, so change
+    A verified Organizer's submissions count as confirmed once its trial
+    has ended (#371, ADR 0064), so change
     ``verified_at`` and ``verified_by`` only through
     ``apps.clubs.services.verify_organizer`` and ``unverify_organizer``. A
     raw write skips the actor checks and the Audit Event.
@@ -258,6 +260,13 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         editable=False,
         error_messages=_ACCOUNT_MESSAGES,
     )
+    # The trial (#371, ADR 0064): an Organizer is in its trial while it is
+    # verified and this is empty. Every verification clears it, so each
+    # starts a new trial; only the daily task apps.clubs.trials sets it.
+    trial_ended_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # A longer trial a moderator gave at verification, in days. Empty means
+    # the ORGANIZER_TRIAL_DAYS setting.
+    trial_days = models.PositiveIntegerField(null=True, blank=True, editable=False)
 
     class Meta:
         permissions = (("verify_organizer", "Can verify or unverify an organizer"),)
@@ -281,8 +290,10 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         """Save, without writing verification on a full save.
 
         A full save of an existing Organizer writes every loaded field
-        except ``verified_at`` and ``verified_by``, so an instance loaded
-        before a verify or unverify cannot write the old status back. A
+        except ``verified_at``, ``verified_by``, and the trial fields
+        (``trial_ended_at``, ``trial_days``, #371), so an instance loaded
+        before a verify, an unverify, or a trial end cannot write the old
+        values back. A
         new Organizer must start unverified, so a copy of a verified one is
         refused before any code is issued.
 
@@ -336,6 +347,16 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
     @property
     def is_verified(self) -> bool:
         return self.verified_at is not None
+
+    @property
+    def in_trial(self) -> bool:
+        """True while it is verified and its trial has not ended (#371).
+
+        Reads this instance's values: a permission check reads the stored
+        row instead (``apps.matches.services.hold_organizer_trial``, and
+        ``apps.matches.permissions.can_confirm_as_organizer``).
+        """
+        return self.verified_at is not None and self.trial_ended_at is None
 
 
 class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):

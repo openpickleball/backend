@@ -5,7 +5,10 @@ verify and unverify actions, which call ``apps.clubs.services`` and are
 shown only to Accounts with ``clubs.verify_organizer``. Both need a typed
 reason (``ReasonActionForm``), which goes into the Audit Event. So does
 "End new member holds" (#232), which calls
-``apps.clubs.services.end_member_holds``.
+``apps.clubs.services.end_member_holds``. The verify action also takes
+an optional "trial days" input for a longer trial (#371, ADR 0064);
+the list shows whether each Organizer is in its trial, and its page the
+trial fields and progress (counts and a date only).
 
 Organizer Reports (#271) are read-only here. A moderator closes open
 ones with the close action, which needs a typed reason and calls
@@ -27,8 +30,12 @@ which needs a typed reason and calls
 """
 
 from collections.abc import Callable, Sequence
+from datetime import UTC
+from functools import partial
 from typing import Any
 
+from django import forms
+from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.admin.actions import delete_selected as django_delete_selected
 from django.db import transaction
@@ -59,12 +66,14 @@ from apps.clubs.models import (
 )
 from apps.clubs.reports import NotAllowedToClose, close_report, organizer_review
 from apps.clubs.services import (
+    MAX_TRIAL_DAYS,
     NotAllowedToEndHolds,
     NotAllowedToVerify,
     end_member_holds,
     unverify_organizer,
     verify_organizer,
 )
+from apps.clubs.trials import trial_progress
 from apps.clubs.verification_requests import (
     NotAllowedToCloseRequest,
     close_verification_request,
@@ -72,6 +81,46 @@ from apps.clubs.verification_requests import (
 from apps.players.models import Player
 
 BLANK_REASON = "Give a reason to verify or unverify organizers."
+TRIAL_DAYS_PROBLEM = (
+    "Give trial days as a whole number of at least the default trial, or "
+    "leave it empty."
+)
+_TRIAL_DAYS_DIGITS = 5
+
+
+class OrganizerActionForm(ReasonActionForm):
+    """The reason, plus the optional longer trial for a verify (#371).
+
+    Not required or checked here (an invalid action form makes Django say
+    only "No action selected."): the verify action checks it.
+    """
+
+    trial_days = forms.CharField(
+        required=False,
+        label="Trial days:",
+        widget=forms.TextInput(attrs={"size": 6}),
+    )
+
+
+def _trial_days(request: HttpRequest) -> tuple[int | None, bool]:
+    """The posted trial days and whether they are acceptable.
+
+    Empty gives (None, True): the setting applies. A value that is not a
+    whole number from ``ORGANIZER_TRIAL_DAYS`` to ``MAX_TRIAL_DAYS`` gives
+    (None, False).
+    """
+    raw = request.POST.get("trial_days", "")
+    value = raw.strip() if isinstance(raw, str) else ""
+    if not value:
+        return None, True
+    if not value.isascii() or not value.isdigit() or len(value) > _TRIAL_DAYS_DIGITS:
+        return None, False
+    days = int(value)
+    if not settings.ORGANIZER_TRIAL_DAYS <= days <= MAX_TRIAL_DAYS:
+        return None, False
+    return days, True
+
+
 BLANK_CLOSE_REASON = "Give a reason to close reports."
 BLANK_REQUEST_CLOSE_REASON = "Give a reason to close verification requests."
 BLANK_HOLD_REASON = "Give a reason to end new member holds."
@@ -121,8 +170,15 @@ class ClubOrganizerGrantAdmin(
 
 @admin.register(Organizer)
 class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
-    list_display = ("public_code", "name", "is_verified")
-    readonly_fields = ("public_code", "verified_at", "verified_by")
+    list_display = ("public_code", "name", "is_verified", "in_trial")
+    readonly_fields = (
+        "public_code",
+        "verified_at",
+        "verified_by",
+        "trial_ended_at",
+        "trial_days",
+        "trial_progress_display",
+    )
     search_fields = ("public_code", "name")
     inlines = (OrganizerMemberInline,)
     actions = (
@@ -131,7 +187,7 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
         "end_member_holds_selected",
         "delete_selected",
     )
-    action_form = ReasonActionForm
+    action_form = OrganizerActionForm
 
     def _shows_review(self, request: HttpRequest, obj: Organizer | None) -> bool:
         # Never to a member of the Organizer: its open reports would tell
@@ -310,12 +366,38 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
     def is_verified(self, organizer: Organizer) -> bool:
         return organizer.is_verified
 
+    @admin.display(boolean=True, description="In trial")
+    def in_trial(self, organizer: Organizer) -> bool:
+        return organizer.in_trial
+
+    @admin.display(description="Trial progress")
+    def trial_progress_display(self, organizer: Organizer) -> str:
+        """Counts and a date only (#371, ADR 0064)."""
+        progress = trial_progress(organizer)
+        if not progress.in_trial or progress.earliest_end is None:
+            return "-"
+        return (
+            f"{progress.confirmed_matches} of {progress.matches_required} trial "
+            "matches confirmed; earliest end "
+            f"{progress.earliest_end.astimezone(UTC).date().isoformat()} (UTC)"
+        )
+
     @audited_by_service
     @admin.action(permissions=["verify"], description="Verify selected organizers")
     def verify_selected(
         self, request: HttpRequest, queryset: QuerySet[Organizer]
     ) -> None:
-        self._apply(request, queryset, verify_organizer, "verified")
+        """Verify the selection, with the optional longer trial (#371)."""
+        trial_days, acceptable = _trial_days(request)
+        if not acceptable:
+            self.message_user(request, TRIAL_DAYS_PROBLEM, level=messages.WARNING)
+            return
+        self._apply(
+            request,
+            queryset,
+            partial(verify_organizer, trial_days=trial_days),
+            "verified",
+        )
 
     @audited_by_service
     @admin.action(

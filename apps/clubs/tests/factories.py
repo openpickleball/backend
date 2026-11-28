@@ -162,11 +162,26 @@ class OrganizerVerificationRequestFactory(
     statement = "Made-up weekly ladder at a community center."
 
 
-def verify(organizer: Organizer) -> Organizer:
+def end_trial_for_test(organizer: Organizer) -> Organizer:
+    """End ``organizer``'s trial (#371) with a direct write. Test setup only.
+
+    The daily task ``apps.clubs.trials.end_organizer_trials`` is the real
+    path; this skips its conditions and records no Audit Event, so a test
+    can start from a trusted, post-trial Organizer.
+    """
+    organizer.trial_ended_at = timezone.now()
+    organizer.save(update_fields=["trial_ended_at"])
+    return organizer
+
+
+def verify(organizer: Organizer, *, trial: bool = False) -> Organizer:
     """Verify ``organizer`` through ``verify_organizer``, the real path.
 
     The verifier is a new Account with ``clubs.verify_organizer`` that is
-    not a member of the Organizer. Records one Audit Event.
+    not a member of the Organizer. Records one Audit Event. Verifying
+    starts a trial (#371, ADR 0064); unless ``trial`` is True, it is ended
+    at once with ``end_trial_for_test``, so the Organizer is a trusted
+    submitter as before the trial existed.
     """
     verifier = UserFactory.create()
     verifier.user_permissions.add(
@@ -174,10 +189,14 @@ def verify(organizer: Organizer) -> Organizer:
             content_type__app_label="clubs", codename="verify_organizer"
         )
     )
-    return verify_organizer(organizer, actor=verifier)
+    verified = verify_organizer(organizer, actor=verifier)
+    if not trial:
+        end_trial_for_test(verified)
+    return verified
 
 
-def verified_organizer(**kwargs: Any) -> Organizer:
-    """A new Organizer, verified through the services."""
+def verified_organizer(*, trial: bool = False, **kwargs: Any) -> Organizer:
+    """A new Organizer, verified through the services, out of its trial
+    unless ``trial`` is True."""
     organizer: Organizer = OrganizerFactory.create(**kwargs)
-    return verify(organizer)
+    return verify(organizer, trial=trial)
