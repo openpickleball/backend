@@ -101,6 +101,7 @@ from apps.clubs.verification_requests import (
     PLATFORM_NAME_MAX_LENGTH,
     free_text_ok,
     https_link,
+    new_domain_token,
 )
 from apps.emails.services import queue_email
 from apps.players.models import Player
@@ -693,6 +694,7 @@ def request_verification(
             attests_no_players_under_13=True,
             attests_void_and_unverify=True,
             club_codes=list(form.club_codes),
+            domain_token=new_domain_token(),
         )
         record_event(
             action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CREATE,
