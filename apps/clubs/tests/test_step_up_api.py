@@ -38,6 +38,7 @@ from apps.clubs.tests.factories import (
     ClubRoleFactory,
     OrganizerFactory,
     OrganizerMemberFactory,
+    request_form_body,
     verified_organizer,
 )
 from apps.events.tests.factories import EventFactory
@@ -201,7 +202,7 @@ CASES = [
         "post",
         lambda s: f"{ORG}/{s['organizer'].public_code}/verification-request",
         lambda s: f"{ORG}/{_unknown(CodeType.ORGANIZER)}/verification-request",
-        lambda s: {"statement": "A made-up weekly ladder."},
+        lambda s: request_form_body(),
         201,
     ),
     Case(

@@ -37,10 +37,17 @@ review of that member; a moderator may end the hold early
 Each change records its Audit Events in its own transaction: never the
 Organizer's name, an address, or a statement (ADR 0009).
 
+``request_verification`` takes the structured form (#372, ADR 0064,
+``VerificationRequestForm``) and checks its event links and attestations
+again, so a caller other than the API cannot skip them.
+
 Lock order: the acting Account (``FOR KEY SHARE`` through
 ``hold_active_account``, ``FOR NO KEY UPDATE`` in ``create_organizer``),
-then the Organizer row (``FOR UPDATE``), then invite and membership
-rows, as Account deletion takes the Account, then the Organizers, then
+then, in ``request_verification``, the named Club rows (``FOR KEY
+SHARE``, in id order, so none is deleted before the request names it,
+and before the Organizer, as a Club grant takes the Club before the
+Organizer), then the Organizer row (``FOR UPDATE``), then invite and
+membership rows, as Account deletion takes the Account, then the Organizers, then
 their rows (ADR 0048), and ``verify_organizer`` takes the Organizer
 before its requests. Two concurrent demotions both wait on the
 Organizer lock, so the last admin count cannot pass twice.
@@ -53,7 +60,7 @@ from typing import TYPE_CHECKING, Final
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import F
 from django.utils import timezone
 
@@ -73,14 +80,27 @@ from apps.clubs.invites import (
 )
 from apps.clubs.models import (
     ADMIN_ACCOUNT_MESSAGE,
+    Club,
     ClubOrganizerGrant,
     MemberRole,
     Organizer,
     OrganizerInvite,
     OrganizerMember,
     OrganizerVerificationRequest,
+    SubmissionMethod,
     admin_account_refused,
     not_held,
+)
+from apps.clubs.verification_requests import (
+    CLUBS_MAX,
+    EVENT_LINKS_MAX,
+    EVENTS_PER_MONTH_MAX,
+    MATCHES_PER_MONTH_MAX,
+    NOTE_ALLOWED,
+    NOTE_MAX_LENGTH,
+    PLATFORM_NAME_MAX_LENGTH,
+    free_text_ok,
+    https_link,
 )
 from apps.emails.services import queue_email
 from apps.players.models import Player
@@ -108,6 +128,11 @@ VERIFIED_RENAME_MESSAGE: Final = (
 )
 REQUEST_OPEN_MESSAGE: Final = "This organizer already has an open verification request."
 ADMIN_ACCOUNT_CONFLICT_MESSAGE: Final = ADMIN_ACCOUNT_MESSAGE
+# The structured verification request (#372). Fixed text, never a value.
+FORM_LINKS_MESSAGE: Final = "Give 1 to 5 https event listing links."
+FORM_ATTESTATIONS_MESSAGE: Final = "Give every attestation."
+FORM_INVALID_MESSAGE: Final = "The verification request form is not valid."
+UNKNOWN_CLUB_MESSAGE: Final = "Choose an existing club."
 
 
 class NotFound(LookupError):
@@ -119,6 +144,42 @@ class NotFound(LookupError):
 
 class Conflict(ValueError):
     """The change would break a rule (the API's 409). Fixed text."""
+
+
+class InvalidRequestForm(ValueError):
+    """The verification request form breaks a rule (#372). Fixed text."""
+
+
+class UnknownClub(ValueError):
+    """A Club the verification request names does not exist (the API's 422
+    on ``clubs``). Fixed text, never the code."""
+
+    def __init__(self) -> None:
+        super().__init__(UNKNOWN_CLUB_MESSAGE)
+
+
+@dataclass(frozen=True)
+class VerificationRequestForm:
+    """The structured verification request (#372, ADR 0064).
+
+    ``club_codes`` are canonical Club OPEN Codes. The caller (the API
+    schema) trims the text; ``request_verification`` refuses text that is
+    not trimmed, and checks the event links, the attestations, the note
+    and platform name (length and characters), and the other limits
+    again, by the schema's own rules.
+    """
+
+    event_links: tuple[str, ...]
+    events_per_month: int
+    matches_per_month: int
+    submission_method: str
+    attests_honest_results: bool
+    attests_no_players_under_13: bool
+    attests_void_and_unverify: bool
+    website: str = ""
+    platform_name: str = ""
+    club_codes: tuple[str, ...] = ()
+    note: str = ""
 
 
 class AddressNotVerified(PermissionError):
@@ -533,16 +594,85 @@ def remove_member(organizer_id: int, player_code: str, *, actor: "_User") -> Non
         delete_access_row(membership, actor=actor)
 
 
-def request_verification(
-    organizer_id: int, *, actor: "_User", statement: str
-) -> OrganizerVerificationRequest:
-    """Ask moderators to verify the Organizer, with a short ``statement``.
+def _check_form(form: VerificationRequestForm) -> None:
+    """Refuse a form that breaks the rules, with fixed text (#372)."""
+    links = form.event_links
+    if not 1 <= len(links) <= EVENT_LINKS_MAX or any(
+        https_link(link) != link for link in links
+    ):
+        raise InvalidRequestForm(FORM_LINKS_MESSAGE)
+    if not (
+        form.attests_honest_results is True
+        and form.attests_no_players_under_13 is True
+        and form.attests_void_and_unverify is True
+    ):
+        raise InvalidRequestForm(FORM_ATTESTATIONS_MESSAGE)
+    counts_ok = all(
+        isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= limit
+        for value, limit in (
+            (form.events_per_month, EVENTS_PER_MONTH_MAX),
+            (form.matches_per_month, MATCHES_PER_MONTH_MAX),
+        )
+    )
+    platform = form.submission_method == SubmissionMethod.PLATFORM
+    if (
+        not counts_ok
+        or form.submission_method not in SubmissionMethod.values
+        or (form.website and https_link(form.website) != form.website)
+        or platform != bool(form.platform_name)
+        or not free_text_ok(form.platform_name, max_length=PLATFORM_NAME_MAX_LENGTH)
+        or not free_text_ok(form.note, max_length=NOTE_MAX_LENGTH, allowed=NOTE_ALLOWED)
+        or len(form.club_codes) > CLUBS_MAX
+        or len(set(form.club_codes)) != len(form.club_codes)
+    ):
+        raise InvalidRequestForm(FORM_INVALID_MESSAGE)
 
-    ``Conflict`` when it is already verified or has an open request.
-    Records one ``organizer_verification_request.create`` event with the
-    Organizer's OPEN Code only. Changes nothing about verification.
+
+def _hold_clubs(codes: tuple[str, ...]) -> list[int]:
+    """Hold the named Club rows ``FOR KEY SHARE`` in id order, so none is
+    deleted before the request names it, and return their ids.
+    ``UnknownClub`` when one does not exist. Django has no share modes,
+    so this is raw SQL, as in ``apps.accounts.locks``."""
+    if not codes:
+        return []
+    table = connection.ops.quote_name(Club._meta.db_table)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT id FROM {table} WHERE public_code = ANY(%s) "
+            "ORDER BY id FOR KEY SHARE",
+            [list(codes)],
+        )
+        ids = [int(row[0]) for row in cursor.fetchall()]
+    if len(ids) != len(codes):
+        raise UnknownClub
+    return ids
+
+
+def request_verification(
+    organizer_id: int, *, actor: "_User", form: VerificationRequestForm
+) -> OrganizerVerificationRequest:
+    """Ask moderators to verify the Organizer, on the structured ``form``
+    (#372, ADR 0064).
+
+    ``InvalidRequestForm`` for a form with no event link, a link that is
+    not ``https``, a missing attestation, or another broken limit, before
+    any lock. ``NotFound`` for an actor who is not an admin member,
+    checked first without locks (so a non-admin holds no Club row) and
+    again under the Organizer lock. ``UnknownClub`` when a named Club does
+    not exist. ``Conflict``
+    when it is already verified or has an open request. Records one
+    ``organizer_verification_request.create`` event with the Organizer's
+    OPEN Code only. Changes nothing about verification.
     """
+    _check_form(form)
+    # Read without locks, so a non-admin holds no Club row; the full check
+    # runs again under the Organizer lock (_admin_organizer).
+    if actor.pk is None or not _is_admin(actor.pk, organizer_id):
+        raise NotFound
     with transaction.atomic():
+        if not hold_active_account(actor.pk):
+            raise NotFound
+        _hold_clubs(form.club_codes)
         organizer = _admin_organizer(organizer_id, actor)
         if organizer.is_verified:
             raise Conflict(ALREADY_VERIFIED_MESSAGE)
@@ -551,7 +681,18 @@ def request_verification(
         ).exists():
             raise Conflict(REQUEST_OPEN_MESSAGE)
         request = OrganizerVerificationRequest.objects.create(
-            organizer=organizer, statement=statement
+            organizer=organizer,
+            website=form.website,
+            event_links=list(form.event_links),
+            events_per_month=form.events_per_month,
+            matches_per_month=form.matches_per_month,
+            submission_method=form.submission_method,
+            platform_name=form.platform_name,
+            note=form.note,
+            attests_honest_results=True,
+            attests_no_players_under_13=True,
+            attests_void_and_unverify=True,
+            club_codes=list(form.club_codes),
         )
         record_event(
             action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CREATE,

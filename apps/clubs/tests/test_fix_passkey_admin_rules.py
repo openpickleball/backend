@@ -35,7 +35,11 @@ from apps.accounts.tests.passkey_flows import (
 )
 from apps.accounts.tests.webauthn import SoftwarePasskey
 from apps.clubs.models import MemberRole, Organizer
-from apps.clubs.tests.factories import OrganizerFactory, OrganizerMemberFactory
+from apps.clubs.tests.factories import (
+    OrganizerFactory,
+    OrganizerMemberFactory,
+    request_form_body,
+)
 from apps.players.tests.factories import PlayerFactory
 from config.auth import STEP_UP_MESSAGE
 
@@ -144,7 +148,7 @@ def test_a_passkey_reauthentication_satisfies_the_step_up() -> None:
     store[AUTHENTICATION_METHODS_SESSION_KEY] = records
     store.save()
     path = f"/api/v1/organizer/organizers/{organizer.public_code}/verification-request"
-    body = json.dumps({"statement": "A made-up weekly ladder."})
+    body = json.dumps(request_form_body())
 
     refused = session.client.post(
         path, body, content_type="application/json", headers=csrf_header(session.client)

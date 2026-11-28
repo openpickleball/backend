@@ -49,7 +49,7 @@ Organizer to name them, for an admin member with MFA, by the same rules.
 Club self-service itself is in ``apps.clubs.club_api``.
 """
 
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, NoReturn
 
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -57,10 +57,12 @@ from django.db.models import Exists, OuterRef
 from django.http import Http404, HttpRequest
 from ninja import Router, Status
 from ninja.errors import HttpError
+from ninja.errors import ValidationError as NinjaValidationError
 
 from apps.accounts.mfa import has_mfa
 from apps.clubs import self_service
 from apps.clubs.models import (
+    Club,
     MemberRole,
     Organizer,
     OrganizerMember,
@@ -526,9 +528,14 @@ def request_organizer_verification(
     """Ask OPEN moderators to verify the Organizer. For an admin member
     with MFA.
 
-    ``statement`` says what the Organizer runs, for moderators only. A
-    moderator decides; nothing is verified automatically. 409 when the
-    Organizer is already verified or already has an open request.
+    The structured form (#372) is shown to moderators, and to the
+    submitting admin in their own data export; nothing of it is repeated
+    in the answer. It needs at least one public event listing
+    and all three attestations. A named Club that does not exist gets 422
+    on ``clubs``. A moderator decides; nothing is verified automatically.
+    To be verified, the Organizer needs a grant from at least one Club it
+    names. 409 when the Organizer is already verified or already has an
+    open request.
 
     A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again
@@ -537,11 +544,39 @@ def request_organizer_verification(
     """
     account = _mfa_admin(request)
     require_step_up(request)
+    # Another input's 422 comes before the Organizer lookup (CLAUDE.md, API).
+    if Club.objects.filter(public_code__in=payload.clubs).count() != len(payload.clubs):
+        _unknown_club()
     organizer_id = _organizer_id(code)
+    form = self_service.VerificationRequestForm(
+        website=payload.website or "",
+        event_links=tuple(payload.event_links),
+        events_per_month=payload.events_per_month,
+        matches_per_month=payload.matches_per_month,
+        submission_method=payload.submission_method,
+        platform_name=payload.platform_name,
+        club_codes=tuple(payload.clubs),
+        note=payload.note,
+        attests_honest_results=payload.attests_honest_results,
+        attests_no_players_under_13=payload.attests_no_players_under_13,
+        attests_void_and_unverify=payload.attests_void_and_unverify,
+    )
     try:
-        made = self_service.request_verification(
-            organizer_id, actor=account, statement=payload.statement
-        )
+        made = self_service.request_verification(organizer_id, actor=account, form=form)
+    except self_service.UnknownClub:
+        # Deleted after the check above.
+        _unknown_club()
+    except self_service.InvalidRequestForm:
+        # The schema refuses these first; a 422, never a 500, if they drift.
+        raise NinjaValidationError(
+            [
+                {
+                    "loc": ("body",),
+                    "type": "invalid",
+                    "msg": self_service.FORM_INVALID_MESSAGE,
+                }
+            ]
+        ) from None
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
@@ -549,6 +584,20 @@ def request_organizer_verification(
     return Status(
         201,
         OrganizerVerificationRequestOut(organizer=code, created_at=made.created_at),
+    )
+
+
+def _unknown_club() -> NoReturn:
+    """The 422 for a named Club that does not exist: fixed text on
+    ``body.clubs``, never the code."""
+    raise NinjaValidationError(
+        [
+            {
+                "loc": ("body", "clubs"),
+                "type": "invalid",
+                "msg": self_service.UNKNOWN_CLUB_MESSAGE,
+            }
+        ]
     )
 
 

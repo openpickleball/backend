@@ -15,6 +15,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.clubs.admin import OrganizerAdmin
 from apps.clubs.models import Organizer
 from apps.clubs.services import verify_organizer
+from apps.clubs.tests.factories import qualify_for_verify
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -49,7 +50,12 @@ def _verify_after_check(
         request: HttpRequest,
     ) -> Any:
         result = original(self, objs, request)
-        verify_organizer(Organizer.objects.get(pk=organizer.pk), actor=verifier)
+        qualify_for_verify(Organizer.objects.get(pk=organizer.pk))
+        verify_organizer(
+            Organizer.objects.get(pk=organizer.pk),
+            actor=verifier,
+            evidence_level="basic",
+        )
         return result
 
     monkeypatch.setattr(OrganizerAdmin, "get_deleted_objects", check_then_verify)
@@ -60,7 +66,8 @@ def test_stale_unverified_instance_cannot_delete_verified_row(
 ) -> None:
     organizer = Organizer.objects.create(name="Made-up Events")
     stale = Organizer.objects.get(pk=organizer.pk)
-    verify_organizer(organizer, actor=superuser)
+    qualify_for_verify(organizer)
+    verify_organizer(organizer, actor=superuser, evidence_level="basic")
 
     with pytest.raises(ValueError, match="unverify"):
         stale.delete()

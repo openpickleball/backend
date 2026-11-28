@@ -22,6 +22,7 @@ from apps.clubs.services import unverify_organizer, verify_organizer
 from apps.clubs.tests.factories import (
     OrganizerFactory,
     OrganizerMemberFactory,
+    qualify_for_verify,
     verified_organizer,
 )
 from apps.clubs.trials import (
@@ -82,7 +83,7 @@ def players() -> list[Player]:
 
 @pytest.fixture
 def organizer() -> Organizer:
-    return verified_organizer(trial=True)
+    return verified_organizer(trial=True, evidence_level="strong")
 
 
 @pytest.fixture
@@ -110,7 +111,7 @@ def _two_confirmed(event: Event, member: User, players: list[Player]) -> None:
 
 
 def test_verifying_starts_a_trial() -> None:
-    organizer = verified_organizer(trial=True)
+    organizer = verified_organizer(trial=True, evidence_level="strong")
     organizer.refresh_from_db()
     assert organizer.in_trial
     assert organizer.trial_ended_at is None
@@ -126,7 +127,10 @@ def test_an_unverified_organizer_is_not_in_trial() -> None:
 
 def test_a_moderator_gives_a_longer_trial() -> None:
     organizer = OrganizerFactory.create()
-    verify_organizer(organizer, actor=_verifier(), trial_days=DAYS + 15)
+    qualify_for_verify(organizer, evidence_level="strong")
+    verify_organizer(
+        organizer, actor=_verifier(), trial_days=DAYS + 15, evidence_level="strong"
+    )
     organizer.refresh_from_db()
     assert organizer.trial_days == DAYS + 15
     event = AuditEvent.objects.get(action=AuditAction.ORGANIZER_VERIFY)
@@ -137,8 +141,11 @@ def test_a_moderator_gives_a_longer_trial() -> None:
 @pytest.mark.parametrize("days", [DAYS - 1, 0, -5, 36501])
 def test_a_trial_shorter_than_the_setting_is_refused(days: int) -> None:
     organizer = OrganizerFactory.create()
+    qualify_for_verify(organizer, evidence_level="strong")
     with pytest.raises(ValueError, match="longer trial"):
-        verify_organizer(organizer, actor=_verifier(), trial_days=days)
+        verify_organizer(
+            organizer, actor=_verifier(), trial_days=days, evidence_level="strong"
+        )
     organizer.refresh_from_db()
     assert organizer.verified_at is None
     assert not AuditEvent.objects.filter(action=AuditAction.ORGANIZER_VERIFY).exists()
@@ -193,7 +200,10 @@ def test_too_few_days_keep_the_trial(
 @override_settings(ORGANIZER_TRIAL_MATCHES=2)
 def test_a_longer_trial_is_honored(players: list[Player]) -> None:
     organizer = OrganizerFactory.create()
-    verify_organizer(organizer, actor=_verifier(), trial_days=DAYS + 10)
+    qualify_for_verify(organizer, evidence_level="strong")
+    verify_organizer(
+        organizer, actor=_verifier(), trial_days=DAYS + 10, evidence_level="strong"
+    )
     organizer.refresh_from_db()
     event: Event = EventFactory.create(organizer=organizer)
     member = _member(organizer)
@@ -241,7 +251,8 @@ def test_matches_before_the_current_verification_do_not_count(
     _two_confirmed(event, member, players)
     moderator = _verifier()
     unverify_organizer(organizer, actor=moderator)
-    verify_organizer(organizer, actor=moderator)
+    qualify_for_verify(organizer, evidence_level="strong")
+    verify_organizer(organizer, actor=moderator, evidence_level="strong")
     organizer.refresh_from_db()
     assert organizer.in_trial
     progress = trial_progress(organizer)
@@ -261,7 +272,8 @@ def test_verifying_again_starts_a_new_trial(
     unverify_organizer(organizer, actor=moderator)
     organizer.refresh_from_db()
     assert organizer.trial_ended_at is None
-    verify_organizer(organizer, actor=moderator)
+    qualify_for_verify(organizer, evidence_level="strong")
+    verify_organizer(organizer, actor=moderator, evidence_level="strong")
     organizer.refresh_from_db()
     assert organizer.in_trial
     assert Organizer.objects.get(pk=organizer.pk).in_trial

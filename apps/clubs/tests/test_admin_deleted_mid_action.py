@@ -11,6 +11,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.clubs import admin as clubs_admin
 from apps.clubs import services
 from apps.clubs.models import Organizer
+from apps.clubs.tests.factories import qualify_for_verify
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -27,6 +28,7 @@ def test_organizer_deleted_mid_action_is_warned_by_code(
     client.force_login(superuser)
     gone = Organizer.objects.create(name="Made-up Person Name")
     kept = Organizer.objects.create(name="Made-up Other Events")
+    qualify_for_verify(kept)
 
     def delete_then_verify(organizer: Organizer, **kwargs: Any) -> Organizer:
         # Another session deletes the row after the action loaded it.
@@ -42,6 +44,7 @@ def test_organizer_deleted_mid_action_is_warned_by_code(
             "action": "verify_selected",
             "_selected_action": [str(gone.pk), str(kept.pk)],
             "reason": REASON,
+            "evidence_level": "basic",
         },
         follow=True,
     )

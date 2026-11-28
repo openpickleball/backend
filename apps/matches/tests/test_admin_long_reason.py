@@ -15,7 +15,7 @@ from django.urls import reverse
 
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditEvent
-from apps.clubs.tests.factories import OrganizerFactory
+from apps.clubs.tests.factories import OrganizerFactory, qualify_for_verify
 from apps.matches.models import Match, MatchFormat, MatchStatus
 from apps.matches.permissions import MODERATOR_GROUP
 from apps.matches.services import record_match
@@ -43,6 +43,7 @@ def _post(
         "action": action,
         "_selected_action": [str(pk)],
         "reason": LONG_REASON,
+        "evidence_level": "basic",
     }
     if confirm:
         data["post"] = "yes"
@@ -92,6 +93,7 @@ def test_organizer_action_with_a_long_reason_warns_and_changes_nothing(
     moderator_client: Client, action: str
 ) -> None:
     organizer = OrganizerFactory.create()
+    qualify_for_verify(organizer)
 
     messages = _post(
         moderator_client,

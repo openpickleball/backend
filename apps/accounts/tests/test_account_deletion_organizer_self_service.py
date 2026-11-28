@@ -2,7 +2,7 @@
 
 Deletion removes the Organizer Invites addressed to the Account's
 addresses and the ones it sent, and for an Organizer whose only member
-it is, blanks its verification request statements with the name.
+it is, blanks its verification request free text with the name.
 Made-up data only.
 """
 
@@ -57,7 +57,7 @@ def test_invites_the_account_sent_are_deleted_even_when_it_is_kept() -> None:
     assert list(OrganizerInvite.objects.values_list("pk", flat=True)) == [kept.pk]
 
 
-def test_an_only_members_organizer_loses_its_statements_with_its_name() -> None:
+def test_an_only_members_organizer_loses_its_request_free_text_with_its_name() -> None:
     account = UserFactory.create()
     alone = OrganizerFactory.create(name="Made-up Solo Person")
     shared = OrganizerFactory.create()
@@ -65,7 +65,13 @@ def test_an_only_members_organizer_loses_its_statements_with_its_name() -> None:
     OrganizerMemberFactory.create(organizer=shared, account=account, mfa=False)
     OrganizerMemberFactory.create(organizer=shared, mfa=False)
     solo_request = OrganizerVerificationRequestFactory.create(
-        organizer=alone, statement="Made-up solo statement."
+        organizer=alone,
+        statement="Made-up solo statement.",
+        website="https://example.com/made-up-solo",
+        event_links=["https://example.com/made-up-solo/events"],
+        submission_method="platform",
+        platform_name="Made-up Bracket App",
+        note="Made-up solo note.",
     )
     shared_request = OrganizerVerificationRequestFactory.create(
         organizer=shared, statement="Made-up shared statement."
@@ -78,4 +84,10 @@ def test_an_only_members_organizer_loses_its_statements_with_its_name() -> None:
     shared_request.refresh_from_db()
     assert alone.name == REMOVED_ORGANIZER_NAME
     assert solo_request.statement == ""
+    assert solo_request.website == ""
+    assert solo_request.event_links == []
+    assert solo_request.platform_name == ""
+    assert solo_request.note == ""
     assert shared_request.statement == "Made-up shared statement."
+    assert shared_request.note != ""
+    assert shared_request.event_links != []

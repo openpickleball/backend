@@ -1099,6 +1099,11 @@ UNUSUAL_SUBMISSION_PLAYER_DAILY_MATCHES = _version(
 # duplicate hold on its matches. Unset or empty gives 25 and 30.
 ORGANIZER_TRIAL_MATCHES = _version("ORGANIZER_TRIAL_MATCHES", 25)
 ORGANIZER_TRIAL_DAYS = _days("ORGANIZER_TRIAL_DAYS", 30)
+# The shortest trial, in days, for an Organizer verified on basic evidence
+# (a public event listing and Club grants, no domain control; #372, ADR
+# 0064). A basic verification's trial is at least the larger of this and
+# ORGANIZER_TRIAL_DAYS. Unset or empty gives 90.
+ORGANIZER_TRIAL_DAYS_BASIC = _days("ORGANIZER_TRIAL_DAYS_BASIC", 90)
 
 
 # Organizer review (#271)

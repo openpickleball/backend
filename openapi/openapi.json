@@ -375,6 +375,13 @@
             "title": "Organizer Reports",
             "type": "array"
           },
+          "organizer_verification_requests": {
+            "items": {
+              "$ref": "#/components/schemas/ExportVerificationRequestOut"
+            },
+            "title": "Organizer Verification Requests",
+            "type": "array"
+          },
           "partner_applications": {
             "items": {
               "$ref": "#/components/schemas/ExportPartnerApplicationOut"
@@ -457,6 +464,7 @@
           "organizer_memberships",
           "club_roles",
           "organizer_reports",
+          "organizer_verification_requests",
           "partner_applications",
           "oauth",
           "audit_events"
@@ -1916,6 +1924,126 @@
         "title": "ExportSubmittedMatchOut",
         "type": "object"
       },
+      "ExportVerificationRequestOut": {
+        "description": "A verification request the Account submitted (#372, ADR 0054 as\namended): the form as sent and whether it is open. Never the old\nstatement, the close reason, who closed it, the automated check\nresults, or the evidence level a moderator accepted.",
+        "properties": {
+          "attests_honest_results": {
+            "title": "Attests Honest Results",
+            "type": "boolean"
+          },
+          "attests_no_players_under_13": {
+            "title": "Attests No Players Under 13",
+            "type": "boolean"
+          },
+          "attests_void_and_unverify": {
+            "title": "Attests Void And Unverify",
+            "type": "boolean"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "clubs": {
+            "description": "The named Clubs' OPEN Codes.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Clubs",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "event_links": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Event Links",
+            "type": "array"
+          },
+          "events_per_month": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Events Per Month"
+          },
+          "matches_per_month": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matches Per Month"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "organizer": {
+            "description": "The Organizer's OPEN Code.",
+            "title": "Organizer",
+            "type": "string"
+          },
+          "platform_name": {
+            "title": "Platform Name",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/VerificationRequestStatus"
+          },
+          "submission_method": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubmissionMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "website": {
+            "title": "Website",
+            "type": "string"
+          }
+        },
+        "required": [
+          "organizer",
+          "website",
+          "event_links",
+          "events_per_month",
+          "matches_per_month",
+          "submission_method",
+          "platform_name",
+          "clubs",
+          "note",
+          "attests_honest_results",
+          "attests_no_players_under_13",
+          "attests_void_and_unverify",
+          "status",
+          "created_at",
+          "closed_at"
+        ],
+        "title": "ExportVerificationRequestOut",
+        "type": "object"
+      },
       "ExportVouchOut": {
         "description": "One vouch the Account gave for a held match.",
         "properties": {
@@ -2831,22 +2959,81 @@
       },
       "OrganizerVerificationRequestIn": {
         "additionalProperties": false,
-        "description": "A request that moderators verify the Organizer.\n\n``statement`` says what the Organizer runs, for moderators only: 1 to\n1000 characters after trimming, with no control characters except\nline breaks and tabs.",
+        "description": "A request that moderators verify the Organizer (#372, ADR 0064).\nModerators see it, and the submitting admin gets it in their own data\nexport; no one else does. It never asks for a phone number, a street\naddress, an ID document, or payment.\n\n- ``website``: optional, an ``https`` link to the Organizer's public\n  website or social page (empty means none).\n- ``event_links``: 1 to 5 ``https`` links to public event listings,\n  past or upcoming. A link has an ASCII host (give an\n  internationalized one in its punycode form, ``xn--``), no user name\n  or password, and no whitespace or control, format, or separator\n  character anywhere.\n- ``events_per_month``, ``matches_per_month``: expected numbers, 0 to\n  1000 and 0 to 100000.\n- ``submission_method``: ``csv``, ``platform``, or\n  ``own_integration``; ``platform_name`` (1 to 100 characters) only\n  with ``platform``.\n- ``clubs``: a list of up to 20 OPEN Codes of the Clubs it runs events for,\n  each named once and existing. A named Club's grant to the\n  Organizer is evidence for verification.\n- ``note``: optional, at most 1000 characters, line breaks and tabs\n  allowed.\n- ``attests_honest_results``, ``attests_no_players_under_13``,\n  ``attests_void_and_unverify``: each must be ``true``.",
         "properties": {
-          "statement": {
-            "maxLength": 1000,
-            "title": "Statement",
+          "attests_honest_results": {
+            "title": "Attests Honest Results",
+            "type": "boolean"
+          },
+          "attests_no_players_under_13": {
+            "title": "Attests No Players Under 13",
+            "type": "boolean"
+          },
+          "attests_void_and_unverify": {
+            "title": "Attests Void And Unverify",
+            "type": "boolean"
+          },
+          "clubs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Clubs",
+            "type": "array"
+          },
+          "event_links": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Event Links",
+            "type": "array"
+          },
+          "events_per_month": {
+            "title": "Events Per Month",
+            "type": "integer"
+          },
+          "matches_per_month": {
+            "title": "Matches Per Month",
+            "type": "integer"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
             "type": "string"
+          },
+          "platform_name": {
+            "default": "",
+            "title": "Platform Name",
+            "type": "string"
+          },
+          "submission_method": {
+            "$ref": "#/components/schemas/SubmissionMethod"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
           }
         },
         "required": [
-          "statement"
+          "event_links",
+          "events_per_month",
+          "matches_per_month",
+          "submission_method",
+          "attests_honest_results",
+          "attests_no_players_under_13",
+          "attests_void_and_unverify"
         ],
         "title": "OrganizerVerificationRequestIn",
         "type": "object"
       },
       "OrganizerVerificationRequestOut": {
-        "description": "The request just made: the Organizer's OPEN Code and when. The\nstatement is not repeated.",
+        "description": "The request just made: the Organizer's OPEN Code and when. Nothing\nof the form is repeated.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -3765,6 +3952,16 @@
         "title": "ScoringType",
         "type": "string"
       },
+      "SubmissionMethod": {
+        "description": "How an Organizer will submit its results (#372).",
+        "enum": [
+          "csv",
+          "platform",
+          "own_integration"
+        ],
+        "title": "SubmissionMethod",
+        "type": "string"
+      },
       "Team": {
         "description": "One side of a Match.",
         "enum": [
@@ -3792,6 +3989,15 @@
         ],
         "title": "TeamConfirmationsOut",
         "type": "object"
+      },
+      "VerificationRequestStatus": {
+        "description": "Whether a verification request is still open.",
+        "enum": [
+          "open",
+          "closed"
+        ],
+        "title": "VerificationRequestStatus",
+        "type": "string"
       },
       "Visibility": {
         "description": "Who may see a profile detail. ``PRIVATE`` is the most restrictive.",
@@ -8844,7 +9050,7 @@
     },
     "/api/v1/organizer/organizers/{code}/verification-request": {
       "post": {
-        "description": "Ask OPEN moderators to verify the Organizer. For an admin member\nwith MFA.\n\n``statement`` says what the Organizer runs, for moderators only. A\nmoderator decides; nothing is verified automatically. 409 when the\nOrganizer is already verified or already has an open request.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Ask OPEN moderators to verify the Organizer. For an admin member\nwith MFA.\n\nThe structured form (#372) is shown to moderators, and to the\nsubmitting admin in their own data export; nothing of it is repeated\nin the answer. It needs at least one public event listing\nand all three attestations. A named Club that does not exist gets 422\non ``clubs``. A moderator decides; nothing is verified automatically.\nTo be verified, the Organizer needs a grant from at least one Club it\nnames. 409 when the Organizer is already verified or already has an\nopen request.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "request_organizer_verification",
         "parameters": [
           {
