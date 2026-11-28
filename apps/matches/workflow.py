@@ -135,6 +135,7 @@ from apps.matches.notices import (
     schedule_batch_notices,
     schedule_dispute_notices,
     schedule_recorded_notice,
+    schedule_release_notices,
 )
 from apps.matches.permissions import (
     Actor,
@@ -1011,7 +1012,9 @@ def _flag_vouched(flag: MatchFlag, match_pk: int) -> bool:
     vouches = MatchVouch.objects.filter(flag=flag, match_id=match_pk)
     if links["event_id"] is not None and not links["organizer_trial"]:
         return vouches.exists()
-    if links["club_id"] is not None:
+    if links["event_id"] is None and links["club_id"] is not None:
+        # A legacy club-only match: no level. A trial match with a Club
+        # is vouched for by its players below.
         return False
     teams = set(
         MatchParticipant.objects.filter(
@@ -2065,7 +2068,8 @@ def _release_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
     moderator, the run's reason, and ``after.rule = "trial_release"``)
     and ``match_confirmed``, and, outside a Submission Batch, its players
     get the recorded match notice (ADR 0041): it counts without their
-    confirmation. ``_bulk_release`` sends a batch's notices once.
+    confirmation. ``_bulk_release`` tells the players of the batched
+    matches it released once, at the end of the run.
     """
     if not _releases(actor, match):
         raise MatchActionDenied
@@ -2115,11 +2119,13 @@ def _bulk_release(
     counts as skipped, and ``MatchActionDenied`` as refused. Then one
     ``match.bulk_release`` Audit Event, recorded every run, names the
     target, the scope, the date, and the three counts, with the reason.
-    Then each Submission Batch with a released match gets its recorded
-    match notices once (``schedule_batch_notices``, ADR 0041).
+    Then the players of the batched matches this run released get one
+    recorded match notice each, listing only those matches
+    (``schedule_release_notices``, ADR 0041); a released match with no
+    batch was told on its own. Nothing else in a batch is told again.
     """
     released = skipped = refused = 0
-    batch_ids: set[int] = set()
+    batched: list[int] = []
     for match in list(matches):
         if match.status != MatchStatus.PENDING:
             skipped += 1
@@ -2133,7 +2139,7 @@ def _bulk_release(
         else:
             released += 1
             if match.submission_batch_id is not None:
-                batch_ids.add(match.submission_batch_id)
+                batched.append(match.pk)
     with transaction.atomic():
         record_event(
             action=AuditAction.MATCH_BULK_RELEASE,
@@ -2150,6 +2156,6 @@ def _bulk_release(
             reason=reason,
             **audit_actor(actor),
         )
-    for batch_id in sorted(batch_ids):
-        schedule_batch_notices(batch_id)
+    if batched:
+        schedule_release_notices(batched)
     return BulkReleaseResult(released=released, skipped=skipped, refused=refused)

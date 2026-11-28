@@ -59,6 +59,11 @@ confirms it, so its players get the match confirmation request
 - ``send_batch_notices`` also sends each player of the batch one
   confirmation request listing their trial matches in it that are still
   pending.
+- A moderator's bulk release (#371) tells the players of the matches it
+  released that they count: one recorded notice per match with no
+  batch, and, for batched matches, ``send_release_notices`` sends each
+  player one recorded notice listing only the matches that run released.
+  It sends no confirmation request.
 
 Recipients are the players ``permissions.participant_player`` allows to
 dispute the match: each participant whose Account is active.
@@ -139,6 +144,28 @@ def schedule_trial_notice(match: Match) -> None:
     """Queue the confirmation request for the trial ``match``'s players
     once the transaction commits (#371)."""
     transaction.on_commit(partial(send_trial_notice, match.pk))
+
+
+def schedule_release_notices(match_ids: list[int]) -> None:
+    """Queue the ``send_release_notices`` task for the batched trial
+    matches one bulk release confirmed (#371), once the transaction
+    commits, or at once outside one.
+
+    The task sends each of their players one recorded match notice
+    listing only those matches. Row ids only go to the broker.
+    """
+    transaction.on_commit(partial(_enqueue_release_notices, list(match_ids)))
+
+
+def _enqueue_release_notices(match_ids: list[int]) -> None:
+    """Queue the task. A broker error is logged by class only, and the
+    run's notices are lost (ADR 0041)."""
+    from apps.matches.tasks import send_release_notices as task
+
+    try:
+        task.delay(match_ids)
+    except (OperationalError, OSError) as exc:
+        logger.error("Could not queue release notices (%s).", type(exc).__name__)
 
 
 def schedule_batch_notices(batch_id: int) -> None:
@@ -497,6 +524,26 @@ def send_batch_notices(batch_id: int) -> int:
         raise
     except Exception as exc:
         return _failed(batch_id, exc, what="submission batch")
+
+
+def send_release_notices(match_ids: list[int]) -> int:
+    """Queue one recorded match notice per player listing the matches of
+    ``match_ids`` (one bulk release's batched matches, #371) that are
+    still confirmed or disputed, in row order. Returns how many."""
+    # The broad catch is safe for the same reasons as in
+    # send_dispute_notices.
+    log_pk = min(match_ids, default=0)
+    try:
+        matches = list(
+            Match.objects.filter(
+                pk__in=match_ids, status__in=_RECORDED_STATUSES
+            ).order_by("pk")
+        )
+        return _send_recorded(matches, log_pk, what="release")
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception as exc:
+        return _failed(log_pk, exc, what="release")
 
 
 def _send_recorded(matches: list[Match], log_pk: int, *, what: str) -> int:
