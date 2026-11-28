@@ -395,8 +395,10 @@ def run_verification_checks(request_id: int) -> bool:
     """Check the open request ``request_id`` and store what was found.
 
     Returns False and writes nothing when the request is missing or
-    closed, or when its website, event links, or token changed while the
-    checks ran (Account deletion may have blanked them). Every network
+    closed, when its website, event links, or token changed while the
+    checks ran (Account deletion may have blanked them), or when a newer
+    run (one that started later) stored its result meanwhile. Each check
+    time is when this run started. Every network
     step runs with no lock held. Then, in one transaction, it locks only
     the request row (``verify_organizer`` takes the Organizer, then the
     request, so this cannot cycle with it), writes only the check fields,
@@ -410,8 +412,9 @@ def run_verification_checks(request_id: int) -> bool:
     website = request.website
     links = request.event_links if isinstance(request.event_links, list) else []
     token = request.domain_token
+    # Taken before the network, so a later run's time is always later.
+    started = timezone.now()
     outcome = run_checks(website, list(links), token)
-    now = timezone.now()
     with transaction.atomic():
         locked = (
             OrganizerVerificationRequest.objects.select_for_update()
@@ -429,15 +432,24 @@ def run_verification_checks(request_id: int) -> bool:
                 "Verification request %s changed; checks not stored.", request_id
             )
             return False
+        if any(
+            at is not None and at > started
+            for at in (locked.domain_checked_at, locked.listings_checked_at)
+        ):
+            # A newer run stored its result while this one ran.
+            logger.info(
+                "Verification request %s has a newer check; not stored.", request_id
+            )
+            return False
         before = {name: getattr(locked, name) for name in _CHECKED_FIELDS}
         fields: list[str] = []
         if outcome.domain_check is not None:
             locked.domain_check = outcome.domain_check
-            locked.domain_checked_at = now
+            locked.domain_checked_at = started
             fields += ["domain_check", "domain_checked_at"]
         if outcome.listing_check is not None:
             locked.listing_check = outcome.listing_check
-            locked.listings_checked_at = now
+            locked.listings_checked_at = started
             locked.listing_results = outcome.listing_results
             fields += ["listing_check", "listings_checked_at", "listing_results"]
         if fields:
