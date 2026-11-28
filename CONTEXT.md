@@ -35,6 +35,12 @@ _Avoid_: gender, sex.
 **Organizer**:
 A person or body that runs events and submits their results. The verified Organizer is OPEN's only trusted submitter (ADR 0021): an Organizer is unverified until an Account with permission to verify organizers verifies it, and a verified Organizer's submission counts as confirmed. A club that runs its own leagues or ladders becomes, or works through, an Organizer. A person who organizes alone is an Organizer with one Organizer Member. An Account may create an Organizer itself and is then its admin member; it stays unverified until a moderator verifies it (ADR 0054). Backend: `clubs.Organizer`.
 
+**Organizer Trial**:
+The time after each verification of an Organizer during which its matches do not count on its word (ADR 0064). A match recorded for one of its Events in that time is a trial match: pending until a player on each team confirms it, or a moderator releases it. The Organizer cannot confirm, settle, or vouch for its trial matches. The trial ends when enough trial matches are confirmed, enough days have passed, and no dispute or duplicate hold is open on its matches. It applies to every new Organizer the same way, so it is not a penalty. Backend: `clubs.Organizer.trial_ended_at`, `matches.Match.organizer_trial`.
+
+**Release**:
+A moderator's confirmation of a trial Organizer's pending trial matches in bulk, for one upload or for its matches since a date, with a reason (ADR 0064). A moderator never releases a match they played in, or one of an Organizer they are a member of. Not the release of a Flagged Match's hold.
+
 **Organizer Member**:
 An Account that acts for an Organizer, with a role: admin or match manager. While the Organizer is verified, the member's Account has two-factor authentication (ADR 0043), and no New Member Hold applies, a member with either role may create, change, and delete its Events, and submit matches for its Events and change them; a match or Event that names a Club also needs that Club's Club Organizer Grant to the Organizer. This is the only way an Account submits matches other than its own (ADR 0021). An admin member makes and removes the Organizer's Organizer Application Grants. While an Organizer is verified, the Account that verified it cannot be its member. Backend: `clubs.OrganizerMember`.
 
