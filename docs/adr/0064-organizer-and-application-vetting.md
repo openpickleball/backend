@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-28
+- Amended: 2026-11-28, by the maintainer's decisions on #372 (see Organizer verification)
 
 This amends [ADR 0010](0010-partner-application-model.md) (approval review rules), [ADR 0013](0013-match-confirmation-and-changes.md) and [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (a new Organizer's matches are created pending during its trial), [ADR 0041](0041-recorded-match-notices.md) (a trial match's notice asks the players to confirm it), [ADR 0049](0049-flag-unusual-submissions.md) (the trial is the hold that the `first_matches` rule does not apply), and [ADR 0054](0054-organizer-self-service.md) (the Verification Request becomes a structured form).
 
@@ -27,6 +28,7 @@ Partner Application approval (#29) has no written review rules yet. Some applica
 - The form never asks for a phone number, a street address, an ID document, or payment (ADR 0009, the charter). OPEN uses no third-party identity checks.
 - Two evidence levels. **Strong:** the Organizer proves it controls a domain or website, and gives a public event listing. **Basic:** a public event listing and Club grants only. A moderator may verify on either. Basic evidence gets a longer trial, because the trial, not the form, is what protects ratings.
 - A moderator verifies, with a reason, and is never a member of the Organizer (already the rule). The verification records which evidence level the moderator accepted.
+- Amendment (#372, the maintainer's decisions and correction): evidence comes only from an open Verification Request, and a verify with none is refused, staff included. Strong also meets basic, so it too needs a public event listing and a current grant from a Club the request names. Strong is accepted only with a passed domain or website control check, which #373 adds, so until then only basic can be accepted. A basic verification's trial is at least `ORGANIZER_TRIAL_DAYS_BASIC` days (default 90), and the match count is the same for both levels.
 
 ### Automated checks (#373)
 
