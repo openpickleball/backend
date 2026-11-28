@@ -394,6 +394,10 @@ def init_sentry(
         # 2.77 warns that passing it is deprecated; a test checks that it
         # is still off.
         max_request_body_size="never",
+        # No sentry-trace or baggage header on any outbound request: the
+        # default sends them (with the public key, release, and
+        # environment) to every host, partner and organizer hosts too.
+        trace_propagation_targets=[],
         include_local_variables=False,
         event_scrubber=EventScrubber(recursive=True),
         before_send=before_send,
@@ -413,3 +417,9 @@ def init_sentry(
     # level. Scanners send these all day; they are not OPEN's errors.
     ignore_logger("django.security.DisallowedHost")
     ignore_logger_for_sentry_logs("django.security.DisallowedHost")
+    # urllib3's records name request targets, hosts, and addresses, where
+    # webhook secrets live (#120, ADR 0065). The outbound client also drops
+    # them for its own requests (apps/outbound_http/client.py).
+    for name in ("urllib3", "urllib3.*"):
+        ignore_logger(name)
+        ignore_logger_for_sentry_logs(name)

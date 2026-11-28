@@ -112,3 +112,4 @@ Add each record here when it merges.
 - [0062. The display name is built from the signup names](0062-display-name-from-signup-names.md) (issue #354)
 - [0063. The API's hosts, their routes, and where the admin answers](0063-api-hosts-routes-and-admin.md) (issue #183)
 - [0064. Vetting Organizers and Partner Applications](0064-organizer-and-application-vetting.md) (issue #370)
+- [0065. One SSRF-safe client for outbound HTTP requests](0065-outbound-http-client.md) (issue #120)

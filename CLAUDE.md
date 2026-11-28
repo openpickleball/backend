@@ -32,6 +32,7 @@ The detailed rules for each area live in `.claude/rules/`, one file per section,
 - "Ratings": `.claude/rules/ratings.md`
 - "Partner applications": `.claude/rules/partner-applications.md`
 - "API": `.claude/rules/api.md`
+- "Outbound HTTP": `.claude/rules/outbound-http.md`
 - "Settings": `.claude/rules/settings.md`
 - "Current status" (full inventory): `.claude/rules/current-status.md`
 

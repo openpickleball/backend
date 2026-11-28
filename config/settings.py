@@ -715,6 +715,9 @@ INSTALLED_APPS = [
     # The player data export (#39, ADR 0051): one encrypted JSON file per
     # Account, downloaded once with an emailed key.
     "apps.exports",
+    # The SSRF-safe client for requests to URLs partners and organizers
+    # give (#120, ADR 0065). No models.
+    "apps.outbound_http",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
     # Its migrate command runs on the direct connection when DATABASE_URL
@@ -1587,6 +1590,24 @@ if PASSWORD_BREACH_TIMEOUT_SECONDS > _MAX_BREACH_TIMEOUT_SECONDS:
         "Set PASSWORD_BREACH_TIMEOUT_SECONDS to a whole number of seconds "
         f"from 1 to {_MAX_BREACH_TIMEOUT_SECONDS} (see .env.example)."
     )
+
+
+# The outbound HTTP client (apps/outbound_http, #120, ADR 0065), used for
+# every request to a URL a partner or organizer gives (webhooks, evidence
+# checks). Fixed here, never read from the environment, so no deployment
+# setting can widen what the client reaches or how long it waits; changing
+# one is a reviewed code change. Ports other than 443 a URL may name:
+OUTBOUND_HTTP_ALLOWED_PORTS: tuple[int, ...] = ()
+# Seconds to wait for the connection (TCP and TLS), then for each read.
+OUTBOUND_HTTP_CONNECT_TIMEOUT_SECONDS = 3
+OUTBOUND_HTTP_READ_TIMEOUT_SECONDS = 5
+# Seconds the whole exchange (connect, TLS, headers, and body) may take
+# by the wall clock, so a server that drips bytes cannot hold a worker.
+# Name resolution is outside it: the system resolver's timeout and the
+# calling task's time limit bound it.
+OUTBOUND_HTTP_TOTAL_TIMEOUT_SECONDS = 15
+# A larger response body raises ResponseTooLarge instead of being read.
+OUTBOUND_HTTP_MAX_RESPONSE_BYTES = 1024 * 1024
 
 
 # Internationalization
