@@ -131,7 +131,11 @@ from apps.matches.models import (
     SubmissionBatch,
     Team,
 )
-from apps.matches.notices import schedule_batch_notices, schedule_dispute_notices
+from apps.matches.notices import (
+    schedule_batch_notices,
+    schedule_dispute_notices,
+    schedule_recorded_notice,
+)
 from apps.matches.permissions import (
     Actor,
     MatchActionDenied,
@@ -852,14 +856,19 @@ def edit_match(
         # The correction keeps the old match's type (the maintainer's
         # decision on #163).
         hold_event(draft, check_editor, keep_type_of=stored)
-        # A correction made while the Organizer is in its trial, or of a
-        # trial match, is a trial match (#371), read under the share lock.
-        trial = stored.organizer_trial or hold_organizer_trial(stored.event_id)
         lock_draft(draft, also=[stored_lineup_lock_key(stored)])
         locked = _lock_row(match)
         if locked.status == MatchStatus.VOIDED:
             raise MatchStateError
         _keep_deleted_players(draft, locked)
+        # A correction made while the Organizer is in its trial, or of a
+        # trial match, is a trial match (#371). Read under the Organizer's
+        # share lock, after the Players' locks as Account deletion orders
+        # them; an Organizer no longer verified refuses the edit.
+        try:
+            trial = hold_organizer_trial(stored.event_id) or stored.organizer_trial
+        except MatchPermissionDenied:
+            raise MatchActionDenied from None
         # Same teams, same rating format, even after a division removal (#318).
         keep_rating_format(draft, locked)
         if player_path:
@@ -991,12 +1000,16 @@ def _flag_vouched(flag: MatchFlag, match_pk: int) -> bool:
 
     Levels are decided per match, from the stored match: an Event match
     by any vouch row (only its Organizer's actors write one), a
-    self-reported match by vouches from Accounts whose Players play on
-    each team, and a legacy club-only match never.
+    self-reported match and a trial match (#371) by vouches from Accounts
+    whose Players play on each team, and a legacy club-only match never.
     """
-    links = Match.objects.filter(pk=match_pk).values("event_id", "club_id").get()
+    links = (
+        Match.objects.filter(pk=match_pk)
+        .values("event_id", "club_id", "organizer_trial")
+        .get()
+    )
     vouches = MatchVouch.objects.filter(flag=flag, match_id=match_pk)
-    if links["event_id"] is not None:
+    if links["event_id"] is not None and not links["organizer_trial"]:
         return vouches.exists()
     if links["club_id"] is not None:
         return False
@@ -1016,7 +1029,7 @@ def vouch_for_match(match: Match, *, actor: Actor) -> Match:
 
     For an actor ``vouch_level`` allows: an Event match is vouched for by
     its Event's verified Organizer (``settles_dispute``), a self-reported
-    match by its players. Anyone else gets ``MatchActionDenied`` first.
+    match and a trial match (#371) by its players. Anyone else gets ``MatchActionDenied`` first.
     Under the match's lineup and row locks, a voided match, and a match
     that no open possible duplicate flag holds (one whose other match is
     not voided), raise ``MatchStateError``.
@@ -1093,13 +1106,16 @@ def vouched_at_own_level(match: Match, account: "_User") -> bool:
     open flag that holds it. Read only.
 
     For an Event match, any vouch on the flag for it (only its Organizer's
-    actors write one). For a self-reported match, a vouch from a player
-    on ``account``'s own team. False when no open flag holds the match.
+    actors write one). For a self-reported match or a trial match (#371),
+    a vouch from a player on ``account``'s own team. False when no open
+    flag holds the match.
     """
     flags = list(_open_holds_of(match))
     if not flags:
         return False
-    stored = Match.objects.filter(pk=match.pk).values("event_id").get()
+    stored = (
+        Match.objects.filter(pk=match.pk).values("event_id", "organizer_trial").get()
+    )
     team = (
         MatchParticipant.objects.filter(match_id=match.pk, player__account=account)
         .values_list("team", flat=True)
@@ -1110,7 +1126,7 @@ def vouched_at_own_level(match: Match, account: "_User") -> bool:
     )
     for flag in flags:
         vouches = MatchVouch.objects.filter(flag=flag, match_id=match.pk)
-        if stored["event_id"] is None:
+        if stored["event_id"] is None or stored["organizer_trial"]:
             if team is None:
                 return False
             vouches = vouches.filter(account_id__in=teammates)
@@ -1126,7 +1142,8 @@ def vouchable_holds(account: "_User") -> QuerySet[Match]:
     holds (its other match not voided), that ``account`` may vouch for
     (``vouch_level``). An inactive Account may vouch for none. The rule is
     applied in SQL, so the cost does not grow with the held matches:
-    self-reported matches its Player plays in (the player level), and
+    self-reported and trial matches its Player plays in (the player
+    level, #371), and
     Event matches of verified Organizers it is a member of that its Player
     does not play in, while its Account has a method (the Organizer level,
     ADR 0043). Only an Event match with a
@@ -1155,7 +1172,10 @@ def vouchable_holds(account: "_User") -> QuerySet[Match]:
         )
     )
     held_matches = Match.objects.exclude(status=MatchStatus.VOIDED).filter(held)
-    self_reported = held_matches.filter(plays, event__isnull=True, club__isnull=True)
+    # The player level: a self-reported match, and a trial match (#371).
+    self_reported = held_matches.filter(plays).filter(
+        Q(event__isnull=True, club__isnull=True) | Q(organizer_trial=True)
+    )
     organizer = held_matches.filter(
         ~plays,
         # No Organizer level for a trial match, or while the Organizer is
@@ -1900,8 +1920,9 @@ class BulkReleaseResult:
     ``released``: confirmed by this run. ``skipped``: no longer pending
     (confirmed, disputed, or voided), including one changed by someone
     else while the run went on. ``refused``: the actor may not release it
-    (``moderates`` is False, or the actor is a member of the match's
-    Organizer), or stopped being a moderator partway through the run.
+    (``_releases``), its Organizer is no longer verified (checked under
+    the Organizer's share lock), or the actor stopped being a moderator
+    partway through the run.
     """
 
     released: int
@@ -1994,14 +2015,36 @@ def _releases(actor: Actor, match: Match) -> bool:
     """True when ``actor`` may release ``match`` as moderator.
 
     ``moderates`` (a moderator with no Player in its correction chain),
-    and not a member of the match's Event's Organizer: an Organizer's
-    member never releases its own trial matches. Read from the database.
+    and none of these: a member of the match's Event's Organizer, the
+    match's submitting Account, or, for a match a Partner Application
+    submitted, the application's owning Account or a member of its owning
+    Organizer. So no one releases their own Organizer's or their own
+    submissions. Read from the database by ids.
     """
     if not moderates(actor, match):
         return False
+    account_id = getattr(actor, "pk", None)
+    stored = (
+        Match.objects.filter(pk=match.pk)
+        .values(
+            "submitted_by_user_id",
+            "submitted_by_application__user_id",
+            "submitted_by_application__organizer_id",
+            "event__organizer_id",
+        )
+        .get()
+    )
+    if account_id in (
+        stored["submitted_by_user_id"],
+        stored["submitted_by_application__user_id"],
+    ):
+        return False
+    organizers = {
+        stored["event__organizer_id"],
+        stored["submitted_by_application__organizer_id"],
+    } - {None}
     return not OrganizerMember.objects.filter(
-        account_id=getattr(actor, "pk", None),
-        organizer__events__matches__pk=match.pk,
+        account_id=account_id, organizer_id__in=organizers
     ).exists()
 
 
@@ -2010,16 +2053,31 @@ def _release_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
     transaction.
 
     A moderator who may not release it (``_releases``) gets
-    ``MatchActionDenied`` before anything is read. Under the match's
-    lineup and row locks, a match that is not a pending trial match
-    raises ``MatchStateError``. Otherwise it is confirmed with one
-    ``match.confirm`` Audit Event (the moderator, the run's reason, and
-    ``after.rule = "trial_release"``) and ``match_confirmed``.
+    ``MatchActionDenied`` before anything is read. Then the match's
+    lineup lock, then its Event's Organizer row ``FOR KEY SHARE``
+    (``hold_organizer_trial``, the order ``record_match`` takes them in),
+    then its row lock. An Organizer that is no longer verified refuses
+    the release (``MatchActionDenied``, counted as refused), so an
+    unverified Organizer's trial matches never count this way. A match
+    that is not a pending trial match raises ``MatchStateError``.
+    Otherwise it is confirmed with one ``match.confirm`` Audit Event (the
+    moderator, the run's reason, and ``after.rule = "trial_release"``)
+    and ``match_confirmed``, and, outside a Submission Batch, its players
+    get the recorded match notice (ADR 0041): it counts without their
+    confirmation. ``_bulk_release`` sends a batch's notices once.
     """
     if not _releases(actor, match):
         raise MatchActionDenied
     with transaction.atomic():
-        locked = _lock(match)
+        advisory_lock(stored_lineup_lock_key(match))
+        event_id = (
+            Match.objects.filter(pk=match.pk).values_list("event_id", flat=True).get()
+        )
+        try:
+            hold_organizer_trial(event_id)
+        except MatchPermissionDenied:
+            raise MatchActionDenied from None
+        locked = _lock_row(match)
         if locked.status != MatchStatus.PENDING or not locked.organizer_trial:
             raise MatchStateError
         before = _set_status(locked, MatchStatus.CONFIRMED)
@@ -2034,6 +2092,8 @@ def _release_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
             **audit_actor(actor),
         )
         match_confirmed.send(sender=Match, match=locked)
+        if locked.submission_batch_id is None:
+            schedule_recorded_notice(locked)
 
 
 def _bulk_release(
@@ -2054,8 +2114,11 @@ def _bulk_release(
     counts as skipped, and ``MatchActionDenied`` as refused. Then one
     ``match.bulk_release`` Audit Event, recorded every run, names the
     target, the scope, the date, and the three counts, with the reason.
+    Then each Submission Batch with a released match gets its recorded
+    match notices once (``schedule_batch_notices``, ADR 0041).
     """
     released = skipped = refused = 0
+    batch_ids: set[int] = set()
     for match in list(matches):
         if match.status != MatchStatus.PENDING:
             skipped += 1
@@ -2068,6 +2131,8 @@ def _bulk_release(
             refused += 1
         else:
             released += 1
+            if match.submission_batch_id is not None:
+                batch_ids.add(match.submission_batch_id)
     with transaction.atomic():
         record_event(
             action=AuditAction.MATCH_BULK_RELEASE,
@@ -2084,4 +2149,6 @@ def _bulk_release(
             reason=reason,
             **audit_actor(actor),
         )
+    for batch_id in sorted(batch_ids):
+        schedule_batch_notices(batch_id)
     return BulkReleaseResult(released=released, skipped=skipped, refused=refused)

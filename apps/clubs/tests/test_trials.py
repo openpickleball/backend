@@ -26,7 +26,6 @@ from apps.clubs.tests.factories import (
 )
 from apps.clubs.trials import (
     end_organizer_trials,
-    organizer_in_trial,
     trial_complete,
     trial_progress,
 )
@@ -116,13 +115,13 @@ def test_verifying_starts_a_trial() -> None:
     assert organizer.in_trial
     assert organizer.trial_ended_at is None
     assert organizer.trial_days is None
-    assert organizer_in_trial(organizer.pk)
+    assert Organizer.objects.get(pk=organizer.pk).in_trial
 
 
 def test_an_unverified_organizer_is_not_in_trial() -> None:
     organizer = OrganizerFactory.create()
     assert not organizer.in_trial
-    assert not organizer_in_trial(organizer.pk)
+    assert not Organizer.objects.get(pk=organizer.pk).in_trial
 
 
 def test_a_moderator_gives_a_longer_trial() -> None:
@@ -265,7 +264,7 @@ def test_verifying_again_starts_a_new_trial(
     verify_organizer(organizer, actor=moderator)
     organizer.refresh_from_db()
     assert organizer.in_trial
-    assert organizer_in_trial(organizer.pk)
+    assert Organizer.objects.get(pk=organizer.pk).in_trial
 
 
 def test_an_unverified_organizer_is_never_ended() -> None:

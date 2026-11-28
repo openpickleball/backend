@@ -1233,14 +1233,21 @@ def hold_organizer_trial(event_id: int | None) -> bool:
     """Share-lock the Event's Organizer row and say whether it is in trial.
 
     True when the Organizer is verified and its trial has not ended
-    (#371, ADR 0064), read under ``FOR KEY SHARE``. That lock conflicts
-    with the ``FOR UPDATE`` that ``verify_organizer``,
-    ``unverify_organizer``, and the trial end take, so a trial that starts
-    or ends while this match is written waits for its commit, or this call
-    waits and reads the new state. Call it right after ``hold_event``
-    (the Event row's share lock), before ``lock_draft``: the Organizer
-    paths that take it ``FOR UPDATE`` lock no Event or Match, so there is
-    no cycle. False with no Event.
+    (#371, ADR 0064), False when it is verified and out of its trial,
+    both read under ``FOR KEY SHARE``. An Organizer that is not verified
+    under the lock (an unverify that committed while this call waited)
+    raises ``MatchPermissionDenied``: "not verified" never means trusted.
+    False with no Event.
+
+    The lock conflicts with the ``FOR UPDATE`` that ``verify_organizer``,
+    ``unverify_organizer``, the trial end, and Account deletion take, so
+    a trial that starts or ends while this match is written waits for its
+    commit, or this call waits and reads the new state. Lock order: take
+    it after the Players' share locks (``refuse_inactive_players(...,
+    lock=True)``), because Account deletion locks the Player and then
+    each Organizer of its memberships and reports ``FOR UPDATE``; and
+    before the submitter lock, after which nothing new is locked. The
+    other Organizer ``FOR UPDATE`` paths lock no Event, Player, or Match.
     """
     if event_id is None:
         return False
@@ -1248,19 +1255,21 @@ def hold_organizer_trial(event_id: int | None) -> bool:
         Event.objects.filter(pk=event_id).values_list("organizer_id", flat=True).first()
     )
     if organizer_id is None:
-        return False
+        raise MatchPermissionDenied
     pk_column = Organizer._meta.pk.column
     assert pk_column is not None
     quote = connection.ops.quote_name
     table, column = quote(Organizer._meta.db_table), quote(pk_column)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT verified_at IS NOT NULL AND trial_ended_at IS NULL "
+            f"SELECT verified_at IS NOT NULL, trial_ended_at IS NULL "
             f"FROM {table} WHERE {column} = %s FOR KEY SHARE",
             [organizer_id],
         )
         row = cursor.fetchone()
-    return bool(row and row[0])
+    if row is None or not row[0]:
+        raise MatchPermissionDenied
+    return bool(row[1])
 
 
 def lock_draft(draft: MatchDraft, *, also: Sequence[int] = ()) -> None:
@@ -1679,13 +1688,14 @@ def record_match(
         # Holds the Event fixed until commit, checks the submitters again,
         # and takes the kind under that lock (ADR 0035).
         hold_event(draft, check_submitters)
-        # The Organizer's trial, read under its share lock (#371, ADR 0064).
-        trial = trusted and hold_organizer_trial(event.pk if event else None)
-        confirms = trusted and not trial
         lock_draft(draft)
         # Again under the Players' share locks: an Account deletion that
         # holds a Player commits before this reads it (ADR 0048).
         refuse_inactive_players(keys_a, keys_b, lock=True)
+        # The Organizer's trial, read under its share lock (#371, ADR
+        # 0064), after the Players' locks as Account deletion orders them.
+        trial = trusted and hold_organizer_trial(event.pk if event else None)
+        confirms = trusted and not trial
         check_external_id(draft)
         existing = exact_duplicate(draft)
         # A batch submission never confirms a pending match: it is reported

@@ -16,8 +16,8 @@ these hold, checked again under the Organizer lock:
 
 1. at least ``ORGANIZER_TRIAL_MATCHES`` trial matches on its Events,
    recorded at or after its current ``verified_at``, are confirmed;
-2. at least the trial's days (``Organizer.trial_days`` when a moderator
-   gave a longer trial, else ``ORGANIZER_TRIAL_DAYS``) have passed since
+2. at least the trial's days (the larger of ``ORGANIZER_TRIAL_DAYS`` and
+   ``Organizer.trial_days``, a moderator's longer trial) have passed since
    its current ``verified_at``;
 3. no Match on any of its Events is disputed;
 4. no open ``possible_duplicate`` flag (unresolved, neither side voided)
@@ -25,8 +25,12 @@ these hold, checked again under the Organizer lock:
 
 The end sets ``trial_ended_at`` with one ``organizer.trial_end`` Audit
 Event and no actor. It locks only the Organizer row (``FOR UPDATE``),
-never an Event or Match, so it adds no lock cycle with ``record_match``,
-which takes the Event and then the Organizer ``FOR KEY SHARE``. A dispute
+never an Event, Player, or Match, so it adds no lock cycle with
+``record_match`` and ``edit_match``, which take the Organizer ``FOR KEY
+SHARE`` after the Event, their advisory locks, and the Players' share
+locks. Account deletion takes the Player and then the Organizer ``FOR
+UPDATE``, which is why those paths lock the Organizer after the
+Players. A dispute
 or flag that commits between the recheck and the end is not seen
 (accepted: the conditions are read once more under the lock, and both
 leave the match out of the count until settled).
@@ -62,19 +66,11 @@ class TrialEndFailed(RuntimeError):
         super().__init__(f"{failed} organizer trials could not be ended.")
 
 
-def organizer_in_trial(organizer_id: int | None) -> bool:
-    """True when the stored Organizer is verified and in its trial."""
-    if organizer_id is None:
-        return False
-    return Organizer.objects.filter(
-        pk=organizer_id, verified_at__isnull=False, trial_ended_at__isnull=True
-    ).exists()
-
-
 def trial_length_days(organizer: Organizer) -> int:
-    """The trial's days: the moderator's longer trial, else the setting."""
+    """The trial's days: the larger of the setting and the moderator's
+    longer trial, so a setting raised later is never shortened."""
     days: int = settings.ORGANIZER_TRIAL_DAYS
-    return organizer.trial_days if organizer.trial_days is not None else days
+    return max(days, organizer.trial_days or 0)
 
 
 def trial_matches(organizer: Organizer) -> "QuerySet[Match]":
@@ -188,10 +184,8 @@ def end_organizer_trials(now: datetime | None = None) -> int:
     ended = 0
     failed = 0
     for candidate in candidates:
-        if not trial_complete(candidate, now=now):
-            continue
         try:
-            if _end_one(candidate, now):
+            if trial_complete(candidate, now=now) and _end_one(candidate, now):
                 ended += 1
         except DatabaseError:
             failed += 1

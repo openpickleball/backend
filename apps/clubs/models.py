@@ -352,7 +352,8 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         """True while it is verified and its trial has not ended (#371).
 
         Reads this instance's values: a permission check reads the stored
-        row instead (``apps.clubs.trials.organizer_in_trial``).
+        row instead (``apps.matches.services.hold_organizer_trial``, and
+        ``apps.matches.permissions.can_confirm_as_organizer``).
         """
         return self.verified_at is not None and self.trial_ended_at is None
 

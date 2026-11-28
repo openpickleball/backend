@@ -624,8 +624,10 @@ def vouch_level(actor: Actor, match: Match) -> VouchLevel | None:
     allows the actor: a member of the Event's verified Organizer whose
     Player is not in the match's correction chain, or the approved
     application that submitted the match and still acts for that
-    Organizer. ``PLAYER`` for a self-reported match (no Event, no Club)
-    when the actor is a participant (``participant_player``). None for
+    Organizer. ``PLAYER`` for a self-reported match (no Event, no Club),
+    and for a trial match (``organizer_trial``, #371, which has no
+    Organizer level), when the actor is a participant
+    (``participant_player``). None for
     everyone else, and for every actor on a legacy club-only match. The
     match's status and flags are not checked here. Everything is read from
     the database by ids.
@@ -634,6 +636,9 @@ def vouch_level(actor: Actor, match: Match) -> VouchLevel | None:
         return None
     if settles_dispute(actor, match):
         return VouchLevel.ORGANIZER
-    if participant_player(actor, match) is not None and _self_reported(match):
+    if participant_player(actor, match) is not None and (
+        _self_reported(match)
+        or Match.objects.filter(pk=match.pk, organizer_trial=True).exists()
+    ):
         return VouchLevel.PLAYER
     return None

@@ -135,8 +135,13 @@ def _notice(
         # someone can do: the Event's verified Organizer settles a
         # dispute, and the players correct a self-reported match. Only
         # the dispute notice uses them.
+        # As settles_dispute: never for a trial match, nor while the
+        # Organizer is in its trial (#371, ADR 0064).
         context["organizer_level"] = Match.objects.filter(
-            pk=match.pk, event__organizer__verified_at__isnull=False
+            pk=match.pk,
+            organizer_trial=False,
+            event__organizer__verified_at__isnull=False,
+            event__organizer__trial_ended_at__isnull=False,
         ).exists()
         context["self_reported"] = Match.objects.filter(
             pk=match.pk, event__isnull=True, club__isnull=True

@@ -120,9 +120,20 @@ def verify_organizer(
     A verification that changes the status starts a new trial (#371, ADR
     0064). ``trial_days`` gives a longer trial than ``ORGANIZER_TRIAL_DAYS``
     (for weaker evidence): a whole number from that setting to 36500, else
-    ``ValueError`` before any write. It is stored on the Organizer and in
+    ``ValueError``, after the actor check and before any write. It is stored on the Organizer and in
     the Audit Event.
     """
+    return _set_verified(
+        organizer,
+        actor=actor,
+        reason=reason,
+        verified=True,
+        trial_days=trial_days,
+    )
+
+
+def _check_trial_days(trial_days: int | None) -> None:
+    """Refuse a longer trial outside its range, with fixed text."""
     if trial_days is not None and (
         isinstance(trial_days, bool)
         or not isinstance(trial_days, int)
@@ -131,13 +142,6 @@ def verify_organizer(
         raise ValueError(
             "A longer trial is a whole number of days, at least the default trial."
         )
-    return _set_verified(
-        organizer,
-        actor=actor,
-        reason=reason,
-        verified=True,
-        trial_days=trial_days,
-    )
 
 
 def unverify_organizer(
@@ -177,6 +181,8 @@ def _set_verified(
             raise NotAllowedToVerify(
                 "A member of an organizer cannot verify or unverify it."
             )
+        # After every actor check, before any write.
+        _check_trial_days(trial_days)
         changed = locked.is_verified != verified
         if changed:
             before = snapshot(locked, _FIELDS)

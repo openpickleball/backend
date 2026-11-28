@@ -419,11 +419,11 @@ def _side_vouched(flag: MatchFlag, match: Match, team: str | None) -> bool:
 
     For an Event match the side is its Organizer: any vouch row on the
     flag for the match (only the Organizer's actors write one). For a
-    self-reported match it is the recipient's team: a vouch from an
+    self-reported match or a trial match (#371) it is the recipient's team: a vouch from an
     Account whose Player plays on that team in the match.
     """
     vouches = MatchVouch.objects.filter(flag=flag, match_id=match.pk)
-    if match.event_id is not None:
+    if match.event_id is not None and not match.organizer_trial:
         return vouches.exists()
     if team is None:
         return False
