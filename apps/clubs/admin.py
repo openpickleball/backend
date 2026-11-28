@@ -769,7 +769,7 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
         ("Moderator checklist", {"fields": ("moderator_checklist",)}),
     )
     readonly_fields = tuple(
-        name for _, options in fieldsets for name in options["fields"]
+        str(name) for _, options in fieldsets for name in options["fields"]
     )
 
     def get_queryset(

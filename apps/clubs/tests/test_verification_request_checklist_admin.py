@@ -194,6 +194,7 @@ def test_verify_as_basic_sets_the_level_and_the_basic_trial() -> None:
     assert organizer.evidence_level == EvidenceLevel.BASIC
     assert organizer.trial_days == 90
     event = AuditEvent.objects.get(action=AuditAction.ORGANIZER_VERIFY)
+    assert event.after is not None
     assert event.after["evidence_level"] == "basic"
     assert event.reason == REASON
 

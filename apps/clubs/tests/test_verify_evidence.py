@@ -173,6 +173,8 @@ def test_basic_verify_stores_the_level_everywhere_and_the_basic_trial() -> None:
     assert stored.trial_days == 90
     assert organizer.evidence_level == EvidenceLevel.BASIC
     event = AuditEvent.objects.get(action=AuditAction.ORGANIZER_VERIFY)
+    assert event.before is not None
+    assert event.after is not None
     assert event.before["evidence_level"] == ""
     assert event.after["evidence_level"] == "basic"
     assert event.after["trial_days"] == 90
@@ -182,6 +184,7 @@ def test_basic_verify_stores_the_level_everywhere_and_the_basic_trial() -> None:
     close = AuditEvent.objects.get(
         action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CLOSE
     )
+    assert close.after is not None
     assert close.after["rule"] == "verified"
 
 
@@ -294,6 +297,8 @@ def test_unverify_clears_the_level_and_records_it() -> None:
     stored = Organizer.objects.get(pk=organizer.pk)
     assert stored.evidence_level == ""
     event = AuditEvent.objects.get(action=AuditAction.ORGANIZER_UNVERIFY)
+    assert event.before is not None
+    assert event.after is not None
     assert event.before["evidence_level"] == "basic"
     assert event.after["evidence_level"] == ""
 

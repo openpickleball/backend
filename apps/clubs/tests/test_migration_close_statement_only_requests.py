@@ -38,7 +38,9 @@ def executor() -> Iterator[MigrationExecutor]:
     migrator.migrate(migrator.loader.graph.leaf_nodes())
 
 
-def _migrate_back_and_forward(executor: MigrationExecutor, rows: list[dict]) -> None:
+def _migrate_back_and_forward(
+    executor: MigrationExecutor, rows: list[dict[str, object]]
+) -> None:
     with connection.cursor() as cursor:
         cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
     executor.migrate(BEFORE_CLOSE)
@@ -73,6 +75,7 @@ def test_an_open_statement_only_request_is_closed_with_one_event(
     )
     assert event.target_object_id == str(request.pk)
     assert event.before == {"closed_at": None}
+    assert event.after is not None
     assert set(event.after) == {"closed_at", "rule"}
     assert event.after["rule"] == "form_changed"
     assert event.after["closed_at"] is not None

@@ -10,7 +10,9 @@ email is sent: an admin may submit a new request on the new form.
 Insert only, which the audit log's append-only trigger allows.
 """
 
+from django.apps.registry import Apps
 from django.db import migrations
+from django.db.backends.base.schema import BaseDatabaseSchemaEditor
 from django.utils import timezone
 
 REASON = (
@@ -19,7 +21,9 @@ REASON = (
 CLOSE_ACTION = "organizer_verification_request.close"
 
 
-def close_statement_only_requests(apps, schema_editor):
+def close_statement_only_requests(
+    apps: Apps, schema_editor: BaseDatabaseSchemaEditor
+) -> None:
     alias = schema_editor.connection.alias
     request_model = apps.get_model("clubs", "OrganizerVerificationRequest")
     audit_event = apps.get_model("audit", "AuditEvent")
