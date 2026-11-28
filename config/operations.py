@@ -279,21 +279,45 @@ def _broker_queue_sizes() -> Mapping[str, int]:
 def _consuming_queues() -> frozenset[str]:
     """The queues at least one worker consumes; empty when no worker replies.
 
-    The inspection broadcasts a control message and waits
-    ``INSPECT_TIMEOUT_SECONDS`` for replies. It changes no data.
+    The inspection broadcasts Celery's ``active_queues`` control message
+    and waits ``INSPECT_TIMEOUT_SECONDS`` for replies. It changes no data.
+
+    It publishes and reads only on the bounded connection. Celery's
+    ``inspect(connection=...)`` reads replies there but publishes through
+    the app's producer pool, whose connection has no socket timeout and
+    retries without limit. So this uses a copy of Celery's control
+    mailbox bound to the connection, with no producer pool: kombu then
+    publishes with a producer on the connection's own channel.
     """
     with _broker_connection() as conn:
         conn.ensure_connection(max_retries=0)
         _no_retries(conn)
-        replies = celery_app.control.inspect(
-            timeout=INSPECT_TIMEOUT_SECONDS, connection=conn
-        ).active_queues()
+        # Celery's stubs leave out Control.mailbox (a kombu Mailbox).
+        control: Any = celery_app.control
+        mailbox = control.mailbox(conn)
+        mailbox.producer_pool = None
+        replies = mailbox._broadcast(
+            "active_queues",
+            arguments={},
+            reply=True,
+            timeout=INSPECT_TIMEOUT_SECONDS,
+            channel=conn.default_channel,
+        )
+    return _queues_from_replies(replies)
+
+
+def _queues_from_replies(replies: object) -> frozenset[str]:
+    """The queue names in the workers' ``active_queues`` replies: a list of
+    ``{worker: [queue, ...]}`` mappings, one per worker that answered."""
     names: set[str] = set()
-    for queues in (replies or {}).values():
-        for queue in queues or ():
-            name = queue.get("name") if isinstance(queue, Mapping) else None
-            if isinstance(name, str):
-                names.add(name)
+    for reply in replies if isinstance(replies, list) else ():
+        if not isinstance(reply, Mapping):
+            continue
+        for queues in reply.values():
+            for queue in queues if isinstance(queues, list) else ():
+                name = queue.get("name") if isinstance(queue, Mapping) else None
+                if isinstance(name, str):
+                    names.add(name)
     return frozenset(names)
 
 
