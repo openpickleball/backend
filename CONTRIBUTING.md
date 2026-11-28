@@ -128,7 +128,7 @@ uv run python scripts/audit_dependencies.py
 ```
 
 - The audit also fails when a package in `uv.lock` does not come from PyPI. The engine is the one exception: it is installed from a git tag, so the lock file holds its commit but no artifact hash, and no vulnerability database tracks it. The audit checks instead that it is pinned to a version tag (such as `v1.0.0`) and a full commit SHA. Dependabot leaves it alone: upgrade it as [docs/engine.md](docs/engine.md) describes.
-- Dependabot (`.github/dependabot.yml`) opens weekly pull requests for Python packages, GitHub Actions, and the Dockerfile's base images, with minor and patch updates grouped. It keeps the Python minor version that `.python-version` names. Secret scanning, push protection, and Dependabot alerts are turned on in the repository settings, so a push that contains a known secret pattern is refused.
+- Dependabot (`.github/dependabot.yml`) opens weekly pull requests for Python packages, GitHub Actions, the Dockerfile's base images, and the pre-commit hooks (including the organization's `commit-message` hook), with minor and patch updates grouped. It keeps the Python minor version that `.python-version` names. Secret scanning, push protection, and Dependabot alerts are turned on in the repository settings, so a push that contains a known secret pattern is refused.
 - Every action in a workflow is pinned to a full commit SHA, with its version in a comment, and every workflow sets least-privilege `permissions:`. A test (`config/tests/test_supply_chain.py`) checks both.
 
 ### When the audit or an alert reports a vulnerability
