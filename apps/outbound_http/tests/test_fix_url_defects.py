@@ -45,7 +45,6 @@ def test_the_repr_leaves_out_the_target() -> None:
     destination = validate_url(
         "https://hooks.example.com/deliver/s3cr3t-path?token=t0ken-value"
     )
-    text = repr(destination)
-    assert "s3cr3t-path" not in text
-    assert "t0ken-value" not in text
-    assert "hooks.example.com" in text
+    assert repr(destination) == (
+        "Destination(host='hooks.example.com', port=443, ip_literal=None)"
+    )
