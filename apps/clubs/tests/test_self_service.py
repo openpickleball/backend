@@ -40,10 +40,13 @@ from apps.clubs.self_service import (
 )
 from apps.clubs.services import verify_organizer
 from apps.clubs.tests.factories import (
+    ClubFactory,
+    ClubOrganizerGrantFactory,
     OrganizerFactory,
     OrganizerInviteFactory,
     OrganizerMemberFactory,
     qualify_for_verify,
+    request_form,
     verify,
 )
 from apps.emails.models import QueuedEmail
@@ -143,7 +146,11 @@ def test_created_organizer_gives_no_authority_until_verified() -> None:
 
     account = _account()
     organizer = create_organizer(actor=account, name="Made-up Ladder")
-    request_verification(organizer.pk, actor=account, statement="Weekly ladder.")
+    club = ClubFactory.create()
+    ClubOrganizerGrantFactory.create(club=club, organizer=organizer)
+    request_verification(
+        organizer.pk, actor=account, form=request_form(club_codes=(club.public_code,))
+    )
 
     assert can_manage_events(account, organizer.pk) is False
     verify(organizer)
@@ -526,10 +533,10 @@ def test_request_verification_records_the_code_only() -> None:
     admin = _admin_of(organizer)
 
     request = request_verification(
-        organizer.pk, actor=admin, statement="Made-up weekly ladder."
+        organizer.pk, actor=admin, form=request_form(note="Made-up weekly ladder.")
     )
 
-    assert request.statement == "Made-up weekly ladder."
+    assert request.note == "Made-up weekly ladder."
     assert request.is_open
     [event] = _events(AuditAction.ORGANIZER_VERIFICATION_REQUEST_CREATE)
     assert event.after == {"organizer": organizer.public_code}
@@ -541,10 +548,10 @@ def test_request_verification_records_the_code_only() -> None:
 def test_a_second_open_request_is_a_conflict() -> None:
     organizer = OrganizerFactory.create()
     admin = _admin_of(organizer)
-    request_verification(organizer.pk, actor=admin, statement="First.")
+    request_verification(organizer.pk, actor=admin, form=request_form())
 
     with pytest.raises(Conflict):
-        request_verification(organizer.pk, actor=admin, statement="Second.")
+        request_verification(organizer.pk, actor=admin, form=request_form())
 
 
 def test_a_verified_organizer_cannot_request() -> None:
@@ -553,7 +560,7 @@ def test_a_verified_organizer_cannot_request() -> None:
     verify(organizer)
 
     with pytest.raises(Conflict):
-        request_verification(organizer.pk, actor=admin, statement="Again.")
+        request_verification(organizer.pk, actor=admin, form=request_form())
 
 
 def test_a_match_manager_cannot_request() -> None:
@@ -562,6 +569,6 @@ def test_a_match_manager_cannot_request() -> None:
     OrganizerMemberFactory.create(organizer=organizer, account=manager)
 
     with pytest.raises(NotFound):
-        request_verification(organizer.pk, actor=manager, statement="No.")
+        request_verification(organizer.pk, actor=manager, form=request_form())
 
     assert not OrganizerVerificationRequest.objects.exists()

@@ -2831,22 +2831,81 @@
       },
       "OrganizerVerificationRequestIn": {
         "additionalProperties": false,
-        "description": "A request that moderators verify the Organizer.\n\n``statement`` says what the Organizer runs, for moderators only: 1 to\n1000 characters after trimming, with no control characters except\nline breaks and tabs.",
+        "description": "A request that moderators verify the Organizer (#372, ADR 0064),\nfor moderators only. It never asks for a phone number, a street\naddress, an ID document, or payment.\n\n- ``website``: optional, an ``https`` link to the Organizer's public\n  website or social page (empty means none).\n- ``event_links``: 1 to 5 ``https`` links to public event listings,\n  past or upcoming.\n- ``events_per_month``, ``matches_per_month``: expected numbers, 0 to\n  1000 and 0 to 100000.\n- ``submission_method``: ``csv``, ``platform``, or\n  ``own_integration``; ``platform_name`` (1 to 100 characters) only\n  with ``platform``.\n- ``clubs``: up to 20 OPEN Codes of the Clubs it runs events for,\n  each named once and existing. A named Club's grant to the\n  Organizer is evidence for verification.\n- ``note``: optional, at most 1000 characters, line breaks and tabs\n  allowed.\n- ``attests_honest_results``, ``attests_no_players_under_13``,\n  ``attests_void_and_unverify``: each must be ``true``.",
         "properties": {
-          "statement": {
-            "maxLength": 1000,
-            "title": "Statement",
+          "attests_honest_results": {
+            "title": "Attests Honest Results",
+            "type": "boolean"
+          },
+          "attests_no_players_under_13": {
+            "title": "Attests No Players Under 13",
+            "type": "boolean"
+          },
+          "attests_void_and_unverify": {
+            "title": "Attests Void And Unverify",
+            "type": "boolean"
+          },
+          "clubs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Clubs",
+            "type": "array"
+          },
+          "event_links": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Event Links",
+            "type": "array"
+          },
+          "events_per_month": {
+            "title": "Events Per Month",
+            "type": "integer"
+          },
+          "matches_per_month": {
+            "title": "Matches Per Month",
+            "type": "integer"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
             "type": "string"
+          },
+          "platform_name": {
+            "default": "",
+            "title": "Platform Name",
+            "type": "string"
+          },
+          "submission_method": {
+            "$ref": "#/components/schemas/SubmissionMethod"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
           }
         },
         "required": [
-          "statement"
+          "event_links",
+          "events_per_month",
+          "matches_per_month",
+          "submission_method",
+          "attests_honest_results",
+          "attests_no_players_under_13",
+          "attests_void_and_unverify"
         ],
         "title": "OrganizerVerificationRequestIn",
         "type": "object"
       },
       "OrganizerVerificationRequestOut": {
-        "description": "The request just made: the Organizer's OPEN Code and when. The\nstatement is not repeated.",
+        "description": "The request just made: the Organizer's OPEN Code and when. Nothing\nof the form is repeated.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -3763,6 +3822,16 @@
           "rally"
         ],
         "title": "ScoringType",
+        "type": "string"
+      },
+      "SubmissionMethod": {
+        "description": "How an Organizer will submit its results (#372).",
+        "enum": [
+          "csv",
+          "platform",
+          "own_integration"
+        ],
+        "title": "SubmissionMethod",
         "type": "string"
       },
       "Team": {
@@ -8844,7 +8913,7 @@
     },
     "/api/v1/organizer/organizers/{code}/verification-request": {
       "post": {
-        "description": "Ask OPEN moderators to verify the Organizer. For an admin member\nwith MFA.\n\n``statement`` says what the Organizer runs, for moderators only. A\nmoderator decides; nothing is verified automatically. 409 when the\nOrganizer is already verified or already has an open request.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Ask OPEN moderators to verify the Organizer. For an admin member\nwith MFA.\n\nThe structured form (#372) is for moderators only, and nothing of it\nis repeated in the answer. It needs at least one public event listing\nand all three attestations. A named Club that does not exist gets 422\non ``clubs``. A moderator decides; nothing is verified automatically.\nTo be verified, the Organizer needs a grant from at least one Club it\nnames. 409 when the Organizer is already verified or already has an\nopen request.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "request_organizer_verification",
         "parameters": [
           {

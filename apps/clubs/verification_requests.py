@@ -24,8 +24,12 @@ website, the event links, the platform name, and the note) of an
 Organizer whose only member deletes their Account (ADR 0048).
 """
 
-from typing import TYPE_CHECKING
+import unicodedata
+from typing import TYPE_CHECKING, Final
+from urllib.parse import urlsplit
 
+from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
 from django.db import transaction
 from django.utils import timezone
 
@@ -56,6 +60,41 @@ NO_LISTING_MESSAGE = "The request has no public event listing."
 NO_ATTESTATIONS_MESSAGE = "The request is missing an attestation."
 NO_GRANT_MESSAGE = "No club named on the request has allowed this organizer to name it."
 NO_DOMAIN_CHECK_MESSAGE = "Strong evidence needs a passed domain check."
+# The structured form's limits (#372), shared by the API schema and
+# ``self_service.request_verification``.
+LINK_MAX_LENGTH: Final = 2000
+EVENT_LINKS_MAX: Final = 5
+EVENTS_PER_MONTH_MAX: Final = 1000
+MATCHES_PER_MONTH_MAX: Final = 100000
+PLATFORM_NAME_MAX_LENGTH: Final = 100
+NOTE_MAX_LENGTH: Final = 1000
+CLUBS_MAX: Final = 20
+_HTTPS_LINK = URLValidator(schemes=["https"])
+
+
+def https_link(value: object) -> str | None:
+    """``value`` trimmed when it is an ``https`` link of at most
+    ``LINK_MAX_LENGTH`` characters with a host and no user name or
+    password, else None."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if not value or len(value) > LINK_MAX_LENGTH:
+        return None
+    if any(unicodedata.category(char) in {"Cc", "Cs"} for char in value):
+        return None
+    try:
+        _HTTPS_LINK(value)
+        parts = urlsplit(value)
+    except (ValidationError, ValueError):
+        return None
+    if parts.scheme != "https" or not parts.hostname:
+        return None
+    if parts.username is not None or parts.password is not None:
+        return None
+    return value
+
+
 # The free-text fields Account deletion blanks: each may name the person.
 FREE_TEXT_FIELDS = ("statement", "website", "platform_name", "note")
 

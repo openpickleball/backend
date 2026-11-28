@@ -200,6 +200,40 @@ def verification_request(
     return request
 
 
+def request_form_body(**changes: Any) -> dict[str, Any]:
+    """A valid body for ``request_organizer_verification`` (#372), with
+    made-up links and every attestation; ``changes`` replace keys."""
+    body: dict[str, Any] = {
+        "event_links": ["https://example.com/made-up-ladder/events"],
+        "events_per_month": 4,
+        "matches_per_month": 60,
+        "submission_method": "csv",
+        "attests_honest_results": True,
+        "attests_no_players_under_13": True,
+        "attests_void_and_unverify": True,
+    }
+    body.update(changes)
+    return body
+
+
+def request_form(**changes: Any) -> Any:
+    """A valid ``VerificationRequestForm`` for ``request_verification``
+    (#372); ``changes`` replace fields."""
+    from apps.clubs.self_service import VerificationRequestForm
+
+    fields: dict[str, Any] = {
+        "event_links": ("https://example.com/made-up-ladder/events",),
+        "events_per_month": 4,
+        "matches_per_month": 60,
+        "submission_method": SubmissionMethod.CSV,
+        "attests_honest_results": True,
+        "attests_no_players_under_13": True,
+        "attests_void_and_unverify": True,
+    }
+    fields.update(changes)
+    return VerificationRequestForm(**fields)
+
+
 def qualify_for_verify(
     organizer: Organizer, *, evidence_level: str = EvidenceLevel.BASIC
 ) -> None:

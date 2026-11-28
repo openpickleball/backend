@@ -26,9 +26,12 @@ from apps.clubs.models import (
     OrganizerVerificationRequest,
 )
 from apps.clubs.tests.factories import (
+    ClubFactory,
+    ClubOrganizerGrantFactory,
     OrganizerFactory,
     OrganizerMemberFactory,
     qualify_for_verify,
+    request_form_body,
     verify,
 )
 from apps.emails.models import QueuedEmail
@@ -197,7 +200,7 @@ def _code_operations(code: str, player: str) -> list[tuple[str, str, object]]:
         ("get", f"/organizers/{code}/members", None),
         ("patch", f"/organizers/{code}/members/{player}", {"role": "admin"}),
         ("delete", f"/organizers/{code}/members/{player}", None),
-        ("post", f"/organizers/{code}/verification-request", {"statement": "Ladder."}),
+        ("post", f"/organizers/{code}/verification-request", request_form_body()),
     ]
 
 
@@ -541,16 +544,14 @@ def test_request_verification_then_a_second_is_409() -> None:
     admin = _admin_of(organizer)
     path = f"/organizers/{organizer.public_code}/verification-request"
 
-    first = _send(admin, "post", path, {"statement": "Made-up\nweekly ladder.\t"})
-    second = _send(admin, "post", path, {"statement": "Again."})
+    first = _send(admin, "post", path, request_form_body(note="Made-up\nladder.\t"))
+    second = _send(admin, "post", path, request_form_body())
 
     assert first.status_code == 201
     assert first.json()["organizer"] == organizer.public_code
-    assert "statement" not in first.json()
+    assert set(first.json()) == {"organizer", "created_at"}
     assert second.status_code == 409
-    assert OrganizerVerificationRequest.objects.get().statement == (
-        "Made-up\nweekly ladder."
-    )
+    assert OrganizerVerificationRequest.objects.get().note == "Made-up\nladder."
     listed = _send(admin, "get", "/organizers").json()
     assert listed[0]["verification_requested"] is True
     [event] = AuditEvent.objects.filter(
@@ -568,21 +569,20 @@ def test_a_verified_organizer_request_is_409() -> None:
         admin,
         "post",
         f"/organizers/{organizer.public_code}/verification-request",
-        {"statement": "Made-up."},
+        request_form_body(),
     )
 
     assert response.status_code == 409
 
 
 @pytest.mark.parametrize(
-    ("statement", "message"),
+    ("note", "message"),
     [
-        ("  ", "Describe what the organizer runs."),
-        ("x" * 1001, "Keep the statement to 1000 characters or fewer."),
+        ("x" * 1001, "Keep the note to 1000 characters or fewer."),
         ("Made-up\x00nul", "Remove control or invalid characters."),
     ],
 )
-def test_a_bad_statement_is_422_with_fixed_text(statement: str, message: str) -> None:
+def test_a_bad_note_is_422_with_fixed_text(note: str, message: str) -> None:
     organizer = OrganizerFactory.create()
     admin = _admin_of(organizer)
 
@@ -590,7 +590,7 @@ def test_a_bad_statement_is_422_with_fixed_text(statement: str, message: str) ->
         admin,
         "post",
         f"/organizers/{organizer.public_code}/verification-request",
-        {"statement": statement},
+        request_form_body(note=note),
     )
 
     assert response.status_code == 422
@@ -606,12 +606,15 @@ def test_a_self_made_organizer_gives_no_authority_until_verified() -> None:
     invitee = _account()
     key = _invite_key(account, organizer, invitee.email, "match_manager")
     _send(invitee, "post", "/invites/accept", {"key": key})
-    _send(
+    club = ClubFactory.create()
+    ClubOrganizerGrantFactory.create(club=club, organizer=organizer)
+    requested = _send(
         account,
         "post",
         f"/organizers/{organizer.public_code}/verification-request",
-        {"statement": "Made-up ladder."},
+        request_form_body(clubs=[club.public_code]),
     )
+    assert requested.status_code == 201
     event = EventFactory.create(organizer=organizer)
 
     def record(submitter: User) -> object:
