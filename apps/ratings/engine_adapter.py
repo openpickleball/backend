@@ -543,6 +543,27 @@ def snapshot_holds_match(snapshot: Mapping[str, object] | None, match: Match) ->
     return str(match.public_code) in engine.processed_match_ids
 
 
+def snapshot_considered_match_ids(
+    snapshot: Mapping[str, object] | None,
+) -> frozenset[str]:
+    """The Match OPEN Codes the engine ``snapshot`` has considered.
+
+    Its processed and reserved match ids (the engine's ``to_snapshot()``
+    keys ``processed_match_ids`` and ``reserved_match_ids``), strings only.
+    Empty for an empty snapshot; a key whose value is not a list counts as
+    no ids. It does not load the snapshot into the engine, so it reads any
+    stored row without raising.
+    """
+    if not snapshot:
+        return frozenset()
+    ids: set[str] = set()
+    for key in ("processed_match_ids", "reserved_match_ids"):
+        value = snapshot.get(key)
+        if isinstance(value, list):
+            ids.update(item for item in value if isinstance(item, str))
+    return frozenset(ids)
+
+
 def record_live(snapshot: Mapping[str, object] | None, match: Match) -> LiveUpdate:
     """Record ``match`` live on the engine ``snapshot`` holds, and return the result.
 

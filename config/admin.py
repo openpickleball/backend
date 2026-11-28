@@ -35,6 +35,11 @@ void matches, so the admin asks more than Django's (issue #99, #101, ADR
   (``auth/2fa/reauthenticate``). A staff Account without MFA gets a page
   that tells it to set one up in the OPEN app.
 
+- ``operations/`` is the staff Operations page (#141): whether ratings,
+  replays, moderation, and background work are keeping up
+  (``config.operations``). It reads only, answers 405 to anything but
+  GET and HEAD, and shows no personal data. The admin index links to it.
+
 ``config.apps.OpenAdminConfig`` installs this site as ``admin.site``, so
 every ``@admin.register`` stays as it is.
 """
@@ -59,7 +64,7 @@ from django.http import (
     HttpResponseRedirect,
 )
 from django.template.response import TemplateResponse
-from django.urls import reverse
+from django.urls import URLPattern, URLResolver, path, reverse
 from django.utils.decorators import method_decorator
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
@@ -107,6 +112,41 @@ def _mfa_within(request: HttpRequest, account: "_User", seconds: int) -> bool:
 
 class OpenAdminSite(admin.AdminSite):
     """Django's admin site, open only to active staff with a recent code."""
+
+    # Django's index with a link to the Operations page above the app list.
+    index_template = "admin/open_index.html"
+
+    def get_urls(self) -> list[URLResolver | URLPattern]:
+        """Django's admin URLs, with the Operations page first."""
+        return [
+            path(
+                "operations/",
+                self.admin_view(self.operations),
+                name="operations",
+            ),
+            *super().get_urls(),
+        ]
+
+    def operations(self, request: HttpRequest) -> HttpResponse:
+        """The staff Operations page (#141): read only, no personal data.
+
+        Served through ``admin_view``, so it opens under the same rules as
+        every other admin page. It takes no action: anything but GET and
+        HEAD gets 405.
+        """
+        if request.method not in ("GET", "HEAD"):
+            return HttpResponseNotAllowed(["GET", "HEAD"])
+        # Imported here: it loads app models and the match admin.
+        from config.operations import build_report
+
+        request.current_app = self.name
+        context = {
+            **self.each_context(request),
+            "title": "Operations",
+            "report": build_report(),
+            "can_view_matches": request.user.has_perm("matches.view_match"),
+        }
+        return TemplateResponse(request, "admin/open_operations.html", context)
 
     def register(
         self,
