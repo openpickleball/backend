@@ -1,10 +1,11 @@
-"""Organizer and Club tasks (#229, #230, #371), on the default queue."""
+"""Organizer and Club tasks (#229, #230, #371, #373), on the default queue."""
 
 from celery import shared_task
 
 from apps.clubs.invites import sweep_expired
 from apps.clubs.models import ClubInvite, OrganizerInvite
 from apps.clubs.trials import end_organizer_trials as end_trials
+from apps.clubs.verification_checks import run_verification_checks as run_checks
 
 
 @shared_task(
@@ -49,3 +50,21 @@ def end_organizer_trials() -> int:
     Organizer lock.
     """
     return end_trials()
+
+
+@shared_task(
+    name="apps.clubs.tasks.run_verification_checks",
+    soft_time_limit=180,
+    time_limit=240,
+    max_retries=0,
+)
+def run_verification_checks(request_id: int) -> bool:
+    """Run the automated evidence checks on one open Organizer
+    Verification Request (#373, ADR 0064) and store what they found.
+
+    Queued when a request is made and when an admin asks again. Takes the
+    request's row id only and returns whether it stored a result. No
+    retries: an admin asks again. Safe to run twice. Changes nothing
+    about verification.
+    """
+    return run_checks(request_id)

@@ -57,6 +57,7 @@ from django.db import transaction
 from django.db.models import Q, TextField
 from django.db.models.functions import Cast
 from django.utils import timezone
+from kombu.exceptions import OperationalError
 
 from apps.audit.models import AuditAction, AuditEvent
 from apps.audit.services import record_event
@@ -422,6 +423,25 @@ def run_verification_checks(request_id: int) -> bool:
         )
     logger.info("Verification request %s checked.", request_id)
     return True
+
+
+_BROKER_ERRORS = (OperationalError, OSError)
+
+
+def queue_checks(request_id: int) -> None:
+    """Queue the checks of request ``request_id``. Call it from
+    ``transaction.on_commit``. A broker error is logged by id and class
+    only; the admin can ask again."""
+    from apps.clubs.tasks import run_verification_checks as task
+
+    try:
+        task.delay(request_id)
+    except _BROKER_ERRORS as exc:
+        logger.error(
+            "Could not queue checks for verification request %s (%s).",
+            request_id,
+            type(exc).__name__,
+        )
 
 
 # Information for the moderator checklist

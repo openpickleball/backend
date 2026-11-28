@@ -55,6 +55,7 @@ Organizer lock, so the last admin count cannot pass twice.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from django.conf import settings
@@ -91,6 +92,7 @@ from apps.clubs.models import (
     admin_account_refused,
     not_held,
 )
+from apps.clubs.verification_checks import queue_checks
 from apps.clubs.verification_requests import (
     CLUBS_MAX,
     EVENT_LINKS_MAX,
@@ -663,7 +665,8 @@ def request_verification(
     not exist. ``Conflict``
     when it is already verified or has an open request. Records one
     ``organizer_verification_request.create`` event with the Organizer's
-    OPEN Code only. Changes nothing about verification.
+    OPEN Code only, and queues the automated evidence checks (#373) after
+    commit. Changes nothing about verification.
     """
     _check_form(form)
     # Read without locks, so a non-admin holds no Club row; the full check
@@ -702,6 +705,8 @@ def request_verification(
             actor=actor,
             after={"organizer": organizer.public_code},
         )
+        # The automated evidence checks (#373), once the request exists.
+        transaction.on_commit(partial(queue_checks, request.pk))
     return request
 
 
