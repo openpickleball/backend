@@ -329,7 +329,7 @@ def test_another_status_fails_with_it(verification_network: FakeNetwork) -> None
         (DestinationRefused(RefusalReason.SCHEME), "not_https"),
         (DestinationRefused(RefusalReason.ADDRESS), "refused"),
         (DestinationRefused(RefusalReason.HOST), "refused"),
-        (DestinationRefused(RefusalReason.PORT), "refused"),
+        (DestinationRefused(RefusalReason.PORT), "unsupported_link"),
         (DestinationRefused(RefusalReason.DNS), "dns"),
         (OutboundRequestFailed(FailureReason.TIMEOUT), "timeout"),
         (OutboundRequestFailed(FailureReason.TLS), "tls"),
