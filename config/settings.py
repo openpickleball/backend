@@ -15,6 +15,7 @@ import re
 import ssl
 import warnings
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import django_stubs_ext
@@ -761,7 +762,7 @@ OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
 # token response, raw access and refresh tokens included, at DEBUG. Its
 # logger stays at INFO, so a DEBUG root logger or SENTRY_ENABLE_LOGS can
 # never emit a raw token (#28).
-LOGGING = {
+LOGGING: dict[str, Any] = {
     "version": 1,
     "disable_existing_loggers": False,
     "loggers": {"oauthlib": {"level": "INFO"}},
