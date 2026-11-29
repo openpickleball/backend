@@ -27,10 +27,17 @@ from apps.matches.models import (
     MatchFormat,
     MatchStatus,
     ScoringType,
+    SubmissionBatch,
     Team,
 )
 from apps.matches.permissions import MatchPermissionDenied
-from apps.matches.services import MatchIssue, MatchValidationError, record_match
+from apps.matches.services import (
+    DuplicateKind,
+    DuplicateMatchError,
+    MatchIssue,
+    MatchValidationError,
+    record_match,
+)
 from apps.matches.submission_format import (
     SUBMISSION_FORMAT_VERSION,
     MatchSubmissionIn,
@@ -680,3 +687,37 @@ def test_length_messages_use_the_right_article() -> None:
         "Enter an external ID of at most 128 characters."
     ]
     assert _messages(label.value) == ["Enter an event label of at most 200 characters."]
+
+
+def test_a_retry_after_confirming_a_self_report(
+    event: Event, application: PartnerApplication
+) -> None:
+    players = _players(2)
+    pending = record_match(
+        format=MatchFormat.SINGLES,
+        team_a=players[:1],
+        team_b=players[1:],
+        games=[(11, 7)],
+        played_on=PLAYED_ON,
+        submitted_by_user=players[0].account,
+    ).match
+    submission, resolved = _resolved_payload(event, players)
+    record_submission(submission, resolved, submitted_by_application=application)
+
+    single = record_submission(
+        submission, resolved, submitted_by_application=application
+    )
+    batch = SubmissionBatch.objects.create(
+        submitted_by_application=application, event=event
+    )
+    with pytest.raises(DuplicateMatchError) as caught:
+        record_submission(
+            submission,
+            resolved,
+            submitted_by_application=application,
+            submission_batch=batch,
+        )
+
+    assert (single.match.pk, single.created) == (pending.pk, False)
+    assert caught.value.kind == DuplicateKind.DUPLICATE_MATCH
+    assert caught.value.existing_code is None
