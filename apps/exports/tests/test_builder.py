@@ -143,6 +143,9 @@ def test_the_profile_has_the_players_own_decrypted_fields() -> None:
     assert profile["birth_month"] == 4
     assert profile["gender_division"] == player.gender_division
     assert profile["privacy"]["rating_visibility"] == "signed_in"
+    # The age group and gender division settings (issue #404).
+    assert profile["privacy"]["gender_division_visibility"] == "signed_in"
+    assert profile["privacy"]["age_group_visibility"] == "signed_in"
     # The names and the name format (ADR 0062).
     assert profile["first_name"] == player.first_name
     assert profile["last_name"] == player.last_name
