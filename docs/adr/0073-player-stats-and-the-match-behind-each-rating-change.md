@@ -30,8 +30,9 @@ The first version of this change named the match on every live update row and ke
 
 ## Consequences
 
-- A doubles change on another player's history never names its match, so the "What moved it" link on another player's page works for singles only. The player's own page names every match.
+- A doubles change on another player's history never names its match, so the "What moved it" link on another player's page works for singles only, and only where the opponent shows their ratings and rating history. The player's own page names every match.
 - The player's own history pairs each doubles match's code with its rating format, so the player learns the category of their own doubles matches, and with it their partners' and opponents' divisions. The player's own data export (ADR 0051) already pairs them the same way, so this tells the player nothing new. The same holds for a singles opponent's rating at the time: the player already holds the match and their own delta. Whether either should is open for the project owner; narrowing it would mean dropping the code from the player's own doubles rows and from the export.
+- Hiding a code does not stop every inference: another Account still sees each row's rating format, time, and delta, and a visible match history's dates, so it can often pair a row with its match by time, as it could before this change. The rule keeps the API from making that pairing certain.
 - Stats show what a match did once it counts: comparing stats before and after a new match shows its result and points, whoever may see them.
 - `matches_played` in stats counts every counted match. A rating's own `matches_played` is the engine's count, which can be lower (a match the engine does not count, or one not yet in a replay). The two can differ.
 - A player aged 13 to 17 starts with stats private, like every other setting (`create_player()`); one who widens them shows other Accounts only `singles` and `doubles`, so not their division.

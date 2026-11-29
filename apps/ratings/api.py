@@ -191,8 +191,8 @@ def _visible_match(player: Player, viewer: "_User") -> Combinable:
     both every other player's current ratings (``rating_shown_to``) and
     their rating history: the delta and values, the scores, and the
     public engine config would let it solve for their rating at the match
-    date. An adult's current ratings are always shown, but their rating
-    history can be private.
+    date. Current ratings and rating history are separate settings, so an
+    opponent may show one and hide the other.
     """
     live = Q(kind=RatingChangeKind.LIVE_UPDATE)
     code = F("match__public_code")
