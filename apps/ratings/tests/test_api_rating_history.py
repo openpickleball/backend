@@ -266,7 +266,11 @@ def test_items_hold_no_replay_or_row_id(
     }
     text = json.dumps(items)
     assert player.public_code not in text
-    assert "replay_id" not in text
+    replay_ids = {row.replay_id for row in rows if row.replay_id is not None}
+    for item in items:
+        assert not {key for key in item if key in {"id", "pk", "replay"}}
+        assert not {key for key in item if key.endswith("_id")}
+        assert not replay_ids & {value for value in item.values() if type(value) is int}
 
 
 def test_values_are_returned_as_stored(
