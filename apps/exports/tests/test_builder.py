@@ -150,6 +150,21 @@ def test_the_profile_has_the_players_own_decrypted_fields() -> None:
     assert profile["name_format_locked"] is False
 
 
+def test_the_profile_legal_name_is_empty_without_the_names() -> None:
+    # A Player stored before the names, or after a removal: the legal name
+    # is derived from them, so it is empty too (ADR 0070).
+    player = PlayerFactory.create()
+    Player.objects.filter(pk=player.pk).update(first_name=None, last_name=None)
+
+    profile = _json(build_export(player.account))["profile"]
+
+    assert (profile["legal_name"], profile["first_name"], profile["last_name"]) == (
+        "",
+        "",
+        "",
+    )
+
+
 def test_matches_show_other_players_only_as_match_responses_do() -> None:
     player = PlayerFactory.create()
     first, last = OTHER_LEGAL_NAME.split(" ", 1)

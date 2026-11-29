@@ -2,8 +2,9 @@
 
 Signup asks for a first and last name, required, and a city and region,
 optional (ADR 0022). They are checked with the age screen, before allauth
-reads the email, and held in the session with the age and gender division:
-"First Last" as the legal name, which is also the starting display name.
+reads the email, and held in the session with the age and gender division,
+as the first and last name (ADR 0070). "First Last" becomes the Player's
+derived legal name and its starting display name.
 Made-up names and addresses on example.org only.
 """
 

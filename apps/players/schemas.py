@@ -209,8 +209,10 @@ class MyPlayerOut(Schema):
     ``gender_division`` is ``""`` only for a Player stored before it was
     required (issue #215). ``first_name`` and ``last_name`` are the names
     given at signup, ``""`` only for a Player stored before them whose
-    legal name did not split (ADR 0062). ``home_club`` is null when the
-    player has none (issue #157).
+    legal name did not split (ADR 0062). ``legal_name`` is not stored: it
+    is derived from them, "First Last", and ``""`` when they are not
+    known (ADR 0070). ``home_club`` is null when the player has none
+    (issue #157).
     """
 
     code: str

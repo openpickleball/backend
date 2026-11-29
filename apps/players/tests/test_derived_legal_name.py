@@ -17,6 +17,7 @@ from apps.accounts.deletion import delete_account
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
+from apps.matches.models import Team
 from apps.players.models import Player
 from apps.players.services import update_profile
 from apps.players.signup import (
@@ -26,6 +27,7 @@ from apps.players.signup import (
     peek_signup_details,
 )
 from apps.players.tests.factories import PlayerFactory
+from apps.ratings.tests.builders import saved_match
 
 ME_PLAYER = "/api/v1/me/player"
 
@@ -70,13 +72,16 @@ def test_update_profile_refuses_the_legal_name_before_any_write() -> None:
 
 @pytest.mark.django_db
 def test_account_deletion_leaves_no_legal_name() -> None:
+    # In a Match, so the Player is kept, cleared (ADR 0048).
     player = PlayerFactory.create()
+    others = PlayerFactory.create_batch(3)
+    saved_match(players={Team.A: [player, others[0]], Team.B: others[1:]})
 
     delete_account(player.account, actor=player.account)
 
-    if (kept := Player.objects.filter(pk=player.pk).first()) is not None:
-        assert (kept.first_name, kept.last_name) == (None, None)
-        assert kept.legal_name == ""
+    kept = Player.objects.get(pk=player.pk)
+    assert (kept.first_name, kept.last_name) == (None, None)
+    assert kept.legal_name == ""
 
 
 def _account(pk: int) -> User:

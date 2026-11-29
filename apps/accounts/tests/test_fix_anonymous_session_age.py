@@ -1,8 +1,8 @@
 """A signed-out session keeps Django's two-week age (#100 review).
 
 Raising ``SESSION_COOKIE_AGE`` to the signed-in lifetime lengthened only
-signed-out sessions, which hold the signup details (legal name, birth
-year and month) and pending TOTP secrets. Signed-in sessions set their
+signed-out sessions, which hold the signup details (first and last
+name, birth year and month) and pending TOTP secrets. Signed-in sessions set their
 own expiry, so the cookie age stays at 14 days. Made-up data only.
 """
 

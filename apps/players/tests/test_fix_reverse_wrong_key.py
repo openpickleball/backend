@@ -21,9 +21,10 @@ pytestmark = pytest.mark.django_db
 
 PLAIN = [("players", "0003_playerprivacy_rating_visibility_and_more")]
 # Before the legal name column was dropped (ADR 0070). Its reverse adds the
-# column back with an encrypted empty default, so it runs with the right key.
+# column back with an encrypted empty default, so it runs with the right key,
+# and the test then stores a real legal name through the model as it was.
 WITH_LEGAL_NAME = [("players", "0013_player_home_club")]
-FIRST_NAME, LAST_NAME = "Quillon", "Made-up Legal"
+LEGAL_NAME = "Quillon Made-up Legal"
 
 
 @pytest.fixture
@@ -46,11 +47,15 @@ def _raw() -> list[tuple[object, ...]]:
 def test_reverse_with_another_key_raises_and_changes_nothing(
     executor: MigrationExecutor,
 ) -> None:
-    player = PlayerFactory.create(first_name=FIRST_NAME, last_name=LAST_NAME)
+    player = PlayerFactory.create()
     with connection.cursor() as cursor:
         cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
     executor.loader.build_graph()
     executor.migrate(WITH_LEGAL_NAME)
+    old = executor.loader.project_state(WITH_LEGAL_NAME).apps.get_model(
+        "players", "Player"
+    )
+    old.objects.filter(pk=player.pk).update(legal_name=LEGAL_NAME)
     before = _raw()
 
     executor.loader.build_graph()
@@ -62,7 +67,6 @@ def test_reverse_with_another_key_raises_and_changes_nothing(
 
     message = str(caught.value)
     assert f"players.Player row {player.pk}" in message
-    assert FIRST_NAME not in message
-    assert LAST_NAME not in message
+    assert LEGAL_NAME not in message
     assert "gAAAA" not in message
     assert _raw() == before

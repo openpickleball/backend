@@ -5,10 +5,12 @@ and the player can no longer change them (ADR 0023). ``PATCH
 /api/v1/me/player`` refuses each of them with a fixed 422 on that field,
 whatever the value: a new one, the stored one, or null. The OpenAPI
 document no longer lists them for PATCH. ``update_profile()`` refuses
-them too. Nothing changes and no Audit Event is recorded. The display name
-and the legal name are refused the same way, with the same code, since
-they are built from the names given at signup (ADR 0062). Made-up data
-only.
+them too. Nothing changes and no Audit Event is recorded. PATCH refuses
+the display name and the legal name the same way, with the same code,
+since they are built from the names given at signup (ADR 0062).
+``update_profile()`` refuses the display name as set once; the legal name
+is derived, not a field, so it refuses it as an unknown key (ADR 0070).
+Made-up data only.
 """
 
 import json

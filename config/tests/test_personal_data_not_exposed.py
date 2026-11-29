@@ -26,7 +26,16 @@ from apps.players.tests.factories import PlayerFactory
 from config.api import api
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
-PERSONAL = frozenset({"legal_name", "birth_year", "birth_month", "gender_division"})
+PERSONAL = frozenset(
+    {
+        "legal_name",
+        "first_name",
+        "last_name",
+        "birth_year",
+        "birth_month",
+        "gender_division",
+    }
+)
 OWN_PLAYER_OPERATIONS = frozenset(
     {"create_my_player", "get_my_player", "update_my_player", "download_data_export"}
 )
@@ -126,6 +135,7 @@ def test_a_profile_returns_no_personal_data(
     assert response.status_code == 200
     assert not _found(response.json())
     assert LEGAL_NAME not in response.content.decode()
+    assert LAST_NAME not in response.content.decode()
 
 
 @pytest.mark.django_db
@@ -140,6 +150,7 @@ def test_search_returns_no_personal_data(
     assert code in response.content.decode()
     assert not _found(response.json())
     assert LEGAL_NAME not in response.content.decode()
+    assert LAST_NAME not in response.content.decode()
 
 
 @pytest.mark.django_db
@@ -160,3 +171,4 @@ def test_allauth_session_payload_has_no_personal_data(kind: str) -> None:
     for response in (login, current):
         assert not _found(response.json())
         assert LEGAL_NAME not in response.content.decode()
+        assert LAST_NAME not in response.content.decode()
