@@ -102,8 +102,8 @@ LAST_ADMIN_MESSAGE: Final = (
 ALREADY_ADMIN_MESSAGE: Final = "You are already an admin of this club."
 ALREADY_GRANTED_MESSAGE: Final = "This club already allows that organizer."
 NAMED_RENAME_MESSAGE: Final = (
-    "A club with events or recorded matches cannot be renamed here. "
-    "Ask OPEN staff to rename it."
+    "A club with events, recorded matches, or players who chose it as their "
+    "home club cannot be renamed here. Ask OPEN staff to rename it."
 )
 # The profile fields an admin may change, in a fixed order.
 PROFILE_FIELDS: Final = ("name", "city", "region")
@@ -205,10 +205,14 @@ def update_club(
     A field left as None is not changed. A change records one
     ``club.change`` event naming the changed fields, never their values;
     no change records nothing. ``Conflict`` for a new name while any
-    Event or Match names the Club: participants see the name on recorded
-    matches, so staff rename it in the admin. City and region may still
-    change. The check reads committed Events and Matches under the Club
-    lock. Nothing on the Event or match paths locks the Club (their
+    Event or Match names the Club, or any Player has it as their home
+    club (issue #157): participants see the name on recorded matches and
+    players chose it by name, so staff rename it in the admin. City and
+    region may still change. The check reads committed Events, Matches,
+    and home clubs under the Club lock. A home club is set only while
+    its Club is held ``FOR KEY SHARE``, so a new one waits for the rename
+    (``apps.players.services._hold_club``). Nothing on the Event or match
+    paths locks the Club (their
     foreign keys are deferred, so the key check runs at their commit), so
     a first Event or match committing at the same moment may miss it.
     That is accepted: nothing is recorded under the old name yet, the
@@ -242,10 +246,12 @@ def update_club(
 
 
 def _is_named(club_id: int) -> bool:
-    """Whether any Event or Match names the Club."""
+    """Whether any Event or Match names the Club, or any Player has it as
+    their home club (issue #157), whatever their privacy settings."""
     return bool(
         Event.objects.filter(club_id=club_id).exists()
         or Match.objects.filter(club_id=club_id).exists()
+        or Player.objects.filter(home_club_id=club_id).exists()
     )
 
 
