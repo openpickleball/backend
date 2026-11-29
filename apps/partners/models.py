@@ -3,9 +3,11 @@
 ``PartnerApplication`` is django-oauth-toolkit's swapped Application model
 (``OAUTH2_PROVIDER_APPLICATION_MODEL``, decision Q3). Approval decides
 whether an application can get production tokens (#29), so it is
-security-sensitive (CLAUDE.md, hard rule 8): ``approved_at`` and
-``approved_by`` are written only through ``update_fields``, by the
-approval service #29 adds.
+security-sensitive (CLAUDE.md, hard rule 8): ``approved_at``,
+``approved_by``, and ``scope_set`` are written only through
+``update_fields``, by the approval service #29 adds. The Scope Set names
+the scopes an approved application may hold (``apps.partners.scopes``,
+#28); an unapproved one holds none.
 """
 
 from collections.abc import Collection
@@ -20,9 +22,10 @@ from oauth2_provider.models import AbstractApplication
 
 from apps.audit.access import AccessChange, Actor, AuditedAccessModel
 from apps.audit.models import AuditAction
+from apps.partners.scopes import ScopeSet
 
 # Written only through update_fields, by the approval service (#29).
-APPROVAL_FIELDS = ("approved_at", "approved_by")
+APPROVAL_FIELDS = ("approved_at", "approved_by", "scope_set")
 _ALWAYS_INSERTED = (
     "A new partner application is always inserted: it cannot be saved "
     "with force_update or update_fields."
@@ -48,9 +51,10 @@ def _is_hash_shaped(value: object) -> bool:
 class PartnerApplication(AbstractApplication):
     """An OAuth client registered by a partner (CONTEXT.md, Partner).
 
-    A new application starts unapproved and in the sandbox. Its client
-    secret is always stored hashed: a check constraint refuses
-    ``hash_client_secret=False``.
+    A new application starts unapproved, in the sandbox, and with no
+    Scope Set. Its client secret is always stored hashed: a check
+    constraint refuses ``hash_client_secret=False``. Only an approved
+    application may have a Scope Set (a check constraint).
     """
 
     # PROTECT: an Organizer whose application exists is not deleted out
@@ -74,6 +78,14 @@ class PartnerApplication(AbstractApplication):
         editable=False,
     )
     is_sandbox = models.BooleanField(default=True)
+    # The scopes it may hold while approved (#28). An approval field.
+    scope_set = models.CharField(
+        max_length=32,
+        choices=ScopeSet.choices,
+        default=ScopeSet.NONE,
+        blank=True,
+        editable=False,
+    )
 
     class Meta(AbstractApplication.Meta):
         swappable = "OAUTH2_PROVIDER_APPLICATION_MODEL"
@@ -90,6 +102,14 @@ class PartnerApplication(AbstractApplication):
             models.CheckConstraint(
                 condition=~Q(client_secret=""),
                 name="partners_application_secret_not_blank",
+            ),
+            models.CheckConstraint(
+                condition=Q(scope_set__in=ScopeSet.values),
+                name="partners_application_scope_set_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(approved_at__isnull=False) | Q(scope_set=""),
+                name="partners_application_scopes_need_approval",
             ),
         ]
 
@@ -162,9 +182,10 @@ class PartnerApplication(AbstractApplication):
         """Save, without writing approval on a full save.
 
         A full save of an existing application writes every loaded field
-        except ``approved_at`` and ``approved_by``, so an instance loaded
-        before an approval change cannot write the old status back. A new
-        application must start unapproved, so a copy of an approved one is
+        except the approval fields (``approved_at``, ``approved_by``, and
+        ``scope_set``), so an instance loaded before an approval or Scope
+        Set change cannot write the old value back. A new application must
+        start unapproved with no Scope Set, so a copy of an approved one is
         refused before any write. A new application is always inserted:
         ``force_insert`` is set even when ``asave()`` or a caller passes
         False, and a truthy ``force_update`` or any ``update_fields`` is
@@ -182,7 +203,7 @@ class PartnerApplication(AbstractApplication):
         ``bulk_create``, ``bulk_update``, ``loaddata``, and raw SQL skip
         that check; the database still refuses a blank secret.
 
-        An explicit ``update_fields`` naming either approval field writes
+        An explicit ``update_fields`` naming an approval field writes
         it with no actor check and no Audit Event, as does every raw write
         (``QuerySet.update``, ``bulk_create``, ``bulk_update``,
         ``loaddata``, raw SQL). ``update_or_create`` always names every
@@ -198,7 +219,9 @@ class PartnerApplication(AbstractApplication):
             # Either would UPDATE whatever row has this pk.
             raise ValueError(_ALWAYS_INSERTED)
         if self._state.adding and (
-            self.approved_at is not None or self.approved_by_id is not None
+            self.approved_at is not None
+            or self.approved_by_id is not None
+            or self.scope_set != ScopeSet.NONE
         ):
             raise ValueError(
                 "A new partner application starts unapproved: approve it "

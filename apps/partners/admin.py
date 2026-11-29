@@ -6,7 +6,7 @@ model. This module runs after it (``apps.partners`` follows
 
 The client secret is shown only on the add form, as the generated value
 to copy before saving; it is stored hashed and never shown again.
-Approval is read-only: #29's service changes it.
+Approval and the Scope Set are read-only: #29's service changes them.
 """
 
 from django.contrib import admin
@@ -33,6 +33,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "authorization_grant_type",
         "is_sandbox",
         "approved_at",
+        "scope_set",
     )
     list_filter = (
         "is_sandbox",
@@ -49,6 +50,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "cimd_expires_at",
         "approved_at",
         "approved_by",
+        "scope_set",
     )
 
     def get_exclude(

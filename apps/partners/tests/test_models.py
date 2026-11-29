@@ -10,7 +10,8 @@ from django.utils import timezone
 
 from apps.accounts.tests.factories import UserFactory
 from apps.clubs.tests.factories import OrganizerFactory
-from apps.partners.models import PartnerApplication
+from apps.partners.models import APPROVAL_FIELDS, PartnerApplication
+from apps.partners.scopes import ScopeSet
 from apps.partners.tests.factories import PartnerApplicationFactory
 
 if TYPE_CHECKING:
@@ -200,3 +201,109 @@ def test_organizer_with_application_cannot_be_deleted() -> None:
 
     with pytest.raises(ProtectedError):
         organizer.delete()
+
+
+# Scope Sets (#28).
+
+
+def test_new_application_has_no_scope_set() -> None:
+    application = PartnerApplicationFactory.create()
+
+    assert application.scope_set == ScopeSet.NONE
+
+
+def test_create_with_a_scope_set_is_refused() -> None:
+    with pytest.raises(ValueError, match="starts unapproved"):
+        PartnerApplicationFactory.create(scope_set=ScopeSet.SUBMITTER)
+
+    assert PartnerApplication.objects.count() == 0
+
+
+def test_scope_set_is_an_approval_field() -> None:
+    assert "scope_set" in APPROVAL_FIELDS
+
+
+def test_scope_set_is_not_editable() -> None:
+    assert PartnerApplication._meta.get_field("scope_set").editable is False
+
+
+def test_update_fields_save_writes_the_scope_set(approver: "_User") -> None:
+    application = PartnerApplicationFactory.create()
+
+    application.approved_at = timezone.now()
+    application.approved_by = approver
+    application.scope_set = ScopeSet.READ_ONLY
+    application.save(update_fields=list(APPROVAL_FIELDS))
+
+    stored = PartnerApplication.objects.get(pk=application.pk)
+    assert stored.scope_set == ScopeSet.READ_ONLY
+
+
+def test_full_save_does_not_write_the_scope_set(approver: "_User") -> None:
+    application = PartnerApplicationFactory.create()
+    _approve(application, approver)
+
+    application.scope_set = ScopeSet.SUBMITTER
+    application.save()
+
+    stored = PartnerApplication.objects.get(pk=application.pk)
+    assert stored.scope_set == ScopeSet.NONE
+
+
+def test_stale_copy_does_not_widen_a_narrowed_scope_set(approver: "_User") -> None:
+    application = PartnerApplicationFactory.create()
+    application.approved_at = timezone.now()
+    application.approved_by = approver
+    application.scope_set = ScopeSet.SUBMITTER
+    application.save(update_fields=list(APPROVAL_FIELDS))
+    stale = PartnerApplication.objects.get(pk=application.pk)
+    application.scope_set = ScopeSet.READ_ONLY
+    application.save(update_fields=["scope_set"])
+
+    stale.name = "Made-up Renamed App"
+    stale.save()
+
+    stored = PartnerApplication.objects.get(pk=application.pk)
+    assert stored.name == "Made-up Renamed App"
+    assert stored.scope_set == ScopeSet.READ_ONLY
+
+
+def test_an_unapproved_application_cannot_hold_a_scope_set() -> None:
+    application = PartnerApplicationFactory.create()
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        PartnerApplication.objects.filter(pk=application.pk).update(
+            scope_set=ScopeSet.SUBMITTER
+        )
+
+
+def test_an_update_save_without_approval_cannot_set_a_scope_set() -> None:
+    application = PartnerApplicationFactory.create()
+
+    application.scope_set = ScopeSet.SUBMITTER
+    with pytest.raises(IntegrityError), transaction.atomic():
+        application.save(update_fields=["scope_set"])
+
+
+def test_an_unknown_scope_set_is_refused_by_the_database(approver: "_User") -> None:
+    application = PartnerApplicationFactory.create()
+    _approve(application, approver)
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        PartnerApplication.objects.filter(pk=application.pk).update(scope_set="admin")
+
+
+def test_clearing_approval_needs_the_scope_set_cleared(approver: "_User") -> None:
+    application = PartnerApplicationFactory.create()
+    application.approved_at = timezone.now()
+    application.approved_by = approver
+    application.scope_set = ScopeSet.SUBMITTER
+    application.save(update_fields=list(APPROVAL_FIELDS))
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        PartnerApplication.objects.filter(pk=application.pk).update(
+            approved_at=None, approved_by=None
+        )
+    PartnerApplication.objects.filter(pk=application.pk).update(
+        approved_at=None, approved_by=None, scope_set=ScopeSet.NONE
+    )

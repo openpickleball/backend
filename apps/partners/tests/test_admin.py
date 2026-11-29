@@ -13,9 +13,11 @@ from apps.accounts.tests.factories import UserFactory
 from apps.clubs.tests.factories import OrganizerFactory
 from apps.partners.admin import OrganizerApplicationGrantAdmin, PartnerApplicationAdmin
 from apps.partners.models import OrganizerApplicationGrant, PartnerApplication
+from apps.partners.scopes import ScopeSet
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
     PartnerApplicationFactory,
+    approved_application,
 )
 
 if TYPE_CHECKING:
@@ -215,3 +217,34 @@ def test_grant_add_and_changelist(superuser_client: Client) -> None:
     ).exists()
     OrganizerApplicationGrantFactory.create()
     assert superuser_client.get(reverse(GRANT_CHANGELIST)).status_code == 200
+
+
+def test_change_form_shows_the_scope_set_read_only(superuser_client: Client) -> None:
+    application = approved_application(scope_set=ScopeSet.READ_ONLY)
+
+    response = superuser_client.get(reverse(APPLICATION_CHANGE, args=[application.pk]))
+
+    assert "scope_set" not in response.context["adminform"].form.fields
+    assert "scope_set" in response.context["adminform"].readonly_fields
+    assert b"Read only" in response.content
+
+
+def test_changelist_shows_the_scope_set() -> None:
+    assert "scope_set" in admin.site._registry[PartnerApplication].list_display
+
+
+def test_change_ignores_a_posted_scope_set(superuser_client: Client) -> None:
+    application = PartnerApplicationFactory.create(client_secret=RAW_SECRET)
+    data = _add_data(
+        client_id=application.client_id,
+        client_secret="made-up-replacement-secret",
+        scope_set=ScopeSet.SUBMITTER,
+    )
+
+    response = superuser_client.post(
+        reverse(APPLICATION_CHANGE, args=[application.pk]), data
+    )
+
+    assert response.status_code == 302
+    application.refresh_from_db()
+    assert application.scope_set == ScopeSet.NONE
