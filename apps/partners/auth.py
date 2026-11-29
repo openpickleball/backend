@@ -50,8 +50,10 @@ missing scope raises at once, which ends the list: put ``PartnerAuth``
 last, after ``account_auth``, so a signed-in session is tried first, and
 never list two ``PartnerAuth`` to mean "either scope".
 
-Never pass ``config.throttling.account_throttle`` with it: that throttle
-keys on ``request.auth.pk``, which here is the token's (#119).
+Pass ``throttle=config.throttling.partner_throttle`` with it, which
+counts per Partner Application (#119). Never pass
+``config.throttling.account_throttle``: that throttle keys on
+``request.auth.pk``, which here is the token's.
 """
 
 from collections.abc import Iterable
