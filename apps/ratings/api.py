@@ -43,7 +43,7 @@ only (``apps.ratings.freshness``, ADR 0069).
 from typing import TYPE_CHECKING, Annotated
 
 from django.conf import settings
-from django.db.models import Case, CharField, F, QuerySet, Value, When
+from django.db.models import Case, CharField, F, Q, QuerySet, Value, When
 from django.db.models.expressions import Combinable
 from django.http import Http404, HttpRequest
 from django.views.decorators.cache import never_cache
@@ -57,7 +57,7 @@ from apps.players.models import Player
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
 from apps.ratings.freshness import rating_freshness
-from apps.ratings.models import RatingHistory, RatingState
+from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
 from apps.ratings.pagination import VISIBLE_MATCH, RatingHistoryPagination
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
@@ -158,20 +158,26 @@ def list_player_rating_history(
 def _visible_match(player: Player, viewer: "_User") -> Combinable:
     """The match code of a history row as ``viewer`` may see it.
 
-    The player sees every code. Another Account sees one only as
-    ``list_player_matches`` shows that match to it: while the player's
-    match history is shown to it, and only for a confirmed match. And only
-    for a singles match: a doubles match's rating format names its
+    Only a live update row has a code, for every viewer: the database
+    lets a replay row name a Match, and the services never write one.
+    The player sees every live update's code. Another Account sees one
+    only as ``list_player_matches`` shows that match to it: while the
+    player's match history is shown to it, and only for a confirmed
+    match. And only for a singles match: a doubles match's rating format names its
     players' gender divisions (ADR 0024), which the match history would
     then tie to its four players.
     """
+    live = Q(kind=RatingChangeKind.LIVE_UPDATE)
     code = F("match__public_code")
     if viewer.pk == player.account_id:
-        return code
+        return Case(
+            When(live, then=code), default=Value(None), output_field=CharField()
+        )
     if not player.privacy.visible_to("match_history_visibility", viewer):
         return Value(None, output_field=CharField())
     return Case(
         When(
+            live,
             match__status=MatchStatus.CONFIRMED,
             match__rating_format=RatingFormat.SINGLES,
             then=code,
