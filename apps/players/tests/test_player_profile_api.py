@@ -9,11 +9,13 @@ player whose Account is inactive all get the same 404 (ADR 0008, ADR
 """
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from django.core.cache import cache
 from django.test import Client
+from django.utils import timezone
 
 from apps.accounts.tests.factories import UserFactory
 from apps.players.models import Player, Visibility
@@ -24,6 +26,13 @@ from apps.public_ids.codes import CodeType, generate
 pytestmark = pytest.mark.django_db
 
 NOT_FOUND = {"code": "not_found", "message": "Not found.", "errors": []}
+# A fixed date, so the age group below never changes with the calendar.
+NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _now(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(timezone, "now", lambda: NOW)
 
 
 @pytest.fixture(autouse=True)
@@ -46,7 +55,7 @@ def profile(client: Client, code: str) -> Any:
 
 @pytest.fixture
 def player() -> Player:
-    # Born March 1980: in the 35+ age group until 2030 (issue #404).
+    # Born March 1980: 46 on the fixed date, in the 35+ age group (#404).
     return PlayerFactory.create(
         display_name="Robin Q.",
         city="Springfield",
@@ -62,7 +71,7 @@ def viewer() -> Client:
     return signed_in(UserFactory.create())
 
 
-def test_another_account_sees_code_name_city_and_region(
+def test_another_account_sees_code_name_city_region_age_group_and_division(
     player: Player, viewer: Client
 ) -> None:
     response = profile(viewer, player.public_code)

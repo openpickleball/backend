@@ -5,9 +5,11 @@ ADR 0046).
 The legal name, birth year and month, and gender division are returned
 only by ``create_my_player``, ``get_my_player``, and ``update_my_player``,
 and in the Account's own data export (``download_data_export``, #39).
-The one exception is a player's profile (``get_player``), which shows
-the gender division, and nothing else of these, while the player's
-``gender_division_visibility`` lets the viewer (issue #404). Every other
+The age group, derived from the birth year and month, is guarded the
+same way. The one exception is a player's profile (``get_player``),
+which shows the gender division and the age group, and nothing else of
+these, while the player's ``gender_division_visibility`` and
+``age_group_visibility`` let the viewer (issue #404). Every other
 operation's responses are walked in the committed OpenAPI document and in
 the live one, and two operations that show other players, and allauth's
 session payload, are called. Made-up data only.
@@ -37,14 +39,17 @@ PERSONAL = frozenset(
         "birth_year",
         "birth_month",
         "gender_division",
+        # Derived from the encrypted birth year and month (issue #404).
+        "age_group",
     }
 )
 OWN_PLAYER_OPERATIONS = frozenset(
     {"create_my_player", "get_my_player", "update_my_player", "download_data_export"}
 )
-# A player's profile may show the gender division only (issue #404).
+# A player's profile may show the gender division and the age group only
+# (issue #404).
 PROFILE_OPERATION = "get_player"
-PROFILE_ALLOWED = frozenset({"gender_division"})
+PROFILE_ALLOWED = frozenset({"gender_division", "age_group"})
 FIRST_NAME, LAST_NAME = "Orvanthe", "Made-up Legal"
 LEGAL_NAME = f"{FIRST_NAME} {LAST_NAME}"
 
@@ -143,7 +148,8 @@ def test_a_profile_returns_no_personal_data(
     response = client.get(f"/api/v1/players/{code}")
 
     assert response.status_code == 200
-    # The gender division only, while its setting lets the viewer (#404).
+    # The gender division and the age group only, while their settings let
+    # the viewer (#404).
     assert _found(response.json()) == PROFILE_ALLOWED
     assert LEGAL_NAME not in response.content.decode()
     assert LAST_NAME not in response.content.decode()
