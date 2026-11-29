@@ -126,3 +126,4 @@ Add each record here when it merges.
 - [0076. Structured logs, request IDs, and a worker heartbeat](0076-structured-logs-and-worker-heartbeat.md) (issue #66)
 - [0077. Leaving rankings: area, gender division, or all](0077-leaving-rankings.md) (issue #322)
 - [0078. Partner records and head-to-head records](0078-partner-records-and-head-to-head.md) (issue #56)
+- [0080. A player's profile shows an age group and gender division](0080-profile-age-group-and-gender-division.md) (issue #404)
