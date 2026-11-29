@@ -134,7 +134,8 @@ def _drive(values: dict[str, str], *, host: str, secure: bool) -> dict[str, Any]
         values,
     )
     assert result.returncode == 0, result.stderr
-    loaded: dict[str, Any] = json.loads(result.stdout)
+    # Log records are JSON lines on stdout too (#66); the result is last.
+    loaded: dict[str, Any] = json.loads(result.stdout.splitlines()[-1])
     return loaded
 
 
@@ -298,8 +299,10 @@ def test_csp_mode(env: dict[str, str], value: str, *, enforced: bool) -> None:
     }
 
 
-def test_the_header_middlewares_wrap_every_other_middleware() -> None:
-    assert settings.MIDDLEWARE[:5] == [
+def test_the_header_middlewares_wrap_every_middleware_after_the_request_id() -> None:
+    assert settings.MIDDLEWARE[:6] == [
+        # Sets the request ID (#66); it returns no response of its own.
+        "config.request_id.RequestIdMiddleware",
         "csp.middleware.CSPMiddleware",
         "config.security_headers.PermissionsPolicyMiddleware",
         "django.middleware.clickjacking.XFrameOptionsMiddleware",

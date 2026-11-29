@@ -1,0 +1,231 @@
+"""Structured logs on stdout for web, worker, and beat (#66, ADR 0076).
+
+Every log record becomes one JSON object on one line of stdout, with an
+allowlist of fields: ``time`` (UTC, ISO 8601), ``level``, ``logger``,
+``message``, and, when present, ``request_id``, ``task_name``,
+``task_id``, ``queue``, ``status_code``, ``exc_type``, and ``stack``.
+
+Logs must never hold personal data or secrets (ADR 0009):
+
+- no ``extra`` attribute is written (Django passes the request as one);
+- the message goes through ``config.sentry.scrub_text``, which replaces
+  emails, bearer tokens, named secrets, and IP addresses;
+- an exception gives only its class name and its frames
+  (``file:line in function``), never its message, locals, or source text;
+- an exception passed as a message argument, a message that is the
+  record's own exception or its text, and the ``exc`` argument of
+  Celery's task lines become the exception's class name; any other text
+  a library puts in a message is only scrubbed;
+- ``QueryStringFilter`` drops query strings from ``django.server`` lines
+  (and gunicorn's error log, ``config/gunicorn_logging.py``);
+- the private admin path (``ADMIN_URL``, ADR 0045) becomes ``/[admin]``.
+
+The request ID comes from ``config.request_id.RequestIdMiddleware`` and
+the task context from the Celery signal receivers in ``config/celery.py``.
+Nothing here loads Django settings: gunicorn's master imports this module
+through ``gunicorn.conf.py``. The admin path is read only from settings
+Django has already loaded.
+"""
+
+import json
+import logging
+import re
+import sys
+import traceback
+from collections.abc import Mapping
+from contextvars import ContextVar
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import TextIO
+
+from config.sentry import FILTERED, scrub_text
+
+
+@dataclass(frozen=True)
+class TaskContext:
+    """The Celery task a record was logged in."""
+
+    task_name: str
+    task_id: str
+    queue: str | None
+
+
+# The request being handled, set by RequestIdMiddleware.
+request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
+# The task being run, set by the task_prerun receiver.
+task_context: ContextVar[TaskContext | None] = ContextVar("task_context", default=None)
+
+_QUERY = re.compile(r"\?\S*")
+
+
+class JsonFormatter(logging.Formatter):
+    """One JSON object per record, with the allowlisted fields only."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        entry: dict[str, object] = {
+            "time": datetime.fromtimestamp(record.created, UTC).isoformat(
+                timespec="milliseconds"
+            ),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": scrub_text(_without_admin_path(_message(record))),
+        }
+        current_request = request_id.get()
+        if current_request:
+            entry["request_id"] = current_request
+        task = task_context.get()
+        if task is not None:
+            entry["task_name"] = task.task_name
+            entry["task_id"] = task.task_id
+            if task.queue:
+                entry["queue"] = task.queue
+        status_code = getattr(record, "status_code", None)
+        if isinstance(status_code, int) and not isinstance(status_code, bool):
+            entry["status_code"] = status_code
+        if record.exc_info and record.exc_info[0] is not None:
+            exc_type, _, tb = record.exc_info
+            entry["exc_type"] = exc_type.__name__
+            entry["stack"] = [
+                f"{frame.filename}:{frame.lineno} in {frame.name}"
+                for frame in traceback.extract_tb(tb)
+            ]
+        return json.dumps(entry)
+
+
+class _ClassName(str):
+    """An exception's class name, the same under ``%s`` and ``%r``."""
+
+    def __repr__(self) -> str:
+        return str(self)
+
+
+def _message(record: logging.LogRecord) -> str:
+    """The formatted message, built as ``LogRecord.getMessage`` builds it
+    but without changing the record (other handlers, Sentry's included,
+    still see it whole).
+
+    Exceptions are replaced before formatting, so no exception text gets
+    in and the rest of the message stays as written: an argument that is
+    an exception becomes its class name, and so does a message that is
+    the record's own exception (``logger.exception(exc)``) or its text
+    (Django's security loggers log ``str(exc)``). A mapping argument named
+    ``exc`` (Celery's task failure, retry, and rejection lines, which pass
+    the exception's ``repr``) becomes the class name too. When the
+    arguments do not fit, the template alone is returned: logging's own
+    error report would print the arguments.
+    """
+    args: tuple[object, ...] | Mapping[str, object] | None = record.args
+    if isinstance(args, Mapping):
+        replaced = {key: _without_exception(value) for key, value in args.items()}
+        if "exc" in args:
+            replaced["exc"] = _ClassName(_exception_name(args["exc"], record))
+        args = replaced
+    elif isinstance(args, tuple):
+        args = tuple(_without_exception(value) for value in args)
+    try:
+        msg = _own_exception_message(record)
+        message = msg if msg is not None else str(record.msg)
+        if args:
+            message = message % args
+    except Exception:  # Any failure, a model's __str__ raising included.
+        template = record.msg if isinstance(record.msg, str) else FILTERED
+        return f"{template} [unformattable arguments]"
+    return message
+
+
+def _without_exception(value: object) -> object:
+    if isinstance(value, BaseException):
+        return _ClassName(type(value).__name__)
+    return value
+
+
+def _own_exception_message(record: logging.LogRecord) -> str | None:
+    """The class name when the message is an exception, or is the text of
+    the record's own exception; otherwise None."""
+    if isinstance(record.msg, BaseException):
+        return type(record.msg).__name__
+    exc = _record_exception(record)
+    if exc is None or record.args:
+        return None
+    try:
+        text = str(exc)
+    except Exception:  # A broken __str__ names nothing.
+        return None
+    if str(record.msg) == text:
+        return type(exc).__name__
+    return None
+
+
+def _record_exception(record: logging.LogRecord) -> BaseException | None:
+    if record.exc_info and record.exc_info[1] is not None:
+        return record.exc_info[1]
+    return None
+
+
+def _exception_name(value: object, record: logging.LogRecord) -> str:
+    """The class name standing in for an ``exc`` argument's text."""
+    exc = _record_exception(record)
+    if exc is not None:
+        return type(exc).__name__
+    if isinstance(value, BaseException):
+        return type(value).__name__
+    return FILTERED
+
+
+def _without_admin_path(message: str) -> str:
+    """The message with the private admin path (``ADMIN_URL``, ADR 0045)
+    replaced by ``/[admin]``.
+
+    Settings are read only once Django has loaded them: gunicorn's master
+    imports this module and formats its own lines before any settings
+    exist, and reading them here must never load them.
+    """
+    from django.conf import settings
+    from django.core.exceptions import ImproperlyConfigured
+
+    try:
+        if not settings.configured:
+            return message
+        admin_url = str(getattr(settings, "ADMIN_URL", "") or "")
+    except (ImproperlyConfigured, AttributeError):
+        return message
+    stem = admin_url.strip("/")
+    if not stem:
+        return message
+    # Django routes paths case-sensitively, but a 404 can still spell the
+    # admin path in another case.
+    return re.sub(
+        rf"/{re.escape(stem)}(?![\w-])", "/[admin]", message, flags=re.IGNORECASE
+    )
+
+
+class StdoutHandler(logging.StreamHandler[TextIO]):
+    """A stream handler that writes to whatever ``sys.stdout`` is now.
+
+    A handler bound to the stream at configuration time breaks when the
+    stream is swapped (pytest's capture) or closed. This one looks it up
+    on each record.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(sys.stdout)
+
+    @property
+    def stream(self) -> TextIO:
+        return sys.stdout
+
+    @stream.setter
+    def stream(self, value: TextIO) -> None:
+        """Ignored: the stream is always the current stdout."""
+
+
+class QueryStringFilter(logging.Filter):
+    """Drop query strings from a record's message (``django.server``).
+
+    ``_message`` never raises, so neither does this filter.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg = _QUERY.sub("", _message(record))
+        record.args = ()
+        return True

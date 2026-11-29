@@ -1,0 +1,59 @@
+# Runbook
+
+## When something breaks
+
+Start with what players see, then narrow down. Each step below says where to look and what it tells you.
+
+### 1. Is the API up?
+
+- `GET https://api.openpb.org/api/v1/health/live` answers `{"status": "ok"}` while the web process serves requests. It checks nothing else.
+- `GET https://api.openpb.org/api/v1/health/ready` answers 200 when the database and the cache both work, and 503 with the check that failed (`"database": "fail"` or `"cache": "fail"`). It never says why: the reason is in the logs, as the exception class only.
+
+App Platform uses the same two checks on the `web` component (`.do/production.yaml`). A failing readiness check stops traffic to that container. A failing liveness check restarts it.
+
+The public status page is pending (#139). Until it lands, these two URLs are the outside view.
+
+### 2. App Platform: insights and runtime logs
+
+- In the App Platform console, open the app `open-backend-production`. The Insights tab shows CPU, memory, and restarts for each component (`web`, `worker`, `beat`). A component that restarts again and again, or sits at its memory limit, is the first suspect.
+- The Activity tab shows deploys. A problem that started with a deploy points at that change. A failed `migrate` job stops a deploy before it goes live.
+- Runtime logs are on the Runtime Logs tab, or from the command line: `doctl apps logs <app-id> web --type run` (use `worker` or `beat` for those components, and `--follow` to keep reading).
+
+Every log line is one JSON object (ADR 0076) with `time` (UTC), `level`, `logger`, and `message`, and, when they apply, `request_id`, `task_name`, `task_id`, `queue`, `status_code`, `exc_type`, and `stack`. An error line gives the exception's class and its frames, not the exception's text. Where an exception is passed into a message as an argument (Celery's task failure lines, for example), the message names its class instead. Any other text a library puts in a message is only scrubbed. Logs hold no emails, tokens, or request bodies, and the private admin path is written `/[admin]`. Only OPEN's own code, Celery, and Django log at INFO; other libraries log warnings and errors only. Celery's startup banner is the one plain text block.
+
+To follow one request: every API response carries an `X-Request-ID` header. Ask the person who hit the problem for it (browser developer tools, Network tab, the response headers), then search for it:
+
+```bash
+doctl apps logs <app-id> web --type run | grep '"request_id": "<the id>"'
+```
+
+To follow one task, search the worker logs for its `task_id` the same way. To find failures, search for `"level": "ERROR"` or for an `exc_type`.
+
+### 3. Sentry
+
+Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the worker.
+
+- Issues: each unhandled error, grouped, with its stack trace and the request's method and path (scrubbed, see `config/sentry.py`). The request ID is not sent to Sentry, so match an issue to log lines by its time and path.
+- Crons: one monitor per beat entry. A missed or failed monitor means the task was not sent (beat is down), never reached a worker, or failed. The `worker-heartbeat` monitor runs every 5 minutes. A stopped beat shows as a missed check-in within about 5 minutes. A stopped worker leaves the check-in in progress until the monitor's maximum runtime (30 minutes by default), so the Operations page's "late" (step 4, after 15 minutes) is the quicker sign for a worker.
+
+### 4. The staff Operations page
+
+At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, ADR 0066). It reads only, and shows:
+
+- Ratings: the latest rating change, the oldest match not rated yet, and provisional ratings per format.
+- Replays: the ten most recent, with their versions and durations.
+- Moderation: disputed or held matches.
+- Background work: tasks waiting in each queue and whether a worker consumes it, the email outbox, and the last worker heartbeat. "late" means no worker has run the heartbeat for over 15 minutes: the worker or beat is down, or the `default` queue is stuck. "none yet" after a deploy is normal for up to 5 minutes, and also follows a cache clear.
+
+A check that fails shows "unavailable". The reason is in the web logs as `Operations check <name> failed: <exception class>`.
+
+### 5. Alerts
+
+Alerts on App Platform metrics and failed deploys are pending (#63). Until they land, nobody is paged: check Sentry's Crons and the Operations page after each deploy, and set alerts for the cron monitors in Sentry.
+
+### Common causes
+
+- Readiness fails on `database`: the managed Postgres cluster or its pool (`open-pool`) is down or full. Check the cluster in the DigitalOcean console.
+- Readiness fails on `cache`: the managed Valkey cluster is down. The broker is the same Valkey, so tasks stop too.
+- The heartbeat is late but the web is fine: the `worker` or `beat` component stopped or is restarting. Check its Insights and runtime logs.
+- Tasks wait in a queue with "no worker": the worker runs without that queue in its `-Q` list, or is not running.
