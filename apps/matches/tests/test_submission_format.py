@@ -30,7 +30,7 @@ from apps.matches.models import (
     Team,
 )
 from apps.matches.permissions import MatchPermissionDenied
-from apps.matches.services import MatchIssue, MatchValidationError
+from apps.matches.services import MatchIssue, MatchValidationError, record_match
 from apps.matches.submission_format import (
     SUBMISSION_FORMAT_VERSION,
     MatchSubmissionIn,
@@ -631,3 +631,40 @@ def test_the_document_publishes_the_submission_schemas() -> None:
         MatchSubmissionIn.model_fields
     )
     assert schemas["MatchSubmissionIn"]["properties"]["external_id"]["maxLength"] == 128
+
+
+def test_confirming_a_pending_self_report_returns_it_as_stored(
+    event: Event, application: PartnerApplication
+) -> None:
+    players = _players(2)
+    pending = record_match(
+        format=MatchFormat.SINGLES,
+        team_a=players[:1],
+        team_b=players[1:],
+        games=[(11, 7)],
+        played_on=PLAYED_ON,
+        submitted_by_user=players[0].account,
+    ).match
+    submission, resolved = _resolved_payload(event, players)
+
+    recorded = record_submission(
+        submission, resolved, submitted_by_application=application
+    )
+    loaded = (
+        Match.objects.select_related("event", "club")
+        .prefetch_related("participants__player", "games")
+        .get(pk=recorded.match.pk)
+    )
+    out = submitted_match_out(
+        loaded,
+        held=False,
+        player_ref=lambda p: PlayerRefOut(
+            code=p.player.public_code, platform_player_id=None
+        ),
+    )
+
+    assert recorded.created is False
+    assert recorded.match.pk == pending.pk
+    assert out.event is None
+    assert out.external_id == ""
+    assert out.status == MatchStatus.CONFIRMED
