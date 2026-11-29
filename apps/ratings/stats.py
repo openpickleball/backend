@@ -34,8 +34,10 @@ has, and one when the means are not shown.
 """
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from enum import Enum
+from typing import TYPE_CHECKING, cast
 
 from django.db.models import Count, F, OuterRef, Q, Subquery, Sum, Value
 
@@ -107,6 +109,46 @@ class _Totals:
     opponents: list[tuple[float, float]] = field(default_factory=list)
 
 
+class Outcome(Enum):
+    """A counted match's result from one team's side."""
+
+    WIN = "win"
+    LOSS = "loss"
+    NEITHER = "neither"
+
+
+def games_won() -> dict[str, Count]:
+    """Annotations for a Match Participant row: games each team won.
+
+    ``a_games`` and ``b_games`` count the games of the participant's match
+    that team A and team B won. Group by the participation (its ``pk``) so
+    the games join cannot repeat a match.
+    """
+    a_won = Q(match__games__team_a_score__gt=F("match__games__team_b_score"))
+    b_won = Q(match__games__team_b_score__gt=F("match__games__team_a_score"))
+    return {
+        "a_games": Count("match__games", filter=a_won),
+        "b_games": Count("match__games", filter=b_won),
+    }
+
+
+def outcome(row: Mapping[str, object]) -> Outcome:
+    """The match's result from the side of ``row["team"]``.
+
+    The team that won more games won. Equal games won, or no game, is
+    neither a win nor a loss. ``row`` holds ``team`` and the ``games_won()``
+    annotations.
+    """
+    a_games = cast(int, row["a_games"])
+    b_games = cast(int, row["b_games"])
+    won, lost = (a_games, b_games) if row["team"] == Team.A else (b_games, a_games)
+    if won > lost:
+        return Outcome.WIN
+    if lost > won:
+        return Outcome.LOSS
+    return Outcome.NEITHER
+
+
 def stats_keys(rating_format: str) -> list[RatingFormat]:
     """The stats keys a match in ``rating_format`` counts under."""
     own = RatingFormat(rating_format)
@@ -175,8 +217,6 @@ def player_stats(player: Player, viewer: "_User") -> dict[RatingFormat, FormatSt
     )
     counted = Match.objects.counted()
     totals: dict[RatingFormat, _Totals] = defaultdict(_Totals)
-    a_won = Q(match__games__team_a_score__gt=F("match__games__team_b_score"))
-    b_won = Q(match__games__team_b_score__gt=F("match__games__team_a_score"))
     # One row per participation: the games join cannot repeat a match.
     own = (
         MatchParticipant.objects.filter(player=player, match__in=counted)
@@ -185,8 +225,7 @@ def player_stats(player: Player, viewer: "_User") -> dict[RatingFormat, FormatSt
             a_points=Sum("match__games__team_a_score"),
             b_points=Sum("match__games__team_b_score"),
             games=Count("match__games"),
-            a_games=Count("match__games", filter=a_won),
-            b_games=Count("match__games", filter=b_won),
+            **games_won(),
         )
         .order_by()
     )
@@ -194,16 +233,12 @@ def player_stats(player: Player, viewer: "_User") -> dict[RatingFormat, FormatSt
         on_a = row["team"] == Team.A
         a_points = row["a_points"] or 0
         b_points = row["b_points"] or 0
-        won_games, lost_games = (
-            (row["a_games"], row["b_games"])
-            if on_a
-            else (row["b_games"], row["a_games"])
-        )
+        result = outcome(row)
         for key in stats_keys(row["match__rating_format"]):
             found = totals[key]
             found.matches_played += 1
-            found.wins += won_games > lost_games
-            found.losses += lost_games > won_games
+            found.wins += result == Outcome.WIN
+            found.losses += result == Outcome.LOSS
             found.games_played += row["games"]
             found.points_won += a_points if on_a else b_points
             found.points_lost += b_points if on_a else a_points

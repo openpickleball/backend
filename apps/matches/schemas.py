@@ -48,6 +48,8 @@ from apps.matches.results_files import ResultRow
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
+    from apps.players.models import Player
+
 PRIVATE_PLAYER_NAME = "Private player"
 
 # Generous caps, well above what ``validate_match`` allows, so an ordinary
@@ -310,14 +312,33 @@ def with_match_details(queryset: QuerySet[Match]) -> QuerySet[Match]:
     )
 
 
+def shown_as_private(
+    *, account_id: int, account_active: bool, viewer: "_User | None"
+) -> bool:
+    """True when a player shows to ``viewer`` as ``PRIVATE_PLAYER_NAME``.
+
+    That is a player whose Account is inactive, unless the viewer is that
+    Account (ADR 0002, ADR 0015).
+    """
+    is_viewer = viewer is not None and viewer.pk == account_id
+    return not account_active and not is_viewer
+
+
+def player_out(player: "Player", viewer: "_User | None") -> ParticipantOut:
+    """``player`` as ``viewer`` may see them in a match."""
+    if shown_as_private(
+        account_id=player.account_id,
+        account_active=player.account.is_active,
+        viewer=viewer,
+    ):
+        return ParticipantOut(code=None, display_name=PRIVATE_PLAYER_NAME)
+    return ParticipantOut(code=player.public_code, display_name=player.display_name)
+
+
 def _participant_out(
     participant: MatchParticipant, viewer: "_User | None"
 ) -> ParticipantOut:
-    player = participant.player
-    is_viewer = viewer is not None and viewer.pk == player.account_id
-    if not player.account.is_active and not is_viewer:
-        return ParticipantOut(code=None, display_name=PRIVATE_PLAYER_NAME)
-    return ParticipantOut(code=player.public_code, display_name=player.display_name)
+    return player_out(participant.player, viewer)
 
 
 def _viewer_fields(

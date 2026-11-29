@@ -19,6 +19,11 @@ plain counts, sums, and means of stored game scores and stored ratings,
 each rating mean with the mean reliability of the same players, labeled
 ``demonstration: true`` like the ratings they sit next to.
 
+``PlayerPartnerStatsOut`` and ``HeadToHeadOut`` are a player's partner
+records and head-to-head record (issue #56): plain counts of counted
+matches, with no rating and no rating format. A Private player shows as
+``ParticipantOut`` with no code, as in a match (ADR 0015).
+
 ``RatingStatusOut`` is the public rating status (#140, ADR 0069): times,
 an age, and versions only, never a rating or a code.
 """
@@ -29,7 +34,9 @@ from typing import Final, Literal
 from ninja import Field, Schema
 
 from apps.matches.models import RatingFormat
+from apps.matches.schemas import ParticipantOut
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
+from apps.ratings.records import HeadToHead, PartnerRecord, RecordCounts
 from apps.ratings.stats import SHARED_KEYS, FormatStats
 
 # True while the engine is a demonstration package (CLAUDE.md, decision Q4).
@@ -289,6 +296,97 @@ def format_stats_out(found: FormatStats) -> FormatStatsOut:
         average_partner_reliability=found.average_partner_reliability,
         average_opponent_reliability=found.average_opponent_reliability,
         demonstration=DEMONSTRATION_RATINGS,
+    )
+
+
+_RECORD_MATCHES = "Counted matches played."
+_RECORD_WINS = "Matches the player's team won more games in."
+_RECORD_LOSSES = "Matches the other team won more games in."
+
+
+class RecordOut(Schema):
+    """A record from counted matches only, from the player's side.
+
+    A match with equal games won, or no game, counts as played but is
+    neither a win nor a loss.
+    """
+
+    matches_played: int = Field(description=_RECORD_MATCHES)
+    wins: int = Field(description=_RECORD_WINS)
+    losses: int = Field(description=_RECORD_LOSSES)
+
+
+class PartnerRecordOut(Schema):
+    """The player's record with one partner, in counted doubles matches.
+
+    Every doubles match counts, whatever its rating format.
+    """
+
+    partner: ParticipantOut = Field(
+        description=(
+            "The partner. Every partner whose Account is inactive is merged "
+            "into one Private player item with a null code, listed last."
+        )
+    )
+    matches_played: int = Field(description=_RECORD_MATCHES)
+    wins: int = Field(description=_RECORD_WINS)
+    losses: int = Field(description=_RECORD_LOSSES)
+
+
+class PlayerPartnerStatsOut(Schema):
+    """A player's record with each partner in counted doubles matches."""
+
+    code: str = Field(description="The player's OPEN Code.")
+    partners: list[PartnerRecordOut] = Field(
+        description=(
+            "One item per partner, most matches first, then most wins, then "
+            "by the partner's OPEN Code; the Private player item last. Empty "
+            "when the player has no counted doubles match."
+        )
+    )
+
+
+class HeadToHeadOut(Schema):
+    """A player's record against one opponent, from the player's side.
+
+    Counts counted matches where the two were on opposite teams. Doubles
+    is overall doubles only: mixed, men's, and women's doubles name the
+    players' gender divisions.
+    """
+
+    code: str = Field(description="The player's OPEN Code.")
+    opponent: ParticipantOut = Field(description="The opponent.")
+    overall: RecordOut = Field(description="Every counted match between the two.")
+    singles: RecordOut = Field(description="Their counted singles matches.")
+    doubles: RecordOut = Field(
+        description="Their counted doubles matches, in every rating format."
+    )
+
+
+def record_out(found: RecordCounts) -> RecordOut:
+    return RecordOut(
+        matches_played=found.matches_played, wins=found.wins, losses=found.losses
+    )
+
+
+def partner_record_out(found: PartnerRecord) -> PartnerRecordOut:
+    return PartnerRecordOut(
+        partner=ParticipantOut(code=found.code, display_name=found.display_name),
+        matches_played=found.record.matches_played,
+        wins=found.record.wins,
+        losses=found.record.losses,
+    )
+
+
+def head_to_head_out(
+    code: str, opponent: ParticipantOut, found: HeadToHead
+) -> HeadToHeadOut:
+    return HeadToHeadOut(
+        code=code,
+        opponent=opponent,
+        overall=record_out(found.overall),
+        singles=record_out(found.singles),
+        doubles=record_out(found.doubles),
     )
 
 
