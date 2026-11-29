@@ -4991,7 +4991,7 @@
         ]
       },
       "patch": {
-        "description": "Change the Club's name, city, or region. For a Club admin with MFA.\n\nA field left out or null is not changed. Anyone else, and an unknown\ncode, gets the same 404. 409 for a new name once any Event or\nrecorded match names the Club, or any player has chosen it as their\nhome club: players see the name on those matches and chose the Club\nby it, so OPEN staff rename it. The city and region may still\nchange.",
+        "description": "Change the Club's name, city, or region. For a Club admin with MFA.\n\nA field left out or null is not changed. Anyone else, and an unknown\ncode, gets the same 404. 409 for a new name once the Club's name is\nin use on OPEN, with one fixed text whatever the reason: OPEN staff\nrename it then. The city and region may still change.",
         "operationId": "update_club",
         "parameters": [
           {

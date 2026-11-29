@@ -6,8 +6,9 @@ so a Club admin's rename would change that text with no review, as a
 verified Organizer's rename would (ADR 0054). While any Event or Match
 names the Club, or any Player has it as their home club (whatever
 their privacy settings), ``update_club`` refuses a change of ``name``
-with ``Conflict`` (409); city and region may still change. Made-up data
-only.
+with ``Conflict`` (409); city and region may still change. The refusal
+has one fixed text whatever the reason, so it never tells an admin that
+a player chose the Club as their home club. Made-up data only.
 """
 
 import json
@@ -38,8 +39,8 @@ from apps.players.tests.factories import PlayerFactory
 pytestmark = pytest.mark.django_db
 
 RENAME_REFUSED = (
-    "A club with events, recorded matches, or players who chose it as their "
-    "home club cannot be renamed here. Ask OPEN staff to rename it."
+    "This club's name is in use and cannot be changed here. "
+    "Ask OPEN staff to rename it."
 )
 
 
@@ -150,3 +151,22 @@ def test_a_rename_passes_once_the_last_home_club_link_is_gone() -> None:
     assert update_club(club.pk, actor=admin, name="Made-up New Name") is True
     club.refresh_from_db()
     assert club.name == "Made-up New Name"
+
+
+def _rename_response(club: Club) -> tuple[int, bytes]:
+    client = Client()
+    client.force_login(_admin_of(club))
+    response = client.patch(
+        f"/api/v1/clubs/{club.public_code}",
+        data=json.dumps({"name": "Made-up New Name"}),
+        content_type="application/json",
+    )
+    return response.status_code, response.content
+
+
+def test_the_refusal_does_not_say_which_reason_applies() -> None:
+    event_only = _rename_response(_with_event())
+    home_club_only = _rename_response(_with_private_home_player())
+
+    assert event_only[0] == 409
+    assert event_only == home_club_only
