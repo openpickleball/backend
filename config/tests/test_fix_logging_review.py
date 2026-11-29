@@ -2,6 +2,7 @@
 
 import json
 import logging
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -248,17 +249,42 @@ def test_gunicorn_request_errors_lose_their_query_string(
 # E. The private admin path (ADR 0045) never reaches the logs.
 
 
+@pytest.fixture
+def admin_at_private_path() -> Iterator[None]:
+    """The admin really mounted at ``staff-x7k2/`` for the test.
+
+    ``config/urls.py`` reads ``ADMIN_URL`` when it is imported, so the
+    URLconf is reloaded under the override, and again after it, so no
+    later test sees the moved admin.
+    """
+    import importlib
+
+    from django.test import override_settings
+    from django.urls import clear_url_caches
+
+    import config.urls
+
+    try:
+        with override_settings(ADMIN_URL="staff-x7k2/"):
+            importlib.reload(config.urls)
+            clear_url_caches()
+            yield
+    finally:
+        importlib.reload(config.urls)
+        clear_url_caches()
+
+
 @pytest.mark.django_db
+@pytest.mark.usefixtures("admin_at_private_path")
 def test_a_4xx_under_the_admin_path_logs_no_admin_path(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from django.test import Client, override_settings
+    from django.test import Client
 
     capsys.readouterr()
-    with override_settings(ADMIN_URL="staff-x7k2/"):
-        # The admin's login page takes GET only (it signs in through
-        # allauth), so a POST is a 405 that RequestIdMiddleware logs.
-        response = Client().post("/staff-x7k2/login/")
+    # The admin's login page takes GET only (it signs in through
+    # allauth), so a POST is a 405 that RequestIdMiddleware logs.
+    response = Client().post("/staff-x7k2/login/")
 
     assert response.status_code == 405
     entries = _lines(capsys)
