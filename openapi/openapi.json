@@ -3943,8 +3943,20 @@
         "type": "string"
       },
       "RatingHistoryItemOut": {
-        "description": "One change to a player's rating in one rating format.\n\n``kind`` says what caused it: a live update from one match, a replay of\nthe ledger, or its removal by a replay that no longer produces it (the\nvalues are then the ones removed). The OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage.",
+        "description": "One change to a player's rating in one rating format.\n\n``kind`` says what caused it: a live update from one match, a replay of\nthe ledger, or its removal by a replay that no longer produces it (the\nvalues are then the ones removed). A live update names its match and\nthe change it made; a replay or removed row names neither. The OPEN\nstandard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage.",
         "properties": {
+          "delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The change the live update made to the rating, as the engine gave it. Null for a replay or removed row.",
+            "title": "Delta"
+          },
           "demonstration": {
             "const": true,
             "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
@@ -3970,6 +3982,18 @@
           },
           "kind": {
             "$ref": "#/components/schemas/RatingChangeKind"
+          },
+          "match": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The OPEN Code of the match behind a live update. Null for a replay or removed row, and for a match the viewer may not see: another player sees it only when the player's match history is shown to them and the match is confirmed.",
+            "title": "Match"
           },
           "provisional": {
             "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay.",
@@ -4011,7 +4035,9 @@
           "established",
           "spec_version",
           "demonstration",
-          "recorded_at"
+          "recorded_at",
+          "match",
+          "delta"
         ],
         "title": "RatingHistoryItemOut",
         "type": "object"
@@ -10725,7 +10751,7 @@
     },
     "/api/v1/players/{code}/rating-history": {
       "get": {
-        "description": "Every change to a player's ratings, in every rating format, newest\nfirst.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. The player always sees their own history.\nAnyone else signed in sees it only when the player's rating history\nsetting is signed-in players, and gets 404, as for an unknown code,\nwhen it is private or the player's Account is inactive.",
+        "description": "Every change to a player's ratings, in every rating format, newest\nfirst.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. The player always sees their own history.\nAnyone else signed in sees it only when the player's rating history\nsetting is signed-in players, and gets 404, as for an unknown code,\nwhen it is private or the player's Account is inactive.\n\nA live update names the match behind it and the change it made. The\nplayer always sees the match code. Anyone else sees it only when the\nplayer's match history is shown to them and the match is confirmed;\notherwise it is null. A replay or removed row names neither.",
         "operationId": "list_player_rating_history",
         "parameters": [
           {

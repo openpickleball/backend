@@ -2,6 +2,9 @@
 
 The same bounds as a match history (``apps.matches.pagination``): a limit
 from 1 to 100, 20 by default, and an offset Postgres can take.
+
+Each row carries the match code its viewer may see as the annotation
+``VISIBLE_MATCH`` (``apps.ratings.api``), so no row needs its own query.
 """
 
 from typing import Any
@@ -18,6 +21,9 @@ from apps.matches.pagination import (
 )
 from apps.ratings.models import RatingHistory
 from apps.ratings.schemas import rating_history_item_out
+
+# The annotation that holds the match code the viewer may see, or None.
+VISIBLE_MATCH = "visible_match"
 
 
 class RatingHistoryPagination(LimitOffsetPagination):
@@ -39,6 +45,7 @@ class RatingHistoryPagination(LimitOffsetPagination):
     ) -> Any:
         page = super().paginate_queryset(queryset, pagination, request, **params)
         page[self.items_attribute] = [
-            rating_history_item_out(row) for row in page[self.items_attribute]
+            rating_history_item_out(row, match=getattr(row, VISIBLE_MATCH))
+            for row in page[self.items_attribute]
         ]
         return page

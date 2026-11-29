@@ -6,8 +6,14 @@ Account sees it only while the player's ``rating_history_visibility`` is
 (``PlayerPrivacy.visible_to``), as with match history. A viewer it is
 hidden from gets the same 404 as an unknown or malformed code. Pages are
 limit and offset, newest first, every rating format, with each item's
-reliability and the demonstration label, and never a match code, replay
-id, delta, or row id. Made-up data only.
+reliability and the demonstration label, and never a replay id or row id.
+
+A live update names the Match behind it (``match``) and the stored change
+(``delta``); a replay or removed row has neither (issue #359). The player
+always sees the match code. Another Account sees it only when it may see
+the player's match history and the Match is confirmed now, as
+``list_player_matches`` shows it; otherwise ``match`` is null. Made-up
+data only.
 """
 
 import json
@@ -18,11 +24,13 @@ from typing import Any
 import pytest
 from django.core.cache import cache
 from django.core.serializers.json import DjangoJSONEncoder
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 
 from apps.accounts.tests.factories import UserFactory
-from apps.matches.models import RatingFormat
-from apps.matches.tests.factories import MatchFactory
+from apps.matches.models import Match, MatchStatus, RatingFormat
+from apps.matches.tests.factories import MatchFactory, raw_update
 from apps.players.models import Player, Visibility
 from apps.players.services import update_privacy
 from apps.players.tests.factories import PlayerFactory
@@ -46,6 +54,8 @@ ITEM_KEYS = {
     "spec_version",
     "demonstration",
     "recorded_at",
+    "match",
+    "delta",
 }
 
 
@@ -72,7 +82,8 @@ def encoded(value: object) -> object:
     return json.loads(json.dumps(value, cls=DjangoJSONEncoder))
 
 
-def item_json(row: RatingHistory) -> dict[str, Any]:
+def item_json(row: RatingHistory, *, match: str | None = None) -> dict[str, Any]:
+    """``row`` as the API returns it, with ``match`` as the viewer sees it."""
     return {
         "rating_format": row.rating_format,
         "kind": row.kind,
@@ -84,15 +95,20 @@ def item_json(row: RatingHistory) -> dict[str, Any]:
         "spec_version": row.spec_version,
         "demonstration": True,
         "recorded_at": encoded(row.created_at),
+        "match": match,
+        "delta": row.delta,
     }
 
 
-def set_visibility(player: Player, level: str) -> None:
-    update_privacy(
-        player=player,
-        actor=player.account,
-        changes={"rating_history_visibility": level},
-    )
+def own_json(row: RatingHistory) -> dict[str, Any]:
+    """``row`` as its player sees it: with the match code when it has one."""
+    return item_json(row, match=None if row.match is None else row.match.public_code)
+
+
+def set_visibility(
+    player: Player, level: str, setting: str = "rating_history_visibility"
+) -> None:
+    update_privacy(player=player, actor=player.account, changes={setting: level})
 
 
 def deactivate(player: Player) -> None:
@@ -154,7 +170,7 @@ def test_the_player_sees_every_change_newest_first(
 
     assert response.status_code == 200
     assert response.json() == {
-        "items": [item_json(row) for row in reversed(rows)],
+        "items": [own_json(row) for row in reversed(rows)],
         "count": 3,
     }
 
@@ -235,7 +251,7 @@ def test_a_minor_who_opens_it_is_seen_by_another_account() -> None:
 # What an item holds
 
 
-def test_items_hold_no_match_replay_delta_or_row_id(
+def test_items_hold_no_replay_or_row_id(
     player: Player, rows: list[RatingHistory]
 ) -> None:
     items = history(signed_in(player.account), player.public_code).json()["items"]
@@ -249,9 +265,8 @@ def test_items_hold_no_match_replay_delta_or_row_id(
         "removed",
     }
     text = json.dumps(items)
-    assert rows[0].match is not None
-    assert rows[0].match.public_code not in text
     assert player.public_code not in text
+    assert "replay_id" not in text
 
 
 def test_values_are_returned_as_stored(
@@ -364,3 +379,120 @@ def test_a_bad_limit_gets_the_same_422_for_a_hidden_and_an_unknown_code() -> Non
 
     assert hidden.status_code == 422
     assert hidden.json() == unknown.json()
+
+
+# The match behind each change (issue #359)
+
+
+def confirmed_match() -> Match:
+    match: Match = MatchFactory.create()
+    raw_update(match, status=MatchStatus.CONFIRMED)
+    return match
+
+
+def test_the_player_sees_the_match_and_delta_of_a_live_update(
+    player: Player, rows: list[RatingHistory]
+) -> None:
+    items = history(signed_in(player.account), player.public_code).json()["items"]
+
+    live = next(item for item in items if item["kind"] == "live_update")
+    assert rows[0].match is not None
+    assert live["match"] == rows[0].match.public_code
+    assert live["delta"] == 0.125
+
+
+def test_replay_and_removed_rows_have_no_match_or_delta(
+    player: Player, rows: list[RatingHistory]
+) -> None:
+    items = history(signed_in(player.account), player.public_code).json()["items"]
+
+    for item in items:
+        if item["kind"] in {"replay", "removed"}:
+            assert item["match"] is None
+            assert item["delta"] is None
+
+
+def test_delta_is_returned_as_stored(player: Player) -> None:
+    make_history(
+        player,
+        kind=RatingChangeKind.LIVE_UPDATE,
+        match=MatchFactory.create(),
+        delta=-0.0123456789,
+    )
+
+    (item,) = history(signed_in(player.account), player.public_code).json()["items"]
+
+    assert item["delta"] == -0.0123456789
+
+
+def test_another_account_sees_the_code_of_a_confirmed_match(player: Player) -> None:
+    match = confirmed_match()
+    row = make_history(
+        player, kind=RatingChangeKind.LIVE_UPDATE, match=match, delta=0.25
+    )
+
+    response = history(signed_in(UserFactory.create()), player.public_code)
+
+    assert response.json()["items"] == [item_json(row, match=match.public_code)]
+
+
+@pytest.mark.parametrize(
+    "status", [MatchStatus.PENDING, MatchStatus.DISPUTED, MatchStatus.VOIDED]
+)
+def test_another_account_gets_no_code_for_a_match_not_confirmed_now(
+    player: Player, status: str
+) -> None:
+    match = MatchFactory.create()
+    raw_update(match, status=status)
+    row = make_history(
+        player, kind=RatingChangeKind.LIVE_UPDATE, match=match, delta=0.25
+    )
+
+    other = history(signed_in(UserFactory.create()), player.public_code).json()
+    own = history(signed_in(player.account), player.public_code).json()
+
+    assert other["items"] == [item_json(row, match=None)]
+    assert other["items"][0]["delta"] == 0.25
+    assert match.public_code not in json.dumps(other)
+    assert own["items"] == [item_json(row, match=match.public_code)]
+
+
+def test_another_account_gets_no_code_while_match_history_is_private(
+    player: Player,
+) -> None:
+    match = confirmed_match()
+    row = make_history(
+        player, kind=RatingChangeKind.LIVE_UPDATE, match=match, delta=0.25
+    )
+    set_visibility(player, Visibility.PRIVATE, "match_history_visibility")
+
+    other = history(signed_in(UserFactory.create()), player.public_code).json()
+    own = history(signed_in(player.account), player.public_code).json()
+
+    assert other["items"] == [item_json(row, match=None)]
+    assert match.public_code not in json.dumps(other)
+    assert own["items"] == [item_json(row, match=match.public_code)]
+
+
+def test_a_page_takes_the_same_queries_however_many_matches_it_names(
+    player: Player,
+) -> None:
+    client = signed_in(UserFactory.create())
+    history(client, player.public_code)
+    with CaptureQueriesContext(connection) as none:
+        history(client, player.public_code)
+    for day in range(5):
+        make_history(
+            player,
+            kind=RatingChangeKind.LIVE_UPDATE,
+            match=confirmed_match(),
+            delta=0.1,
+            created_at=START + timedelta(days=day),
+        )
+
+    with CaptureQueriesContext(connection) as five:
+        body = history(client, player.public_code).json()
+
+    assert body["count"] == 5
+    assert all(item["match"] is not None for item in body["items"])
+    assert len(five.captured_queries) == len(none.captured_queries)

@@ -141,7 +141,26 @@ def test_operation_descriptions_name_reliability_and_demonstration(
 def test_no_rating_schema_holds_an_id_a_delta_or_a_match(
     document: dict[str, Any],
 ) -> None:
-    for name in ("RatingOut", "RatingHistoryItemOut", "PlayerRatingsOut"):
+    for name in ("RatingOut", "PlayerRatingsOut"):
         fields = set(_schema(document, name)["properties"])
         assert not fields & {"id", "delta", "match", "match_code", "replay"}, name
         assert not fields & {"display_name", "gender_division", "rd"}, name
+
+
+def test_a_history_item_names_its_match_and_delta_but_no_id(
+    document: dict[str, Any],
+) -> None:
+    schema = _schema(document, "RatingHistoryItemOut")
+    fields = set(schema["properties"])
+
+    assert {"match", "delta"} <= set(schema["required"])
+    assert schema["properties"]["match"]["anyOf"] == [
+        {"type": "string"},
+        {"type": "null"},
+    ]
+    assert schema["properties"]["delta"]["anyOf"] == [
+        {"type": "number"},
+        {"type": "null"},
+    ]
+    assert not fields & {"id", "match_code", "replay"}
+    assert not fields & {"display_name", "gender_division", "rd"}

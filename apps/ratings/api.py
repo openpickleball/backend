@@ -19,7 +19,12 @@ player's ``rating_history_visibility`` exactly as match history follows
 ``match_history_visibility`` (``PlayerPrivacy.visible_to``): the player's
 own Account always sees it; another Account sees it only at ``signed_in``
 and only while the player's Account is active. A viewer it is hidden from
-gets the same 404 as an unknown or malformed code.
+gets the same 404 as an unknown or malformed code. A live update's item
+names its Match (issue #359) only when the viewer could find that Match in
+the player's match history (``list_player_matches``): always for the
+player; for another Account only while ``match_history_visibility``
+shows it to them and the Match is confirmed now. Otherwise ``match`` is
+null; the stored ``delta`` is still shown.
 
 Every rating comes with its reliability and ``demonstration: true``
 (``apps.ratings.schemas``).
@@ -30,10 +35,11 @@ and ``Cache-Control: no-store``. It returns times, an age, and versions
 only (``apps.ratings.freshness``, ADR 0069).
 """
 
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from django.conf import settings
-from django.db.models import QuerySet
+from django.db.models import Case, CharField, F, QuerySet, Value, When
+from django.db.models.expressions import Combinable
 from django.http import Http404, HttpRequest
 from django.views.decorators.cache import never_cache
 from ninja import Router
@@ -41,13 +47,13 @@ from ninja.decorators import decorate_view
 from ninja.pagination import paginate
 
 from apps.matches.api import request_account
-from apps.matches.models import RatingFormat
+from apps.matches.models import MatchStatus, RatingFormat
 from apps.players.models import Player
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
 from apps.ratings.freshness import rating_freshness
 from apps.ratings.models import RatingHistory, RatingState
-from apps.ratings.pagination import RatingHistoryPagination
+from apps.ratings.pagination import VISIBLE_MATCH, RatingHistoryPagination
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
     PlayerRatingsOut,
@@ -58,6 +64,9 @@ from apps.ratings.schemas import (
 from config.api_errors import ErrorResponse
 from config.auth import account_auth
 from config.throttling import ClientIPThrottle, account_throttle
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
 
 router = Router(tags=["ratings"], auth=account_auth, throttle=account_throttle)
 # Public: no sign-in, throttled per client IP only.
@@ -119,6 +128,11 @@ def list_player_rating_history(
     Anyone else signed in sees it only when the player's rating history
     setting is signed-in players, and gets 404, as for an unknown code,
     when it is private or the player's Account is inactive.
+
+    A live update names the match behind it and the change it made. The
+    player always sees the match code. Anyone else sees it only when the
+    player's match history is shown to them and the match is confirmed;
+    otherwise it is null. A replay or removed row names neither.
     """
     viewer = request_account(request)
     player = get_by_public_code(
@@ -126,7 +140,30 @@ def list_player_rating_history(
     )
     if not player.privacy.visible_to("rating_history_visibility", viewer):
         raise Http404
-    return RatingHistory.objects.filter(player=player).order_by("-created_at", "-id")
+    return (
+        RatingHistory.objects.filter(player=player)
+        .annotate(**{VISIBLE_MATCH: _visible_match(player, viewer)})
+        .order_by("-created_at", "-id")
+    )
+
+
+def _visible_match(player: Player, viewer: "_User") -> Combinable:
+    """The match code of a history row as ``viewer`` may see it.
+
+    The player sees every code. Another Account sees one only as
+    ``list_player_matches`` shows that match to it: while the player's
+    match history is shown to it, and only for a confirmed match.
+    """
+    code = F("match__public_code")
+    if viewer.pk == player.account_id:
+        return code
+    if not player.privacy.visible_to("match_history_visibility", viewer):
+        return Value(None, output_field=CharField())
+    return Case(
+        When(match__status=MatchStatus.CONFIRMED, then=code),
+        default=Value(None),
+        output_field=CharField(),
+    )
 
 
 @status_router.get(
