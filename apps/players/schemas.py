@@ -4,8 +4,8 @@ The signed-in Account's own Player (``MyPlayerOut``) shows every profile
 field and privacy setting, to that Account only. No schema here carries a
 row id. Another Account's view of a player
 (``PlayerProfileOut``) holds only the OPEN Code, the display name, and the
-city and region when the player's privacy settings let the viewer see
-them: never the legal name, the birth year or month, or the gender
+city and region and the home club when the player's privacy settings let
+the viewer see them: never the legal name, the birth year or month, or the gender
 division (ADR 0009).
 """
 
@@ -30,6 +30,16 @@ if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
 
+_HOME_CLUB_IN = (
+    "The OPEN Code of the Club the player plays at, or null for none. An "
+    "unknown or malformed code is refused with a 422 on home_club."
+)
+_HOME_CLUB_VISIBILITY = (
+    "Who may see the player's home club. It covers the home club only: a "
+    "match history the player shows still names each match's Club."
+)
+
+
 class PlayerCreateIn(Schema):
     """A new Player for the signed-in Account.
 
@@ -47,6 +57,10 @@ class PlayerCreateIn(Schema):
     ``gender_division`` is ``mens`` or ``womens``. Optional text fields
     left out or null are empty. Unknown keys are refused, ``display_name``
     and ``legal_name`` included.
+
+    ``home_club`` is not a signup detail, so it is read from the body
+    whether or not the session holds details (issue #157). Left out or
+    null, the new Player has no home club.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -58,6 +72,7 @@ class PlayerCreateIn(Schema):
     gender_division: str | None = None
     city: str | None = None
     region: str | None = None
+    home_club: str | None = Field(None, description=_HOME_CLUB_IN)
 
 
 _RATING_VISIBILITY = (
@@ -89,7 +104,9 @@ class PrivacyIn(Schema):
     match_history_visibility: Visibility | None = None
     rating_history_visibility: Visibility | None = None
     stats_visibility: Visibility | None = None
-    home_club_visibility: Visibility | None = None
+    home_club_visibility: Visibility | None = Field(
+        None, description=_HOME_CLUB_VISIBILITY
+    )
     rating_visibility: Visibility | None = Field(None, description=_RATING_VISIBILITY)
     name_format: NameFormat | None = Field(None, description=_NAME_FORMAT)
 
@@ -121,7 +138,7 @@ class PlayerUpdateIn(Schema):
     """Changes to the signed-in Account's own Player.
 
     Only the fields sent change. Null clears an optional text field
-    (``city``, ``region``). The birth year and month and the gender
+    (``city``, ``region``) and the home club. The birth year and month and the gender
     division are set once, when the Player is created, and cannot be sent
     here (ADR 0023). Neither can the display name or the legal name: both
     are built from the first and last name given at signup, and the
@@ -138,6 +155,7 @@ class PlayerUpdateIn(Schema):
     gender_division: SetOnceGenderDivision = None
     city: str | None = None
     region: str | None = None
+    home_club: str | None = Field(None, description=_HOME_CLUB_IN)
     privacy: PrivacyIn | None = None
 
 
@@ -148,7 +166,7 @@ class PrivacyOut(Schema):
     match_history_visibility: Visibility
     rating_history_visibility: Visibility
     stats_visibility: Visibility
-    home_club_visibility: Visibility
+    home_club_visibility: Visibility = Field(description=_HOME_CLUB_VISIBILITY)
     rating_visibility: Visibility = Field(description=_RATING_VISIBILITY)
     name_format: NameFormat = Field(description=_NAME_FORMAT)
 
@@ -160,6 +178,21 @@ _NAME_FORMAT_LOCKED = (
 )
 
 
+class HomeClubOut(Schema):
+    """The Club a player says they play at: its OPEN Code and name."""
+
+    code: str
+    name: str
+
+
+def home_club_out(player: Player) -> HomeClubOut | None:
+    """The player's home club, or None when they have none."""
+    club = player.home_club
+    if club is None:
+        return None
+    return HomeClubOut(code=club.public_code, name=club.name)
+
+
 class MyPlayerOut(Schema):
     """The signed-in Account's own Player, with every profile field.
 
@@ -167,7 +200,8 @@ class MyPlayerOut(Schema):
     ``gender_division`` is ``""`` only for a Player stored before it was
     required (issue #215). ``first_name`` and ``last_name`` are the names
     given at signup, ``""`` only for a Player stored before them whose
-    legal name did not split (ADR 0062).
+    legal name did not split (ADR 0062). ``home_club`` is null when the
+    player has none (issue #157).
     """
 
     code: str
@@ -180,6 +214,7 @@ class MyPlayerOut(Schema):
     gender_division: str
     city: str
     region: str
+    home_club: HomeClubOut | None
     privacy: PrivacyOut
     name_format_locked: bool = Field(description=_NAME_FORMAT_LOCKED)
 
@@ -197,6 +232,7 @@ def my_player_out(player: Player, privacy: PlayerPrivacy) -> MyPlayerOut:
         gender_division=player.gender_division,
         city=player.city,
         region=player.region,
+        home_club=home_club_out(player),
         privacy=PrivacyOut(
             **{name: getattr(privacy, name) for name in PlayerPrivacy.FIELDS}
         ),
@@ -209,25 +245,37 @@ class PlayerProfileOut(Schema):
 
     ``city`` and ``region`` are null when the player's
     ``city_region_visibility`` hides them from the viewer, and when they
-    are empty, so the answer never tells the two apart.
+    are empty, so the answer never tells the two apart. ``home_club`` is
+    null when the player's ``home_club_visibility`` hides it from the
+    viewer, and when the player has none, alike (issue #157).
     """
 
     code: str
     display_name: str
     city: str | None
     region: str | None
+    home_club: HomeClubOut | None = Field(
+        description=(
+            "The Club the player says they play at, while their privacy "
+            "settings let the viewer see it; null otherwise and when they "
+            "have none. A match history the player shows still names each "
+            "match's Club."
+        )
+    )
 
 
 def player_profile_out(player: Player, viewer: "_User") -> PlayerProfileOut:
     """``player`` as ``viewer`` may see it.
 
     Load ``player`` with its ``privacy`` and ``account``, which
-    ``visible_to`` reads.
+    ``visible_to`` reads, and its ``home_club``.
     """
     shown = player.privacy.visible_to("city_region_visibility", viewer)
+    club_shown = player.privacy.visible_to("home_club_visibility", viewer)
     return PlayerProfileOut(
         code=player.public_code,
         display_name=player.display_name,
         city=(player.city or None) if shown else None,
         region=(player.region or None) if shown else None,
+        home_club=home_club_out(player) if club_shown else None,
     )

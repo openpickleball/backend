@@ -204,7 +204,7 @@ def test_the_openapi_document_lists_no_set_once_field_for_patch() -> None:
     document = json.loads(schema_path().read_text(encoding="utf-8"))
     properties = document["components"]["schemas"]["PlayerUpdateIn"]["properties"]
 
-    assert set(properties) == {"city", "region", "privacy"}
+    assert set(properties) == {"city", "region", "home_club", "privacy"}
 
 
 # update_profile()

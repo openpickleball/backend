@@ -77,6 +77,7 @@ CLEARED_FIELDS = [
     "display_name",
     "first_name",
     "gender_division",
+    "home_club",
     "last_name",
     "legal_name",
     "region",

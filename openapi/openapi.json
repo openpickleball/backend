@@ -2181,6 +2181,25 @@
         "title": "HoldOut",
         "type": "object"
       },
+      "HomeClubOut": {
+        "description": "The Club a player says they play at: its OPEN Code and name.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "HomeClubOut",
+        "type": "object"
+      },
       "Input": {
         "properties": {
           "limit": {
@@ -2581,7 +2600,7 @@
         "type": "string"
       },
       "MyPlayerOut": {
-        "description": "The signed-in Account's own Player, with every profile field.\n\nReturned only to that Account. Empty optional text fields are ``\"\"``.\n``gender_division`` is ``\"\"`` only for a Player stored before it was\nrequired (issue #215). ``first_name`` and ``last_name`` are the names\ngiven at signup, ``\"\"`` only for a Player stored before them whose\nlegal name did not split (ADR 0062).",
+        "description": "The signed-in Account's own Player, with every profile field.\n\nReturned only to that Account. Empty optional text fields are ``\"\"``.\n``gender_division`` is ``\"\"`` only for a Player stored before it was\nrequired (issue #215). ``first_name`` and ``last_name`` are the names\ngiven at signup, ``\"\"`` only for a Player stored before them whose\nlegal name did not split (ADR 0062). ``home_club`` is null when the\nplayer has none (issue #157).",
         "properties": {
           "birth_month": {
             "title": "Birth Month",
@@ -2610,6 +2629,16 @@
           "gender_division": {
             "title": "Gender Division",
             "type": "string"
+          },
+          "home_club": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeClubOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "last_name": {
             "title": "Last Name",
@@ -2643,6 +2672,7 @@
           "gender_division",
           "city",
           "region",
+          "home_club",
           "privacy",
           "name_format_locked"
         ],
@@ -3248,7 +3278,7 @@
       },
       "PlayerCreateIn": {
         "additionalProperties": false,
-        "description": "A new Player for the signed-in Account.\n\n``birth_year`` and ``birth_month`` take JSON integers only: a boolean,\na numeric string, or a float is refused, as ``Player.clean_fields``\nrefuses them.\n\nThe body is read only when the session holds no details from signup\n(ADR 0017, ADR 0019, ADR 0022): ``first_name``, ``last_name``,\n``birth_year``, ``birth_month``, and ``gender_division`` are then\nrequired, and the names get the same checks as at signup. Held details\nare used instead of every field here. Either way the legal name is\n\"First Last\", and the display name is built from the names: \"First\nLast\" for an adult, \"First L.\" for a player aged 13 to 17 (ADR 0062).\n``gender_division`` is ``mens`` or ``womens``. Optional text fields\nleft out or null are empty. Unknown keys are refused, ``display_name``\nand ``legal_name`` included.",
+        "description": "A new Player for the signed-in Account.\n\n``birth_year`` and ``birth_month`` take JSON integers only: a boolean,\na numeric string, or a float is refused, as ``Player.clean_fields``\nrefuses them.\n\nThe body is read only when the session holds no details from signup\n(ADR 0017, ADR 0019, ADR 0022): ``first_name``, ``last_name``,\n``birth_year``, ``birth_month``, and ``gender_division`` are then\nrequired, and the names get the same checks as at signup. Held details\nare used instead of every field here. Either way the legal name is\n\"First Last\", and the display name is built from the names: \"First\nLast\" for an adult, \"First L.\" for a player aged 13 to 17 (ADR 0062).\n``gender_division`` is ``mens`` or ``womens``. Optional text fields\nleft out or null are empty. Unknown keys are refused, ``display_name``\nand ``legal_name`` included.\n\n``home_club`` is not a signup detail, so it is read from the body\nwhether or not the session holds details (issue #157). Left out or\nnull, the new Player has no home club.",
         "properties": {
           "birth_month": {
             "anyOf": [
@@ -3305,6 +3335,18 @@
             ],
             "title": "Gender Division"
           },
+          "home_club": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The OPEN Code of the Club the player plays at, or null for none. An unknown or malformed code is refused with a 422 on home_club.",
+            "title": "Home Club"
+          },
           "last_name": {
             "anyOf": [
               {
@@ -3332,7 +3374,7 @@
         "type": "object"
       },
       "PlayerProfileOut": {
-        "description": "A player as another signed-in Account sees them.\n\n``city`` and ``region`` are null when the player's\n``city_region_visibility`` hides them from the viewer, and when they\nare empty, so the answer never tells the two apart.",
+        "description": "A player as another signed-in Account sees them.\n\n``city`` and ``region`` are null when the player's\n``city_region_visibility`` hides them from the viewer, and when they\nare empty, so the answer never tells the two apart. ``home_club`` is\nnull when the player's ``home_club_visibility`` hides it from the\nviewer, and when the player has none, alike (issue #157).",
         "properties": {
           "city": {
             "anyOf": [
@@ -3353,6 +3395,17 @@
             "title": "Display Name",
             "type": "string"
           },
+          "home_club": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeClubOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Club the player says they play at, while their privacy settings let the viewer see it; null otherwise and when they have none. A match history the player shows still names each match's Club."
+          },
           "region": {
             "anyOf": [
               {
@@ -3369,7 +3422,8 @@
           "code",
           "display_name",
           "city",
-          "region"
+          "region",
+          "home_club"
         ],
         "title": "PlayerProfileOut",
         "type": "object"
@@ -3476,7 +3530,7 @@
       },
       "PlayerUpdateIn": {
         "additionalProperties": false,
-        "description": "Changes to the signed-in Account's own Player.\n\nOnly the fields sent change. Null clears an optional text field\n(``city``, ``region``). The birth year and month and the gender\ndivision are set once, when the Player is created, and cannot be sent\nhere (ADR 0023). Neither can the display name or the legal name: both\nare built from the first and last name given at signup, and the\nplayer changes only ``privacy.name_format`` (ADR 0062). ``privacy``\nchanges the settings it names. Unknown keys are refused.",
+        "description": "Changes to the signed-in Account's own Player.\n\nOnly the fields sent change. Null clears an optional text field\n(``city``, ``region``) and the home club. The birth year and month and the gender\ndivision are set once, when the Player is created, and cannot be sent\nhere (ADR 0023). Neither can the display name or the legal name: both\nare built from the first and last name given at signup, and the\nplayer changes only ``privacy.name_format`` (ADR 0062). ``privacy``\nchanges the settings it names. Unknown keys are refused.",
         "properties": {
           "city": {
             "anyOf": [
@@ -3488,6 +3542,18 @@
               }
             ],
             "title": "City"
+          },
+          "home_club": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The OPEN Code of the Club the player plays at, or null for none. An unknown or malformed code is refused with a 422 on home_club.",
+            "title": "Home Club"
           },
           "privacy": {
             "anyOf": [
@@ -3536,7 +3602,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Who may see the player's home club. It covers the home club only: a match history the player shows still names each match's Club."
           },
           "match_history_visibility": {
             "anyOf": [
@@ -3601,7 +3668,8 @@
             "$ref": "#/components/schemas/Visibility"
           },
           "home_club_visibility": {
-            "$ref": "#/components/schemas/Visibility"
+            "$ref": "#/components/schemas/Visibility",
+            "description": "Who may see the player's home club. It covers the home club only: a match history the player shows still names each match's Club."
           },
           "match_history_visibility": {
             "$ref": "#/components/schemas/Visibility"
@@ -7266,7 +7334,7 @@
         ]
       },
       "patch": {
-        "description": "Change the signed-in Account's own profile fields and privacy settings.\n\nOnly the fields sent change. The birth year and month and the gender\ndivision are set once, when the Player is created: sending any of\nthem gets a 422, whatever the value (ADR 0023). So do the display name\nand the legal name, which are built from the first and last name given\nat signup: ``privacy.name_format`` chooses \"First Last\" or \"First L.\"\nand rebuilds the display name, and ``full`` is refused while the\nplayer is 13 to 17 (``name_format_locked``, ADR 0062). Both kinds of change\napply together or not at all: a 422 on either changes nothing. Each kind\nthat changes records one Audit Event (profile changes by field name\nonly). 404 when the Account has no Player.",
+        "description": "Change the signed-in Account's own profile fields and privacy settings.\n\nOnly the fields sent change. The birth year and month and the gender\ndivision are set once, when the Player is created: sending any of\nthem gets a 422, whatever the value (ADR 0023). So do the display name\nand the legal name, which are built from the first and last name given\nat signup: ``privacy.name_format`` chooses \"First Last\" or \"First L.\"\nand rebuilds the display name, and ``full`` is refused while the\nplayer is 13 to 17 (``name_format_locked``, ADR 0062). ``home_club``\ntakes a Club OPEN Code, or null to remove it; an unknown or malformed\ncode gets a 422. Both kinds of change\napply together or not at all: a 422 on either changes nothing. Each kind\nthat changes records one Audit Event (profile changes by field name\nonly). 404 when the Account has no Player.",
         "operationId": "update_my_player",
         "parameters": [],
         "requestBody": {
@@ -7364,7 +7432,7 @@
         ]
       },
       "post": {
-        "description": "Create the signed-in Account's Player.\n\nThe Account's own email address must be verified (403 otherwise), and\nan Account has one Player (409 for a second). Every value comes from\nthe details held at signup in this session (ADR 0017, ADR 0019, ADR\n0022); the body is used only when the session holds none, and its\nfirst and last name, birth year and month, and gender division are\nthen required, the names with signup's checks. The legal name is\n\"First Last\", and the display name is built from the names: \"First\nLast\" for an adult, \"First L.\" for a player aged 13 to 17 (ADR 0062). The held details are\nremoved once the Player exists (on a 409 too), so a create refused for\nany other reason can be retried. A player under 13, or a birth year\nand month in the future, is refused with a fixed 422, and the refusal\nholds for the session, as at signup: every later create in it gets the\nsame 422, and so does a signup after logout (ADR 0017).",
+        "description": "Create the signed-in Account's Player.\n\nThe Account's own email address must be verified (403 otherwise), and\nan Account has one Player (409 for a second). Every value comes from\nthe details held at signup in this session (ADR 0017, ADR 0019, ADR\n0022); the body is used only when the session holds none, and its\nfirst and last name, birth year and month, and gender division are\nthen required, the names with signup's checks. ``home_club``, an\noptional Club OPEN Code, is read from the body either way. The legal name is\n\"First Last\", and the display name is built from the names: \"First\nLast\" for an adult, \"First L.\" for a player aged 13 to 17 (ADR 0062). The held details are\nremoved once the Player exists (on a 409 too), so a create refused for\nany other reason can be retried. A player under 13, or a birth year\nand month in the future, is refused with a fixed 422, and the refusal\nholds for the session, as at signup: every later create in it gets the\nsame 422, and so does a signup after logout (ADR 0017).",
         "operationId": "create_my_player",
         "parameters": [],
         "requestBody": {

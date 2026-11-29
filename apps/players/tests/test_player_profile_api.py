@@ -67,6 +67,7 @@ def test_another_account_sees_code_name_city_and_region(
         "display_name": "Robin Q.",
         "city": "Springfield",
         "region": "Ohio",
+        "home_club": None,
     }
 
 
@@ -114,7 +115,7 @@ def test_the_profile_never_shows_other_personal_fields(
 ) -> None:
     body = profile(viewer, player.public_code).json()
 
-    assert set(body) == {"code", "display_name", "city", "region"}
+    assert set(body) == {"code", "display_name", "city", "region", "home_club"}
 
 
 def test_a_lowercase_code_finds_the_player(player: Player, viewer: Client) -> None:

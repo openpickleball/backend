@@ -462,6 +462,7 @@ def test_the_underage_action_records_its_event_with_the_field_names() -> None:
             "display_name",
             "first_name",
             "gender_division",
+            "home_club",
             "last_name",
             "legal_name",
             "region",
