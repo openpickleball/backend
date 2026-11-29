@@ -30,11 +30,24 @@ to twice a limit across a window edge. Accepted.
   address, and other IPv6 addresses count by their /64 prefix, so a client
   cannot rotate addresses within its /64 to escape the limit. Whether
   App Platform replaces a ``do-connecting-ip`` header the client sent is
-  unverified until the deploy-time check on #61 passes. No public API
-  operation is mounted yet; none may go live until that check passes.
+  unverified until the deploy-time check on #61 passes. The one public
+  operation is the rating status (ADR 0069); no public operation may go
+  live until that check passes.
   The OAuth token and revoke endpoints' throttle (``apps.partners.views``,
   ADR 0068) already keys on ``client_ip_bucket``, so it relies on the
   same unverified header trust.
+- ``PartnerThrottle`` keys a partner operation's request by its Partner
+  Application's primary key (``request.auth.application_id``, #119), so
+  every token of one application shares one budget and two applications
+  never share one. Its own bucket never reads the token's pk, an
+  Account, or an email. A request on an operation whose auth list also
+  takes ``account_auth``, authenticated by an Account, is passed to
+  ``account_throttle``, so it spends that Account's one budget. Any other
+  auth, and a token without an application, is counted in
+  ``FALLBACK_BUCKET``. ``partner_throttle`` is the one instance every
+  partner operation shares. django-oauth-toolkit 3.4.1 has no ninja
+  throttle (its ``contrib.ninja`` holds only the auth class), so this
+  one is OPEN's; revisit when a release adds one.
 
 Rates are read from settings on every request, so ``override_settings``
 and a changed environment take effect at once.
@@ -229,3 +242,65 @@ class ClientIPThrottle(FixedWindowThrottle):
 
 # The throttle every first-party router that needs sign-in shares.
 account_throttle = AccountThrottle("account")
+
+
+def partner_bucket(request: HttpRequest) -> str | None:
+    """The Partner Application's primary key, or None when the request's
+    auth is not an access token.
+
+    A token without an application (``PartnerAuth`` refuses one) is
+    counted in ``FALLBACK_BUCKET``, never left uncounted.
+    """
+    # Imported here: config.throttling loads before the app registry.
+    from oauth2_provider.models import get_access_token_model
+
+    auth = getattr(request, "auth", None)
+    if not isinstance(auth, get_access_token_model()):
+        return None
+    application_id = auth.application_id
+    return FALLBACK_BUCKET if application_id is None else str(application_id)
+
+
+class PartnerThrottle(FixedWindowThrottle):
+    """Per Partner Application limits from ``API_PARTNER_THROTTLE_PER_MINUTE``
+    and ``API_PARTNER_THROTTLE_PER_DAY``, for partner operations (#119).
+
+    A request authenticated by an Account (on an operation that also
+    takes ``account_auth``) goes to ``account_throttle`` instead, and
+    ``wait()`` then answers with its wait. Which one decided is kept in
+    the same ``threading.local``. Any other auth is counted here in
+    ``FALLBACK_BUCKET``, never left uncounted or keyed by its pk.
+    """
+
+    def __init__(self, scope: str, account: FixedWindowThrottle) -> None:
+        super().__init__(scope)
+        self.account = account
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        bucket = partner_bucket(request)
+        return FALLBACK_BUCKET if bucket is None else bucket
+
+    def limits(self) -> Windows:
+        return (
+            ("minute", settings.API_PARTNER_THROTTLE_PER_MINUTE, MINUTE),
+            ("day", settings.API_PARTNER_THROTTLE_PER_DAY, DAY),
+        )
+
+    def allow_request(self, request: HttpRequest) -> bool:
+        # Imported here: config.throttling loads before the app registry.
+        from django.contrib.auth import get_user_model
+
+        self._refused.by_account = False
+        if isinstance(getattr(request, "auth", None), get_user_model()):
+            self._refused.by_account = True
+            return self.account.allow_request(request)
+        return super().allow_request(request)
+
+    def wait(self) -> float | None:
+        if getattr(self._refused, "by_account", False):
+            return self.account.wait()
+        return super().wait()
+
+
+# The throttle every partner operation (``PartnerAuth``) shares.
+partner_throttle = PartnerThrottle("partner", account_throttle)

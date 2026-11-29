@@ -1200,9 +1200,14 @@ CLUB_INVITE_DAYS = _days("CLUB_INVITE_DAYS", 7)
 # except player search, which has its own fixed limits (ADR 0018).
 API_ACCOUNT_THROTTLE_PER_MINUTE = _rate("API_ACCOUNT_THROTTLE_PER_MINUTE", 120)
 API_ACCOUNT_THROTTLE_PER_DAY = _rate("API_ACCOUNT_THROTTLE_PER_DAY", 10_000)
-# Requests per client IP to public operations (none is mounted yet).
+# Requests per client IP to public operations (the rating status).
 API_CLIENT_IP_THROTTLE_PER_MINUTE = _rate("API_CLIENT_IP_THROTTLE_PER_MINUTE", 60)
 API_CLIENT_IP_THROTTLE_PER_DAY = _rate("API_CLIENT_IP_THROTTLE_PER_DAY", 3_000)
+# Requests per Partner Application to every partner operation (#119),
+# across all of the application's tokens. The same defaults as the
+# Account throttle; bulk submission tuning is #72.
+API_PARTNER_THROTTLE_PER_MINUTE = _rate("API_PARTNER_THROTTLE_PER_MINUTE", 120)
+API_PARTNER_THROTTLE_PER_DAY = _rate("API_PARTNER_THROTTLE_PER_DAY", 10_000)
 # Reports per Account per day of Organizers to moderators (#271), the
 # report operation's own throttle, apart from the Account throttle.
 API_ORGANIZER_REPORT_THROTTLE_PER_DAY = _rate(

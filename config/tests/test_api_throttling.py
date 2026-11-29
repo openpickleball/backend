@@ -7,7 +7,9 @@ except player search, which keeps only its own ``SearchThrottle`` (ADR
 keeps only its own ``DataExportThrottle`` (#39), and inviting an
 Organizer member, which keeps only its own ``OrganizerInviteThrottle``
 (#229), and inviting a Club admin, which keeps only its own
-``ClubInviteThrottle`` (#230). The public operations (the rating status,
+``ClubInviteThrottle`` (#230). Every partner operation (one with a
+``PartnerAuth``) has only the per-application ``partner_throttle``
+(#119). The public operations (the rating status,
 #140) need no sign-in and have only a client IP throttle. The health
 checks are never throttled.
 A refused request gets a 429 ``ErrorResponse`` with code ``throttled``
@@ -33,10 +35,17 @@ from apps.accounts.tests.factories import UserFactory
 from apps.clubs.api import OrganizerInviteThrottle, OrganizerReportThrottle
 from apps.clubs.club_api import ClubInviteThrottle
 from apps.exports.api import DataExportThrottle
+from apps.partners.auth import PartnerAuth
+from apps.partners.scopes import Scope
 from apps.players.api import SearchThrottle
 from config.api import OpenNinjaAPI, api
 from config.auth import account_auth
-from config.throttling import AccountThrottle, ClientIPThrottle, account_throttle
+from config.throttling import (
+    AccountThrottle,
+    ClientIPThrottle,
+    account_throttle,
+    partner_throttle,
+)
 
 ME = "/api/v1/accounts/me"
 AWAITING = "/api/v1/me/matches/awaiting-confirmation"
@@ -78,6 +87,11 @@ def _by_id() -> dict[str, Operation]:
     return {str(operation.operation_id): operation for operation in _operations(api)}
 
 
+def _is_partner(operation: Operation) -> bool:
+    """Whether any of the operation's auth methods is a ``PartnerAuth``."""
+    return any(isinstance(auth, PartnerAuth) for auth in operation.auth_callbacks)
+
+
 def _signed_in() -> Client:
     client = Client()
     client.force_login(UserFactory.create())
@@ -99,11 +113,77 @@ def test_every_signed_in_operation_shares_the_account_throttle() -> None:
         if (
             operation_id
             in HEALTH_OPERATIONS | PUBLIC_OPERATIONS | OWN_THROTTLE_OPERATIONS
+            or _is_partner(operation)
         ):
             continue
         assert operation.auth_callbacks == account_auth, operation_id
         assert operation.throttle_objects == [account_throttle], operation_id
         assert operation.throttle_objects[0] is account_throttle, operation_id
+
+
+def _partner_throttle_problems(target: OpenNinjaAPI) -> set[str]:
+    """The partner operations of ``target`` without exactly the partner
+    throttle.
+
+    account_throttle would key on the token's pk (#119), so a partner
+    operation, even one that also takes account_auth, has only the
+    partner throttle, which passes Account requests to account_throttle.
+    """
+    return {
+        str(operation.operation_id)
+        for operation in _operations(target)
+        if _is_partner(operation)
+        and (
+            len(operation.throttle_objects) != 1
+            or operation.throttle_objects[0] is not partner_throttle
+        )
+    }
+
+
+def test_every_partner_operation_has_only_the_partner_throttle() -> None:
+    assert _partner_throttle_problems(api) == set()
+    partner = {op_id for op_id, op in _by_id().items() if _is_partner(op)}
+    assert not partner & OWN_THROTTLE_OPERATIONS
+
+
+def test_the_partner_walk_finds_a_partner_operation_with_another_throttle() -> None:
+    target = OpenNinjaAPI(urls_namespace=f"test-partner-walk-{uuid.uuid4().hex}")
+    scope = [Scope.RATINGS_READ]
+    target.get("/a", auth=PartnerAuth(scopes=scope), operation_id="no_throttle")(_ok)
+    target.get(
+        "/b",
+        auth=PartnerAuth(scopes=scope),
+        throttle=account_throttle,
+        operation_id="account_throttle",
+    )(_ok)
+    target.get(
+        "/c",
+        auth=[*account_auth, PartnerAuth(scopes=scope)],
+        throttle=[partner_throttle, account_throttle],
+        operation_id="two_throttles",
+    )(_ok)
+    target.get(
+        "/d",
+        auth=[*account_auth, PartnerAuth(scopes=scope)],
+        throttle=partner_throttle,
+        operation_id="mixed_ok",
+    )(_ok)
+    target.get(
+        "/e",
+        auth=PartnerAuth(scopes=scope),
+        throttle=partner_throttle,
+        operation_id="partner_ok",
+    )(_ok)
+
+    assert _partner_throttle_problems(target) == {
+        "no_throttle",
+        "account_throttle",
+        "two_throttles",
+    }
+
+
+def _ok(request: HttpRequest) -> dict[str, bool]:
+    return {"ok": True}
 
 
 def test_search_has_only_its_own_throttle() -> None:

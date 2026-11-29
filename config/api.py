@@ -88,7 +88,10 @@ share one per-Account budget. An operation's own `throttle=` replaces its
 router's: player search keeps only its `SearchThrottle`, and reporting
 an Organizer only its `OrganizerReportThrottle`. A public
 operation (`auth=None`, such as the rating status) has only a
-`config.throttling.ClientIPThrottle`. The health
+`config.throttling.ClientIPThrottle`. A partner operation
+(`PartnerAuth`) passes `throttle=config.throttling.partner_throttle`, one
+budget per Partner Application, never `account_throttle`, which would key
+on the token (#119). The health
 checks are never throttled. Every operation with a throttle documents a
 429 response with `ErrorResponse` and a `Retry-After` header, and may not
 declare a different 429 schema. A test walks every operation to pin this.

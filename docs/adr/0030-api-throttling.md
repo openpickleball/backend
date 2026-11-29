@@ -6,6 +6,7 @@
 - Amended by: [ADR 0051](0051-player-data-export.md) (a data export request has its own day throttle, `API_DATA_EXPORT_THROTTLE_PER_DAY`, counting only requests with a recent reauthentication; one without counts against the Account throttle's windows)
 - Amended by: [ADR 0054](0054-organizer-self-service.md) (inviting an Organizer member has its own day throttle, `OrganizerInviteThrottle` from `API_ORGANIZER_INVITE_THROTTLE_PER_DAY`, in place of the Account throttle)
 - Amended by: [ADR 0055](0055-club-self-service.md) (inviting a Club admin has its own day throttle, `API_CLUB_INVITE_THROTTLE_PER_DAY`, in place of the Account throttle)
+- Amended by: issue #119, 2026-11-29 (partner operations share a per Partner Application throttle, `API_PARTNER_THROTTLE_PER_MINUTE` and `API_PARTNER_THROTTLE_PER_DAY`)
 - Date: 2026-11-24
 
 ## Context
@@ -24,6 +25,7 @@ The app runs on DigitalOcean App Platform. Its proxy puts the ingress address in
 - The health checks are never throttled, so a platform probe is never refused.
 - A public operation uses the client IP throttle. The IP comes only from the header named by the `CLIENT_IP_HEADER` setting, default `do-connecting-ip`. `X-Forwarded-For`, `Forwarded`, and `REMOTE_ADDR` are never read, and settings refuse `X-Forwarded-For` and `Forwarded` as the header (and `Content-Type` and `Content-Length`, which never reach Django as `HTTP_` headers). A missing or invalid value, a comma list included, falls into one shared bucket. An IPv4-mapped IPv6 address counts as its IPv4 address. Other IPv6 addresses count by their /64, so a client cannot escape the limit by changing addresses inside its /64.
 - Rates come from settings, read on each request: `API_ACCOUNT_THROTTLE_PER_MINUTE` (default 120), `API_ACCOUNT_THROTTLE_PER_DAY` (10,000), `API_CLIENT_IP_THROTTLE_PER_MINUTE` (60), and `API_CLIENT_IP_THROTTLE_PER_DAY` (3,000). Each is a whole number from 1 to 1,000,000.
+- Every partner operation (`PartnerAuth`, ADR 0067) shares one per-application throttle, `partner_throttle` (#119). It keys by the access token's Partner Application, never the token or an Account. All of an application's tokens share one budget, and two applications never share one. Its rates are `API_PARTNER_THROTTLE_PER_MINUTE` (default 120) and `API_PARTNER_THROTTLE_PER_DAY` (10,000). These are the Account throttle's defaults: neither #119 nor an ADR set others. On an operation that also takes `account_auth`, a request authenticated by an Account goes to the Account throttle and spends that Account's one budget. Any other auth is counted in one shared fallback bucket. django-oauth-toolkit 3.4.1 has no ninja throttle, so the throttle is OPEN's.
 - Past a limit the answer is 429 with code `throttled`, no items, and a `Retry-After` header with the whole seconds until the refusing window ends, or until a later window ends when that window is already full, at least 1. CORS exposes `Retry-After`, so a browser client on an allowed origin can read it. The OpenAPI document shows this 429 on every throttled operation.
 
 ## Unverified header trust
@@ -38,7 +40,7 @@ Whether App Platform replaces or strips a `do-connecting-ip` header that the cli
 - The counters live in Valkey. If Valkey is down, every throttled operation fails, which is every first-party operation that needs sign-in, not only search. The health checks still answer. Clearing the cache resets the counters.
 - The client IP, with IPv6 cut to its /64, is held in cache keys. A key expires 60 seconds after its window ends (personal data inventory). Every key gets an expiry, even when Valkey evicts it between the existence check and the increment.
 - A client that holds more than one /64 (a /56 or /48 delegation, or a 6to4 address) gets one bucket per /64. Revisit the prefix length, or add a coarser window, before a public operation goes live (ADR 0031).
-- Per-application limits for partner operations are #119. Edge or CDN rate limits are out of scope.
+- One budget covers all of a Partner Application's partner requests, across all its tokens. Bulk submission tuning is #72. Edge or CDN rate limits are out of scope.
 
 ## Alternatives considered
 
