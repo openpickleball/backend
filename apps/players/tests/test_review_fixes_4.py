@@ -50,7 +50,7 @@ def test_c14_stored_invalid_display_name_does_not_block_city_change(
     assert event.after == {"changed_fields": ["city"]}
 
 
-@pytest.mark.parametrize("field", ["display_name", "legal_name", "region"])
+@pytest.mark.parametrize("field", ["display_name", "first_name", "region"])
 def test_c14_stored_control_character_does_not_block_other_change(
     player: Player, owner: "_User", field: str
 ) -> None:

@@ -18,7 +18,8 @@ from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
 
-LEGAL_NAME = "Vexmoor Made-up Legal"
+FIRST_NAME, LAST_NAME = "Vexmoor", "Made-up Legal"
+NAMES = {"first_name": FIRST_NAME, "last_name": LAST_NAME}
 
 
 def _key() -> str:
@@ -29,7 +30,7 @@ def _key() -> str:
 def _raw_tokens() -> list[str]:
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT legal_name, birth_year, birth_month, gender_division "
+            "SELECT first_name, last_name, birth_year, birth_month, gender_division "
             "FROM players_player"
         )
         player_values = [value for row in cursor.fetchall() for value in row]
@@ -49,11 +50,11 @@ def _decrypts_with(key: str, token: str) -> bool:
 def test_rotation_moves_every_value_to_the_newest_key() -> None:
     old, new = _key(), _key()
     with override_settings(FIELD_ENCRYPTION_KEYS=[old]):
-        player = PlayerFactory.create(legal_name=LEGAL_NAME, birth_month=4)
+        player = PlayerFactory.create(**NAMES, birth_month=4)
         account = UserFactory.create()
         enrollment = enroll_totp(account)
         expected = Player.objects.values_list(
-            "legal_name", "birth_year", "birth_month", "gender_division"
+            "first_name", "last_name", "birth_year", "birth_month", "gender_division"
         ).get(pk=player.pk)
         seed = Authenticator.objects.get(user=account, type="recovery_codes")
 
@@ -72,7 +73,11 @@ def test_rotation_moves_every_value_to_the_newest_key() -> None:
     with override_settings(FIELD_ENCRYPTION_KEYS=[new]):
         assert (
             Player.objects.values_list(
-                "legal_name", "birth_year", "birth_month", "gender_division"
+                "first_name",
+                "last_name",
+                "birth_year",
+                "birth_month",
+                "gender_division",
             ).get(pk=player.pk)
             == expected
         )
@@ -82,12 +87,13 @@ def test_rotation_moves_every_value_to_the_newest_key() -> None:
 
 
 def test_output_holds_counts_only() -> None:
-    PlayerFactory.create(legal_name=LEGAL_NAME)
+    PlayerFactory.create(**NAMES)
     out = StringIO()
 
     call_command("reencrypt_fields", stdout=out)
 
-    assert LEGAL_NAME not in out.getvalue()
+    assert FIRST_NAME not in out.getvalue()
+    assert LAST_NAME not in out.getvalue()
     assert out.getvalue().splitlines() == [
         "players.Player: 1 rows re-encrypted.",
         "exports.DataExport: 0 rows re-encrypted.",
@@ -97,7 +103,7 @@ def test_output_holds_counts_only() -> None:
 
 def test_a_player_value_no_key_decrypts_fails_naming_the_row_only() -> None:
     with override_settings(FIELD_ENCRYPTION_KEYS=[_key()]):
-        player = PlayerFactory.create(legal_name=LEGAL_NAME)
+        player = PlayerFactory.create(**NAMES)
 
     with (
         override_settings(FIELD_ENCRYPTION_KEYS=[_key()]),
@@ -107,7 +113,8 @@ def test_a_player_value_no_key_decrypts_fails_naming_the_row_only() -> None:
 
     message = str(caught.value)
     assert f"players.Player row {player.pk}" in message
-    assert LEGAL_NAME not in message
+    assert FIRST_NAME not in message
+    assert LAST_NAME not in message
     assert "gAAAA" not in message
 
 

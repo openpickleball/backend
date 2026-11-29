@@ -244,7 +244,7 @@ def test_details_held_for_another_account_are_not_used() -> None:
     hold_signup_details(
         session,
         other,
-        SignupDetails(1970, 2, "mens", "Sam Quillfeather", "", "", "Sam"),
+        SignupDetails(1970, 2, "mens", "Sam", "Quillfeather", "", ""),
     )
     session.save()
 
@@ -568,7 +568,7 @@ def test_an_unverified_address_gets_403_and_keeps_the_hold() -> None:
     hold_signup_details(
         session,
         account,
-        SignupDetails(*HELD, "womens", "Sam Quillfeather", "", "", "Sam"),
+        SignupDetails(*HELD, "womens", "Sam", "Quillfeather", "", ""),
     )
     session.save()
 

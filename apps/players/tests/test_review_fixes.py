@@ -255,7 +255,7 @@ def test_c6_birth_fields_need_a_real_int(field: str, value: object) -> None:
 
 @pytest.mark.parametrize(
     "field",
-    ["display_name", "legal_name", "first_name", "last_name", "city", "region"],
+    ["display_name", "first_name", "last_name", "city", "region"],
 )
 @pytest.mark.parametrize("value", ["zq\x00xj", "zq\x07xj", "zq\x1bxj", "zq\x85xj"])
 def test_c7_control_characters_are_refused(field: str, value: str) -> None:

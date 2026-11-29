@@ -1,10 +1,10 @@
 """The Player created after signup gets the signup's name and place (#221).
 
-The held legal name ("First Last") becomes both the Player's legal name
-and its starting display name, with the held city and region, and the
-body's values are not used (ADR 0022). With nothing held, the body's
-display name is required. The legal name never reaches an Audit Event or
-a log. Made-up names only.
+The held first and last name become the Player's names, its legal name
+("First Last", derived, ADR 0070), and its starting display name, with
+the held city and region, and the body's values are not used (ADR 0022).
+With nothing held, the body's first and last name are required. The
+legal name never reaches an Audit Event or a log. Made-up names only.
 """
 
 import json

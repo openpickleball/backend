@@ -21,8 +21,9 @@
 - its Player's personal data. A Player that nothing protects (no Match,
   confirmation, or rating points at it) is deleted with its privacy row.
   Any other Player stays in the Ledger with its OPEN Code: its display
-  name becomes ``DELETED_PLAYER_NAME``, its legal name, birth year and
-  month, gender division, city and region, and home club are cleared
+  name becomes ``DELETED_PLAYER_NAME``, its first and last name (so its
+  derived legal name, ADR 0070), birth year and month, gender division,
+  city and region, and home club are cleared
   (the encrypted ones through their fields), and its privacy settings are reset to
   private, so nothing the player chose is left;
 - the Account itself. It is hard-deleted when nothing protects it and it
@@ -122,7 +123,6 @@ DELETED_EMAIL_PREFIX = "deleted-"
 # value each takes. Display name is required, so it takes a placeholder.
 _CLEARED_PLAYER_FIELDS: dict[str, Any] = {
     "display_name": DELETED_PLAYER_NAME,
-    "legal_name": "",
     # NULL, as for a Player stored before the names (ADR 0062).
     "first_name": None,
     "last_name": None,

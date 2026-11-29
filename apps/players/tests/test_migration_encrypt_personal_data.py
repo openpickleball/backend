@@ -21,6 +21,8 @@ pytestmark = pytest.mark.django_db
 
 PLAIN = [("players", "0003_playerprivacy_rating_visibility_and_more")]
 ENCRYPTED = [("players", "0005_encrypt_personal_data")]
+# The last migration with the legal name column, dropped after it (ADR 0070).
+WITH_LEGAL_NAME = [("players", "0013_player_home_club")]
 LEGAL_NAME = "Qorvath Made-up Legal"
 # The columns these migrations encrypt. Later migrations add others
 # (ADR 0062), which do not exist at these migrations, so reads load these
@@ -71,16 +73,41 @@ def _migrate(executor: MigrationExecutor, target: list[tuple[str, str]]) -> None
     executor.migrate(target)
 
 
+def _old_model(
+    executor: MigrationExecutor, target: list[tuple[str, str]]
+) -> type[Player]:
+    """The Player model as it was at ``target``."""
+    model: type[Player] = executor.loader.project_state(target).apps.get_model(
+        "players", "Player"
+    )
+    return model
+
+
+def _set_legal_names(
+    executor: MigrationExecutor, legal_names: dict[Player, str]
+) -> None:
+    """Migrate back to the legal name column and store each Player's.
+
+    The column is gone now (ADR 0070), so it is set through the model as it
+    was then, which encrypts it as the column did.
+    """
+    _immediate()
+    _migrate(executor, WITH_LEGAL_NAME)
+    old = executor.loader.project_state(WITH_LEGAL_NAME).apps.get_model(
+        "players", "Player"
+    )
+    for player, legal_name in legal_names.items():
+        old.objects.filter(pk=player.pk).update(legal_name=legal_name)
+
+
 def test_back_restores_plain_columns_and_forward_encrypts_again(
     executor: MigrationExecutor,
 ) -> None:
-    first = PlayerFactory.create(
-        legal_name=LEGAL_NAME, birth_year=1979, birth_month=3, gender_division="mens"
-    )
+    first = PlayerFactory.create(birth_year=1979, birth_month=3, gender_division="mens")
     second = PlayerFactory.create(
-        legal_name="", birth_year=1991, birth_month=12, gender_division="womens"
+        birth_year=1991, birth_month=12, gender_division="womens"
     )
-    _immediate()
+    _set_legal_names(executor, {first: LEGAL_NAME, second: ""})
 
     _migrate(executor, PLAIN)
 
@@ -99,7 +126,7 @@ def test_back_restores_plain_columns_and_forward_encrypts_again(
             player.birth_month,
             player.gender_division,
         )
-        for player in Player.objects.only(*COLUMNS)
+        for player in _old_model(executor, ENCRYPTED).objects.only(*COLUMNS)
     }
     assert stored == {
         first.pk: (LEGAL_NAME, 1979, 3, "mens"),
@@ -110,8 +137,8 @@ def test_back_restores_plain_columns_and_forward_encrypts_again(
 def test_forward_leaves_a_value_already_encrypted(
     executor: MigrationExecutor,
 ) -> None:
-    player = PlayerFactory.create(legal_name=LEGAL_NAME, gender_division="mens")
-    _immediate()
+    player = PlayerFactory.create(gender_division="mens")
+    _set_legal_names(executor, {player: LEGAL_NAME})
     # Text columns, values decrypted by the data migration's reverse.
     _migrate(executor, [("players", "0004_alter_player_options_and_more")])
     token = encrypt_text(LEGAL_NAME)
@@ -126,7 +153,7 @@ def test_forward_leaves_a_value_already_encrypted(
     [(legal_name, *others)] = _raw()
     assert legal_name == token
     assert all(isinstance(value, str) and is_token(value) for value in others)
-    stored = Player.objects.only(*COLUMNS).get(pk=player.pk)
+    stored = _old_model(executor, ENCRYPTED).objects.only(*COLUMNS).get(pk=player.pk)
     assert (stored.legal_name, stored.gender_division) == (LEGAL_NAME, "mens")
 
 
@@ -143,8 +170,8 @@ def test_no_key_is_needed_when_there_are_no_players(
 def test_players_without_a_key_stop_the_migration_with_fixed_text(
     executor: MigrationExecutor,
 ) -> None:
-    PlayerFactory.create(legal_name=LEGAL_NAME)
-    _immediate()
+    player = PlayerFactory.create()
+    _set_legal_names(executor, {player: LEGAL_NAME})
     _migrate(executor, PLAIN)
 
     with (

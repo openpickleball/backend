@@ -2717,7 +2717,7 @@
         "type": "string"
       },
       "MyPlayerOut": {
-        "description": "The signed-in Account's own Player, with every profile field.\n\nReturned only to that Account. Empty optional text fields are ``\"\"``.\n``gender_division`` is ``\"\"`` only for a Player stored before it was\nrequired (issue #215). ``first_name`` and ``last_name`` are the names\ngiven at signup, ``\"\"`` only for a Player stored before them whose\nlegal name did not split (ADR 0062). ``home_club`` is null when the\nplayer has none (issue #157).",
+        "description": "The signed-in Account's own Player, with every profile field.\n\nReturned only to that Account. Empty optional text fields are ``\"\"``.\n``gender_division`` is ``\"\"`` only for a Player stored before it was\nrequired (issue #215). ``first_name`` and ``last_name`` are the names\ngiven at signup, ``\"\"`` only for a Player stored before them whose\nlegal name did not split (ADR 0062). ``legal_name`` is not stored: it\nis derived from them, \"First Last\", and ``\"\"`` when they are not\nknown (ADR 0070). ``home_club`` is null when the player has none\n(issue #157).",
         "properties": {
           "birth_month": {
             "title": "Birth Month",

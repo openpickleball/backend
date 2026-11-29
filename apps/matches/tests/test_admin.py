@@ -261,7 +261,8 @@ def test_no_names_or_emails_anywhere(moderator_client: Client) -> None:
     minor = PlayerFactory.create(
         minor=True,
         display_name="Zqminor Made-up",
-        legal_name="Zqlegal Made-up Fullname",
+        first_name="Zqlegal",
+        last_name="Made-up Fullname",
     )
     adults = [
         PlayerFactory.create(display_name=f"Zqadult{n} Made-up") for n in range(3)

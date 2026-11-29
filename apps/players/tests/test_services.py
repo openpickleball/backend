@@ -56,10 +56,10 @@ def _events() -> list[AuditEvent]:
 # create_player
 
 
-def test_profile_fields_are_the_planned_eight() -> None:
+def test_profile_fields_are_the_planned_seven() -> None:
+    # The legal name is derived, not a field (ADR 0070).
     assert set(PROFILE_FIELDS) == {
         "display_name",
-        "legal_name",
         "birth_year",
         "birth_month",
         "gender_division",
@@ -183,17 +183,16 @@ def test_owner_updates_profile(player: Player, owner: "_User") -> None:
 
 
 def test_create_player_builds_the_names(player: Player) -> None:
-    # ADR 0062: "First Last" is the legal name and an adult's display name.
+    # ADR 0062, ADR 0070: "First Last" is the legal name, derived, and an
+    # adult's display name.
     assert (player.first_name, player.last_name) == ("Made-up", "Player")
     assert player.legal_name == "Made-up Player"
     assert player.display_name == "Made-up Player"
     assert player.privacy.name_format == NameFormat.FULL
 
 
-@pytest.mark.parametrize("field", ["display_name", "legal_name"])
-def test_the_names_cannot_be_changed(
-    player: Player, owner: "_User", field: str
-) -> None:
+def test_the_display_name_cannot_be_changed(player: Player, owner: "_User") -> None:
+    field = "display_name"
     with pytest.raises(ValidationError) as caught:
         update_profile(
             player=player,

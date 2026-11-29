@@ -194,14 +194,14 @@ def test_missing_dev_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.django_db
 @pytest.mark.usefixtures("debug_on")
 def test_players_get_made_up_personal_data_stored_encrypted() -> None:
-    # The factories set these (issue #115): a made-up legal name built from
-    # the first and last name (ADR 0062), and a made-up adult birth year and
-    # month and division. The columns hold tokens.
+    # The factories set these (issue #115): a made-up first and last name
+    # (ADR 0062), from which the legal name is derived (ADR 0070), and a
+    # made-up adult birth year and month and division. The columns hold
+    # tokens.
     call_command("seed_dev_data", "--players", "8")
 
     players = list(
         Player.objects.values_list(
-            "legal_name",
             "first_name",
             "last_name",
             "birth_year",
@@ -210,13 +210,17 @@ def test_players_get_made_up_personal_data_stored_encrypted() -> None:
         )
     )
     assert len(players) == 8
-    for legal_name, first, last, birth_year, birth_month, division in players:
-        assert legal_name == f"{first} {last}"
+    for first, last, birth_year, birth_month, division in players:
+        assert first
+        assert last
         assert isinstance(birth_year, int)
         assert birth_month is not None
         assert 1 <= birth_month <= 12
         assert division in GenderDivision.values
     with connection.cursor() as cursor:
-        cursor.execute("SELECT birth_year, gender_division FROM players_player")
+        cursor.execute(
+            "SELECT first_name, last_name, birth_year, gender_division "
+            "FROM players_player"
+        )
         for row in cursor.fetchall():
             assert all(is_token(value) for value in row)

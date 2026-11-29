@@ -56,7 +56,6 @@ def test_player_fields_are_exactly_the_planned_set() -> None:
         "public_code",
         "account",
         "display_name",
-        "legal_name",
         "first_name",
         "last_name",
         "birth_year",
@@ -127,7 +126,7 @@ def test_deleting_an_account_with_a_player_is_refused() -> None:
 
 
 def test_str_is_the_open_code_not_a_name() -> None:
-    player = _player(display_name="Made-up Display", legal_name="Made-up Legal")
+    player = _player(display_name="Made-up Display")
 
     assert str(player) == player.public_code
     assert CODE_PATTERN.match(str(player))
@@ -144,7 +143,6 @@ def test_privacy_str_is_the_open_code() -> None:
 def test_valid_player_passes_full_clean() -> None:
     player = Player(
         account=UserFactory.create(),
-        legal_name="Made-up Legal Name",
         city="Madeupville",
         region="Made-up Region",
         **_valid(gender_division=GenderDivision.WOMENS),
@@ -190,15 +188,19 @@ def test_gender_division_values() -> None:
 def test_full_clean_strips_text_fields() -> None:
     player = Player(
         account=UserFactory.create(),
-        legal_name="  Made-up Legal  ",
         city=" Madeupville ",
         region=" Made-up Region ",
-        **_valid(display_name="  Made-up Player  "),
+        **_valid(
+            display_name="  Made-up Player  ",
+            first_name="  Made-up ",
+            last_name=" Legal  ",
+        ),
     )
 
     player.full_clean()
 
     assert player.display_name == "Made-up Player"
+    assert (player.first_name, player.last_name) == ("Made-up", "Legal")
     assert player.legal_name == "Made-up Legal"
     assert player.city == "Madeupville"
     assert player.region == "Made-up Region"
@@ -224,7 +226,8 @@ def test_blank_display_name_is_refused(value: str) -> None:
         ("birth_month", 0),
         ("birth_month", 13),
         ("display_name", MARKER * 10),
-        ("legal_name", MARKER * 30),
+        ("first_name", MARKER * 30),
+        ("last_name", MARKER * 30),
         ("city", MARKER * 15),
         ("region", MARKER * 15),
     ],

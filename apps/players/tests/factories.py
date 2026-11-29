@@ -47,11 +47,11 @@ class PlayerFactory(DjangoModelFactory[Player]):
     An adult by default. ``minor=True`` makes a player aged 13 to 17, who
     starts with every privacy setting private.
 
-    The display name and legal name are built from ``first_name`` and
-    ``last_name``, as ``create_player`` builds them (ADR 0062). A test may
-    still pass ``display_name`` or ``legal_name``: the factory then saves
-    that value over the built one, a shortcut for tests only, since no
-    player can set either.
+    The display name is built from ``first_name`` and ``last_name``, as
+    ``create_player`` builds it (ADR 0062), and the legal name is derived
+    from them (ADR 0070). A test may still pass ``display_name``: the
+    factory then saves that value over the built one, a shortcut for tests
+    only, since no player can set it.
     """
 
     class Meta:
@@ -74,14 +74,11 @@ class PlayerFactory(DjangoModelFactory[Player]):
     def _create(cls, model_class: type[Any], *args: Any, **kwargs: Any) -> Player:
         """A saved Player, created through the service.
 
-        A ``display_name`` or ``legal_name`` passed in is saved over the
-        built one afterwards, through ``save()``, so the model's checks
-        still run.
+        A ``display_name`` passed in is saved over the built one
+        afterwards, through ``save()``, so the model's checks still run.
         """
         overrides = {
-            name: kwargs.pop(name)
-            for name in ("display_name", "legal_name")
-            if name in kwargs
+            name: kwargs.pop(name) for name in ("display_name",) if name in kwargs
         }
         player = create_player(**kwargs)
         if overrides:

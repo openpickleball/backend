@@ -99,10 +99,10 @@ from apps.players.services import (
 )
 from apps.players.signup import (
     SignupDetails,
+    drop_signup_details,
     is_signup_refused,
     peek_signup_details,
     refuse_signup,
-    take_signup_details,
 )
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType, normalize
@@ -396,8 +396,8 @@ class _NewProfile(TypedDict):
 def _profile_from_hold(details: SignupDetails) -> _NewProfile:
     """``create_player``'s values from the details held at signup.
 
-    ``create_player`` builds the legal name ("First Last") and the display
-    name from the held first and last name: "First Last" for an adult,
+    ``create_player`` builds the display name from the held first and last
+    name (the legal name is derived from them, ADR 0070): "First Last" for an adult,
     "First L." for a player aged 13 to 17 (ADR 0062).
     """
     return {
@@ -500,8 +500,12 @@ def _save_token_session(request: HttpRequest, session: SessionBase) -> None:
 
 
 def _take_hold(request: HttpRequest, session: SessionBase, account: "_User") -> None:
-    """Remove the signup details held for ``account`` from ``session``."""
-    if take_signup_details(session, account) is not None:
+    """Remove the signup details held for ``account`` from ``session``.
+
+    A hold the create could not use (the old shape, ADR 0070, or
+    malformed) is removed too, so no plain-text value outlives the Player.
+    """
+    if drop_signup_details(session, account):
         _save_token_session(request, session)
 
 

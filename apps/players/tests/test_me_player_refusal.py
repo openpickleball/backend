@@ -189,10 +189,10 @@ def test_a_flagged_session_loses_its_held_details(base: str) -> None:
             birth_year=ADULT_BIRTH["birth_year"],
             birth_month=ADULT_BIRTH["birth_month"],
             gender_division="mens",
-            legal_name="Sam Quillfeather",
+            first_name="Sam",
+            last_name="Quillfeather",
             city="",
             region="",
-            first_name="Sam",
         ),
     )
     store.save()

@@ -24,9 +24,10 @@ def test_the_list_renders_with_a_row_no_key_decrypts(client: Client) -> None:
     foreign = Fernet(Fernet.generate_key()).encrypt(b"1990").decode()
     with connection.cursor() as cursor:
         cursor.execute(
-            "UPDATE players_player SET legal_name = %s, birth_year = %s, "
-            "birth_month = %s, gender_division = %s WHERE id = %s",
-            [foreign, foreign, foreign, foreign, bad.pk],
+            "UPDATE players_player SET first_name = %s, last_name = %s, "
+            "birth_year = %s, birth_month = %s, gender_division = %s "
+            "WHERE id = %s",
+            [foreign, foreign, foreign, foreign, foreign, bad.pk],
         )
     staff = UserFactory.create(is_staff=True)
     staff.user_permissions.add(

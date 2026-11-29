@@ -38,19 +38,21 @@ UNDER_MINIMUM_AGE_MESSAGE = "This birth year and month can't be used."
 # session for it too, as signup does (issue #225).
 FUTURE_BIRTH_MONTH_MESSAGE = "The birth year and month cannot be in the future."
 # Set once, when the Player is created, and never changed by the player
-# after that (issue #225). The display name and legal name are built from
-# the first and last name given at signup (issue #354, ADR 0062): the
-# player chooses only how the last name is shown (``name_format``). Fixed
-# messages, never the submitted value.
+# after that (issue #225). The display name is built from the first and
+# last name given at signup (issue #354, ADR 0062): the player chooses only
+# how the last name is shown (``name_format``). Fixed messages, never the
+# submitted value.
 SET_ONCE_MESSAGES = {
     "display_name": "Your display name can't be changed.",
-    "legal_name": "Your legal name can't be changed.",
     "birth_year": "Your birth year and month can't be changed.",
     "birth_month": "Your birth year and month can't be changed.",
     "gender_division": "Your gender division can't be changed.",
 }
 SET_ONCE_FIELDS: tuple[str, ...] = tuple(SET_ONCE_MESSAGES)
 SET_ONCE_CODE = "set_once"
+# The legal name is not stored: it is "First Last" from the stored names
+# (``Player.legal_name``, ADR 0070). The PATCH body still refuses it.
+LEGAL_NAME_SET_ONCE_MESSAGE = "Your legal name can't be changed."
 # Messages never include the submitted value (CLAUDE.md, API). Django's
 # defaults for these keys do.
 _CHOICE_MESSAGES = {"invalid_choice": "Choose one of the listed options."}
@@ -78,7 +80,6 @@ _VISIBLE_CATEGORY_GROUPS = ("L", "N", "P", "S", "Cn")
 # validation, so max_length counts the stored value.
 TEXT_FIELDS = (
     "display_name",
-    "legal_name",
     "first_name",
     "last_name",
     "city",
@@ -86,10 +87,11 @@ TEXT_FIELDS = (
 )
 # The first and last name given at signup (issue #354, ADR 0062). Required
 # for every new Player; NULL only for a Player stored before them whose
-# legal name did not split, or after a removal (#190, #116).
+# legal name did not split, or after a removal (#190, #116). The legal
+# name is derived from them (ADR 0070).
 NAME_FIELDS = ("first_name", "last_name")
 # Optional text fields where None means cleared, stored as "".
-OPTIONAL_TEXT_FIELDS = ("legal_name", "city", "region")
+OPTIONAL_TEXT_FIELDS = ("city", "region")
 # Fields that take only text (or None). Django's own conversion calls
 # str(), which turns any value into text and raises ValueError on an int
 # past Python's digit limit.
@@ -109,7 +111,7 @@ NAME_REQUIRED_MESSAGES = {
 }
 # Fields save() checks, since the database cannot (ADR 0046): their
 # columns are text, with no length limit or check constraint.
-ENCRYPTED_TEXT_FIELDS = ("legal_name", "first_name", "last_name", "gender_division")
+ENCRYPTED_TEXT_FIELDS = ("first_name", "last_name", "gender_division")
 ENCRYPTED_CHECKED_FIELDS = (*BIRTH_FIELDS, *ENCRYPTED_TEXT_FIELDS)
 
 # One setting per profile detail other than the display name, which has
@@ -182,16 +184,15 @@ class Player(_LinkMessagesModel, PublicCodeModel):
         error_messages={"invalid": "Choose an existing account."},
     )
     display_name = models.CharField(max_length=DISPLAY_NAME_MAX_LENGTH)
-    # Legal name, birth year and month, and gender division are stored
-    # encrypted (ADR 0046). The database cannot check them, so save()
-    # applies their rules (_check_encrypted_fields).
-    legal_name = EncryptedCharField(max_length=200, blank=True)
+    # The first and last name, birth year and month, and gender division
+    # are stored encrypted (ADR 0046). The database cannot check them, so
+    # save() applies their rules (_check_encrypted_fields).
     # The first and last name given at signup (issue #354, ADR 0062), set
     # once, when the Player is created: the display name is built from them
-    # and ``PlayerPrivacy.name_format``. Encrypted, like the legal name
-    # they make up (ADR 0046). NULL only for a Player stored before them
-    # whose legal name did not split at a space, or after a removal (#190,
-    # #116): the column then needs no key to add.
+    # and ``PlayerPrivacy.name_format``, and the legal name is derived from
+    # them (``legal_name``, ADR 0070). NULL only for a Player stored before
+    # them whose legal name did not split at a space, or after a removal
+    # (#190, #116): the column then needs no key to add.
     first_name = EncryptedCharField(
         max_length=DISPLAY_NAME_MAX_LENGTH,
         null=True,
@@ -263,6 +264,21 @@ class Player(_LinkMessagesModel, PublicCodeModel):
         # The OPEN Code, never a name (ADR 0009).
         return self.public_code
 
+    @property
+    def legal_name(self) -> str:
+        """The legal name, "First Last", from the stored names (ADR 0070).
+
+        Not stored. Empty when either name is NULL or empty: a Player
+        stored before the names whose legal name did not split, or after
+        a removal (#190, #116).
+        """
+        # apps.players.names imports this module, so import it here.
+        from apps.players.names import full_name
+
+        if not self.first_name or not self.last_name:
+            return ""
+        return full_name(self.first_name, self.last_name)
+
     def save(self, *args: Any, **kwargs: Any) -> None:
         """Check the encrypted fields, then save.
 
@@ -295,10 +311,10 @@ class Player(_LinkMessagesModel, PublicCodeModel):
         super().save(*args, **kwargs)
 
     def _check_encrypted_fields(self, fields: Collection[str]) -> None:
-        """Refuse a bad birth year or month, legal name, or gender division.
+        """Refuse a bad birth year or month, name, or gender division.
 
-        A birth year or month must be an int in range, a legal name text
-        within the field's ``max_length``, and a gender division text and
+        A birth year or month must be an int in range, a first or last name
+        text within the field's ``max_length``, and a gender division text and
         one of the stored values (each within its ``max_length``). A None value is
         left alone: the columns allow NULL only for Account deletion and
         the under-13 removal (ADR 0059), and ``save()`` refuses a new Player without a birth year or month. Messages are the model's fixed

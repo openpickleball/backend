@@ -1500,8 +1500,8 @@ if min(SESSION_IDLE_DAYS, ORGANIZER_SESSION_MAX_AGE_DAYS) < ORGANIZER_SESSION_ID
         "Set ORGANIZER_SESSION_IDLE_DAYS to at most SESSION_IDLE_DAYS and "
         "ORGANIZER_SESSION_MAX_AGE_DAYS (see .env.example)."
     )
-# A signed-out session (a signup in progress holds the legal name and birth
-# year and month there, and TOTP setup a pending secret) expires after
+# A signed-out session (a signup in progress holds the first and last name
+# and birth year and month there, and TOTP setup a pending secret) expires after
 # Django's default two weeks. A signed-in session sets its own expiry
 # from the lifetimes above, so this never lengthens one.
 SESSION_COOKIE_AGE = 14 * 86400

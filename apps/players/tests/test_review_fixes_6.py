@@ -55,9 +55,7 @@ def test_e1_resent_padded_city_is_a_no_op(
 # E2: a non-text value for a text field is a ValidationError.
 
 
-@pytest.mark.parametrize(
-    "field", ["display_name", "legal_name", "city", "region", "gender_division"]
-)
+@pytest.mark.parametrize("field", ["display_name", "city", "region", "gender_division"])
 @pytest.mark.parametrize(
     "value",
     [pytest.param(HUGE, id="huge-int"), 5, 1.5, b"made-up", ["made-up"]],

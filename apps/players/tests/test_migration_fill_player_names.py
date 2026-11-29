@@ -41,12 +41,10 @@ def _migrate(executor: MigrationExecutor, target: list[tuple[str, str]]) -> None
     executor.migrate(target)
 
 
-def _stored_before_names(
-    legal_name: str, display_name: str, **kwargs: object
-) -> Player:
+def _stored_before_names(display_name: str, **kwargs: object) -> Player:
     """A Player as it was stored before #354: no names, a typed display name,
-    and the model default format."""
-    player = PlayerFactory.create(legal_name=legal_name, **kwargs)
+    and the model default format. ``_to_before`` sets its legal name."""
+    player = PlayerFactory.create(**kwargs)
     Player.objects.filter(pk=player.pk).update(
         first_name=None, last_name=None, display_name=display_name
     )
@@ -54,6 +52,18 @@ def _stored_before_names(
         name_format=NameFormat.FIRST_LAST_INITIAL
     )
     return player
+
+
+def _to_before(executor: MigrationExecutor, legal_names: dict[Player, str]) -> None:
+    """Migrate to ``BEFORE``, then store each Player's legal name.
+
+    The legal name column is gone now (ADR 0070), so it is set through the
+    model as it was at ``BEFORE``, which encrypts it as the column did.
+    """
+    _migrate(executor, BEFORE)
+    old = executor.loader.project_state(BEFORE).apps.get_model("players", "Player")
+    for player, legal_name in legal_names.items():
+        old.objects.filter(pk=player.pk).update(legal_name=legal_name)
 
 
 def _row(player: Player) -> tuple[str | None, str | None, str, str]:
@@ -69,11 +79,9 @@ def test_a_legal_name_that_splits_fills_the_names(
     executor: MigrationExecutor, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(timezone, "now", lambda: datetime(2026, 6, 15, 12, tzinfo=UTC))
-    adult = _stored_before_names("Ysolde Brackenridge", "Yz", birth_year=1980)
-    minor = _stored_before_names(
-        "Tamsin Van Oort", "Tamsin Van Oort", birth_year=2011, birth_month=1
-    )
-    _migrate(executor, BEFORE)
+    adult = _stored_before_names("Yz", birth_year=1980)
+    minor = _stored_before_names("Tamsin Van Oort", birth_year=2011, birth_month=1)
+    _to_before(executor, {adult: "Ysolde Brackenridge", minor: "Tamsin Van Oort"})
 
     _migrate(executor, AFTER)
 
@@ -88,8 +96,8 @@ def test_a_legal_name_that_splits_fills_the_names(
 def test_a_legal_name_that_does_not_split_keeps_the_display_name(
     executor: MigrationExecutor, legal_name: str
 ) -> None:
-    player = _stored_before_names(legal_name, "Typed Name")
-    _migrate(executor, BEFORE)
+    player = _stored_before_names("Typed Name")
+    _to_before(executor, {player: legal_name})
 
     _migrate(executor, AFTER)
 

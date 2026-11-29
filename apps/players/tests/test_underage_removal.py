@@ -66,7 +66,8 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.django_db
 
-LEGAL_NAME = "Quillon Made-up Legalname"
+FIRST_NAME, LAST_NAME = "Quillon", "Made-up Legalname"
+LEGAL_NAME = f"{FIRST_NAME} {LAST_NAME}"
 DISPLAY_NAME = "Quill Madeup"
 CITY = "Madeupton"
 REGION = "Madeup Region"
@@ -79,7 +80,6 @@ CLEARED_FIELDS = [
     "gender_division",
     "home_club",
     "last_name",
-    "legal_name",
     "region",
 ]
 
@@ -105,7 +105,8 @@ def _player(account: "_User | None" = None) -> Player:
     player: Player = PlayerFactory.create(
         account=account,
         display_name=DISPLAY_NAME,
-        legal_name=LEGAL_NAME,
+        first_name=FIRST_NAME,
+        last_name=LAST_NAME,
         city=CITY,
         region=REGION,
     )
@@ -131,7 +132,8 @@ def _state(player: Player) -> dict[str, Any]:
             getattr(stored, name)
             for name in (
                 "display_name",
-                "legal_name",
+                "first_name",
+                "last_name",
                 "birth_year",
                 "birth_month",
                 "gender_division",
@@ -183,6 +185,7 @@ def test_a_player_in_the_ledger_is_kept_and_shown_as_after_account_deletion() ->
     kept = Player.objects.get(pk=player.pk)
     assert kept.public_code == code
     assert kept.display_name == DELETED_PLAYER_NAME
+    assert (kept.first_name, kept.last_name) == (None, None)
     assert kept.legal_name == ""
     assert (kept.birth_year, kept.birth_month) == (None, None)
     assert kept.gender_division == ""

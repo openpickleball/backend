@@ -10,15 +10,19 @@ from apps.players.models import Player
 
 pytestmark = pytest.mark.django_db
 
-ENCRYPTED = ("legal_name", "birth_year", "birth_month", "gender_division")
-LEGAL_NAME = "Zyqworth Made-up Legalname"
+ENCRYPTED = ("first_name", "last_name", "birth_year", "birth_month", "gender_division")
+FIRST_NAME = "Zyqworth"
+LAST_NAME = "Made-up Legalname"
+# Not stored: derived from the names (ADR 0070).
+LEGAL_NAME = f"{FIRST_NAME} {LAST_NAME}"
 
 
 def _player() -> Player:
     return Player.objects.create(
         account=UserFactory.create(),
         display_name="Made-up Display",
-        legal_name=LEGAL_NAME,
+        first_name=FIRST_NAME,
+        last_name=LAST_NAME,
         birth_year=1987,
         birth_month=11,
         gender_division="womens",
@@ -29,7 +33,7 @@ def _player() -> Player:
 def _raw_row(player: Player) -> tuple[str, ...]:
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT legal_name, birth_year, birth_month, gender_division "
+            "SELECT first_name, last_name, birth_year, birth_month, gender_division "
             "FROM players_player WHERE id = %s",
             [player.pk],
         )
@@ -47,7 +51,7 @@ def test_raw_columns_hold_tokens_not_plain_text() -> None:
         assert isinstance(value, str)
         assert is_token(value)
     joined = " ".join(row)
-    for plain in (LEGAL_NAME, "Zyqworth", "1987", "womens"):
+    for plain in (FIRST_NAME, LAST_NAME, "Legalname", "1987", "womens"):
         assert plain not in joined
     # The month is a short number: no column holds it as the whole value.
     assert "11" not in row
@@ -58,6 +62,7 @@ def test_the_orm_reads_back_the_python_values() -> None:
 
     stored = Player.objects.get(pk=player.pk)
 
+    assert (stored.first_name, stored.last_name) == (FIRST_NAME, LAST_NAME)
     assert stored.legal_name == LEGAL_NAME
     assert stored.birth_year == 1987
     assert isinstance(stored.birth_year, int)
@@ -72,8 +77,8 @@ def test_values_list_and_values_decrypt() -> None:
     assert list(
         Player.objects.filter(pk=player.pk).values_list("gender_division", "birth_year")
     ) == [("womens", 1987)]
-    assert list(Player.objects.filter(pk=player.pk).values("legal_name")) == [
-        {"legal_name": LEGAL_NAME}
+    assert list(Player.objects.filter(pk=player.pk).values("first_name")) == [
+        {"first_name": FIRST_NAME}
     ]
 
 
