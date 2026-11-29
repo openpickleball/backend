@@ -137,6 +137,7 @@ uv run pre-commit run --all-files
 - `docs/runbook.md`: when something breaks in production: the health checks, App Platform insights and runtime logs (search by request ID), Sentry issues and Crons, the staff Operations page, and alerts (pending #63).
 - `docs/security/incident-response.md`: what OPEN does after a security report or breach: roles, first steps, notices, and timelines (#105). How to report a problem is the organization's `SECURITY.md`; never add a repository-level `SECURITY.md`, which would replace it here.
 - `docs/partners/match-payload.md`: the open submission format, version 1 (#80): the one match payload every partner path uses, its fields, errors, and the CSV column map. `apps/matches/submission_format.py` is its code.
+- `docs/peak-ratings.md`: organizer guidance on the peak ratings (#174, ADR 0079): the window peak OPEN recommends for division eligibility, the lifetime high, and that using either is the organizer's choice.
 - `docs/csv-format.md`: the CSV results format organizers upload (#70, #71), with its column-to-field map and common errors. `docs/csv-results-template.csv` is its template, with made-up players.
 - GitHub issue #1: the backend plan's decisions (Q1 to Q16, F1 to F11) and checked package versions.
 - Organization-wide policy lives in the `openpickleball/.github` repository: charter, governance, roadmap, contributing guide, security policy, licensing. A local checkout may exist at `../OPEN-pickleball`.
