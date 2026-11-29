@@ -27,7 +27,8 @@ matches, with no rating and no rating format. A Private player shows as
 ``PlayerPeakRatingsOut`` is a player's peak ratings (#174): per rating
 format, the window peak and the lifetime high, each a stored replay
 row's values with its reliability and its replay's provenance (hard rule
-4), never a live update, labeled ``demonstration: true``. Another Account
+4), never a live update, only on the current rating's parameter set and
+since its latest removal, labeled ``demonstration: true``. Another Account
 gets no replay on a doubles category (ADR 0073).
 
 ``RatingStatusOut`` is the public rating status (#140, ADR 0069): times,
@@ -211,7 +212,9 @@ def rating_history_item_out(
 
 _PEAKS_FROM_REPLAYS = (
     "From replays of the ledger only, never a live update, so a peak is "
-    "always an authoritative rating."
+    "always an authoritative rating. Only replays on the current rating's "
+    "engine parameter set count, and only those since the rating was last "
+    "removed."
 )
 _PEAK_REPLAY = (
     "The replay that set this peak. The player always sees it. Anyone else "
@@ -326,6 +329,7 @@ def peak_out(row: RatingHistory, *, show_replay: bool) -> PeakRatingOut:
 
 
 def format_peaks_out(found: FormatPeaks, *, show_replay: bool) -> FormatPeaksOut:
+    """``found`` as one format's peaks, each with its replay when shown."""
     window = found.window_peak
     return FormatPeaksOut(
         window_peak=None

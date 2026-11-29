@@ -148,14 +148,16 @@ def test_a_higher_live_update_is_never_a_peak(player: Player) -> None:
 
 
 def test_a_removed_row_is_never_a_peak(player: Player) -> None:
-    replayed = replay_row(player, TODAY - timedelta(days=3), 1500.0)
+    # The removed row holds the values removed; a later replay rated the
+    # player again (the fixture's state).
     make_history(
         player,
         kind=RatingChangeKind.REMOVED,
-        replay=make_replay(as_of=TODAY - timedelta(days=2)),
+        replay=make_replay(as_of=TODAY - timedelta(days=3)),
         rating=1900.0,
-        calculated_as_of=TODAY - timedelta(days=2),
+        calculated_as_of=TODAY - timedelta(days=3),
     )
+    replayed = replay_row(player, TODAY - timedelta(days=2), 1500.0)
 
     found = peak_ratings(player, window_days=WINDOW, today=TODAY)
 
@@ -254,3 +256,36 @@ def test_a_fixed_number_of_queries(
         found = peak_ratings(player, window_days=WINDOW, today=TODAY)
 
     assert set(found.formats) == {RatingFormat.DOUBLES, RatingFormat.SINGLES}
+
+
+def test_a_removal_in_another_format_hides_nothing(player: Player) -> None:
+    kept = replay_row(player, TODAY - timedelta(days=5), 1600.0)
+    make_history(
+        player,
+        kind=RatingChangeKind.REMOVED,
+        rating_format=RatingFormat.SINGLES,
+        replay=make_replay(as_of=TODAY - timedelta(days=2)),
+        calculated_as_of=TODAY - timedelta(days=2),
+    )
+
+    found = peak_ratings(player, window_days=WINDOW, today=TODAY)
+
+    assert found.formats[RatingFormat.DOUBLES].lifetime_high == kept
+
+
+def test_another_formats_parameter_set_does_not_count(player: Player) -> None:
+    # The doubles state is on the default fingerprint; singles moved on.
+    make_state(player, rating_format=RatingFormat.SINGLES, parameter_fingerprint="new")
+    doubles = replay_row(player, TODAY - timedelta(days=5), 1600.0)
+    replay_row(
+        player,
+        TODAY - timedelta(days=5),
+        1200.0,
+        RatingFormat.SINGLES,
+        parameter_fingerprint="old",
+    )
+
+    found = peak_ratings(player, window_days=WINDOW, today=TODAY)
+
+    assert set(found.formats) == {RatingFormat.DOUBLES}
+    assert found.formats[RatingFormat.DOUBLES].lifetime_high == doubles

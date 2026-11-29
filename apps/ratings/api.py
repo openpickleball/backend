@@ -69,7 +69,8 @@ A player's peak ratings (``get_player_peak_ratings``, issue #174) follow
 organizer may read whenever the current rating is shown. Per rating
 format with a current rating, the window peak (the window is
 ``OPEN_PEAK_RATING_WINDOW_DAYS``) and the lifetime high come from replay
-history rows only (``apps.ratings.peaks``). Another Account gets each
+history rows only, on the current rating's parameter set and after the
+format's latest removal (``apps.ratings.peaks``). Another Account gets each
 peak's replay only on ``singles`` and ``doubles``: on a doubles category
 the replay's date could name a match's category (ADR 0073). OPEN applies
 no eligibility rule.
@@ -200,8 +201,10 @@ def get_player_peak_ratings(
     division eligibility on it: OPEN applies no eligibility rule. The
     lifetime high is the highest replay rating ever, labeled apart, and is
     not meant for eligibility. Both come from replays only, never live
-    updates, each with the replay that set it. The window peak is null
-    when no replay falls in the window; it is never the current rating.
+    updates, each with the replay that set it. Only replays on the current
+    rating's engine parameter set count, and only those since the rating
+    was last removed. The window peak is null when no replay falls in the
+    window; it is never the current rating.
 
     Each peak comes with its reliability: the OPEN standard requires any
     app that shows an OPEN rating to show its reliability next to it.

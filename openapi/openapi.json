@@ -2115,7 +2115,7 @@
         "properties": {
           "lifetime_high": {
             "$ref": "#/components/schemas/PeakRatingOut",
-            "description": "The highest rating of any replay, labeled apart from the window peak. Not meant for division eligibility. From replays of the ledger only, never a live update, so a peak is always an authoritative rating."
+            "description": "The highest rating of any replay, labeled apart from the window peak. Not meant for division eligibility. From replays of the ledger only, never a live update, so a peak is always an authoritative rating. Only replays on the current rating's engine parameter set count, and only those since the rating was last removed."
           },
           "window_peak": {
             "anyOf": [
@@ -2126,7 +2126,7 @@
                 "type": "null"
               }
             ],
-            "description": "The highest rating of a replay whose as-of date is on or after window_start. For organizers who choose to base division eligibility on it: OPEN applies no eligibility rule. Null when no replay falls in the window; never the current rating. From replays of the ledger only, never a live update, so a peak is always an authoritative rating."
+            "description": "The highest rating of a replay whose as-of date is on or after window_start. For organizers who choose to base division eligibility on it: OPEN applies no eligibility rule. Null when no replay falls in the window; never the current rating. From replays of the ledger only, never a live update, so a peak is always an authoritative rating. Only replays on the current rating's engine parameter set count, and only those since the rating was last removed."
           }
         },
         "required": [
@@ -11264,7 +11264,7 @@
     },
     "/api/v1/players/{code}/peak-ratings": {
       "get": {
-        "description": "A player's peak ratings, per rating format the player has a rating in.\n\nThe window peak is the highest rating from a replay of the ledger in\nthe last ``window_days`` days, for organizers who choose to base\ndivision eligibility on it: OPEN applies no eligibility rule. The\nlifetime high is the highest replay rating ever, labeled apart, and is\nnot meant for eligibility. Both come from replays only, never live\nupdates, each with the replay that set it. The window peak is null\nwhen no replay falls in the window; it is never the current rating.\n\nEach peak comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. Who sees it follows the player's rating\nvisibility, as for their current ratings. The player always sees each\npeak's replay; anyone else gets null for it on mixed, men's, and\nwomen's doubles. An unknown or malformed code, a hidden player, and a\nplayer whose Account is inactive get the same 404.",
+        "description": "A player's peak ratings, per rating format the player has a rating in.\n\nThe window peak is the highest rating from a replay of the ledger in\nthe last ``window_days`` days, for organizers who choose to base\ndivision eligibility on it: OPEN applies no eligibility rule. The\nlifetime high is the highest replay rating ever, labeled apart, and is\nnot meant for eligibility. Both come from replays only, never live\nupdates, each with the replay that set it. Only replays on the current\nrating's engine parameter set count, and only those since the rating\nwas last removed. The window peak is null when no replay falls in the\nwindow; it is never the current rating.\n\nEach peak comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. Who sees it follows the player's rating\nvisibility, as for their current ratings. The player always sees each\npeak's replay; anyone else gets null for it on mixed, men's, and\nwomen's doubles. An unknown or malformed code, a hidden player, and a\nplayer whose Account is inactive get the same 404.",
         "operationId": "get_player_peak_ratings",
         "parameters": [
           {
