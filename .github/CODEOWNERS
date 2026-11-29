@@ -56,3 +56,7 @@
 
 # CI, the DCO check, and this file.
 /.github/ @openpickleball/maintainers
+
+# The rules the automated Claude review follows (openpickleball/.github#55).
+/CLAUDE.md @openpickleball/maintainers
+/.claude/rules/ @openpickleball/maintainers
