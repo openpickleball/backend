@@ -668,3 +668,15 @@ def test_confirming_a_pending_self_report_returns_it_as_stored(
     assert out.event is None
     assert out.external_id == ""
     assert out.status == MatchStatus.CONFIRMED
+
+
+def test_length_messages_use_the_right_article() -> None:
+    with pytest.raises(ValidationError) as external:
+        MatchSubmissionIn.model_validate(_payload(external_id="s" * 129))
+    with pytest.raises(ValidationError) as label:
+        MatchSubmissionIn.model_validate(_payload(event_label="s" * 201))
+
+    assert _messages(external.value) == [
+        "Enter an external ID of at most 128 characters."
+    ]
+    assert _messages(label.value) == ["Enter an event label of at most 200 characters."]
