@@ -779,8 +779,8 @@ def list_my_matches(
     - needs-you: you have something to do. The match is pending and
       nobody on your team has confirmed it yet, or it is held as a
       possible duplicate and nobody on your team has vouched for it. Only
-      a match with no Event, or one recorded during its organizer's
-      trial, is ever held for you to vouch for.
+      a match with no Event and no Club, or one recorded during its
+      organizer's trial, is ever held for you to vouch for.
     - waiting: the match is pending, your team has confirmed it, and the
       other team has not yet.
     - disputed: the match is disputed.

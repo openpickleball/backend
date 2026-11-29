@@ -268,6 +268,13 @@ def test_the_held_half_agrees_with_vouched_at_own_level() -> None:
     trial = _match(p[12:16], event=event, organizer_trial=True)
     _flag(_match(p[12:16], event=event, organizer_trial=True), trial)
     vouch_for_match(trial, actor=p[15].account)
+    # Teams that change between matches: p1 is on p0's team in one match
+    # and on the other team in the held one, and p2 the reverse. p1's
+    # vouch covers only p1's team of the held match.
+    _match([p[0], p[1], p[2], p[3]], status=MatchStatus.DISPUTED)
+    swapped = _match([p[0], p[2], p[1], p[3]])
+    _flag(_match([p[0], p[2], p[1], p[3]]), swapped)
+    vouch_for_match(swapped, actor=p[1].account)
     # An Event match: not at the player level.
     _flag(_match(p[12:16], event=event), _match(p[12:16], event=event))
     # A pending held match, so awaiting_confirmation also lists it.

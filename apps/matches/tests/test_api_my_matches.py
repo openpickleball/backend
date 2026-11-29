@@ -26,7 +26,7 @@ from apps.matches.models import (
     Team,
 )
 from apps.matches.tests.factories import DoublesMatchFactory
-from apps.matches.workflow import confirm_match
+from apps.matches.workflow import confirm_match, vouchable_holds
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 from config.api import api
@@ -184,6 +184,15 @@ def test_an_unknown_value_is_a_422_that_does_not_echo_it(
     assert sent not in response.content.decode()
 
 
+def test_an_empty_show_value_is_a_422(players: list[Player]) -> None:
+    response = signed_in(players[0].account).get(LIST + "?show=")
+
+    assert response.status_code == 422
+    body = response.json()
+    assert [error["field"] for error in body["errors"]] == ["query.filters.show.0"]
+    assert "input" not in body["errors"][0]
+
+
 def test_another_players_matches_never_appear(players: list[Player]) -> None:
     others = _players()
     _match(others, MatchStatus.PENDING)
@@ -195,6 +204,8 @@ def test_another_players_matches_never_appear(players: list[Player]) -> None:
 
 
 def test_an_organizer_members_unplayed_event_matches_never_appear() -> None:
+    # A verified Organizer whose trial has ended, and a member with MFA
+    # (the factory enrolls one): the member may vouch for the held match.
     event = EventFactory.create(organizer=verified_organizer())
     member = PlayerFactory.create()
     OrganizerMemberFactory.create(
@@ -205,6 +216,7 @@ def test_an_organizer_members_unplayed_event_matches_never_appear() -> None:
     _hold(held, _match(others, event=event))
     _match(others, MatchStatus.DISPUTED, event=event)
 
+    assert held.pk in set(vouchable_holds(member.account).values_list("pk", flat=True))
     client = signed_in(member.account)
     assert _codes(client.get(LIST)) == []
     assert _codes(client.get(LIST + "?show=on-hold&show=needs-you")) == []
@@ -259,5 +271,18 @@ def test_the_operation_is_documented_with_a_repeated_show_parameter() -> None:
     assert operation["operationId"] == "list_my_matches"
     show = next(p for p in operation["parameters"] if p["name"] == "show")
     assert show["in"] == "query"
-    assert show.get("explode", True) is True
+    assert show["required"] is False
+    assert show["schema"]["type"] == "array"
+    items = show["schema"]["items"]
+    if "$ref" in items:
+        items = schema["components"]["schemas"][items["$ref"].rsplit("/", 1)[-1]]
+    assert items["title"] == "MyMatchState"
+    assert items["enum"] == [
+        "needs-you",
+        "waiting",
+        "disputed",
+        "on-hold",
+        "confirmed",
+        "voided",
+    ]
     assert show["required"] is False
