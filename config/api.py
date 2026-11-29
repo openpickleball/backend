@@ -67,6 +67,14 @@ takes input documents a 422 response with that schema, and may not declare
 a different 422 schema. Every operation with `auth` (such as
 `config.auth.account_auth`) documents a 401 and a 403 response with it.
 
+Some component schemas are published ahead of the operations that will
+use them (`PUBLISHED_SCHEMAS`): the open submission format (#80,
+`apps.matches.submission_format`, `docs/partners/match-payload.md`). They
+are added after ninja builds the document, with the same clash rule as
+`ErrorResponse`: a component of the same name must be identical. When an
+operation (#32, #72) takes or returns one, ninja generates the same
+definition and the rule accepts it.
+
 Throttles (ADR 0030): a router whose operations need sign-in passes
 `throttle=config.throttling.account_throttle` next to its `auth`, so they
 share one per-Account budget. An operation's own `throttle=` replaces its
@@ -82,10 +90,11 @@ wrong method gets ninja's plain-text 405, and a path under /api/v1/ that
 matches no operation gets Django's own 404 page.
 """
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import ImproperlyConfigured
-from ninja import NinjaAPI
+from ninja import NinjaAPI, Schema
 from ninja.errors import ValidationError, ValidationErrorContext
 from ninja.openapi.schema import OpenAPISchema
 from ninja.schema import NinjaGenerateJsonSchema
@@ -99,6 +108,11 @@ from apps.exports.api import me_router as exports_me_router
 from apps.matches.api import me_router
 from apps.matches.api import organizer_router as matches_organizer_router
 from apps.matches.api import router as matches_router
+from apps.matches.submission_format import (
+    MatchSubmissionIn,
+    SubmissionFailureOut,
+    SubmittedMatchOut,
+)
 from apps.players.api import me_router as players_me_router
 from apps.players.api import router as players_router
 from apps.ratings.api import router as ratings_router
@@ -113,6 +127,14 @@ from config.auth import MFA_REQUIRED_STATUS
 from config.health import router as health_router
 
 _SCHEMA_REF = "#/components/schemas/{model}"
+
+# Component schemas the document shows before an operation uses them: the
+# open submission format (#80), for the partner endpoints #32 and #72.
+PUBLISHED_SCHEMAS: tuple[type[Schema], ...] = (
+    MatchSubmissionIn,
+    SubmittedMatchOut,
+    SubmissionFailureOut,
+)
 
 if TYPE_CHECKING:
     from ninja.operation import Operation
@@ -145,6 +167,9 @@ class OpenNinjaAPI(NinjaAPI):
             path_prefix=path_prefix, path_params=path_params
         )
         _document_errors(schema, _throttled_operation_ids(self))
+        _add_component_schemas(
+            schema, PUBLISHED_SCHEMAS, "a schema published ahead of its operation"
+        )
         return schema
 
     def get_openapi_operation_id(self, operation: "Operation") -> str:
@@ -257,6 +282,30 @@ def _document_mfa_required(
         }
 
 
+def _add_component_schemas(
+    schema: OpenAPISchema, models: Sequence[type[Schema]], what: str
+) -> None:
+    """Add each of ``models`` and the schemas it refers to as components.
+
+    A component of the same name that ninja already generated must be
+    identical, or building the document raises ``ImproperlyConfigured``:
+    two different schemas would share one name.
+    """
+    schemas = schema.setdefault("components", {}).setdefault("schemas", {})
+    for model in models:
+        model_schema = model.model_json_schema(
+            ref_template=_SCHEMA_REF, schema_generator=NinjaGenerateJsonSchema
+        )
+        definitions = {**model_schema.pop("$defs", {}), model.__name__: model_schema}
+        for name, definition in definitions.items():
+            if name in schemas and schemas[name] != definition:
+                raise ImproperlyConfigured(
+                    f"An API schema named {name} clashes with {what} of the "
+                    "same name. Rename the API schema."
+                )
+            schemas[name] = definition
+
+
 def _document_errors(schema: OpenAPISchema, throttled: set[str]) -> None:
     """Add `ErrorResponse`, a 422 response to every operation with input, a
     401 and a 403 response to every operation that takes auth, and a 429
@@ -267,21 +316,7 @@ def _document_errors(schema: OpenAPISchema, throttled: set[str]) -> None:
     (#116, #232); the one description names both codes. An operation that
     declares its own 403 keeps its description, with these cases added,
     and must declare `ErrorResponse`, the schema every 403 returns."""
-    error_schema = ErrorResponse.model_json_schema(
-        ref_template=_SCHEMA_REF, schema_generator=NinjaGenerateJsonSchema
-    )
-    definitions = {
-        **error_schema.pop("$defs", {}),
-        ErrorResponse.__name__: error_schema,
-    }
-    schemas = schema.setdefault("components", {}).setdefault("schemas", {})
-    for name, definition in definitions.items():
-        if name in schemas and schemas[name] != definition:
-            raise ImproperlyConfigured(
-                f"An API schema named {name} clashes with the shared error schema "
-                "of the same name. Rename the API schema."
-            )
-        schemas[name] = definition
+    _add_component_schemas(schema, (ErrorResponse,), "the shared error schema")
 
     error_ref = {"$ref": _SCHEMA_REF.format(model=ErrorResponse.__name__)}
     response = {

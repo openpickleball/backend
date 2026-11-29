@@ -1,0 +1,129 @@
+# Match payload: the open submission format, version 1
+
+This page describes the one schema a partner uses to send OPEN a match (#80). A platform, a club system, or a tournament tool sends this payload. The schema is `MatchSubmissionIn` in the OpenAPI document (`openapi/openapi.json`). The successful response is `SubmittedMatchOut`, and a bulk request's failed item is `SubmissionFailureOut`.
+
+The code is `apps/matches/submission_format.py`. This page and that module change together.
+
+The single endpoint (#32) and the bulk endpoint (#72) are not live yet. The schemas are published now so partners can build against them. This page moves to the partner docs site (#184) after the legal review (#81).
+
+## Version
+
+This is version 1 of the format. The API path version, `/api/v1/`, carries it. A breaking change gets a new version. OPEN never changes what an existing field means. A new optional field is not a breaking change.
+
+## One schema, three paths
+
+Every way a partner sends a match uses the same fields and the same rules:
+
+- The single submission endpoint (#32) takes one `MatchSubmissionIn`.
+- The bulk endpoint (#72) takes a list of them and reports each one that fails as a `SubmissionFailureOut`.
+- The CSV upload (#71) is a column layout for the same fields. See "CSV columns" below and `docs/csv-format.md`.
+
+All three record each match through the same service, so the same score checks apply everywhere. There is no second set of rules for any path.
+
+## Fields
+
+| Field | Type | Required | Default | Rules |
+| --- | --- | --- | --- | --- |
+| `external_id` | string | Yes | none | Your own ID for the match. 1 to 128 characters, with no control character and no space at either end. Unique per partner application. |
+| `event` | string | Yes | none | The Event's OPEN Code, such as `E-3W1Y-K8BB`. The Event must belong to the verified Organizer you submit for. |
+| `club` | string or null | No | null | A Club's OPEN Code. The Club must have granted the Event's Organizer the right to name it. An empty string is an unknown Club: leave `club` out or send null for none. |
+| `played_on` | string | Yes | none | The date played, as `YYYY-MM-DD`. Not in the future, and within the Event's dates. |
+| `location` | string | No | `""` | A place's name, such as a court or park. At most 200 characters. Never a street address. |
+| `format` | string | Yes | none | `singles` or `doubles`. |
+| `scoring_type` | string or null | No | `side_out` | `side_out` or `rally`. |
+| `best_of` | integer or null | No | inferred | 1, 3, or 5. Left out, OPEN works it out from the games. |
+| `game_target` | integer or null | No | 11 | 11, 15, or 21. One target for the whole match. |
+| `team_a` | list of player references | Yes | none | One player for singles, two for doubles. More than 10 entries are refused. |
+| `team_b` | list of player references | Yes | none | The same as `team_a`. |
+| `games` | list of game scores | Yes | none | Each item is `{"team_a": <points>, "team_b": <points>}`, in order of play. 1 to 5 games. More than 20 entries are refused. |
+| `event_label` | string | No | `""` | A short label, such as a round. At most 200 characters. |
+| `bracket_label` | string | No | `""` | A bracket or division name. At most 200 characters. |
+
+OPEN ignores any other key. You can send your existing payload's extra keys, and OPEN reads none of them.
+
+## Player references
+
+Each entry in `team_a` and `team_b` names one player with exactly one of these keys:
+
+- `code`: the player's OPEN Code, such as `P-Z06Z-RMX0`. Case, spaces, and hyphens do not matter, and the `P-` prefix may be left out.
+- `platform_player_id`: your own ID for the player, 1 to 128 characters, with no control character and no space at either end. It finds a player only through a confirmed link between your ID and an OPEN player (#82). Until that feature lands, every `platform_player_id` fails with `unmapped_player`.
+
+An entry with both keys, or neither, is refused.
+
+A name never finds or creates a player (decision F5). OPEN does not accept player names in this format.
+
+## Teams and games
+
+- Singles has one player per team. Doubles has two.
+- No player may appear twice in a match.
+- Each game's winner reaches the game target and wins by 2 or more, or, past the target, wins by exactly 2. For example, with a target of 11: 11-9, 11-4, and 13-11 are valid; 11-10 and 15-10 are not.
+- The games must decide the match, and no game may come after it is decided.
+
+## Defaults and inference
+
+- No `scoring_type` means side-out.
+- No `game_target` means 11.
+- No `best_of` means OPEN infers it: the smallest of 1, 3, or 5 whose winning number of games the last game reaches. For example 11-5 is best of 1, and 11-5, 9-11, 11-6 is best of 3.
+
+The response shows the values OPEN stored, with these applied.
+
+## Responses
+
+A recorded match returns `SubmittedMatchOut`:
+
+- `code`: the match's OPEN Code.
+- `external_id`: your ID, as OPEN stored it.
+- `status`: `confirmed` for a match from a verified Organizer, or `pending` while that Organizer is in its trial period.
+- `held`: true while a possible duplicate holds the match from counting.
+- `event`, `club`, `played_on`, `location`, `format`, `scoring_type`, `best_of`, `game_target`, `event_label`, `bracket_label`: the stored values.
+- `team_a`, `team_b`: each player as `code` and `platform_player_id`. `code` is null for a player OPEN does not show to partners. `platform_player_id` is your ID for that player when a confirmed link exists, else null.
+- `games`: each game's `number`, `team_a`, and `team_b`.
+- `created_at`: when OPEN recorded the match.
+
+Sometimes your match is already in OPEN as a pending match the players reported themselves, with the same players, date, and scores. Then a single submission confirms that match instead of adding a new one. A player's own report is the only pending match a partner submission can confirm: a match pending in an Organizer's trial period is refused as a duplicate instead. So in this case the response shows the players' match as OPEN stored it: `external_id` is empty, `event` and `club` are null, and the teams are in the players' order. Nothing else from your submission is stored. The endpoints (#32, #72) tell you when this happens. A submission in a bulk request never confirms a match this way: it is refused as a duplicate match. Neither does a submission while your Organizer is in its trial period: it is refused as a duplicate match with no `existing_code`.
+
+## Errors
+
+Every error body is an `ErrorResponse`: `code`, `message`, and `errors`, a list of `{field, code, message}` items. A message never repeats a value you sent.
+
+- **422, `validation_error`.** One item per problem. `field` is the path in the body, such as `body.games.1` or `body.team_b.0`. Common codes: `unknown_player` (no player has this OPEN Code), `unmapped_player` (no confirmed link for this platform player ID), `unknown_event`, `unknown_club`, `player_reference`, `team_size`, `too_many_games`, `no_games`, `cannot_infer`, `target_not_reached`, `future_date`, and `outside_event_dates`. A refused `external_id` or `platform_player_id` gets `blank`, `whitespace`, `invalid` (a control character), or `too_long`. A refused `location` or label gets `invalid` or `too_long`, and a list over its limit gets `too_long`.
+- **409, `duplicate_match`.** One item. Field `match` with code `duplicate_match` when the same teams, date, and scores were already recorded, or field `external_id` with code `duplicate_external_id` when your application already used that `external_id`. The item has `existing_code`, the earlier match's OPEN Code, when you may know it. A repeated `external_id` always names it.
+- **403, `forbidden`.** Your application may not submit this match, for example for this Event. The message never says which rule refused it. An unknown Event, Club, or player code is a 422. The endpoints (#32, #72) decide the order of these checks.
+- **Bulk (#72).** Each match that fails is reported as a `SubmissionFailureOut`: your `external_id` (null when the item had none OPEN could read) and the same `code`, `message`, and `errors` the single endpoint would return. Each match is recorded on its own, so one failure does not stop the others. The field paths in a bulk failure are set by the bulk endpoint (#72), not by this format.
+
+## What OPEN never asks for
+
+The format has no field for payment status, entitlements, memberships, subscriptions, player names, or birthdates. OPEN is free, and whether a player paid for anything has no place in a rating, per OPEN's charter. A test pins the exact field list.
+
+## Differences from a typical standard external rating system payload
+
+Partners who already send matches to a standard external rating system will find the same information here. Some of it is shaped differently, on purpose:
+
+- **Games are a list of score pairs.** A typical payload has numbered score fields per team for each game. A list holds any number of games without empty fields, and each game's two scores stay together.
+- **Teams are lists.** A typical payload has numbered player slots. A list makes singles and doubles the same shape, with no empty second slot.
+- **Each player reference says what kind it is.** A reference is either an OPEN Code or your platform ID, never a bare value OPEN has to guess about. This keeps an OPEN Code from being read as a platform ID, or the reverse.
+- **No player names.** Names are not unique and never identify a player in OPEN. A name cannot find or create a player.
+- **An Event is required.** OPEN trusts a match because a verified Organizer stands behind it, and the Event says which Organizer (ADR 0021). A match with a Club and no Event is refused.
+- **Scoring type and game target are fields with defaults.** They are not implied by the event or a separate setting. The game target is one value for the whole match (decision F15).
+- **Best-of is optional.** OPEN infers it from the games when you leave it out, with one documented rule.
+- **Your match ID is unique per application.** Sending the same `external_id` again is a 409 that names the earlier match, not a second copy (decision F2). This makes a retry safe. One exception: when your submission confirmed a match the players reported themselves (see Responses), that match does not carry your `external_id`. Sending the same match again as a single submission then returns that same match again, as confirmed, with nothing new stored. Sending it again in a bulk request fails that item as a duplicate match (code `duplicate_match`, the 409 body) with no `existing_code`, since your application did not submit that match. Either way it is never counted twice.
+- **Dates are ISO 8601.** `played_on` is `YYYY-MM-DD`, with no time or time zone.
+- **Unknown keys are ignored.** You can send extra keys without an error.
+- **Scoring type goes to the rating engine as is.** OPEN passes it to the engine through its adapter (`apps/ratings/engine_adapter.py`). OPEN does no rating math of its own.
+
+## CSV columns
+
+An organizer's CSV upload fills the same fields. The full format is `docs/csv-format.md`.
+
+| CSV column | Field |
+| --- | --- |
+| `matchType` (`S` or `D`) | `format` |
+| `scoreType` (`SIDEOUT` or `RALLY`) | `scoring_type` |
+| `event` | `event_label` |
+| `date` | `played_on` |
+| `playerA1Id`, `playerA2Id` | `team_a`, as `code` references |
+| `playerB1Id`, `playerB2Id` | `team_b`, as `code` references |
+| `teamAGame1`, `teamBGame1` to `teamAGame5`, `teamBGame5` | `games` |
+| `playerA1`, `playerA2`, `playerB1`, `playerB2` | none: a name check only |
+
+The upload sets `event`, `location`, and `game_target` once for the whole file, and OPEN infers `best_of`. A CSV row has no `external_id`, no `club`, and no `bracket_label`.

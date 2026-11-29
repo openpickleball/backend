@@ -126,7 +126,7 @@ The new Match that replaces a wrong one. The wrong Match is voided, never edited
 _Avoid_: delete. The backend calls making a Correction an edit (`edit_match`, `match.edit`); it never changes the stored Match.
 
 **Submission**:
-A request to add a Match through the Results API. A Submission becomes a Match in the Ledger only after it passes the submitter's permission check, validation, duplicate checks, and Confirmation.
+A request to add a Match through the Results API. A Submission becomes a Match in the Ledger only after it passes the submitter's permission check, validation, duplicate checks, and Confirmation. A partner's Submission uses the open submission format (`docs/partners/match-payload.md`).
 _Avoid_: upload (an upload is a batch of Submissions).
 
 **Submission Batch**:
