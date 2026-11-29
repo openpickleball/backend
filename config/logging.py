@@ -12,18 +12,19 @@ Logs must never hold personal data or secrets (ADR 0009):
   emails, bearer tokens, named secrets, and IP addresses;
 - an exception gives only its class name and its frames
   (``file:line in function``), never its message, locals, or source text;
-- a message that quotes the record's own exception (its ``str`` or
-  ``repr``) gets the class name instead, and so does the ``exc``
-  argument of Celery's task lines; any other text a library puts in a
-  message is only scrubbed;
+- an exception passed as a message argument, a message that is the
+  record's own exception or its text, and the ``exc`` argument of
+  Celery's task lines become the exception's class name; any other text
+  a library puts in a message is only scrubbed;
 - ``QueryStringFilter`` drops query strings from ``django.server`` lines
   (and gunicorn's error log, ``config/gunicorn_logging.py``);
 - the private admin path (``ADMIN_URL``, ADR 0045) becomes ``/[admin]``.
 
 The request ID comes from ``config.request_id.RequestIdMiddleware`` and
 the task context from the Celery signal receivers in ``config/celery.py``.
-Nothing here reads Django settings: gunicorn's master imports this module
-through ``gunicorn.conf.py``.
+Nothing here loads Django settings: gunicorn's master imports this module
+through ``gunicorn.conf.py``. The admin path is read only from settings
+Django has already loaded.
 """
 
 import json
@@ -67,9 +68,7 @@ class JsonFormatter(logging.Formatter):
             ),
             "level": record.levelname,
             "logger": record.name,
-            "message": scrub_text(
-                _without_admin_path(_without_own_exception(_message(record), record))
-            ),
+            "message": scrub_text(_without_admin_path(_message(record))),
         }
         current_request = request_id.get()
         if current_request:
@@ -93,27 +92,68 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(entry)
 
 
+class _ClassName(str):
+    """An exception's class name, the same under ``%s`` and ``%r``."""
+
+    def __repr__(self) -> str:
+        return str(self)
+
+
 def _message(record: logging.LogRecord) -> str:
     """The formatted message, built as ``LogRecord.getMessage`` builds it
     but without changing the record (other handlers, Sentry's included,
     still see it whole).
 
-    A mapping argument named ``exc`` (Celery's task failure, retry, and
-    rejection lines) becomes the exception's class name first. When the
+    Exceptions are replaced before formatting, so no exception text gets
+    in and the rest of the message stays as written: an argument that is
+    an exception becomes its class name, and so does a message that is
+    the record's own exception (``logger.exception(exc)``) or its text
+    (Django's security loggers log ``str(exc)``). A mapping argument named
+    ``exc`` (Celery's task failure, retry, and rejection lines, which pass
+    the exception's ``repr``) becomes the class name too. When the
     arguments do not fit, the template alone is returned: logging's own
     error report would print the arguments.
     """
-    args = record.args
-    if isinstance(args, Mapping) and "exc" in args:
-        args = {**args, "exc": _exception_name(args["exc"], record)}
+    args: tuple[object, ...] | Mapping[str, object] | None = record.args
+    if isinstance(args, Mapping):
+        replaced = {key: _without_exception(value) for key, value in args.items()}
+        if "exc" in args:
+            replaced["exc"] = _ClassName(_exception_name(args["exc"], record))
+        args = replaced
+    elif isinstance(args, tuple):
+        args = tuple(_without_exception(value) for value in args)
     try:
-        message = str(record.msg)
+        msg = _own_exception_message(record)
+        message = msg if msg is not None else str(record.msg)
         if args:
             message = message % args
     except Exception:  # Any failure, a model's __str__ raising included.
         template = record.msg if isinstance(record.msg, str) else FILTERED
         return f"{template} [unformattable arguments]"
     return message
+
+
+def _without_exception(value: object) -> object:
+    if isinstance(value, BaseException):
+        return _ClassName(type(value).__name__)
+    return value
+
+
+def _own_exception_message(record: logging.LogRecord) -> str | None:
+    """The class name when the message is an exception, or is the text of
+    the record's own exception; otherwise None."""
+    if isinstance(record.msg, BaseException):
+        return type(record.msg).__name__
+    exc = _record_exception(record)
+    if exc is None or record.args:
+        return None
+    try:
+        text = str(exc)
+    except Exception:  # A broken __str__ names nothing.
+        return None
+    if str(record.msg) == text:
+        return type(exc).__name__
+    return None
 
 
 def _record_exception(record: logging.LogRecord) -> BaseException | None:
@@ -130,29 +170,6 @@ def _exception_name(value: object, record: logging.LogRecord) -> str:
     if isinstance(value, BaseException):
         return type(value).__name__
     return FILTERED
-
-
-def _without_own_exception(message: str, record: logging.LogRecord) -> str:
-    """The message with every copy of the record's own exception text
-    (its ``repr`` and its ``str``) replaced by the exception's class name.
-
-    Libraries often format the exception they log into the message
-    (``logger.exception("failed: %s", exc)``), and an exception's text can
-    quote input or name a host. Other text in the message is only
-    scrubbed.
-    """
-    exc = _record_exception(record)
-    if exc is None:
-        return message
-    name = type(exc).__name__
-    for render in (repr, str):
-        try:
-            text = render(exc)
-        except Exception:  # A broken __str__ or __repr__ names nothing.
-            continue
-        if text:
-            message = message.replace(text, name)
-    return message
 
 
 def _without_admin_path(message: str) -> str:
