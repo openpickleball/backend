@@ -32,6 +32,7 @@ from apps.clubs.services import unverify_organizer, verify_organizer
 from apps.clubs.tests.factories import (
     OrganizerFactory,
     OrganizerMemberFactory,
+    qualify_for_verify,
     verified_organizer,
 )
 from apps.events.tests.factories import EventFactory
@@ -355,7 +356,10 @@ def test_verifying_closes_nothing() -> None:
     organizer = verified_organizer()
     report = _report(organizer)
 
-    verify_organizer(organizer, actor=_verifier(), reason=REASON)
+    qualify_for_verify(organizer)
+    verify_organizer(
+        organizer, actor=_verifier(), reason=REASON, evidence_level="basic"
+    )
 
     report.refresh_from_db()
     assert report.closed_at is None

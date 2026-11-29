@@ -15,7 +15,11 @@ from django.urls import reverse
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.models import Organizer
-from apps.clubs.tests.factories import OrganizerFactory, verified_organizer
+from apps.clubs.tests.factories import (
+    OrganizerFactory,
+    qualify_for_verify,
+    verified_organizer,
+)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -36,7 +40,11 @@ def superuser_client(client: Client) -> Client:
 def _run(
     client: Client, action: str, organizer: Organizer, reason: str | None
 ) -> list[Message]:
-    data = {"action": action, "_selected_action": [str(organizer.pk)]}
+    data = {
+        "action": action,
+        "_selected_action": [str(organizer.pk)],
+        "evidence_level": "basic",
+    }
     if reason is not None:
         data["reason"] = reason
     response = client.post(reverse(CHANGELIST), data, follow=True)
@@ -57,6 +65,7 @@ def test_verify_without_a_reason_changes_nothing(
     superuser_client: Client, reason: str | None
 ) -> None:
     organizer = OrganizerFactory.create()
+    qualify_for_verify(organizer)
 
     messages = _run(superuser_client, "verify_selected", organizer, reason)
 
@@ -83,6 +92,7 @@ def test_unverify_without_a_reason_changes_nothing(
 
 def test_verify_records_the_typed_reason_stripped(superuser_client: Client) -> None:
     organizer = OrganizerFactory.create()
+    qualify_for_verify(organizer)
 
     _run(superuser_client, "verify_selected", organizer, "  Made-up checked docs. ")
 

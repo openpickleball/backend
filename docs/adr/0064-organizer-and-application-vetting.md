@@ -2,6 +2,8 @@
 
 - Status: Proposed
 - Date: 2026-11-28
+- Amended: 2026-11-28, by the maintainer's decisions on #372 (see Organizer verification)
+- Amended: 2026-11-28, by the maintainer's decisions on #373 (see Automated checks)
 
 This amends [ADR 0010](0010-partner-application-model.md) (approval review rules), [ADR 0013](0013-match-confirmation-and-changes.md) and [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (a new Organizer's matches are created pending during its trial), [ADR 0041](0041-recorded-match-notices.md) (a trial match's notice asks the players to confirm it), [ADR 0049](0049-flag-unusual-submissions.md) (the trial is the hold that the `first_matches` rule does not apply), and [ADR 0054](0054-organizer-self-service.md) (the Verification Request becomes a structured form).
 
@@ -27,12 +29,22 @@ Partner Application approval (#29) has no written review rules yet. Some applica
 - The form never asks for a phone number, a street address, an ID document, or payment (ADR 0009, the charter). OPEN uses no third-party identity checks.
 - Two evidence levels. **Strong:** the Organizer proves it controls a domain or website, and gives a public event listing. **Basic:** a public event listing and Club grants only. A moderator may verify on either. Basic evidence gets a longer trial, because the trial, not the form, is what protects ratings.
 - A moderator verifies, with a reason, and is never a member of the Organizer (already the rule). The verification records which evidence level the moderator accepted.
+- Amendment (#372, the maintainer's decisions and correction): evidence comes only from an open Verification Request, and a verify with none is refused, staff included. Strong also meets basic, so it too needs a public event listing and a current grant from a Club the request names. Strong is accepted only with a passed domain or website control check, which #373 adds, so until then only basic can be accepted. A basic verification's trial is at least `ORGANIZER_TRIAL_DAYS_BASIC` days (default 90), and the match count is the same for both levels.
 
 ### Automated checks (#373)
 
 - A program gathers evidence for the moderator: domain or website control through a token published as a DNS TXT record or a file under `/.well-known/`, whether each event listing answers and is on the Organizer's domain, earlier Organizers with the same domain or members that were refused, unverified, or reported, and which named Clubs have granted the Organizer.
-- Stale requests close after a set number of days. A verified Organizer goes back into the review queue when it adds an admin member or its unusual submission flags pass a threshold.
+- Stale requests close after a set number of days. A verified Organizer goes back into the review queue when it adds an admin member or its unusual submission flags pass a threshold. (Not part of #373: the amendment below moves both to a follow-up issue.)
 - No check verifies, refuses, unverifies, or closes a request for a reason of its own judgment. A person makes every approve, reject, and revoke decision, with a reason and an Audit Event.
+- Amendment (#373, the maintainer's decisions):
+  - The checks run when a request is made and when an Organizer admin asks again, limited per Organizer per hour. There is no schedule. An admin reads the request's token and the check states through the API.
+  - The domain is the host of the request's website. No website means no domain check, so only basic evidence. Domain control needs that exact host, with no public suffix list. The TXT record is `_open-verification.<host>` and the file is `/.well-known/open-verification.txt`, each holding `open-verification=<token>`. An event listing is on the Organizer's domain when its host is that host or a subdomain of it.
+  - The TXT lookup uses dnspython from PyPI, with the system resolver only and a fixed timeout and lifetime from settings, never a resolver named by input.
+  - The shared outbound client stays `https` only with no redirects (ADR 0065). An `http` link or a redirect is a failed result with a plain reason, and a redirect target's host is shown only when it is public.
+  - The submitting admin's verified primary address on the website host is shown to the moderator as information only. It never sets the domain check.
+  - Repeat applicants are information only. "Refused" is a request closed by a moderator, "reported" is any Organizer Report ever, "unverified" is any unverify, "same members" are current members plus past members the Audit Events record, and "same domain" is matched against other requests' website and event link hosts.
+  - A check run records one `organizer_verification_request.check` Audit Event (no actor, only the two check states), besides the request's `.create` and `.close` from ADR 0054. A run that checks nothing records none.
+  - Stale request closing and re-review are not part of #373. They move to a follow-up issue, which first adds a way for a moderator to ask for information.
 
 ### A trial for every new Organizer (#371)
 

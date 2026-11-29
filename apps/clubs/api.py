@@ -47,20 +47,38 @@ replaces the router's Account throttle, since each invite sends an email.
 (``list_organizer_club_grants``, #230) lists the Clubs that allow the
 Organizer to name them, for an admin member with MFA, by the same rules.
 Club self-service itself is in ``apps.clubs.club_api``.
+
+The automated evidence checks (#373, ADR 0064), by the same rules and
+with no step-up (they change nothing about who may act):
+``GET /organizer/organizers/{code}/verification-request``
+(``get_organizer_verification_request``) reads the open request's domain
+token, the fixed publishing instructions, and the check states, never the
+form or the per-link results; ``POST .../verification-request/checks``
+(``check_organizer_verification_request``) queues the checks again. It
+keeps the router's Account throttle and counts
+``OrganizerVerificationCheckThrottle``, per Organizer per hour, itself
+after the admin check, so a refused caller spends nothing. An Organizer
+with no open request is the same 404 as a non-member.
 """
 
-from typing import TYPE_CHECKING, Annotated
+import math
+from functools import partial
+from typing import TYPE_CHECKING, Annotated, NoReturn
 
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.http import Http404, HttpRequest
 from ninja import Router, Status
-from ninja.errors import HttpError
+from ninja.errors import HttpError, Throttled
+from ninja.errors import ValidationError as NinjaValidationError
 
 from apps.accounts.mfa import has_mfa
 from apps.clubs import self_service
 from apps.clubs.models import (
+    CheckState,
+    Club,
     MemberRole,
     Organizer,
     OrganizerMember,
@@ -81,8 +99,15 @@ from apps.clubs.schemas import (
     OrganizerReportOut,
     OrganizerTrialOut,
     OrganizerUpdateIn,
+    OrganizerVerificationChecksOut,
     OrganizerVerificationRequestIn,
     OrganizerVerificationRequestOut,
+)
+from apps.clubs.verification_checks import (
+    DNS_RECORD_NAME,
+    WELL_KNOWN_PATH,
+    expected_value,
+    queue_checks,
 )
 from apps.matches.api import request_account
 from apps.public_ids.api import PublicCodePath, get_by_public_code
@@ -106,6 +131,7 @@ organizer_router = Router(
 )
 
 OrganizerCode = Annotated[str, PublicCodePath(CodeType.ORGANIZER)]
+HOUR = 60 * 60
 PlayerCode = Annotated[str, PublicCodePath(CodeType.PLAYER)]
 
 # Fixed text, never a submitted value.
@@ -526,9 +552,14 @@ def request_organizer_verification(
     """Ask OPEN moderators to verify the Organizer. For an admin member
     with MFA.
 
-    ``statement`` says what the Organizer runs, for moderators only. A
-    moderator decides; nothing is verified automatically. 409 when the
-    Organizer is already verified or already has an open request.
+    The structured form (#372) is shown to moderators, and to the
+    submitting admin in their own data export; nothing of it is repeated
+    in the answer. It needs at least one public event listing
+    and all three attestations. A named Club that does not exist gets 422
+    on ``clubs``. A moderator decides; nothing is verified automatically.
+    To be verified, the Organizer needs a grant from at least one Club it
+    names. 409 when the Organizer is already verified or already has an
+    open request.
 
     A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again
@@ -537,11 +568,39 @@ def request_organizer_verification(
     """
     account = _mfa_admin(request)
     require_step_up(request)
+    # Another input's 422 comes before the Organizer lookup (CLAUDE.md, API).
+    if Club.objects.filter(public_code__in=payload.clubs).count() != len(payload.clubs):
+        _unknown_club()
     organizer_id = _organizer_id(code)
+    form = self_service.VerificationRequestForm(
+        website=payload.website or "",
+        event_links=tuple(payload.event_links),
+        events_per_month=payload.events_per_month,
+        matches_per_month=payload.matches_per_month,
+        submission_method=payload.submission_method,
+        platform_name=payload.platform_name,
+        club_codes=tuple(payload.clubs),
+        note=payload.note,
+        attests_honest_results=payload.attests_honest_results,
+        attests_no_players_under_13=payload.attests_no_players_under_13,
+        attests_void_and_unverify=payload.attests_void_and_unverify,
+    )
     try:
-        made = self_service.request_verification(
-            organizer_id, actor=account, statement=payload.statement
-        )
+        made = self_service.request_verification(organizer_id, actor=account, form=form)
+    except self_service.UnknownClub:
+        # Deleted after the check above.
+        _unknown_club()
+    except self_service.InvalidRequestForm:
+        # The schema refuses these first; a 422, never a 500, if they drift.
+        raise NinjaValidationError(
+            [
+                {
+                    "loc": ("body",),
+                    "type": "invalid",
+                    "msg": self_service.FORM_INVALID_MESSAGE,
+                }
+            ]
+        ) from None
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
@@ -549,6 +608,134 @@ def request_organizer_verification(
     return Status(
         201,
         OrganizerVerificationRequestOut(organizer=code, created_at=made.created_at),
+    )
+
+
+class OrganizerVerificationCheckThrottle(FixedWindowThrottle):
+    """Evidence check runs per Organizer per hour (#373), from
+    ``API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR``.
+
+    Not an operation throttle: ``check_organizer_verification_request``
+    keeps the router's Account throttle and counts this one itself, after
+    the admin check, so a caller who is not an admin of the Organizer
+    never spends its budget. One instance per request, so the Organizer
+    kept on it is never shared. Counted by the Organizer's row id, which
+    never leaves the cache key. The rate is read on each request.
+    """
+
+    def __init__(self, organizer_id: int) -> None:
+        super().__init__("organizer_verification_check")
+        self._organizer_id = organizer_id
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return str(self._organizer_id)
+
+    def limits(self) -> Windows:
+        return (
+            (
+                "hour",
+                settings.API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR,
+                HOUR,
+            ),
+        )
+
+
+def _checks_out(
+    code: str, verification: OrganizerVerificationRequest
+) -> OrganizerVerificationChecksOut:
+    return OrganizerVerificationChecksOut(
+        organizer=code,
+        created_at=verification.created_at,
+        domain_token=verification.domain_token,
+        dns_record_name=DNS_RECORD_NAME,
+        well_known_path=WELL_KNOWN_PATH,
+        expected_value=expected_value(verification.domain_token),
+        domain_check=CheckState(verification.domain_check),
+        domain_checked_at=verification.domain_checked_at,
+        listing_check=CheckState(verification.listing_check),
+        listings_checked_at=verification.listings_checked_at,
+    )
+
+
+def _open_request(account: "_User", code: str) -> OrganizerVerificationRequest:
+    organizer_id = _organizer_id(code)
+    try:
+        return self_service.open_verification_request(organizer_id, actor=account)
+    except self_service.NotFound:
+        raise Http404 from None
+
+
+@organizer_router.get(
+    "/organizers/{code}/verification-request",
+    response={
+        200: OrganizerVerificationChecksOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+    },
+    operation_id="get_organizer_verification_request",
+)
+def get_organizer_verification_request(
+    request: HttpRequest, code: OrganizerCode
+) -> OrganizerVerificationChecksOut:
+    """The open verification request's domain token and automated check
+    states. For an admin member with MFA.
+
+    To show OPEN moderators that the Organizer controls its website's
+    domain, publish `expected_value` as a DNS TXT record named
+    `dns_record_name` in front of the website's host, or as a line of the
+    file at `well_known_path` on that host, then ask for the checks again
+    with `check_organizer_verification_request`. A passed domain check
+    lets a moderator accept strong evidence; nothing is verified
+    automatically. 404 when no request is open.
+    """
+    account = _mfa_admin(request)
+    return _checks_out(code, _open_request(account, code))
+
+
+@organizer_router.post(
+    "/organizers/{code}/verification-request/checks",
+    response={
+        202: OrganizerVerificationChecksOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+    },
+    operation_id="check_organizer_verification_request",
+)
+def check_organizer_verification_request(
+    request: HttpRequest, code: OrganizerCode
+) -> Status[OrganizerVerificationChecksOut]:
+    """Run the automated checks on the open verification request again.
+    For an admin member with MFA.
+
+    The checks run in the background: read the results later with
+    `get_organizer_verification_request`. They only inform OPEN
+    moderators and never verify, refuse, or close the request. Limited
+    per Organizer to a few runs an hour, shared by its admins; past that
+    the answer is 429 with a Retry-After header. 404 when no request is
+    open.
+    """
+    account = _mfa_admin(request)
+    verification = _open_request(account, code)
+    # Counted only now, after the admin check.
+    throttle = OrganizerVerificationCheckThrottle(verification.organizer_id)
+    if not throttle.allow_request(request):
+        wait = throttle.wait()
+        raise Throttled(wait=None if wait is None else math.ceil(wait))
+    transaction.on_commit(partial(queue_checks, verification.pk))
+    return Status(202, _checks_out(code, verification))
+
+
+def _unknown_club() -> NoReturn:
+    """The 422 for a named Club that does not exist: fixed text on
+    ``body.clubs``, never the code."""
+    raise NinjaValidationError(
+        [
+            {
+                "loc": ("body", "clubs"),
+                "type": "invalid",
+                "msg": self_service.UNKNOWN_CLUB_MESSAGE,
+            }
+        ]
     )
 
 

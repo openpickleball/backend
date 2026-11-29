@@ -17,8 +17,9 @@ these hold, checked again under the Organizer lock:
 1. at least ``ORGANIZER_TRIAL_MATCHES`` trial matches on its Events,
    recorded at or after its current ``verified_at``, are confirmed;
 2. at least the trial's days (the larger of ``ORGANIZER_TRIAL_DAYS`` and
-   ``Organizer.trial_days``, a moderator's longer trial) have passed since
-   its current ``verified_at``;
+   ``Organizer.trial_days``: the level's shortest trial, which a basic
+   verification always stores, or a moderator's longer one, #372) have
+   passed since its current ``verified_at``;
 3. no Match on any of its Events is disputed;
 4. no open ``possible_duplicate`` flag (unresolved, neither side voided)
    has a side that is a Match on one of its Events.

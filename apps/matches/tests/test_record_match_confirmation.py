@@ -130,7 +130,13 @@ def test_an_event_and_club_submission_is_created_confirmed(
 
 
 def _verification_events() -> int:
-    return AuditEvent.objects.filter(action=AuditAction.ORGANIZER_VERIFY).count()
+    """The factory's verify events and the request closes they record (#372)."""
+    return AuditEvent.objects.filter(
+        action__in=[
+            AuditAction.ORGANIZER_VERIFY,
+            AuditAction.ORGANIZER_VERIFICATION_REQUEST_CLOSE,
+        ]
+    ).count()
 
 
 def test_an_application_event_submission_is_created_confirmed(

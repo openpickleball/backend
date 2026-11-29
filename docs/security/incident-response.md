@@ -19,10 +19,10 @@ A bug that could have led to one of these, with no sign that anyone used it, is 
 
 | Role | Who | Backup |
 | --- | --- | --- |
-| Incident lead: runs the response, assigns the work, keeps the timeline | The interim steward ([governance](https://github.com/openpickleball/.github/blob/main/GOVERNANCE.md)), until the board is seated | **Not yet named.** Open item: the steward names a backup before launch |
+| Incident lead: runs the response, assigns the work, keeps the timeline | The interim steward ([governance](https://github.com/openpickleball/.github/blob/main/GOVERNANCE.md)), until the board is seated | Carlo Cirrincione ([@ccirrincione](https://github.com/ccirrincione)), the backup owner ([Backup owner](https://github.com/openpickleball/.github/blob/main/GOVERNANCE.md#backup-owner)) |
 | Disclosure decision: what is said, to whom, and when | The interim steward. Once the board is seated, the board, which may delegate it to the lead | The backup lead |
 
-While the steward is the only administrator, the backup cannot act on infrastructure without access. Naming the backup includes giving them the access the first steps below need (App Platform, GitHub organization owner, the Resend account) and MFA on each.
+The backup can act only with the access the first steps below need, each with MFA: GitHub organization owner (in place, as the backup owner), App Platform, and the Resend account. Until the backup has all three, a step they can't reach waits for the steward.
 
 If the lead cannot be reached within 4 hours of a confirmed incident, the backup leads. Whoever leads says so in the private incident record (see "Evidence") so there is never doubt about who is in charge.
 
@@ -82,7 +82,7 @@ Notify every player whose personal data was exposed or whose rating changed beca
 >
 > What you should do: [for example: sign in again, check your recent matches, and change your password if you use it on any other site]. [Or: you do not need to do anything.]
 >
-> We are sorry this happened. If you have questions, reply to this email or write to info@openpb.org.
+> We are sorry this happened. If you have questions, reply to this email or write to security@openpb.org.
 >
 > The OPEN team
 

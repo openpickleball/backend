@@ -45,6 +45,7 @@ from apps.clubs.tests.factories import (
     ClubRoleFactory,
     OrganizerFactory,
     OrganizerMemberFactory,
+    qualify_for_verify,
     verify,
 )
 from apps.emails.models import QueuedEmail
@@ -436,9 +437,12 @@ def test_verify_and_unverify_tell_every_admin(
         )
     )
 
+    qualify_for_verify(organizer)
     _committed(
         django_capture_on_commit_callbacks,
-        lambda: verify_organizer(organizer, actor=moderator, reason="Made up."),
+        lambda: verify_organizer(
+            organizer, actor=moderator, reason="Made up.", evidence_level="basic"
+        ),
     )
 
     assert _recipients() == {first.email, second.email}
@@ -446,7 +450,9 @@ def test_verify_and_unverify_tell_every_admin(
     QueuedEmail.objects.all().delete()
 
     with django_capture_on_commit_callbacks(execute=True):
-        verify_organizer(organizer, actor=moderator, reason="Again.")
+        verify_organizer(
+            organizer, actor=moderator, reason="Again.", evidence_level="basic"
+        )
     assert _notices() == []
 
     _committed(

@@ -48,7 +48,7 @@ def _list(account: User) -> list[dict[str, Any]]:
 
 @override_settings(ORGANIZER_TRIAL_MATCHES=5, ORGANIZER_TRIAL_DAYS=30)
 def test_a_member_sees_the_trial_progress() -> None:
-    organizer = verified_organizer(trial=True)
+    organizer = verified_organizer(trial=True, evidence_level="strong")
     member = _member(organizer)
     event = EventFactory.create(organizer=organizer)
     players = [PlayerFactory.create() for _ in range(4)]

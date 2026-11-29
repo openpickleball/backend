@@ -24,6 +24,7 @@ from apps.clubs.tests.factories import (
     ClubRoleFactory,
     OrganizerFactory,
     OrganizerMemberFactory,
+    qualify_for_verify,
 )
 
 if TYPE_CHECKING:
@@ -66,6 +67,7 @@ def _run_action(client: Client, action: str, organizers: list[Organizer]) -> lis
             "action": action,
             "_selected_action": [str(o.pk) for o in organizers],
             "reason": REASON,
+            "evidence_level": "basic",
         },
         follow=True,
     )
@@ -214,6 +216,8 @@ def test_verify_action_verifies_and_records_event(
     superuser_client: Client, superuser: "_User"
 ) -> None:
     organizers = OrganizerFactory.create_batch(2)
+    for organizer in organizers:
+        qualify_for_verify(organizer)
 
     _run_action(superuser_client, "verify_selected", organizers)
 
@@ -247,6 +251,7 @@ def test_unverify_action_clears_and_records_event(
 
 def test_verify_action_twice_records_one_event(superuser_client: Client) -> None:
     organizer = OrganizerFactory.create()
+    qualify_for_verify(organizer)
 
     _run_action(superuser_client, "verify_selected", [organizer])
     _run_action(superuser_client, "verify_selected", [organizer])
@@ -259,6 +264,8 @@ def test_member_is_refused_and_warned_by_code(
 ) -> None:
     own = OrganizerFactory.create(name="Made-up Person Name")
     other = OrganizerFactory.create()
+    qualify_for_verify(own)
+    qualify_for_verify(other)
     OrganizerMember.objects.create(
         organizer=own, account=superuser, role=MemberRole.ADMIN
     )
@@ -290,6 +297,7 @@ def test_action_post_refused_without_verify_permission(client: Client) -> None:
     staff = _staff("view_organizer", "change_organizer")
     client.force_login(staff)
     organizer = OrganizerFactory.create()
+    qualify_for_verify(organizer)
 
     client.post(
         reverse(ORGANIZER_CHANGELIST),
@@ -309,6 +317,7 @@ def test_actions_shown_with_verify_permission(client: Client) -> None:
     staff = _staff("view_organizer", "change_organizer", "verify_organizer")
     client.force_login(staff)
     organizer = OrganizerFactory.create()
+    qualify_for_verify(organizer)
 
     page = client.get(reverse(ORGANIZER_CHANGELIST)).content.decode()
     assert "verify_selected" in page

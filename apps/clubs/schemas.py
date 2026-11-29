@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime
 from typing import Final
 
 from ninja import Field, Schema
-from pydantic import ConfigDict, field_validator
+from pydantic import ConfigDict, ValidationInfo, field_validator
 from pydantic_core import PydanticCustomError
 
 from apps.accounts.validators import EMAIL_MAX_LENGTH
@@ -23,23 +23,50 @@ from apps.clubs.invites import (
     InvalidInviteEmail,
     normalized_invite_email,
 )
-from apps.clubs.models import MemberRole, Organizer, OrganizerReportReason
+from apps.clubs.models import (
+    CheckState,
+    MemberRole,
+    Organizer,
+    OrganizerReportReason,
+    SubmissionMethod,
+)
 from apps.clubs.trials import trial_progress
+from apps.clubs.verification_requests import (
+    CLUBS_MAX,
+    EVENT_LINKS_MAX,
+    EVENTS_PER_MONTH_MAX,
+    LINK_MAX_LENGTH,
+    MATCHES_PER_MONTH_MAX,
+    NOTE_ALLOWED,
+    NOTE_MAX_LENGTH,
+    PLATFORM_NAME_MAX_LENGTH,
+    has_refused_characters,
+    https_link,
+)
+from apps.public_ids.codes import CodeType, normalize
 
 NAME_MAX_LENGTH: Final = 200
 PLACE_MAX_LENGTH: Final = 100
-STATEMENT_MAX_LENGTH: Final = 1000
 _NAME_REQUIRED = "Enter a name."
 _NAME_TOO_LONG = f"Keep the name to {NAME_MAX_LENGTH} characters or fewer."
-_STATEMENT_REQUIRED = "Describe what the organizer runs."
-_STATEMENT_TOO_LONG = (
-    f"Keep the statement to {STATEMENT_MAX_LENGTH} characters or fewer."
-)
 _CONTROL_CHARACTER = "Remove control or invalid characters."
 # Control characters and lone surrogates, as the models refuse them.
 _REFUSED_CATEGORIES = frozenset({"Cc", "Cs"})
-# A statement may have line breaks and tabs.
-_STATEMENT_ALLOWED = frozenset({"\n", "\r", "\t"})
+# The verification request form (#372). Fixed texts, never a value.
+_EVENT_LINKS = f"Give 1 to {EVENT_LINKS_MAX} event listing links."
+_BAD_LINK = f"Give an https link of at most {LINK_MAX_LENGTH} characters."
+_METHOD = "Choose csv, platform, or own_integration."
+_PLATFORM_REQUIRED = "Name the platform you will submit through."
+_PLATFORM_REFUSED = "Name a platform only when you submit through one."
+_PLATFORM_TOO_LONG = (
+    f"Keep the platform name to {PLATFORM_NAME_MAX_LENGTH} characters or fewer."
+)
+_NOTE_TOO_LONG = f"Keep the note to {NOTE_MAX_LENGTH} characters or fewer."
+_CLUBS_TOO_MANY = f"Name at most {CLUBS_MAX} clubs."
+_CLUBS_NOT_A_LIST = "Give the clubs as a list of club codes."
+_CLUB_UNKNOWN = "Choose an existing club."
+_CLUB_TWICE = "Name each club once."
+_ATTESTATION = "Confirm this to send the request."
 
 
 def _has_refused(value: str, allowed: frozenset[str] = frozenset()) -> bool:
@@ -252,39 +279,203 @@ class OrganizerMemberRoleIn(Schema):
     role: MemberRole
 
 
-class OrganizerVerificationRequestIn(Schema):
-    """A request that moderators verify the Organizer.
+def _link(value: object) -> str:
+    link = https_link(value)
+    if link is None:
+        raise PydanticCustomError("invalid_link", _BAD_LINK)
+    return link
 
-    ``statement`` says what the Organizer runs, for moderators only: 1 to
-    1000 characters after trimming, with no control characters except
-    line breaks and tabs.
+
+def _whole_number(maximum: int) -> Callable[[object], int]:
+    """A check for a whole number from 0 to ``maximum``: a JSON integer,
+    never a boolean, a string, or a fraction."""
+    message = f"Give a whole number from 0 to {maximum}."
+
+    def check(value: object) -> int:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or not 0 <= value <= maximum
+        ):
+            raise PydanticCustomError("whole_number", message)
+        return value
+
+    return check
+
+
+_events_per_month = _whole_number(EVENTS_PER_MONTH_MAX)
+_matches_per_month = _whole_number(MATCHES_PER_MONTH_MAX)
+
+
+class OrganizerVerificationRequestIn(Schema):
+    """A request that moderators verify the Organizer (#372, ADR 0064).
+    Moderators see it, and the submitting admin gets it in their own data
+    export; no one else does. It never asks for a phone number, a street
+    address, an ID document, or payment.
+
+    - ``website``: optional, an ``https`` link to the Organizer's public
+      website or social page (empty means none).
+    - ``event_links``: 1 to 5 ``https`` links to public event listings,
+      past or upcoming. A link has an ASCII host (give an
+      internationalized one in its punycode form, ``xn--``), no user name
+      or password, and no whitespace or control, format, or separator
+      character anywhere.
+    - ``events_per_month``, ``matches_per_month``: expected numbers, 0 to
+      1000 and 0 to 100000.
+    - ``submission_method``: ``csv``, ``platform``, or
+      ``own_integration``; ``platform_name`` (1 to 100 characters) only
+      with ``platform``.
+    - ``clubs``: a list of up to 20 OPEN Codes of the Clubs it runs events for,
+      each named once and existing. A named Club's grant to the
+      Organizer is evidence for verification.
+    - ``note``: optional, at most 1000 characters, line breaks and tabs
+      allowed.
+    - ``attests_honest_results``, ``attests_no_players_under_13``,
+      ``attests_void_and_unverify``: each must be ``true``.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    statement: str = Field(max_length=STATEMENT_MAX_LENGTH)
+    website: str | None = None
+    event_links: list[str]
+    events_per_month: int
+    matches_per_month: int
+    submission_method: SubmissionMethod
+    platform_name: str = Field(default="", validate_default=True)
+    clubs: list[str] = Field(default_factory=list)
+    note: str = ""
+    attests_honest_results: bool
+    attests_no_players_under_13: bool
+    attests_void_and_unverify: bool
 
-    @field_validator("statement", mode="before")
+    @field_validator("website", mode="before")
     @classmethod
-    def _statement(cls, value: object) -> str:
+    def _website(cls, value: object) -> str:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return ""
+        return _link(value)
+
+    @field_validator("event_links", mode="before")
+    @classmethod
+    def _event_links(cls, value: object) -> list[str]:
+        if not isinstance(value, list) or not 1 <= len(value) <= EVENT_LINKS_MAX:
+            raise PydanticCustomError("event_links", _EVENT_LINKS)
+        return [_link(item) for item in value]
+
+    @field_validator("events_per_month", mode="before")
+    @classmethod
+    def _events(cls, value: object) -> int:
+        return _events_per_month(value)
+
+    @field_validator("matches_per_month", mode="before")
+    @classmethod
+    def _matches(cls, value: object) -> int:
+        return _matches_per_month(value)
+
+    @field_validator("submission_method", mode="before")
+    @classmethod
+    def _method(cls, value: object) -> SubmissionMethod:
+        if not isinstance(value, str) or value not in SubmissionMethod.values:
+            raise PydanticCustomError("submission_method", _METHOD)
+        return SubmissionMethod(value)
+
+    @field_validator("platform_name", mode="before")
+    @classmethod
+    def _platform_name(cls, value: object, info: ValidationInfo) -> str:
         if not isinstance(value, str):
             raise PydanticCustomError("string_type", "Enter text.")
         value = value.strip()
+        method = info.data.get("submission_method")
+        if method is None:
+            # The method is invalid: its own error says so.
+            return value
+        if method != SubmissionMethod.PLATFORM:
+            if value:
+                raise PydanticCustomError("platform_name", _PLATFORM_REFUSED)
+            return value
         if not value:
-            raise PydanticCustomError("required", _STATEMENT_REQUIRED)
-        if len(value) > STATEMENT_MAX_LENGTH:
-            raise PydanticCustomError("too_long", _STATEMENT_TOO_LONG)
-        if _has_refused(value, _STATEMENT_ALLOWED):
+            raise PydanticCustomError("required", _PLATFORM_REQUIRED)
+        if len(value) > PLATFORM_NAME_MAX_LENGTH:
+            raise PydanticCustomError("too_long", _PLATFORM_TOO_LONG)
+        if has_refused_characters(value):
             raise PydanticCustomError("invalid_characters", _CONTROL_CHARACTER)
         return value
 
+    @field_validator("clubs", mode="before")
+    @classmethod
+    def _clubs(cls, value: object) -> list[str]:
+        """Canonical Club codes. A malformed one gets the same fixed text
+        as an unknown one (the operation checks that they exist)."""
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise PydanticCustomError("list_type", _CLUBS_NOT_A_LIST)
+        if len(value) > CLUBS_MAX:
+            raise PydanticCustomError("clubs", _CLUBS_TOO_MANY)
+        codes = []
+        for item in value:
+            code = normalize(item, CodeType.CLUB) if isinstance(item, str) else None
+            if code is None:
+                raise PydanticCustomError("invalid", _CLUB_UNKNOWN)
+            codes.append(code)
+        if len(set(codes)) != len(codes):
+            raise PydanticCustomError("duplicate", _CLUB_TWICE)
+        return codes
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _note(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise PydanticCustomError("string_type", "Enter text.")
+        value = value.strip()
+        if len(value) > NOTE_MAX_LENGTH:
+            raise PydanticCustomError("too_long", _NOTE_TOO_LONG)
+        if has_refused_characters(value, NOTE_ALLOWED):
+            raise PydanticCustomError("invalid_characters", _CONTROL_CHARACTER)
+        return value
+
+    @field_validator(
+        "attests_honest_results",
+        "attests_no_players_under_13",
+        "attests_void_and_unverify",
+        mode="before",
+    )
+    @classmethod
+    def _attests(cls, value: object) -> bool:
+        if value is not True:
+            raise PydanticCustomError("attestation", _ATTESTATION)
+        return True
+
 
 class OrganizerVerificationRequestOut(Schema):
-    """The request just made: the Organizer's OPEN Code and when. The
-    statement is not repeated."""
+    """The request just made: the Organizer's OPEN Code and when. Nothing
+    of the form is repeated."""
 
     organizer: str
     created_at: datetime
+
+
+class OrganizerVerificationChecksOut(Schema):
+    """The open request's domain token and its automated check states
+    (#373), for the Organizer's admins. To prove it controls its website's
+    domain, the Organizer publishes ``expected_value`` either as a DNS TXT
+    record named ``dns_record_name`` in front of its website's host (for
+    ``https://example.com``, the record ``_open-verification.example.com``)
+    or as a line of the file at ``well_known_path`` on that host. Each
+    check is ``not_run``, ``passed``, or ``failed``, with when it last ran
+    (null until then). No check verifies the Organizer: a moderator
+    decides. Nothing of the form or the per-link results is shown."""
+
+    organizer: str
+    created_at: datetime
+    domain_token: str
+    dns_record_name: str
+    well_known_path: str
+    expected_value: str
+    domain_check: CheckState
+    domain_checked_at: datetime | None
+    listing_check: CheckState
+    listings_checked_at: datetime | None
 
 
 class ClubOut(Schema):

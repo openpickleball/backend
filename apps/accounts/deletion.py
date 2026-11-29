@@ -15,7 +15,9 @@
   so each removal records an Audit Event. An Organizer whose only member
   is this Account is treated as that person: its name becomes
   ``REMOVED_ORGANIZER_NAME``, with an ``organizer.name_remove`` event,
-  and its verification request statements are blanked;
+  and the free text of its verification requests (the old statement,
+  the website, the event links, the platform name, and the note) is
+  blanked;
 - its Player's personal data. A Player that nothing protects (no Match,
   confirmation, or rating points at it) is deleted with its privacy row.
   Any other Player stays in the Ledger with its OPEN Code: its display
@@ -98,7 +100,7 @@ from apps.clubs.models import (
     OrganizerReport,
 )
 from apps.clubs.reports import delete_reporter_reports
-from apps.clubs.verification_requests import blank_statements
+from apps.clubs.verification_requests import blank_free_text
 from apps.emails.models import QueuedEmail
 from apps.exports.services import delete_exports_for
 from apps.players.models import NameFormat, Player, PlayerPrivacy, Visibility
@@ -345,8 +347,8 @@ def _remove_memberships(
             .exists()
         )
         if alone:
-            # The statement may describe the person, like the name.
-            blank_statements(organizer.pk)
+            # The request free text may name the person, like the name.
+            blank_free_text(organizer.pk)
         if alone and organizer.name != REMOVED_ORGANIZER_NAME:
             organizer.name = REMOVED_ORGANIZER_NAME
             organizer.save(update_fields=["name"])

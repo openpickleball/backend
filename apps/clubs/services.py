@@ -16,9 +16,19 @@ nothing records nothing. Each call sets
 ``organizer.verification_changed`` to whether that call changed the
 status, so a caller (the admin) reports only its own changes.
 
+A verify needs evidence from the Organizer's open Verification Request
+(#372, ADR 0064), for staff too: the moderator names the evidence level
+they accept (``strong`` or ``basic``), and the request must meet it
+(``apps.clubs.verification_requests.evidence_problem``). Without an open
+request, or with too little evidence, the verify raises
+``VerificationEvidenceRefused`` and writes nothing. The accepted level is
+stored on the Organizer (``evidence_level``, cleared on unverify), in the
+verify Audit Event, and on the request it closes.
+
 A verify that changes the status starts the Organizer's trial (#371,
 ADR 0064): ``trial_ended_at`` is cleared and ``trial_days`` holds the
-moderator's longer trial, if any. ``apps.clubs.trials`` ends it.
+moderator's longer trial, if any, and at least the shortest trial for
+the level (``minimum_trial_days``). ``apps.clubs.trials`` ends it.
 
 ``end_member_holds`` lets a moderator end an Organizer's New Member Holds
 early (#232, ADR 0057), with a required reason in each event.
@@ -35,7 +45,13 @@ from apps.audit.access import save_access_row
 from apps.audit.admin_actions import REASON_MAX_LENGTH
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
-from apps.clubs.models import VERIFY_PERMISSION, Organizer, OrganizerMember
+from apps.clubs.models import (
+    VERIFY_PERMISSION,
+    EvidenceLevel,
+    Organizer,
+    OrganizerMember,
+    OrganizerVerificationRequest,
+)
 from apps.clubs.notices import (
     ORGANIZER,
     NoticeKind,
@@ -48,22 +64,49 @@ from apps.clubs.reports import (
     close_open_reports,
     may_close,
 )
-from apps.clubs.verification_requests import close_open_verification_requests
+from apps.clubs.verification_requests import (
+    close_open_verification_requests,
+    evidence_problem,
+)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
 
-# The trial fields are not personal data (#371). Every verification that
-# changes the status clears ``trial_ended_at``, so it starts a new trial.
-_FIELDS = ["verified_at", "verified_by", "trial_ended_at", "trial_days"]
+# The trial fields and the evidence level are not personal data (#371,
+# #372). Every verification that changes the status clears
+# ``trial_ended_at``, so it starts a new trial.
+_FIELDS = [
+    "verified_at",
+    "verified_by",
+    "trial_ended_at",
+    "trial_days",
+    "evidence_level",
+]
 
 
 # The longest trial a moderator may give, in days (the setting's range).
 MAX_TRIAL_DAYS = 36500
 
 
+# Fixed texts, never a submitted value.
+NO_OPEN_REQUEST_MESSAGE = (
+    "This organizer has no open verification request. Verify only on one."
+)
+INVALID_LEVEL_MESSAGE = "Choose an evidence level: strong or basic."
+TRIAL_DAYS_MESSAGE = (
+    "A longer trial is a whole number of days, at least the shortest trial "
+    "for the evidence level."
+)
+
+
 class NotAllowedToVerify(PermissionError):
     """The actor may not verify or unverify this Organizer."""
+
+
+class VerificationEvidenceRefused(ValueError):
+    """The Organizer has no open Verification Request, or it does not meet
+    the evidence level the moderator named (#372). Fixed text naming what
+    is missing."""
 
 
 class NotAllowedToEndHolds(PermissionError):
@@ -110,18 +153,27 @@ def verify_organizer(
     *,
     actor: "_User",
     reason: str = "",
+    evidence_level: str,
     trial_days: int | None = None,
 ) -> Organizer:
-    """Mark ``organizer`` verified by ``actor`` and return it.
+    """Mark ``organizer`` verified by ``actor`` on ``evidence_level`` and
+    return it.
 
-    Raises ``NotAllowedToVerify`` for an actor who may not. Does nothing
-    and records nothing when the Organizer is already verified.
+    Raises ``NotAllowedToVerify`` for an actor who may not. Then, after
+    every actor check and before any write: ``ValueError`` for an
+    ``evidence_level`` that is not ``strong`` or ``basic``, or a
+    ``trial_days`` outside its range. Does nothing and records nothing
+    when the Organizer is already verified. Otherwise, under the Organizer
+    lock, the open Verification Request is locked and must meet the level
+    (``VerificationEvidenceRefused`` when there is none or it does not),
+    for staff too (#372). A grant removed after this check is accepted.
 
     A verification that changes the status starts a new trial (#371, ADR
-    0064). ``trial_days`` gives a longer trial than ``ORGANIZER_TRIAL_DAYS``
-    (for weaker evidence): a whole number from that setting to 36500, else
-    ``ValueError``, after the actor check and before any write. It is stored on the Organizer and in
-    the Audit Event.
+    0064). ``trial_days`` gives a longer trial than the shortest for the
+    level (``minimum_trial_days``): a whole number from that to 36500.
+    Basic with no ``trial_days`` stores that shortest trial. Both, and the
+    level, are stored on the Organizer and in the Audit Event, and the
+    level on the closed request.
     """
     return _set_verified(
         organizer,
@@ -129,19 +181,52 @@ def verify_organizer(
         reason=reason,
         verified=True,
         trial_days=trial_days,
+        evidence_level=evidence_level,
     )
 
 
-def _check_trial_days(trial_days: int | None) -> None:
+def minimum_trial_days(evidence_level: str) -> int:
+    """The shortest trial for ``evidence_level``, in days: the larger of
+    ``ORGANIZER_TRIAL_DAYS_BASIC`` and ``ORGANIZER_TRIAL_DAYS`` for basic,
+    ``ORGANIZER_TRIAL_DAYS`` for strong (#372)."""
+    default: int = settings.ORGANIZER_TRIAL_DAYS
+    if evidence_level == EvidenceLevel.BASIC:
+        return max(int(settings.ORGANIZER_TRIAL_DAYS_BASIC), default)
+    return default
+
+
+def _check_evidence_level(evidence_level: object) -> str:
+    """Refuse a level that is not one of the two, with fixed text."""
+    if not isinstance(evidence_level, str) or evidence_level not in (
+        EvidenceLevel.values
+    ):
+        raise ValueError(INVALID_LEVEL_MESSAGE)
+    return evidence_level
+
+
+def _check_trial_days(trial_days: int | None, evidence_level: str) -> None:
     """Refuse a longer trial outside its range, with fixed text."""
     if trial_days is not None and (
         isinstance(trial_days, bool)
         or not isinstance(trial_days, int)
-        or not settings.ORGANIZER_TRIAL_DAYS <= trial_days <= MAX_TRIAL_DAYS
+        or not minimum_trial_days(evidence_level) <= trial_days <= MAX_TRIAL_DAYS
     ):
-        raise ValueError(
-            "A longer trial is a whole number of days, at least the default trial."
-        )
+        raise ValueError(TRIAL_DAYS_MESSAGE)
+
+
+def _check_evidence(locked: Organizer, evidence_level: str) -> None:
+    """Lock the open request and refuse unless it meets the level. Under
+    the Organizer lock, before any write."""
+    request = (
+        OrganizerVerificationRequest.objects.select_for_update()
+        .filter(organizer_id=locked.pk, closed_at__isnull=True)
+        .first()
+    )
+    if request is None:
+        raise VerificationEvidenceRefused(NO_OPEN_REQUEST_MESSAGE)
+    problem = evidence_problem(request, evidence_level)
+    if problem is not None:
+        raise VerificationEvidenceRefused(problem)
 
 
 def unverify_organizer(
@@ -165,6 +250,7 @@ def _set_verified(
     reason: str,
     verified: bool,
     trial_days: int | None = None,
+    evidence_level: str = "",
 ) -> Organizer:
     organizer.verification_changed = False
     if not (
@@ -182,8 +268,13 @@ def _set_verified(
                 "A member of an organizer cannot verify or unverify it."
             )
         # After every actor check, before any write.
-        _check_trial_days(trial_days)
+        if verified:
+            evidence_level = _check_evidence_level(evidence_level)
+            _check_trial_days(trial_days, evidence_level)
         changed = locked.is_verified != verified
+        if changed and verified:
+            # Evidence comes only from an open request (#372).
+            _check_evidence(locked, evidence_level)
         if changed:
             before = snapshot(locked, _FIELDS)
             # Each verification starts a new trial (#371); an unverify
@@ -192,11 +283,16 @@ def _set_verified(
             if verified:
                 locked.verified_at = timezone.now()
                 locked.verified_by = actor
+                locked.evidence_level = evidence_level
+                if trial_days is None and evidence_level == EvidenceLevel.BASIC:
+                    # The longer trial for basic evidence (#372).
+                    trial_days = minimum_trial_days(evidence_level)
                 locked.trial_days = trial_days
             else:
                 locked.verified_at = None
                 locked.verified_by = None
                 locked.trial_days = None
+                locked.evidence_level = ""
             locked.save(update_fields=_FIELDS)
             record_event(
                 action=(
@@ -227,7 +323,12 @@ def _set_verified(
             if verified:
                 # Under the Organizer lock, so a request made meanwhile
                 # waits and then sees the Organizer verified (409).
-                close_open_verification_requests(locked, actor=actor, reason=reason)
+                close_open_verification_requests(
+                    locked,
+                    actor=actor,
+                    reason=reason,
+                    evidence_level=evidence_level,
+                )
             else:
                 # In the same transaction, under the Organizer lock, so a
                 # report filed meanwhile waits and then sees it unverified.
@@ -242,4 +343,5 @@ def _set_verified(
     organizer.verified_by_id = locked.verified_by_id
     organizer.trial_ended_at = locked.trial_ended_at
     organizer.trial_days = locked.trial_days
+    organizer.evidence_level = locked.evidence_level
     return organizer

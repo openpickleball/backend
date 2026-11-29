@@ -22,7 +22,11 @@ from apps.accounts.tests.factories import UserFactory
 from apps.clubs import trials
 from apps.clubs.models import Organizer
 from apps.clubs.services import NotAllowedToVerify, verify_organizer
-from apps.clubs.tests.factories import OrganizerFactory, verified_organizer
+from apps.clubs.tests.factories import (
+    OrganizerFactory,
+    qualify_for_verify,
+    verified_organizer,
+)
 from apps.clubs.trials import TrialEndFailed, trial_length_days
 
 pytestmark = pytest.mark.django_db
@@ -41,7 +45,10 @@ def _verifier() -> Any:
 def test_a_raised_setting_wins_over_a_smaller_stored_trial() -> None:
     organizer = OrganizerFactory.create()
     with override_settings(ORGANIZER_TRIAL_DAYS=30):
-        verify_organizer(organizer, actor=_verifier(), trial_days=40)
+        qualify_for_verify(organizer, evidence_level="strong")
+        verify_organizer(
+            organizer, actor=_verifier(), trial_days=40, evidence_level="strong"
+        )
     organizer.refresh_from_db()
     with override_settings(ORGANIZER_TRIAL_DAYS=60):
         assert trial_length_days(organizer) == 60
@@ -51,14 +58,17 @@ def test_a_raised_setting_wins_over_a_smaller_stored_trial() -> None:
 
 def test_a_refused_actor_is_refused_before_the_trial_days() -> None:
     organizer = OrganizerFactory.create()
+    qualify_for_verify(organizer, evidence_level="strong")
     with pytest.raises(NotAllowedToVerify):
-        verify_organizer(organizer, actor=UserFactory.create(), trial_days=1)
+        verify_organizer(
+            organizer, actor=UserFactory.create(), trial_days=1, evidence_level="strong"
+        )
 
 
 @override_settings(ORGANIZER_TRIAL_MATCHES=1)
 def test_one_failing_check_does_not_stop_the_run() -> None:
-    broken = verified_organizer(trial=True)
-    fine = verified_organizer(trial=True)
+    broken = verified_organizer(trial=True, evidence_level="strong")
+    fine = verified_organizer(trial=True, evidence_level="strong")
     real = trials.trial_complete
 
     def complete(organizer: Organizer, **kwargs: Any) -> bool:

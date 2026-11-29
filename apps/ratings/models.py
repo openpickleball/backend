@@ -382,8 +382,10 @@ class RatingReplay(_InsertOnlyModel):
     """One replay of the Ledger and its provenance (hard rule 4).
 
     The fields are ``engine_adapter.ReplayProvenance``'s, plus the rating
-    spec version (``settings.OPEN_RATING_SPEC_VERSION``). Holds no personal
-    data. Append-only.
+    spec version (``settings.OPEN_RATING_SPEC_VERSION``), plus ``duration``:
+    a measurement, not provenance, of how long the replay took (#141),
+    empty for replays stored before it. Holds no personal data.
+    Append-only.
     """
 
     created_at = models.DateTimeField(default=timezone.now, editable=False)
@@ -403,6 +405,15 @@ class RatingReplay(_InsertOnlyModel):
     )
     engine_version = models.CharField(max_length=VERSION_MAX_LENGTH)
     spec_version = models.CharField(max_length=VERSION_MAX_LENGTH)
+    duration = models.DurationField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text=(
+            "Wall time from reading the counted ledger to the engine's result, "
+            "before the rating writes; empty for replays stored before this field"
+        ),
+    )
 
     objects = RatingReplayQuerySet.as_manager()
 

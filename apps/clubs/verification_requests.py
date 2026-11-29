@@ -3,7 +3,7 @@
 An admin member asks moderators to verify an Organizer through
 ``apps.clubs.self_service.request_verification``. A request changes
 nothing about verification: only ``verify_organizer`` verifies. A request
-is closed in one of two ways, each with one
+is closed in one of three ways, each with one
 ``organizer_verification_request.close`` Audit Event in the same
 transaction:
 
@@ -14,19 +14,41 @@ transaction:
   ``clubs.verify_organizer``, not a member of the Organizer), with a
   required reason, and rule ``moderator``. It locks only the request
   row, never the Organizer, like ``close_report``.
+- Once, by migration ``0012_close_statement_only_requests`` (#372):
+  every open request on the old statement-only form, with no actor and
+  rule ``form_changed``.
 
-``blank_statements()`` clears the statements of an Organizer whose only
-member deletes their Account (ADR 0048).
+``evidence_level_met()`` says which evidence level a request meets now
+(#372, ADR 0064). ``verify_organizer`` and the request admin's moderator
+checklist both use it, so they cannot disagree.
+
+``blank_free_text()`` clears the free text (the old statement, the
+website, the event links, the platform name, the note, and the listing
+check results) of an Organizer whose only member deletes their Account
+(ADR 0048).
 """
 
-from typing import TYPE_CHECKING
+import secrets
+import unicodedata
+from typing import TYPE_CHECKING, Final
+from urllib.parse import urlsplit
 
+from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
 from django.db import transaction
 from django.utils import timezone
 
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
-from apps.clubs.models import Organizer, OrganizerVerificationRequest
+from apps.clubs.models import (
+    CheckState,
+    ClubOrganizerGrant,
+    ClubRole,
+    EvidenceLevel,
+    Organizer,
+    OrganizerMember,
+    OrganizerVerificationRequest,
+)
 from apps.clubs.reports import may_close
 
 if TYPE_CHECKING:
@@ -39,6 +61,94 @@ RULE_MODERATOR = "moderator"
 _NOT_ALLOWED = "Only a moderator who is not a member of the organizer may close it."
 _REASON_REQUIRED = "Give a reason to close the request."
 _CLOSED_FIELDS = ["closed_at"]
+# What a request needs for each evidence level (#372), fixed text naming
+# what is missing.
+NO_LISTING_MESSAGE = "The request has no public event listing."
+NO_ATTESTATIONS_MESSAGE = "The request is missing an attestation."
+NO_GRANT_MESSAGE = "No club named on the request has allowed this organizer to name it."
+NO_DOMAIN_CHECK_MESSAGE = "Strong evidence needs a passed domain check."
+# The structured form's limits (#372), shared by the API schema and
+# ``self_service.request_verification``.
+LINK_MAX_LENGTH: Final = 2000
+EVENT_LINKS_MAX: Final = 5
+EVENTS_PER_MONTH_MAX: Final = 1000
+MATCHES_PER_MONTH_MAX: Final = 100000
+PLATFORM_NAME_MAX_LENGTH: Final = 100
+NOTE_MAX_LENGTH: Final = 1000
+CLUBS_MAX: Final = 20
+_HTTPS_LINK = URLValidator(schemes=["https"])
+# Control, surrogate, format (zero width, direction overrides, a byte
+# order mark), and line and paragraph separator characters. A link may
+# hold none of them, nor any whitespace.
+_LINK_REFUSED_CATEGORIES = frozenset({"Cc", "Cs", "Cf", "Zl", "Zp"})
+# Control characters and lone surrogates, as the models refuse them.
+_TEXT_REFUSED_CATEGORIES = frozenset({"Cc", "Cs"})
+# A note may have line breaks and tabs.
+NOTE_ALLOWED: Final = frozenset({"\n", "\r", "\t"})
+
+
+def new_domain_token() -> str:
+    """A random token for a new request's domain check (#373): 43 URL-safe
+    characters, which fits ``domain_token``. The Organizer publishes it;
+    it proves nothing about a person and is not personal data."""
+    return secrets.token_urlsafe(32)
+
+
+def has_refused_characters(value: str, allowed: frozenset[str] = frozenset()) -> bool:
+    """Whether ``value`` holds a control character or a lone surrogate
+    outside ``allowed``. The API schema and ``request_verification`` both
+    use it, so the two cannot disagree."""
+    return any(
+        unicodedata.category(char) in _TEXT_REFUSED_CATEGORIES and char not in allowed
+        for char in value
+    )
+
+
+def https_link(value: object) -> str | None:
+    """``value`` trimmed when it is an ``https`` link of at most
+    ``LINK_MAX_LENGTH`` characters with an ASCII host (an internationalized
+    host in its punycode form) and no user name or password, holding no
+    whitespace and no control, format, or separator character anywhere;
+    else None."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if not value or len(value) > LINK_MAX_LENGTH:
+        return None
+    if any(
+        char.isspace() or unicodedata.category(char) in _LINK_REFUSED_CATEGORIES
+        for char in value
+    ):
+        return None
+    try:
+        parts = urlsplit(value)
+        if not parts.netloc.isascii():
+            return None
+        _HTTPS_LINK(value)
+    except (ValidationError, ValueError):
+        return None
+    if parts.scheme != "https" or not parts.hostname:
+        return None
+    if parts.username is not None or parts.password is not None:
+        return None
+    return value
+
+
+def free_text_ok(
+    value: str, *, max_length: int, allowed: frozenset[str] = frozenset()
+) -> bool:
+    """Whether ``value`` is already trimmed, at most ``max_length``
+    characters, and free of refused characters outside ``allowed``: the
+    schema's rule for the note and the platform name."""
+    return (
+        value == value.strip()
+        and len(value) <= max_length
+        and not has_refused_characters(value, allowed)
+    )
+
+
+# The free-text fields Account deletion blanks: each may name the person.
+FREE_TEXT_FIELDS = ("statement", "website", "platform_name", "note")
 
 
 class NotAllowedToCloseRequest(PermissionError):
@@ -76,29 +186,107 @@ def close_verification_request(
 
 
 def close_open_verification_requests(
-    organizer: Organizer, *, actor: "_User", reason: str
+    organizer: Organizer, *, actor: "_User", reason: str, evidence_level: str
 ) -> int:
     """Close the open request on ``organizer`` as verified; return how many.
 
     For ``apps.clubs.services``: call inside the transaction that holds
     the Organizer row's lock, after it verified the Organizer.
+    ``evidence_level`` is the level the verify accepted, stored on the
+    request (``accepted_evidence_level``), not in the close event.
     """
     requests = OrganizerVerificationRequest.objects.select_for_update().filter(
         organizer_id=organizer.pk, closed_at__isnull=True
     )
     count = 0
     for request in requests.order_by("pk"):
+        request.accepted_evidence_level = evidence_level
+        request.save(update_fields=["accepted_evidence_level"])
         _close(request, actor=actor, reason=reason, rule=RULE_VERIFIED)
         count += 1
     return count
 
 
-def blank_statements(organizer_id: int) -> None:
-    """Clear every statement on the Organizer (Account deletion, under its
-    Organizer lock). The statement may describe the person."""
-    OrganizerVerificationRequest.objects.filter(organizer_id=organizer_id).exclude(
-        statement=""
-    ).update(statement="")
+def _named_codes(request: OrganizerVerificationRequest) -> list[str]:
+    codes = request.club_codes if isinstance(request.club_codes, list) else []
+    return [code for code in codes if isinstance(code, str)]
+
+
+def granted_club_codes(request: OrganizerVerificationRequest) -> set[str]:
+    """The OPEN Codes of the Clubs named on ``request`` that have a current
+    Club Organizer Grant to its Organizer, read by code. A grant from a
+    Club the request does not name does not count (#372)."""
+    return set(
+        ClubOrganizerGrant.objects.filter(
+            organizer_id=request.organizer_id,
+            club__public_code__in=_named_codes(request),
+        ).values_list("club__public_code", flat=True)
+    )
+
+
+def shared_admin_codes(request: OrganizerVerificationRequest) -> set[str]:
+    """The OPEN Codes of the named Clubs one of whose admins (a Club Role)
+    is also a member of the request's Organizer, so a moderator sees a
+    grant the Organizer may have made itself. Information for the
+    checklist only: it changes no evidence level."""
+    members = OrganizerMember.objects.filter(organizer_id=request.organizer_id).values(
+        "account_id"
+    )
+    return set(
+        ClubRole.objects.filter(
+            club__public_code__in=_named_codes(request), account_id__in=members
+        ).values_list("club__public_code", flat=True)
+    )
+
+
+def evidence_problem(
+    request: OrganizerVerificationRequest, evidence_level: str
+) -> str | None:
+    """What ``request`` lacks for ``evidence_level``, as fixed text, or
+    None when it meets it.
+
+    Basic: at least one event link, all three attestations, and a current
+    grant from a Club the request names. Strong: basic, plus a passed
+    domain check (#373, ``apps.clubs.verification_checks``).
+    """
+    if not request.event_links:
+        return NO_LISTING_MESSAGE
+    if not (
+        request.attests_honest_results
+        and request.attests_no_players_under_13
+        and request.attests_void_and_unverify
+    ):
+        return NO_ATTESTATIONS_MESSAGE
+    if not granted_club_codes(request):
+        return NO_GRANT_MESSAGE
+    if (
+        evidence_level == EvidenceLevel.STRONG
+        and request.domain_check != CheckState.PASSED
+    ):
+        return NO_DOMAIN_CHECK_MESSAGE
+    return None
+
+
+def evidence_level_met(request: OrganizerVerificationRequest) -> EvidenceLevel | None:
+    """The highest evidence level ``request`` meets now, or None when it
+    meets neither (not enough to verify)."""
+    for level in (EvidenceLevel.STRONG, EvidenceLevel.BASIC):
+        if evidence_problem(request, level) is None:
+            return level
+    return None
+
+
+def blank_free_text(organizer_id: int) -> None:
+    """Clear the free text of every request on the Organizer (Account
+    deletion, under its Organizer lock): the old statement, the website,
+    the event links, the platform name, the note, and the listing check
+    results. Each may describe or name the person."""
+    requests = OrganizerVerificationRequest.objects.filter(organizer_id=organizer_id)
+    for name in FREE_TEXT_FIELDS:
+        requests.exclude(**{name: ""}).update(**{name: ""})
+    # The listing check results may hold the links (#373).
+    for name in ("event_links", "listing_results"):
+        requests.exclude(**{name: []}).update(**{name: []})
 
 
 def _close(

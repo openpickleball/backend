@@ -93,7 +93,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `WEBAUTHN_RP_ID` | The passkey relying party ID (ADR 0056). Default `openpb.org`. | no | no | `example.org` | default |
 | `WEBAUTHN_ALLOWED_ORIGINS` | Exact origins passkeys may be used from, https with DEBUG off. Empty means `FRONTEND_URL`. | no | no | `https://app.example.org` | default |
 | `OPEN_PUBLIC_PROFILE_URL` | The base of the rating lookup's `profile_url`. Default `https://app.openpb.org/players/`. | no | no | `https://app.example.org/players/` | default |
-| `SECURITY_TXT_CONTACT` | The contact in `/.well-known/security.txt`. Default `mailto:info@openpb.org`. | no | no | `mailto:security@example.org` | default |
+| `SECURITY_TXT_CONTACT` | The contact in `/.well-known/security.txt`. Default `mailto:security@openpb.org`. | no | no | `mailto:security@example.org` | default |
 | `SECURITY_TXT_CANONICAL` | The canonical URL in `/.well-known/security.txt`. Empty means the request's URL. | no | no | `https://api.example.org/.well-known/security.txt` | default |
 | `EMAIL_BACKEND` | Django email backend path (ADR 0016). Empty with DEBUG on prints to the console. | DEBUG off | no | `anymail.backends.resend.EmailBackend` | spec |
 | `RESEND_API_KEY` | Resend's API key, read when `EMAIL_BACKEND` is Resend's. | Resend, DEBUG off | yes | `<Resend API key>` | console |
@@ -107,6 +107,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `API_DATA_EXPORT_THROTTLE_PER_DAY` | Data export requests per Account per day (ADR 0051). Default 3. | no | no | `3` | default |
 | `API_ORGANIZER_INVITE_THROTTLE_PER_DAY` | Organizer invites per Account per day (ADR 0054). Default 20. | no | no | `20` | default |
 | `API_CLUB_INVITE_THROTTLE_PER_DAY` | Club admin invites per Account per day (ADR 0055). Default 20. | no | no | `20` | default |
+| `API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR` | Evidence check runs per Organizer per hour (#373), counted after the admin check. Default 5. | no | no | `5` | default |
 | `PASSWORD_MIN_LENGTH` | The shortest password allowed, 8 to 128 (ADR 0047). Default 8. | no | no | `8` | default |
 | `PASSWORD_BREACH_TIMEOUT_SECONDS` | The longest wait on the breached password check, 1 to 10. Default 3. | no | no | `3` | default |
 | `SESSION_MAX_AGE_DAYS` | A signed-in session's lifetime. Default 30. | no | no | `30` | default |
@@ -125,6 +126,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `UNUSUAL_SUBMISSION_PLAYER_DAILY_MATCHES` | Unusual submission flag: a player's matches on one date (ADR 0052). Default 30. | no | no | `30` | default |
 | `ORGANIZER_TRIAL_MATCHES` | Confirmed matches a new Organizer's trial needs before it ends (ADR 0064). Default 25. | no | no | `25` | default |
 | `ORGANIZER_TRIAL_DAYS` | Days since verification before a new Organizer's trial can end (ADR 0064). Default 30. | no | no | `30` | default |
+| `ORGANIZER_TRIAL_DAYS_BASIC` | The shortest trial, in days, for an Organizer verified on basic evidence (#372, ADR 0064); at least `ORGANIZER_TRIAL_DAYS`. Default 90. | no | no | `90` | default |
 | `ORGANIZER_REVIEW_WINDOW_DAYS` | Days back the moderator review counts disputes and flags. Default 90. | no | no | `90` | default |
 | `ORGANIZER_CREATE_LIMIT_PER_ACCOUNT` | Organizers an Account may be an admin of. Default 5. | no | no | `5` | default |
 | `ORGANIZER_OPEN_INVITES_LIMIT` | Unexpired invites an Organizer may have. Default 50. | no | no | `50` | default |

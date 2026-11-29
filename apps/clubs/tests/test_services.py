@@ -17,13 +17,20 @@ from apps.clubs.services import (
     unverify_organizer,
     verify_organizer,
 )
+from apps.clubs.tests.factories import qualify_for_verify
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
 pytestmark = pytest.mark.django_db
 
-FIELDS = ["verified_at", "verified_by", "trial_ended_at", "trial_days"]
+FIELDS = [
+    "verified_at",
+    "verified_by",
+    "trial_ended_at",
+    "trial_days",
+    "evidence_level",
+]
 REASON = "Made-up reason: checked the organizer's documents."
 
 
@@ -64,7 +71,10 @@ def test_verify_sets_fields_and_records_one_event(organizer: Organizer) -> None:
     actor = _verifier()
     before = timezone.now()
 
-    result = verify_organizer(organizer, actor=actor, reason=REASON)
+    qualify_for_verify(organizer)
+    result = verify_organizer(
+        organizer, actor=actor, reason=REASON, evidence_level="basic"
+    )
 
     assert result is organizer
     assert organizer.is_verified is True
@@ -83,6 +93,7 @@ def test_verify_sets_fields_and_records_one_event(organizer: Organizer) -> None:
         "verified_by": None,
         "trial_ended_at": None,
         "trial_days": None,
+        "evidence_level": "",
     }
     # As the audit log stores it (to the millisecond).
     assert event.after == snapshot(stored, FIELDS)
@@ -93,7 +104,8 @@ def test_verify_sets_fields_and_records_one_event(organizer: Organizer) -> None:
 def test_superuser_can_verify(organizer: Organizer) -> None:
     actor = UserFactory.create(is_staff=True, is_superuser=True)
 
-    verify_organizer(organizer, actor=actor)
+    qualify_for_verify(organizer)
+    verify_organizer(organizer, actor=actor, evidence_level="basic")
 
     assert organizer.is_verified is True
     assert len(_events()) == 1
@@ -121,6 +133,7 @@ def test_unverify_clears_fields_and_records_one_event() -> None:
         "verified_by": None,
         "trial_ended_at": None,
         "trial_days": None,
+        "evidence_level": "",
     }
     assert event.reason == REASON
 
@@ -155,8 +168,9 @@ def test_verify_refuses_actor_without_permission(
 ) -> None:
     actor = make_actor()
 
+    qualify_for_verify(organizer)
     with pytest.raises(NotAllowedToVerify):
-        verify_organizer(organizer, actor=actor)  # type: ignore[arg-type]
+        verify_organizer(organizer, actor=actor, evidence_level="basic")  # type: ignore[arg-type]
 
     stored = Organizer.objects.get(pk=organizer.pk)
     assert (stored.verified_at, stored.verified_by_id) == (None, None)
@@ -191,8 +205,9 @@ def test_member_cannot_verify_own_organizer(
     )
     OrganizerMember.objects.create(organizer=organizer, account=actor, role=role)
 
+    qualify_for_verify(organizer)
     with pytest.raises(NotAllowedToVerify):
-        verify_organizer(organizer, actor=actor)
+        verify_organizer(organizer, actor=actor, evidence_level="basic")
 
     stored = Organizer.objects.get(pk=organizer.pk)
     assert stored.is_verified is False
@@ -219,7 +234,8 @@ def test_member_of_another_organizer_can_verify(organizer: Organizer) -> None:
     other = Organizer.objects.create(name="Made-up Other Events")
     OrganizerMember.objects.create(organizer=other, account=actor, role="admin")
 
-    verify_organizer(organizer, actor=actor)
+    qualify_for_verify(organizer)
+    verify_organizer(organizer, actor=actor, evidence_level="basic")
 
     assert organizer.is_verified is True
 
@@ -227,10 +243,12 @@ def test_member_of_another_organizer_can_verify(organizer: Organizer) -> None:
 def test_verifying_twice_records_one_event(organizer: Organizer) -> None:
     first = _verifier()
     second = _verifier()
-    verify_organizer(organizer, actor=first)
+    qualify_for_verify(organizer)
+    verify_organizer(organizer, actor=first, evidence_level="basic")
     verified_at = organizer.verified_at
 
-    verify_organizer(organizer, actor=second)
+    qualify_for_verify(organizer)
+    verify_organizer(organizer, actor=second, evidence_level="basic")
 
     stored = Organizer.objects.get(pk=organizer.pk)
     assert stored.verified_at == verified_at
@@ -243,9 +261,11 @@ def test_verifying_with_a_stale_instance_records_one_event(
 ) -> None:
     stale = Organizer.objects.get(pk=organizer.pk)
     actor = _verifier()
-    verify_organizer(organizer, actor=actor)
+    qualify_for_verify(organizer)
+    verify_organizer(organizer, actor=actor, evidence_level="basic")
 
-    verify_organizer(stale, actor=_verifier())
+    qualify_for_verify(stale)
+    verify_organizer(stale, actor=_verifier(), evidence_level="basic")
 
     assert len(_events()) == 1
     # The stale instance now shows the stored state.
@@ -265,7 +285,8 @@ def test_unverifying_an_unverified_organizer_records_nothing(
 def test_verify_then_unverify_records_two_events(organizer: Organizer) -> None:
     actor = _verifier()
 
-    verify_organizer(organizer, actor=actor)
+    qualify_for_verify(organizer)
+    verify_organizer(organizer, actor=actor, evidence_level="basic")
     unverify_organizer(organizer, actor=actor)
 
     assert [event.action for event in _events()] == [
@@ -276,6 +297,8 @@ def test_verify_then_unverify_records_two_events(organizer: Organizer) -> None:
 
 def test_unsaved_organizer_is_refused() -> None:
     with pytest.raises(Organizer.DoesNotExist):
-        verify_organizer(Organizer(name="Made-up Events"), actor=_verifier())
+        verify_organizer(
+            Organizer(name="Made-up Events"), actor=_verifier(), evidence_level="basic"
+        )
 
     assert _events() == []

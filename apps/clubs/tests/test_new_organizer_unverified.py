@@ -7,6 +7,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditEvent
 from apps.clubs.models import Organizer
 from apps.clubs.services import verify_organizer
+from apps.clubs.tests.factories import qualify_for_verify
 from apps.public_ids.models import IssuedCode
 
 pytestmark = pytest.mark.django_db
@@ -15,7 +16,8 @@ pytestmark = pytest.mark.django_db
 def test_copy_of_verified_organizer_is_refused() -> None:
     verifier = UserFactory.create(is_staff=True, is_superuser=True)
     organizer = Organizer.objects.create(name="Made-up Events")
-    verify_organizer(organizer, actor=verifier)
+    qualify_for_verify(organizer)
+    verify_organizer(organizer, actor=verifier, evidence_level="basic")
     codes = IssuedCode.objects.count()
     events = AuditEvent.objects.count()
 
