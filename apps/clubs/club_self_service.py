@@ -101,9 +101,12 @@ LAST_ADMIN_MESSAGE: Final = (
 )
 ALREADY_ADMIN_MESSAGE: Final = "You are already an admin of this club."
 ALREADY_GRANTED_MESSAGE: Final = "This club already allows that organizer."
+# One text for every reason (issue #157): naming the reason would tell a
+# Club admin that a player chose the Club as their home club, even a
+# player who keeps it private.
 NAMED_RENAME_MESSAGE: Final = (
-    "A club with events, recorded matches, or players who chose it as their "
-    "home club cannot be renamed here. Ask OPEN staff to rename it."
+    "This club's name is in use and cannot be changed here. "
+    "Ask OPEN staff to rename it."
 )
 # The profile fields an admin may change, in a fixed order.
 PROFILE_FIELDS: Final = ("name", "city", "region")
@@ -208,7 +211,9 @@ def update_club(
     Event or Match names the Club, or any Player has it as their home
     club (issue #157): participants see the name on recorded matches and
     players chose it by name, so staff rename it in the admin. City and
-    region may still change. The check reads committed Events, Matches,
+    region may still change. The refusal's text is the same whatever the
+    reason, so it never tells an admin that a player chose the Club as
+    their home club. The check reads committed Events, Matches,
     and home clubs under the Club lock. A home club is set only while
     its Club is held ``FOR KEY SHARE``, so a new one waits for the rename
     (``apps.players.services._hold_club``). Nothing on the Event or match
