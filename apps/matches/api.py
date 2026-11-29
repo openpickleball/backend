@@ -61,6 +61,14 @@ the player played in that nobody on their team has confirmed yet
 Account's own Player, so it never shows another player's matches. An
 Account with no Player gets an empty page.
 
+Every match the signed-in Account's Player played in is at
+/api/v1/me/matches (``list_my_matches``, #338), filtered by any of the
+repeated ``show`` values (``workflow.MyMatchState``): needs-you, waiting,
+disputed, on-hold, confirmed, voided. The states may overlap, several
+values combine as "any of", and each match is listed once
+(``workflow.my_matches``, in SQL, with no check per row). It reads only
+the Account's own Player, so it shows nothing its own history does not.
+
 Each service runs in its own transaction, never inside another one: their
 advisory locks last until the outermost transaction ends. The one
 exception is ``create_match``, which confirms the match it just recorded
@@ -100,7 +108,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.http import Http404, HttpRequest
-from ninja import File, Form, Router, Status, UploadedFile
+from ninja import Field, File, Form, Query, Router, Schema, Status, UploadedFile
 from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
 from ninja.pagination import paginate
@@ -737,6 +745,61 @@ def list_matches_awaiting_confirmation(request: HttpRequest) -> QuerySet[Match]:
     if player is None:
         return Match.objects.none()
     return with_match_details(workflow.awaiting_confirmation(player)).order_by(
+        "-played_on", "-created_at", "-pk"
+    )
+
+
+class MyMatchesQuery(Schema):
+    """The ``show`` filter of ``list_my_matches``: repeat it for several
+    values (``?show=needs-you&show=disputed``)."""
+
+    show: list[workflow.MyMatchState] = Field(
+        default_factory=list,
+        description=(
+            "Which of your matches to list. Repeat it to list matches in any "
+            "of several states. Leave it out to list all your matches."
+        ),
+    )
+
+
+@me_router.get(
+    "/matches",
+    response={200: list[MatchOut]},
+    operation_id="list_my_matches",
+)
+@paginate(MatchHistoryPagination)
+def list_my_matches(
+    request: HttpRequest, filters: Query[MyMatchesQuery]
+) -> QuerySet[Match]:
+    """The matches you played in, newest first, filtered by state.
+
+    Without show, every match you played in is listed, whatever its
+    status. Each show value picks matches in one state:
+
+    - needs-you: you have something to do. The match is pending and
+      nobody on your team has confirmed it yet, or it is held as a
+      possible duplicate and nobody on your team has vouched for it. Only
+      a match with no Event and no Club, or one recorded during its
+      organizer's trial, is ever held for you to vouch for.
+    - waiting: the match is pending, your team has confirmed it, and the
+      other team has not yet.
+    - disputed: the match is disputed.
+    - on-hold: a possible duplicate hold keeps the match from counting,
+      whoever may vouch for it.
+    - confirmed: the match is confirmed. A confirmed match can also be on
+      hold.
+    - voided: the match is voided.
+
+    Repeat show to combine values: a match in any of them is listed. A
+    match in more than one state is listed once, and count is the number
+    of matches listed. An unknown value gets a 422. Only matches you
+    played in are listed. An Account with no player gets an empty page.
+    """
+    viewer = request_account(request)
+    player = Player.objects.filter(account=viewer).first()
+    if player is None:
+        return Match.objects.none()
+    return with_match_details(workflow.my_matches(player, filters.show)).order_by(
         "-played_on", "-created_at", "-pk"
     )
 
