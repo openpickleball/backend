@@ -70,7 +70,7 @@ from ninja.pagination import paginate
 
 from apps.matches.api import request_account
 from apps.matches.models import MatchParticipant, MatchStatus, RatingFormat
-from apps.players.models import Player
+from apps.players.models import Player, Visibility
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
 from apps.ratings.freshness import rating_freshness
@@ -198,10 +198,15 @@ def _visible_match(player: Player, viewer: "_User") -> Combinable:
         )
     if not player.privacy.visible_to("match_history_visibility", viewer):
         return Value(None, output_field=CharField())
+    # Their current ratings and their rating history must both be shown
+    # to the viewer: the code dates a rating the delta lets it solve for.
+    history_shown = Q(player__account_id=viewer.pk) | Q(
+        player__privacy__rating_history_visibility=Visibility.SIGNED_IN
+    )
     hidden_rating = (
         MatchParticipant.objects.filter(match=OuterRef("match"))
         .exclude(player=player)
-        .exclude(rating_shown_to(viewer))
+        .exclude(rating_shown_to(viewer) & history_shown)
     )
     return Case(
         When(
