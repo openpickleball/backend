@@ -12,7 +12,7 @@ Code, only when the viewer may see that Match (issue #359): the caller
 passes the code it may show, or None (``apps.ratings.api``: never for a
 replay or removed row; for another Account only for a live update from a
 singles Match confirmed now, while the player's match history and the
-opponent's current rating are shown to it).
+opponent's current ratings and rating history are shown to it).
 
 ``PlayerStatsOut`` is a player's stats per rating format (issue #359):
 plain counts, sums, and means of stored game scores and stored ratings,
@@ -122,8 +122,8 @@ class RatingHistoryItemOut(Schema):
             "replay or removed row. The player always sees it. Anyone else "
             "sees it only for a live update from a singles match that is "
             "confirmed now, while the player's match history is shown to "
-            "them and the opponent's current rating is shown to them too; "
-            "otherwise it is null. A doubles match's code is never shown to "
+            "them and the opponent's current ratings and rating history are "
+            "both shown to them too; otherwise it is null. A doubles match's code is never shown to "
             "anyone else."
         )
     )

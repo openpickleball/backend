@@ -25,10 +25,11 @@ Match in the player's match history (``list_player_matches``): always for
 the player; for another Account only while ``match_history_visibility``
 shows it to them, the Match is confirmed now, it is a singles Match (a
 doubles Match's rating format names its players' gender divisions, ADR
-0024), and the viewer may see every other player's current rating in it
-(``apps.ratings.stats.rating_shown_to``; the delta, the scores, and the
-public engine config would let it solve for a hidden one). Otherwise
-``match`` is null; the stored ``delta`` is still shown.
+0024), and the viewer may see both every other player's current ratings
+(``apps.ratings.stats.rating_shown_to``) and their rating history (the
+delta, the scores, and the public engine config would let it solve for
+their rating at the match date). Otherwise ``match`` is null; the stored
+``delta`` is still shown.
 
 A player's stats (``get_player_stats``, issue #359) follow the player's
 ``stats_visibility`` the same way, with the same 404. They count counted
@@ -158,7 +159,8 @@ def list_player_rating_history(
     player always sees the match code. Anyone else sees it only for a
     live update from a singles match that is confirmed now, while the
     player's match history is shown to them and the opponent's current
-    rating is shown to them too; otherwise it is null. A doubles match's
+    ratings and rating history are both shown to them too; otherwise it
+    is null. A doubles match's
     code is never shown to anyone else, since its rating format names the
     players' gender divisions. A replay or removed row names neither.
     """
@@ -183,12 +185,14 @@ def _visible_match(player: Player, viewer: "_User") -> Combinable:
     The player sees every live update's code. Another Account sees one
     only as ``list_player_matches`` shows that match to it: while the
     player's match history is shown to it, and only for a confirmed
-    match. And only for a singles match: a doubles match's rating format names its
-    players' gender divisions (ADR 0024), which the match history would
-    then tie to its four players. And only when it may see every other
-    player's current rating in that match (``rating_shown_to``): the
-    delta and values, the scores, and the public engine config would let
-    it solve for a hidden one.
+    match. And only for a singles match: a doubles match's rating format
+    names its players' gender divisions (ADR 0024), which the match
+    history would then tie to its four players. And only when it may see
+    both every other player's current ratings (``rating_shown_to``) and
+    their rating history: the delta and values, the scores, and the
+    public engine config would let it solve for their rating at the match
+    date. An adult's current ratings are always shown, but their rating
+    history can be private.
     """
     live = Q(kind=RatingChangeKind.LIVE_UPDATE)
     code = F("match__public_code")

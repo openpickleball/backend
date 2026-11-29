@@ -4169,7 +4169,7 @@
                 "type": "null"
               }
             ],
-            "description": "The OPEN Code of the match behind a live update. Null for a replay or removed row. The player always sees it. Anyone else sees it only for a live update from a singles match that is confirmed now, while the player's match history is shown to them and the opponent's current rating is shown to them too; otherwise it is null. A doubles match's code is never shown to anyone else.",
+            "description": "The OPEN Code of the match behind a live update. Null for a replay or removed row. The player always sees it. Anyone else sees it only for a live update from a singles match that is confirmed now, while the player's match history is shown to them and the opponent's current ratings and rating history are both shown to them too; otherwise it is null. A doubles match's code is never shown to anyone else.",
             "title": "Match"
           },
           "provisional": {
@@ -10928,7 +10928,7 @@
     },
     "/api/v1/players/{code}/rating-history": {
       "get": {
-        "description": "Every change to a player's ratings, in every rating format, newest\nfirst.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. The player always sees their own history.\nAnyone else signed in sees it only when the player's rating history\nsetting is signed-in players, and gets 404, as for an unknown code,\nwhen it is private or the player's Account is inactive.\n\nA live update names the match behind it and the change it made. The\nplayer always sees the match code. Anyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nplayer's match history is shown to them and the opponent's current\nrating is shown to them too; otherwise it is null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.",
+        "description": "Every change to a player's ratings, in every rating format, newest\nfirst.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. The player always sees their own history.\nAnyone else signed in sees it only when the player's rating history\nsetting is signed-in players, and gets 404, as for an unknown code,\nwhen it is private or the player's Account is inactive.\n\nA live update names the match behind it and the change it made. The\nplayer always sees the match code. Anyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nplayer's match history is shown to them and the opponent's current\nratings and rating history are both shown to them too; otherwise it\nis null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.",
         "operationId": "list_player_rating_history",
         "parameters": [
           {

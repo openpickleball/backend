@@ -17,8 +17,9 @@ see that player's current ratings (``rating_visibility``, as
 ``PlayerPrivacy.visible_to`` decides it, in SQL): the viewer's own Player,
 or a Player shown to signed-in players whose Account is active. So a mean
 never reveals a rating the viewer could not look up.
-``rating_shown_to()`` is that rule; the rating history uses it too, to
-hide a match code next to an opponent's hidden rating.
+``rating_shown_to()`` is that rule; the rating history uses it too, with
+the opponent's rating history setting, to hide a match code next to an
+opponent's hidden rating.
 
 Another Account gets those means only while it may see the player's
 match history (``match_history_visibility``), which names the partners
