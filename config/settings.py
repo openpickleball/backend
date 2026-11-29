@@ -826,7 +826,8 @@ MIDDLEWARE = [
     # it covers every other middleware and every response.
     "config.request_id.RequestIdMiddleware",
     # The Content Security Policy, Permissions-Policy, and X-Frame-Options
-    # headers (ADR 0040). First, so every response gets them: static files,
+    # headers (ADR 0040). Right after the request ID, which returns no
+    # response of its own, so every response gets them: static files,
     # redirects, CORS preflights, health probe answers, and the 413s below
     # included.
     "csp.middleware.CSPMiddleware",

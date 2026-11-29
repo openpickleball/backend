@@ -1,0 +1,46 @@
+# 0076. Structured logs, request IDs, and a worker heartbeat
+
+- Status: Proposed
+- Date: 2026-11-29
+
+This answers issue #66.
+
+## Context
+
+App Platform keeps each component's stdout and stderr as runtime logs. Before this, those logs were plain text in several formats: Django's defaults, gunicorn's own lines on stderr, and Celery's worker and beat lines. A line could not be tied to the request or task that wrote it, and a search could not pick out a field. Django also logged personal data: a 404 to `/api/v1/nope/ann@example.com` logged `Not Found: /api/v1/nope/ann@example.com`, and `runserver` logged request lines with their query strings.
+
+Logs must hold no personal data or secrets (hard rule 1, ADR 0009). Sentry already scrubs what it sends (`config/sentry.py`, #65), but the runtime logs had no such step.
+
+Nothing showed whether a worker was still running tasks. The Operations page (#141, ADR 0066) shows which queues a worker consumes at the moment of the page load, but not whether tasks have run lately, and nothing alerts on a stopped worker without a person looking.
+
+## Decision
+
+- **One JSON object per line, on stdout.** `config/logging.py` holds `JsonFormatter` and `StdoutHandler`. The `LOGGING` setting sends every record through them from the root logger. The fields are an allowlist: `time` (UTC, ISO 8601), `level`, `logger`, `message`, and, when present, `request_id`, `task_name`, `task_id`, `queue`, `status_code`, `exc_type`, and `stack`. No `extra` attribute is written: Django passes the request object as one.
+- **Scrubbed messages.** The message goes through `config.sentry.scrub_text`, the same patterns Sentry's hooks use, so emails, bearer tokens, `name=value` secrets, and IP addresses are replaced. A message whose arguments do not fit its template is written as the template only, since logging's own error report would print the arguments.
+- **Exceptions without their text.** An exception gives its class name (`exc_type`) and its frames (`stack`, each `file:line in function`). Its message, its local variables, and its source lines are never written: driver errors name hosts, and a validation error can quote input. Stack info is not written.
+- **No query strings.** `QueryStringFilter` on `django.server` drops query strings from `runserver`'s request lines. Django's own 4xx and 5xx lines carry the path only.
+- **Django's handlers removed.** The `django` and `django.server` loggers have no handlers of their own, so their records reach the root handler once, as JSON. This also removes Django's admin error email, which would carry request details.
+- **Request IDs.** `config/request_id.py` holds `RequestIdMiddleware`, first in `MIDDLEWARE`. It makes a new UUID4 (hex) for every request and never takes one from the client, which could forge or reuse it. The ID is on every record logged while the request is handled and in the `X-Request-ID` response header, so a person can find a request's lines from a response. The context is reset after the response. It returns no response of its own, so the header middlewares that ADR 0040 puts first now come right after it, and every response still carries their headers. Django logs a 4xx or 5xx response that no exception produced only after the middleware chain returns, so the middleware logs it first with Django's `log_response`, which then skips it.
+- **Celery uses the same setup.** A `setup_logging` receiver in `config/celery.py` applies `settings.LOGGING`, so Celery sets up no logging of its own, does not replace the root handlers, and does not send stdout to a logger. `task_prerun` and `task_postrun` receivers put the task's name, id, and queue (the delivery's routing key, which is the queue name in OPEN's queue declarations) on every record logged inside the task.
+- **gunicorn's own lines.** `gunicorn.conf.py` sets `logger_class` to `config.gunicorn_logging.JsonErrorLogger`, which sends gunicorn's error log (boot, worker starts and exits, errors) through the same formatter to stdout. The access log stays off: its lines carry query strings, and the app logs every 4xx and 5xx response itself. When the README's client IP check turns it on for a moment, it keeps gunicorn's plain format, which the check reads.
+- **No new dependency and no new environment variable.** The formatter uses the standard library. The log level is INFO, fixed in settings.
+- **A worker heartbeat.** The beat entry `worker-heartbeat` sends the task `config.heartbeat` every 5 minutes on the `default` queue, with `expire_seconds` 300 so a missed run is dropped. The task stores the current UTC time in the cache under one fixed key for 7 days. It takes no arguments and returns nothing, so a second run is harmless. The Operations page shows "Last worker heartbeat" with its time and age, "late" when it is older than 15 minutes, "none yet" when there is none, and "unavailable" when the cache read fails. Like every beat entry, it is also a Sentry cron monitor (#65), so a stopped worker or beat shows as a failed monitor where Sentry is on.
+- **Health checks unchanged.** The readiness and liveness checks in `.do/production.yaml` (#61, ADR 0042) stay as they are, and their responses stay coarse.
+
+## Consequences
+
+- Every log line in the runtime logs parses as JSON and can be searched by field. A request's lines are found by its `X-Request-ID`, and a task's by its `task_id`.
+- `scrub_text` can remove more than needed: its email pattern takes a path in front of an address, and it replaces every IPv4 address. That is accepted.
+- A log line no longer has an exception's message. Finding why an exception happened needs Sentry (where it is on, with its own scrubbing) or reproducing it.
+- Celery's worker and beat still print their startup banner to stdout in plain text. It is not a log record and holds no personal data (the broker URL's password is masked). `--quiet` would hide it; the deploy commands are unchanged.
+- The heartbeat shares the Valkey database with the cache and the broker. Clearing the cache drops it, and the page shows "none yet" until the next run.
+- Alerts on App Platform metrics and on failed deploys are not built here: they wait for the deploy workflow (#63). The public status page is #139.
+- The readiness check's database query is still not bounded. Behind PgBouncer in transaction mode, a cancel request for a client waiting in PgBouncer's queue is dropped and a `statement_timeout` never reaches Postgres, so no simple bound exists. It stays open in #66.
+
+## Alternatives considered
+
+- **A JSON logging package.** It would add a dependency for about 50 lines, and it would still need OPEN's allowlist and scrubbing.
+- **Logging `extra` fields generally.** Simpler to extend, but Django and libraries pass the request and other objects that way. An allowlist cannot leak a field added later.
+- **Taking the request ID from a proxy header.** A client could set it and forge or collide with another request's ID. A header the platform sets could be added later as a separate field.
+- **A heartbeat in the database.** It would survive a cache clear, but would add a model or a write to the ledger database every 5 minutes for a value only the Operations page reads.
+- **`logconfig_dict` in `gunicorn.conf.py`.** gunicorn turns its access log on whenever one is set, and configuring the access logger to stay silent also removes the handler `--access-logfile` adds, which the client IP check needs.
