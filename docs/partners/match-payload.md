@@ -4,7 +4,7 @@ This page describes the one schema a partner uses to send OPEN a match (#80). A 
 
 The code is `apps/matches/submission_format.py`. This page and that module change together.
 
-The single endpoint (#32) and the bulk endpoint (#72) are not live yet. The schemas are published now so partners can build against them. This page moves to the partner docs site (#184) after the legal review of the partner terms (#81).
+The single endpoint (#32) and the bulk endpoint (#72) are not live yet. The schemas are published now so partners can build against them. This page moves to the partner docs site (#184) after the legal review (#81).
 
 ## Version
 
@@ -24,18 +24,18 @@ All three record each match through the same service, so the same score checks a
 
 | Field | Type | Required | Default | Rules |
 | --- | --- | --- | --- | --- |
-| `external_id` | string | Yes | none | Your own ID for the match. 1 to 128 characters, no control characters, no space at either end. Unique per partner application. |
-| `event` | string | Yes | none | The Event's OPEN Code, such as `E-4K2M-8Q7R`. The Event must belong to the verified Organizer you submit for. |
-| `club` | string or null | No | null | A Club's OPEN Code. The Club must have granted the Event's Organizer the right to name it. |
+| `external_id` | string | Yes | none | Your own ID for the match. 1 to 128 characters, with no control character and no space at either end. Unique per partner application. |
+| `event` | string | Yes | none | The Event's OPEN Code, such as `E-3W1Y-K8BB`. The Event must belong to the verified Organizer you submit for. |
+| `club` | string or null | No | null | A Club's OPEN Code. The Club must have granted the Event's Organizer the right to name it. An empty string is an unknown Club: leave `club` out or send null for none. |
 | `played_on` | string | Yes | none | The date played, as `YYYY-MM-DD`. Not in the future, and within the Event's dates. |
 | `location` | string | No | `""` | A place's name, such as a court or park. At most 200 characters. Never a street address. |
 | `format` | string | Yes | none | `singles` or `doubles`. |
 | `scoring_type` | string or null | No | `side_out` | `side_out` or `rally`. |
 | `best_of` | integer or null | No | inferred | 1, 3, or 5. Left out, OPEN works it out from the games. |
 | `game_target` | integer or null | No | 11 | 11, 15, or 21. One target for the whole match. |
-| `team_a` | list of player references | Yes | none | One player for singles, two for doubles. At most 10 entries are read. |
+| `team_a` | list of player references | Yes | none | One player for singles, two for doubles. More than 10 entries are refused. |
 | `team_b` | list of player references | Yes | none | The same as `team_a`. |
-| `games` | list of game scores | Yes | none | Each item is `{"team_a": <points>, "team_b": <points>}`, in order of play. 1 to 5 games. At most 20 entries are read. |
+| `games` | list of game scores | Yes | none | Each item is `{"team_a": <points>, "team_b": <points>}`, in order of play. 1 to 5 games. More than 20 entries are refused. |
 | `event_label` | string | No | `""` | A short label, such as a round. At most 200 characters. |
 | `bracket_label` | string | No | `""` | A bracket or division name. At most 200 characters. |
 
@@ -46,7 +46,7 @@ OPEN ignores any other key. You can send your existing payload's extra keys, and
 Each entry in `team_a` and `team_b` names one player with exactly one of these keys:
 
 - `code`: the player's OPEN Code, such as `P-Z06Z-RMX0`. Case, spaces, and hyphens do not matter, and the `P-` prefix may be left out.
-- `platform_player_id`: your own ID for the player, 1 to 128 characters. It finds a player only through a confirmed link between your ID and an OPEN player (#82). Until that feature lands, every `platform_player_id` fails with `unmapped_player`.
+- `platform_player_id`: your own ID for the player, 1 to 128 characters, with no control character and no space at either end. It finds a player only through a confirmed link between your ID and an OPEN player (#82). Until that feature lands, every `platform_player_id` fails with `unmapped_player`.
 
 An entry with both keys, or neither, is refused.
 
@@ -80,18 +80,20 @@ A recorded match returns `SubmittedMatchOut`:
 - `games`: each game's `number`, `team_a`, and `team_b`.
 - `created_at`: when OPEN recorded the match.
 
+Sometimes your match is already in OPEN as a pending match the players reported themselves, with the same players, date, and scores. Then your submission confirms that match instead of adding a new one. The response shows that match as OPEN stored it: its own `external_id`, which may be empty, its own `event`, which may be null, and its own team order. Nothing else from your submission is stored. The endpoints (#32, #72) tell you when this happens.
+
 ## Errors
 
 Every error body is an `ErrorResponse`: `code`, `message`, and `errors`, a list of `{field, code, message}` items. A message never repeats a value you sent.
 
-- **422, `validation_error`.** One item per problem. `field` is the path in the body, such as `body.games.1` or `body.team_b.0`. Common codes: `unknown_player` (no player has this OPEN Code), `unmapped_player` (no confirmed link for this platform player ID), `unknown_event`, `unknown_club`, `player_reference`, `team_size`, `too_many_games`, `no_games`, `cannot_infer`, `target_not_reached`, `future_date`, and `outside_event_dates`.
+- **422, `validation_error`.** One item per problem. `field` is the path in the body, such as `body.games.1` or `body.team_b.0`. Common codes: `unknown_player` (no player has this OPEN Code), `unmapped_player` (no confirmed link for this platform player ID), `unknown_event`, `unknown_club`, `player_reference`, `team_size`, `too_many_games`, `no_games`, `cannot_infer`, `target_not_reached`, `future_date`, and `outside_event_dates`. A refused `external_id` or `platform_player_id` gets `blank`, `whitespace`, `invalid` (a control character), or `too_long`. A refused `location` or label gets `invalid` or `too_long`, and a list over its limit gets `too_long`.
 - **409, `duplicate_match`.** One item. Field `match` with code `duplicate_match` when the same teams, date, and scores were already recorded, or field `external_id` with code `duplicate_external_id` when your application already used that `external_id`. The item has `existing_code`, the earlier match's OPEN Code, when you may know it. A repeated `external_id` always names it.
-- **403, `forbidden`.** Your application may not submit this match. The message never says which rule refused it.
-- **Bulk (#72).** Each match that fails is reported as a `SubmissionFailureOut`: your `external_id` (null when the item had none OPEN could read) and the same `code`, `message`, and `errors` the single endpoint would return. Each match is recorded on its own, so one failure does not stop the others.
+- **403, `forbidden`.** Your application may not submit this match. The message never says which rule refused it. The Event, Club, and player codes are looked up first, so an unknown code is a 422 even when your application may not submit the match.
+- **Bulk (#72).** Each match that fails is reported as a `SubmissionFailureOut`: your `external_id` (null when the item had none OPEN could read) and the same `code`, `message`, and `errors` the single endpoint would return. Each match is recorded on its own, so one failure does not stop the others. The field paths in a bulk failure are set by the bulk endpoint (#72), not by this format.
 
 ## What OPEN never asks for
 
-The format has no field for payment status, entitlements, memberships, subscriptions, player names, or birthdates. OPEN is free, and whether a player paid for anything has no place in a rating (hard rule 7). A test pins the exact field list.
+The format has no field for payment status, entitlements, memberships, subscriptions, player names, or birthdates. OPEN is free, and whether a player paid for anything has no place in a rating, per OPEN's charter. A test pins the exact field list.
 
 ## Differences from a typical standard external rating system payload
 
@@ -104,7 +106,7 @@ Partners who already send matches to a standard external rating system will find
 - **An Event is required.** OPEN trusts a match because a verified Organizer stands behind it, and the Event says which Organizer (ADR 0021). A match with a Club and no Event is refused.
 - **Scoring type and game target are fields with defaults.** They are not implied by the event or a separate setting. The game target is one value for the whole match (decision F15).
 - **Best-of is optional.** OPEN infers it from the games when you leave it out, with one documented rule.
-- **Your match ID is unique per application.** Sending the same `external_id` again is a 409 that names the earlier match, not a second copy (decision F2). This makes a retry safe.
+- **Your match ID is unique per application.** Sending the same `external_id` again is a 409 that names the earlier match, not a second copy (decision F2). This makes a retry safe. One exception: when your submission confirmed a match the players reported themselves (see Responses), that match does not carry your `external_id`, so a retry is refused as a duplicate match instead (409 `duplicate_match`). It is still never counted twice, but that 409 may carry no `existing_code`.
 - **Dates are ISO 8601.** `played_on` is `YYYY-MM-DD`, with no time or time zone.
 - **Unknown keys are ignored.** You can send extra keys without an error.
 - **Scoring type goes to the rating engine as is.** OPEN passes it to the engine through its adapter (`apps/ratings/engine_adapter.py`). OPEN does no rating math of its own.
