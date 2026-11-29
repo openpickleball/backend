@@ -177,8 +177,9 @@ def update_club(request: HttpRequest, code: ClubCode, payload: ClubUpdateIn) -> 
 
     A field left out or null is not changed. Anyone else, and an unknown
     code, gets the same 404. 409 for a new name once any Event or
-    recorded match names the Club: players see the name on those
-    matches, so OPEN staff rename it. The city and region may still
+    recorded match names the Club, or any player has chosen it as their
+    home club: players see the name on those matches and chose the Club
+    by it, so OPEN staff rename it. The city and region may still
     change.
     """
     account = _mfa_admin(request)

@@ -1,11 +1,12 @@
-"""A Club named on Events or recorded matches is not renamed by its admins
-(#230).
+"""A Club named on Events or recorded matches, or chosen as a home club,
+is not renamed by its admins (#230, #157).
 
 Participants see a Club's name on trusted, recorded matches and Events,
 so a Club admin's rename would change that text with no review, as a
 verified Organizer's rename would (ADR 0054). While any Event or Match
-names the Club, ``update_club`` refuses a change of ``name`` with
-``Conflict`` (409); city and region may still change. Made-up data
+names the Club, or any Player has it as their home club (whatever
+their privacy settings), ``update_club`` refuses a change of ``name``
+with ``Conflict`` (409); city and region may still change. Made-up data
 only.
 """
 
@@ -31,12 +32,14 @@ from apps.clubs.tests.factories import (
 )
 from apps.events.tests.factories import EventFactory
 from apps.matches.tests.factories import MatchFactory
+from apps.players.models import Visibility
+from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
 
 RENAME_REFUSED = (
-    "A club with events or recorded matches cannot be renamed here. "
-    "Ask OPEN staff to rename it."
+    "A club with events, recorded matches, or players who chose it as their "
+    "home club cannot be renamed here. Ask OPEN staff to rename it."
 )
 
 
@@ -69,7 +72,24 @@ def _with_match() -> Club:
     return club
 
 
-@pytest.mark.parametrize("make", [_with_event, _with_match])
+def _with_home_player() -> Club:
+    club = ClubFactory.create(name="Made-up Named Courts")
+    PlayerFactory.create(home_club=club)
+    return club
+
+
+def _with_private_home_player() -> Club:
+    club = _with_home_player()
+    privacy = club.home_players.get().privacy
+    privacy.home_club_visibility = Visibility.PRIVATE
+    privacy.save(update_fields=["home_club_visibility"])
+    return club
+
+
+@pytest.mark.parametrize(
+    "make",
+    [_with_event, _with_match, _with_home_player, _with_private_home_player],
+)
 def test_a_rename_is_refused_while_the_club_is_named(
     make: Callable[[], Club],
 ) -> None:
@@ -120,3 +140,13 @@ def test_the_api_answers_409_with_fixed_text() -> None:
 
     assert response.status_code == 409
     assert response.json()["message"] == RENAME_REFUSED
+
+
+def test_a_rename_passes_once_the_last_home_club_link_is_gone() -> None:
+    club = _with_home_player()
+    admin = _admin_of(club)
+    club.home_players.update(home_club=None)
+
+    assert update_club(club.pk, actor=admin, name="Made-up New Name") is True
+    club.refresh_from_db()
+    assert club.name == "Made-up New Name"
