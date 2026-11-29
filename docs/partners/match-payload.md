@@ -72,7 +72,7 @@ The response shows the values OPEN stored, with these applied.
 A recorded match returns `SubmittedMatchOut`:
 
 - `code`: the match's OPEN Code.
-- `external_id`: your ID, as you sent it.
+- `external_id`: your ID, as OPEN stored it.
 - `status`: `confirmed` for a match from a verified Organizer, or `pending` while that Organizer is in its trial period.
 - `held`: true while a possible duplicate holds the match from counting.
 - `event`, `club`, `played_on`, `location`, `format`, `scoring_type`, `best_of`, `game_target`, `event_label`, `bracket_label`: the stored values.
@@ -80,7 +80,7 @@ A recorded match returns `SubmittedMatchOut`:
 - `games`: each game's `number`, `team_a`, and `team_b`.
 - `created_at`: when OPEN recorded the match.
 
-Sometimes your match is already in OPEN as a pending match the players reported themselves, with the same players, date, and scores. Then your submission confirms that match instead of adding a new one. The response shows that match as OPEN stored it: its own `external_id`, which may be empty, its own `event`, which may be null, and its own team order. Nothing else from your submission is stored. The endpoints (#32, #72) tell you when this happens.
+Sometimes your match is already in OPEN as a pending match the players reported themselves, with the same players, date, and scores. Then a single submission confirms that match instead of adding a new one. A player's own report is the only pending match a partner submission can confirm: a match pending in an Organizer's trial period is refused as a duplicate instead. So in this case the response shows the players' match as OPEN stored it: `external_id` is empty, `event` and `club` are null, and the teams are in the players' order. Nothing else from your submission is stored. The endpoints (#32, #72) tell you when this happens. A submission in a bulk request never confirms a match this way: it is refused as a duplicate match.
 
 ## Errors
 
@@ -88,7 +88,7 @@ Every error body is an `ErrorResponse`: `code`, `message`, and `errors`, a list 
 
 - **422, `validation_error`.** One item per problem. `field` is the path in the body, such as `body.games.1` or `body.team_b.0`. Common codes: `unknown_player` (no player has this OPEN Code), `unmapped_player` (no confirmed link for this platform player ID), `unknown_event`, `unknown_club`, `player_reference`, `team_size`, `too_many_games`, `no_games`, `cannot_infer`, `target_not_reached`, `future_date`, and `outside_event_dates`. A refused `external_id` or `platform_player_id` gets `blank`, `whitespace`, `invalid` (a control character), or `too_long`. A refused `location` or label gets `invalid` or `too_long`, and a list over its limit gets `too_long`.
 - **409, `duplicate_match`.** One item. Field `match` with code `duplicate_match` when the same teams, date, and scores were already recorded, or field `external_id` with code `duplicate_external_id` when your application already used that `external_id`. The item has `existing_code`, the earlier match's OPEN Code, when you may know it. A repeated `external_id` always names it.
-- **403, `forbidden`.** Your application may not submit this match. The message never says which rule refused it. The Event, Club, and player codes are looked up first, so an unknown code is a 422 even when your application may not submit the match.
+- **403, `forbidden`.** Your application may not submit this match, for example for this Event. The message never says which rule refused it. An unknown Event, Club, or player code is a 422. The endpoints (#32, #72) decide the order of these checks.
 - **Bulk (#72).** Each match that fails is reported as a `SubmissionFailureOut`: your `external_id` (null when the item had none OPEN could read) and the same `code`, `message`, and `errors` the single endpoint would return. Each match is recorded on its own, so one failure does not stop the others. The field paths in a bulk failure are set by the bulk endpoint (#72), not by this format.
 
 ## What OPEN never asks for
@@ -106,7 +106,7 @@ Partners who already send matches to a standard external rating system will find
 - **An Event is required.** OPEN trusts a match because a verified Organizer stands behind it, and the Event says which Organizer (ADR 0021). A match with a Club and no Event is refused.
 - **Scoring type and game target are fields with defaults.** They are not implied by the event or a separate setting. The game target is one value for the whole match (decision F15).
 - **Best-of is optional.** OPEN infers it from the games when you leave it out, with one documented rule.
-- **Your match ID is unique per application.** Sending the same `external_id` again is a 409 that names the earlier match, not a second copy (decision F2). This makes a retry safe. One exception: when your submission confirmed a match the players reported themselves (see Responses), that match does not carry your `external_id`, so a retry is refused as a duplicate match instead (409 `duplicate_match`). It is still never counted twice, but that 409 may carry no `existing_code`.
+- **Your match ID is unique per application.** Sending the same `external_id` again is a 409 that names the earlier match, not a second copy (decision F2). This makes a retry safe. One exception: when your submission confirmed a match the players reported themselves (see Responses), that match does not carry your `external_id`. Sending the same match again as a single submission then returns that same match again, as confirmed, with nothing new stored. Sending it again in a bulk request fails that item as a duplicate match (code `duplicate_match`, the 409 body) with no `existing_code`, since your application did not submit that match. Either way it is never counted twice.
 - **Dates are ISO 8601.** `played_on` is `YYYY-MM-DD`, with no time or time zone.
 - **Unknown keys are ignored.** You can send extra keys without an error.
 - **Scoring type goes to the rating engine as is.** OPEN passes it to the engine through its adapter (`apps/ratings/engine_adapter.py`). OPEN does no rating math of its own.
