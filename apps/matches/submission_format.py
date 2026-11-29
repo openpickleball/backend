@@ -1,0 +1,517 @@
+"""The open submission format, version 1 (#80).
+
+This is the one documented schema every partner integration uses to send
+a match: the single submission endpoint (#32), the bulk endpoint (#72),
+and, through its own column map, the CSV upload (#71). The partner doc is
+``docs/partners/match-payload.md``; change it in the same change as any
+field here.
+
+The API path version (``/api/v1/``) carries the format version. A
+breaking change is a new format version in a new module, never a change
+to the meaning of a field here. Adding an optional field is not breaking.
+
+Every path records through ``record_match()``, so through
+``validate_match()``: this module only parses the payload, resolves its
+references (``resolve_submission``), and passes its fields on
+(``record_submission``). It holds no score rule of its own.
+
+Hooks for later issues:
+
+- #32 mounts the single endpoint: parse ``MatchSubmissionIn``, call
+  ``resolve_submission`` and ``record_submission`` in its own transaction,
+  locate issues under ``body`` with ``located()``, and answer with
+  ``submitted_match_out()``.
+- #72 mounts the bulk endpoint: the same per match, each in its own
+  transaction with one ``SubmissionBatch``, reporting a failure as
+  ``SubmissionFailureOut``.
+- #82 passes a ``PlatformPlayerResolver`` that reads the application's
+  confirmed platform ID mappings. Until then ``no_platform_mapping``
+  resolves none.
+
+No field carries a row id, a player's name, a birthdate, payment status,
+or an entitlement. Unknown keys are ignored, so a platform can send the
+extra keys of its existing payload.
+"""
+
+import unicodedata
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import TYPE_CHECKING, Annotated, Self
+
+from django.core.exceptions import ImproperlyConfigured
+from django.db import models
+from ninja import Schema
+from pydantic import AfterValidator, BeforeValidator, Field, model_validator
+from pydantic_core import PydanticCustomError
+
+from apps.clubs.models import Club
+from apps.events.models import Event
+from apps.matches.models import (
+    BestOf,
+    GameTarget,
+    Match,
+    MatchFormat,
+    MatchParticipant,
+    MatchStatus,
+    ScoringType,
+    SubmissionBatch,
+    Team,
+)
+from apps.matches.schemas import (
+    MAX_TEAM_ENTRIES,
+    GameOut,
+    GameScores,
+    _at_most,
+)
+from apps.matches.services import (
+    MatchIssue,
+    MatchValidationError,
+    RecordedMatch,
+    record_match,
+)
+from apps.players.models import Player
+from apps.public_ids.codes import CodeType, normalize
+from config.api_errors import FieldError
+
+if TYPE_CHECKING:
+    from apps.partners.models import PartnerApplication
+
+SUBMISSION_FORMAT_VERSION = 1
+
+
+def _max_length(name: str) -> int:
+    """The ``Match`` field's own length limit, so it is never retyped."""
+    field = Match._meta.get_field(name)
+    if not isinstance(field, models.CharField) or field.max_length is None:
+        raise ImproperlyConfigured(f"Match.{name} is not a limited text field.")
+    return field.max_length
+
+
+EXTERNAL_ID_MAX = _max_length("external_id")
+LOCATION_MAX = _max_length("location")
+EVENT_LABEL_MAX = _max_length("event_label")
+BRACKET_LABEL_MAX = _max_length("bracket_label")
+PLATFORM_PLAYER_ID_MAX = 128
+
+UNKNOWN_PLAYER_MESSAGE = "No player has this OPEN Code."
+UNMAPPED_PLAYER_MESSAGE = (
+    "No confirmed mapping links this platform player ID to an OPEN player."
+)
+UNKNOWN_EVENT_MESSAGE = "No event has this OPEN Code."
+UNKNOWN_CLUB_MESSAGE = "No club has this OPEN Code."
+PLAYER_REFERENCE_MESSAGE = (
+    "Give exactly one of an OPEN player code or a platform player ID."
+)
+
+# Control characters and lone surrogates. Postgres refuses a NUL in text,
+# which would be a 500.
+_REFUSED_CATEGORIES = frozenset({"Cc", "Cs"})
+
+
+def _has_control(value: str) -> bool:
+    return any(unicodedata.category(char) in _REFUSED_CATEGORIES for char in value)
+
+
+def _identifier(label: str, limit: int) -> Callable[[str], str]:
+    """A check for a partner's identifier, with fixed text.
+
+    It refuses a control character, a blank value, leading or trailing
+    whitespace (the ``external_id`` check constraint refuses it too), and a
+    value over ``limit`` characters. No message repeats the value.
+    """
+
+    def check(value: str) -> str:
+        if _has_control(value):
+            raise PydanticCustomError(
+                "invalid", f"The {label} has a character not allowed."
+            )
+        if not value.strip():
+            raise PydanticCustomError("blank", f"Enter the {label}.")
+        if value != value.strip():
+            raise PydanticCustomError(
+                "whitespace", f"The {label} may not start or end with a space."
+            )
+        if len(value) > limit:
+            raise PydanticCustomError(
+                "too_long", f"Enter a {label} of at most {limit} characters."
+            )
+        return value
+
+    return check
+
+
+def _optional_text(label: str, limit: int) -> Callable[[str], str]:
+    """A check for optional free text: no control character, at most
+    ``limit`` characters. No message repeats the value."""
+
+    def check(value: str) -> str:
+        if _has_control(value):
+            raise PydanticCustomError(
+                "invalid", f"The {label} has a character not allowed."
+            )
+        if len(value) > limit:
+            raise PydanticCustomError(
+                "too_long", f"Enter a {label} of at most {limit} characters."
+            )
+        return value
+
+    return check
+
+
+ExternalId = Annotated[
+    str,
+    AfterValidator(_identifier("external ID", EXTERNAL_ID_MAX)),
+    Field(json_schema_extra={"minLength": 1, "maxLength": EXTERNAL_ID_MAX}),
+]
+PlatformPlayerId = Annotated[
+    str,
+    AfterValidator(_identifier("platform player ID", PLATFORM_PLAYER_ID_MAX)),
+    Field(json_schema_extra={"minLength": 1, "maxLength": PLATFORM_PLAYER_ID_MAX}),
+]
+LocationText = Annotated[
+    str,
+    AfterValidator(_optional_text("location", LOCATION_MAX)),
+    Field(json_schema_extra={"maxLength": LOCATION_MAX}),
+]
+EventLabelText = Annotated[
+    str,
+    AfterValidator(_optional_text("event label", EVENT_LABEL_MAX)),
+    Field(json_schema_extra={"maxLength": EVENT_LABEL_MAX}),
+]
+BracketLabelText = Annotated[
+    str,
+    AfterValidator(_optional_text("bracket label", BRACKET_LABEL_MAX)),
+    Field(json_schema_extra={"maxLength": BRACKET_LABEL_MAX}),
+]
+
+
+class PlayerRefIn(Schema):
+    """One player: exactly one of an OPEN player code (``code``) or the
+    platform's own player ID (``platform_player_id``). A platform ID finds
+    a player only through a confirmed mapping (#82); a name never finds or
+    creates a player (decision F5)."""
+
+    code: str | None = None
+    platform_player_id: PlatformPlayerId | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> Self:
+        if (self.code is None) == (self.platform_player_id is None):
+            raise PydanticCustomError("player_reference", PLAYER_REFERENCE_MESSAGE)
+        return self
+
+
+PlayerRefs = Annotated[
+    list[PlayerRefIn],
+    BeforeValidator(
+        _at_most(
+            MAX_TEAM_ENTRIES, f"Enter at most {MAX_TEAM_ENTRIES} players for a team."
+        )
+    ),
+    Field(json_schema_extra={"maxItems": MAX_TEAM_ENTRIES}),
+]
+
+
+class MatchSubmissionIn(Schema):
+    """A partner's match, in the open submission format, version 1.
+
+    ``external_id`` is the partner's own identifier for the match, unique
+    per application. ``event`` is the Event's OPEN Code: every partner
+    submission names one (ADR 0021). ``club`` is a Club's OPEN Code. A
+    missing scoring type means side-out, a missing game target 11, and a
+    missing best-of is inferred from the games. Each team is a list of
+    player references; each game the points each team won. The field
+    names are ``record_match()``'s argument names, so its issues name the
+    payload fields.
+    """
+
+    external_id: ExternalId
+    event: str
+    club: str | None = None
+    played_on: date
+    location: LocationText = ""
+    format: MatchFormat
+    scoring_type: ScoringType | None = None
+    best_of: BestOf | None = None
+    game_target: GameTarget | None = None
+    team_a: PlayerRefs
+    team_b: PlayerRefs
+    games: GameScores
+    event_label: EventLabelText = ""
+    bracket_label: BracketLabelText = ""
+
+
+PlatformPlayerResolver = Callable[[str], Player | None]
+
+
+def no_platform_mapping(platform_player_id: str) -> Player | None:
+    """Until #82: no platform ID resolves, so each fails its match with
+    ``unmapped_player``."""
+    return None
+
+
+@dataclass(frozen=True)
+class ResolvedSubmission:
+    """A submission's records: its Event, Club, and each team's Players."""
+
+    event: Event
+    club: Club | None
+    team_a: tuple[Player, ...]
+    team_b: tuple[Player, ...]
+
+
+_TEAMS = ("team_a", "team_b")
+
+
+def resolve_submission(
+    submission: MatchSubmissionIn,
+    *,
+    resolve_platform_player: PlatformPlayerResolver = no_platform_mapping,
+) -> ResolvedSubmission:
+    """Find the Event, Club, and Players a submission names.
+
+    Raises one ``MatchValidationError`` with every issue, each with fixed
+    text that never repeats a submitted value. Field paths are relative to
+    the submission (``event``, ``club``, ``team_a.0``); the caller puts
+    them under its own prefix with ``located()`` (``body`` for the single
+    endpoint, the item's place for bulk).
+
+    An OPEN code no active Account's Player has is ``unknown_player``
+    (ADR 0048); a platform ID with no mapping, or one that maps to a
+    Player whose Account is inactive, is ``unmapped_player``.
+
+    This runs before ``record_match()``'s permission check, so it reveals
+    only whether a code exists. Player and Event codes are already shown
+    on matches; #32 decides whether to answer an unknown Event with 403
+    instead.
+    """
+    issues: list[MatchIssue] = []
+
+    event_code = normalize(submission.event, CodeType.EVENT)
+    event = (
+        Event.objects.filter(public_code=event_code).first()
+        if event_code is not None
+        else None
+    )
+    if event is None:
+        issues.append(MatchIssue("event", "unknown_event", UNKNOWN_EVENT_MESSAGE))
+
+    club: Club | None = None
+    if submission.club is not None:
+        club_code = normalize(submission.club, CodeType.CLUB)
+        club = (
+            Club.objects.filter(public_code=club_code).first()
+            if club_code is not None
+            else None
+        )
+        if club is None:
+            issues.append(MatchIssue("club", "unknown_club", UNKNOWN_CLUB_MESSAGE))
+
+    refs: dict[str, list[PlayerRefIn]] = {
+        "team_a": submission.team_a,
+        "team_b": submission.team_b,
+    }
+    codes = {
+        (team, index): normalize(ref.code, CodeType.PLAYER)
+        for team in _TEAMS
+        for index, ref in enumerate(refs[team])
+        if ref.code is not None
+    }
+    wanted = {code for code in codes.values() if code is not None}
+    by_code = {
+        player.public_code: player
+        for player in Player.objects.filter(
+            public_code__in=wanted, account__is_active=True
+        )
+    }
+    mapped = {
+        (team, index): resolve_platform_player(ref.platform_player_id)
+        for team in _TEAMS
+        for index, ref in enumerate(refs[team])
+        if ref.platform_player_id is not None
+    }
+    active = set(
+        Player.objects.filter(
+            pk__in=[player.pk for player in mapped.values() if player is not None],
+            account__is_active=True,
+        ).values_list("pk", flat=True)
+    )
+
+    teams: dict[str, list[Player]] = {team: [] for team in _TEAMS}
+    for team in _TEAMS:
+        for index in range(len(refs[team])):
+            key = (team, index)
+            if key in codes:
+                code = codes[key]
+                found = by_code.get(code) if code is not None else None
+                if found is None:
+                    issues.append(
+                        MatchIssue(
+                            f"{team}.{index}", "unknown_player", UNKNOWN_PLAYER_MESSAGE
+                        )
+                    )
+                else:
+                    teams[team].append(found)
+            else:
+                player = mapped[key]
+                if player is None or player.pk not in active:
+                    issues.append(
+                        MatchIssue(
+                            f"{team}.{index}",
+                            "unmapped_player",
+                            UNMAPPED_PLAYER_MESSAGE,
+                        )
+                    )
+                else:
+                    teams[team].append(player)
+
+    if issues or event is None:
+        raise MatchValidationError(issues)
+    return ResolvedSubmission(
+        event=event,
+        club=club,
+        team_a=tuple(teams["team_a"]),
+        team_b=tuple(teams["team_b"]),
+    )
+
+
+def located(error: MatchValidationError, prefix: str) -> MatchValidationError:
+    """The same issues with each field path under ``prefix`` (such as
+    ``body``)."""
+    return MatchValidationError(
+        [
+            MatchIssue(f"{prefix}.{issue.field}", issue.code, issue.message)
+            for issue in error.issues
+        ]
+    )
+
+
+def record_submission(
+    submission: MatchSubmissionIn,
+    resolved: ResolvedSubmission,
+    *,
+    submitted_by_application: "PartnerApplication",
+    submission_batch: SubmissionBatch | None = None,
+) -> RecordedMatch:
+    """Record ``submission`` through ``record_match()`` (so
+    ``validate_match()``) with every payload field.
+
+    Raises what ``record_match()`` raises: ``MatchPermissionDenied`` first,
+    then ``MatchValidationError`` or ``DuplicateMatchError``. Call it in
+    its own transaction, never several times inside one outer
+    ``transaction.atomic()`` (CLAUDE.md, Matches).
+    """
+    return record_match(
+        format=submission.format,
+        team_a=resolved.team_a,
+        team_b=resolved.team_b,
+        games=[(game.team_a, game.team_b) for game in submission.games],
+        played_on=submission.played_on,
+        best_of=submission.best_of,
+        game_target=submission.game_target,
+        scoring_type=submission.scoring_type,
+        submitted_by_application=submitted_by_application,
+        external_id=submission.external_id,
+        event=resolved.event,
+        club=resolved.club,
+        location=submission.location,
+        event_label=submission.event_label,
+        bracket_label=submission.bracket_label,
+        submission_batch=submission_batch,
+    )
+
+
+class PlayerRefOut(Schema):
+    """A player in a submitted match.
+
+    ``code`` is the player's OPEN Code, null when the player is hidden
+    (#32 decides which players, such as players aged 13 to 17 or one whose
+    Account is inactive). ``platform_player_id`` is the application's own
+    ID for the player when it has a confirmed mapping (#82), else null.
+    """
+
+    code: str | None
+    platform_player_id: str | None
+
+
+class SubmittedMatchOut(Schema):
+    """A match a partner submitted, as OPEN recorded it.
+
+    ``code`` is the match's OPEN Code. ``held`` is true while an open
+    possible duplicate flag holds it from counting. ``scoring_type``,
+    ``best_of``, and ``game_target`` are the values OPEN stored, with the
+    defaults and inference applied.
+    """
+
+    code: str
+    external_id: str
+    status: MatchStatus
+    held: bool
+    event: str
+    club: str | None
+    played_on: date
+    location: str
+    format: MatchFormat
+    scoring_type: ScoringType
+    best_of: BestOf
+    game_target: GameTarget
+    team_a: list[PlayerRefOut]
+    team_b: list[PlayerRefOut]
+    games: list[GameOut]
+    event_label: str
+    bracket_label: str
+    created_at: datetime
+
+
+def submitted_match_out(
+    match: Match,
+    *,
+    held: bool,
+    player_ref: Callable[[MatchParticipant], PlayerRefOut],
+) -> SubmittedMatchOut:
+    """The response for a submitted ``match``.
+
+    Reads ``match.participants`` (in row order) and ``match.games`` (in
+    game order), and the Event and Club, so load the match with them
+    (``select_related("event", "club")`` and the participants' players
+    prefetched) to keep the query count fixed. ``player_ref`` shows each
+    participant.
+    """
+    participants = sorted(match.participants.all(), key=lambda p: p.pk)
+    games = sorted(match.games.all(), key=lambda g: g.game_number)
+    event = match.event
+    return SubmittedMatchOut(
+        code=match.public_code,
+        external_id=match.external_id,
+        status=MatchStatus(match.status),
+        held=held,
+        event=event.public_code if event is not None else "",
+        club=match.club.public_code if match.club is not None else None,
+        played_on=match.played_on,
+        location=match.location,
+        format=MatchFormat(match.format),
+        scoring_type=ScoringType(match.scoring_type),
+        best_of=BestOf(match.best_of),
+        game_target=GameTarget(match.game_target),
+        team_a=[player_ref(p) for p in participants if p.team == Team.A],
+        team_b=[player_ref(p) for p in participants if p.team == Team.B],
+        games=[
+            GameOut(number=g.game_number, team_a=g.team_a_score, team_b=g.team_b_score)
+            for g in games
+        ],
+        event_label=match.event_label,
+        bracket_label=match.bracket_label,
+        created_at=match.created_at,
+    )
+
+
+class SubmissionFailureOut(Schema):
+    """One match a bulk request (#72) could not record: the partner's
+    identifier (null when the item had no readable one) and the same error
+    body the single endpoint returns."""
+
+    external_id: str | None
+    code: str
+    message: str
+    errors: list[FieldError]

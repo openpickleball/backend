@@ -91,10 +91,33 @@ def _json_schemas(holder: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _reached(value: object, components: dict[str, Any], reached: set[str]) -> None:
+    """Add every component name ``value`` refers to, directly or not."""
+    if isinstance(value, dict):
+        ref = value.get("$ref")
+        if isinstance(ref, str) and ref.startswith(_REF_PREFIX):
+            name = ref.removeprefix(_REF_PREFIX)
+            if name not in reached:
+                reached.add(name)
+                _reached(components.get(name, {}), components, reached)
+        for child in value.values():
+            _reached(child, components, reached)
+    elif isinstance(value, list):
+        for child in value:
+            _reached(child, components, reached)
+
+
 def row_ids_in(document: dict[str, Any]) -> list[str]:
-    """Every integer id the document's operations accept or return."""
+    """Every integer id the document's operations accept or return, and
+    every one in a component schema no operation uses (one published ahead
+    of its operation, such as the submission format, #80)."""
     components = document.get("components", {}).get("schemas", {})
     found: list[str] = []
+    reached: set[str] = set()
+    _reached(document.get("paths", {}), components, reached)
+    for name, component in components.items():
+        if name not in reached:
+            _walk(component, components, f"components {name}", set(), found)
     for path, path_item in document.get("paths", {}).items():
         for method, operation in path_item.items():
             where = f"{method.upper()} {path}"
@@ -217,3 +240,25 @@ def test_the_guard_reports_integer_ids() -> None:
     )
     # The hidden operation stays hidden afterwards.
     assert "/hidden/{pk}" not in leaky_api.get_openapi_schema(path_prefix="")["paths"]
+
+
+def test_the_guard_reports_a_component_no_operation_uses() -> None:
+    document: dict[str, Any] = {
+        "paths": {},
+        "components": {
+            "schemas": {
+                "Ahead": {
+                    "properties": {
+                        "code": {"type": "string"},
+                        "owner": {"$ref": "#/components/schemas/Owner"},
+                    }
+                },
+                "Owner": {"properties": {"owner_id": {"type": "integer"}}},
+                "Fine": {"properties": {"code": {"type": "string"}}},
+            }
+        },
+    }
+
+    assert sorted(row_ids_in(document)) == sorted(
+        ["components Ahead.owner.owner_id", "components Owner.owner_id"]
+    )

@@ -2568,6 +2568,123 @@
         "title": "MatchStatus",
         "type": "string"
       },
+      "MatchSubmissionIn": {
+        "description": "A partner's match, in the open submission format, version 1.\n\n``external_id`` is the partner's own identifier for the match, unique\nper application. ``event`` is the Event's OPEN Code: every partner\nsubmission names one (ADR 0021). ``club`` is a Club's OPEN Code. A\nmissing scoring type means side-out, a missing game target 11, and a\nmissing best-of is inferred from the games. Each team is a list of\nplayer references; each game the points each team won. The field\nnames are ``record_match()``'s argument names, so its issues name the\npayload fields.",
+        "properties": {
+          "best_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BestOf"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bracket_label": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Bracket Label",
+            "type": "string"
+          },
+          "club": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Club"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "event_label": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Event Label",
+            "type": "string"
+          },
+          "external_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "External Id",
+            "type": "string"
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat"
+          },
+          "game_target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GameTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/GameScoreIn"
+            },
+            "maxItems": 20,
+            "title": "Games",
+            "type": "array"
+          },
+          "location": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Location",
+            "type": "string"
+          },
+          "played_on": {
+            "format": "date",
+            "title": "Played On",
+            "type": "string"
+          },
+          "scoring_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScoringType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "team_a": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerRefIn"
+            },
+            "maxItems": 10,
+            "title": "Team A",
+            "type": "array"
+          },
+          "team_b": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerRefIn"
+            },
+            "maxItems": 10,
+            "title": "Team B",
+            "type": "array"
+          }
+        },
+        "required": [
+          "external_id",
+          "event",
+          "played_on",
+          "format",
+          "team_a",
+          "team_b",
+          "games"
+        ],
+        "title": "MatchSubmissionIn",
+        "type": "object"
+      },
       "MatchType": {
         "description": "The match type a Match counts as (ADR 0024, ADR 0035).\n\nThe values are ``open_engine.MatchType``'s. ``record_match`` stores one\nper Match when it is recorded (``apps.matches.services.draft_match``):\nthe Event's kind, ``rec_verified`` for a Club with no Event, and\n``self_reported`` for neither. It never changes afterward, so a later\nchange of an Event's kind moves only matches recorded after it. A\ncorrection (``edit_match``) copies the type of the match it corrects.",
         "enum": [
@@ -3468,6 +3585,70 @@
         "title": "PlayerRatingsOut",
         "type": "object"
       },
+      "PlayerRefIn": {
+        "description": "One player: exactly one of an OPEN player code (``code``) or the\nplatform's own player ID (``platform_player_id``). A platform ID finds\na player only through a confirmed mapping (#82); a name never finds or\ncreates a player (decision F5).",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "platform_player_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Player Id"
+          }
+        },
+        "title": "PlayerRefIn",
+        "type": "object"
+      },
+      "PlayerRefOut": {
+        "description": "A player in a submitted match.\n\n``code`` is the player's OPEN Code, null when the player is hidden\n(#32 decides which players, such as players aged 13 to 17 or one whose\nAccount is inactive). ``platform_player_id`` is the application's own\nID for the player when it has a confirmed mapping (#82), else null.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "platform_player_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Player Id"
+          }
+        },
+        "required": [
+          "code",
+          "platform_player_id"
+        ],
+        "title": "PlayerRefOut",
+        "type": "object"
+      },
       "PlayerSearchOut": {
         "description": "The players found, best match first. No count and no paging.",
         "properties": {
@@ -4104,6 +4285,45 @@
         "title": "ScoringType",
         "type": "string"
       },
+      "SubmissionFailureOut": {
+        "description": "One match a bulk request (#72) could not record: the partner's\nidentifier (null when the item had no readable one) and the same error\nbody the single endpoint returns.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "external_id",
+          "code",
+          "message",
+          "errors"
+        ],
+        "title": "SubmissionFailureOut",
+        "type": "object"
+      },
       "SubmissionMethod": {
         "description": "How an Organizer will submit its results (#372).",
         "enum": [
@@ -4113,6 +4333,118 @@
         ],
         "title": "SubmissionMethod",
         "type": "string"
+      },
+      "SubmittedMatchOut": {
+        "description": "A match a partner submitted, as OPEN recorded it.\n\n``code`` is the match's OPEN Code. ``held`` is true while an open\npossible duplicate flag holds it from counting. ``scoring_type``,\n``best_of``, and ``game_target`` are the values OPEN stored, with the\ndefaults and inference applied.",
+        "properties": {
+          "best_of": {
+            "$ref": "#/components/schemas/BestOf"
+          },
+          "bracket_label": {
+            "title": "Bracket Label",
+            "type": "string"
+          },
+          "club": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Club"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "event_label": {
+            "title": "Event Label",
+            "type": "string"
+          },
+          "external_id": {
+            "title": "External Id",
+            "type": "string"
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat"
+          },
+          "game_target": {
+            "$ref": "#/components/schemas/GameTarget"
+          },
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/GameOut"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "held": {
+            "title": "Held",
+            "type": "boolean"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "played_on": {
+            "format": "date",
+            "title": "Played On",
+            "type": "string"
+          },
+          "scoring_type": {
+            "$ref": "#/components/schemas/ScoringType"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MatchStatus"
+          },
+          "team_a": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerRefOut"
+            },
+            "title": "Team A",
+            "type": "array"
+          },
+          "team_b": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerRefOut"
+            },
+            "title": "Team B",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "external_id",
+          "status",
+          "held",
+          "event",
+          "club",
+          "played_on",
+          "location",
+          "format",
+          "scoring_type",
+          "best_of",
+          "game_target",
+          "team_a",
+          "team_b",
+          "games",
+          "event_label",
+          "bracket_label",
+          "created_at"
+        ],
+        "title": "SubmittedMatchOut",
+        "type": "object"
       },
       "Team": {
         "description": "One side of a Match.",
