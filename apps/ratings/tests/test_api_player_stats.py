@@ -37,7 +37,7 @@ from apps.players.models import Player, Visibility
 from apps.players.services import update_privacy
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
-from apps.ratings.stats import player_stats
+from apps.ratings.stats import FormatStats, player_stats
 from apps.ratings.tests.builders import saved_match
 from apps.ratings.tests.factories import make_state
 
@@ -512,3 +512,20 @@ def test_the_request_takes_the_same_queries_however_many_matches(
 
     assert body["stats"]["doubles"]["matches_played"] == 3
     assert len(several.captured_queries) == len(one.captured_queries)
+
+
+def test_means_with_no_game_or_point_are_null() -> None:
+    found = FormatStats(
+        matches_played=1,
+        wins=0,
+        losses=0,
+        games_played=0,
+        points_won=0,
+        points_lost=0,
+        average_partner_rating=None,
+        average_opponent_rating=None,
+    )
+
+    assert found.average_points_won_per_game is None
+    assert found.average_points_lost_per_game is None
+    assert found.points_won_percentage is None
