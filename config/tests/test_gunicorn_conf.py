@@ -10,11 +10,17 @@ non-integer value stops startup with gunicorn's own error
 (test_gunicorn_startup.py runs the real gunicorn).
 """
 
+import json
+import logging
+import logging.config
 import runpy
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from django.conf import settings
+from django.utils.log import configure_logging
 
 CONF = Path(__file__).resolve().parent.parent.parent / "gunicorn.conf.py"
 
@@ -90,3 +96,68 @@ def test_bad_web_concurrency_fails_naming_the_variable(
     with pytest.raises(ValueError, match="WEB_CONCURRENCY") as error:
         _load(monkeypatch, WEB_CONCURRENCY=value)
     assert value not in str(error.value)
+
+
+# Logging (#66, ADR 0076): gunicorn's own records are JSON lines on
+# stdout, with the formatter the app uses, and there is no access log
+# (its lines would carry query strings).
+
+
+def _apply_gunicorn_logging(conf: dict[str, Any]) -> None:
+    """Apply logconfig_dict the way gunicorn's glogging.Logger.setup does."""
+    from gunicorn.glogging import CONFIG_DEFAULTS
+
+    config = CONFIG_DEFAULTS.copy()
+    config.update(conf["logconfig_dict"])
+    logging.config.dictConfig(config)
+
+
+@pytest.fixture
+def restore_logging() -> Iterator[None]:
+    yield
+    for name in ("gunicorn.error", "gunicorn.access"):
+        logger = logging.getLogger(name)
+        for handler in logger.handlers[:]:
+            logger.removeHandler(handler)
+    configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
+
+
+def test_gunicorn_logs_json_to_stdout(monkeypatch: pytest.MonkeyPatch) -> None:
+    conf = _load(monkeypatch)
+    config = conf["logconfig_dict"]
+
+    assert config["formatters"]["json"]["()"] == "config.logging.JsonFormatter"
+    assert config["handlers"]["stdout"]["class"] == "config.logging.StdoutHandler"
+    assert config["loggers"]["gunicorn.error"]["handlers"] == ["stdout"]
+    assert config["loggers"]["gunicorn.error"]["propagate"] is False
+    assert config["root"]["handlers"] == ["stdout"]
+    assert "accesslog" not in conf
+
+
+@pytest.mark.usefixtures("restore_logging")
+def test_a_gunicorn_error_record_is_a_json_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _apply_gunicorn_logging(_load(monkeypatch))
+    capsys.readouterr()
+
+    logging.getLogger("gunicorn.error").info("Booting worker with pid: %s", 42)
+
+    (line,) = capsys.readouterr().out.splitlines()
+    entry = json.loads(line)
+    assert entry["logger"] == "gunicorn.error"
+    assert entry["message"] == "Booting worker with pid: 42"
+
+
+@pytest.mark.usefixtures("restore_logging")
+def test_the_access_log_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _apply_gunicorn_logging(_load(monkeypatch))
+    capsys.readouterr()
+
+    logging.getLogger("gunicorn.access").info('"GET /?email=a@example.com" 200')
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""

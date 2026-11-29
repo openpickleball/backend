@@ -11,6 +11,11 @@ file, so a blank or non-integer value stops startup with gunicorn's own
 error. This file refuses the integers gunicorn accepts that are not a
 plain number of at least 1. Run `manage.py collectstatic --noinput`
 first, so WhiteNoise has the static files to serve.
+
+gunicorn's own records (boot, worker starts and exits, errors) are JSON
+lines on stdout, with the formatter the app uses (config/logging.py, #66,
+ADR 0076). There is no access log: its lines would carry query strings,
+and the app logs every 4xx and 5xx response itself.
 """
 
 import os
@@ -38,3 +43,27 @@ workers = _whole_number("WEB_CONCURRENCY", 2, 1, None, blank_is_unset=False)
 # gunicorn 27 opens a Unix control socket by default that accepts reload,
 # shutdown, and worker commands. Nothing uses it, so it stays off.
 control_socket_disable = True
+
+# Applied by gunicorn over its own defaults, key by key. The access log
+# logger gets no handler and does not propagate, so it writes nothing.
+logconfig_dict = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"json": {"()": "config.logging.JsonFormatter"}},
+    "handlers": {
+        "stdout": {"class": "config.logging.StdoutHandler", "formatter": "json"}
+    },
+    "root": {"level": "INFO", "handlers": ["stdout"]},
+    "loggers": {
+        "gunicorn.error": {
+            "level": "INFO",
+            "handlers": ["stdout"],
+            "propagate": False,
+        },
+        "gunicorn.access": {
+            "level": "CRITICAL",
+            "handlers": [],
+            "propagate": False,
+        },
+    },
+}
