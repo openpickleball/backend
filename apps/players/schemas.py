@@ -77,10 +77,11 @@ class PlayerCreateIn(Schema):
 
 
 _RATING_VISIBILITY = (
-    "Who may see the player's current ratings. A player who joined at 13 to "
+    "Who may see the player's current ratings and peak ratings (the window "
+    "peak and the lifetime high). A player who joined at 13 to "
     "17 starts with private and keeps it at 18 until they change it; only "
     "the player can change it to signed_in, and only from age 18. An adult's "
-    "is always signed_in: current ratings cannot be hidden. Sending the "
+    "is always signed_in: current and peak ratings cannot be hidden. Sending the "
     "stored value is always accepted."
 )
 
