@@ -30,8 +30,11 @@ to twice a limit across a window edge. Accepted.
   address, and other IPv6 addresses count by their /64 prefix, so a client
   cannot rotate addresses within its /64 to escape the limit. Whether
   App Platform replaces a ``do-connecting-ip`` header the client sent is
-  unverified until the deploy-time check on #61 passes. No public
+  unverified until the deploy-time check on #61 passes. No public API
   operation is mounted yet; none may go live until that check passes.
+  The OAuth token and revoke endpoints' throttle (``apps.partners.views``,
+  ADR 0068) already keys on ``client_ip_bucket``, so it relies on the
+  same unverified header trust.
 
 Rates are read from settings on every request, so ``override_settings``
 and a changed environment take effect at once.

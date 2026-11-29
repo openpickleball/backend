@@ -15,6 +15,7 @@ import re
 import ssl
 import warnings
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import django_stubs_ext
@@ -25,6 +26,8 @@ from cryptography.fernet import Fernet
 from csp.constants import NONE, SELF
 from django.core.exceptions import ImproperlyConfigured
 from kombu import Queue
+
+from apps.partners.scopes import SCOPE_DESCRIPTIONS
 
 # Let generic Django classes, such as UserAdmin[User], be subscripted at
 # runtime, as the type stubs expect.
@@ -147,22 +150,21 @@ def _rate(name: str, default: int) -> int:
 _MAX_SECONDS = 86400
 
 
-def _seconds(name: str, default: int, minimum: int = 1) -> int:
-    """A whole number of seconds from ``minimum`` to 86400, or ``default``
-    when unset or empty. Only ASCII digits, at most 5, checked before the
-    conversion. The error names the variable and the range and never
-    echoes the value.
+def _seconds(
+    name: str, default: int, minimum: int = 1, maximum: int = _MAX_SECONDS
+) -> int:
+    """A whole number of seconds from ``minimum`` to ``maximum`` (at most
+    86400), or ``default`` when unset or empty. Only ASCII digits, at most
+    5, checked before the conversion. The error names the variable and the
+    range and never echoes the value.
     """
     value = _raw(name).strip()
     if not value:
         return default
-    if (
-        not re.fullmatch(r"[0-9]{1,5}", value)
-        or not minimum <= int(value) <= _MAX_SECONDS
-    ):
+    if not re.fullmatch(r"[0-9]{1,5}", value) or not minimum <= int(value) <= maximum:
         raise ImproperlyConfigured(
             f"Set {name} to a whole number of seconds from {minimum} to "
-            f"{_MAX_SECONDS}, or leave it empty (see .env.example)."
+            f"{maximum}, or leave it empty (see .env.example)."
         )
     return int(value)
 
@@ -736,8 +738,36 @@ OAUTH2_PROVIDER_APPLICATION_MODEL = "partners.PartnerApplication"
 # behavior now, ahead of its 4.0 defaults: tokens hashed at rest, no
 # implicit or password grant, no plain PKCE, no token in the query string,
 # refresh token replay revokes the family, https redirect URIs only. The
-# config gates make a later insecure value fail `check --deploy`. Scopes,
-# lifetimes, and grant types are #28.
+# config gates make a later insecure value fail `check --deploy`.
+#
+# Scopes, lifetimes, and grant types (#28, ADR 0068): only client
+# credentials tokens are issued (apps.partners.oauth.ISSUED_GRANT_TYPES),
+# each with scopes from its application's Scope Set. An access token
+# lives OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS (60 to 3600, default 3600). A
+# refresh token (none is issued until #75) lives
+# OAUTH_REFRESH_TOKEN_EXPIRE_DAYS (default 30) after its access token
+# expires, so `cleartokens` removes it. The grace period stays 0, fixed
+# here: django-oauth-toolkit's check oauth2_provider.E001 refuses any
+# other value with hashed token storage.
+OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS = _seconds(
+    "OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS", 3600, minimum=60, maximum=3600
+)
+OAUTH_REFRESH_TOKEN_EXPIRE_DAYS = _days("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", 30)
+# Requests per client IP to /oauth/token/ and /oauth/revoke_token/
+# together (apps.partners.views), read on each request.
+OAUTH_TOKEN_THROTTLE_PER_MINUTE = _rate("OAUTH_TOKEN_THROTTLE_PER_MINUTE", 30)
+OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
+
+# Logging keeps Django's defaults, plus one pin: oauthlib logs the whole
+# token response, raw access and refresh tokens included, at DEBUG. Its
+# logger stays at INFO, so a DEBUG root logger or SENTRY_ENABLE_LOGS can
+# never emit a raw token (#28).
+LOGGING: dict[str, Any] = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "loggers": {"oauthlib": {"level": "INFO"}},
+}
+
 OAUTH2_PROVIDER = {
     "COMPLIANT_BCP_RFC9700_IMPLICIT_GRANT": True,
     "COMPLIANT_BCP_RFC9700_PASSWORD_GRANT": True,
@@ -751,6 +781,20 @@ OAUTH2_PROVIDER = {
     "COMPLIANT_BCP_RFC9700_PKCE_REQUIRED": True,
     "REFRESH_TOKEN_REUSE_PROTECTION": True,
     "ALLOWED_REDIRECT_URI_SCHEMES": ["https"],
+    # The scope names from apps.partners.scopes.Scope, one list for the
+    # token endpoint and PartnerAuth (#28). A token request must name its
+    # scopes: none is given by default.
+    "SCOPES": {scope.value: text for scope, text in SCOPE_DESCRIPTIONS.items()},
+    "DEFAULT_SCOPES": [],
+    "SCOPES_BACKEND_CLASS": "apps.partners.oauth.PartnerScopes",
+    "OAUTH2_VALIDATOR_CLASS": "apps.partners.oauth.PartnerOAuth2Validator",
+    # The device grant is not issued. django-oauth-toolkit's default hook
+    # here looks up the device code before the client authenticates.
+    "OAUTH_PRE_TOKEN_VALIDATION": [],
+    "ACCESS_TOKEN_EXPIRE_SECONDS": OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS,
+    "REFRESH_TOKEN_EXPIRE_SECONDS": OAUTH_REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
+    "REFRESH_TOKEN_GRACE_PERIOD_SECONDS": 0,
+    "ROTATE_REFRESH_TOKEN": True,
 }
 
 MIDDLEWARE = [

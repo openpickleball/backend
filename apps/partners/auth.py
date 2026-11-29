@@ -11,7 +11,10 @@ operation's or router's ``auth``. It accepts a request only when:
 - the token belongs to a Partner Application, and that application is
   approved (``PartnerApplication.is_approved``),
 - the token's Account, when it has one, is active, and
-- the token holds every scope the operation declares.
+- the token holds every scope the operation declares, and the
+  application's Scope Set (``apps.partners.scopes.scopes_for``) still
+  holds each of them, so a token issued before the set narrowed reaches
+  nothing the application lost (#28).
 
 It checks nothing about how the token was issued, so it works the same
 for client credentials tokens (#28) and authorization code tokens (#75).
@@ -32,7 +35,8 @@ token:
   realm="OPEN"``;
 - a token that fails any check but the scope check: the same 401, with
   ``error="invalid_token"`` in the header, whatever the reason;
-- a valid token without a declared scope: 403 ``insufficient_scope``,
+- a valid token without a declared scope, or whose application's Scope
+  Set no longer holds one: 403 ``insufficient_scope``,
   with ``error="insufficient_scope"`` and the operation's scopes in the
   header (RFC 6750, section 3.1);
 - a query string oauthlib cannot parse: 400 ``bad_request``.
@@ -60,7 +64,7 @@ from ninja.errors import HttpError
 from oauth2_provider.contrib.ninja.security import HttpOAuth2
 from oauth2_provider.oauth2_backends import get_oauthlib_core
 
-from apps.partners.scopes import Scope
+from apps.partners.scopes import Scope, scopes_for
 
 if TYPE_CHECKING:
     from apps.partners.models import PartnerApplication
@@ -198,7 +202,8 @@ class PartnerAuth(HttpOAuth2):
         account = access_token.user
         if account is not None and not account.is_active:
             return self._refuse(request, "invalid_token")
-        granted = set(access_token.scope.split())
+        # The token's scopes, capped by what the application holds now.
+        granted = set(access_token.scope.split()) & scopes_for(application)
         if not set(self.scopes) <= granted:
             raise InsufficientScope(self.scopes)
         request.user = account if account is not None else AnonymousUser()

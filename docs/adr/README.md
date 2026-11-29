@@ -115,3 +115,4 @@ Add each record here when it merges.
 - [0065. One SSRF-safe client for outbound HTTP requests](0065-outbound-http-client.md) (issue #120)
 - [0066. A read-only Operations page for staff](0066-staff-operations-page.md) (issue #141)
 - [0067. Bearer token authentication for partner operations](0067-partner-bearer-authentication.md) (issue #27)
+- [0068. Client credentials tokens: scopes, Scope Sets, and lifetimes](0068-client-credentials-scopes-and-token-lifetime.md) (issue #28)

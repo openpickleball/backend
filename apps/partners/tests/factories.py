@@ -14,6 +14,7 @@ from apps.partners.models import (
     OrganizerApplicationGrant,
     PartnerApplication,
 )
+from apps.partners.scopes import ScopeSet
 
 _faker = Faker()
 
@@ -44,20 +45,27 @@ class OrganizerApplicationGrantFactory(DjangoModelFactory[OrganizerApplicationGr
     application = SubFactory(PartnerApplicationFactory)  # type: ignore[no-untyped-call]
 
 
-def approve(application: PartnerApplication) -> PartnerApplication:
-    """Approve a saved application, for tests only.
+def approve(
+    application: PartnerApplication, scope_set: ScopeSet = ScopeSet.SUBMITTER
+) -> PartnerApplication:
+    """Approve a saved application with ``scope_set``, for tests only.
 
     It stands in for the approval service (#29), which does not exist yet.
-    It writes ``approved_at`` and ``approved_by`` through ``update_fields``,
-    the only write path the model allows. It records no Audit Event.
+    It writes ``approved_at``, ``approved_by``, and ``scope_set`` through
+    ``update_fields``, the only write path the model allows. It records no
+    Audit Event. The default Scope Set holds every scope, so a test that
+    needs fewer passes ``ScopeSet.READ_ONLY``.
     """
     application.approved_at = timezone.now()
     application.approved_by = UserFactory.create()
+    application.scope_set = scope_set
     application.save(update_fields=list(APPROVAL_FIELDS))
     return application
 
 
-def approved_application(**kwargs: Any) -> PartnerApplication:
+def approved_application(
+    scope_set: ScopeSet = ScopeSet.SUBMITTER, **kwargs: Any
+) -> PartnerApplication:
     """A new application, approved with ``approve``."""
     application: PartnerApplication = PartnerApplicationFactory.create(**kwargs)
-    return approve(application)
+    return approve(application, scope_set)

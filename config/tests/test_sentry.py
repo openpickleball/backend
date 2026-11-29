@@ -7,6 +7,7 @@ with OPEN's options and a transport that keeps every envelope in memory,
 so nothing leaves the process. Made-up data and hosts only.
 """
 
+import base64
 import io
 import json
 import logging
@@ -708,6 +709,72 @@ def test_request_spans_send_no_query_user_agent_or_headers(sentry_on: None) -> N
     assert "/api/v1/players/search" in sent
     _assert_clean(sent)
     for secret in (NAME, "Quillfeather", AGENT, "zq-device"):
+        assert secret not in sent
+
+
+# The token endpoint (#28): a client secret in the form and the Basic header.
+
+CLIENT_SECRET = "made-up-client-secret-q7z3x9"
+BASIC = base64.b64encode(f"made-up-client:{CLIENT_SECRET}".encode()).decode()
+
+
+def test_a_token_endpoint_event_loses_the_secret_and_headers() -> None:
+    event: dict[str, Any] = {
+        "level": "error",
+        "request": {
+            "method": "POST",
+            "url": "https://api.example.org/oauth/token/",
+            "data": {
+                "grant_type": "client_credentials",
+                "client_id": "made-up-client",
+                "client_secret": CLIENT_SECRET,
+            },
+            "cookies": {"sessionid": TOKEN},
+            "headers": {
+                "Host": "api.example.org",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Authorization": f"Basic {BASIC}",
+                "Cookie": f"sessionid={TOKEN}",
+            },
+        },
+        "extra": {
+            "body": f"grant_type=client_credentials&client_secret={CLIENT_SECRET}"
+        },
+    }
+
+    scrubbed = cast(dict[str, Any], open_sentry.before_send(cast(Event, event), {}))
+
+    sent = _dumped(scrubbed)
+    for secret in (CLIENT_SECRET, BASIC, TOKEN):
+        assert secret not in sent
+    assert scrubbed["request"] == {
+        "method": "POST",
+        "url": "https://api.example.org/oauth/token/",
+        "headers": {
+            "Host": "api.example.org",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+    }
+
+
+@pytest.mark.django_db
+def test_a_refused_token_request_sends_no_secret(sentry_on: None) -> None:
+    response = Client(raise_request_exception=False).post(
+        "/oauth/token/",
+        {
+            "grant_type": "client_credentials",
+            "client_id": "made-up-client",
+            "client_secret": CLIENT_SECRET,
+            "scope": "ratings:read",
+        },
+        headers={"Authorization": f"Basic {BASIC}", "Cookie": f"sessionid={TOKEN}"},
+    )
+    sentry_sdk.get_client().flush()
+
+    assert response.status_code == 401
+    assert _items("log"), "Django's request log reaches Sentry as a log"
+    sent = _everything_sent()
+    for secret in (CLIENT_SECRET, BASIC, TOKEN):
         assert secret not in sent
 
 

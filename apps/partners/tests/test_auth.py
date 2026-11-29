@@ -24,7 +24,7 @@ from oauth2_provider.models import get_access_token_model, set_token_value
 from apps.accounts.tests.factories import UserFactory
 from apps.partners.auth import PartnerAuth, partner_application
 from apps.partners.models import PartnerApplication
-from apps.partners.scopes import Scope
+from apps.partners.scopes import Scope, ScopeSet
 from apps.partners.tests.factories import (
     PartnerApplicationFactory,
     approved_application,
@@ -104,6 +104,7 @@ WRITE = "/partner-test/matches-write"
 BOTH = "/partner-test/read-and-write"
 EITHER = "/partner-test/either"
 NO_CREDENTIALS = 'Bearer realm="OPEN"'
+SECRET = "made-up-client-secret-for-tests-only"
 INVALID_TOKEN = 'Bearer realm="OPEN", error="invalid_token"'
 
 
@@ -378,22 +379,93 @@ def test_an_unknown_scope_grants_nothing(scope: str) -> None:
     assert response.json()["code"] == "insufficient_scope"
 
 
-def test_a_token_from_the_token_endpoint_holds_no_partner_scope() -> None:
-    """Until #28 defines the scopes, an issued token reaches no operation."""
-    secret = "made-up-client-secret-for-tests-only"
-    application = approved_application(client_secret=secret)
-    basic = base64.b64encode(f"{application.client_id}:{secret}".encode()).decode()
+def _issued(application: PartnerApplication, scope: str) -> str:
+    """An access token from the token endpoint, by client credentials."""
+    basic = base64.b64encode(f"{application.client_id}:{SECRET}".encode()).decode()
     issued = Client().post(
         "/oauth/token/",
-        {"grant_type": "client_credentials"},
+        {"grant_type": "client_credentials", "scope": scope},
         headers={"Authorization": f"Basic {basic}"},
     )
-    assert issued.status_code == 200
-    raw = issued.json()["access_token"]
+    assert issued.status_code == 200, issued.content
+    raw: str = issued.json()["access_token"]
+    return raw
 
-    for scope in Scope:
-        response = _get(f"/partner-test/{scope.value.replace(':', '-')}", raw)
-        assert response.status_code == 403
+
+def test_a_token_from_the_token_endpoint_reaches_its_operation() -> None:
+    """Issue #28's integration: client credentials, then a write operation."""
+    application = approved_application(client_secret=SECRET)
+    raw = _issued(application, "matches:write")
+
+    response = Client().post(WRITE, headers={"Authorization": f"Bearer {raw}"})
+
+    assert response.status_code == 200
+    assert response.json()["client_id"] == application.client_id
+    assert _get(READ, raw).status_code == 403
+
+
+def test_a_token_from_the_token_endpoint_is_refused_once_expired() -> None:
+    raw = _issued(approved_application(client_secret=SECRET), "matches:read")
+    AccessToken.objects.update(expires=timezone.now() - timedelta(seconds=1))
+
+    _assert_unauthorized(_get(READ, raw), INVALID_TOKEN, raw)
+
+
+# The application's Scope Set, checked on every request (#28).
+
+
+def _assert_insufficient_scope(response: "Response", scope: str) -> None:
+    assert response.status_code == 403
+    assert response.json()["code"] == "insufficient_scope"
+    assert response["WWW-Authenticate"] == (
+        f'Bearer realm="OPEN", error="insufficient_scope", scope="{scope}"'
+    )
+
+
+def test_a_token_scope_outside_the_scope_set_is_refused() -> None:
+    raw, _ = _token(approved_application(scope_set=ScopeSet.READ_ONLY), "matches:write")
+
+    response = Client().post(WRITE, headers={"Authorization": f"Bearer {raw}"})
+
+    _assert_insufficient_scope(response, "matches:write")
+    _assert_not_echoed(response, raw)
+
+
+def test_a_token_scope_inside_the_scope_set_is_accepted() -> None:
+    raw, _ = _token(approved_application(scope_set=ScopeSet.READ_ONLY), "ratings:read")
+
+    assert _get("/partner-test/ratings-read", raw).status_code == 200
+
+
+def test_an_approved_application_without_a_scope_set_reaches_nothing() -> None:
+    raw, _ = _token(approved_application(scope_set=ScopeSet.NONE), "ratings:read")
+
+    _assert_insufficient_scope(_get("/partner-test/ratings-read", raw), "ratings:read")
+
+
+def test_a_narrowed_scope_set_takes_effect_on_issued_tokens() -> None:
+    application = approved_application(client_secret=SECRET)
+    raw = _issued(application, "matches:write ratings:read")
+    assert (
+        Client().post(WRITE, headers={"Authorization": f"Bearer {raw}"}).status_code
+        == 200
+    )
+
+    application.scope_set = ScopeSet.READ_ONLY
+    application.save(update_fields=["scope_set"])
+
+    response = Client().post(WRITE, headers={"Authorization": f"Bearer {raw}"})
+    _assert_insufficient_scope(response, "matches:write")
+    assert _get("/partner-test/ratings-read", raw).status_code == 200
+
+
+def test_every_declared_scope_must_be_in_the_scope_set() -> None:
+    application = approved_application(scope_set=ScopeSet.READ_ONLY)
+    raw, _ = _token(application, "matches:read matches:write")
+
+    response = _get(BOTH, raw)
+
+    _assert_insufficient_scope(response, "matches:read matches:write")
 
 
 # Next to account_auth (#251).
