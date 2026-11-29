@@ -15,9 +15,9 @@ django-oauth-toolkit applies them at ``/oauth/token/``:
   one must be in the application's Scope Set (``apps.partners.scopes.scopes_for``), or it
   gets 400 ``invalid_scope``. No scope is given by default.
 - A refreshed token keeps only the original scopes the application still
-  holds. When it holds none of them, the refresh gets 400
-  ``invalid_scope`` and nothing is issued or rotated: oauthlib's refresh
-  grant never calls ``validate_scopes``.
+  holds. When it holds none of them, or the refresh names a scope twice,
+  it gets 400 ``invalid_scope`` and nothing is issued or rotated:
+  oauthlib's refresh grant never calls ``validate_scopes``.
 
 ``PartnerAuth`` checks the Scope Set again on every request, so a token
 issued before a set narrowed reaches nothing the application lost.
@@ -132,8 +132,14 @@ class PartnerOAuth2Validator(OAuth2Validator):
         """The refreshed token's scopes that the application still holds.
 
         Raises ``InvalidScopeError`` (400 ``invalid_scope``) when it holds
-        none of them, before anything is issued or rotated.
+        none of them, or when the request names a scope twice, before
+        anything is issued or rotated. oauthlib's refresh grant calls this
+        before it reads the requested scopes and never calls
+        ``validate_scopes``.
         """
+        requested = (request.scope or "").strip().split()
+        if len(set(requested)) != len(requested):
+            raise InvalidScopeError(request=request)
         original = super().get_original_scopes(refresh_token, request, *args, **kwargs)
         names = original.split() if isinstance(original, str) else list(original)
         held = scopes_for(_application(request.client))
