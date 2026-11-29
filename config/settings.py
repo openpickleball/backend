@@ -765,7 +765,10 @@ OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
 # Celery's own setup. Django's loggers lose their own handlers (the plain
 # text console and django.server lines, and the admin error email), so
 # their records reach the root handler once, as JSON. django.server lines
-# lose their query string. Two pins: oauthlib logs the whole token
+# lose their query string. The root logger is at WARNING, and only the
+# loggers OPEN trusts (its own apps and config, Celery, and Django) log
+# at INFO: a library's INFO records can hold anything (fido2 logs passkey
+# credential IDs, ADR 0056). Two pins: oauthlib logs the whole token
 # response, raw access and refresh tokens included, at DEBUG, so its
 # logger stays at INFO and a DEBUG root logger or SENTRY_ENABLE_LOGS can
 # never emit a raw token (#28). urllib3's records for the outbound
@@ -778,8 +781,12 @@ LOGGING: dict[str, Any] = {
     "handlers": {
         "stdout": {"class": "config.logging.StdoutHandler", "formatter": "json"}
     },
-    "root": {"level": "INFO", "handlers": ["stdout"]},
+    "root": {"level": "WARNING", "handlers": ["stdout"]},
     "loggers": {
+        "apps": {"level": "INFO"},
+        "config": {"level": "INFO"},
+        # Task received, succeeded, and failed lines, and beat's sends.
+        "celery": {"level": "INFO"},
         "django": {"level": "INFO", "handlers": [], "propagate": True},
         "django.server": {
             "level": "INFO",

@@ -240,7 +240,7 @@ def test_the_root_logger_writes_json_to_stdout() -> None:
 
     assert len(handlers) == 1
     assert isinstance(handlers[0].formatter, open_logging.JsonFormatter)
-    assert root.level == logging.INFO
+    assert root.level == logging.WARNING
 
 
 @pytest.mark.parametrize("name", ["django", "django.server", "django.request"])
@@ -276,7 +276,7 @@ def _boom(request: HttpRequest, value: str) -> HttpResponse:
 
 
 def _logs(request: HttpRequest) -> HttpResponse:
-    logging.getLogger("made.up.view").info("inside the view")
+    logging.getLogger("config.tests.made_up_view").info("inside the view")
     return HttpResponse("ok")
 
 
@@ -385,7 +385,7 @@ def test_every_response_carries_a_new_request_id() -> None:
 def test_a_record_logged_in_the_view_carries_the_request_id(lines: Any) -> None:
     response = Client().get("/logs/")
 
-    entries = [e for e in lines() if e["logger"] == "made.up.view"]
+    entries = [e for e in lines() if e["logger"] == "config.tests.made_up_view"]
     assert len(entries) == 1
     assert entries[0]["request_id"] == response["X-Request-ID"]
 

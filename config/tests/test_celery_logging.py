@@ -61,7 +61,7 @@ def test_the_setup_logging_signal_applies_the_open_config(
     setup_logging.send(sender=None, loglevel=logging.DEBUG, logfile=None)
 
     assert len(_json_handlers(bare_root)) == 1
-    assert bare_root.level == logging.INFO
+    assert bare_root.level == logging.WARNING
 
 
 @pytest.mark.usefixtures("fresh_celery_logging")
@@ -84,7 +84,7 @@ def _log_in_task(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 
     def run() -> str:
         seen.append(open_logging.task_context.get())
-        logging.getLogger("made.up.task").info("inside the task")
+        logging.getLogger("config.tests.made_up_task").info("inside the task")
         return "pong"
 
     monkeypatch.setattr(ping, "run", run)
@@ -93,7 +93,7 @@ def _log_in_task(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 
 def _task_lines(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
     entries = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    return [e for e in entries if e["logger"] == "made.up.task"]
+    return [e for e in entries if e["logger"] == "config.tests.made_up_task"]
 
 
 def test_a_record_in_a_task_carries_its_name_id_and_queue(
