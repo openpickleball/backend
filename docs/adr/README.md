@@ -118,3 +118,4 @@ Add each record here when it merges.
 - [0068. Client credentials tokens: scopes, Scope Sets, and lifetimes](0068-client-credentials-scopes-and-token-lifetime.md) (issue #28)
 - [0069. A public rating status for the status page](0069-public-rating-status.md) (issue #140)
 - [0070. The legal name is derived from the first and last name](0070-derive-the-legal-name.md) (issue #389)
+- [0071. Player profile pictures](0071-player-profile-pictures.md) (issue #169)
