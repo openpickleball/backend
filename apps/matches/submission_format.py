@@ -126,6 +126,12 @@ def _has_control(value: str) -> bool:
     return any(unicodedata.category(char) in _REFUSED_CATEGORIES for char in value)
 
 
+def _with_article(label: str) -> str:
+    """``label`` after "a" or "an". Every label here is a fixed name whose
+    first letter decides it (an external ID, a location)."""
+    return f"an {label}" if label[0] in "aeiou" else f"a {label}"
+
+
 def _identifier(label: str, limit: int) -> Callable[[str], str]:
     """A check for a partner's identifier, with fixed text.
 
@@ -147,7 +153,8 @@ def _identifier(label: str, limit: int) -> Callable[[str], str]:
             )
         if len(value) > limit:
             raise PydanticCustomError(
-                "too_long", f"Enter a {label} of at most {limit} characters."
+                "too_long",
+                f"Enter {_with_article(label)} of at most {limit} characters.",
             )
         return value
 
@@ -165,7 +172,8 @@ def _optional_text(label: str, limit: int) -> Callable[[str], str]:
             )
         if len(value) > limit:
             raise PydanticCustomError(
-                "too_long", f"Enter a {label} of at most {limit} characters."
+                "too_long",
+                f"Enter {_with_article(label)} of at most {limit} characters.",
             )
         return value
 
