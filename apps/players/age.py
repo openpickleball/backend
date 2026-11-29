@@ -19,6 +19,16 @@ from django.utils import timezone
 MINIMUM_AGE = 13
 ADULT_AGE = 18
 
+# The age groups a profile shows (issue #404), lowest first: the organizer
+# convention, each band open-ended above its lower bound. A player under
+# the first bound (13 to 17, and 18) has none.
+AGE_GROUPS: tuple[tuple[int, str], ...] = (
+    (19, "19+"),
+    (35, "35+"),
+    (50, "50+"),
+    (65, "65+"),
+)
+
 # The earliest time zone in use (Baker Island, UTC-12).
 _EARLIEST_OFFSET = timedelta(hours=-12)
 
@@ -57,3 +67,17 @@ def is_minor(birth_year: int, birth_month: int, on: date | None = None) -> bool:
     """Whether the player is 13 to 17 on ``on`` (the age limit date)."""
     years = age_on(birth_year, birth_month, on or age_limit_date())
     return MINIMUM_AGE <= years < ADULT_AGE
+
+
+def age_group(birth_year: int, birth_month: int, on: date | None = None) -> str | None:
+    """The highest age group whose lower bound the player has reached on
+    ``on`` (the age limit date), or None when the player is under them all.
+
+    Only the label leaves this function: never return or show the age.
+    """
+    years = age_on(birth_year, birth_month, on or age_limit_date())
+    label = None
+    for lower_bound, band in AGE_GROUPS:
+        if years >= lower_bound:
+            label = band
+    return label
