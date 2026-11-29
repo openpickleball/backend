@@ -24,6 +24,19 @@ Hooks for later issues:
 - #72 mounts the bulk endpoint: the same per match, each in its own
   transaction with one ``SubmissionBatch``, reporting a failure as
   ``SubmissionFailureOut``.
+- #32 and #72 check the application's authority for the Event before
+  calling ``resolve_submission``: resolution runs before
+  ``record_match()``'s permission check, so on its own it tells any
+  caller whether a Player, Event, or Club code exists and whether a
+  Player's Account is active, players aged 13 to 17 included, who are
+  left out of partner sharing.
+- A ``RecordedMatch`` with ``created=False`` means the submission
+  confirmed an existing pending match (a single submission, never a
+  batch). That match is returned as stored: its own ``external_id``
+  (possibly empty), its own Event (possibly none), and its own team
+  order; the submission's fields are not stored. #32 and #72 must tell
+  the partner, for example with 200 instead of 201, or a flag on the
+  bulk item; they decide how.
 - #82 passes a ``PlatformPlayerResolver`` that reads the application's
   confirmed platform ID mappings. Until then ``no_platform_mapping``
   resolves none.
@@ -282,9 +295,10 @@ def resolve_submission(
     Player whose Account is inactive, is ``unmapped_player``.
 
     This runs before ``record_match()``'s permission check, so it reveals
-    only whether a code exists. Player and Event codes are already shown
-    on matches; #32 decides whether to answer an unknown Event with 403
-    instead.
+    whether a Player, Event, or Club code exists, and whether a Player's
+    Account is active, to any caller, players aged 13 to 17 included.
+    Callers (#32, #72) check the application's authority for the Event
+    first, and decide whether to answer an unknown Event with 403.
     """
     issues: list[MatchIssue] = []
 
@@ -398,7 +412,14 @@ def record_submission(
     ``validate_match()``) with every payload field.
 
     Raises what ``record_match()`` raises: ``MatchPermissionDenied`` first,
-    then ``MatchValidationError`` or ``DuplicateMatchError``. Call it in
+    then ``MatchValidationError`` or ``DuplicateMatchError``.
+
+    ``created`` is False when the submission confirmed an existing pending
+    match instead (``record_match()``'s duplicate path, never with a
+    batch). That match is returned as stored, with its own
+    ``external_id`` (possibly empty), its own Event (possibly none), and
+    its own team order; nothing from the submission is stored. The caller
+    must tell the partner (#32, #72 decide how). Call it in
     its own transaction, never several times inside one outer
     ``transaction.atomic()`` (CLAUDE.md, Matches).
     """
@@ -439,7 +460,10 @@ class SubmittedMatchOut(Schema):
     """A match a partner submitted, as OPEN recorded it.
 
     ``code`` is the match's OPEN Code. ``held`` is true while an open
-    possible duplicate flag holds it from counting. ``scoring_type``,
+    possible duplicate flag holds it from counting. ``event`` is the
+    Event's OPEN Code, null when the stored match has none: a submission
+    that confirmed an existing pending match returns that match as
+    stored, with its own ``external_id``, Event, and team order. ``scoring_type``,
     ``best_of``, and ``game_target`` are the values OPEN stored, with the
     defaults and inference applied.
     """
@@ -448,7 +472,7 @@ class SubmittedMatchOut(Schema):
     external_id: str
     status: MatchStatus
     held: bool
-    event: str
+    event: str | None
     club: str | None
     played_on: date
     location: str
@@ -486,7 +510,7 @@ def submitted_match_out(
         external_id=match.external_id,
         status=MatchStatus(match.status),
         held=held,
-        event=event.public_code if event is not None else "",
+        event=event.public_code if event is not None else None,
         club=match.club.public_code if match.club is not None else None,
         played_on=match.played_on,
         location=match.location,

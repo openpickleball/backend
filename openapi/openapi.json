@@ -4335,7 +4335,7 @@
         "type": "string"
       },
       "SubmittedMatchOut": {
-        "description": "A match a partner submitted, as OPEN recorded it.\n\n``code`` is the match's OPEN Code. ``held`` is true while an open\npossible duplicate flag holds it from counting. ``scoring_type``,\n``best_of``, and ``game_target`` are the values OPEN stored, with the\ndefaults and inference applied.",
+        "description": "A match a partner submitted, as OPEN recorded it.\n\n``code`` is the match's OPEN Code. ``held`` is true while an open\npossible duplicate flag holds it from counting. ``event`` is the\nEvent's OPEN Code, null when the stored match has none: a submission\nthat confirmed an existing pending match returns that match as\nstored, with its own ``external_id``, Event, and team order. ``scoring_type``,\n``best_of``, and ``game_target`` are the values OPEN stored, with the\ndefaults and inference applied.",
         "properties": {
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
@@ -4365,8 +4365,15 @@
             "type": "string"
           },
           "event": {
-            "title": "Event",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
           },
           "event_label": {
             "title": "Event Label",
