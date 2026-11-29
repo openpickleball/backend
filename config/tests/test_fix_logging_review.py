@@ -161,3 +161,48 @@ def test_the_record_other_handlers_see_is_unchanged() -> None:
 
     assert record.args == args
     assert record.getMessage() == "Task config.ping: ValueError('x')"
+
+
+# C. An argument whose __str__ raises any exception still gives one JSON
+# line with the template, and nothing on stderr.
+
+
+class _Unprintable:
+    def __str__(self) -> str:
+        raise LookupError("Ann Example")
+
+
+def test_an_argument_that_cannot_be_printed_gives_the_template(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from config.logging import StdoutHandler
+
+    # OPEN's own handler, as LOGGING configures it on the root logger.
+    # (pytest's capture handler raises on such a record by design.)
+    (handler,) = [
+        h for h in logging.getLogger().handlers if isinstance(h, StdoutHandler)
+    ]
+    record = logging.LogRecord(
+        "config.made_up", logging.WARNING, "", 1, "value %s", (_Unprintable(),), None
+    )
+    capsys.readouterr()
+
+    handler.handle(record)
+
+    captured = capsys.readouterr()
+    (line,) = captured.out.splitlines()
+    entry = json.loads(line)
+    assert entry["message"] == "value %s [unformattable arguments]"
+    assert captured.err == ""
+    assert "Ann Example" not in captured.out
+
+
+def test_the_query_string_filter_survives_an_unprintable_argument() -> None:
+    from config.logging import QueryStringFilter
+
+    record = logging.LogRecord(
+        "django.server", logging.INFO, "", 1, '"%s" %s', (_Unprintable(), 200), None
+    )
+
+    assert QueryStringFilter().filter(record) is True
+    assert "Ann Example" not in record.getMessage()
