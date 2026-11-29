@@ -190,7 +190,7 @@ The append-only record of every change to a Player's Rating in one Rating Format
 _Avoid_: audit log (each change also records an Audit Event, a different thing).
 
 **Player Stats**:
-A Player's record in each Rating Format, from the Matches that count: matches, wins, losses, games, and points, and in doubles formats the mean current Rating of their partners and opponents. Plain counts and means of stored scores and Ratings, never engine math. Shown to others by the stats Privacy Setting, and to them only in singles and overall doubles (ADR 0073). Backend: `apps.ratings.stats.player_stats`.
+A Player's record in each Rating Format, from the Matches that count: matches, wins, losses, games, and points, and in doubles formats the mean current Rating of their partners and opponents. Plain counts and means of stored scores and Ratings, never engine math. Shown to others by the stats Privacy Setting, and to them only in singles and overall doubles (ADR 0073). A Player's partner records (matches, wins, and losses with each doubles partner) and head-to-head record against one opponent (overall, singles, and overall doubles) are part of their stats too, never split by doubles category, and shown to others only when both the stats and match history Privacy Settings show them (ADR 0078). Backend: `apps.ratings.stats.player_stats`, `apps.ratings.records`.
 _Avoid_: rating breakdown (stats do not explain the engine's calculation).
 
 **Frozen**:
