@@ -1243,6 +1243,15 @@ OPEN_ENGINE_PARAMETER_SET = "v1"
 # broker's one-hour visibility timeout.
 RATING_REPLAY_DELAY_SECONDS = 60
 
+# How long the oldest change not yet in ratings may wait before the public
+# rating status (#140, ADR 0069) reports "delayed". A live update takes
+# seconds and a replay waits RATING_REPLAY_DELAY_SECONDS plus at most the
+# 15-minute beat interval, so the default hour means a stopped worker or
+# beat, not a busy one.
+OPEN_RATING_DELAY_THRESHOLD_SECONDS = _seconds(
+    "OPEN_RATING_DELAY_THRESHOLD_SECONDS", 3600, minimum=60
+)
+
 # The rating spec version stored with every rating change (#45, decision Q7
 # in #1): the openpickleball/rating-spec tag the ratings follow. The project
 # owner chose its release candidate tag, v1.0.0rc1, stored as 1.0.0rc1. Bump

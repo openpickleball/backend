@@ -718,6 +718,10 @@ class RatingReplayRequest(models.Model):
 
     class Meta:
         ordering = ("created_at", "id")
+        # The public rating status (#140) reads the oldest pending request.
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["created_at"], name="ratings_request_created_idx"),
+        ]
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(
                 condition=Q(reason__in=ReplayReason.values),

@@ -19,6 +19,7 @@ ADR 0025 records these decisions. Rating changes are a security-sensitive area (
 - `RatingState.player`, `RatingHistory.player`, `match`, and `replay` use `PROTECT`: a Player with a rating, a Match that caused a rating change, and a replay that produced one cannot be deleted. Account deletion leaves ratings as they are (see Account deletion).
 - `apply_rating()` locks the Player row first with `FOR NO KEY UPDATE` (`select_for_update(no_key=True)`), so applies for one player serialize (a first apply included) without blocking inserts of rows that point at the Player, such as `record_match()`'s Match Participants. Keep it `no_key`: a plain `FOR UPDATE` conflicts with their `FOR KEY SHARE` lock. Then it locks the state row. The locks last until the outermost transaction ends. The callers (the live update and the replay) own the transactions, the order of replays and live updates, and the lock order across players.
 - In tests, build plain engine results with `rating_summary()` and `replay_provenance()` in `apps/ratings/tests/factories.py`, and go through the services.
+- The public rating status (`rating_freshness()` in `apps/ratings/freshness.py`, ADR 0069) reads the loaded config's `EngineSnapshot.updated_at` (never the snapshot JSON), the oldest `RatingReplayRequest`, the oldest counted Match recorded after that `updated_at`, and the latest `RatingReplay` by row id, each through an index. Keep every write path that changes ratings saving the snapshot row in the same transaction, or the status reports `delayed` for work that is done.
 
 ### Live updates
 

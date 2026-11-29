@@ -1,4 +1,5 @@
-"""Rating endpoints at /api/v1/players/ (issue #53).
+"""Rating endpoints at /api/v1/players/ (issue #53), and the public rating
+status at /api/v1/status/ (#140).
 
 Both operations need sign-in (``account_auth``) and share the per-Account
 throttle of every signed-in operation (``account_throttle``, ADR 0030).
@@ -22,6 +23,11 @@ gets the same 404 as an unknown or malformed code.
 
 Every rating comes with its reliability and ``demonstration: true``
 (``apps.ratings.schemas``).
+
+The rating status (``status_ratings``, on ``status_router``) is public: no
+sign-in, only the per client IP throttle (``ClientIPThrottle``, ADR 0030),
+and ``Cache-Control: no-store``. It returns times, an age, and versions
+only (``apps.ratings.freshness``, ADR 0069).
 """
 
 from typing import Annotated
@@ -29,7 +35,9 @@ from typing import Annotated
 from django.conf import settings
 from django.db.models import QuerySet
 from django.http import Http404, HttpRequest
+from django.views.decorators.cache import never_cache
 from ninja import Router
+from ninja.decorators import decorate_view
 from ninja.pagination import paginate
 
 from apps.matches.api import request_account
@@ -37,19 +45,23 @@ from apps.matches.models import RatingFormat
 from apps.players.models import Player
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
+from apps.ratings.freshness import rating_freshness
 from apps.ratings.models import RatingHistory, RatingState
 from apps.ratings.pagination import RatingHistoryPagination
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
     PlayerRatingsOut,
     RatingHistoryItemOut,
+    RatingStatusOut,
     rating_out,
 )
 from config.api_errors import ErrorResponse
 from config.auth import account_auth
-from config.throttling import account_throttle
+from config.throttling import ClientIPThrottle, account_throttle
 
 router = Router(tags=["ratings"], auth=account_auth, throttle=account_throttle)
+# Public: no sign-in, throttled per client IP only.
+status_router = Router(tags=["status"])
 
 PlayerCode = Annotated[str, PublicCodePath(CodeType.PLAYER)]
 
@@ -115,3 +127,31 @@ def list_player_rating_history(
     if not player.privacy.visible_to("rating_history_visibility", viewer):
         raise Http404
     return RatingHistory.objects.filter(player=player).order_by("-created_at", "-id")
+
+
+@status_router.get(
+    "/ratings",
+    response=RatingStatusOut,
+    auth=None,
+    throttle=ClientIPThrottle("status_ratings"),
+    operation_id="status_ratings",
+)
+@decorate_view(never_cache)
+def status_ratings(request: HttpRequest) -> RatingStatusOut:
+    """Whether ratings are keeping up with confirmed matches.
+
+    Public, for the status page. ``delayed`` means the oldest confirmed
+    match or ledger change not yet in ratings has waited longer than the
+    threshold. A quiet period with nothing waiting is ``ok``. Holds times,
+    an age, and versions only: no rating and no player, match, club, or
+    event code.
+    """
+    freshness = rating_freshness()
+    return RatingStatusOut(
+        status=freshness.status,
+        last_rating_update_at=freshness.last_rating_update_at,
+        oldest_pending_age_seconds=freshness.oldest_pending_age_seconds,
+        spec_version=freshness.spec_version,
+        last_replay_as_of=freshness.last_replay_as_of,
+        last_replay_config_version=freshness.last_replay_config_version,
+    )

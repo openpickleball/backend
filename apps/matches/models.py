@@ -750,10 +750,15 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
         base_manager_name = "objects"
         permissions = (("moderate_match", "Can void matches in bulk"),)
         # The unusual submission rules count a submitter's matches since a
-        # time (#206), so each count is an index range.
+        # time (#206), so each count is an index range. The public rating
+        # status (#140) reads the oldest confirmed match recorded since a
+        # time, an index range too.
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["submitted_by_user", "created_at"]),
             models.Index(fields=["submitted_by_application", "created_at"]),
+            models.Index(
+                fields=["status", "created_at"], name="matches_status_created_idx"
+            ),
         ]
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(

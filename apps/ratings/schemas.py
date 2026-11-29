@@ -6,9 +6,12 @@ to it. Every rating is a demonstration rating while the engine is a
 demonstration package, so every entry, and the lookup's answer,
 carries ``demonstration: true``. Values are returned as stored, never
 rounded (hard rule 2). No row id, match code, or replay id is returned.
+
+``RatingStatusOut`` is the public rating status (#140, ADR 0069): times,
+an age, and versions only, never a rating or a code.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Final, Literal
 
 from ninja import Field, Schema
@@ -125,4 +128,45 @@ def rating_history_item_out(row: RatingHistory) -> RatingHistoryItemOut:
         spec_version=row.spec_version,
         demonstration=DEMONSTRATION_RATINGS,
         recorded_at=row.created_at,
+    )
+
+
+class RatingStatusOut(Schema):
+    """Whether ratings are keeping up with confirmed matches.
+
+    Times, an age, and versions only: no rating, no player, match, club, or
+    event code. For the public status page.
+    """
+
+    status: Literal["ok", "delayed"] = Field(
+        description=(
+            "delayed when the oldest confirmed match or ledger change not yet "
+            "in ratings has waited longer than the threshold; ok otherwise, "
+            "including when nothing is waiting."
+        )
+    )
+    last_rating_update_at: datetime | None = Field(
+        description=(
+            "When ratings were last updated, by a live update or a replay. "
+            "Null before the first update."
+        )
+    )
+    oldest_pending_age_seconds: int | None = Field(
+        description=(
+            "How long, in seconds, the oldest confirmed match or ledger change "
+            "not yet in ratings has waited. Null when nothing is waiting."
+        )
+    )
+    spec_version: str = Field(description="The OPEN rating spec version in use.")
+    last_replay_as_of: date | None = Field(
+        description=(
+            "The as-of date of the last full replay of the ledger. Null before "
+            "the first replay."
+        )
+    )
+    last_replay_config_version: str | None = Field(
+        description=(
+            "The engine config version of the last full replay. Null before "
+            "the first replay."
+        )
     )

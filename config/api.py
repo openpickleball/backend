@@ -21,7 +21,9 @@ Organizer memberships (/api/v1/organizer/organizers), and at
 /api/v1/organizers/ a report of a verified Organizer to OPEN Moderators
 (/api/v1/organizers/{code}/reports), and at /api/v1/clubs Club
 self-service (`apps.clubs.club_api.club_router`, #230): creating and
-reading a Club, its profile, admins, invites, and Club Organizer Grants.
+reading a Club, its profile, admins, invites, and Club Organizer Grants. The
+public rating status (`apps.ratings.api.status_router`, #140) is at
+/api/v1/status/ratings, with no sign-in.
 
 Adding an app's endpoints (usually one router per app):
 
@@ -84,7 +86,7 @@ Throttles (ADR 0030): a router whose operations need sign-in passes
 share one per-Account budget. An operation's own `throttle=` replaces its
 router's: player search keeps only its `SearchThrottle`, and reporting
 an Organizer only its `OrganizerReportThrottle`. A public
-operation (`auth=None`; none is mounted yet) would have only a
+operation (`auth=None`, such as the rating status) has only a
 `config.throttling.ClientIPThrottle`. The health
 checks are never throttled. Every operation with a throttle documents a
 429 response with `ErrorResponse` and a `Retry-After` header, and may not
@@ -121,6 +123,7 @@ from apps.partners.auth import PartnerAuth
 from apps.players.api import me_router as players_me_router
 from apps.players.api import router as players_router
 from apps.ratings.api import router as ratings_router
+from apps.ratings.api import status_router as ratings_status_router
 from config.api_errors import (
     THROTTLED_STATUS,
     UNAUTHORIZED_STATUS,
@@ -490,6 +493,7 @@ api = OpenNinjaAPI(
 )
 
 api.add_router("health/", health_router)
+api.add_router("status/", ratings_status_router)
 api.add_router("accounts/", accounts_router)
 api.add_router("matches/", matches_router)
 api.add_router("players/", players_router)
