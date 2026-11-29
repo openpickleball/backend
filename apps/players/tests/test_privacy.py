@@ -48,12 +48,25 @@ def test_no_setting_for_display_name_or_ratings() -> None:
     assert "current" not in names
 
 
-# rating_visibility defaults to private (#53).
-@pytest.mark.parametrize("setting", SETTINGS[:-1])
+# rating_visibility (#53) and the settings after it (#404) default to
+# private.
+@pytest.mark.parametrize("setting", SETTINGS[:5])
 def test_default_is_signed_in(privacy: PlayerPrivacy, setting: str) -> None:
     privacy.refresh_from_db()
 
     assert getattr(privacy, setting) == Visibility.SIGNED_IN
+
+
+@pytest.mark.parametrize("setting", SETTINGS[5:])
+def test_default_is_private(privacy: PlayerPrivacy, setting: str) -> None:
+    privacy.refresh_from_db()
+
+    assert SETTINGS[5:] == (
+        "rating_visibility",
+        "gender_division_visibility",
+        "age_group_visibility",
+    )
+    assert getattr(privacy, setting) == Visibility.PRIVATE
 
 
 @pytest.mark.parametrize("level", Visibility.values)

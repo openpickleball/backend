@@ -46,8 +46,14 @@ def profile(client: Client, code: str) -> Any:
 
 @pytest.fixture
 def player() -> Player:
+    # Born March 1980: in the 35+ age group until 2030 (issue #404).
     return PlayerFactory.create(
-        display_name="Robin Q.", city="Springfield", region="Ohio"
+        display_name="Robin Q.",
+        city="Springfield",
+        region="Ohio",
+        birth_year=1980,
+        birth_month=3,
+        gender_division="womens",
     )
 
 
@@ -68,6 +74,8 @@ def test_another_account_sees_code_name_city_and_region(
         "city": "Springfield",
         "region": "Ohio",
         "home_club": None,
+        "age_group": "35+",
+        "gender_division": "womens",
     }
 
 
@@ -115,7 +123,17 @@ def test_the_profile_never_shows_other_personal_fields(
 ) -> None:
     body = profile(viewer, player.public_code).json()
 
-    assert set(body) == {"code", "display_name", "city", "region", "home_club"}
+    # The age group and gender division (issue #404), never the legal name,
+    # the birth year or month, or the age.
+    assert set(body) == {
+        "code",
+        "display_name",
+        "city",
+        "region",
+        "home_club",
+        "age_group",
+        "gender_division",
+    }
 
 
 def test_a_lowercase_code_finds_the_player(player: Player, viewer: Client) -> None:
