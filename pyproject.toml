@@ -103,8 +103,9 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 # django-oauth-toolkit ships no type information. typings/ stubs the
-# models module (so the swapped Application model is a typed model); its
-# other modules are untyped.
+# models module (so the swapped Application model is a typed model), the
+# ninja auth class, and the oauthlib bridge PartnerAuth uses; its other
+# modules are untyped.
 module = ["oauth2_provider", "oauth2_provider.*"]
 ignore_missing_imports = true
 
