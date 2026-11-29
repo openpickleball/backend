@@ -545,6 +545,13 @@ class RatingHistory(_RatingValues, _InsertOnlyModel):
                 fields=["player", "rating_format", "created_at"],
                 name="ratings_history_player_idx",
             ),
+            # The peak ratings (#174, apps.ratings.peaks): the highest replay
+            # row per player and format, earliest replay first on a tie.
+            models.Index(
+                fields=["player", "rating_format", "-rating", "calculated_as_of"],
+                name="ratings_history_peak_idx",
+                condition=Q(kind=RatingChangeKind.REPLAY),
+            ),
         ]
         constraints: ClassVar[list[models.BaseConstraint]] = [
             *_value_constraints("ratings_ratinghistory"),
