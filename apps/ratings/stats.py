@@ -18,7 +18,13 @@ see that player's current ratings (``rating_visibility``, as
 or a Player shown to signed-in players whose Account is active. So a mean
 never reveals a rating the viewer could not look up.
 
-``player_stats()`` takes two queries, however many matches the player has.
+Another Account gets those means only while it may see the player's
+match history (``match_history_visibility``), which names the partners
+and opponents anyway; a mean over one partner is that partner's exact
+rating. The player always gets them.
+
+``player_stats()`` takes two queries, however many matches the player
+has, and one when the means are not shown.
 """
 
 from collections import defaultdict
@@ -113,7 +119,15 @@ def player_stats(player: Player, viewer: "_User") -> dict[RatingFormat, FormatSt
     order. Partner and opponent means are for doubles formats only. The
     player's own Account gets every format. Another Account gets only
     ``SHARED_KEYS``: a doubles category names gender divisions (ADR 0024).
+    Another Account gets the partner and opponent means only while it may
+    see the player's match history, which names the partners anyway: a
+    mean over one partner is that partner's exact rating. Otherwise they
+    are null, and the second query is not run.
     """
+    is_own = viewer.pk == player.account_id
+    means_shown = is_own or player.privacy.visible_to(
+        "match_history_visibility", viewer
+    )
     counted = Match.objects.counted()
     totals: dict[RatingFormat, _Totals] = defaultdict(_Totals)
     a_won = Q(match__games__team_a_score__gt=F("match__games__team_b_score"))
@@ -149,9 +163,8 @@ def player_stats(player: Player, viewer: "_User") -> dict[RatingFormat, FormatSt
             found.points_won += a_points if on_a else b_points
             found.points_lost += b_points if on_a else a_points
 
-    for team, subject_team, rating_format, own_rating, doubles_rating in _others(
-        player, viewer
-    ):
+    others = _others(player, viewer) if means_shown else []
+    for team, subject_team, rating_format, own_rating, doubles_rating in others:
         for key in stats_keys(rating_format):
             rating = doubles_rating if key == RatingFormat.DOUBLES else own_rating
             if rating is None:
@@ -164,7 +177,7 @@ def player_stats(player: Player, viewer: "_User") -> dict[RatingFormat, FormatSt
             )
             ratings.append(rating)
 
-    shown = RatingFormat if viewer.pk == player.account_id else SHARED_KEYS
+    shown = RatingFormat if is_own else SHARED_KEYS
     return {
         key: _format_stats(totals[key])
         for key in shown
