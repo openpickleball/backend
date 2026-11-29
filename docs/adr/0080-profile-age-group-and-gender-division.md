@@ -13,13 +13,13 @@ The app wants a player's profile to show an age group and a gender division next
 Several rules bound the answer:
 
 - The birth year and month and the gender division are encrypted (ADR 0046), and the exact age must never leave the server.
-- A player created at 13 to 17 starts with every setting at "Only me" (#114, `create_player()`). Nothing widens at 18 (ADR 0031): only the player widens a setting.
+- A player created at 13 to 17 starts with every setting at "Only me" (#114, `create_player()`). Nothing widens at 18 (ADR 0031): once a setting is set, only the player widens it.
 - ADR 0024 and ADR 0073: a stored category rating format (men's, women's, or mixed doubles) reveals the gender division of all four players, so the API never shows it to other viewers.
 - ADR 0074 and ADR 0077 (both proposed) recommend no age group rankings, because a list that changes when a player moves band reveals the month of their birthday.
 
 ## Decision
 
-The maintainer decided the settings, their defaults, and what the profile shows on #404. The maintainer gave the bands as an example; the exact bands and the rule for an 18-year-old below are this change's choice, for the maintainer to confirm in review.
+The maintainer decided the settings, their defaults, and what the profile shows on #404. The maintainer gave the bands as an example; the exact bands, the rule for an 18-year-old, and letting a player aged 13 to 17 turn either setting on (no age lock) are this change's choices, for the maintainer to confirm in review. So is accepting the consequences below.
 
 ### Two new privacy settings
 
@@ -59,10 +59,10 @@ A player under 19 has no age group: null. That covers every player aged 13 to 17
 ## Consequences
 
 - ADR 0009's "not shown as a profile field" for the gender division no longer holds: it is shown to signed-in Accounts by default for adults.
-- ADR 0009's "a band never reveals the birth year or month" holds for one look at a profile, but not for a viewer who looks again over time. A band changes on the last day of the birth month (at UTC-12), so a viewer who checks every day learns the exact birth month and year when the player turns 19, 35, 50, or 65. ADR 0077 (proposed) recommends against this for rankings, where one list shows it for every player at once. The maintainer accepted it on the profile: the player can hide the band.
-- An adult who never opens the settings shows both fields to every signed-in Account. The migration gives both to every existing Player who was an adult when created, even one who had set every other setting to "Only me". A signed-in Account that finds players through search (ADR 0018) and reads each profile can collect the gender division and band of every such adult, slowed only by the per-Account throttles. ADR 0074 (proposed) holds back men's and women's doubles rankings partly because such a list is a list of every woman or man. The maintainer accepted the default on the profile, one player per request, with the setting to hide it.
+- ADR 0009's "a band never reveals the birth year or month" holds for one look at a profile, but not for a viewer who looks again over time. A band changes on the last day of the birth month (at UTC-12), so a viewer who checks every day learns the exact birth month and year when the player turns 19, 35, 50, or 65. ADR 0077 (proposed) recommends against this for rankings, where one list shows it for every player at once. This change accepts it on the profile, because the player can hide the band.
+- An adult who never opens the settings shows both fields to every signed-in Account. The migration gives both to every existing Player who was an adult when created, even one who had set every other setting to "Only me". A signed-in Account that finds players through search (ADR 0018) and reads each profile can collect the gender division and band of every such adult, slowed only by the per-Account throttles. ADR 0074 (proposed) holds back men's and women's doubles rankings partly because such a list is a list of women or of men. This change accepts the default on the profile, one player per request, with the setting to hide it.
 - "Only me" on `gender_division_visibility` hides only the profile field. A current Rating in `doubles_men` or `doubles_women` still reveals the division wherever `rating_visibility` shows the player's ratings (ADR 0002, ADR 0031), as ADR 0009 already accepts. The setting's API description says so, so the app can tell the player.
-- The Privacy Policy, which the app serves, must say what others now see, in the same release. The personal data inventory lists it, and openpickleball/frontend#367 holds the wording.
+- The Privacy Policy, which the app serves, must say what others now see, in the same release. The personal data inventory lists what others see, and openpickleball/frontend#367 holds the wording for the policy.
 
 ## Alternatives considered
 
