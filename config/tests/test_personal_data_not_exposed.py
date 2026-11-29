@@ -113,7 +113,7 @@ def test_no_other_operation_documents_personal_data(index: int) -> None:
 @pytest.mark.parametrize("index", [0, 1], ids=["committed", "live"])
 def test_the_own_player_operations_are_the_only_ones(index: int) -> None:
     # Guards the test above: it must skip exactly these operations, and the
-    # profile may hold only the gender division.
+    # profile may hold only the gender division and the age group.
     document = _documents()[index]
     holders = {
         operation_id: PERSONAL
