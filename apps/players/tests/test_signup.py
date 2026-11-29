@@ -17,6 +17,7 @@ from apps.players.signup import (
     SIGNUP_DETAILS_SESSION_KEY,
     SIGNUP_REFUSED_SESSION_KEY,
     SignupDetails,
+    drop_signup_details,
     hold_signup_details,
     is_signup_refused,
     peek_signup_details,
@@ -152,6 +153,67 @@ def test_peek_ignores_a_malformed_value(held: dict[str, object]) -> None:
 
     assert peek_signup_details(session, _account(7)) is None
     assert SIGNUP_DETAILS_SESSION_KEY in session
+
+
+# A hold bound to the Account that does not parse: the old shape from
+# before ADR 0070 (a legal name and the first name, no last name), and a
+# malformed one.
+_UNPARSED = [
+    pytest.param(
+        {
+            **{k: v for k, v in HELD.items() if k != "last_name"},
+            "legal_name": "Sam Quillfeather",
+        },
+        id="old-shape",
+    ),
+    pytest.param({**HELD, "year": "2000"}, id="malformed"),
+]
+
+
+@pytest.mark.parametrize("held", _UNPARSED)
+def test_take_removes_an_unparsed_hold_bound_to_the_account(
+    held: dict[str, object],
+) -> None:
+    session = SessionStore()
+    session[SIGNUP_DETAILS_SESSION_KEY] = held
+
+    assert take_signup_details(session, _account(7)) is None
+    assert SIGNUP_DETAILS_SESSION_KEY not in session
+
+
+@pytest.mark.parametrize("held", [*_UNPARSED, pytest.param(HELD, id="parsed")])
+def test_drop_removes_any_hold_bound_to_the_account(held: dict[str, object]) -> None:
+    session = SessionStore()
+    session[SIGNUP_DETAILS_SESSION_KEY] = held
+
+    assert drop_signup_details(session, _account(7)) is True
+    assert SIGNUP_DETAILS_SESSION_KEY not in session
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        pytest.param({**HELD, "account": 8}, id="another-account"),
+        pytest.param({**HELD, "account": None}, id="no-account"),
+        pytest.param(
+            {
+                **{k: v for k, v in HELD.items() if k not in ("account", "last_name")},
+                "account": 8,
+                "legal_name": "Sam Quillfeather",
+            },
+            id="old-shape-another-account",
+        ),
+        pytest.param("not a dict", id="not-a-dict"),
+        pytest.param([7], id="list"),
+    ],
+)
+def test_drop_keeps_a_value_not_bound_to_the_account(held: object) -> None:
+    session = SessionStore()
+    session[SIGNUP_DETAILS_SESSION_KEY] = held
+
+    assert drop_signup_details(session, _account(7)) is False
+    assert take_signup_details(session, _account(7)) is None
+    assert session[SIGNUP_DETAILS_SESSION_KEY] == held
 
 
 def test_an_old_birth_only_hold_is_ignored() -> None:

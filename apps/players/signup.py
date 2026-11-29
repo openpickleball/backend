@@ -4,14 +4,16 @@ Signup asks for the birth year and month, the gender division, the first
 and last name, and optionally the city and region, before an Account
 exists (ADR 0017, ADR 0019, ADR 0022). The signup view holds them in the session,
 bound to the new Account (``hold_signup_details``), and the Player create
-endpoint (#124) reads them (``peek_signup_details``) and takes them once
-the Player exists (``take_signup_details``). The session never holds a
+endpoint (#124) reads them (``peek_signup_details``) and removes the hold
+bound to the Account once the Player exists, or on a 409
+(``drop_signup_details``), whether or not it parsed.
+``take_signup_details`` reads and removes in one call. The session never holds a
 day of birth or a raw gender (ADR 0009). The names are held as the first
 and last name, so the Player create endpoint can start a player aged 13
 to 17 with the display name "First L." (ADR 0022); the legal name is
 derived from them (ADR 0070). A hold in the shape used before that (one
 legal name and the first name) is refused like a malformed one, so the
-Player create endpoint asks for the names in its body. The hold also carries the version of each legal agreement the
+Player create endpoint takes every value from its body. The hold also carries the version of each legal agreement the
 signup accepted (ADR 0026), which the signup view records for the new
 Account.
 
