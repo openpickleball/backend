@@ -35,6 +35,8 @@ MODERATOR_CODENAMES = {
     "view_organizer",
     "view_organizerreport",
     "view_organizerverificationrequest",
+    "view_organizerverificationquestion",
+    "view_organizerrereview",
 }
 
 
