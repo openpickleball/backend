@@ -9,11 +9,13 @@ shows "unavailable", never its error, and the rest of the page renders.
 
 import logging
 import re
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from django.contrib.auth.models import Permission
+from django.core.cache import cache
 from django.db import connection
 from django.test import Client
 from django.urls import reverse
@@ -42,6 +44,7 @@ from apps.ratings.tests.builders import saved_match
 from apps.ratings.tests.factories import make_history, make_replay, make_state
 from config import operations
 from config.admin import MFA_REQUIRED_MESSAGE
+from config.celery import HEARTBEAT_CACHE_KEY
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -73,6 +76,14 @@ def broker(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(operations, "_broker_queue_sizes", lambda: state["sizes"])
     monkeypatch.setattr(operations, "_consuming_queues", lambda: state["consuming"])
     return state
+
+
+@pytest.fixture(autouse=True)
+def no_heartbeat() -> Iterator[None]:
+    """No worker heartbeat in the in-memory cache, before or after."""
+    cache.delete(HEARTBEAT_CACHE_KEY)
+    yield
+    cache.delete(HEARTBEAT_CACHE_KEY)
 
 
 @pytest.fixture
@@ -232,6 +243,7 @@ def test_every_section_has_an_empty_state(staff_client: Client) -> None:
     assert "Disputed or held matches 0" in _section(html, "moderation")
     work = _section(html, "work")
     assert "Emails waiting 0" in work
+    assert "Last worker heartbeat none yet" in work
     assert "unavailable" not in html
 
 
@@ -410,6 +422,71 @@ def test_the_email_outbox_count_and_oldest_age_are_shown(
 
     assert "Emails waiting 2" in work
     assert "3 hours" in work
+
+
+# The worker heartbeat (#66)
+
+
+def test_a_recent_heartbeat_shows_its_time_and_age(staff_client: Client) -> None:
+    beat = timezone.now() - timedelta(minutes=3)
+    cache.set(HEARTBEAT_CACHE_KEY, beat)
+
+    work = _section(_html(staff_client), "work")
+
+    assert f"Last worker heartbeat {beat:%Y-%m-%d %H:%M} UTC (3" in work
+    assert "minutes ago)" in work
+    assert "late" not in work
+
+
+def test_a_heartbeat_older_than_15_minutes_is_late(staff_client: Client) -> None:
+    cache.set(HEARTBEAT_CACHE_KEY, timezone.now() - timedelta(minutes=20))
+
+    work = _section(_html(staff_client), "work")
+
+    assert "minutes ago) late" in work
+
+
+def test_the_heartbeat_task_shows_on_the_page(staff_client: Client) -> None:
+    from config.celery import heartbeat
+
+    heartbeat.delay().get()
+
+    report = operations.build_report()
+    assert report.heartbeat.ok
+    assert report.heartbeat.value is not None
+    assert report.heartbeat.value.late is False
+
+
+def test_a_failing_cache_read_shows_the_heartbeat_unavailable(
+    staff_client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def down() -> object:
+        raise ConnectionError("made-up cache host and port")
+
+    monkeypatch.setattr(operations, "_read_heartbeat", down)
+
+    with caplog.at_level(logging.WARNING, logger="config.operations"):
+        html = _html(staff_client)
+
+    work = _section(html, "work")
+    assert "Last worker heartbeat unavailable" in work
+    assert "Emails waiting 0" in work
+    assert "made-up cache host" not in html
+    assert "made-up cache host" not in caplog.text
+    assert "ConnectionError" in caplog.text
+    assert "worker_heartbeat" in caplog.text
+
+
+def test_a_stored_value_that_is_not_a_time_shows_unavailable(
+    staff_client: Client,
+) -> None:
+    cache.set(HEARTBEAT_CACHE_KEY, "made-up text")
+
+    work = _section(_html(staff_client), "work")
+
+    assert "Last worker heartbeat unavailable" in work
 
 
 # Failures stay inside their check

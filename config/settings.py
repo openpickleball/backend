@@ -1120,6 +1120,14 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=20),
         "options": {"expire_seconds": 3600},
     },
+    # Stores the time a worker last ran a task, for the staff Operations
+    # page (#66). Like every entry, it is also a Sentry cron monitor
+    # (#65). A run missed for 5 minutes is dropped.
+    "worker-heartbeat": {
+        "task": "config.heartbeat",
+        "schedule": crontab(minute="*/5"),
+        "options": {"expire_seconds": 300},
+    },
     # Runs pending rating replay requests whose queued task was lost (#47).
     # Does nothing when no request is pending. A run missed for 15 minutes
     # is dropped.

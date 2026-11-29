@@ -850,6 +850,18 @@ def test_beat_entries_become_cron_monitors(sentry_on: None) -> None:
     }
 
 
+def test_the_worker_heartbeat_entry_becomes_a_cron_monitor(sentry_on: None) -> None:
+    options = _apply_beat_entry("worker-heartbeat")
+    sentry_sdk.flush()
+
+    assert options["headers"]["sentry-monitor-slug"] == "worker-heartbeat"
+    [check_in] = _check_ins()
+    assert check_in["monitor_config"]["schedule"] == {
+        "type": "crontab",
+        "value": "*/5 * * * *",
+    }
+
+
 def test_the_replay_entry_is_left_to_the_task(sentry_on: None) -> None:
     options = _apply_beat_entry(open_sentry.REPLAY_MONITOR_SLUG)
     sentry_sdk.flush()

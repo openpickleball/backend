@@ -13,6 +13,8 @@ does. Database checks run each in their own transaction with a
 ``SET LOCAL statement_timeout``, so a slow query fails only its check.
 The broker calls use short socket timeouts and no connection retries,
 and the worker inspection waits at most ``INSPECT_TIMEOUT_SECONDS``.
+The worker heartbeat (#66) is read from the cache, where the
+``config.heartbeat`` task stores it every 5 minutes.
 """
 
 import logging
@@ -23,8 +25,10 @@ from functools import wraps
 from typing import Any
 
 from django.conf import settings
+from django.core.cache import cache
 from django.db import connection, transaction
 from django.db.models import Count, Max, Min, Q
+from django.utils import timezone
 from kombu import Connection
 
 from apps.emails.models import QueuedEmail
@@ -32,6 +36,7 @@ from apps.matches.admin import disputed_or_held
 from apps.matches.models import Match, RatingFormat
 from apps.ratings.engine_adapter import live_config, snapshot_considered_match_ids
 from apps.ratings.models import EngineSnapshot, RatingHistory, RatingReplay, RatingState
+from config.celery import HEARTBEAT_CACHE_KEY
 from config.celery import app as celery_app
 
 logger = logging.getLogger(__name__)
@@ -43,6 +48,8 @@ BROKER_TIMEOUT_SECONDS = 2
 # How long the worker inspection waits for replies, in seconds.
 INSPECT_TIMEOUT_SECONDS = 1.0
 REPLAYS_SHOWN = 10
+# A heartbeat older than this shows "late": three missed 5-minute runs.
+HEARTBEAT_LATE_AFTER = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
@@ -100,12 +107,19 @@ class EmailOutbox:
 
 
 @dataclass(frozen=True)
+class WorkerHeartbeat:
+    at: datetime
+    late: bool
+
+
+@dataclass(frozen=True)
 class OperationsReport:
     ratings: RatingsSection
     replays: Check[tuple[ReplayRow, ...]]
     moderation: ModerationSection
     queues: tuple[QueueRow, ...]
     email: Check[EmailOutbox]
+    heartbeat: Check[WorkerHeartbeat | None]
 
 
 def _run[T](name: str, fn: Callable[[], T]) -> Check[T]:
@@ -225,6 +239,21 @@ def _email_outbox() -> EmailOutbox:
         waiting=Count("pk"), oldest=Min("created_at")
     )
     return EmailOutbox(waiting=totals["waiting"], oldest=totals["oldest"])
+
+
+def _read_heartbeat() -> object:
+    return cache.get(HEARTBEAT_CACHE_KEY)
+
+
+def _worker_heartbeat() -> WorkerHeartbeat | None:
+    """When a worker last ran the heartbeat task, or None when none has
+    (or the 7-day cache entry expired)."""
+    value = _read_heartbeat()
+    if value is None:
+        return None
+    if not isinstance(value, datetime) or timezone.is_naive(value):
+        raise TypeError("the stored heartbeat is not an aware datetime")
+    return WorkerHeartbeat(at=value, late=timezone.now() - value > HEARTBEAT_LATE_AFTER)
 
 
 def _queue_names() -> tuple[str, ...]:
@@ -360,4 +389,5 @@ def build_report() -> OperationsReport:
         ),
         queues=_queue_rows(),
         email=_run("email_outbox", _db_check(_email_outbox)),
+        heartbeat=_run("worker_heartbeat", _worker_heartbeat),
     )

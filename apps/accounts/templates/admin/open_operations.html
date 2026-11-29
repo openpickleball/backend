@@ -74,6 +74,10 @@ failed shows "unavailable". Times are UTC (TIME_ZONE).
 <th scope="row">Oldest email</th>
 <td>{% with check=report.email %}{% if not check.ok %}unavailable{% elif check.value.oldest %}{{ check.value.oldest|date:"Y-m-d H:i" }} UTC ({{ check.value.oldest|timesince }} ago){% else %}none{% endif %}{% endwith %}</td>
 </tr>
+<tr>
+<th scope="row">Last worker heartbeat</th>
+<td>{% with check=report.heartbeat %}{% if not check.ok %}unavailable{% elif check.value %}{{ check.value.at|date:"Y-m-d H:i" }} UTC ({{ check.value.at|timesince }} ago){% if check.value.late %} late{% endif %}{% else %}none yet{% endif %}{% endwith %}</td>
+</tr>
 </table>
 </div>
 

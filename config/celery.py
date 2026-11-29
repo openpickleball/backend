@@ -11,13 +11,19 @@ stdout as the web process. With a receiver connected, Celery sets up no
 logging of its own and does not send stdout to a logger. The
 ``task_prerun`` and ``task_postrun`` receivers put the running task's
 name, id, and queue on every record logged inside it.
+
+Worker liveness (#66): beat sends ``config.heartbeat`` every 5 minutes,
+and the task stores the time in the cache, where the staff Operations
+page (#141) reads it.
 """
 
 import os
+from datetime import UTC, datetime
 from typing import Any
 
 from celery import Celery
 from celery.signals import setup_logging, task_postrun, task_prerun
+from django.core.cache import cache
 
 from config.logging import TaskContext, task_context
 
@@ -27,6 +33,10 @@ app = Celery("config")
 app.config_from_object("django.conf:settings", namespace="CELERY")
 # Finds a tasks module in each installed app.
 app.autodiscover_tasks()
+
+# The cache key of the latest worker heartbeat, and how long it is kept.
+HEARTBEAT_CACHE_KEY = "operations:worker-heartbeat"
+HEARTBEAT_CACHE_SECONDS = 7 * 24 * 60 * 60
 
 # The context tokens of the tasks running in this process, by task id, so
 # a nested eager task restores the outer task's context.
@@ -71,3 +81,13 @@ def reset_task_context(task_id: str | None = None, **kwargs: Any) -> None:
 def ping() -> str:
     """Return "pong". Proves a worker picks up and runs tasks."""
     return "pong"
+
+
+@app.task(name="config.heartbeat")
+def heartbeat() -> None:
+    """Store the current UTC time as the latest worker heartbeat.
+
+    It takes no arguments and only overwrites one key, so a second run
+    (a redelivery) is harmless.
+    """
+    cache.set(HEARTBEAT_CACHE_KEY, datetime.now(UTC), HEARTBEAT_CACHE_SECONDS)
