@@ -299,7 +299,7 @@ def test_csp_mode(env: dict[str, str], value: str, *, enforced: bool) -> None:
     }
 
 
-def test_the_header_middlewares_wrap_every_other_middleware() -> None:
+def test_the_header_middlewares_wrap_every_middleware_after_the_request_id() -> None:
     assert settings.MIDDLEWARE[:6] == [
         # Sets the request ID (#66); it returns no response of its own.
         "config.request_id.RequestIdMiddleware",
