@@ -1,9 +1,10 @@
 """The client IP throttle on a public operation, through Django (issue #34).
 
-No public operation is mounted yet (#53 adds the first), so these tests
-mount test-only operations on their own API and URLconf. Requests go
-through Django's test client and the full middleware, so headers reach
-the throttle as a WSGI server passes them. Made-up addresses only.
+These tests mount test-only operations on their own API and URLconf, so
+they do not depend on a real public operation (the rating status, #140,
+is the first). Requests go through Django's test client and the full
+middleware, so headers reach the throttle as a WSGI server passes them.
+Made-up addresses only.
 """
 
 import uuid

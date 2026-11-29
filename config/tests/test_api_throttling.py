@@ -7,8 +7,8 @@ except player search, which keeps only its own ``SearchThrottle`` (ADR
 keeps only its own ``DataExportThrottle`` (#39), and inviting an
 Organizer member, which keeps only its own ``OrganizerInviteThrottle``
 (#229), and inviting a Club admin, which keeps only its own
-``ClubInviteThrottle`` (#230). No public operation is mounted yet;
-one would need no sign-in and have only a client IP throttle. The health
+``ClubInviteThrottle`` (#230). The public operations (the rating status,
+#140) need no sign-in and have only a client IP throttle. The health
 checks are never throttled.
 A refused request gets a 429 ``ErrorResponse`` with code ``throttled``
 and a ``Retry-After`` header, and the OpenAPI document says so on every
@@ -45,8 +45,7 @@ LIVE = "/api/v1/health/live"
 ERROR_REF = "#/components/schemas/ErrorResponse"
 HEALTH_OPERATIONS = {"health_live", "health_ready"}
 # Operations anyone may call without sign-in, throttled per client IP.
-# None is mounted yet; the client IP throttle is kept for a later one.
-PUBLIC_OPERATIONS: set[str] = set()
+PUBLIC_OPERATIONS = {"status_ratings"}
 # Signed-in operations with their own throttle instead of the Account one.
 OWN_THROTTLE_OPERATIONS = {
     "search_players",
@@ -170,7 +169,7 @@ def test_health_checks_are_never_throttled() -> None:
         assert operations[operation_id].throttle_objects == [], operation_id
 
 
-# Name kept from #34: it also expects any public operation (none yet).
+# Name kept from #34: it also expects the public operations.
 def test_every_operation_without_sign_in_is_a_health_check() -> None:
     unauthenticated = {
         operation_id

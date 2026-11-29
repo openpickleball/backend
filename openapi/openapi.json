@@ -4044,6 +4044,85 @@
         "title": "RatingOut",
         "type": "object"
       },
+      "RatingStatusOut": {
+        "description": "Whether ratings are keeping up with confirmed matches.\n\nTimes, an age, and versions only: no rating, no player, match, club, or\nevent code. For the public status page.",
+        "properties": {
+          "last_rating_update_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When ratings were last updated, by a live update or a replay. Null before the first update.",
+            "title": "Last Rating Update At"
+          },
+          "last_replay_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The as-of date of the last full replay of the ledger. Null before the first replay.",
+            "title": "Last Replay As Of"
+          },
+          "last_replay_config_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The engine config version of the last full replay. Null before the first replay.",
+            "title": "Last Replay Config Version"
+          },
+          "oldest_pending_age_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long, in seconds, the oldest confirmed match or ledger change not yet in ratings has waited. Null when nothing is waiting.",
+            "title": "Oldest Pending Age Seconds"
+          },
+          "spec_version": {
+            "description": "The OPEN rating spec version in use.",
+            "title": "Spec Version",
+            "type": "string"
+          },
+          "status": {
+            "description": "delayed when the oldest confirmed match or ledger change not yet in ratings has waited longer than the threshold; ok otherwise, including when nothing is waiting.",
+            "enum": [
+              "ok",
+              "delayed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "last_rating_update_at",
+          "oldest_pending_age_seconds",
+          "spec_version",
+          "last_replay_as_of",
+          "last_replay_config_version"
+        ],
+        "title": "RatingStatusOut",
+        "type": "object"
+      },
       "ReadyChecks": {
         "properties": {
           "cache": {
@@ -10718,6 +10797,48 @@
         "summary": "Get Player Ratings",
         "tags": [
           "ratings"
+        ]
+      }
+    },
+    "/api/v1/status/ratings": {
+      "get": {
+        "description": "Whether ratings are keeping up with confirmed matches.\n\nPublic, for the status page. ``delayed`` means the oldest confirmed\nmatch or ledger change not yet in ratings has waited longer than the\nthreshold. A quiet period with nothing waiting is ``ok``. Holds times,\nan age, and versions only: no rating and no player, match, club, or\nevent code.",
+        "operationId": "status_ratings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatingStatusOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Status Ratings",
+        "tags": [
+          "status"
         ]
       }
     }
