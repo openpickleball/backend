@@ -1445,7 +1445,7 @@
         "type": "object"
       },
       "ExportRatingHistoryItemOut": {
-        "description": "A rating change, with its reliability and ``demonstration: true``,\nplus the match that caused it, the change, and the stored detail.",
+        "description": "A rating change, with its reliability and ``demonstration: true``,\nplus the stored detail. The player's own data, so ``match`` always\nnames the causing match, whatever its format or status.",
         "properties": {
           "calculated_as_of": {
             "anyOf": [
