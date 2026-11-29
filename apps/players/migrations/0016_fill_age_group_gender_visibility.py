@@ -17,7 +17,10 @@ from apps.players.age import ADULT_AGE, age_on
 # date at UTC-12 (the age limit date's rule, apps.players.age), never
 # today's age. A Player with no birth year or month, no issued code, or no
 # privacy row stays as it is. The reverse changes nothing: the previous
-# migration's reverse drops the columns.
+# migration's reverse drops the columns. So migrating back to 0015 and
+# forward again sets both settings back to signed_in for every Player who
+# was an adult when created, discarding any later choice the player made.
+# Never do that on a database with real players.
 
 # The earliest time zone in use (Baker Island, UTC-12), as in
 # apps.players.age, fixed here so this migration keeps its meaning.
