@@ -106,8 +106,9 @@ def _message(record: logging.LogRecord) -> str:
         message = str(record.msg)
         if args:
             message = message % args
-    except (TypeError, ValueError, KeyError):
-        return f"{record.msg} [unformattable arguments]"
+    except Exception:  # Any failure, a model's __str__ raising included.
+        template = record.msg if isinstance(record.msg, str) else FILTERED
+        return f"{template} [unformattable arguments]"
     return message
 
 
@@ -171,7 +172,10 @@ class StdoutHandler(logging.StreamHandler[TextIO]):
 
 
 class QueryStringFilter(logging.Filter):
-    """Drop query strings from a record's message (``django.server``)."""
+    """Drop query strings from a record's message (``django.server``).
+
+    ``_message`` never raises, so neither does this filter.
+    """
 
     def filter(self, record: logging.LogRecord) -> bool:
         record.msg = _QUERY.sub("", _message(record))
