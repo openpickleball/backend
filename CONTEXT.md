@@ -189,6 +189,10 @@ _Avoid_: checkpoint (a Replay's saved state may use the same row, but the term i
 The append-only record of every change to a Player's Rating in one Rating Format, with what caused it: a Live Update from one Match, or a Replay. A Replay that no longer produces a Rating removes it, with a `removed` row that keeps the removed values. Each other row holds the Rating's values after the change and the engine and spec versions that produced them. Backend: `ratings.RatingHistory`.
 _Avoid_: audit log (each change also records an Audit Event, a different thing).
 
+**Player Stats**:
+A Player's record in each Rating Format, from the Matches that count: matches, wins, losses, games, and points, and in doubles formats the mean current Rating of their partners and opponents. Plain counts and means of stored scores and Ratings, never engine math. Shown to others by the stats Privacy Setting, and to them only in singles and overall doubles (ADR 0073). Backend: `apps.ratings.stats.player_stats`.
+_Avoid_: rating breakdown (stats do not explain the engine's calculation).
+
 **Frozen**:
 A player in a Match dated on or before their imported baseline. Their rating is used for the prediction but does not move. Reported on every match result. Engine: `MatchResult.frozen`.
 
