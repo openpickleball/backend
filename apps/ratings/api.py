@@ -160,7 +160,10 @@ def _visible_match(player: Player, viewer: "_User") -> Combinable:
 
     The player sees every code. Another Account sees one only as
     ``list_player_matches`` shows that match to it: while the player's
-    match history is shown to it, and only for a confirmed match.
+    match history is shown to it, and only for a confirmed match. And only
+    for a singles match: a doubles match's rating format names its
+    players' gender divisions (ADR 0024), which the match history would
+    then tie to its four players.
     """
     code = F("match__public_code")
     if viewer.pk == player.account_id:
@@ -168,7 +171,11 @@ def _visible_match(player: Player, viewer: "_User") -> Combinable:
     if not player.privacy.visible_to("match_history_visibility", viewer):
         return Value(None, output_field=CharField())
     return Case(
-        When(match__status=MatchStatus.CONFIRMED, then=code),
+        When(
+            match__status=MatchStatus.CONFIRMED,
+            match__rating_format=RatingFormat.SINGLES,
+            then=code,
+        ),
         default=Value(None),
         output_field=CharField(),
     )
