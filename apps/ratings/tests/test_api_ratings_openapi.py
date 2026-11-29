@@ -1,6 +1,7 @@
-"""The rating operations in the OpenAPI document (issues #53 and #359).
+"""The rating operations in the OpenAPI document (issues #53, #359, #56).
 
-The rating lookup, the rating history, and the stats have explicit
+The rating lookup, the rating history, the stats, the partner records,
+and the head-to-head record have explicit
 operation ids, need sign-in, and document their 200, 401, 404, 422, and
 429 answers. Every rating schema requires a
 non-null reliability next to the rating and a ``demonstration`` that is
@@ -15,6 +16,8 @@ from django.test import Client
 LOOKUP = "/api/v1/players/{code}/ratings"
 HISTORY = "/api/v1/players/{code}/rating-history"
 STATS = "/api/v1/players/{code}/stats"
+PARTNERS = "/api/v1/players/{code}/stats/partners"
+HEAD_TO_HEAD = "/api/v1/players/{code}/stats/head-to-head/{opponent_code}"
 ERROR_REF = {"$ref": "#/components/schemas/ErrorResponse"}
 RATING_FORMATS = ["singles", "doubles", "mixed_doubles", "doubles_men", "doubles_women"]
 RELIABILITY_NOTE = "requires any app that shows an OPEN rating to show its reliability"
@@ -200,3 +203,58 @@ def test_stats_are_labeled_demonstration(document: dict[str, Any], name: str) ->
     assert schema["properties"]["demonstration"]["const"] is True
     assert "demonstration package" in _flat(schema["description"])
     assert not set(schema["properties"]) & {"id", "player_id", "display_name"}
+
+
+@pytest.mark.parametrize(
+    ("path", "operation_id", "schema"),
+    [
+        (PARTNERS, "list_player_partner_stats", "PlayerPartnerStatsOut"),
+        (HEAD_TO_HEAD, "get_player_head_to_head", "HeadToHeadOut"),
+    ],
+)
+def test_the_records_are_documented_with_sign_in(
+    document: dict[str, Any], path: str, operation_id: str, schema: str
+) -> None:
+    operation = document["paths"][path]["get"]
+
+    assert operation["operationId"] == operation_id
+    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429"}
+    assert operation["security"] == document["paths"][STATS]["get"]["security"]
+    for status in ("401", "403", "404", "422", "429"):
+        content = operation["responses"][status]["content"]["application/json"]
+        assert content["schema"] == ERROR_REF, status
+    assert "Retry-After" in operation["responses"]["429"]["headers"]
+    assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
+        "$ref": f"#/components/schemas/{schema}"
+    }
+
+
+def test_the_head_to_head_takes_two_player_codes(document: dict[str, Any]) -> None:
+    parameters = {
+        parameter["name"]: parameter
+        for parameter in document["paths"][HEAD_TO_HEAD]["get"]["parameters"]
+    }
+
+    assert set(parameters) == {"code", "opponent_code"}
+    assert all(found["in"] == "path" for found in parameters.values())
+
+
+@pytest.mark.parametrize(
+    "name", ["RecordOut", "PartnerRecordOut", "PlayerPartnerStatsOut", "HeadToHeadOut"]
+)
+def test_record_schemas_hold_no_rating_format_or_id(
+    document: dict[str, Any], name: str
+) -> None:
+    fields = set(_schema(document, name)["properties"])
+
+    assert not fields & {"id", "player_id", "rating_format", "rating", "stats"}
+
+
+def test_a_partner_and_an_opponent_are_participants(document: dict[str, Any]) -> None:
+    participant = "#/components/schemas/ParticipantOut"
+
+    partner = _schema(document, "PartnerRecordOut")["properties"]["partner"]
+    opponent = _schema(document, "HeadToHeadOut")["properties"]["opponent"]
+
+    assert partner["$ref"] == participant
+    assert opponent["$ref"] == participant

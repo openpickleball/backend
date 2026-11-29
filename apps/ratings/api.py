@@ -43,6 +43,25 @@ Another Account gets only the ``singles`` and ``doubles`` keys (a doubles
 category names gender divisions, ADR 0024), and the means only while the
 player's match history is shown to it.
 
+A player's partner records (``list_player_partner_stats``, issue #56,
+ADR 0078) list each partner of the player's counted doubles matches with
+the matches played, won, and lost together, never by doubles category.
+The player's own Account always sees them. Another Account sees them only
+while both the player's ``stats_visibility`` and
+``match_history_visibility`` show it the player: the list names every
+partner, as the match history does. A partner whose Account is inactive
+is a Private player, and all of them are merged into one item, last
+(``apps.ratings.records``).
+
+A head-to-head record (``get_player_head_to_head``) counts the counted
+matches where two players were on opposite teams, from the first
+player's side: overall, singles, and overall doubles. When the viewer is
+one of the two, no setting is read: they played in every match counted.
+The other one's Account must still be active. Anyone else needs both
+players' ``stats_visibility`` and ``match_history_visibility`` to show
+them both players. Both operations give every refusal the same 404 as an
+unknown or malformed code.
+
 Every rating comes with its reliability and ``demonstration: true``
 (``apps.ratings.schemas``).
 
@@ -75,19 +94,25 @@ from ninja.pagination import paginate
 
 from apps.matches.api import request_account
 from apps.matches.models import MatchParticipant, MatchStatus, RatingFormat
+from apps.matches.schemas import player_out
 from apps.players.models import Player, Visibility
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
 from apps.ratings.freshness import rating_freshness
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
 from apps.ratings.pagination import VISIBLE_MATCH, RatingHistoryPagination
+from apps.ratings.records import head_to_head, partner_records
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
+    HeadToHeadOut,
+    PlayerPartnerStatsOut,
     PlayerRatingsOut,
     PlayerStatsOut,
     RatingHistoryItemOut,
     RatingStatusOut,
     format_stats_out,
+    head_to_head_out,
+    partner_record_out,
     rating_out,
 )
 from apps.ratings.stats import player_stats, rating_shown_to
@@ -272,6 +297,86 @@ def get_player_stats(request: HttpRequest, code: PlayerCode) -> PlayerStatsOut:
             key: format_stats_out(found)
             for key, found in player_stats(player, viewer).items()
         },
+    )
+
+
+# A player's partners and opponents are named by their match history, so
+# another Account needs it shown as well as the stats.
+_RECORD_SETTINGS = ("stats_visibility", "match_history_visibility")
+
+
+def _records_shown(player: Player, viewer: "_User") -> bool:
+    return all(player.privacy.visible_to(name, viewer) for name in _RECORD_SETTINGS)
+
+
+@router.get(
+    "/{code}/stats/partners",
+    response={200: PlayerPartnerStatsOut, 404: ErrorResponse},
+    operation_id="list_player_partner_stats",
+)
+def list_player_partner_stats(
+    request: HttpRequest, code: PlayerCode
+) -> PlayerPartnerStatsOut:
+    """A player's record with each partner, from counted doubles matches.
+
+    Matches played, won, and lost together, with every doubles match
+    counted whatever its rating format. Most matches first, then most
+    wins, then by the partner's OPEN Code. Every partner whose Account is
+    inactive is merged into one Private player item with no code, last.
+
+    The player always sees their own. Anyone else signed in sees them only
+    when the player's stats and match history settings are both signed-in
+    players, and gets 404, as for an unknown code, otherwise or when the
+    player's Account is inactive.
+    """
+    viewer = request_account(request)
+    player = get_by_public_code(
+        Player.objects.select_related("account", "privacy"), code
+    )
+    if not _records_shown(player, viewer):
+        raise Http404
+    return PlayerPartnerStatsOut(
+        code=player.public_code,
+        partners=[
+            partner_record_out(found) for found in partner_records(player, viewer)
+        ],
+    )
+
+
+@router.get(
+    "/{code}/stats/head-to-head/{opponent_code}",
+    response={200: HeadToHeadOut, 404: ErrorResponse},
+    operation_id="get_player_head_to_head",
+)
+def get_player_head_to_head(
+    request: HttpRequest, code: PlayerCode, opponent_code: PlayerCode
+) -> HeadToHeadOut:
+    """A player's record against one opponent, from the player's side.
+
+    Counted matches where the two were on opposite teams: overall, in
+    singles, and in doubles, whatever each doubles match's rating format.
+
+    Either of the two players sees it whatever their settings, while the
+    other one's Account is active. Anyone else signed in sees it only when
+    both players' stats and match history settings are all signed-in
+    players. Every other case, and an unknown or malformed code, gets the
+    same 404.
+    """
+    viewer = request_account(request)
+    players = Player.objects.select_related("account", "privacy")
+    player = get_by_public_code(players, code)
+    opponent = get_by_public_code(players, opponent_code)
+    if viewer.pk in (player.account_id, opponent.account_id):
+        # The viewer played in every match counted, so no setting is read.
+        other = opponent if viewer.pk == player.account_id else player
+        if not other.account.is_active:
+            raise Http404
+    elif not (_records_shown(player, viewer) and _records_shown(opponent, viewer)):
+        raise Http404
+    return head_to_head_out(
+        player.public_code,
+        player_out(opponent, viewer),
+        head_to_head(player, opponent),
     )
 
 
