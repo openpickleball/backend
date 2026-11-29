@@ -115,8 +115,10 @@ ENCRYPTED_TEXT_FIELDS = ("first_name", "last_name", "gender_division")
 ENCRYPTED_CHECKED_FIELDS = (*BIRTH_FIELDS, *ENCRYPTED_TEXT_FIELDS)
 
 # One setting per profile detail other than the display name, which has
-# none (ADR 0002). ``rating_visibility`` covers current Ratings (#53): it
-# is last so the earlier order is kept.
+# none (ADR 0002). ``rating_visibility`` covers current Ratings (#53), and
+# ``gender_division_visibility`` and ``age_group_visibility`` the gender
+# division and age group on the profile (#404). Each later setting is
+# added at the end, so the earlier order is kept.
 PRIVACY_SETTINGS = (
     "city_region_visibility",
     "match_history_visibility",
@@ -124,6 +126,8 @@ PRIVACY_SETTINGS = (
     "stats_visibility",
     "home_club_visibility",
     "rating_visibility",
+    "gender_division_visibility",
+    "age_group_visibility",
 )
 # Every field ``update_privacy()`` changes: the visibility settings, and
 # how the last name is shown in the display name (issue #354, ADR 0062).
@@ -565,6 +569,22 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         error_messages=_CHOICE_MESSAGES,
     )
     rating_visibility = models.CharField(
+        max_length=16,
+        choices=Visibility,
+        default=Visibility.PRIVATE,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    # The gender division and the age group on the profile (issue #404).
+    # Ordinary settings: the player changes them at any age. Their model
+    # default is private, so a row made outside ``create_player()`` fails
+    # closed; ``create_player()`` sets them for an adult.
+    gender_division_visibility = models.CharField(
+        max_length=16,
+        choices=Visibility,
+        default=Visibility.PRIVATE,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    age_group_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
         default=Visibility.PRIVATE,

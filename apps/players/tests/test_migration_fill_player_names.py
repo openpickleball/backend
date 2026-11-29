@@ -71,8 +71,10 @@ def _row(player: Player) -> tuple[str | None, str | None, str, str]:
     first, last, display = Player.objects.values_list(
         "first_name", "last_name", "display_name"
     ).get(pk=player.pk)
-    privacy = PlayerPrivacy.objects.get(player=player)
-    return (first, last, display, privacy.name_format)
+    name_format = PlayerPrivacy.objects.values_list("name_format", flat=True).get(
+        player=player
+    )
+    return (first, last, display, name_format)
 
 
 def test_a_legal_name_that_splits_fills_the_names(

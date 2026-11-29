@@ -90,15 +90,21 @@ def minor_turning_18(monkeypatch: pytest.MonkeyPatch) -> Player:
 # The setting
 
 
-def test_the_setting_is_the_last_privacy_setting() -> None:
-    assert PRIVACY_SETTINGS[-1] == SETTING
-    assert PlayerPrivacy.SETTINGS[-1] == SETTING
-    assert PRIVACY_SETTINGS[:-1] == (
+def test_the_setting_follows_the_earlier_privacy_settings() -> None:
+    # The settings added after it (issue #404) come last, so the earlier
+    # order is kept.
+    assert PRIVACY_SETTINGS[5] == SETTING
+    assert PlayerPrivacy.SETTINGS[5] == SETTING
+    assert PRIVACY_SETTINGS[:5] == (
         "city_region_visibility",
         "match_history_visibility",
         "rating_history_visibility",
         "stats_visibility",
         "home_club_visibility",
+    )
+    assert PRIVACY_SETTINGS[6:] == (
+        "gender_division_visibility",
+        "age_group_visibility",
     )
 
 

@@ -169,8 +169,9 @@ def create_player(
     ``womens`` (issue #215). None for an optional text field means empty.
     A player aged 13 to 17 starts with every privacy setting ``PRIVATE``
     and ``name_format`` ``first_last_initial`` ("First L."); an older one
-    starts with every setting ``SIGNED_IN``, ``rating_visibility``
-    included (its model default is ``PRIVATE``), and ``name_format``
+    starts with every setting ``SIGNED_IN``, ``rating_visibility``,
+    ``gender_division_visibility``, and ``age_group_visibility`` included
+    (their model default is ``PRIVATE``), and ``name_format``
     ``full`` ("First Last"). Turning 18 later changes no setting.
     ``home_club`` is optional (issue #157): without one the new Player has
     none. Records no Audit Event: creating a Player changes no privacy
