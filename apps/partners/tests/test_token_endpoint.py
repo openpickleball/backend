@@ -198,6 +198,15 @@ def test_an_unknown_scope_is_refused(submitter: PartnerApplication, scope: str) 
     _assert_refused(_request(submitter, scope=scope), 400, "invalid_scope")
 
 
+@pytest.mark.parametrize(
+    "scope", ["ratings:read ratings:read", "ratings:read webhooks:manage ratings:read"]
+)
+def test_a_scope_named_twice_is_refused(
+    read_only: PartnerApplication, scope: str
+) -> None:
+    _assert_refused(_request(read_only, scope=scope), 400, "invalid_scope")
+
+
 def test_a_request_without_a_scope_is_refused(submitter: PartnerApplication) -> None:
     _assert_refused(_request(submitter), 400, "invalid_scope")
 
