@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from django.test import Client, override_settings
 from django.utils import timezone
+from django.views import View
 from oauth2_provider import oauth2_validators
 from oauth2_provider.models import (
     get_access_token_model,
@@ -32,6 +33,7 @@ from apps.partners.tests.factories import (
     approve,
     approved_application,
 )
+from apps.partners.views import RevokeTokenView, TokenView
 
 if TYPE_CHECKING:
     from django.test.client import _MonkeyPatchedWSGIResponse as Response
@@ -525,5 +527,28 @@ def test_the_endpoints_need_no_csrf_token(
         {"grant_type": "client_credentials", "scope": "ratings:read", "token": "x"},
         headers={"Authorization": _basic(submitter.client_id)},
     )
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("view", [TokenView, RevokeTokenView])
+def test_the_views_need_no_signed_in_account(view: type[View]) -> None:
+    assert getattr(view.as_view(), "login_required", True) is False
+
+
+@pytest.mark.parametrize("path", [TOKEN_URL, "/oauth/revoke_token/"])
+def test_the_endpoints_answer_under_login_required_middleware(
+    submitter: PartnerApplication, path: str, settings: Any
+) -> None:
+    middleware = [
+        *settings.MIDDLEWARE,
+        "django.contrib.auth.middleware.LoginRequiredMiddleware",
+    ]
+    with override_settings(MIDDLEWARE=middleware):
+        response = Client().post(
+            path,
+            {"grant_type": "client_credentials", "scope": "ratings:read", "token": "x"},
+            headers={"Authorization": _basic(submitter.client_id)},
+        )
 
     assert response.status_code == 200
