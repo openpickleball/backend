@@ -8,6 +8,7 @@ session a player ends. A periodic task deletes the rows of sessions that
 are gone. Made-up data only.
 """
 
+import json
 from datetime import timedelta
 from typing import Any
 
@@ -169,7 +170,10 @@ def test_an_unknown_or_foreign_id_ends_nothing(base: str) -> None:
     ):
         response = current.delete_json("auth/sessions", {"sessions": [sent]})
         assert response.status_code == 400
-        assert str(sent) not in response.content.decode()
+        # Leave out the status, whose 400 holds a short id such as 40.
+        body = response.json()
+        assert body.pop("status") == 400
+        assert str(sent) not in json.dumps(body)
 
     assert UserSession.objects.count() == rows
     assert not AuditEvent.objects.filter(action=AuditAction.SESSION_END).exists()
