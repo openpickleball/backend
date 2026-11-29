@@ -25,7 +25,7 @@ A band derived from a Player's birth year and month, shown in their place. OPEN 
 _Avoid_: age, birthdate.
 
 **Privacy Setting**:
-A Player's choice of who sees one of their other profile details (city and region, match history, rating history, stats, home club) or their current Ratings: every active signed-in Account, or only the player. While the player's own Account is inactive, nobody sees them. The current Ratings setting cannot be narrowed, and a player aged 13 to 17 cannot widen it (ADR 0031). Display Name has no Privacy Setting (ADR 0002). Backend: the `*_visibility` fields of `players.PlayerPrivacy`.
+A Player's choice of who sees one of their other profile details (city and region, match history, rating history, stats, home club) or their current Ratings (with their Peak Rating and Lifetime High): every active signed-in Account, or only the player. While the player's own Account is inactive, nobody sees them. The current Ratings setting cannot be narrowed, and a player aged 13 to 17 cannot widen it (ADR 0031). Display Name has no Privacy Setting (ADR 0002). Backend: the `*_visibility` fields of `players.PlayerPrivacy`.
 _Avoid_: visibility flag, opt-out.
 
 **Gender Division**:
@@ -188,6 +188,15 @@ _Avoid_: checkpoint (a Replay's saved state may use the same row, but the term i
 **Rating History**:
 The append-only record of every change to a Player's Rating in one Rating Format, with what caused it: a Live Update from one Match, or a Replay. A Replay that no longer produces a Rating removes it, with a `removed` row that keeps the removed values. Each other row holds the Rating's values after the change and the engine and spec versions that produced them. Backend: `ratings.RatingHistory`.
 _Avoid_: audit log (each change also records an Audit Event, a different thing).
+
+**Peak Rating**:
+A Player's highest authoritative Rating in one Rating Format over a window (default 12 months, `OPEN_PEAK_RATING_WINDOW_DAYS`), from Replays only, never a Live Update. Empty when no Replay ran in the window; a Rating no Replay has counted yet has none. OPEN recommends it to organizers for division eligibility, and applies no eligibility rule itself (ADR 0079). Each comes with its Reliability and its Replay's as-of date and versions (to others, not on a doubles category). Shown to others by the current Ratings Privacy Setting. Backend: `apps.ratings.peaks.peak_ratings`, the `window_peak` of `GET /api/v1/players/{code}/peak-ratings`.
+_Avoid_: max rating, eligibility rating (OPEN sets no eligibility).
+
+**Lifetime High**:
+A Player's highest authoritative Rating in one Rating Format from any Replay, labeled apart from the Peak Rating. It shows what a Player has reached and is not meant for eligibility (ADR 0079). Backend: `lifetime_high` in the same response.
+The API calls the two together the peak ratings.
+_Avoid_: all-time peak (say Lifetime High).
 
 **Player Stats**:
 A Player's record in each Rating Format, from the Matches that count: matches, wins, losses, games, and points, and in doubles formats the mean current Rating of their partners and opponents. Plain counts and means of stored scores and Ratings, never engine math. Shown to others by the stats Privacy Setting, and to them only in singles and overall doubles (ADR 0073). A Player's partner records (matches, wins, and losses with each doubles partner) and head-to-head record against one opponent (overall, singles, and overall doubles) are part of their stats too, never split by doubles category, and shown to others only when both the stats and match history Privacy Settings show them (for a head-to-head, both players' settings). The two players of a head-to-head always see it, whatever either one's settings, while the other's Account is active (ADR 0078). Here a partner is a doubles teammate, not a Partner. Backend: `apps.ratings.stats.player_stats`, `apps.ratings.records`.

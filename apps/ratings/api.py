@@ -63,6 +63,18 @@ players' ``stats_visibility`` and ``match_history_visibility`` to show
 them both players. Both operations give every refusal the same 404 as an
 unknown or malformed code.
 
+A player's peak ratings (``get_player_peak_ratings``, issue #174) follow
+``rating_visibility`` exactly as the rating lookup does, never
+``rating_history_visibility``: the peak is a published value an
+organizer may read whenever the current rating is shown. Per rating
+format with a current rating, the window peak (the window is
+``OPEN_PEAK_RATING_WINDOW_DAYS``) and the lifetime high come from replay
+history rows only, on the current rating's parameter set and after the
+format's latest removal (``apps.ratings.peaks``). Another Account gets each
+peak's replay only on ``singles`` and ``doubles``: on a doubles category
+the replay's date could name a match's category (ADR 0073). OPEN applies
+no eligibility rule.
+
 Every rating comes with its reliability and ``demonstration: true``
 (``apps.ratings.schemas``).
 
@@ -102,11 +114,13 @@ from apps.public_ids.codes import CodeType
 from apps.ratings.freshness import rating_freshness
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
 from apps.ratings.pagination import VISIBLE_MATCH, RatingHistoryPagination
+from apps.ratings.peaks import peak_ratings
 from apps.ratings.records import head_to_head, partner_records
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
     HeadToHeadOut,
     PlayerPartnerStatsOut,
+    PlayerPeakRatingsOut,
     PlayerRatingsOut,
     PlayerStatsOut,
     RatingHistoryItemOut,
@@ -114,6 +128,7 @@ from apps.ratings.schemas import (
     format_stats_out,
     head_to_head_out,
     partner_record_out,
+    player_peak_ratings_out,
     rating_out,
 )
 from apps.ratings.stats import player_stats, rating_shown_to
@@ -168,6 +183,48 @@ def get_player_ratings(request: HttpRequest, code: PlayerCode) -> PlayerRatingsO
             RatingFormat(state.rating_format): rating_out(state, own=own)
             for state in states
         },
+    )
+
+
+@router.get(
+    "/{code}/peak-ratings",
+    response={200: PlayerPeakRatingsOut, 404: ErrorResponse},
+    operation_id="get_player_peak_ratings",
+)
+def get_player_peak_ratings(
+    request: HttpRequest, code: PlayerCode
+) -> PlayerPeakRatingsOut:
+    """A player's peak ratings, per rating format the player has a rating in.
+
+    The window peak is the highest rating from a replay of the ledger in
+    the last ``window_days`` days, for organizers who choose to base
+    division eligibility on it: OPEN applies no eligibility rule. The
+    lifetime high is the highest replay rating ever, labeled apart, and is
+    not meant for eligibility. Both come from replays only, never live
+    updates, each with the replay that set it. Only replays on the current
+    rating's engine parameter set count, and only those since the rating
+    was last removed. The window peak is null when no replay falls in the
+    window; it is never the current rating.
+
+    Each peak comes with its reliability: the OPEN standard requires any
+    app that shows an OPEN rating to show its reliability next to it.
+    Every rating is a demonstration rating while the engine is a
+    demonstration package. Who sees it follows the player's rating
+    visibility, as for their current ratings. The player always sees each
+    peak's replay; anyone else gets null for it on mixed, men's, and
+    women's doubles. An unknown or malformed code, a hidden player, and a
+    player whose Account is inactive get the same 404.
+    """
+    viewer = request_account(request)
+    player = get_by_public_code(
+        Player.objects.select_related("account", "privacy"), code
+    )
+    if not player.privacy.visible_to("rating_visibility", viewer):
+        raise Http404
+    return player_peak_ratings_out(
+        player.public_code,
+        peak_ratings(player, window_days=settings.OPEN_PEAK_RATING_WINDOW_DAYS),
+        own=viewer.pk == player.account_id,
     )
 
 

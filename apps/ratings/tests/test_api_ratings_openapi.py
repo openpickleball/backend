@@ -1,7 +1,7 @@
-"""The rating operations in the OpenAPI document (issues #53, #359, #56).
+"""The rating operations in the OpenAPI document (issues #53, #359, #56, #174).
 
-The rating lookup, the rating history, the stats, the partner records,
-and the head-to-head record have explicit
+The rating lookup, the peak ratings, the rating history, the stats, the
+partner records, and the head-to-head record have explicit
 operation ids, need sign-in, and document their 200, 401, 403, 404, 422,
 and 429 answers. Every rating schema requires a
 non-null reliability next to the rating and a ``demonstration`` that is
@@ -15,6 +15,7 @@ from django.test import Client
 
 LOOKUP = "/api/v1/players/{code}/ratings"
 HISTORY = "/api/v1/players/{code}/rating-history"
+PEAKS = "/api/v1/players/{code}/peak-ratings"
 STATS = "/api/v1/players/{code}/stats"
 PARTNERS = "/api/v1/players/{code}/stats/partners"
 HEAD_TO_HEAD = "/api/v1/players/{code}/stats/head-to-head/{opponent_code}"
@@ -42,10 +43,19 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-def test_the_lookup_is_documented_with_sign_in(document: dict[str, Any]) -> None:
-    operation = document["paths"][LOOKUP]["get"]
+@pytest.mark.parametrize(
+    ("path", "operation_id", "schema"),
+    [
+        (LOOKUP, "get_player_ratings", "PlayerRatingsOut"),
+        (PEAKS, "get_player_peak_ratings", "PlayerPeakRatingsOut"),
+    ],
+)
+def test_the_lookup_is_documented_with_sign_in(
+    document: dict[str, Any], path: str, operation_id: str, schema: str
+) -> None:
+    operation = document["paths"][path]["get"]
 
-    assert operation["operationId"] == "get_player_ratings"
+    assert operation["operationId"] == operation_id
     assert _statuses(operation) == {"200", "401", "403", "404", "422", "429"}
     assert operation.get("security")
     assert operation["security"] == document["paths"][HISTORY]["get"]["security"]
@@ -54,7 +64,7 @@ def test_the_lookup_is_documented_with_sign_in(document: dict[str, Any]) -> None
         assert content["schema"] == ERROR_REF, status
     assert "Retry-After" in operation["responses"]["429"]["headers"]
     assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
-        "$ref": "#/components/schemas/PlayerRatingsOut"
+        "$ref": f"#/components/schemas/{schema}"
     }
 
 
@@ -87,7 +97,7 @@ def test_the_history_documents_its_paging_bounds(document: dict[str, Any]) -> No
     }
 
 
-@pytest.mark.parametrize("name", ["RatingOut", "RatingHistoryItemOut"])
+@pytest.mark.parametrize("name", ["RatingOut", "RatingHistoryItemOut", "PeakRatingOut"])
 def test_reliability_is_required_and_never_null(
     document: dict[str, Any], name: str
 ) -> None:
@@ -102,7 +112,14 @@ def test_reliability_is_required_and_never_null(
 
 
 @pytest.mark.parametrize(
-    "name", ["RatingOut", "RatingHistoryItemOut", "PlayerRatingsOut"]
+    "name",
+    [
+        "RatingOut",
+        "RatingHistoryItemOut",
+        "PlayerRatingsOut",
+        "PeakRatingOut",
+        "PlayerPeakRatingsOut",
+    ],
 )
 def test_demonstration_is_required_and_always_true(
     document: dict[str, Any], name: str
@@ -133,7 +150,7 @@ def test_history_kinds_are_documented(document: dict[str, Any]) -> None:
     ]
 
 
-@pytest.mark.parametrize("path", [LOOKUP, HISTORY, STATS])
+@pytest.mark.parametrize("path", [LOOKUP, PEAKS, HISTORY, STATS])
 def test_operation_descriptions_name_reliability_and_demonstration(
     document: dict[str, Any], path: str
 ) -> None:
@@ -258,3 +275,24 @@ def test_a_partner_and_an_opponent_are_participants(document: dict[str, Any]) ->
 
     assert partner["$ref"] == participant
     assert opponent["$ref"] == participant
+
+
+def test_the_peaks_object_is_keyed_by_rating_format(document: dict[str, Any]) -> None:
+    peaks = _schema(document, "PlayerPeakRatingsOut")["properties"]["peaks"]
+
+    assert peaks["additionalProperties"] == {
+        "$ref": "#/components/schemas/FormatPeaksOut"
+    }
+    assert peaks["propertyNames"] == {"$ref": "#/components/schemas/RatingFormat"}
+
+
+@pytest.mark.parametrize(
+    "name", ["PeakReplayOut", "PeakRatingOut", "FormatPeaksOut", "PlayerPeakRatingsOut"]
+)
+def test_peak_schemas_hold_no_id_or_personal_field(
+    document: dict[str, Any], name: str
+) -> None:
+    fields = set(_schema(document, name)["properties"])
+
+    assert not fields & {"id", "replay_id", "player_id", "match", "delta"}
+    assert not fields & {"display_name", "gender_division", "rd"}
