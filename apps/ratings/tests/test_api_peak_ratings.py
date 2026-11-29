@@ -11,7 +11,7 @@ a doubles category. Made-up data only.
 
 import json
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -35,6 +35,8 @@ NOT_FOUND = {"code": "not_found", "message": "Not found.", "errors": []}
 # Signing in takes three queries, the Player with its Account and privacy
 # one, and the peaks two.
 PEAK_QUERIES = 6
+# Midday UTC, well away from a day's edge.
+PINNED_NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
 
 
 @pytest.fixture(autouse=True)
@@ -45,8 +47,14 @@ def _clear_cache() -> Iterator[None]:
     cache.clear()
 
 
+@pytest.fixture(autouse=True)
+def _pinned_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    # One moment for the whole test, so no run crosses a UTC midnight.
+    monkeypatch.setattr(timezone, "now", lambda: PINNED_NOW)
+
+
 def today() -> date:
-    return timezone.now().date()
+    return PINNED_NOW.date()
 
 
 def peaks_path(code: str) -> str:
