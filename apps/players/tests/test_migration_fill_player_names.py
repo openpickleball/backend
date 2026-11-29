@@ -33,6 +33,10 @@ def executor() -> Iterator[MigrationExecutor]:
 
 
 def _migrate(executor: MigrationExecutor, target: list[tuple[str, str]]) -> None:
+    # Deferred foreign key checks would block a later migration's schema
+    # change on the way back.
+    with connection.cursor() as cursor:
+        cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
     executor.loader.build_graph()
     executor.migrate(target)
 
@@ -53,14 +57,12 @@ def _stored_before_names(
 
 
 def _row(player: Player) -> tuple[str | None, str | None, str, str]:
-    stored = Player.objects.get(pk=player.pk)
+    # Only these columns: the schema is at 0012, before later columns.
+    first, last, display = Player.objects.values_list(
+        "first_name", "last_name", "display_name"
+    ).get(pk=player.pk)
     privacy = PlayerPrivacy.objects.get(player=player)
-    return (
-        stored.first_name,
-        stored.last_name,
-        stored.display_name,
-        privacy.name_format,
-    )
+    return (first, last, display, privacy.name_format)
 
 
 def test_a_legal_name_that_splits_fills_the_names(

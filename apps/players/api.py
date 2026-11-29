@@ -25,7 +25,10 @@ A player's profile (issue #124): any signed-in Account sees a player's
 OPEN Code and display name, what search already shows, and their city
 and region while the player's ``city_region_visibility`` lets the viewer.
 A player whose Account is inactive gets the same 404 as an unknown or
-malformed code (ADR 0008, ADR 0015).
+malformed code (ADR 0008, ADR 0015). The profile shows the player's home
+club (issue #157) while ``home_club_visibility`` lets the viewer. That
+setting covers the home club only: a match history the player shows
+still names each match's Club.
 
 The signed-in Account's own Player is at /api/v1/me/player (``me_router``,
 issue #124). POST creates it, once per Account, only for an Account whose
@@ -66,6 +69,7 @@ from pydantic_core import PydanticCustomError
 
 from apps.accounts.addresses import has_verified_login_address
 from apps.accounts.forms import PlayerNamesForm
+from apps.clubs.models import Club
 from apps.matches.api import request_account
 from apps.matches.models import Match, MatchStatus
 from apps.matches.pagination import (
@@ -87,6 +91,7 @@ from apps.players.schemas import (
     player_profile_out,
 )
 from apps.players.services import (
+    UNKNOWN_CLUB_MESSAGE,
     NotOwnPlayer,
     create_player,
     update_privacy,
@@ -100,7 +105,7 @@ from apps.players.signup import (
     take_signup_details,
 )
 from apps.public_ids.api import PublicCodePath, get_by_public_code
-from apps.public_ids.codes import CodeType
+from apps.public_ids.codes import CodeType, normalize
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import account_auth, auth_session
 from config.throttling import (
@@ -332,11 +337,38 @@ def get_player(request: HttpRequest, code: PlayerCode) -> PlayerProfileOut:
     """
     viewer = request_account(request)
     player = get_by_public_code(
-        Player.objects.select_related("account", "privacy"), code
+        Player.objects.select_related("account", "privacy", "home_club"), code
     )
     if not player.account.is_active:
         raise Http404
     return player_profile_out(player, viewer)
+
+
+def _home_club(code: str | None) -> Club | None:
+    """The Club ``code`` names, None for null, or a fixed 422.
+
+    An unknown and a malformed code get the same 422 on
+    ``body.home_club``, never the code (CLAUDE.md, API).
+    """
+    if code is None:
+        return None
+    canonical = normalize(code, CodeType.CLUB)
+    club = (
+        Club.objects.filter(public_code=canonical).first()
+        if canonical is not None
+        else None
+    )
+    if club is None:
+        raise NinjaValidationError(
+            [
+                {
+                    "loc": ("body", "home_club"),
+                    "type": "invalid",
+                    "msg": UNKNOWN_CLUB_MESSAGE,
+                }
+            ]
+        )
+    return club
 
 
 def _has_player(account: "_User") -> bool:
@@ -521,7 +553,8 @@ def create_my_player(
     the details held at signup in this session (ADR 0017, ADR 0019, ADR
     0022); the body is used only when the session holds none, and its
     first and last name, birth year and month, and gender division are
-    then required, the names with signup's checks. The legal name is
+    then required, the names with signup's checks. ``home_club``, an
+    optional Club OPEN Code, is read from the body either way. The legal name is
     "First Last", and the display name is built from the names: "First
     Last" for an adult, "First L." for a player aged 13 to 17 (ADR 0062). The held details are
     removed once the Player exists (on a 409 too), so a create refused for
@@ -554,7 +587,15 @@ def create_my_player(
                 raise _refuse(request, session) from None
             raise error.validation_error from None
     try:
-        player = create_player(account=account, **profile)
+        # Not a signup detail: read from the body either way (issue #157).
+        home_club = _home_club(payload.home_club)
+    except NinjaValidationError:
+        # An age refusal wins over this error too.
+        if _is_refused_birth(profile["birth_year"], profile["birth_month"]):
+            raise _refuse(request, session) from None
+        raise
+    try:
+        player = create_player(account=account, home_club=home_club, **profile)
     except DjangoValidationError as error:
         # create_player locks the Account, so a concurrent second create
         # lands here.
@@ -570,7 +611,11 @@ def create_my_player(
 
 def _own_player(account: "_User") -> Player:
     """The Account's Player, with its privacy settings, or 404."""
-    player = Player.objects.select_related("privacy").filter(account=account).first()
+    player = (
+        Player.objects.select_related("privacy", "home_club")
+        .filter(account=account)
+        .first()
+    )
     if player is None:
         raise Http404
     return player
@@ -602,7 +647,9 @@ def update_my_player(request: HttpRequest, payload: PlayerUpdateIn) -> MyPlayerO
     and the legal name, which are built from the first and last name given
     at signup: ``privacy.name_format`` chooses "First Last" or "First L."
     and rebuilds the display name, and ``full`` is refused while the
-    player is 13 to 17 (``name_format_locked``, ADR 0062). Both kinds of change
+    player is 13 to 17 (``name_format_locked``, ADR 0062). ``home_club``
+    takes a Club OPEN Code, or null to remove it; an unknown or malformed
+    code gets a 422. Both kinds of change
     apply together or not at all: a 422 on either changes nothing. Each kind
     that changes records one Audit Event (profile changes by field name
     only). 404 when the Account has no Player.
@@ -611,6 +658,9 @@ def update_my_player(request: HttpRequest, payload: PlayerUpdateIn) -> MyPlayerO
     player = _own_player(account)
     profile = payload.model_dump(exclude_unset=True)
     privacy = profile.pop("privacy", None) or {}
+    if "home_club" in profile:
+        # A Club, or None to remove it (issue #157).
+        profile["home_club"] = _home_club(profile["home_club"])
     try:
         with transaction.atomic():
             if profile:

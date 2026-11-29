@@ -64,6 +64,7 @@ def test_player_fields_are_exactly_the_planned_set() -> None:
         "gender_division",
         "city",
         "region",
+        "home_club",
     }
 
 

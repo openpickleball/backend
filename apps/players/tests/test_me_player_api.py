@@ -696,6 +696,7 @@ def test_get_returns_the_own_profile(mine: Player) -> None:
         "gender_division": "womens",
         "city": "Springfield",
         "region": "Ohio",
+        "home_club": None,
         "privacy": {
             "city_region_visibility": "signed_in",
             "match_history_visibility": "signed_in",

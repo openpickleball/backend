@@ -19,10 +19,11 @@ from typing import TYPE_CHECKING
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import connection, transaction
 
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
+from apps.clubs.models import Club
 from apps.players.age import is_minor
 from apps.players.models import (
     NAME_REQUIRED_MESSAGES,
@@ -52,7 +53,10 @@ PROFILE_FIELDS: tuple[str, ...] = (
     "gender_division",
     "city",
     "region",
+    "home_club",
 )
+# Fixed text, never the submitted value (CLAUDE.md, API).
+UNKNOWN_CLUB_MESSAGE = "Choose an existing club."
 
 
 class NotOwnPlayer(PermissionError):
@@ -118,6 +122,29 @@ def _clean_names(first_name: object, last_name: object) -> tuple[str, str]:
     return cleaned["first_name"], cleaned["last_name"]
 
 
+def _refuse_non_club(value: object) -> None:
+    """Refuse a home club that is neither a Club nor None, fixed text."""
+    if value is not None and not isinstance(value, Club):
+        raise ValidationError({"home_club": [ValidationError(UNKNOWN_CLUB_MESSAGE)]})
+
+
+def _hold_club(club: Club) -> None:
+    """Hold the Club row ``FOR KEY SHARE``, or refuse it as unknown.
+
+    Call inside the write transaction, so a Club deleted meanwhile is a
+    fixed ``ValidationError`` instead of a foreign key error at commit,
+    and a delete that comes later waits for the commit and then clears
+    the home club (``SET_NULL``). Django has no share modes, so this is
+    raw SQL, as in ``apps.accounts.locks``.
+    """
+    table = connection.ops.quote_name(Club._meta.db_table)
+    with connection.cursor() as cursor:
+        cursor.execute(f"SELECT id FROM {table} WHERE id = %s FOR KEY SHARE", [club.pk])
+        found = cursor.fetchone() is not None
+    if not found:
+        raise ValidationError({"home_club": [ValidationError(UNKNOWN_CLUB_MESSAGE)]})
+
+
 def create_player(
     *,
     account: "_User",
@@ -128,6 +155,7 @@ def create_player(
     gender_division: str,
     city: str | None = "",
     region: str | None = "",
+    home_club: Club | None = None,
 ) -> Player:
     """Create a Player for ``account``, with its privacy settings.
 
@@ -143,9 +171,12 @@ def create_player(
     and ``name_format`` ``first_last_initial`` ("First L."); an older one
     starts with every setting ``SIGNED_IN``, ``rating_visibility``
     included (its model default is ``PRIVATE``), and ``name_format``
-    ``full`` ("First Last"). Turning 18 later changes no setting. Records
-    no Audit Event: creating a Player changes no privacy setting.
+    ``full`` ("First Last"). Turning 18 later changes no setting.
+    ``home_club`` is optional (issue #157): without one the new Player has
+    none. Records no Audit Event: creating a Player changes no privacy
+    setting.
     """
+    _refuse_non_club(home_club)
     first, last = _clean_names(first_name, last_name)
     name_format = _starting_name_format(birth_year, birth_month)
     with transaction.atomic():
@@ -158,6 +189,8 @@ def create_player(
         )
         if locked is None or not locked.is_active:
             raise ValidationError({"account": [INACTIVE_ACCOUNT_MESSAGE]})
+        if home_club is not None:
+            _hold_club(home_club)
         player = Player(
             account=account,
             display_name=display_name_for(first, last, name_format),
@@ -169,6 +202,7 @@ def create_player(
             gender_division=gender_division,
             city=city or "",
             region=region or "",
+            home_club=home_club,
         )
         player.full_clean()
         player.save()
@@ -213,7 +247,13 @@ def _lock_own_player(player: Player, actor: "_User | AnonymousUser | None") -> P
     Call inside the transaction. The check uses the stored rows, so an
     instance changed in memory or loaded before a deactivation cannot pass.
     """
-    locked = Player.objects.select_for_update().get(pk=player.pk)
+    # The home club comes with it, unlocked (``of``), so reading it costs
+    # no query of its own.
+    locked = (
+        Player.objects.select_for_update(of=("self",))
+        .select_related("home_club")
+        .get(pk=player.pk)
+    )
     if actor is None or actor.pk != locked.account_id:
         raise NotOwnPlayer(_NOT_OWN_PLAYER)
     owner_active = (
@@ -269,12 +309,20 @@ def update_profile(
     (``SET_ONCE_FIELDS``: the birth year and month and the gender
     division), even one sent with its stored value (ADR 0023). Nothing is
     saved or recorded when any of these is raised, or when no value
-    changed.
+    changed. ``home_club`` takes a Club or None, which removes it (issue
+    #157); a Club that is gone is a ``ValidationError`` with fixed text.
+    The audit records ``home_club`` by name only, like every profile field.
     """
     _refuse_unless_owner(player, actor)
     _refuse_unknown(changes, PROFILE_FIELDS)
     _refuse_set_once(changes)
+    club = changes.get("home_club")
+    _refuse_non_club(club)
     with transaction.atomic():
+        if isinstance(club, Club):
+            # Before the Player lock: a Club delete takes the Club, then
+            # the Players it clears, so this order never cycles with it.
+            _hold_club(club)
         locked = _lock_own_player(player, actor)
         old = {name: getattr(locked, name) for name in PROFILE_FIELDS}
         # A submitted value equal to the stored one (as is, or both

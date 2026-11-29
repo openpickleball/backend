@@ -225,6 +225,19 @@ class Player(_LinkMessagesModel, PublicCodeModel):
     )
     city = models.CharField(max_length=100, blank=True)
     region = models.CharField(max_length=100, blank=True)
+    # The Club the player says they play at (issue #157). Only the player
+    # sets or changes it (``update_profile``); others only remove it:
+    # Account deletion and the under-13 removal clear it, and deleting the
+    # Club sets it to NULL. ``home_club_visibility`` decides who else sees
+    # it.
+    home_club = models.ForeignKey(
+        "clubs.Club",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="home_players",
+        error_messages={"invalid": "Choose an existing club."},
+    )
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

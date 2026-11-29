@@ -119,7 +119,9 @@ ROW_ID_VALUE_KEYS = frozenset({"replay", "groups", "user_permissions"})
 def build_export(account: "_User", *, now: datetime | None = None) -> DataExportOut:
     """Every record that belongs to ``account``, as the export's sections."""
     player = (
-        Player.objects.filter(account_id=account.pk).select_related("privacy").first()
+        Player.objects.filter(account_id=account.pk)
+        .select_related("privacy", "home_club")
+        .first()
     )
     return DataExportOut(
         format_version=FORMAT_VERSION,
