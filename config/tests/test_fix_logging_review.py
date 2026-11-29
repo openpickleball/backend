@@ -243,3 +243,75 @@ def test_gunicorn_request_errors_lose_their_query_string(
     entries = _lines(capsys)
     assert entries[0]["message"] == "Error handling request GET /x"
     assert "Ann" not in json.dumps(entries)
+
+
+# E. The private admin path (ADR 0045) never reaches the logs.
+
+
+@pytest.mark.django_db
+def test_a_4xx_under_the_admin_path_logs_no_admin_path(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from django.test import Client, override_settings
+
+    capsys.readouterr()
+    with override_settings(ADMIN_URL="staff-x7k2/"):
+        # The admin's login page takes GET only (it signs in through
+        # allauth), so a POST is a 405 that RequestIdMiddleware logs.
+        response = Client().post("/staff-x7k2/login/")
+
+    assert response.status_code == 405
+    entries = _lines(capsys)
+    assert entries
+    assert "staff-x7k2" not in json.dumps(entries)
+    assert any(e["message"].endswith(": /[admin]/login/") for e in entries)
+
+
+def test_a_formatted_line_under_the_admin_path_names_no_admin_path() -> None:
+    from django.test import override_settings
+
+    from config.logging import JsonFormatter
+
+    record = logging.LogRecord(
+        "django.security.csrf",
+        logging.WARNING,
+        "",
+        1,
+        "Forbidden (%s): %s",
+        ("CSRF token missing.", "/staff-x7k2/login/"),
+        None,
+    )
+    with override_settings(ADMIN_URL="staff-x7k2/"):
+        entry = json.loads(JsonFormatter().format(record))
+
+    # scrub_text also filters the words after "token"; that is accepted.
+    assert entry["message"].endswith("): /[admin]/login/")
+    assert "staff-x7k2" not in entry["message"]
+
+
+def test_the_formatter_works_and_loads_no_settings_before_django_does() -> None:
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = (
+        "import json, logging\n"
+        "from config.logging import JsonFormatter\n"
+        "from django.conf import settings\n"
+        "r = logging.LogRecord('gunicorn.error', 20, '', 1, 'GET /staff/', (), None)\n"
+        "print(json.loads(JsonFormatter().format(r))['message'])\n"
+        "print(settings.configured)\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k != "DJANGO_SETTINGS_MODULE"}
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=Path(__file__).resolve().parent.parent.parent,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["GET /staff/", "False"]
