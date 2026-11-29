@@ -3,7 +3,10 @@
 Stats count only the matches that count toward ratings
 (``Match.objects.counted()``), keyed like ratings: a singles match under
 ``singles``, a doubles match under its own rating format and under overall
-``doubles`` (once, when its rating format is ``doubles``).
+``doubles`` (once, when its rating format is ``doubles``). The doubles
+categories (mixed, men's, women's) name the players' gender divisions
+(ADR 0024), so only the player's own Account gets those keys; another
+Account gets ``singles`` and ``doubles`` only.
 
 Every value is a plain count, sum, or mean of stored game scores, or a
 plain mean of other players' stored current ratings. Nothing here is
@@ -36,6 +39,12 @@ from apps.ratings.models import RatingState
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
+
+
+# The stats keys another Account may see. The doubles categories (mixed,
+# men's, women's) name the players' gender divisions, so only the
+# player's own Account gets them.
+SHARED_KEYS: tuple[RatingFormat, ...] = (RatingFormat.SINGLES, RatingFormat.DOUBLES)
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,7 +110,9 @@ def player_stats(player: Player, viewer: "_User") -> dict[RatingFormat, FormatSt
     """``player``'s stats per rating format, as ``viewer`` may see them.
 
     Only the formats with a counted match appear, in ``RatingFormat``
-    order. Partner and opponent means are for doubles formats only.
+    order. Partner and opponent means are for doubles formats only. The
+    player's own Account gets every format. Another Account gets only
+    ``SHARED_KEYS``: a doubles category names gender divisions (ADR 0024).
     """
     counted = Match.objects.counted()
     totals: dict[RatingFormat, _Totals] = defaultdict(_Totals)
@@ -153,9 +164,10 @@ def player_stats(player: Player, viewer: "_User") -> dict[RatingFormat, FormatSt
             )
             ratings.append(rating)
 
+    shown = RatingFormat if viewer.pk == player.account_id else SHARED_KEYS
     return {
         key: _format_stats(totals[key])
-        for key in RatingFormat
+        for key in shown
         if key in totals and totals[key].matches_played
     }
 
