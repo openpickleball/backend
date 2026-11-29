@@ -82,8 +82,12 @@ An app, league platform, club, or tournament that integrates with OPEN through t
 _Avoid_: customer, client, vendor.
 
 **Partner Application**:
-What a Partner registers to reach OPEN's APIs through OAuth. It starts unapproved; a moderator approves production access (#29). It may belong to an Organizer. Once approved, it may submit matches for the Events of each verified Organizer that owns it or granted it an Organizer Application Grant (ADR 0021). A match that also names a Club needs that Club's Club Organizer Grant to the Event's Organizer. It never submits a match with no Event, and it may change only the matches it submitted. Backend: `partners.PartnerApplication`.
+What a Partner registers to reach OPEN's APIs through OAuth. It starts unapproved; a moderator approves production access (#29). It may belong to an Organizer. Once approved, it may submit matches for the Events of each verified Organizer that owns it or granted it an Organizer Application Grant (ADR 0021). A match that also names a Club needs that Club's Club Organizer Grant to the Event's Organizer. It never submits a match with no Event, and it may change only the matches it submitted. Only an approved application gets access tokens, and each token holds only scopes from its Scope Set (ADR 0068). Backend: `partners.PartnerApplication`.
 _Avoid_: client, app (alone), integration.
+
+**Scope Set**:
+The named set of OAuth scopes an approved Partner Application may hold: read-only (`ratings:read`, `webhooks:manage`) or submitter (every scope). An application has none until it is approved, and approval sets it (#29). A token request may name only scopes in the set, and each partner operation checks the set again (ADR 0068). Backend: `partners.PartnerApplication.scope_set`, `apps.partners.scopes.ScopeSet`.
+_Avoid_: access level, plan, tier.
 
 **Organizer Application Grant**:
 An Organizer's permission for one Partner Application to act for it: once the application is approved and while the Organizer is verified, the application may submit and confirm matches for the Organizer's Events, as an application the Organizer owns may. During the Organizer's trial, the matches it submits wait for the players or a moderator's Release, and it never confirms a trial match (ADR 0064). A platform that serves many Organizers holds one grant from each. It replaced the Club Application Grant (ADR 0021). Backend: `partners.OrganizerApplicationGrant`.
