@@ -164,3 +164,40 @@ def test_a_history_item_names_its_match_and_delta_but_no_id(
     ]
     assert not fields & {"id", "match_code", "replay"}
     assert not fields & {"display_name", "gender_division", "rd"}
+
+
+STATS = "/api/v1/players/{code}/stats"
+
+
+def test_the_stats_are_documented_with_sign_in(document: dict[str, Any]) -> None:
+    operation = document["paths"][STATS]["get"]
+
+    assert operation["operationId"] == "get_player_stats"
+    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429"}
+    assert operation["security"] == document["paths"][LOOKUP]["get"]["security"]
+    for status in ("401", "403", "404", "422", "429"):
+        content = operation["responses"][status]["content"]["application/json"]
+        assert content["schema"] == ERROR_REF, status
+    assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/PlayerStatsOut"
+    }
+    assert "demonstration rating" in _flat(operation["description"])
+
+
+def test_the_stats_object_is_keyed_by_rating_format(document: dict[str, Any]) -> None:
+    stats = _schema(document, "PlayerStatsOut")["properties"]["stats"]
+
+    assert stats["additionalProperties"] == {
+        "$ref": "#/components/schemas/FormatStatsOut"
+    }
+    assert stats["propertyNames"] == {"$ref": "#/components/schemas/RatingFormat"}
+
+
+@pytest.mark.parametrize("name", ["PlayerStatsOut", "FormatStatsOut"])
+def test_stats_are_labeled_demonstration(document: dict[str, Any], name: str) -> None:
+    schema = _schema(document, name)
+
+    assert "demonstration" in schema["required"]
+    assert schema["properties"]["demonstration"]["const"] is True
+    assert "demonstration package" in _flat(schema["description"])
+    assert not set(schema["properties"]) & {"id", "player_id", "display_name"}

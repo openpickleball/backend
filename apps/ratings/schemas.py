@@ -11,6 +11,10 @@ A rating history item names the Match behind a live update by its OPEN
 Code, only when the viewer may see that Match (issue #359): the caller
 passes the code it may show, or None.
 
+``PlayerStatsOut`` is a player's stats per rating format (issue #359):
+plain counts, sums, and means of stored game scores and stored ratings,
+labeled ``demonstration: true`` like the ratings they sit next to.
+
 ``RatingStatusOut`` is the public rating status (#140, ADR 0069): times,
 an age, and versions only, never a rating or a code.
 """
@@ -22,6 +26,7 @@ from ninja import Field, Schema
 
 from apps.matches.models import RatingFormat
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
+from apps.ratings.stats import FormatStats
 
 # True while the engine is a demonstration package (CLAUDE.md, decision Q4).
 DEMONSTRATION_RATINGS: Final = True
@@ -153,6 +158,83 @@ def rating_history_item_out(
         recorded_at=row.created_at,
         match=match,
         delta=row.delta,
+    )
+
+
+_AVERAGE_RATING = (
+    "The plain mean of the current ratings, in this rating format, of the "
+    "{who} in the player's counted matches, one value per match and player. "
+    "Only ratings the viewer may see count. Null when none counts, and "
+    "always null for singles."
+)
+
+
+class FormatStatsOut(Schema):
+    """A player's stats in one rating format, from counted matches only.
+
+    Counts, sums, and plain means of the stored game scores, and plain
+    means of other players' stored current ratings. Every rating is a
+    demonstration rating while the engine is a demonstration package.
+    """
+
+    matches_played: int = Field(description="Counted matches played.")
+    wins: int = Field(description="Matches the player's team won more games in.")
+    losses: int = Field(description="Matches the other team won more games in.")
+    games_played: int = Field(description="Games played in those matches.")
+    points_won: int = Field(description="Points the player's team scored.")
+    points_lost: int = Field(description="Points the other team scored.")
+    average_points_won_per_game: float | None = Field(
+        description="Points won divided by games played. Null with no game."
+    )
+    average_points_lost_per_game: float | None = Field(
+        description="Points lost divided by games played. Null with no game."
+    )
+    points_won_percentage: float | None = Field(
+        description=(
+            "100 times points won divided by all points played. Null with no point."
+        )
+    )
+    average_partner_rating: float | None = Field(
+        description=_AVERAGE_RATING.format(who="partners")
+    )
+    average_opponent_rating: float | None = Field(
+        description=_AVERAGE_RATING.format(who="opponents")
+    )
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+
+
+class PlayerStatsOut(Schema):
+    """A player's stats, one entry per rating format with a counted match.
+
+    A doubles match counts under its own rating format and under overall
+    doubles. Every rating is a demonstration rating while the engine is a
+    demonstration package.
+    """
+
+    code: str = Field(description="The player's OPEN Code.")
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    stats: dict[RatingFormat, FormatStatsOut] = Field(
+        description=(
+            "The player's stats keyed by rating format. Only the formats with "
+            "a counted match appear; empty when none."
+        )
+    )
+
+
+def format_stats_out(found: FormatStats) -> FormatStatsOut:
+    return FormatStatsOut(
+        matches_played=found.matches_played,
+        wins=found.wins,
+        losses=found.losses,
+        games_played=found.games_played,
+        points_won=found.points_won,
+        points_lost=found.points_lost,
+        average_points_won_per_game=found.average_points_won_per_game,
+        average_points_lost_per_game=found.average_points_lost_per_game,
+        points_won_percentage=found.points_won_percentage,
+        average_partner_rating=found.average_partner_rating,
+        average_opponent_rating=found.average_opponent_rating,
+        demonstration=DEMONSTRATION_RATINGS,
     )
 
 

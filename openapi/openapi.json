@@ -2110,6 +2110,123 @@
         "title": "FieldError",
         "type": "object"
       },
+      "FormatStatsOut": {
+        "description": "A player's stats in one rating format, from counted matches only.\n\nCounts, sums, and plain means of the stored game scores, and plain\nmeans of other players' stored current ratings. Every rating is a\ndemonstration rating while the engine is a demonstration package.",
+        "properties": {
+          "average_opponent_rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plain mean of the current ratings, in this rating format, of the opponents in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Null when none counts, and always null for singles.",
+            "title": "Average Opponent Rating"
+          },
+          "average_partner_rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plain mean of the current ratings, in this rating format, of the partners in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Null when none counts, and always null for singles.",
+            "title": "Average Partner Rating"
+          },
+          "average_points_lost_per_game": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Points lost divided by games played. Null with no game.",
+            "title": "Average Points Lost Per Game"
+          },
+          "average_points_won_per_game": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Points won divided by games played. Null with no game.",
+            "title": "Average Points Won Per Game"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "games_played": {
+            "description": "Games played in those matches.",
+            "title": "Games Played",
+            "type": "integer"
+          },
+          "losses": {
+            "description": "Matches the other team won more games in.",
+            "title": "Losses",
+            "type": "integer"
+          },
+          "matches_played": {
+            "description": "Counted matches played.",
+            "title": "Matches Played",
+            "type": "integer"
+          },
+          "points_lost": {
+            "description": "Points the other team scored.",
+            "title": "Points Lost",
+            "type": "integer"
+          },
+          "points_won": {
+            "description": "Points the player's team scored.",
+            "title": "Points Won",
+            "type": "integer"
+          },
+          "points_won_percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "100 times points won divided by all points played. Null with no point.",
+            "title": "Points Won Percentage"
+          },
+          "wins": {
+            "description": "Matches the player's team won more games in.",
+            "title": "Wins",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "matches_played",
+          "wins",
+          "losses",
+          "games_played",
+          "points_won",
+          "points_lost",
+          "average_points_won_per_game",
+          "average_points_lost_per_game",
+          "points_won_percentage",
+          "average_partner_rating",
+          "average_opponent_rating",
+          "demonstration"
+        ],
+        "title": "FormatStatsOut",
+        "type": "object"
+      },
       "GameOut": {
         "description": "One game's number and the points each team won.",
         "properties": {
@@ -3745,6 +3862,40 @@
           "display_name"
         ],
         "title": "PlayerSearchResult",
+        "type": "object"
+      },
+      "PlayerStatsOut": {
+        "description": "A player's stats, one entry per rating format with a counted match.\n\nA doubles match counts under its own rating format and under overall\ndoubles. Every rating is a demonstration rating while the engine is a\ndemonstration package.",
+        "properties": {
+          "code": {
+            "description": "The player's OPEN Code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "stats": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FormatStatsOut"
+            },
+            "description": "The player's stats keyed by rating format. Only the formats with a counted match appear; empty when none.",
+            "propertyNames": {
+              "$ref": "#/components/schemas/RatingFormat"
+            },
+            "title": "Stats",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "demonstration",
+          "stats"
+        ],
+        "title": "PlayerStatsOut",
         "type": "object"
       },
       "PlayerUpdateIn": {
@@ -10988,6 +11139,116 @@
           }
         ],
         "summary": "Get Player Ratings",
+        "tags": [
+          "ratings"
+        ]
+      }
+    },
+    "/api/v1/players/{code}/stats": {
+      "get": {
+        "description": "A player's stats in each rating format, from counted matches only.\n\nMatches, wins, losses, games, and points, with points per game and the\nshare of points won, plus the mean current rating of the player's\npartners and opponents in doubles formats. A doubles match counts\nunder its own rating format and under overall doubles. Only ratings\nthe viewer may see go into a mean. Every rating is a demonstration\nrating while the engine is a demonstration package. The player always\nsees their own stats. Anyone else signed in sees them only when the\nplayer's stats setting is signed-in players, and gets 404, as for an\nunknown code, when it is private or the player's Account is inactive.",
+        "operationId": "get_player_stats",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "P-7K3M-QX9H"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "P-7K3M-QX9H"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerStatsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Player Stats",
         "tags": [
           "ratings"
         ]

@@ -26,6 +26,11 @@ player; for another Account only while ``match_history_visibility``
 shows it to them and the Match is confirmed now. Otherwise ``match`` is
 null; the stored ``delta`` is still shown.
 
+A player's stats (``get_player_stats``, issue #359) follow the player's
+``stats_visibility`` the same way, with the same 404. They count counted
+matches only, and average only the partner and opponent ratings the
+viewer may see (``apps.ratings.stats``).
+
 Every rating comes with its reliability and ``demonstration: true``
 (``apps.ratings.schemas``).
 
@@ -57,10 +62,13 @@ from apps.ratings.pagination import VISIBLE_MATCH, RatingHistoryPagination
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
     PlayerRatingsOut,
+    PlayerStatsOut,
     RatingHistoryItemOut,
     RatingStatusOut,
+    format_stats_out,
     rating_out,
 )
+from apps.ratings.stats import player_stats
 from config.api_errors import ErrorResponse
 from config.auth import account_auth
 from config.throttling import ClientIPThrottle, account_throttle
@@ -163,6 +171,40 @@ def _visible_match(player: Player, viewer: "_User") -> Combinable:
         When(match__status=MatchStatus.CONFIRMED, then=code),
         default=Value(None),
         output_field=CharField(),
+    )
+
+
+@router.get(
+    "/{code}/stats",
+    response={200: PlayerStatsOut, 404: ErrorResponse},
+    operation_id="get_player_stats",
+)
+def get_player_stats(request: HttpRequest, code: PlayerCode) -> PlayerStatsOut:
+    """A player's stats in each rating format, from counted matches only.
+
+    Matches, wins, losses, games, and points, with points per game and the
+    share of points won, plus the mean current rating of the player's
+    partners and opponents in doubles formats. A doubles match counts
+    under its own rating format and under overall doubles. Only ratings
+    the viewer may see go into a mean. Every rating is a demonstration
+    rating while the engine is a demonstration package. The player always
+    sees their own stats. Anyone else signed in sees them only when the
+    player's stats setting is signed-in players, and gets 404, as for an
+    unknown code, when it is private or the player's Account is inactive.
+    """
+    viewer = request_account(request)
+    player = get_by_public_code(
+        Player.objects.select_related("account", "privacy"), code
+    )
+    if not player.privacy.visible_to("stats_visibility", viewer):
+        raise Http404
+    return PlayerStatsOut(
+        code=player.public_code,
+        demonstration=DEMONSTRATION_RATINGS,
+        stats={
+            key: format_stats_out(found)
+            for key, found in player_stats(player, viewer).items()
+        },
     )
 
 

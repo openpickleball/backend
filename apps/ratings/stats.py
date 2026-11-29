@@ -1,0 +1,219 @@
+"""A player's stats in each rating format (issue #359).
+
+Stats count only the matches that count toward ratings
+(``Match.objects.counted()``), keyed like ratings: a singles match under
+``singles``, a doubles match under its own rating format and under overall
+``doubles`` (once, when its rating format is ``doubles``).
+
+Every value is a plain count, sum, or mean of stored game scores, or a
+plain mean of other players' stored current ratings. Nothing here is
+rating math (hard rule 2), and no rating is computed or rounded.
+
+A partner's or opponent's rating goes into a mean only when the viewer may
+see that player's current ratings (``rating_visibility``, as
+``PlayerPrivacy.visible_to`` decides it, in SQL): the viewer's own Player,
+or a Player shown to signed-in players whose Account is active. So a mean
+never reveals a rating the viewer could not look up.
+
+``player_stats()`` takes two queries, however many matches the player has.
+"""
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from django.db.models import Count, F, OuterRef, Q, Subquery, Sum, Value
+
+from apps.matches.models import (
+    Match,
+    MatchFormat,
+    MatchParticipant,
+    RatingFormat,
+    Team,
+)
+from apps.players.models import Player, Visibility
+from apps.ratings.models import RatingState
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
+
+
+@dataclass(frozen=True, slots=True)
+class FormatStats:
+    """A player's stats in one rating format, from counted matches only."""
+
+    matches_played: int
+    wins: int
+    losses: int
+    games_played: int
+    points_won: int
+    points_lost: int
+    average_partner_rating: float | None
+    average_opponent_rating: float | None
+
+    @property
+    def average_points_won_per_game(self) -> float | None:
+        if not self.games_played:
+            return None
+        return self.points_won / self.games_played
+
+    @property
+    def average_points_lost_per_game(self) -> float | None:
+        if not self.games_played:
+            return None
+        return self.points_lost / self.games_played
+
+    @property
+    def points_won_percentage(self) -> float | None:
+        points = self.points_won + self.points_lost
+        if not points:
+            return None
+        return 100 * self.points_won / points
+
+
+@dataclass(slots=True)
+class _Totals:
+    matches_played: int = 0
+    wins: int = 0
+    losses: int = 0
+    games_played: int = 0
+    points_won: int = 0
+    points_lost: int = 0
+    partner_ratings: list[float] = field(default_factory=list)
+    opponent_ratings: list[float] = field(default_factory=list)
+
+
+def stats_keys(rating_format: str) -> list[RatingFormat]:
+    """The stats keys a match in ``rating_format`` counts under."""
+    own = RatingFormat(rating_format)
+    if own in (RatingFormat.SINGLES, RatingFormat.DOUBLES):
+        return [own]
+    return [own, RatingFormat.DOUBLES]
+
+
+def _mean(values: list[float]) -> float | None:
+    if not values:
+        return None
+    return sum(values) / len(values)
+
+
+def player_stats(player: Player, viewer: "_User") -> dict[RatingFormat, FormatStats]:
+    """``player``'s stats per rating format, as ``viewer`` may see them.
+
+    Only the formats with a counted match appear, in ``RatingFormat``
+    order. Partner and opponent means are for doubles formats only.
+    """
+    counted = Match.objects.counted()
+    totals: dict[RatingFormat, _Totals] = defaultdict(_Totals)
+    a_won = Q(match__games__team_a_score__gt=F("match__games__team_b_score"))
+    b_won = Q(match__games__team_b_score__gt=F("match__games__team_a_score"))
+    # One row per participation: the games join cannot repeat a match.
+    own = (
+        MatchParticipant.objects.filter(player=player, match__in=counted)
+        .values("pk", "team", "match__rating_format")
+        .annotate(
+            a_points=Sum("match__games__team_a_score"),
+            b_points=Sum("match__games__team_b_score"),
+            games=Count("match__games"),
+            a_games=Count("match__games", filter=a_won),
+            b_games=Count("match__games", filter=b_won),
+        )
+        .order_by()
+    )
+    for row in own:
+        on_a = row["team"] == Team.A
+        a_points = row["a_points"] or 0
+        b_points = row["b_points"] or 0
+        won_games, lost_games = (
+            (row["a_games"], row["b_games"])
+            if on_a
+            else (row["b_games"], row["a_games"])
+        )
+        for key in stats_keys(row["match__rating_format"]):
+            found = totals[key]
+            found.matches_played += 1
+            found.wins += won_games > lost_games
+            found.losses += lost_games > won_games
+            found.games_played += row["games"]
+            found.points_won += a_points if on_a else b_points
+            found.points_lost += b_points if on_a else a_points
+
+    for team, subject_team, rating_format, own_rating, doubles_rating in _others(
+        player, viewer
+    ):
+        for key in stats_keys(rating_format):
+            rating = doubles_rating if key == RatingFormat.DOUBLES else own_rating
+            if rating is None:
+                continue
+            found = totals[key]
+            ratings = (
+                found.partner_ratings
+                if team == subject_team
+                else found.opponent_ratings
+            )
+            ratings.append(rating)
+
+    return {
+        key: _format_stats(totals[key])
+        for key in RatingFormat
+        if key in totals and totals[key].matches_played
+    }
+
+
+def _format_stats(found: _Totals) -> FormatStats:
+    return FormatStats(
+        matches_played=found.matches_played,
+        wins=found.wins,
+        losses=found.losses,
+        games_played=found.games_played,
+        points_won=found.points_won,
+        points_lost=found.points_lost,
+        average_partner_rating=_mean(found.partner_ratings),
+        average_opponent_rating=_mean(found.opponent_ratings),
+    )
+
+
+def _others(
+    player: Player, viewer: "_User"
+) -> list[tuple[str, str, str, float | None, float | None]]:
+    """The other players of ``player``'s counted doubles matches, one row per
+    pair, whose current ratings ``viewer`` may see.
+
+    Each row: their team, ``player``'s team, the match's rating format,
+    their rating in that format, and their overall doubles rating.
+    """
+    rating_shown = Q(player__account_id=viewer.pk) | Q(
+        player__account__is_active=True,
+        player__privacy__rating_visibility=Visibility.SIGNED_IN,
+    )
+    subject_team = MatchParticipant.objects.filter(
+        match=OuterRef("match"), player=player
+    ).values("team")[:1]
+    format_rating = RatingState.objects.filter(
+        player=OuterRef("player"), rating_format=OuterRef("match__rating_format")
+    ).values("rating")[:1]
+    doubles_rating = RatingState.objects.filter(
+        player=OuterRef("player"), rating_format=Value(RatingFormat.DOUBLES.value)
+    ).values("rating")[:1]
+    rows = (
+        MatchParticipant.objects.filter(
+            match__in=Match.objects.counted().filter(participants__player=player),
+            match__format=MatchFormat.DOUBLES,
+        )
+        .exclude(player=player)
+        .filter(rating_shown)
+        .annotate(
+            subject_team=Subquery(subject_team),
+            format_rating=Subquery(format_rating),
+            doubles_rating=Subquery(doubles_rating),
+        )
+        .values_list(
+            "team",
+            "subject_team",
+            "match__rating_format",
+            "format_rating",
+            "doubles_rating",
+        )
+        .order_by()
+    )
+    return list(rows)
