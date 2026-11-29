@@ -45,8 +45,9 @@ def deployed() -> Iterator[None]:
 def test_probe_middleware_comes_right_after_the_header_middlewares() -> None:
     # The header middlewares (ADR 0040) wrap it, and it runs ahead of
     # SecurityMiddleware's https redirect and host check.
-    assert settings.MIDDLEWARE[3] == MIDDLEWARE_PATH
-    assert settings.MIDDLEWARE[4] == "django.middleware.security.SecurityMiddleware"
+    # The request ID middleware (#66) comes first, then the headers.
+    assert settings.MIDDLEWARE[4] == MIDDLEWARE_PATH
+    assert settings.MIDDLEWARE[5] == "django.middleware.security.SecurityMiddleware"
 
 
 def test_probe_paths_are_the_health_operations() -> None:

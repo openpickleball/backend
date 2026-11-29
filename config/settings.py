@@ -758,14 +758,37 @@ OAUTH_REFRESH_TOKEN_EXPIRE_DAYS = _days("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", 30)
 OAUTH_TOKEN_THROTTLE_PER_MINUTE = _rate("OAUTH_TOKEN_THROTTLE_PER_MINUTE", 30)
 OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
 
-# Logging keeps Django's defaults, plus one pin: oauthlib logs the whole
-# token response, raw access and refresh tokens included, at DEBUG. Its
-# logger stays at INFO, so a DEBUG root logger or SENTRY_ENABLE_LOGS can
-# never emit a raw token (#28).
+# Every record goes to stdout as one JSON object per line, with an
+# allowlist of fields and the message scrubbed (config/logging.py, #66,
+# ADR 0076). The web, worker, and beat processes all use this: Celery's
+# setup_logging receiver (config/celery.py) applies it instead of
+# Celery's own setup. Django's loggers lose their own handlers (the plain
+# text console and django.server lines, and the admin error email), so
+# their records reach the root handler once, as JSON. django.server lines
+# lose their query string. Two pins: oauthlib logs the whole token
+# response, raw access and refresh tokens included, at DEBUG, so its
+# logger stays at INFO and a DEBUG root logger or SENTRY_ENABLE_LOGS can
+# never emit a raw token (#28). urllib3's records for the outbound
+# client's requests are dropped by its own filter (ADR 0065).
 LOGGING: dict[str, Any] = {
     "version": 1,
     "disable_existing_loggers": False,
-    "loggers": {"oauthlib": {"level": "INFO"}},
+    "formatters": {"json": {"()": "config.logging.JsonFormatter"}},
+    "filters": {"query_strings": {"()": "config.logging.QueryStringFilter"}},
+    "handlers": {
+        "stdout": {"class": "config.logging.StdoutHandler", "formatter": "json"}
+    },
+    "root": {"level": "INFO", "handlers": ["stdout"]},
+    "loggers": {
+        "django": {"level": "INFO", "handlers": [], "propagate": True},
+        "django.server": {
+            "level": "INFO",
+            "handlers": [],
+            "filters": ["query_strings"],
+            "propagate": True,
+        },
+        "oauthlib": {"level": "INFO"},
+    },
 }
 
 OAUTH2_PROVIDER = {
@@ -798,6 +821,10 @@ OAUTH2_PROVIDER = {
 }
 
 MIDDLEWARE = [
+    # A new request ID for every request, on every record logged while it
+    # is handled and in the X-Request-ID header (#66, ADR 0076). First, so
+    # it covers every other middleware and every response.
+    "config.request_id.RequestIdMiddleware",
     # The Content Security Policy, Permissions-Policy, and X-Frame-Options
     # headers (ADR 0040). First, so every response gets them: static files,
     # redirects, CORS preflights, health probe answers, and the 413s below
