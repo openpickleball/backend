@@ -206,3 +206,40 @@ def test_the_query_string_filter_survives_an_unprintable_argument() -> None:
 
     assert QueryStringFilter().filter(record) is True
     assert "Ann Example" not in record.getMessage()
+
+
+# D. gunicorn's error log drops query strings from request URIs.
+
+
+@pytest.fixture
+def json_error_logger() -> Any:
+    """Makes gunicorn's logger; call it in the test, so its handler binds
+    the stdout pytest captures for the test itself."""
+    from gunicorn.config import Config  # type: ignore[import-untyped]
+
+    from config.gunicorn_logging import JsonErrorLogger
+
+    yield lambda: JsonErrorLogger(Config())
+    error_log = logging.getLogger("gunicorn.error")
+    for handler in error_log.handlers[:]:
+        if getattr(handler, "_gunicorn", False):
+            error_log.removeHandler(handler)
+
+
+def test_gunicorn_request_errors_lose_their_query_string(
+    json_error_logger: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    logger = json_error_logger()
+    capsys.readouterr()
+    try:
+        raise RuntimeError("made-up worker failure")
+    except RuntimeError:
+        logger.exception("Error handling request %s %s", "GET", "/x?q=Ann+Madeup")
+    logger.warning(
+        "Invalid request from ip=203.0.113.9: Invalid HTTP request line: "
+        "'GET /x?q=Ann+Madeup HTTP/1.1'"
+    )
+
+    entries = _lines(capsys)
+    assert entries[0]["message"] == "Error handling request GET /x"
+    assert "Ann" not in json.dumps(entries)
