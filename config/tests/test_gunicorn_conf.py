@@ -105,7 +105,7 @@ def test_bad_web_concurrency_fails_naming_the_variable(
 
 def _apply_gunicorn_logging(conf: dict[str, Any]) -> None:
     """Apply logconfig_dict the way gunicorn's glogging.Logger.setup does."""
-    from gunicorn.glogging import CONFIG_DEFAULTS
+    from gunicorn.glogging import CONFIG_DEFAULTS  # type: ignore[import-untyped]
 
     config = CONFIG_DEFAULTS.copy()
     config.update(conf["logconfig_dict"])
