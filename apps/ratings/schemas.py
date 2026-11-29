@@ -30,7 +30,7 @@ from ninja import Field, Schema
 
 from apps.matches.models import RatingFormat
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
-from apps.ratings.stats import FormatStats
+from apps.ratings.stats import SHARED_KEYS, FormatStats
 
 # True while the engine is a demonstration package (CLAUDE.md, decision Q4).
 DEMONSTRATION_RATINGS: Final = True
@@ -54,6 +54,21 @@ _DEMONSTRATION = (
     "Always true: every rating is a demonstration rating while the rating "
     "engine is a demonstration package."
 )
+_PLAY_DETAIL_SHOWN = (
+    "The player always sees it. Anyone else sees it only on the singles and "
+    "doubles ratings, and gets null on mixed, men's, and women's doubles, "
+    "whose counts and dates could be tied to matches and name the other "
+    "players' gender divisions."
+)
+_MATCHES_PLAYED = (
+    "How many matches the rating rests on: the confirmed matches the engine "
+    "counted in this rating format, as of the rating's last change. "
+    + _PLAY_DETAIL_SHOWN
+)
+_LAST_PLAYED = (
+    "The date of the player's latest match the engine counted in this rating "
+    "format; null when there is none. " + _PLAY_DETAIL_SHOWN
+)
 
 
 class RatingOut(Schema):
@@ -72,6 +87,8 @@ class RatingOut(Schema):
     spec_version: str = Field(description=_SPEC_VERSION)
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
     updated_at: datetime = Field(description="When the rating last changed.")
+    matches_played: int | None = Field(description=_MATCHES_PLAYED)
+    last_played: date | None = Field(description=_LAST_PLAYED)
 
 
 class PlayerRatingsOut(Schema):
@@ -135,7 +152,15 @@ class RatingHistoryItemOut(Schema):
     )
 
 
-def rating_out(state: RatingState) -> RatingOut:
+def rating_out(state: RatingState, *, own: bool) -> RatingOut:
+    """``state`` as a rating. ``own`` is True when the viewer is the player.
+
+    Another viewer gets ``matches_played`` and ``last_played`` only on
+    ``SHARED_KEYS`` (singles and doubles): on a doubles category they could
+    be tied to the player's matches and reveal each match's category, so
+    the other players' gender divisions (ADR 0024, ADR 0073).
+    """
+    shown = own or state.rating_format in SHARED_KEYS
     return RatingOut(
         rating=state.rating,
         reliability=state.reliability,
@@ -145,6 +170,8 @@ def rating_out(state: RatingState) -> RatingOut:
         spec_version=state.spec_version,
         demonstration=DEMONSTRATION_RATINGS,
         updated_at=state.updated_at,
+        matches_played=state.matches_played if shown else None,
+        last_played=state.last_played if shown else None,
     )
 
 

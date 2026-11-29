@@ -1,7 +1,7 @@
 # 0031. Rating lookup, rating history, and a setting for current ratings
 
 - Status: Proposed
-- Amended by: [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md) (#359: a live update's history item names its match, for another Account only for a singles match, and carries its stored delta)
+- Amended by: [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md) (#359: a live update's history item names its match, for another Account only for a singles match, and carries its stored delta); issue #405, as recorded in ADR 0073 (each rating carries `matches_played` and `last_played`, for another Account only on `singles` and `doubles`)
 - Date: 2026-11-24
 
 ## Context

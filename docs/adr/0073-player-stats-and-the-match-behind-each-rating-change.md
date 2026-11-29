@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-29
+- Amended by: issue #405, 2026-11-29 (each rating in the rating lookup carries `matches_played` and `last_played`; another Account gets them only on `singles` and `doubles`)
 
 This answers issue #359.
 
@@ -27,6 +28,7 @@ The first version of this change named the match on every live update row and ke
 - **What other Accounts see of stats.** Another Account gets only the `singles` and `doubles` entries; the category entries go to the player's own Account only. Another Account gets the means (and their reliabilities) only while it may also see the player's match history, which already names every partner and opponent; otherwise they are null.
 - **The match behind each change.** Each rating history item (`RatingHistoryItemOut`) adds `match` (the causing Match's OPEN Code) and `delta` (the stored engine change). Only a `live_update` row names a match. A `replay` or `removed` row has both null; its `kind` says why it changed. The player's own Account sees every live update's match code. Another Account sees one only when all of these hold: it may see the player's match history, the match is confirmed now (what `list_player_matches` shows it), the match is a singles match, and it may see the opponent's current ratings and rating history (the viewer's own Player always counts as shown). Otherwise `match` is null for it, and `delta` is still shown, since the row itself is.
 - **Amends ADR 0031**, whose history items carried no match or delta.
+- **Matches played and last played on each rating (issue #405).** Each rating in the rating lookup (`RatingOut`) carries the stored `matches_played` (the engine's count) and `last_played`, the values the data export gives. The player's own Account sees them in every format. Another Account sees them only on the `singles` and `doubles` ratings, the same keys it gets in stats, and gets null on `mixed_doubles`, `doubles_men`, and `doubles_women`: a category's count or last date, next to a visible match history, could be tied to matches, and so name a doubles match's category and its other players' gender divisions (ADR 0024). The category rating itself is still shown, as before, since it reveals only the player's own division. As with the match codes, this keeps the API from making the pairing certain; it does not stop every inference, since a rating history shown to the viewer still lists each category row's time (see Consequences).
 
 ## Consequences
 

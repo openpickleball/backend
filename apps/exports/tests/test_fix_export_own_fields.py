@@ -20,6 +20,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organizer
 from apps.events.tests.factories import EventFactory
 from apps.exports.builder import build_export
+from apps.exports.schemas import ExportRatingOut
 from apps.matches.models import MatchFormat, ResultsFile, SubmissionBatch
 from apps.matches.services import record_match
 from apps.partners.tests.factories import PartnerApplicationFactory
@@ -166,3 +167,24 @@ def test_batches_and_results_files_carry_their_settings_never_cells() -> None:
     assert results_file["game_target"] == 15
     assert results_file["error_code"] == ""
     assert CELL not in json.dumps(data)
+
+
+def test_a_category_rating_keeps_its_count_and_last_played() -> None:
+    # Issue #405: the rating lookup hides these from other Accounts on a
+    # doubles category; the player's own export still gives them, typed as
+    # before.
+    player = PlayerFactory.create()
+    make_state(
+        player,
+        rating_format="doubles_men",
+        matches_played=7,
+        last_played=date(2026, 4, 2),
+    )
+
+    rating = _data(player.account)["ratings"]["doubles_men"]
+
+    assert rating["matches_played"] == 7
+    assert rating["last_played"] == "2026-04-02"
+    fields = ExportRatingOut.model_fields
+    assert fields["matches_played"].annotation is int
+    assert fields["last_played"].annotation == date | None

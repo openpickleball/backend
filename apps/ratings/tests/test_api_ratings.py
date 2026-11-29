@@ -81,6 +81,8 @@ def rating_json(state: RatingState) -> dict[str, Any]:
         "spec_version": state.spec_version,
         "demonstration": True,
         "updated_at": encoded(state.updated_at),
+        "matches_played": state.matches_played,
+        "last_played": encoded(state.last_played),
     }
 
 
@@ -249,6 +251,8 @@ def test_the_answer_holds_no_personal_or_internal_field(
             "spec_version",
             "demonstration",
             "updated_at",
+            "matches_played",
+            "last_played",
         }
     assert player.display_name not in json.dumps(body)
 

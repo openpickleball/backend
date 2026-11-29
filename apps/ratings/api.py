@@ -12,7 +12,11 @@ is always ``signed_in``; a player created at 13 to 17 starts private and
 stays private at 18 until the player widens it, so the answer never
 changes on a birthday and reveals no age. A viewer it is hidden from gets
 the same 404 as an unknown or malformed code, so the answer never reveals
-that such a player exists (ADR 0008).
+that such a player exists (ADR 0008). Each rating carries the stored
+``matches_played`` and ``last_played`` (issue #405): another Account gets
+them only on ``singles`` and ``doubles``, null on a doubles category, whose
+count or date could be tied to the player's matches and name their
+category (ADR 0024, ADR 0073).
 
 A player's rating history (``list_player_rating_history``) follows the
 player's ``rating_history_visibility`` exactly as match history follows
@@ -115,8 +119,12 @@ def get_player_ratings(request: HttpRequest, code: PlayerCode) -> PlayerRatingsO
     until they change it. Each rating comes with its reliability: the OPEN
     standard requires any app that shows an OPEN rating to show its
     reliability next to it. Every rating is a demonstration rating while
-    the engine is a demonstration package. An unknown or malformed code, a
-    hidden player, and a player whose Account is inactive get the same 404.
+    the engine is a demonstration package. Each rating also gives how many
+    matches it rests on and the date of the latest one: the player always
+    sees both; anyone else sees them only on the singles and doubles
+    ratings, and gets null on mixed, men's, and women's doubles. An
+    unknown or malformed code, a hidden player, and a player whose Account
+    is inactive get the same 404.
     """
     viewer = request_account(request)
     player = get_by_public_code(
@@ -125,12 +133,14 @@ def get_player_ratings(request: HttpRequest, code: PlayerCode) -> PlayerRatingsO
     if not player.privacy.visible_to("rating_visibility", viewer):
         raise Http404
     states = RatingState.objects.filter(player=player).order_by("rating_format")
+    own = viewer.pk == player.account_id
     return PlayerRatingsOut(
         code=player.public_code,
         profile_url=f"{settings.OPEN_PUBLIC_PROFILE_URL}{player.public_code}",
         demonstration=DEMONSTRATION_RATINGS,
         ratings={
-            RatingFormat(state.rating_format): rating_out(state) for state in states
+            RatingFormat(state.rating_format): rating_out(state, own=own)
+            for state in states
         },
     )
 
