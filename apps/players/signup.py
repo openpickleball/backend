@@ -147,10 +147,27 @@ def take_signup_details(
 ) -> SignupDetails | None:
     """The details held for ``account``, removed once taken.
 
-    None, with the session left as it was, when nothing is held or it is
-    held for another Account (or none).
+    A hold bound to ``account`` is removed even when it does not parse
+    (the old shape from before ADR 0070, or malformed), so its plain-text
+    values never outlive the Player; None is returned for it. None, with
+    the session left as it was, when nothing is held or it is held for
+    another Account (or none).
     """
     details = peek_signup_details(session, account)
-    if details is not None:
-        del session[SIGNUP_DETAILS_SESSION_KEY]
+    drop_signup_details(session, account)
     return details
+
+
+def drop_signup_details(session: "SessionBase", account: "AbstractBaseUser") -> bool:
+    """Remove the hold bound to ``account``, parsed or not.
+
+    True when one was removed. A hold for another Account (or none), and
+    a value that is not a hold, stay.
+    """
+    held = session.get(SIGNUP_DETAILS_SESSION_KEY)
+    if not isinstance(held, dict) or account.pk is None:
+        return False
+    if held.get("account") != account.pk:
+        return False
+    del session[SIGNUP_DETAILS_SESSION_KEY]
+    return True

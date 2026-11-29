@@ -99,10 +99,10 @@ from apps.players.services import (
 )
 from apps.players.signup import (
     SignupDetails,
+    drop_signup_details,
     is_signup_refused,
     peek_signup_details,
     refuse_signup,
-    take_signup_details,
 )
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType, normalize
@@ -500,8 +500,12 @@ def _save_token_session(request: HttpRequest, session: SessionBase) -> None:
 
 
 def _take_hold(request: HttpRequest, session: SessionBase, account: "_User") -> None:
-    """Remove the signup details held for ``account`` from ``session``."""
-    if take_signup_details(session, account) is not None:
+    """Remove the signup details held for ``account`` from ``session``.
+
+    A hold the create could not use (the old shape, ADR 0070, or
+    malformed) is removed too, so no plain-text value outlives the Player.
+    """
+    if drop_signup_details(session, account):
         _save_token_session(request, session)
 
 
