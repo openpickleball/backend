@@ -16,7 +16,9 @@ Logs must never hold personal data or secrets (ADR 0009):
   ``repr``) gets the class name instead, and so does the ``exc``
   argument of Celery's task lines; any other text a library puts in a
   message is only scrubbed;
-- ``QueryStringFilter`` drops query strings from ``django.server`` lines.
+- ``QueryStringFilter`` drops query strings from ``django.server`` lines
+  (and gunicorn's error log, ``config/gunicorn_logging.py``);
+- the private admin path (``ADMIN_URL``, ADR 0045) becomes ``/[admin]``.
 
 The request ID comes from ``config.request_id.RequestIdMiddleware`` and
 the task context from the Celery signal receivers in ``config/celery.py``.
@@ -65,7 +67,9 @@ class JsonFormatter(logging.Formatter):
             ),
             "level": record.levelname,
             "logger": record.name,
-            "message": scrub_text(_without_own_exception(_message(record), record)),
+            "message": scrub_text(
+                _without_admin_path(_without_own_exception(_message(record), record))
+            ),
         }
         current_request = request_id.get()
         if current_request:
@@ -149,6 +153,29 @@ def _without_own_exception(message: str, record: logging.LogRecord) -> str:
         if text:
             message = message.replace(text, name)
     return message
+
+
+def _without_admin_path(message: str) -> str:
+    """The message with the private admin path (``ADMIN_URL``, ADR 0045)
+    replaced by ``/[admin]``.
+
+    Settings are read only once Django has loaded them: gunicorn's master
+    imports this module and formats its own lines before any settings
+    exist, and reading them here must never load them.
+    """
+    from django.conf import settings
+    from django.core.exceptions import ImproperlyConfigured
+
+    try:
+        if not settings.configured:
+            return message
+        admin_url = str(getattr(settings, "ADMIN_URL", "") or "")
+    except (ImproperlyConfigured, AttributeError):
+        return message
+    stem = admin_url.strip("/")
+    if not stem:
+        return message
+    return re.sub(rf"/{re.escape(stem)}(?![\w-])", "/[admin]", message)
 
 
 class StdoutHandler(logging.StreamHandler[TextIO]):
