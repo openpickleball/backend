@@ -44,7 +44,9 @@ SCOPE_DESCRIPTIONS: Mapping[Scope, str] = MappingProxyType(
         Scope.MATCHES_READ: "Read the matches the application submitted.",
         Scope.MATCHES_WRITE: "Submit and change matches.",
         Scope.RATINGS_READ: "Read OPEN ratings.",
-        Scope.PROFILE_READ: "Read player profiles.",
+        Scope.PROFILE_READ: (
+            "Read the OPEN ID and profile link of the player who linked their account."
+        ),
         Scope.WEBHOOKS_MANAGE: "Set up and change webhooks.",
     }
 )
