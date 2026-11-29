@@ -2111,7 +2111,7 @@
         "type": "object"
       },
       "FormatStatsOut": {
-        "description": "A player's stats in one rating format, from counted matches only.\n\nCounts, sums, and plain means of the stored game scores, and plain\nmeans of other players' stored current ratings. Every rating is a\ndemonstration rating while the engine is a demonstration package.",
+        "description": "A player's stats in one rating format, from counted matches only.\n\nCounts, sums, and plain means of the stored game scores, and plain\nmeans of other players' stored current ratings, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage.",
         "properties": {
           "average_opponent_rating": {
             "anyOf": [
@@ -2122,8 +2122,20 @@
                 "type": "null"
               }
             ],
-            "description": "The plain mean of the current ratings, in this rating format, of the opponents in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Null when none counts, and always null for singles.",
+            "description": "The plain mean of the current ratings, in this rating format, of the opponents in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Another player gets it only when the player's match history is shown to them. Null when none counts, and always null for singles.",
             "title": "Average Opponent Rating"
+          },
+          "average_opponent_reliability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plain mean of the OPEN-earned reliability, 0 to 100, of the same opponents whose ratings make the rating mean. Null exactly when that mean is null. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.",
+            "title": "Average Opponent Reliability"
           },
           "average_partner_rating": {
             "anyOf": [
@@ -2134,8 +2146,20 @@
                 "type": "null"
               }
             ],
-            "description": "The plain mean of the current ratings, in this rating format, of the partners in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Null when none counts, and always null for singles.",
+            "description": "The plain mean of the current ratings, in this rating format, of the partners in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Another player gets it only when the player's match history is shown to them. Null when none counts, and always null for singles.",
             "title": "Average Partner Rating"
+          },
+          "average_partner_reliability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plain mean of the OPEN-earned reliability, 0 to 100, of the same partners whose ratings make the rating mean. Null exactly when that mean is null. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.",
+            "title": "Average Partner Reliability"
           },
           "average_points_lost_per_game": {
             "anyOf": [
@@ -2222,6 +2246,8 @@
           "points_won_percentage",
           "average_partner_rating",
           "average_opponent_rating",
+          "average_partner_reliability",
+          "average_opponent_reliability",
           "demonstration"
         ],
         "title": "FormatStatsOut",
@@ -3865,7 +3891,7 @@
         "type": "object"
       },
       "PlayerStatsOut": {
-        "description": "A player's stats, one entry per rating format with a counted match.\n\nA doubles match counts under its own rating format and under overall\ndoubles. Every rating is a demonstration rating while the engine is a\ndemonstration package.",
+        "description": "A player's stats, one entry per rating format with a counted match.\n\nA doubles match counts under its own rating format and under overall\ndoubles. Another player gets only ``singles`` and ``doubles``: mixed,\nmen's, and women's doubles name the players' gender divisions. Every\nrating is a demonstration rating while the engine is a\ndemonstration package.",
         "properties": {
           "code": {
             "description": "The player's OPEN Code.",
@@ -11146,7 +11172,7 @@
     },
     "/api/v1/players/{code}/stats": {
       "get": {
-        "description": "A player's stats in each rating format, from counted matches only.\n\nMatches, wins, losses, games, and points, with points per game and the\nshare of points won, plus the mean current rating of the player's\npartners and opponents in doubles formats. A doubles match counts\nunder its own rating format and under overall doubles. Only ratings\nthe viewer may see go into a mean. Every rating is a demonstration\nrating while the engine is a demonstration package. The player always\nsees their own stats. Anyone else signed in sees them only when the\nplayer's stats setting is signed-in players, and gets 404, as for an\nunknown code, when it is private or the player's Account is inactive.",
+        "description": "A player's stats in each rating format, from counted matches only.\n\nMatches, wins, losses, games, and points, with points per game and the\nshare of points won, plus the mean current rating of the player's\npartners and opponents in doubles formats, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. A doubles match counts under its own rating format and under\noverall doubles. Only ratings the viewer may see go into a mean.\n\nThe player always sees their own stats, in every rating format.\nAnyone else signed in sees them only when the player's stats setting\nis signed-in players, and gets 404, as for an unknown code, when it is\nprivate or the player's Account is inactive. They get singles and\noverall doubles only, since mixed, men's, and women's doubles name the\nplayers' gender divisions, and the means only when the player's match\nhistory is shown to them.",
         "operationId": "get_player_stats",
         "parameters": [
           {

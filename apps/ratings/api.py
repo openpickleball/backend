@@ -19,17 +19,22 @@ player's ``rating_history_visibility`` exactly as match history follows
 ``match_history_visibility`` (``PlayerPrivacy.visible_to``): the player's
 own Account always sees it; another Account sees it only at ``signed_in``
 and only while the player's Account is active. A viewer it is hidden from
-gets the same 404 as an unknown or malformed code. A live update's item
-names its Match (issue #359) only when the viewer could find that Match in
-the player's match history (``list_player_matches``): always for the
-player; for another Account only while ``match_history_visibility``
-shows it to them and the Match is confirmed now. Otherwise ``match`` is
+gets the same 404 as an unknown or malformed code. Only a live update's item
+names its Match (issue #359), and only when the viewer could find that
+Match in the player's match history (``list_player_matches``): always for
+the player; for another Account only while ``match_history_visibility``
+shows it to them, the Match is confirmed now, and it is a singles Match
+(a doubles Match's rating format names its players' gender divisions,
+ADR 0024). Otherwise ``match`` is
 null; the stored ``delta`` is still shown.
 
 A player's stats (``get_player_stats``, issue #359) follow the player's
 ``stats_visibility`` the same way, with the same 404. They count counted
 matches only, and average only the partner and opponent ratings the
-viewer may see (``apps.ratings.stats``).
+viewer may see, each mean with its reliability (``apps.ratings.stats``).
+Another Account gets only the ``singles`` and ``doubles`` keys (a doubles
+category names gender divisions, ADR 0024), and the means only while the
+player's match history is shown to it.
 
 Every rating comes with its reliability and ``demonstration: true``
 (``apps.ratings.schemas``).
@@ -197,13 +202,20 @@ def get_player_stats(request: HttpRequest, code: PlayerCode) -> PlayerStatsOut:
 
     Matches, wins, losses, games, and points, with points per game and the
     share of points won, plus the mean current rating of the player's
-    partners and opponents in doubles formats. A doubles match counts
-    under its own rating format and under overall doubles. Only ratings
-    the viewer may see go into a mean. Every rating is a demonstration
-    rating while the engine is a demonstration package. The player always
-    sees their own stats. Anyone else signed in sees them only when the
-    player's stats setting is signed-in players, and gets 404, as for an
-    unknown code, when it is private or the player's Account is inactive.
+    partners and opponents in doubles formats, each with the mean
+    reliability of the same players: the OPEN standard requires any app
+    that shows an OPEN rating to show its reliability next to it. Every
+    rating is a demonstration rating while the engine is a demonstration
+    package. A doubles match counts under its own rating format and under
+    overall doubles. Only ratings the viewer may see go into a mean.
+
+    The player always sees their own stats, in every rating format.
+    Anyone else signed in sees them only when the player's stats setting
+    is signed-in players, and gets 404, as for an unknown code, when it is
+    private or the player's Account is inactive. They get singles and
+    overall doubles only, since mixed, men's, and women's doubles name the
+    players' gender divisions, and the means only when the player's match
+    history is shown to them.
     """
     viewer = request_account(request)
     player = get_by_public_code(

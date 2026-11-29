@@ -9,11 +9,14 @@ rounded (hard rule 2). No row id or replay id is returned.
 
 A rating history item names the Match behind a live update by its OPEN
 Code, only when the viewer may see that Match (issue #359): the caller
-passes the code it may show, or None.
+passes the code it may show, or None (``apps.ratings.api``: never for a
+replay or removed row, and for another Account only for a confirmed
+singles Match).
 
 ``PlayerStatsOut`` is a player's stats per rating format (issue #359):
 plain counts, sums, and means of stored game scores and stored ratings,
-labeled ``demonstration: true`` like the ratings they sit next to.
+each rating mean with the mean reliability of the same players, labeled
+``demonstration: true`` like the ratings they sit next to.
 
 ``RatingStatusOut`` is the public rating status (#140, ADR 0069): times,
 an age, and versions only, never a rating or a code.
@@ -164,8 +167,15 @@ def rating_history_item_out(
 _AVERAGE_RATING = (
     "The plain mean of the current ratings, in this rating format, of the "
     "{who} in the player's counted matches, one value per match and player. "
-    "Only ratings the viewer may see count. Null when none counts, and "
-    "always null for singles."
+    "Only ratings the viewer may see count. Another player gets it only "
+    "when the player's match history is shown to them. Null when none "
+    "counts, and always null for singles."
+)
+_AVERAGE_RELIABILITY = (
+    "The plain mean of the OPEN-earned reliability, 0 to 100, of the same "
+    "{who} whose ratings make the rating mean. Null exactly when that mean is "
+    "null. The OPEN standard requires any app that shows an OPEN rating to "
+    "show its reliability next to it."
 )
 
 
@@ -173,8 +183,11 @@ class FormatStatsOut(Schema):
     """A player's stats in one rating format, from counted matches only.
 
     Counts, sums, and plain means of the stored game scores, and plain
-    means of other players' stored current ratings. Every rating is a
-    demonstration rating while the engine is a demonstration package.
+    means of other players' stored current ratings, each with the mean
+    reliability of the same players: the OPEN standard requires any app
+    that shows an OPEN rating to show its reliability next to it. Every
+    rating is a demonstration rating while the engine is a demonstration
+    package.
     """
 
     matches_played: int = Field(description="Counted matches played.")
@@ -200,6 +213,12 @@ class FormatStatsOut(Schema):
     average_opponent_rating: float | None = Field(
         description=_AVERAGE_RATING.format(who="opponents")
     )
+    average_partner_reliability: float | None = Field(
+        description=_AVERAGE_RELIABILITY.format(who="partners")
+    )
+    average_opponent_reliability: float | None = Field(
+        description=_AVERAGE_RELIABILITY.format(who="opponents")
+    )
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
 
 
@@ -207,7 +226,9 @@ class PlayerStatsOut(Schema):
     """A player's stats, one entry per rating format with a counted match.
 
     A doubles match counts under its own rating format and under overall
-    doubles. Every rating is a demonstration rating while the engine is a
+    doubles. Another player gets only ``singles`` and ``doubles``: mixed,
+    men's, and women's doubles name the players' gender divisions. Every
+    rating is a demonstration rating while the engine is a
     demonstration package.
     """
 
@@ -234,6 +255,8 @@ def format_stats_out(found: FormatStats) -> FormatStatsOut:
         points_won_percentage=found.points_won_percentage,
         average_partner_rating=found.average_partner_rating,
         average_opponent_rating=found.average_opponent_rating,
+        average_partner_reliability=found.average_partner_reliability,
+        average_opponent_reliability=found.average_opponent_reliability,
         demonstration=DEMONSTRATION_RATINGS,
     )
 
