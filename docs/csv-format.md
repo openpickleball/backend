@@ -10,6 +10,8 @@ A template with made-up players is in [`csv-results-template.csv`](csv-results-t
 
 The CSV is an input layout for OPEN's one match submission schema (#80). It is not a second format. Each row becomes one match submission, and each row goes through the same validation as an API submission (`validate_match`). The column-to-field table below gives the field each column fills. The field names are `validate_match`'s and `record_match`'s argument names. `format`, `scoring_type`, `played_on`, `team_a`, `team_b`, and `games` are also the field names of the first-party `POST /api/v1/matches/` body (`MatchCreateIn`). `event_label` is a `record_match` argument only, like the upload's `event`, `location`, and the row's `sequence`.
 
+The partner payload for the same fields, with every field and its rules, is `docs/partners/match-payload.md` (the open submission format, version 1).
+
 `apps/matches/csv_format.py` reads the file (`parse_results_csv`). The upload (#71) then looks up the players and records each match.
 
 ## The columns
