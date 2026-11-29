@@ -9,7 +9,9 @@ from django.utils import timezone
 from apps.players import age
 from apps.players.age import (
     ADULT_AGE,
+    AGE_GROUPS,
     MINIMUM_AGE,
+    age_group,
     age_limit_date,
     age_on,
     is_minor,
@@ -130,3 +132,50 @@ def test_minor_defaults_to_the_age_limit_date(
 
 def test_age_module_does_not_import_accounts() -> None:
     assert "apps.accounts" not in Path(age.__file__).read_text()
+
+
+# Age groups (issue #404)
+
+
+def test_age_groups_are_the_organizer_bands() -> None:
+    assert AGE_GROUPS == ((19, "19+"), (35, "35+"), (50, "50+"), (65, "65+"))
+
+
+@pytest.mark.parametrize(
+    ("birth_year", "birth_month", "on", "expected"),
+    [
+        # 13 to 17, and 18, have no age group.
+        (2012, 4, date(2025, 4, 30), None),
+        (2007, 6, date(2025, 6, 30), None),
+        # Born 30 June 2006: 19 on 30 June 2025, not the day before.
+        (2006, 6, date(2025, 6, 29), None),
+        (2006, 6, date(2025, 6, 30), "19+"),
+        # Born 31 January 1990: 35 on 31 January 2025.
+        (1990, 1, date(2025, 1, 30), "19+"),
+        (1990, 1, date(2025, 1, 31), "35+"),
+        # Born 29 February 1976: 50 counts from 1 March in a common year.
+        (1976, 2, date(2026, 2, 28), "35+"),
+        (1976, 2, date(2026, 3, 1), "50+"),
+        # Born 31 December 1960: 65 on 31 December 2025.
+        (1960, 12, date(2025, 12, 30), "50+"),
+        (1960, 12, date(2025, 12, 31), "65+"),
+        (1930, 5, date(2026, 11, 17), "65+"),
+        # A future birth month.
+        (2027, 1, date(2026, 11, 17), None),
+    ],
+)
+def test_age_group_is_the_highest_band_reached(
+    birth_year: int, birth_month: int, on: date, expected: str | None
+) -> None:
+    assert age_group(birth_year, birth_month, on) == expected
+
+
+def test_age_group_defaults_to_the_age_limit_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Born 31 May 1991: 35 on 31 May 2026 at UTC-12.
+    _at(monkeypatch, datetime(2026, 5, 31, 5, 0, tzinfo=UTC))
+    assert age_group(1991, 5) == "19+"
+
+    _at(monkeypatch, datetime(2026, 5, 31, 12, 0, tzinfo=UTC))
+    assert age_group(1991, 5) == "35+"

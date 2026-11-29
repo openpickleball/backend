@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-29
+- See also: [ADR 0080](0080-profile-age-group-and-gender-division.md) adds `age_group_visibility` and `gender_division_visibility` for the profile only. They are not ranking settings, so this record's "no age group setting" means none for rankings.
 
 This record is a draft for the project owner. It answers issue #322. It lays out the options and recommends one for each decision. Nothing here is decided until the owner settles the open questions at the end and the record is accepted.
 

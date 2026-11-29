@@ -4,9 +4,11 @@ The signed-in Account's own Player (``MyPlayerOut``) shows every profile
 field and privacy setting, to that Account only. No schema here carries a
 row id. Another Account's view of a player
 (``PlayerProfileOut``) holds only the OPEN Code, the display name, and the
-city and region and the home club when the player's privacy settings let
-the viewer see them: never the legal name, the birth year or month, or the gender
-division (ADR 0009).
+city and region, the home club, the gender division, and the age group
+when the player's privacy settings let the viewer see them: never the
+legal name, the birth year or month, or the age (ADR 0009). The age group
+is a band computed here from the birth year and month (issue #404), so the
+age never leaves the server.
 """
 
 from typing import TYPE_CHECKING, Annotated
@@ -16,6 +18,7 @@ from pydantic import BeforeValidator, ConfigDict, StrictInt
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
+from apps.players.age import age_group
 from apps.players.models import (
     LEGAL_NAME_SET_ONCE_MESSAGE,
     SET_ONCE_CODE,
@@ -85,6 +88,24 @@ _RATING_VISIBILITY = (
 )
 
 
+_GENDER_DIVISION_VISIBILITY = (
+    "Who may see the player's gender division on their profile: signed_in "
+    "for any signed-in player, private for only the player. A player who "
+    "joined at 13 to 17 starts with private and keeps it at 18 until they "
+    "change it; the player may change it at any age. Private hides only this "
+    "profile field. While the player's ratings are shown to signed-in "
+    "players, a current rating in doubles_men or doubles_women still shows "
+    "the division."
+)
+_AGE_GROUP_VISIBILITY = (
+    "Who may see the player's age group on their profile: signed_in for any "
+    "signed-in player, private for only the player. A player who joined at "
+    "13 to 17 starts with private and keeps it at 18 until they change it; "
+    "the player may change it at any age. The age group is never shown "
+    "before 19, whatever this setting, and the age itself never is."
+)
+
+
 _NAME_FORMAT = (
     'How the display name shows the last name: full ("First Last") or '
     'first_last_initial ("First L."), built from the first and last name '
@@ -109,6 +130,12 @@ class PrivacyIn(Schema):
         None, description=_HOME_CLUB_VISIBILITY
     )
     rating_visibility: Visibility | None = Field(None, description=_RATING_VISIBILITY)
+    gender_division_visibility: Visibility | None = Field(
+        None, description=_GENDER_DIVISION_VISIBILITY
+    )
+    age_group_visibility: Visibility | None = Field(
+        None, description=_AGE_GROUP_VISIBILITY
+    )
     name_format: NameFormat | None = Field(None, description=_NAME_FORMAT)
 
 
@@ -177,6 +204,10 @@ class PrivacyOut(Schema):
     stats_visibility: Visibility
     home_club_visibility: Visibility = Field(description=_HOME_CLUB_VISIBILITY)
     rating_visibility: Visibility = Field(description=_RATING_VISIBILITY)
+    gender_division_visibility: Visibility = Field(
+        description=_GENDER_DIVISION_VISIBILITY
+    )
+    age_group_visibility: Visibility = Field(description=_AGE_GROUP_VISIBILITY)
     name_format: NameFormat = Field(description=_NAME_FORMAT)
 
 
@@ -259,6 +290,10 @@ class PlayerProfileOut(Schema):
     are empty, so the answer never tells the two apart. ``home_club`` is
     null when the player's ``home_club_visibility`` hides it from the
     viewer, and when the player has none, alike (issue #157).
+    ``gender_division`` and ``age_group`` (issue #404) are null when their
+    settings hide them from the viewer, and when the birth year and month
+    or the gender division were removed, alike; ``age_group`` is null too
+    before 19.
     """
 
     code: str
@@ -273,6 +308,21 @@ class PlayerProfileOut(Schema):
             "match's Club."
         )
     )
+    age_group: str | None = Field(
+        description=(
+            "The player's age group (19+, 35+, 50+, or 65+: the highest one "
+            "they have reached), while their privacy settings let the viewer "
+            "see it; null otherwise, before 19, and when it is not known. "
+            "Never the age."
+        )
+    )
+    gender_division: str | None = Field(
+        description=(
+            "The player's gender division, mens or womens, while their "
+            "privacy settings let the viewer see it; null otherwise and when "
+            "it is not known."
+        )
+    )
 
 
 def player_profile_out(player: Player, viewer: "_User") -> PlayerProfileOut:
@@ -281,12 +331,32 @@ def player_profile_out(player: Player, viewer: "_User") -> PlayerProfileOut:
     Load ``player`` with its ``privacy`` and ``account``, which
     ``visible_to`` reads, and its ``home_club``.
     """
-    shown = player.privacy.visible_to("city_region_visibility", viewer)
-    club_shown = player.privacy.visible_to("home_club_visibility", viewer)
+    privacy = player.privacy
+    shown = privacy.visible_to("city_region_visibility", viewer)
+    club_shown = privacy.visible_to("home_club_visibility", viewer)
+    known = _division_and_birth_known(player)
+    division_shown = known and privacy.visible_to("gender_division_visibility", viewer)
+    group_shown = known and privacy.visible_to("age_group_visibility", viewer)
     return PlayerProfileOut(
         code=player.public_code,
         display_name=player.display_name,
         city=(player.city or None) if shown else None,
         region=(player.region or None) if shown else None,
         home_club=home_club_out(player) if club_shown else None,
+        age_group=(
+            age_group(player.birth_year, player.birth_month) if group_shown else None
+        ),
+        gender_division=player.gender_division if division_shown else None,
+    )
+
+
+def _division_and_birth_known(player: Player) -> bool:
+    """Whether the birth year and month and the gender division are all
+    set: a Player who had any of them removed (Account deletion, the
+    under-13 removal) shows neither the age group nor the gender division
+    (issue #404)."""
+    return (
+        player.birth_year is not None
+        and player.birth_month is not None
+        and bool(player.gender_division)
     )

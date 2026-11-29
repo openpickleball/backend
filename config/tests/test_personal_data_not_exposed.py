@@ -5,9 +5,14 @@ ADR 0046).
 The legal name, birth year and month, and gender division are returned
 only by ``create_my_player``, ``get_my_player``, and ``update_my_player``,
 and in the Account's own data export (``download_data_export``, #39).
-Every other operation's responses are walked in the committed OpenAPI
-document and in the live one, and two operations that show other
-players, and allauth's session payload, are called. Made-up data only.
+The age group, derived from the birth year and month, is guarded the
+same way. The one exception is a player's profile (``get_player``),
+which shows the gender division and the age group, and nothing else of
+these, while the player's ``gender_division_visibility`` and
+``age_group_visibility`` let the viewer (issue #404). Every other
+operation's responses are walked in the committed OpenAPI document and in
+the live one, and two operations that show other players, and allauth's
+session payload, are called. Made-up data only.
 """
 
 import json
@@ -34,11 +39,17 @@ PERSONAL = frozenset(
         "birth_year",
         "birth_month",
         "gender_division",
+        # Derived from the encrypted birth year and month (issue #404).
+        "age_group",
     }
 )
 OWN_PLAYER_OPERATIONS = frozenset(
     {"create_my_player", "get_my_player", "update_my_player", "download_data_export"}
 )
+# A player's profile may show the gender division and the age group only
+# (issue #404).
+PROFILE_OPERATION = "get_player"
+PROFILE_ALLOWED = frozenset({"gender_division", "age_group"})
 FIRST_NAME, LAST_NAME = "Orvanthe", "Made-up Legal"
 LEGAL_NAME = f"{FIRST_NAME} {LAST_NAME}"
 
@@ -93,21 +104,25 @@ def test_no_other_operation_documents_personal_data(index: int) -> None:
         if operation_id in OWN_PLAYER_OPERATIONS:
             continue
         reachable = set(_keys(document, operation.get("responses", {}), set()))
-        assert not PERSONAL & reachable, operation_id
+        allowed = PROFILE_ALLOWED if operation_id == PROFILE_OPERATION else set()
+        assert not (PERSONAL - allowed) & reachable, operation_id
         checked.add(operation_id)
     assert {"get_player", "search_players", "get_player_ratings"} <= checked
 
 
 @pytest.mark.parametrize("index", [0, 1], ids=["committed", "live"])
 def test_the_own_player_operations_are_the_only_ones(index: int) -> None:
-    # Guards the test above: it must skip exactly these operations.
+    # Guards the test above: it must skip exactly these operations, and the
+    # profile may hold only the gender division and the age group.
     document = _documents()[index]
     holders = {
-        operation_id
+        operation_id: PERSONAL
+        & set(_keys(document, operation.get("responses", {}), set()))
         for operation_id, operation in _operations(document)
-        if PERSONAL & set(_keys(document, operation.get("responses", {}), set()))
     }
-    assert holders == OWN_PLAYER_OPERATIONS
+    holders = {name: found for name, found in holders.items() if found}
+    assert set(holders) == OWN_PLAYER_OPERATIONS | {PROFILE_OPERATION}
+    assert holders[PROFILE_OPERATION] == PROFILE_ALLOWED
 
 
 @pytest.fixture
@@ -133,7 +148,9 @@ def test_a_profile_returns_no_personal_data(
     response = client.get(f"/api/v1/players/{code}")
 
     assert response.status_code == 200
-    assert not _found(response.json())
+    # The gender division and the age group only, while their settings let
+    # the viewer (#404).
+    assert _found(response.json()) == PROFILE_ALLOWED
     assert LEGAL_NAME not in response.content.decode()
     assert LAST_NAME not in response.content.decode()
 

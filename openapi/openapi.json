@@ -3763,8 +3763,20 @@
         "type": "object"
       },
       "PlayerProfileOut": {
-        "description": "A player as another signed-in Account sees them.\n\n``city`` and ``region`` are null when the player's\n``city_region_visibility`` hides them from the viewer, and when they\nare empty, so the answer never tells the two apart. ``home_club`` is\nnull when the player's ``home_club_visibility`` hides it from the\nviewer, and when the player has none, alike (issue #157).",
+        "description": "A player as another signed-in Account sees them.\n\n``city`` and ``region`` are null when the player's\n``city_region_visibility`` hides them from the viewer, and when they\nare empty, so the answer never tells the two apart. ``home_club`` is\nnull when the player's ``home_club_visibility`` hides it from the\nviewer, and when the player has none, alike (issue #157).\n``gender_division`` and ``age_group`` (issue #404) are null when their\nsettings hide them from the viewer, and when the birth year and month\nor the gender division were removed, alike; ``age_group`` is null too\nbefore 19.",
         "properties": {
+          "age_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's age group (19+, 35+, 50+, or 65+: the highest one they have reached), while their privacy settings let the viewer see it; null otherwise, before 19, and when it is not known. Never the age.",
+            "title": "Age Group"
+          },
           "city": {
             "anyOf": [
               {
@@ -3783,6 +3795,18 @@
           "display_name": {
             "title": "Display Name",
             "type": "string"
+          },
+          "gender_division": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's gender division, mens or womens, while their privacy settings let the viewer see it; null otherwise and when it is not known.",
+            "title": "Gender Division"
           },
           "home_club": {
             "anyOf": [
@@ -3812,7 +3836,9 @@
           "display_name",
           "city",
           "region",
-          "home_club"
+          "home_club",
+          "age_group",
+          "gender_division"
         ],
         "title": "PlayerProfileOut",
         "type": "object"
@@ -4071,6 +4097,17 @@
         "additionalProperties": false,
         "description": "Privacy settings to change. Only the settings sent change.",
         "properties": {
+          "age_group_visibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Visibility"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who may see the player's age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. The age group is never shown before 19, whatever this setting, and the age itself never is."
+          },
           "city_region_visibility": {
             "anyOf": [
               {
@@ -4080,6 +4117,17 @@
                 "type": "null"
               }
             ]
+          },
+          "gender_division_visibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Visibility"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Private hides only this profile field. While the player's ratings are shown to signed-in players, a current rating in doubles_men or doubles_women still shows the division."
           },
           "home_club_visibility": {
             "anyOf": [
@@ -4151,8 +4199,16 @@
       "PrivacyOut": {
         "description": "Who may see each of the player's other profile details.",
         "properties": {
+          "age_group_visibility": {
+            "$ref": "#/components/schemas/Visibility",
+            "description": "Who may see the player's age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. The age group is never shown before 19, whatever this setting, and the age itself never is."
+          },
           "city_region_visibility": {
             "$ref": "#/components/schemas/Visibility"
+          },
+          "gender_division_visibility": {
+            "$ref": "#/components/schemas/Visibility",
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Private hides only this profile field. While the player's ratings are shown to signed-in players, a current rating in doubles_men or doubles_women still shows the division."
           },
           "home_club_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -4183,6 +4239,8 @@
           "stats_visibility",
           "home_club_visibility",
           "rating_visibility",
+          "gender_division_visibility",
+          "age_group_visibility",
           "name_format"
         ],
         "title": "PrivacyOut",
@@ -10829,7 +10887,7 @@
     },
     "/api/v1/players/{code}": {
       "get": {
-        "description": "A player's OPEN Code and display name, and their city and region\nwhen the player's privacy settings let the viewer see them.\n\nA player whose Account is inactive gets the same 404 as an unknown or\nmalformed code.",
+        "description": "A player's OPEN Code and display name, and their city and region,\nhome club, gender division, and age group when the player's privacy\nsettings let the viewer see them. The age group is never shown before\n19, and the age never is.\n\nA player whose Account is inactive gets the same 404 as an unknown or\nmalformed code.",
         "operationId": "get_player",
         "parameters": [
           {

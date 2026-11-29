@@ -9,11 +9,13 @@ player whose Account is inactive all get the same 404 (ADR 0008, ADR
 """
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from django.core.cache import cache
 from django.test import Client
+from django.utils import timezone
 
 from apps.accounts.tests.factories import UserFactory
 from apps.players.models import Player, Visibility
@@ -24,6 +26,13 @@ from apps.public_ids.codes import CodeType, generate
 pytestmark = pytest.mark.django_db
 
 NOT_FOUND = {"code": "not_found", "message": "Not found.", "errors": []}
+# A fixed date, so the age group below never changes with the calendar.
+NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _now(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(timezone, "now", lambda: NOW)
 
 
 @pytest.fixture(autouse=True)
@@ -46,8 +55,14 @@ def profile(client: Client, code: str) -> Any:
 
 @pytest.fixture
 def player() -> Player:
+    # Born March 1980: 46 on the fixed date, in the 35+ age group (#404).
     return PlayerFactory.create(
-        display_name="Robin Q.", city="Springfield", region="Ohio"
+        display_name="Robin Q.",
+        city="Springfield",
+        region="Ohio",
+        birth_year=1980,
+        birth_month=3,
+        gender_division="womens",
     )
 
 
@@ -56,7 +71,7 @@ def viewer() -> Client:
     return signed_in(UserFactory.create())
 
 
-def test_another_account_sees_code_name_city_and_region(
+def test_another_account_sees_code_name_city_region_age_group_and_division(
     player: Player, viewer: Client
 ) -> None:
     response = profile(viewer, player.public_code)
@@ -68,6 +83,8 @@ def test_another_account_sees_code_name_city_and_region(
         "city": "Springfield",
         "region": "Ohio",
         "home_club": None,
+        "age_group": "35+",
+        "gender_division": "womens",
     }
 
 
@@ -115,7 +132,17 @@ def test_the_profile_never_shows_other_personal_fields(
 ) -> None:
     body = profile(viewer, player.public_code).json()
 
-    assert set(body) == {"code", "display_name", "city", "region", "home_club"}
+    # The age group and gender division (issue #404), never the legal name,
+    # the birth year or month, or the age.
+    assert set(body) == {
+        "code",
+        "display_name",
+        "city",
+        "region",
+        "home_club",
+        "age_group",
+        "gender_division",
+    }
 
 
 def test_a_lowercase_code_finds_the_player(player: Player, viewer: Client) -> None:

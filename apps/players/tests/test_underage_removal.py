@@ -195,6 +195,9 @@ def test_a_player_in_the_ledger_is_kept_and_shown_as_after_account_deletion() ->
         Visibility.PRIVATE
     }
     assert privacy.rating_visibility == Visibility.PRIVATE
+    # The age group and gender division settings too (issue #404).
+    assert privacy.gender_division_visibility == Visibility.PRIVATE
+    assert privacy.age_group_visibility == Visibility.PRIVATE
     assert MatchParticipant.objects.filter(match=match, player=kept).exists()
     account = get_user_model().objects.get(pk=pk)
     assert account.email.endswith(f"@{DELETED_EMAIL_DOMAIN}")

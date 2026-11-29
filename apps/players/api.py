@@ -28,7 +28,11 @@ A player whose Account is inactive gets the same 404 as an unknown or
 malformed code (ADR 0008, ADR 0015). The profile shows the player's home
 club (issue #157) while ``home_club_visibility`` lets the viewer. That
 setting covers the home club only: a match history the player shows
-still names each match's Club.
+still names each match's Club. It shows the gender division while
+``gender_division_visibility`` lets the viewer, and the age group (a band
+from the birth year and month, never the age, and none before 19) while
+``age_group_visibility`` does (issue #404); a Player whose birth year and
+month or gender division were removed shows neither.
 
 The signed-in Account's own Player is at /api/v1/me/player (``me_router``,
 issue #124). POST creates it, once per Account, only for an Account whose
@@ -329,8 +333,10 @@ def search_players(
     operation_id="get_player",
 )
 def get_player(request: HttpRequest, code: PlayerCode) -> PlayerProfileOut:
-    """A player's OPEN Code and display name, and their city and region
-    when the player's privacy settings let the viewer see them.
+    """A player's OPEN Code and display name, and their city and region,
+    home club, gender division, and age group when the player's privacy
+    settings let the viewer see them. The age group is never shown before
+    19, and the age never is.
 
     A player whose Account is inactive gets the same 404 as an unknown or
     malformed code.

@@ -21,11 +21,11 @@ A Player's full legal name, private, used only for identity checks and Organizer
 _Avoid_: real name.
 
 **Age Group**:
-A band derived from a Player's birth year and month, shown in their place. OPEN stores birth year and month, never the day, and applies age limits as if the player were born on the last day of the month (ADR 0009).
+A band derived from a Player's birth year and month, shown in their place: `19+`, `35+`, `50+`, or `65+`, the age divisions organizers use. A player under 19 has none, so a player aged 13 to 17 never shows one (ADR 0080). OPEN stores birth year and month, never the day, and applies age limits as if the player were born on the last day of the month (ADR 0009).
 _Avoid_: age, birthdate.
 
 **Privacy Setting**:
-A Player's choice of who sees one of their other profile details (city and region, match history, rating history, stats, home club) or their current Ratings: every active signed-in Account, or only the player. While the player's own Account is inactive, nobody sees them. The current Ratings setting cannot be narrowed, and a player aged 13 to 17 cannot widen it (ADR 0031). Display Name has no Privacy Setting (ADR 0002). Backend: the `*_visibility` fields of `players.PlayerPrivacy`.
+A Player's choice of who sees one of their other profile details (city and region, match history, rating history, stats, home club, gender division, Age Group) or their current Ratings: every active signed-in Account, or only the player. While the player's own Account is inactive, nobody sees them. The current Ratings setting cannot be narrowed, and a player aged 13 to 17 cannot widen it (ADR 0031). Display Name has no Privacy Setting (ADR 0002). Backend: the `*_visibility` fields of `players.PlayerPrivacy`.
 _Avoid_: visibility flag, opt-out.
 
 **Gender Division**:

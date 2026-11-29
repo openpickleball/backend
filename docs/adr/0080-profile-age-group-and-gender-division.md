@@ -1,0 +1,73 @@
+# 0080. A player's profile shows an age group and gender division
+
+- Status: Accepted
+- Date: 2026-11-29
+- Amends: [ADR 0009](0009-personal-data.md)
+
+This answers issue #404.
+
+## Context
+
+The app wants a player's profile to show an age group and a gender division next to their ratings, so players can find partners and opponents in their division. ADR 0009 promised that other players see an Age Group in place of the birth year and month, but left the bands to "the issue that first shows one", and no profile served one. It also said the gender division "is not shown as a profile field".
+
+Several rules bound the answer:
+
+- The birth year and month and the gender division are encrypted (ADR 0046), and the exact age must never leave the server.
+- A player created at 13 to 17 starts with every setting at "Only me" (#114, `create_player()`). Nothing widens at 18 (ADR 0031): once a setting is set, only the player widens it.
+- ADR 0024 and ADR 0073: a stored category rating format (men's, women's, or mixed doubles) reveals the gender division of all four players, so the API never shows it to other viewers.
+- ADR 0074 and ADR 0077 (both proposed) recommend no age group rankings, because a list that changes when a player moves band reveals the month of their birthday.
+
+## Decision
+
+The maintainer decided the settings, their defaults, and what the profile shows on #404. The maintainer gave the bands as an example; the exact bands, the rule for an 18-year-old, and letting a player aged 13 to 17 turn either setting on (no age lock) are this change's choices, for the maintainer to confirm in review. So is accepting the consequences below.
+
+### Two new privacy settings
+
+`players.PlayerPrivacy` gains `gender_division_visibility` and `age_group_visibility`. Each is an ordinary Privacy Setting: "Signed-in players" (`signed_in`) or "Only me" (`private`), checked by `PlayerPrivacy.visible_to`, like the city and region.
+
+- A player created as an adult starts with both at `signed_in`.
+- A player created at 13 to 17 starts with both at `private`, as with every other setting. Nothing changes at 18 (ADR 0031): a player who joined as a minor stays hidden until they change the setting.
+- The player may change either at any age. A player aged 13 to 17 may show their gender division. Their age group stays hidden while they are under 19 (below), whatever the setting.
+- The model default is `private`, so a row made outside `create_player()` fails closed.
+- Account deletion and a moderator's under-13 removal set both to `private`, with every other setting.
+- A change records the usual `privacy.change` Audit Event with the old and new levels.
+
+The migration gives every existing privacy row `private`, then sets both to `signed_in` for each existing Player who was an adult when created, judged at the issue time of the Player's OPEN Code (`public_ids.IssuedCode.issued_at`). A Player with no birth year and month, or no recorded code, stays `private`. So the migration never widens a setting for a player who joined as a minor.
+
+### The profile
+
+`GET /api/v1/players/{code}` (`PlayerProfileOut`) gains two fields, for signed-in Accounts only:
+
+- `gender_division`: `mens` or `womens`, while `gender_division_visibility` lets the viewer.
+- `age_group`: a band label, while `age_group_visibility` lets the viewer.
+
+Each is null when the setting hides it from the viewer, and in the cases below, so the answer never says why. A Player whose birth year and month or gender division were removed (#190, #116) shows neither field.
+
+### Age bands
+
+The bands follow the age divisions organizers use: `19+`, `35+`, `50+`, and `65+` (`apps/players/age.py`, `age_group()`). A player's band is the highest one their age has reached, with the age worked out the way every age limit is (the end-of-month rule, on the date at UTC-12, ADR 0017). The server computes the band, so the birth year, the month, and the exact age never leave it.
+
+A player under 19 has no age group: null. That covers every player aged 13 to 17, so there is no "Under 18" label. It also covers an 18-year-old, as organizers still count 18 as a junior age.
+
+### What does not change
+
+- Partners see neither field. No partner output changes.
+- The data export holds both new settings in `profile.privacy`. It still pairs the player's own rating history with match codes and rating formats, since the player played those matches (#359 finding, ADR 0073).
+- Every limit that hides a category rating format from other viewers (ADR 0024, ADR 0073) stays, everywhere. A player who shows their gender division reveals only their own division. A category format reveals the divisions of the other three players too, and some of them may hide theirs.
+- No rankings change. `age_group_visibility` and `gender_division_visibility` cover the profile only, so neither is consent to a ranking. ADR 0077 (proposed) recommends that any later age group ranking adds its own setting.
+
+## Consequences
+
+- ADR 0009's "not shown as a profile field" for the gender division no longer holds: it is shown to signed-in Accounts by default for adults.
+- ADR 0009's "a band never reveals the birth year or month" holds for one look at a profile, but not for a viewer who looks again over time. A band changes on the last day of the birth month (at UTC-12), so a viewer who checks every day learns the exact birth month and year when the player turns 19, 35, 50, or 65. ADR 0077 (proposed) recommends against this for rankings, where one list shows it for every player at once. This change accepts it on the profile, because the player can hide the band.
+- An adult who never opens the settings shows both fields to every signed-in Account. The migration gives both to every existing Player who was an adult when created, even one who had set every other setting to "Only me". A signed-in Account that finds players through search (ADR 0018) and reads each profile can collect the gender division and band of every such adult, slowed only by the per-Account throttles. ADR 0074 (proposed) holds back men's and women's doubles rankings partly because such a list is a list of women or of men. This change accepts the default on the profile, one player per request, with the setting to hide it.
+- "Only me" on `gender_division_visibility` hides only the profile field. A current Rating in `doubles_men` or `doubles_women` still reveals the division wherever `rating_visibility` shows the player's ratings (ADR 0002, ADR 0031), as ADR 0009 already accepts. The setting's API description says so, so the app can tell the player.
+- The Privacy Policy, which the app serves, must say what others now see, in the same release. The personal data inventory lists what others see, and openpickleball/frontend#367 holds the wording for the policy.
+
+## Alternatives considered
+
+- **Show "Under 18" for players aged 13 to 17.** Rejected: it marks a minor to every viewer.
+- **Off by default for adults too.** Rejected by the maintainer: players want to find partners and opponents in their division.
+- **Wait for the shared visibility switches in #323.** Rejected: per-field settings follow the existing pattern and can land now.
+- **Band 18-year-olds as `18+`, or as `19+`.** Not chosen: `19+` would be false for an 18-year-old, and `18+` is not a band organizers use. A later change can add one.
+- **Finer bands (every five years from 50).** Not chosen: each finer band says more about the birth year.
