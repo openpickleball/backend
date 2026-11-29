@@ -11,8 +11,8 @@ django-oauth-toolkit applies them at ``/oauth/token/``:
   password. #75 adds the authorization code and refresh token grants.
 - Only an approved Partner Application gets a token: an unapproved one
   gets 400 ``unauthorized_client``.
-- A token request must name its scopes, and every one must be in the
-  application's Scope Set (``apps.partners.scopes.scopes_for``), or it
+- A token request must name its scopes, none of them twice, and every
+  one must be in the application's Scope Set (``apps.partners.scopes.scopes_for``), or it
   gets 400 ``invalid_scope``. No scope is given by default.
 - A refreshed token keeps only the original scopes the application still
   holds. When it holds none of them, the refresh gets 400
@@ -112,9 +112,9 @@ class PartnerOAuth2Validator(OAuth2Validator):
         *args: Any,
         **kwargs: Any,
     ) -> bool:
-        """True when at least one scope is named and all are held."""
+        """True when at least one scope is named, none twice, and all are held."""
         requested = list(scopes or [])
-        if not requested:
+        if not requested or len(set(requested)) != len(requested):
             return False
         held = scopes_for(
             _application(client if client is not None else request.client)
