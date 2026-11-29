@@ -19,7 +19,7 @@ The public status page is pending (#139). Until it lands, these two URLs are the
 - The Activity tab shows deploys. A problem that started with a deploy points at that change. A failed `migrate` job stops a deploy before it goes live.
 - Runtime logs are on the Runtime Logs tab, or from the command line: `doctl apps logs <app-id> web --type run` (use `worker` or `beat` for those components, and `--follow` to keep reading).
 
-Every log line is one JSON object (ADR 0076) with `time` (UTC), `level`, `logger`, and `message`, and, when they apply, `request_id`, `task_name`, `task_id`, `queue`, `status_code`, `exc_type`, and `stack`. An error line gives the exception's class and its frames, never its message. Logs hold no emails, tokens, or request bodies. Celery's startup banner is the one plain text block.
+Every log line is one JSON object (ADR 0076) with `time` (UTC), `level`, `logger`, and `message`, and, when they apply, `request_id`, `task_name`, `task_id`, `queue`, `status_code`, `exc_type`, and `stack`. An error line gives the exception's class and its frames. For exceptions, the formatter never writes an exception's text from the record's exception info, a message that quotes the record's own exception gets the class name instead, and Celery's task lines name the exception's class only; any other text a library puts in a message is only scrubbed. Logs hold no emails, tokens, or request bodies, and the private admin path is written `/[admin]`. Only OPEN's own code, Celery, and Django log at INFO; other libraries log warnings and errors only. Celery's startup banner is the one plain text block.
 
 To follow one request: every API response carries an `X-Request-ID` header. Ask the person who hit the problem for it (browser developer tools, Network tab, the response headers), then search for it:
 
@@ -34,7 +34,7 @@ To follow one task, search the worker logs for its `task_id` the same way. To fi
 Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the worker.
 
 - Issues: each unhandled error, grouped, with its stack trace and the request's method and path (scrubbed, see `config/sentry.py`). The request ID is not sent to Sentry, so match an issue to log lines by its time and path.
-- Crons: one monitor per beat entry. A missed or failed monitor means the task was not sent (beat is down), never reached a worker, or failed. The `worker-heartbeat` monitor runs every 5 minutes, so it is the quickest sign that the worker or beat stopped.
+- Crons: one monitor per beat entry. A missed or failed monitor means the task was not sent (beat is down), never reached a worker, or failed. The `worker-heartbeat` monitor runs every 5 minutes. A stopped beat shows as a missed check-in within about 5 minutes. A stopped worker leaves the check-in in progress until the monitor's maximum runtime (30 minutes by default), so the Operations page's "late" (step 4, after 15 minutes) is the quicker sign for a worker.
 
 ### 4. The staff Operations page
 
