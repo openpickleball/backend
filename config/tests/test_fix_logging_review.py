@@ -103,7 +103,7 @@ def test_a_task_retry_line_names_no_exception_text(
     from config.celery import ping
 
     def run() -> str:
-        raise Retry(exc=ValueError(EXC_TEXT), when=5)
+        raise Retry(exc=ValueError(EXC_TEXT), when=5)  # type: ignore[arg-type]
 
     monkeypatch.setattr(ping, "run", run)
     capsys.readouterr()
