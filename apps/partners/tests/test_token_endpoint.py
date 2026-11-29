@@ -209,6 +209,28 @@ def test_a_scope_named_twice_is_refused(
     _assert_refused(_request(read_only, scope=scope), 400, "invalid_scope")
 
 
+@pytest.mark.usefixtures("refresh_grant")
+@pytest.mark.parametrize(
+    "scope", ["ratings:read ratings:read", "ratings:read matches:read ratings:read"]
+)
+def test_a_refresh_naming_a_scope_twice_is_refused(
+    submitter: PartnerApplication, scope: str
+) -> None:
+    raw = _issued_pair(submitter, "ratings:read matches:read")
+    old = RefreshToken.objects.get()
+
+    response = _request(
+        submitter, grant_type="refresh_token", refresh_token=raw, scope=scope
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_scope"
+    assert AccessToken.objects.count() == 1
+    assert RefreshToken.objects.count() == 1
+    old.refresh_from_db()
+    assert old.revoked is None
+
+
 def test_a_request_without_a_scope_is_refused(submitter: PartnerApplication) -> None:
     _assert_refused(_request(submitter), 400, "invalid_scope")
 
