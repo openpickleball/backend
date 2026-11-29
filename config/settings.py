@@ -785,7 +785,9 @@ LOGGING: dict[str, Any] = {
     "loggers": {
         "apps": {"level": "INFO"},
         "config": {"level": "INFO"},
-        # Task received, succeeded, and failed lines, and beat's sends.
+        # Task received, succeeded, and failed lines, and beat's sends. The
+        # succeeded line holds the task's return value, so no task returns
+        # personal data or a secret.
         "celery": {"level": "INFO"},
         "django": {"level": "INFO", "handlers": [], "propagate": True},
         "django.server": {
