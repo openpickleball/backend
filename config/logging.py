@@ -12,6 +12,10 @@ Logs must never hold personal data or secrets (ADR 0009):
   emails, bearer tokens, named secrets, and IP addresses;
 - an exception gives only its class name and its frames
   (``file:line in function``), never its message, locals, or source text;
+- a message that quotes the record's own exception (its ``str`` or
+  ``repr``) gets the class name instead, and so does the ``exc``
+  argument of Celery's task lines; any other text a library puts in a
+  message is only scrubbed;
 - ``QueryStringFilter`` drops query strings from ``django.server`` lines.
 
 The request ID comes from ``config.request_id.RequestIdMiddleware`` and
@@ -25,12 +29,13 @@ import logging
 import re
 import sys
 import traceback
+from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TextIO
 
-from config.sentry import scrub_text
+from config.sentry import FILTERED, scrub_text
 
 
 @dataclass(frozen=True)
@@ -60,7 +65,7 @@ class JsonFormatter(logging.Formatter):
             ),
             "level": record.levelname,
             "logger": record.name,
-            "message": scrub_text(_message(record)),
+            "message": scrub_text(_without_own_exception(_message(record), record)),
         }
         current_request = request_id.get()
         if current_request:
@@ -85,12 +90,64 @@ class JsonFormatter(logging.Formatter):
 
 
 def _message(record: logging.LogRecord) -> str:
-    """The formatted message, or its template when the arguments do not
-    fit (logging's own error report would print the arguments)."""
+    """The formatted message, built as ``LogRecord.getMessage`` builds it
+    but without changing the record (other handlers, Sentry's included,
+    still see it whole).
+
+    A mapping argument named ``exc`` (Celery's task failure, retry, and
+    rejection lines) becomes the exception's class name first. When the
+    arguments do not fit, the template alone is returned: logging's own
+    error report would print the arguments.
+    """
+    args = record.args
+    if isinstance(args, Mapping) and "exc" in args:
+        args = {**args, "exc": _exception_name(args["exc"], record)}
     try:
-        return record.getMessage()
+        message = str(record.msg)
+        if args:
+            message = message % args
     except (TypeError, ValueError, KeyError):
         return f"{record.msg} [unformattable arguments]"
+    return message
+
+
+def _record_exception(record: logging.LogRecord) -> BaseException | None:
+    if record.exc_info and record.exc_info[1] is not None:
+        return record.exc_info[1]
+    return None
+
+
+def _exception_name(value: object, record: logging.LogRecord) -> str:
+    """The class name standing in for an ``exc`` argument's text."""
+    exc = _record_exception(record)
+    if exc is not None:
+        return type(exc).__name__
+    if isinstance(value, BaseException):
+        return type(value).__name__
+    return FILTERED
+
+
+def _without_own_exception(message: str, record: logging.LogRecord) -> str:
+    """The message with every copy of the record's own exception text
+    (its ``repr`` and its ``str``) replaced by the exception's class name.
+
+    Libraries often format the exception they log into the message
+    (``logger.exception("failed: %s", exc)``), and an exception's text can
+    quote input or name a host. Other text in the message is only
+    scrubbed.
+    """
+    exc = _record_exception(record)
+    if exc is None:
+        return message
+    name = type(exc).__name__
+    for render in (repr, str):
+        try:
+            text = render(exc)
+        except Exception:  # A broken __str__ or __repr__ names nothing.
+            continue
+        if text:
+            message = message.replace(text, name)
+    return message
 
 
 class StdoutHandler(logging.StreamHandler[TextIO]):
