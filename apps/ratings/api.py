@@ -48,7 +48,17 @@ only (``apps.ratings.freshness``, ADR 0069).
 from typing import TYPE_CHECKING, Annotated
 
 from django.conf import settings
-from django.db.models import Case, CharField, F, Q, QuerySet, Value, When
+from django.db.models import (
+    Case,
+    CharField,
+    Exists,
+    F,
+    OuterRef,
+    Q,
+    QuerySet,
+    Value,
+    When,
+)
 from django.db.models.expressions import Combinable
 from django.http import Http404, HttpRequest
 from django.views.decorators.cache import never_cache
@@ -57,7 +67,7 @@ from ninja.decorators import decorate_view
 from ninja.pagination import paginate
 
 from apps.matches.api import request_account
-from apps.matches.models import MatchStatus, RatingFormat
+from apps.matches.models import MatchParticipant, MatchStatus, RatingFormat
 from apps.players.models import Player
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
@@ -73,7 +83,7 @@ from apps.ratings.schemas import (
     format_stats_out,
     rating_out,
 )
-from apps.ratings.stats import player_stats
+from apps.ratings.stats import player_stats, rating_shown_to
 from config.api_errors import ErrorResponse
 from config.auth import account_auth
 from config.throttling import ClientIPThrottle, account_throttle
@@ -170,7 +180,10 @@ def _visible_match(player: Player, viewer: "_User") -> Combinable:
     player's match history is shown to it, and only for a confirmed
     match. And only for a singles match: a doubles match's rating format names its
     players' gender divisions (ADR 0024), which the match history would
-    then tie to its four players.
+    then tie to its four players. And only when it may see every other
+    player's current rating in that match (``rating_shown_to``): the
+    delta and values, the scores, and the public engine config would let
+    it solve for a hidden one.
     """
     live = Q(kind=RatingChangeKind.LIVE_UPDATE)
     code = F("match__public_code")
@@ -180,9 +193,14 @@ def _visible_match(player: Player, viewer: "_User") -> Combinable:
         )
     if not player.privacy.visible_to("match_history_visibility", viewer):
         return Value(None, output_field=CharField())
+    hidden_rating = (
+        MatchParticipant.objects.filter(match=OuterRef("match"))
+        .exclude(player=player)
+        .exclude(rating_shown_to(viewer))
+    )
     return Case(
         When(
-            live,
+            live & ~Exists(hidden_rating),
             match__status=MatchStatus.CONFIRMED,
             match__rating_format=RatingFormat.SINGLES,
             then=code,

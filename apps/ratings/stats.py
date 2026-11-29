@@ -112,6 +112,19 @@ def stats_keys(rating_format: str) -> list[RatingFormat]:
     return [own, RatingFormat.DOUBLES]
 
 
+def rating_shown_to(viewer: "_User") -> Q:
+    """Match Participants whose current ratings ``viewer`` may see.
+
+    ``PlayerPrivacy.visible_to("rating_visibility", viewer)`` in SQL, for a
+    signed-in, active viewer: the viewer's own Player, or a Player whose
+    Account is active and whose ratings are shown to signed-in players.
+    """
+    return Q(player__account_id=viewer.pk) | Q(
+        player__account__is_active=True,
+        player__privacy__rating_visibility=Visibility.SIGNED_IN,
+    )
+
+
 def _mean(values: list[float]) -> float | None:
     if not values:
         return None
@@ -235,10 +248,6 @@ def _others(player: Player, viewer: "_User") -> list[_Other]:
     their stored rating and reliability in that format, and in overall
     doubles.
     """
-    rating_shown = Q(player__account_id=viewer.pk) | Q(
-        player__account__is_active=True,
-        player__privacy__rating_visibility=Visibility.SIGNED_IN,
-    )
     subject_team = MatchParticipant.objects.filter(
         match=OuterRef("match"), player=player
     ).values("team")[:1]
@@ -254,7 +263,7 @@ def _others(player: Player, viewer: "_User") -> list[_Other]:
             match__format=MatchFormat.DOUBLES,
         )
         .exclude(player=player)
-        .filter(rating_shown)
+        .filter(rating_shown_to(viewer))
         .annotate(
             subject_team=Subquery(subject_team),
             format_rating=Subquery(in_format.values("rating")[:1]),
