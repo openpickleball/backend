@@ -2716,6 +2716,44 @@
         "title": "MyDecision",
         "type": "string"
       },
+      "MyMatchState": {
+        "description": "A state of a match you played in, as you see it. A match can be in\nmore than one: a held confirmed match is both on-hold and confirmed.",
+        "enum": [
+          "needs-you",
+          "waiting",
+          "disputed",
+          "on-hold",
+          "confirmed",
+          "voided"
+        ],
+        "title": "MyMatchState",
+        "type": "string"
+      },
+      "MyMatchesQuery": {
+        "description": "The ``show`` filter of ``list_my_matches``: repeat it for several\nvalues (``?show=needs-you&show=disputed``).",
+        "properties": {
+          "show": {
+            "description": "Which of your matches to list. Repeat it to list matches in any of several states. Leave it out to list all your matches.",
+            "items": {
+              "description": "A state of a match you played in, as you see it. A match can be in\nmore than one: a held confirmed match is both on-hold and confirmed.",
+              "enum": [
+                "needs-you",
+                "waiting",
+                "disputed",
+                "on-hold",
+                "confirmed",
+                "voided"
+              ],
+              "title": "MyMatchState",
+              "type": "string"
+            },
+            "title": "Show",
+            "type": "array"
+          }
+        },
+        "title": "MyMatchesQuery",
+        "type": "object"
+      },
       "MyPlayerOut": {
         "description": "The signed-in Account's own Player, with every profile field.\n\nReturned only to that Account. Empty optional text fields are ``\"\"``.\n``gender_division`` is ``\"\"`` only for a Player stored before it was\nrequired (issue #215). ``first_name`` and ``last_name`` are the names\ngiven at signup, ``\"\"`` only for a Player stored before them whose\nlegal name did not split (ADR 0062). ``legal_name`` is not stored: it\nis derived from them, \"First Last\", and ``\"\"`` when they are not\nknown (ADR 0070). ``home_club`` is null when the player has none\n(issue #157).",
         "properties": {
@@ -7249,6 +7287,135 @@
         "summary": "Download Data Export",
         "tags": [
           "data export"
+        ]
+      }
+    },
+    "/api/v1/me/matches": {
+      "get": {
+        "description": "The matches you played in, newest first, filtered by state.\n\nWithout show, every match you played in is listed, whatever its\nstatus. Each show value picks matches in one state:\n\n- needs-you: you have something to do. The match is pending and\n  nobody on your team has confirmed it yet, or it is held as a\n  possible duplicate and nobody on your team has vouched for it. Only\n  a match with no Event, or one recorded during its organizer's\n  trial, is ever held for you to vouch for.\n- waiting: the match is pending, your team has confirmed it, and the\n  other team has not yet.\n- disputed: the match is disputed.\n- on-hold: a possible duplicate hold keeps the match from counting,\n  whoever may vouch for it.\n- confirmed: the match is confirmed. A confirmed match can also be on\n  hold.\n- voided: the match is voided.\n\nRepeat show to combine values: a match in any of them is listed. A\nmatch in more than one state is listed once, and count is the number\nof matches listed. An unknown value gets a 422. Only matches you\nplayed in are listed. An Account with no player gets an empty page.",
+        "operationId": "list_my_matches",
+        "parameters": [
+          {
+            "description": "Which of your matches to list. Repeat it to list matches in any of several states. Leave it out to list all your matches.",
+            "in": "query",
+            "name": "show",
+            "required": false,
+            "schema": {
+              "description": "Which of your matches to list. Repeat it to list matches in any of several states. Leave it out to list all your matches.",
+              "items": {
+                "description": "A state of a match you played in, as you see it. A match can be in\nmore than one: a held confirmed match is both on-hold and confirmed.",
+                "enum": [
+                  "needs-you",
+                  "waiting",
+                  "disputed",
+                  "on-hold",
+                  "confirmed",
+                  "voided"
+                ],
+                "title": "MyMatchState",
+                "type": "string"
+              },
+              "title": "Show",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedMatchOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List My Matches",
+        "tags": [
+          "matches"
         ]
       }
     },

@@ -99,9 +99,10 @@ Expiry only tries the lineup lock and skips a match it cannot get.
 """
 
 import logging
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from celery.exceptions import SoftTimeLimitExceeded
@@ -1138,6 +1139,38 @@ def vouched_at_own_level(match: Match, account: "_User") -> bool:
     return True
 
 
+def _holding_flags(flags: QuerySet[MatchFlag]) -> Q:
+    """True for a Match (``OuterRef("pk")``) that one of ``flags`` links
+    while the flag's other match is not voided.
+
+    ``flags`` are open possible duplicate flags, maybe narrowed further.
+    The SQL form of ``_open_holds_of``: one ``Exists`` for each side of a
+    flag, so a list filtered by it gets no extra join.
+    """
+    return Exists(
+        flags.filter(match=OuterRef("pk")).exclude(
+            duplicate_of__status=MatchStatus.VOIDED
+        )
+    ) | Exists(
+        flags.filter(duplicate_of=OuterRef("pk")).exclude(
+            match__status=MatchStatus.VOIDED
+        )
+    )
+
+
+def _open_flags() -> QuerySet[MatchFlag]:
+    return MatchFlag.objects.filter(
+        reason=FlagReason.POSSIBLE_DUPLICATE, resolved_at__isnull=True
+    )
+
+
+def _held() -> Q:
+    """True for a Match (``OuterRef("pk")``) that an open possible
+    duplicate flag holds, its other match not voided. Signal-only flags
+    never hold one."""
+    return _holding_flags(_open_flags())
+
+
 def vouchable_holds(account: "_User") -> QuerySet[Match]:
     """The held matches ``account`` may vouch for. Read only.
 
@@ -1157,18 +1190,7 @@ def vouchable_holds(account: "_User") -> QuerySet[Match]:
     """
     if not get_user_model().objects.filter(pk=account.pk, is_active=True).exists():
         return Match.objects.none()
-    open_flags = MatchFlag.objects.filter(
-        reason=FlagReason.POSSIBLE_DUPLICATE, resolved_at__isnull=True
-    )
-    held = Exists(
-        open_flags.filter(match=OuterRef("pk")).exclude(
-            duplicate_of__status=MatchStatus.VOIDED
-        )
-    ) | Exists(
-        open_flags.filter(duplicate_of=OuterRef("pk")).exclude(
-            match__status=MatchStatus.VOIDED
-        )
-    )
+    held = _held()
     plays = Exists(
         MatchParticipant.objects.filter(
             match=OuterRef("pk"), player__account_id=account.pk
@@ -1268,6 +1290,98 @@ def organizer_disputes(account: "_User") -> QuerySet[Match]:
         .exclude(pk__in=_conflicted_chain_ids(account.pk))
         .distinct()
     )
+
+
+class MyMatchState(StrEnum):
+    """A state of a match you played in, as you see it. A match can be in
+    more than one: a held confirmed match is both on-hold and confirmed."""
+
+    # The values of list_my_matches' show filter (#338). This docstring is
+    # published in the OpenAPI document, so it speaks to app developers.
+
+    # Pending and waiting for your team's confirmation, or held as a
+    # possible duplicate that your team may vouch for and has not.
+    NEEDS_YOU = "needs-you"
+    # Pending, your team confirmed it, the other team has not.
+    WAITING = "waiting"
+    DISPUTED = "disputed"
+    # Held from counting by a possible duplicate flag, at any level.
+    ON_HOLD = "on-hold"
+    CONFIRMED = "confirmed"
+    VOIDED = "voided"
+
+
+def _unvouched_by_team(player: Player) -> QuerySet[Match]:
+    """The held matches ``player`` plays in and may vouch for as a player
+    that ``player``'s team has not vouched for. Read only.
+
+    The SQL form of ``not vouched_at_own_level(match, player.account)``
+    for a match at the player level: a self-reported match (no Event, no
+    Club) or a trial match (#371), not voided, with at least one open
+    possible duplicate flag holding it on which no Account whose Player
+    is on ``player``'s team of that match has vouched for it. A legacy
+    club-only match and any other Event match have no player level
+    (``vouch_level``), so they are never listed.
+    """
+    viewer_team = MatchParticipant.objects.filter(
+        match=OuterRef("pk"), player=player
+    ).values("team")[:1]
+    # A vouch for the outer Match on the flag (``OuterRef("pk")``) by an
+    # Account whose Player is on the viewer's team of that Match. The
+    # participation conditions are in one filter() call, so they apply to
+    # the same row.
+    team_vouch = MatchVouch.objects.filter(
+        flag=OuterRef("pk"),
+        match=OuterRef(OuterRef("pk")),
+        account__player__match_participations__match=OuterRef(OuterRef("pk")),
+        account__player__match_participations__team=OuterRef(OuterRef("viewer_team")),
+    )
+    return (
+        Match.objects.filter(participants__player=player)
+        .exclude(status=MatchStatus.VOIDED)
+        .filter(Q(event__isnull=True, club__isnull=True) | Q(organizer_trial=True))
+        .annotate(viewer_team=Subquery(viewer_team))
+        .filter(_holding_flags(_open_flags().filter(~Exists(team_vouch))))
+    )
+
+
+def _state_filter(player: Player, state: MyMatchState) -> Q:
+    """The condition for one ``MyMatchState`` on a Match ``player`` plays
+    in. Each is a column test or a subquery, never a join, so a list that
+    combines them keeps one row per Match."""
+    awaiting = Q(pk__in=awaiting_confirmation(player).values("pk"))
+    match state:
+        case MyMatchState.NEEDS_YOU:
+            return awaiting | Q(pk__in=_unvouched_by_team(player).values("pk"))
+        case MyMatchState.WAITING:
+            return Q(status=MatchStatus.PENDING) & ~awaiting
+        case MyMatchState.DISPUTED:
+            return Q(status=MatchStatus.DISPUTED)
+        case MyMatchState.ON_HOLD:
+            return ~Q(status=MatchStatus.VOIDED) & _held()
+        case MyMatchState.CONFIRMED:
+            return Q(status=MatchStatus.CONFIRMED)
+        case MyMatchState.VOIDED:
+            return Q(status=MatchStatus.VOIDED)
+
+
+def my_matches(player: Player, states: Collection[MyMatchState]) -> QuerySet[Match]:
+    """The matches ``player`` played in, in any of ``states``. Read only.
+
+    With no states, every match ``player`` played in, of any status: the
+    same matches the player's own history shows. Several states combine as
+    "any of", and each Match is listed once: the only join is the one on
+    participants, and a Player plays in a Match at most once (a database
+    constraint). Every state is a column test or a subquery, so the query
+    count does not grow with the matches or flags. Unordered.
+    """
+    mine = Match.objects.filter(participants__player=player)
+    if not states:
+        return mine
+    condition = Q()
+    for state in sorted(set(states)):
+        condition |= _state_filter(player, state)
+    return mine.filter(condition)
 
 
 def expire_unconfirmed_matches(now: datetime | None = None) -> int:
