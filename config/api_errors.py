@@ -42,7 +42,14 @@ text, and no items. Neither says which rule or state refused the change.
 
 A request that an operation's `auth` does not authenticate (ninja's
 `AuthenticationError`, see `config/auth.py`) returns 401 with code
-"unauthorized", fixed text, and no items.
+"unauthorized", fixed text, and no items. When a partner operation's
+`apps.partners.auth.PartnerAuth` refused it, the 401 also carries the
+Bearer challenge it left (`WWW-Authenticate`, ADR 0067).
+
+A partner operation's valid access token without a scope the operation
+declares (`apps.partners.auth.InsufficientScope`) gets 403 with code
+"insufficient_scope", fixed text, no items, and a `WWW-Authenticate`
+challenge naming the operation's scopes.
 
 An Account that must set up two-factor authentication and has not
 (`config.auth.MFARequired`, ADR 0043) gets 403 with code "mfa_required",
@@ -89,6 +96,11 @@ from apps.matches.services import (
     MatchValidationError,
 )
 from apps.matches.workflow import MatchStateError
+from apps.partners.auth import (
+    INSUFFICIENT_SCOPE_STATUS,
+    InsufficientScope,
+    challenge_for,
+)
 from config.auth import (
     MFA_REQUIRED_STATUS,
     REAUTHENTICATION_REQUIRED_STATUS,
@@ -256,7 +268,21 @@ def install_error_handlers(api: NinjaAPI) -> None:
         body = ErrorResponse(
             code="unauthorized", message=UNAUTHORIZED_MESSAGE, errors=[]
         )
-        return _respond(api, request, UNAUTHORIZED_STATUS, body)
+        response = _respond(api, request, UNAUTHORIZED_STATUS, body)
+        challenge = challenge_for(request)
+        if challenge is not None:
+            response["WWW-Authenticate"] = challenge
+        return response
+
+    @api.exception_handler(InsufficientScope)
+    def on_insufficient_scope(
+        request: HttpRequest, exc: InsufficientScope
+    ) -> HttpResponse:
+        # Fixed text; the challenge names the operation's scopes only.
+        body = ErrorResponse(code="insufficient_scope", message=str(exc), errors=[])
+        response = _respond(api, request, INSUFFICIENT_SCOPE_STATUS, body)
+        response["WWW-Authenticate"] = exc.challenge
+        return response
 
     @api.exception_handler(Http404)
     def on_not_found(request: HttpRequest, exc: Http404) -> HttpResponse:

@@ -1,0 +1,215 @@
+"""OAuth2 bearer authentication for partner operations (issue #27, ADR 0067).
+
+``PartnerAuth(scopes=[...])`` is django-oauth-toolkit's ninja auth class
+(``HttpOAuth2``, decision Q2) with OPEN's checks added. Pass it as an
+operation's or router's ``auth``. It accepts a request only when:
+
+- the access token is in the ``Authorization: Bearer`` header (never the
+  query string or the body),
+- django-oauth-toolkit finds the token and it has not expired (a revoked
+  token is deleted, so it is not found),
+- the token belongs to a Partner Application, and that application is
+  approved (``PartnerApplication.is_approved``),
+- the token's Account, when it has one, is active, and
+- the token holds every scope the operation declares.
+
+It checks nothing about how the token was issued, so it works the same
+for client credentials tokens (#28) and authorization code tokens (#75).
+The scopes are ``apps.partners.scopes.Scope`` names. An operation must
+declare at least one, and a name that is not a ``Scope`` is refused when
+the operation is defined, so no operation is reachable with a token for
+want of a scope. A scope on a token that no operation declares grants
+nothing.
+
+On success ``request.auth`` is the access token, with its ``application``
+loaded (``partner_application(request)`` returns it), and ``request.user``
+is the token's Account, or ``AnonymousUser`` for a token with none.
+
+Refusals (``config/api_errors.py``), each with fixed text and never the
+token:
+
+- no bearer token: 401 ``unauthorized``, ``WWW-Authenticate: Bearer
+  realm="OPEN"``;
+- a token that fails any check but the scope check: the same 401, with
+  ``error="invalid_token"`` in the header, whatever the reason;
+- a valid token without a declared scope: 403 ``insufficient_scope``,
+  with ``error="insufficient_scope"`` and the operation's scopes in the
+  header (RFC 6750, section 3.1);
+- a query string oauthlib cannot parse: 400 ``bad_request``.
+
+The declared scopes are all required. A request with no bearer token
+returns None, and so does an invalid token, so ``PartnerAuth`` can share
+an auth list with ``config.auth.account_auth`` and the other methods
+still get their turn. The challenge is left on the request and added only
+to the 401 that ninja raises when every method in the list refused. A
+missing scope raises at once, which ends the list: put ``PartnerAuth``
+last, after ``account_auth``, so a signed-in session is tried first, and
+never list two ``PartnerAuth`` to mean "either scope".
+
+Never pass ``config.throttling.account_throttle`` with it: that throttle
+keys on ``request.auth.pk``, which here is the token's (#119).
+"""
+
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any
+
+from django.contrib.auth.models import AnonymousUser
+from django.core.exceptions import ImproperlyConfigured
+from django.http import HttpRequest
+from ninja.errors import HttpError
+from oauth2_provider.contrib.ninja.security import HttpOAuth2
+from oauth2_provider.oauth2_backends import get_oauthlib_core
+
+from apps.partners.scopes import Scope
+
+if TYPE_CHECKING:
+    from apps.partners.models import PartnerApplication
+
+REALM = "OPEN"
+INSUFFICIENT_SCOPE_STATUS = 403
+INSUFFICIENT_SCOPE_MESSAGE = (
+    "The access token does not have the scope this operation needs."
+)
+BAD_REQUEST_MESSAGE = "The request is not valid."
+
+# oauthlib's text for a query string it cannot parse.
+_MALFORMED_QUERY = "Invalid hex encoding in query string."
+
+# Where PartnerAuth leaves its challenge for the 401 handler.
+_CHALLENGE_ATTRIBUTE = "open_bearer_challenge"
+
+
+def bearer_challenge(error: str | None = None, scopes: Iterable[str] = ()) -> str:
+    """A ``WWW-Authenticate`` value for the Bearer scheme (RFC 6750).
+
+    Only fixed values go in it: the realm, an RFC 6750 error code, and
+    scope names an operation declares.
+    """
+    params = [f'realm="{REALM}"']
+    if error is not None:
+        params.append(f'error="{error}"')
+    scope = " ".join(scopes)
+    if scope:
+        params.append(f'scope="{scope}"')
+    return "Bearer " + ", ".join(params)
+
+
+def challenge_for(request: HttpRequest) -> str | None:
+    """The challenge ``PartnerAuth`` left on a request it refused, if any."""
+    challenge: str | None = getattr(request, _CHALLENGE_ATTRIBUTE, None)
+    return challenge
+
+
+class InsufficientScope(HttpError):
+    """A valid token without a scope the operation declares (403).
+
+    Fixed text. ``challenge`` names the operation's scopes, never the
+    token's.
+    """
+
+    def __init__(self, scopes: Iterable[str]) -> None:
+        super().__init__(INSUFFICIENT_SCOPE_STATUS, INSUFFICIENT_SCOPE_MESSAGE)
+        self.challenge = bearer_challenge("insufficient_scope", scopes)
+
+
+def _declared_scopes(scopes: Iterable[Scope | str]) -> tuple[Scope, ...]:
+    """``scopes`` as ``Scope`` members, or ImproperlyConfigured.
+
+    Fails closed when the operation is defined: an empty list would let
+    any valid token in, and a misspelled name would match no token, or a
+    token that a later scope list happened to give that name.
+    """
+    declared: list[Scope] = []
+    for scope in scopes:
+        try:
+            declared.append(Scope(scope))
+        except ValueError:
+            raise ImproperlyConfigured(
+                f"PartnerAuth scope {scope!r} is not an apps.partners.scopes.Scope."
+            ) from None
+    if not declared:
+        raise ImproperlyConfigured("PartnerAuth needs at least one scope.")
+    return tuple(dict.fromkeys(declared))
+
+
+def _bearer_token(request: HttpRequest) -> str | None:
+    """The token in the ``Authorization`` header, or None without one.
+
+    None when the header is absent or names another scheme. A Bearer
+    header with nothing usable after the scheme gives "" (an invalid
+    token, not a missing one).
+    """
+    value = request.headers.get("Authorization")
+    if not value:
+        return None
+    parts = value.split(None, 1)
+    if not parts or parts[0].lower() != "bearer":
+        return None
+    return parts[1].strip() if len(parts) > 1 else ""
+
+
+class PartnerAuth(HttpOAuth2):
+    """A Partner Application's access token, with every declared scope.
+
+    The OpenAPI security scheme is named ``PartnerAuth`` (HTTP bearer), and
+    each operation's security requirement lists its scopes
+    (``config.api``).
+    """
+
+    openapi_description = (
+        "An OAuth 2.0 access token from /oauth/token/, issued to an approved "
+        "Partner Application, sent as `Authorization: Bearer <token>`. Each "
+        "operation lists the scopes its token must hold."
+    )
+
+    def __init__(self, *, scopes: Iterable[Scope | str]) -> None:
+        declared = _declared_scopes(scopes)
+        super().__init__(scopes=[str(scope) for scope in declared])
+        self.declared_scopes = declared
+
+    def __call__(self, request: HttpRequest) -> Any | None:
+        token = _bearer_token(request)
+        if token is None:
+            self._refuse(request, None)
+            return None
+        if not token:
+            return self._refuse(request, "invalid_token")
+        try:
+            # No scopes here: the scope check is OPEN's, so a valid token
+            # without the scope gets 403, not the 401 of an invalid one.
+            valid, oauth_request = get_oauthlib_core().verify_request(
+                request, scopes=[]
+            )
+        except ValueError as error:
+            # A malformed query string, which django-oauth-toolkit parses
+            # with the request URI: a 400, as its own class answers.
+            if str(error) != _MALFORMED_QUERY:
+                raise
+            raise HttpError(400, BAD_REQUEST_MESSAGE) from None
+        if not valid:
+            return self._refuse(request, "invalid_token")
+        return self.authenticate(request, oauth_request.access_token)
+
+    def authenticate(self, request: HttpRequest, access_token: Any) -> Any | None:
+        """The token, when its application, Account, and scopes pass."""
+        application = access_token.application
+        if application is None or not application.is_approved:
+            return self._refuse(request, "invalid_token")
+        account = access_token.user
+        if account is not None and not account.is_active:
+            return self._refuse(request, "invalid_token")
+        granted = set(access_token.scope.split())
+        if not set(self.scopes) <= granted:
+            raise InsufficientScope(self.scopes)
+        request.user = account if account is not None else AnonymousUser()
+        return access_token
+
+    @staticmethod
+    def _refuse(request: HttpRequest, error: str | None) -> None:
+        setattr(request, _CHALLENGE_ATTRIBUTE, bearer_challenge(error))
+
+
+def partner_application(request: HttpRequest) -> "PartnerApplication":
+    """The Partner Application behind a request ``PartnerAuth`` accepted."""
+    application: PartnerApplication = request.auth.application  # type: ignore[attr-defined]
+    return application

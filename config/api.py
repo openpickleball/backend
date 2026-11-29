@@ -66,6 +66,10 @@ returns 409) come back as `ErrorResponse` (see `config/api_errors.py`). Every op
 takes input documents a 422 response with that schema, and may not declare
 a different 422 schema. Every operation with `auth` (such as
 `config.auth.account_auth`) documents a 401 and a 403 response with it.
+A partner operation (`apps.partners.auth.PartnerAuth`, ADR 0067) lists
+its scopes in its security requirement, documents the `WWW-Authenticate`
+header on its 401 and 403, and describes the 403 `insufficient_scope`
+instead of `mfa_required` unless the operation also takes an Account.
 
 Some component schemas are published ahead of the operations that will
 use them (`PUBLISHED_SCHEMAS`): the open submission format (#80,
@@ -90,7 +94,7 @@ wrong method gets ninja's plain-text 405, and a path under /api/v1/ that
 matches no operation gets Django's own 404 page.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import ImproperlyConfigured
@@ -113,6 +117,7 @@ from apps.matches.submission_format import (
     SubmissionFailureOut,
     SubmittedMatchOut,
 )
+from apps.partners.auth import PartnerAuth
 from apps.players.api import me_router as players_me_router
 from apps.players.api import router as players_router
 from apps.ratings.api import router as ratings_router
@@ -166,7 +171,7 @@ class OpenNinjaAPI(NinjaAPI):
         schema = super().get_openapi_schema(
             path_prefix=path_prefix, path_params=path_params
         )
-        _document_errors(schema, _throttled_operation_ids(self))
+        _document_errors(schema, _throttled_operation_ids(self), _bearer_scopes(self))
         _add_component_schemas(
             schema, PUBLISHED_SCHEMAS, "a schema published ahead of its operation"
         )
@@ -197,6 +202,26 @@ def _wire_location(error: dict[str, Any], single_attr: str | None) -> dict[str, 
     if single_attr and len(loc) > 1 and loc[0] == "body" and loc[1] == single_attr:
         return {**error, "loc": (loc[0], *loc[2:])}
     return error
+
+
+def _bearer_scopes(target: NinjaAPI) -> dict[str, list[list[str] | None]]:
+    """For each operation with a ``PartnerAuth`` (or a subclass), by
+    operation id: one entry per security requirement ninja writes for it,
+    in order, holding a ``PartnerAuth``'s scopes or None for another
+    method."""
+    result: dict[str, list[list[str] | None]] = {}
+    for bound_router in target._get_bound_routers():
+        for path_view in bound_router.path_operations.values():
+            for operation in path_view.operations:
+                # ninja writes one requirement per auth with a security schema.
+                entries: list[list[str] | None] = [
+                    list(auth.scopes) if isinstance(auth, PartnerAuth) else None
+                    for auth in operation.auth_callbacks
+                    if hasattr(auth, "openapi_security_schema")
+                ]
+                if any(entry is not None for entry in entries):
+                    result[str(operation.operation_id)] = entries
+    return result
 
 
 def _throttled_operation_ids(target: NinjaAPI) -> set[str]:
@@ -251,11 +276,32 @@ _MFA_REQUIRED_DESCRIPTION = (
 )
 
 
+_INSUFFICIENT_SCOPE_DESCRIPTION = (
+    "Code `insufficient_scope`: the access token is valid but does not hold "
+    "every scope the operation lists. `WWW-Authenticate` names them."
+)
+
+_BEARER_CHALLENGE_HEADER = {
+    "WWW-Authenticate": {
+        "description": (
+            "The Bearer challenge (RFC 6750), on a refusal of the access "
+            'token: `error="invalid_token"` for a token that is unknown, '
+            "expired, revoked, or not usable, none for a request without "
+            'one, and `error="insufficient_scope"` with `scope` on a 403.'
+        ),
+        "schema": {"type": "string"},
+    }
+}
+
+
 def _document_mfa_required(
-    operation: dict[str, Any], error_ref: dict[str, str]
+    operation: dict[str, Any],
+    error_ref: dict[str, str],
+    description: str = _MFA_REQUIRED_DESCRIPTION,
 ) -> None:
     """Document the 403 `mfa_required` and `reauthentication_required` on a
-    signed-in operation (ADR 0043, #232)."""
+    signed-in operation (ADR 0043, #232), or the given ``description`` of
+    its 403 (a partner operation's `insufficient_scope`, ADR 0067)."""
     responses = operation.setdefault("responses", {})
     # ninja keys responses by int status; JSON rendering makes them strings.
     declared = [code for code in responses if str(code) == str(MFA_REQUIRED_STATUS)]
@@ -273,13 +319,62 @@ def _document_mfa_required(
             own = f"{own}."
         responses[code] = {
             **responses[code],
-            "description": f"{own} {_MFA_REQUIRED_DESCRIPTION}".strip(),
+            "description": f"{own} {description}".strip(),
         }
     if not declared:
         responses[MFA_REQUIRED_STATUS] = {
-            "description": _MFA_REQUIRED_DESCRIPTION,
+            "description": description,
             "content": {"application/json": {"schema": error_ref}},
         }
+
+
+def _document_security(
+    operation: dict[str, Any],
+    error_ref: dict[str, str],
+    unauthorized: dict[str, Any],
+    bearer: Sequence[Sequence[str] | None],
+) -> None:
+    """Document the 401 and 403 of an operation that takes auth.
+
+    ``bearer`` is the operation's ``_bearer_scopes`` entry (empty for an
+    operation without ``PartnerAuth``): each ``PartnerAuth``'s scopes fill
+    its security requirement, whose scopes ninja leaves empty, and the 401
+    and 403 also document the challenge header.
+    """
+    security = operation["security"]
+    entries = bearer or [None] * len(security)
+    if len(entries) != len(security):
+        raise ImproperlyConfigured(
+            f"API operation {operation.get('operationId')} with PartnerAuth "
+            "sets its own security in openapi_extra. Remove it: the document "
+            "lists each PartnerAuth's scopes itself."
+        )
+    partner = []
+    for requirement, scopes in zip(security, entries, strict=True):
+        if scopes is not None:
+            (name,) = requirement
+            requirement[name] = list(scopes)
+            partner.append(requirement)
+    responses = operation.setdefault("responses", {})
+    if not partner:
+        responses[UNAUTHORIZED_STATUS] = unauthorized
+        _document_mfa_required(operation, error_ref)
+        return
+    responses[UNAUTHORIZED_STATUS] = {
+        **unauthorized,
+        "headers": _BEARER_CHALLENGE_HEADER,
+    }
+    descriptions = [_INSUFFICIENT_SCOPE_DESCRIPTION]
+    if len(partner) < len(security):
+        descriptions.insert(0, _MFA_REQUIRED_DESCRIPTION)
+    _document_mfa_required(operation, error_ref, " ".join(descriptions))
+    # ninja keys responses by int status; JSON rendering makes them strings.
+    for code, forbidden in responses.items():
+        if str(code) == str(MFA_REQUIRED_STATUS):
+            forbidden["headers"] = {
+                **forbidden.get("headers", {}),
+                **_BEARER_CHALLENGE_HEADER,
+            }
 
 
 def _add_component_schemas(
@@ -306,7 +401,11 @@ def _add_component_schemas(
             schemas[name] = definition
 
 
-def _document_errors(schema: OpenAPISchema, throttled: set[str]) -> None:
+def _document_errors(
+    schema: OpenAPISchema,
+    throttled: set[str],
+    bearer: Mapping[str, Sequence[Sequence[str] | None]],
+) -> None:
     """Add `ErrorResponse`, a 422 response to every operation with input, a
     401 and a 403 response to every operation that takes auth, and a 429
     response to every operation in `throttled`.
@@ -315,7 +414,9 @@ def _document_errors(schema: OpenAPISchema, throttled: set[str]) -> None:
     on the operations that need a recent reauthentication or step-up
     (#116, #232); the one description names both codes. An operation that
     declares its own 403 keeps its description, with these cases added,
-    and must declare `ErrorResponse`, the schema every 403 returns."""
+    and must declare `ErrorResponse`, the schema every 403 returns.
+    ``bearer`` maps an operation id to the scopes of each ``PartnerAuth``
+    it takes (``_document_security``)."""
     _add_component_schemas(schema, (ErrorResponse,), "the shared error schema")
 
     error_ref = {"$ref": _SCHEMA_REF.format(model=ErrorResponse.__name__)}
@@ -346,10 +447,12 @@ def _document_errors(schema: OpenAPISchema, throttled: set[str]) -> None:
             if operation.get("operationId") in throttled:
                 _document_throttled(operation, error_ref, too_many)
             if operation.get("security"):
-                operation.setdefault("responses", {})[UNAUTHORIZED_STATUS] = (
-                    unauthorized
+                _document_security(
+                    operation,
+                    error_ref,
+                    unauthorized,
+                    bearer.get(operation.get("operationId", ""), []),
                 )
-                _document_mfa_required(operation, error_ref)
             has_input = bool(operation.get("parameters")) or "requestBody" in operation
             if not has_input:
                 continue
