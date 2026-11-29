@@ -24,6 +24,7 @@ import math
 from typing import Any, Final
 
 from django.conf import settings
+from django.contrib.auth.decorators import login_not_required
 from django.http import HttpRequest, HttpResponse, HttpResponseBase, JsonResponse
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
@@ -85,8 +86,9 @@ class _Throttled:
 
 
 # The subclasses override dispatch, so django-oauth-toolkit's csrf_exempt
-# on its views' dispatch must be applied again.
+# and login_not_required on its views' dispatch must be applied again.
 @method_decorator(csrf_exempt, name="dispatch")
+@method_decorator(login_not_required, name="dispatch")
 class TokenView(_Throttled, BaseTokenView):
     """The token endpoint, ``/oauth/token/``."""
 
@@ -103,5 +105,6 @@ class TokenView(_Throttled, BaseTokenView):
 
 
 @method_decorator(csrf_exempt, name="dispatch")
+@method_decorator(login_not_required, name="dispatch")
 class RevokeTokenView(_Throttled, BaseRevokeTokenView):
     """The revoke endpoint, ``/oauth/revoke_token/``."""
