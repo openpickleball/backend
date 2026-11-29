@@ -26,6 +26,8 @@ from csp.constants import NONE, SELF
 from django.core.exceptions import ImproperlyConfigured
 from kombu import Queue
 
+from apps.partners.scopes import SCOPE_DESCRIPTIONS
+
 # Let generic Django classes, such as UserAdmin[User], be subscripted at
 # runtime, as the type stubs expect.
 django_stubs_ext.monkeypatch()
@@ -751,6 +753,11 @@ OAUTH2_PROVIDER = {
     "COMPLIANT_BCP_RFC9700_PKCE_REQUIRED": True,
     "REFRESH_TOKEN_REUSE_PROTECTION": True,
     "ALLOWED_REDIRECT_URI_SCHEMES": ["https"],
+    # The scope names from apps.partners.scopes.Scope, one list for the
+    # token endpoint and PartnerAuth (#28). A token request must name its
+    # scopes: none is given by default.
+    "SCOPES": {scope.value: text for scope, text in SCOPE_DESCRIPTIONS.items()},
+    "DEFAULT_SCOPES": [],
 }
 
 MIDDLEWARE = [
