@@ -2,8 +2,8 @@
 
 The rating lookup, the rating history, the stats, the partner records,
 and the head-to-head record have explicit
-operation ids, need sign-in, and document their 200, 401, 404, 422, and
-429 answers. Every rating schema requires a
+operation ids, need sign-in, and document their 200, 401, 403, 404, 422,
+and 429 answers. Every rating schema requires a
 non-null reliability next to the rating and a ``demonstration`` that is
 always true, and the descriptions say why. Made-up data only.
 """

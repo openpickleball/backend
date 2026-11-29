@@ -359,6 +359,20 @@ def test_every_doubles_category_folds_into_doubles(
 # The service
 
 
+def test_a_match_with_no_game_is_played_but_neither_won_nor_lost(
+    player: Player, opponent: Player
+) -> None:
+    singles(player, opponent, ())
+    doubles(player, opponent, ())
+
+    no_score = RecordCounts(matches_played=1, wins=0, losses=0)
+    assert head_to_head(player, opponent) == HeadToHead(
+        overall=RecordCounts(matches_played=2, wins=0, losses=0),
+        singles=no_score,
+        doubles=no_score,
+    )
+
+
 def test_head_to_head_returns_the_three_records(
     player: Player, opponent: Player
 ) -> None:

@@ -1,8 +1,9 @@
-"""Rating endpoints at /api/v1/players/ (issue #53), and the public rating
-status at /api/v1/status/ (#140).
+"""Rating endpoints at /api/v1/players/ (issues #53, #359, #56), and the
+public rating status at /api/v1/status/ (#140).
 
-Both operations need sign-in (``account_auth``) and share the per-Account
-throttle of every signed-in operation (``account_throttle``, ADR 0030).
+Every operation on ``router`` needs sign-in (``account_auth``) and shares
+the per-Account throttle of every signed-in operation
+(``account_throttle``, ADR 0030).
 
 The rating lookup (``get_player_ratings``) follows the player's
 ``rating_visibility`` (``PlayerPrivacy.visible_to``): the player's own

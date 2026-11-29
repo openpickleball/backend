@@ -379,6 +379,18 @@ def test_the_viewer_sees_their_own_partner_item_by_code(
 # The service
 
 
+def test_a_match_with_no_game_is_played_but_neither_won_nor_lost(
+    player: Player, partner: Player
+) -> None:
+    doubles(player, partner, ())
+
+    found = partner_records(player, player.account)
+
+    assert [item.record for item in found] == [
+        RecordCounts(matches_played=1, wins=0, losses=0)
+    ]
+
+
 def test_partner_records_returns_counts_per_partner(
     player: Player, partner: Player
 ) -> None:
