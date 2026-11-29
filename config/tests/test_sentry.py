@@ -1,7 +1,7 @@
 """Opt-in Sentry that never sends personal data (#65).
 
 Without ``SENTRY_DSN`` the SDK never starts. With it, every error event,
-transaction, and log record is scrubbed (``config/sentry.py``), and the
+span, check-in, and log record is scrubbed (``config/sentry.py``), and the
 cron monitors check in. The in-process tests start a real Sentry client
 with OPEN's options and a transport that keeps every envelope in memory,
 so nothing leaves the process. Made-up data and hosts only.
@@ -23,11 +23,12 @@ from celery import beat
 from celery.schedules import crontab
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.handlers.wsgi import WSGIHandler
 from django.core.management import CommandError, call_command
 from django.test import Client, override_settings
 from sentry_sdk.envelope import Envelope
 from sentry_sdk.transport import Transport
-from sentry_sdk.types import Event, Log
+from sentry_sdk.types import Event, Log, SpanJSON
 
 from apps.accounts.tests.headless import APP, BROWSER
 from apps.ratings import services, tasks
@@ -61,16 +62,29 @@ options = client.options
 print(json.dumps({
     "active": client.is_active(),
     "dsn": settings.SENTRY_DSN,
-    "send_default_pii": client.should_send_default_pii(),
+    "data_collection": options.get("data_collection"),
     "max_request_body_size": options.get("max_request_body_size"),
-    "include_local_variables": options.get("include_local_variables"),
     "environment": options.get("environment"),
     "release": options.get("release"),
     "traces_sample_rate": options.get("traces_sample_rate"),
-    "enable_logs": options.get("enable_logs"),
+    "logs_level": getattr(
+        getattr(client.integrations.get("logging"), "_logs_handler", None),
+        "level",
+        None,
+    ),
+    "event_level": getattr(
+        getattr(client.integrations.get("logging"), "_event_handler", None),
+        "level",
+        None,
+    ),
     "hooks": [
         getattr(options.get(name), "__qualname__", None)
-        for name in ("before_send", "before_send_transaction", "before_send_log")
+        for name in (
+            "before_send",
+            "before_send_span",
+            "before_send_log",
+            "before_send_check_in",
+        )
     ],
     "integrations": sorted(client.integrations) if client.is_active() else [],
 }))
@@ -115,17 +129,31 @@ def test_a_dsn_starts_sentry_with_the_privacy_options() -> None:
     loaded = _loaded(PRODUCTION_LIKE, SENTRY_DSN=DSN, SENTRY_RELEASE="v0.1.0")
 
     assert loaded["active"] is True
-    assert loaded["send_default_pii"] is False
+    collection = loaded["data_collection"]
+    assert collection["user_info"] is False
+    assert collection["cookies"] == {"mode": "off"}
+    assert collection["url_query_params"] == {"mode": "off"}
+    assert collection["http_bodies"] == []
+    assert collection["database_query_data"] is False
+    assert collection["queues"] is False
+    assert collection["stack_frame_variables"] is False
+    assert collection["graphql"] == {"document": False, "variables": False}
+    assert collection["gen_ai"] == {"inputs": False, "outputs": False}
+    assert collection["mcp"] == {"inputs": False, "outputs": False}
+    assert collection["http_headers"]["request"]["mode"] == "allowlist"
     assert loaded["max_request_body_size"] == "never"
-    assert loaded["include_local_variables"] is False
     assert loaded["environment"] == "production"
     assert loaded["release"] == "v0.1.0"
     assert loaded["traces_sample_rate"] == 0.05
-    assert loaded["enable_logs"] is False
+    # Error records become events; records become Sentry logs only with
+    # SENTRY_ENABLE_LOGS.
+    assert loaded["logs_level"] is None
+    assert loaded["event_level"] == logging.ERROR
     assert loaded["hooks"] == [
         "before_send",
-        "before_send_transaction",
+        "before_send_span",
         "before_send_log",
+        "before_send_check_in",
     ]
     assert {"django", "celery"} <= set(loaded["integrations"])
 
@@ -142,7 +170,7 @@ def test_values_are_read_from_the_environment() -> None:
     assert loaded["active"] is True
     assert loaded["environment"] == "local-dev"
     assert loaded["traces_sample_rate"] == 1.0
-    assert loaded["enable_logs"] is True
+    assert loaded["logs_level"] == logging.INFO
 
 
 def test_environment_defaults_to_development_with_debug_on() -> None:
@@ -330,62 +358,129 @@ def test_before_send_scrubs_an_error_event() -> None:
     assert scrubbed["exception"]["values"][0]["type"] == "ValueError"
 
 
-def test_before_send_transaction_scrubs_spans() -> None:
-    event: dict[str, Any] = {
-        "type": "transaction",
-        "transaction": "/api/v1/players/{code}",
-        "request": {"url": f"https://api.example.org/x?email={EMAIL}"},
-        "spans": [
-            {
-                "op": "db.redis",
-                "description": f"GET ':1:rl:login:{EMAIL}'",
-                "data": {
-                    "db.redis.key": EMAIL,
-                    "redis.key": EMAIL,
-                    "db.system": "redis",
-                },
-            },
-            {
-                "op": "cache.get",
-                "description": f":1:session:{TOKEN}",
-                "data": {"cache.key": [TOKEN], "cache.hit": True},
-            },
-            {
-                "op": "http.client",
-                "description": f"GET https://api.example.org/range/{TOKEN}?x={TOKEN}",
-                "data": {
-                    "url": f"https://api.example.org/range/{TOKEN}",
-                    "http.query": f"x={TOKEN}",
-                    "http.method": "GET",
-                },
-            },
-            {
-                "op": "db",
-                "description": 'SELECT 1 FROM "accounts_user" WHERE "email" = %s',
-                "data": {"db.system": "postgresql"},
-            },
-            {
-                "op": "template.render",
-                "description": "admin/index.html",
-                "data": {"context": {"name": "Robin Quillfeather"}},
-            },
-        ],
+def _span(name: str, **attributes: Any) -> dict[str, Any]:
+    return {
+        "trace_id": "0" * 32,
+        "span_id": "1" * 16,
+        "name": name,
+        "status": "ok",
+        "is_segment": False,
+        "start_timestamp": 1.0,
+        "attributes": {
+            "sentry.environment": "test",
+            "thread.name": "MainThread",
+            "user_agent.original": AGENT,
+            "process.command_args": ["manage.py", "made_up", f"--email={EMAIL}"],
+            **attributes,
+        },
     }
 
-    scrubbed = cast(
-        dict[str, Any], open_sentry.before_send_transaction(cast(Event, event), {})
+
+def _span_scrubbed(span: dict[str, Any]) -> dict[str, Any]:
+    return cast(dict[str, Any], open_sentry.before_send_span(cast(SpanJSON, span), {}))
+
+
+def test_before_send_span_keeps_only_known_attributes() -> None:
+    scrubbed = _span_scrubbed(
+        _span(
+            "/api/v1/players/{code}",
+            **{
+                "sentry.op": "http.server",
+                "http.request.method": "GET",
+                "http.request.header.host": ["api.example.org"],
+                "http.request.header.user-agent": [AGENT],
+                "http.request.header.x-session-token": [TOKEN],
+                "http.request.header.do-connecting-ip": [IP],
+                "http.request.header.referer": [f"https://x.example/?e={EMAIL}"],
+                "url.full": f"https://api.example.org/api/v1/players/search?q={NAME}",
+                "url.query": f"q={NAME}",
+                "url.path": "/api/v1/players/search",
+                "http.route": "/api/v1/players/search",
+                "http.response.status_code": 401,
+                "client.address": IP,
+                "user.email": EMAIL,
+            },
+        )
     )
 
-    _assert_clean(_dumped(scrubbed))
-    redis, cache, http, sql, template = scrubbed["spans"]
-    assert template["data"] == {}
-    assert redis["description"] == "GET [Filtered]"
-    assert redis["data"] == {"db.system": "redis"}
-    assert cache["description"] == "cache.get"
-    assert cache["data"] == {}
-    assert http["description"] == "GET https://api.example.org"
-    assert http["data"] == {"url": "https://api.example.org", "http.method": "GET"}
-    assert sql["description"] == 'SELECT 1 FROM "accounts_user" WHERE "email" = %s'
+    sent = _dumped(scrubbed)
+    _assert_clean(sent)
+    for secret in (NAME, "Quillfeather", AGENT, "zq-device", "made_up"):
+        assert secret not in sent
+    assert scrubbed["name"] == "/api/v1/players/{code}"
+    assert scrubbed["attributes"] == {
+        "sentry.environment": "test",
+        "sentry.op": "http.server",
+        "thread.name": "MainThread",
+        "http.request.method": "GET",
+        "http.request.header.host": ["api.example.org"],
+        "url.full": "https://api.example.org/api/v1/players/search",
+        "url.path": "/api/v1/players/search",
+        "http.route": "/api/v1/players/search",
+        "http.response.status_code": 401,
+    }
+
+
+def test_before_send_span_scrubs_valkey_cache_http_and_sql_spans() -> None:
+    redis = _span_scrubbed(
+        _span(
+            f"GET ':1:rl:login:{EMAIL}'",
+            **{
+                "sentry.op": "db.query",
+                "sentry.origin": "auto.db.redis",
+                "db.system.name": "redis",
+                "db.operation.name": "GET",
+                "db.query.text": f"GET ':1:rl:login:{EMAIL}'",
+                "db.redis.key": EMAIL,
+            },
+        )
+    )
+    cache = _span_scrubbed(
+        _span(
+            f":1:session:{TOKEN}",
+            **{"sentry.op": "cache.get", "cache.key": [TOKEN], "cache.hit": True},
+        )
+    )
+    http = _span_scrubbed(
+        _span(
+            f"GET https://api.example.org/range/{TOKEN}",
+            **{
+                "sentry.op": "http.client",
+                "http.request.method": "GET",
+                "url.full": f"https://api.example.org/range/{TOKEN}?x={TOKEN}",
+                "http.query": f"x={TOKEN}",
+                "http.response.status_code": 200,
+            },
+        )
+    )
+    sql = _span_scrubbed(
+        _span(
+            'SELECT 1 FROM "accounts_user" WHERE "email" = %s',
+            **{
+                "sentry.op": "db",
+                "db.system.name": "postgresql",
+                "db.query.text": 'SELECT 1 FROM "accounts_user" WHERE "email" = %s',
+            },
+        )
+    )
+
+    for span in (redis, cache, http, sql):
+        _assert_clean(_dumped(span))
+    assert redis["name"] == "GET [Filtered]"
+    assert "db.query.text" not in redis["attributes"]
+    assert "db.redis.key" not in redis["attributes"]
+    assert redis["attributes"]["db.operation.name"] == "GET"
+    assert cache["name"] == "cache.get"
+    assert set(cache["attributes"]) == {
+        "sentry.environment",
+        "sentry.op",
+        "thread.name",
+    }
+    assert http["name"] == "GET https://api.example.org"
+    assert http["attributes"]["url.full"] == "https://api.example.org"
+    assert "http.query" not in http["attributes"]
+    assert sql["name"] == 'SELECT 1 FROM "accounts_user" WHERE "email" = %s'
+    assert sql["attributes"]["db.query.text"] == sql["name"]
 
 
 def test_before_send_log_scrubs_the_record() -> None:
@@ -507,7 +602,7 @@ def test_without_the_middleware_the_same_body_is_an_error_event(
 
 
 def test_the_trace_header_keeps_the_public_key(sentry_on: None) -> None:
-    with sentry_sdk.start_transaction(name="made-up", op="test"):
+    with sentry_sdk.start_span(name="made-up"):
         sentry_sdk.capture_message("made-up message")
     sentry_sdk.flush()
 
@@ -518,7 +613,7 @@ def test_the_trace_header_keeps_the_public_key(sentry_on: None) -> None:
 
 @pytest.mark.django_db
 def test_sql_spans_and_breadcrumbs_carry_no_parameters(sentry_on: None) -> None:
-    with sentry_sdk.start_transaction(name="made-up", op="test"):
+    with sentry_sdk.start_span(name="made-up"):
         assert not get_user_model().objects.filter(email=EMAIL).exists()
         sentry_sdk.capture_message("after the query")
     sentry_sdk.flush()
@@ -575,6 +670,42 @@ def test_requests_send_no_query_user_agent_or_headers(
     assert response.status_code >= 400
     assert _items("log"), "Django's request log reaches Sentry as a log"
     sent = _everything_sent()
+    _assert_clean(sent)
+    for secret in (NAME, "Quillfeather", AGENT, "zq-device"):
+        assert secret not in sent
+
+
+@pytest.mark.django_db
+def test_request_spans_send_no_query_user_agent_or_headers(sentry_on: None) -> None:
+    # Django's test client skips the WSGI handler, where sentry-sdk 3
+    # starts the request's span, so the request goes through the handler.
+    environ = {
+        "REQUEST_METHOD": "GET",
+        "PATH_INFO": "/api/v1/players/search",
+        "QUERY_STRING": f"q={NAME}&email={EMAIL}",
+        "SERVER_NAME": "testserver",
+        "SERVER_PORT": "80",
+        "REMOTE_ADDR": IP,
+        "HTTP_HOST": "testserver",
+        "HTTP_USER_AGENT": AGENT,
+        "HTTP_X_SESSION_TOKEN": TOKEN,
+        "HTTP_DO_CONNECTING_IP": IP,
+        "HTTP_COOKIE": f"sessionid={TOKEN}",
+        "HTTP_REFERER": f"https://x.example/?e={EMAIL}",
+        "wsgi.url_scheme": "http",
+        "wsgi.input": io.BytesIO(b""),
+        "wsgi.errors": io.StringIO(),
+    }
+
+    def start_response(status: str, headers: list[tuple[str, str]], *_: Any) -> Any:
+        return lambda data: None
+
+    b"".join(WSGIHandler()(environ, start_response))
+    sentry_sdk.get_client().flush()
+
+    assert _items("span"), "the request's spans reach Sentry"
+    sent = _everything_sent()
+    assert "/api/v1/players/search" in sent
     _assert_clean(sent)
     for secret in (NAME, "Quillfeather", AGENT, "zq-device"):
         assert secret not in sent

@@ -5,15 +5,19 @@ set, so local development, tests, and self-hosted deployments without it
 send nothing. Nothing here reads the environment.
 
 Sentry must never receive personal data (hard rule 1, ADR 0009). The SDK
-runs without its default personal data (``send_default_pii`` off), no
-request bodies, and no local
-variables in stack frames, and every event, transaction, and log record
-passes through the scrub hooks below before it leaves the process:
+runs without user data, cookies, query strings, request bodies, SQL
+and Valkey values, or local variables in stack frames
+(``data_collection``), and every event, span, check-in, and log record
+passes through the scrub hooks below before it leaves the process
+(sentry-sdk 3 collects most of this by default, so each category is
+turned off by name):
 
 - request bodies, cookies, query strings, and every header and WSGI
   value outside a short allowlist are dropped, and the URL loses its
   query string;
 - the user is dropped;
+- a span keeps only a known list of attributes (no user agent, command
+  line, query string, or header outside the allowlist);
 - a value under a key that names a secret or personal data (a password,
   token, secret, cookie, session, CSRF value, authorization, signature,
   email, IP address, or any key ending in ``key``) becomes
@@ -25,9 +29,10 @@ passes through the scrub hooks below before it leaves the process:
   scheme, and host.
 
 SQL spans and breadcrumbs carry the query text with placeholders only:
-the SDK sends parameters only with ``send_default_pii``, which stays off.
+``data_collection``'s ``database_query_data`` stays off.
 """
 
+import logging
 import re
 from collections.abc import Mapping
 from typing import Any, Final, cast
@@ -37,9 +42,12 @@ import sentry_sdk
 from django.http import HttpRequest
 from sentry_sdk.integrations.celery import CeleryIntegration
 from sentry_sdk.integrations.django import DjangoIntegration
-from sentry_sdk.integrations.logging import ignore_logger, ignore_logger_for_sentry_logs
-from sentry_sdk.scrubber import EventScrubber
-from sentry_sdk.types import Event, Hint, Log, MonitorConfig
+from sentry_sdk.integrations.logging import (
+    LoggingIntegration,
+    ignore_logger,
+    ignore_logger_for_events,
+)
+from sentry_sdk.types import Event, Hint, Log, MonitorConfig, SpanJSON
 
 FILTERED: Final = "[Filtered]"
 
@@ -92,6 +100,32 @@ _KEPT_LOG_ATTRIBUTE_PREFIXES: Final = (
     "thread.",
     "process.",
 )
+# Span attributes kept (sentry-sdk 3 sends spans on their own). Everything
+# else goes: the user agent, the command line, the URL's query, cache and
+# Valkey keys, and every request header outside _KEPT_HEADERS.
+_KEPT_SPAN_ATTRIBUTE_PREFIXES: Final = (
+    "sentry.",
+    "thread.",
+    "process.runtime.",
+    "code.",
+    "server.",
+    "network.protocol.",
+    "messaging.",
+)
+_KEPT_SPAN_ATTRIBUTES: Final = frozenset(
+    {
+        "http.request.method",
+        "http.response.status_code",
+        "http.route",
+        "url.path",
+        "url.full",
+        "db.system.name",
+        "db.namespace",
+        "db.operation.name",
+        "db.query.text",
+    }
+)
+_HEADER_ATTRIBUTE: Final = "http.request.header."
 
 # Keys whose value is always dropped, compared lowercased. A key that
 # contains one of these words, or ends in "key", is filtered.
@@ -253,39 +287,40 @@ def _command_only(description: str) -> str:
     return f"{command} {FILTERED}" if command != description else command
 
 
-def _scrub_span(span: dict[str, Any]) -> dict[str, Any]:
-    op = str(span.get("op") or "")
-    description = span.get("description")
-    data = span.get("data")
-    if op.startswith(("db.redis", "cache")):
-        if op.startswith("cache"):
-            # A cache span's description is the key itself.
-            span["description"] = op
-        elif isinstance(description, str):
-            span["description"] = _command_only(description)
-        if isinstance(data, dict):
-            span["data"] = {
-                key: value
-                for key, value in data.items()
-                if not str(key).startswith(("cache.", "db.redis.", "redis."))
-            }
-    elif op.startswith("template"):
-        if isinstance(data, dict):
-            # A rendered template's whole context.
-            data.pop("context", None)
-    elif op.startswith("http.client"):
-        if isinstance(description, str):
-            method, _, url = description.partition(" ")
-            span["description"] = f"{method} {_origin(url)}" if url else method
-        if isinstance(data, dict):
-            span["data"] = {
-                key: (
-                    _origin(value) if key == "url" and isinstance(value, str) else value
-                )
-                for key, value in data.items()
-                if key not in {"http.query", "http.fragment"}
-            }
-    return cast(dict[str, Any], _scrub(span))
+def _span_name(name: str, attributes: Mapping[str, Any]) -> str:
+    op = str(attributes.get("sentry.op") or "")
+    if op.startswith("cache"):
+        # A cache span's name is the key itself.
+        return op
+    if attributes.get("db.system.name") == "redis" or str(
+        attributes.get("sentry.origin") or ""
+    ).startswith("auto.db.redis"):
+        return _command_only(name)
+    if op.startswith("http.client"):
+        method, _, url = name.partition(" ")
+        return f"{method} {_origin(url)}" if url else method
+    return scrub_text(name)
+
+
+def _span_attribute(
+    key: str, value: Any, attributes: Mapping[str, Any]
+) -> tuple[bool, Any]:
+    """Whether a span attribute is kept, and its value."""
+    if key in _KEPT_SPAN_ATTRIBUTES or key.startswith(_KEPT_SPAN_ATTRIBUTE_PREFIXES):
+        pass
+    elif key.startswith(_HEADER_ATTRIBUTE):
+        if key.removeprefix(_HEADER_ATTRIBUTE).lower() not in _KEPT_HEADERS:
+            return False, None
+    else:
+        return False, None
+    if key == "db.query.text" and attributes.get("db.system.name") == "redis":
+        # A Valkey command's text holds its key.
+        return False, None
+    if key == "url.full" and isinstance(value, str):
+        if str(attributes.get("sentry.op") or "").startswith("http.client"):
+            return True, _origin(value)
+        return True, _without_query(value)
+    return True, _scrub(value)
 
 
 def _scrub_breadcrumb(crumb: dict[str, Any]) -> dict[str, Any]:
@@ -304,7 +339,7 @@ def _scrub_breadcrumb(crumb: dict[str, Any]) -> dict[str, Any]:
 
 
 def scrub_event(event: Event) -> Event:
-    """Remove personal data and secrets from an error event or transaction."""
+    """Remove personal data and secrets from an error event or check-in."""
     raw = cast(dict[str, Any], event)
     raw.pop("user", None)
     logentry = raw.get("logentry")
@@ -314,7 +349,6 @@ def scrub_event(event: Event) -> Event:
         logentry.pop("params", None)
     request = raw.pop("request", None)
     breadcrumbs = raw.pop("breadcrumbs", None)
-    spans = raw.pop("spans", None)
     # Package names and versions only. Skipped, so a package such as
     # django-oauth-toolkit keeps its version.
     modules = raw.pop("modules", None)
@@ -334,10 +368,6 @@ def scrub_event(event: Event) -> Event:
         scrubbed["breadcrumbs"] = [
             _scrub_breadcrumb(crumb) for crumb in breadcrumbs if isinstance(crumb, dict)
         ]
-    if isinstance(spans, list):
-        scrubbed["spans"] = [
-            _scrub_span(span) for span in spans if isinstance(span, dict)
-        ]
     if modules is not None:
         scrubbed["modules"] = modules
     return cast(Event, scrubbed)
@@ -348,8 +378,31 @@ def before_send(event: Event, hint: Hint) -> Event | None:
     return scrub_event(event)
 
 
-def before_send_transaction(event: Event, hint: Hint) -> Event | None:
-    """Sentry's ``before_send_transaction``: scrub every transaction."""
+def before_send_span(span: SpanJSON, hint: Hint) -> SpanJSON:
+    """Sentry's ``before_send_span``: scrub every span's name and attributes.
+
+    sentry-sdk 3 sends each span on its own, and only its name and
+    attributes can be changed here (a span cannot be dropped). Only the
+    attributes OPEN knows to be safe are kept: the user agent, the
+    command line, the query string, and every header outside the kept
+    list go.
+    """
+    raw = cast(dict[str, Any], span)
+    attributes = raw.get("attributes")
+    attributes = attributes if isinstance(attributes, Mapping) else {}
+    if isinstance(raw.get("name"), str):
+        raw["name"] = _span_name(raw["name"], attributes)
+    kept: dict[str, Any] = {}
+    for key, value in attributes.items():
+        keep, scrubbed = _span_attribute(str(key), value, attributes)
+        if keep:
+            kept[str(key)] = scrubbed
+    raw["attributes"] = kept
+    return cast(SpanJSON, raw)
+
+
+def before_send_check_in(event: Event, hint: Hint) -> Event | None:
+    """Sentry's ``before_send_check_in``: scrub every cron check-in."""
     return scrub_event(event)
 
 
@@ -388,38 +441,61 @@ def init_sentry(
         environment=environment,
         release=release,
         traces_sample_rate=traces_sample_rate,
-        enable_logs=enable_logs,
-        # send_default_pii stays unset, which is off: the SDK sends no user,
-        # IP address, cookies, SQL parameters, or Valkey values. sentry-sdk
-        # 2.77 warns that passing it is deprecated; a test checks that it
-        # is still off.
+        # sentry-sdk 3 collects user identity, request bodies, cookies,
+        # query strings, SQL and Valkey values, queue message bodies, and
+        # local variables by default. Each is turned off here; the headers
+        # the scrub hooks keep are the only ones collected.
+        data_collection={
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "http_headers": {
+                "request": {"mode": "allowlist", "terms": sorted(_KEPT_HEADERS)}
+            },
+            "http_bodies": [],
+            "url_query_params": {"mode": "off"},
+            "graphql": {"document": False, "variables": False},
+            "gen_ai": {"inputs": False, "outputs": False},
+            "mcp": {"inputs": False, "outputs": False},
+            "database_query_data": False,
+            "queues": False,
+            "stack_frame_variables": False,
+        },
         max_request_body_size="never",
         # No sentry-trace or baggage header on any outbound request: the
         # default sends them (with the public key, release, and
         # environment) to every host, partner and organizer hosts too.
         trace_propagation_targets=[],
-        include_local_variables=False,
-        event_scrubber=EventScrubber(recursive=True),
         before_send=before_send,
-        before_send_transaction=before_send_transaction,
+        before_send_span=before_send_span,
         before_send_log=before_send_log,
+        before_send_check_in=before_send_check_in,
         integrations=[
-            # URL patterns name transactions, never the path with its codes.
-            # Cache spans stay off: cache keys can hold a client IP.
-            DjangoIntegration(transaction_style="url", cache_spans=False),
+            # Transactions are named by URL pattern, never the path with
+            # its codes. Cache spans stay off: cache keys can hold a
+            # client IP.
+            DjangoIntegration(cache_spans=False),
             CeleryIntegration(
                 monitor_beat_tasks=True,
                 exclude_beat_tasks=[f"^{re.escape(REPLAY_MONITOR_SLUG)}$"],
+            ),
+            # sentry-sdk 3 no longer turns this on by itself. Error records
+            # become events, as before; records become Sentry logs only
+            # with SENTRY_ENABLE_LOGS.
+            LoggingIntegration(
+                level=logging.INFO if enable_logs else None,
+                event_level=logging.ERROR,
             ),
         ],
     )
     # Django logs every request for a host outside ALLOWED_HOSTS at error
     # level. Scanners send these all day; they are not OPEN's errors.
+    # sentry-sdk 3 names the two: ignore_logger_for_events covers events
+    # and breadcrumbs, ignore_logger covers Sentry logs.
+    ignore_logger_for_events("django.security.DisallowedHost")
     ignore_logger("django.security.DisallowedHost")
-    ignore_logger_for_sentry_logs("django.security.DisallowedHost")
     # urllib3's records name request targets, hosts, and addresses, where
     # webhook secrets live (#120, ADR 0065). The outbound client also drops
     # them for its own requests (apps/outbound_http/client.py).
     for name in ("urllib3", "urllib3.*"):
+        ignore_logger_for_events(name)
         ignore_logger(name)
-        ignore_logger_for_sentry_logs(name)
