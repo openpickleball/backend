@@ -361,7 +361,7 @@ def test_partner_and_opponent_ratings_are_plain_means_per_format(
     # No overall doubles rating: left out of that mean.
     make_state(lineup["second"], rating_format=RatingFormat.MIXED_DOUBLES, rating=3.2)
 
-    found = stats(signed_in(UserFactory.create()), player.public_code).json()["stats"]
+    found = stats(signed_in(player.account), player.public_code).json()["stats"]
 
     assert found["mixed_doubles"]["average_partner_rating"] == pytest.approx(3.5)
     assert found["mixed_doubles"]["average_opponent_rating"] == pytest.approx(
@@ -411,28 +411,28 @@ def test_no_rating_to_average_gives_null(
 
 def test_a_rating_the_viewer_may_not_see_is_left_out(player: Player) -> None:
     minor = PlayerFactory.create(minor=True)
-    make_state(minor, rating_format=RatingFormat.MIXED_DOUBLES, rating=2.5)
+    make_state(minor, rating_format=RatingFormat.DOUBLES, rating=2.5)
     inactive = PlayerFactory.create()
-    make_state(inactive, rating_format=RatingFormat.MIXED_DOUBLES, rating=4.5)
+    make_state(inactive, rating_format=RatingFormat.DOUBLES, rating=4.5)
     shown = PlayerFactory.create()
-    make_state(shown, rating_format=RatingFormat.MIXED_DOUBLES, rating=3.75)
+    make_state(shown, rating_format=RatingFormat.DOUBLES, rating=3.75)
     saved_match(
-        rating_format=RatingFormat.MIXED_DOUBLES,
+        rating_format=RatingFormat.DOUBLES,
         players={Team.A: [player, minor], Team.B: [inactive, shown]},
     )
     deactivate(inactive)
 
     for viewer in (player.account, UserFactory.create()):
         found = stats(signed_in(viewer), player.public_code).json()["stats"]
-        assert found["mixed_doubles"]["average_partner_rating"] is None
-        assert found["mixed_doubles"]["average_opponent_rating"] == pytest.approx(3.75)
+        assert found["doubles"]["average_partner_rating"] is None
+        assert found["doubles"]["average_opponent_rating"] == pytest.approx(3.75)
 
 
 def test_the_viewers_own_rating_is_counted_even_when_private(player: Player) -> None:
     minor = PlayerFactory.create(minor=True)
-    make_state(minor, rating_format=RatingFormat.MIXED_DOUBLES, rating=2.5)
+    make_state(minor, rating_format=RatingFormat.DOUBLES, rating=2.5)
     saved_match(
-        rating_format=RatingFormat.MIXED_DOUBLES,
+        rating_format=RatingFormat.DOUBLES,
         players={
             Team.A: [player, minor],
             Team.B: [PlayerFactory.create(), PlayerFactory.create()],
@@ -441,7 +441,7 @@ def test_the_viewers_own_rating_is_counted_even_when_private(player: Player) -> 
 
     found = stats(signed_in(minor.account), player.public_code).json()["stats"]
 
-    assert found["mixed_doubles"]["average_partner_rating"] == pytest.approx(2.5)
+    assert found["doubles"]["average_partner_rating"] == pytest.approx(2.5)
 
 
 def test_an_uncounted_matchs_players_are_left_out(player: Player) -> None:
