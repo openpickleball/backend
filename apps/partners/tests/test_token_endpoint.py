@@ -424,6 +424,24 @@ def test_a_reused_refresh_token_revokes_what_it_issued(
 
 
 @pytest.mark.usefixtures("refresh_grant")
+def test_an_issued_refresh_token_is_stored_hashed(
+    submitter: PartnerApplication,
+) -> None:
+    old = _issued_pair(submitter, "ratings:read")
+    before = set(RefreshToken.objects.values_list("pk", flat=True))
+
+    response = _refresh(submitter, old)
+
+    assert response.status_code == 200
+    raw = response.json()["refresh_token"]
+    issued = RefreshToken.objects.exclude(pk__in=before).get()
+    assert issued.token == ""
+    assert issued.token_checksum == hashlib.sha256(raw.encode()).hexdigest()
+    for row in RefreshToken.objects.values():
+        assert all(raw not in str(value) for value in row.values())
+
+
+@pytest.mark.usefixtures("refresh_grant")
 def test_a_refresh_keeps_only_the_scopes_the_application_still_holds() -> None:
     application = approved_application(
         scope_set=ScopeSet.SUBMITTER, client_secret=SECRET
