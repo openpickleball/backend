@@ -50,7 +50,8 @@ signed-in player's own match lists and is mounted at `me/`.
 `me/` too: ninja accepts several routers under one prefix. `players/` is
 shared the same way, by the players router and the ratings router
 (`apps.ratings.api.router`), and `organizer/` by the events router,
-`apps.matches.api.organizer_router`, and `apps.clubs.api.organizer_router`.
+`apps.matches.api.organizer_router`, `apps.clubs.api.organizer_router`,
+and `apps.platform_links.api.organizer_router`.
 
 Every operation needs an explicit `operation_id`: it names the method in the
 generated client, so it must not change when a view is renamed. Building the
@@ -124,6 +125,7 @@ from apps.matches.submission_format import (
     SubmittedMatchOut,
 )
 from apps.partners.auth import PartnerAuth
+from apps.platform_links.api import organizer_router as platform_links_router
 from apps.players.api import me_router as players_me_router
 from apps.players.api import router as players_router
 from apps.ratings.api import router as ratings_router
@@ -508,6 +510,7 @@ api.add_router("me/", exports_me_router)
 api.add_router("organizer/", events_router)
 api.add_router("organizer/", matches_organizer_router)
 api.add_router("organizer/", clubs_organizer_router)
+api.add_router("organizer/", platform_links_router)
 api.add_router("organizers/", organizers_router)
 # No trailing slash: the create is POST /api/v1/clubs, and a "clubs/"
 # prefix would make it /api/v1/clubs/ (the bare path then redirects).

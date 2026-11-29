@@ -31,6 +31,7 @@ The detailed rules for each area live in `.claude/rules/`, one file per section,
 - "Matches": `.claude/rules/matches.md`
 - "Ratings": `.claude/rules/ratings.md`
 - "Partner applications": `.claude/rules/partner-applications.md`
+- "Platform player links": `.claude/rules/platform-links.md`
 - "API": `.claude/rules/api.md`
 - "Outbound HTTP": `.claude/rules/outbound-http.md`
 - "Settings": `.claude/rules/settings.md`

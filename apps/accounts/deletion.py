@@ -19,6 +19,8 @@
   the website, the event links, the platform name, the note, the listing
   check results, and the notes of their Moderator Questions) is
   blanked;
+- its Player's platform player ID links (#82, ``delete_links_for_player``),
+  with no event of their own;
 - its Player's personal data. A Player that nothing protects (no Match,
   confirmation, or rating points at it) is deleted with its privacy row.
   Any other Player stays in the Ledger with its OPEN Code: its display
@@ -105,6 +107,7 @@ from apps.clubs.reports import delete_reporter_reports
 from apps.clubs.verification_requests import blank_free_text
 from apps.emails.models import QueuedEmail
 from apps.exports.services import delete_exports_for
+from apps.platform_links.services import delete_links_for_player
 from apps.players.models import NameFormat, Player, PlayerPrivacy, Visibility
 
 if TYPE_CHECKING:
@@ -229,6 +232,9 @@ def delete_account(
 
         player_kept: bool | None = None
         if player is not None:
+            # Platform player IDs are identifying (ADR 0009, #82). Under
+            # the Player lock, so no link lands on the Player meanwhile.
+            delete_links_for_player(player.pk)
             player_kept = not _deletable(player)
             if player_kept:
                 _clear_player(player)

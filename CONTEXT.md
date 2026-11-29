@@ -108,6 +108,10 @@ _Avoid_: club authority.
 **External ID**:
 A Player's identifier in another system, keyed by source. Used for identity matching, never as the OPEN primary key. Not the same as a Match's `external_id` (see Match). Engine: `Player.external_ids`.
 
+**Platform Player Link**:
+A Partner Application's own ID for one Player, so the application can name that Player in a Submission (ADR 0002). An interim step until Log in with OPEN (#75), which reuses it. A member of a verified Organizer that owns or granted the application makes it and confirms it; the application never does, and nothing matches players by name or email. Only a confirmed link counts, and only for the Events of the Organizer that made it. One per application and platform player ID, and one per application and Player. Removing one changes no Match. The platform player ID is identifying personal data (ADR 0009). Backend: `platform_links.PlatformPlayerLink`.
+_Avoid_: mapping (in code), external ID (that is another system's ID for a Player, keyed by source).
+
 **OPEN Code**:
 The public identifier OPEN issues to a Player, Club, Event, Organizer, or Match, such as `P-7K3M-QX9H`. A type prefix, random characters, and a check character. It never changes and is never issued again. APIs, exports, and URLs use it; row ids never appear in the API. An External ID comes from another system and is only used for matching; an OPEN Code is OPEN's own. Backend: `public_code`, `public_ids.PublicCodeModel` (ADR 0008).
 _Avoid_: OPEN ID, player ID, row id.

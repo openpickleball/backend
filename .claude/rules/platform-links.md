@@ -1,0 +1,20 @@
+---
+paths:
+  - "apps/platform_links/**"
+  - "apps/matches/submission_format.py"
+  - "apps/matches/permissions.py"
+  - "docs/partners/match-payload.md"
+---
+
+## Platform player links
+
+- `apps/platform_links` (#82) is an interim mapping from a Partner Application's own player ID to a Player, until Log in with OPEN (#75), which reuses `PlatformPlayerLink` with source `oauth_linked` (nothing writes that source yet). Every other module reads and changes links only through `apps.platform_links.services`, so the mapping can be replaced later. Identity linking is security-sensitive (hard rule 8).
+- A link is unique per application and platform player ID, and per application and Player, whatever its Organizer or state. An `organizer_confirmed` link names its Organizer (a check constraint). `confirmed_at` and `confirmed_by` are set together. Every link on the model uses `PROTECT`: a link goes only through `remove_link` or Account deletion.
+- `create_link` and `confirm_link` act for `apps.matches.permissions.can_link_platform_players`: an active Account with MFA, a member (either role) of a verified Organizer with no New Member Hold in force, for an application that Organizer owns or granted. `remove_link` and `list_links` need only `can_remove_platform_links` (a member with MFA, verified or not). A Partner Application never creates or confirms a link, and nothing matches players by name or email. A refused actor gets `NotFound` before the application or the Player is read.
+- Lock order: the acting Account (`hold_active_account`), then the Player `FOR KEY SHARE` (create and confirm, which check its Account is active under it), then the Organizer `FOR KEY SHARE`, then the link row `FOR UPDATE`. Account deletion locks the Player before any Organizer: keep this order.
+- Each create, confirm, and removal records one Audit Event (`platform_player_link.create`, `.confirm`, `.remove`) in its transaction: the acting Account, the Player as target (so the player's export lists it), and only the application's `client_id`, the Organizer's OPEN Code, the source, and `confirmed`. Never the platform player ID, which is an identifying field (ADR 0009), in an event, log line, error message, or `__str__`. A confirm of a confirmed link records nothing.
+- `platform_player_resolver(application, organizer_id)` is the `PlatformPlayerResolver` for `resolve_submission` (#80). The partner endpoints (#32, #72) build it with the Event's Organizer after their authority check. It resolves only a confirmed `organizer_confirmed` link of that application made by that Organizer, to a Player whose Account is active. Anything else is `unmapped_player`, named by the reference's field path (`team_b.0`), never by the ID: no validation message repeats a submitted value. Removing a link changes no Match.
+- A response to a partner shows a Player's platform player ID only through `shared_platform_player_ids`, which leaves out players aged 13 to 17, players whose birth year and month were removed, and inactive Accounts (ADR 0009).
+- The Organizer operations are on `organizer_router` in `apps/platform_links/api.py`: `GET` and `POST /api/v1/organizer/organizers/{code}/platform-player-links`, `POST .../{player}/confirm` (body `application`, a `client_id`), and `DELETE .../{player}?application=...`. An Account without MFA gets 403 `mfa_required` before any lookup; the confirm also needs `require_step_up`. Every refusal and unknown link is one 404; create answers an unknown application or Player with a fixed 422 and a taken ID or Player with 409.
+- The data export's `platform_player_links` section lists the Player's links without who confirmed them, and Account deletion deletes them (`delete_links_for_player`, under its Player lock).
+- Open questions for the maintainers (#82): uniqueness is per application while a link counts only for its own Organizer, so one Organizer can hold an ID or a Player for a shared application with a link no other Organizer can see or remove (no staff path), and the create 409 shows whether another Organizer linked it; and whether the member who created a link may confirm it (allowed now).

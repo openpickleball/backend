@@ -134,6 +134,18 @@ class AuditAction(models.TextChoices):
         "organizer_application_grant.remove",
         "Organizer application grant removed",
     )
+    PLATFORM_PLAYER_LINK_CREATE = (
+        "platform_player_link.create",
+        "Platform player link created",
+    )
+    PLATFORM_PLAYER_LINK_CONFIRM = (
+        "platform_player_link.confirm",
+        "Platform player link confirmed",
+    )
+    PLATFORM_PLAYER_LINK_REMOVE = (
+        "platform_player_link.remove",
+        "Platform player link removed",
+    )
 
 
 class AuditEventImmutable(RuntimeError):

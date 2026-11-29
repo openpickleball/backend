@@ -46,7 +46,7 @@ OPEN ignores any other key. You can send your existing payload's extra keys, and
 Each entry in `team_a` and `team_b` names one player with exactly one of these keys:
 
 - `code`: the player's OPEN Code, such as `P-Z06Z-RMX0`. Case, spaces, and hyphens do not matter, and the `P-` prefix may be left out.
-- `platform_player_id`: your own ID for the player, 1 to 128 characters, with no control character and no space at either end. It finds a player only through a confirmed link between your ID and an OPEN player (#82). Until that feature lands, every `platform_player_id` fails with `unmapped_player`.
+- `platform_player_id`: your own ID for the player, 1 to 128 characters, with no control character and no space at either end. It finds a player only through a confirmed link between your ID and an OPEN player (#82). A member of the verified Organizer that runs the Event makes and confirms each link, for an application that Organizer owns or granted. Your application cannot make or confirm one. A link made by another Organizer does not count for this Event. Links are an interim step until Log in with OPEN (#75). An ID with no such confirmed link fails with `unmapped_player`, and the error names the reference by its place, such as `body.team_b.0`, never by your ID.
 
 An entry with both keys, or neither, is refused.
 
@@ -76,7 +76,7 @@ A recorded match returns `SubmittedMatchOut`:
 - `status`: `confirmed` for a match from a verified Organizer, or `pending` while that Organizer is in its trial period.
 - `held`: true while a possible duplicate holds the match from counting.
 - `event`, `club`, `played_on`, `location`, `format`, `scoring_type`, `best_of`, `game_target`, `event_label`, `bracket_label`: the stored values.
-- `team_a`, `team_b`: each player as `code` and `platform_player_id`. `code` is null for a player OPEN does not show to partners. `platform_player_id` is your ID for that player when a confirmed link exists, else null.
+- `team_a`, `team_b`: each player as `code` and `platform_player_id`. `code` is null for a player OPEN does not show to partners. `platform_player_id` is your ID for that player when a confirmed link exists, else null. It is always null for a player aged 13 to 17.
 - `games`: each game's `number`, `team_a`, and `team_b`.
 - `created_at`: when OPEN recorded the match.
 
