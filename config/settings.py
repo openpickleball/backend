@@ -149,22 +149,21 @@ def _rate(name: str, default: int) -> int:
 _MAX_SECONDS = 86400
 
 
-def _seconds(name: str, default: int, minimum: int = 1) -> int:
-    """A whole number of seconds from ``minimum`` to 86400, or ``default``
-    when unset or empty. Only ASCII digits, at most 5, checked before the
-    conversion. The error names the variable and the range and never
-    echoes the value.
+def _seconds(
+    name: str, default: int, minimum: int = 1, maximum: int = _MAX_SECONDS
+) -> int:
+    """A whole number of seconds from ``minimum`` to ``maximum`` (at most
+    86400), or ``default`` when unset or empty. Only ASCII digits, at most
+    5, checked before the conversion. The error names the variable and the
+    range and never echoes the value.
     """
     value = _raw(name).strip()
     if not value:
         return default
-    if (
-        not re.fullmatch(r"[0-9]{1,5}", value)
-        or not minimum <= int(value) <= _MAX_SECONDS
-    ):
+    if not re.fullmatch(r"[0-9]{1,5}", value) or not minimum <= int(value) <= maximum:
         raise ImproperlyConfigured(
             f"Set {name} to a whole number of seconds from {minimum} to "
-            f"{_MAX_SECONDS}, or leave it empty (see .env.example)."
+            f"{maximum}, or leave it empty (see .env.example)."
         )
     return int(value)
 
@@ -738,8 +737,26 @@ OAUTH2_PROVIDER_APPLICATION_MODEL = "partners.PartnerApplication"
 # behavior now, ahead of its 4.0 defaults: tokens hashed at rest, no
 # implicit or password grant, no plain PKCE, no token in the query string,
 # refresh token replay revokes the family, https redirect URIs only. The
-# config gates make a later insecure value fail `check --deploy`. Scopes,
-# lifetimes, and grant types are #28.
+# config gates make a later insecure value fail `check --deploy`.
+#
+# Scopes, lifetimes, and grant types (#28, ADR 0068): only client
+# credentials tokens are issued (apps.partners.oauth.ISSUED_GRANT_TYPES),
+# each with scopes from its application's Scope Set. An access token
+# lives OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS (60 to 3600, default 3600). A
+# refresh token (none is issued until #75) lives
+# OAUTH_REFRESH_TOKEN_EXPIRE_DAYS (default 30) after its access token
+# expires, so `cleartokens` removes it. The grace period stays 0, fixed
+# here: django-oauth-toolkit's check oauth2_provider.E001 refuses any
+# other value with hashed token storage.
+OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS = _seconds(
+    "OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS", 3600, minimum=60, maximum=3600
+)
+OAUTH_REFRESH_TOKEN_EXPIRE_DAYS = _days("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", 30)
+# Requests per client IP to /oauth/token/ and /oauth/revoke_token/
+# together (apps.partners.views), read on each request.
+OAUTH_TOKEN_THROTTLE_PER_MINUTE = _rate("OAUTH_TOKEN_THROTTLE_PER_MINUTE", 30)
+OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
+
 OAUTH2_PROVIDER = {
     "COMPLIANT_BCP_RFC9700_IMPLICIT_GRANT": True,
     "COMPLIANT_BCP_RFC9700_PASSWORD_GRANT": True,
@@ -758,6 +775,10 @@ OAUTH2_PROVIDER = {
     # scopes: none is given by default.
     "SCOPES": {scope.value: text for scope, text in SCOPE_DESCRIPTIONS.items()},
     "DEFAULT_SCOPES": [],
+    "ACCESS_TOKEN_EXPIRE_SECONDS": OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS,
+    "REFRESH_TOKEN_EXPIRE_SECONDS": OAUTH_REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
+    "REFRESH_TOKEN_GRACE_PERIOD_SECONDS": 0,
+    "ROTATE_REFRESH_TOKEN": True,
 }
 
 MIDDLEWARE = [

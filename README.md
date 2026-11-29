@@ -108,6 +108,10 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `API_ORGANIZER_INVITE_THROTTLE_PER_DAY` | Organizer invites per Account per day (ADR 0054). Default 20. | no | no | `20` | default |
 | `API_CLUB_INVITE_THROTTLE_PER_DAY` | Club admin invites per Account per day (ADR 0055). Default 20. | no | no | `20` | default |
 | `API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR` | Evidence check runs per Organizer per hour (#373), counted after the admin check. Default 5. | no | no | `5` | default |
+| `OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS` | How long an OAuth access token lives, 60 to 3600 seconds (#28). Default 3600. | no | no | `3600` | default |
+| `OAUTH_REFRESH_TOKEN_EXPIRE_DAYS` | How long a refresh token lives after its access token expires, 1 to 36500 days. Default 30. | no | no | `30` | default |
+| `OAUTH_TOKEN_THROTTLE_PER_MINUTE` | Requests per client IP per minute to `/oauth/token/` and `/oauth/revoke_token/` together. Default 30. | no | no | `30` | default |
+| `OAUTH_TOKEN_THROTTLE_PER_DAY` | Requests per client IP per day to `/oauth/token/` and `/oauth/revoke_token/` together. Default 1000. | no | no | `1000` | default |
 | `PASSWORD_MIN_LENGTH` | The shortest password allowed, 8 to 128 (ADR 0047). Default 8. | no | no | `8` | default |
 | `PASSWORD_BREACH_TIMEOUT_SECONDS` | The longest wait on the breached password check, 1 to 10. Default 3. | no | no | `3` | default |
 | `SESSION_MAX_AGE_DAYS` | A signed-in session's lifetime. Default 30. | no | no | `30` | default |
@@ -146,7 +150,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 
 `.env.example` explains each value's format and range, and `.claude/rules/settings.md` gives the details. These are not read from the environment:
 
-- OAuth token lifetimes and scopes are fixed in `OAUTH2_PROVIDER` in `config/settings.py` (#28), not read from the environment.
+- OAuth scopes, grant types, and the refresh token grace period (0) are fixed in `OAUTH2_PROVIDER` in `config/settings.py` (#28), not read from the environment.
 - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION` are read by boto3, not settings, and only if email moves to Amazon SES (see [Email](#email)).
 
 The PWA's static site (`app` in `.do/production.yaml`) gets two variables at build time only. The frontend reads them, not Django. `.do/sites.yaml` sets no variables.
