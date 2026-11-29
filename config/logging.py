@@ -192,7 +192,11 @@ def _without_admin_path(message: str) -> str:
     stem = admin_url.strip("/")
     if not stem:
         return message
-    return re.sub(rf"/{re.escape(stem)}(?![\w-])", "/[admin]", message)
+    # Django routes paths case-sensitively, but a 404 can still spell the
+    # admin path in another case.
+    return re.sub(
+        rf"/{re.escape(stem)}(?![\w-])", "/[admin]", message, flags=re.IGNORECASE
+    )
 
 
 class StdoutHandler(logging.StreamHandler[TextIO]):
