@@ -382,7 +382,7 @@ def _ratings(player: Player | None) -> dict[RatingFormat, ExportRatingOut]:
     states = RatingState.objects.filter(player=player).order_by("rating_format")
     return {
         RatingFormat(state.rating_format): ExportRatingOut(
-            **rating_out(state).model_dump(), **_detail(state)
+            **(rating_out(state, own=True).model_dump() | _detail(state))
         )
         for state in states
     }

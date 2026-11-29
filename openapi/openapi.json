@@ -1614,7 +1614,7 @@
         "type": "object"
       },
       "ExportRatingOut": {
-        "description": "A current rating, with its reliability and ``demonstration: true``,\nplus the stored detail and versions.",
+        "description": "A current rating, with its reliability and ``demonstration: true``,\nplus the stored detail and versions. The player's own data, so\n``matches_played`` and ``last_played`` are given in every format.",
         "properties": {
           "calculated_as_of": {
             "anyOf": [
@@ -4245,6 +4245,31 @@
             "description": "The reliability carried from an external rating, 0 to 100, shown apart from the OPEN-earned reliability. Null when there is none.",
             "title": "Imported Reliability"
           },
+          "last_played": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The date of the player's latest match the engine counted in this rating format; null when there is none. The player always sees it. Anyone else sees it only on the singles and doubles ratings, and gets null on mixed, men's, and women's doubles, whose counts and dates could be tied to matches and name the other players' gender divisions.",
+            "title": "Last Played"
+          },
+          "matches_played": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many matches the rating rests on: the confirmed matches the engine counted in this rating format, as of the rating's last change. The player always sees it. Anyone else sees it only on the singles and doubles ratings, and gets null on mixed, men's, and women's doubles, whose counts and dates could be tied to matches and name the other players' gender divisions.",
+            "title": "Matches Played"
+          },
           "provisional": {
             "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay.",
             "title": "Provisional",
@@ -4280,7 +4305,9 @@
           "established",
           "spec_version",
           "demonstration",
-          "updated_at"
+          "updated_at",
+          "matches_played",
+          "last_played"
         ],
         "title": "RatingOut",
         "type": "object"
@@ -11062,7 +11089,7 @@
     },
     "/api/v1/players/{code}/ratings": {
       "get": {
-        "description": "A player's current Ratings, one per rating format the player has.\n\nThe player always sees their own. Anyone else signed in sees them only\nwhen the player's rating visibility is signed-in players: always for\nan adult; a player who joined at 13 to 17 stays hidden, at 18 too,\nuntil they change it. Each rating comes with its reliability: the OPEN\nstandard requires any app that shows an OPEN rating to show its\nreliability next to it. Every rating is a demonstration rating while\nthe engine is a demonstration package. An unknown or malformed code, a\nhidden player, and a player whose Account is inactive get the same 404.",
+        "description": "A player's current Ratings, one per rating format the player has.\n\nThe player always sees their own. Anyone else signed in sees them only\nwhen the player's rating visibility is signed-in players: always for\nan adult; a player who joined at 13 to 17 stays hidden, at 18 too,\nuntil they change it. Each rating comes with its reliability: the OPEN\nstandard requires any app that shows an OPEN rating to show its\nreliability next to it. Every rating is a demonstration rating while\nthe engine is a demonstration package. Each rating also gives how many\nmatches it rests on and the date of the latest one: the player always\nsees both; anyone else sees them only on the singles and doubles\nratings, and gets null on mixed, men's, and women's doubles. An\nunknown or malformed code, a hidden player, and a player whose Account\nis inactive get the same 404.",
         "operationId": "get_player_ratings",
         "parameters": [
           {
