@@ -433,6 +433,27 @@ def test_a_refresh_keeps_only_the_scopes_the_application_still_holds() -> None:
 
 
 @pytest.mark.usefixtures("refresh_grant")
+def test_a_refresh_is_refused_when_the_application_holds_none_of_its_scopes() -> None:
+    application = approved_application(
+        scope_set=ScopeSet.SUBMITTER, client_secret=SECRET
+    )
+    raw = _issued_pair(application, "matches:write matches:read")
+    old = RefreshToken.objects.get()
+    application.scope_set = ScopeSet.READ_ONLY
+    application.save(update_fields=["scope_set"])
+
+    response = _refresh(application, raw)
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_scope"
+    assert "access_token" not in response.json()
+    assert AccessToken.objects.count() == 1
+    assert RefreshToken.objects.count() == 1
+    old.refresh_from_db()
+    assert old.revoked is None
+
+
+@pytest.mark.usefixtures("refresh_grant")
 def test_a_refresh_cannot_ask_for_a_scope_the_application_lost() -> None:
     application = approved_application(
         scope_set=ScopeSet.SUBMITTER, client_secret=SECRET
