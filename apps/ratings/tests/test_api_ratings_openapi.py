@@ -1,7 +1,8 @@
-"""The rating operations in the OpenAPI document (issue #53).
+"""The rating operations in the OpenAPI document (issues #53 and #359).
 
-Both operations have explicit operation ids, need sign-in, and document
-their 200, 401, 404, 422, and 429 answers. Every rating schema requires a
+The rating lookup, the rating history, and the stats have explicit
+operation ids, need sign-in, and document their 200, 401, 404, 422, and
+429 answers. Every rating schema requires a
 non-null reliability next to the rating and a ``demonstration`` that is
 always true, and the descriptions say why. Made-up data only.
 """
@@ -13,6 +14,7 @@ from django.test import Client
 
 LOOKUP = "/api/v1/players/{code}/ratings"
 HISTORY = "/api/v1/players/{code}/rating-history"
+STATS = "/api/v1/players/{code}/stats"
 ERROR_REF = {"$ref": "#/components/schemas/ErrorResponse"}
 RATING_FORMATS = ["singles", "doubles", "mixed_doubles", "doubles_men", "doubles_women"]
 RELIABILITY_NOTE = "requires any app that shows an OPEN rating to show its reliability"
@@ -128,7 +130,7 @@ def test_history_kinds_are_documented(document: dict[str, Any]) -> None:
     ]
 
 
-@pytest.mark.parametrize("path", [LOOKUP, HISTORY])
+@pytest.mark.parametrize("path", [LOOKUP, HISTORY, STATS])
 def test_operation_descriptions_name_reliability_and_demonstration(
     document: dict[str, Any], path: str
 ) -> None:
@@ -141,7 +143,60 @@ def test_operation_descriptions_name_reliability_and_demonstration(
 def test_no_rating_schema_holds_an_id_a_delta_or_a_match(
     document: dict[str, Any],
 ) -> None:
-    for name in ("RatingOut", "RatingHistoryItemOut", "PlayerRatingsOut"):
+    for name in ("RatingOut", "PlayerRatingsOut"):
         fields = set(_schema(document, name)["properties"])
         assert not fields & {"id", "delta", "match", "match_code", "replay"}, name
         assert not fields & {"display_name", "gender_division", "rd"}, name
+
+
+def test_a_history_item_names_its_match_and_delta_but_no_id(
+    document: dict[str, Any],
+) -> None:
+    schema = _schema(document, "RatingHistoryItemOut")
+    fields = set(schema["properties"])
+
+    assert {"match", "delta"} <= set(schema["required"])
+    assert schema["properties"]["match"]["anyOf"] == [
+        {"type": "string"},
+        {"type": "null"},
+    ]
+    assert schema["properties"]["delta"]["anyOf"] == [
+        {"type": "number"},
+        {"type": "null"},
+    ]
+    assert not fields & {"id", "match_code", "replay"}
+    assert not fields & {"display_name", "gender_division", "rd"}
+
+
+def test_the_stats_are_documented_with_sign_in(document: dict[str, Any]) -> None:
+    operation = document["paths"][STATS]["get"]
+
+    assert operation["operationId"] == "get_player_stats"
+    assert _statuses(operation) == {"200", "401", "403", "404", "422", "429"}
+    assert operation["security"] == document["paths"][LOOKUP]["get"]["security"]
+    for status in ("401", "403", "404", "422", "429"):
+        content = operation["responses"][status]["content"]["application/json"]
+        assert content["schema"] == ERROR_REF, status
+    assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/PlayerStatsOut"
+    }
+    assert "demonstration rating" in _flat(operation["description"])
+
+
+def test_the_stats_object_is_keyed_by_rating_format(document: dict[str, Any]) -> None:
+    stats = _schema(document, "PlayerStatsOut")["properties"]["stats"]
+
+    assert stats["additionalProperties"] == {
+        "$ref": "#/components/schemas/FormatStatsOut"
+    }
+    assert stats["propertyNames"] == {"$ref": "#/components/schemas/RatingFormat"}
+
+
+@pytest.mark.parametrize("name", ["PlayerStatsOut", "FormatStatsOut"])
+def test_stats_are_labeled_demonstration(document: dict[str, Any], name: str) -> None:
+    schema = _schema(document, name)
+
+    assert "demonstration" in schema["required"]
+    assert schema["properties"]["demonstration"]["const"] is True
+    assert "demonstration package" in _flat(schema["description"])
+    assert not set(schema["properties"]) & {"id", "player_id", "display_name"}

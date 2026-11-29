@@ -5,7 +5,19 @@ requires any app that shows an OPEN rating to show its reliability next
 to it. Every rating is a demonstration rating while the engine is a
 demonstration package, so every entry, and the lookup's answer,
 carries ``demonstration: true``. Values are returned as stored, never
-rounded (hard rule 2). No row id, match code, or replay id is returned.
+rounded (hard rule 2). No row id or replay id is returned.
+
+A rating history item names the Match behind a live update by its OPEN
+Code, only when the viewer may see that Match (issue #359): the caller
+passes the code it may show, or None (``apps.ratings.api``: never for a
+replay or removed row; for another Account only for a live update from a
+singles Match confirmed now, while the player's match history and the
+opponent's current ratings and rating history are shown to it).
+
+``PlayerStatsOut`` is a player's stats per rating format (issue #359):
+plain counts, sums, and means of stored game scores and stored ratings,
+each rating mean with the mean reliability of the same players, labeled
+``demonstration: true`` like the ratings they sit next to.
 
 ``RatingStatusOut`` is the public rating status (#140, ADR 0069): times,
 an age, and versions only, never a rating or a code.
@@ -18,6 +30,7 @@ from ninja import Field, Schema
 
 from apps.matches.models import RatingFormat
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
+from apps.ratings.stats import FormatStats
 
 # True while the engine is a demonstration package (CLAUDE.md, decision Q4).
 DEMONSTRATION_RATINGS: Final = True
@@ -85,7 +98,9 @@ class RatingHistoryItemOut(Schema):
 
     ``kind`` says what caused it: a live update from one match, a replay of
     the ledger, or its removal by a replay that no longer produces it (the
-    values are then the ones removed). The OPEN standard requires any app
+    values are then the ones removed). A live update names its match and
+    the change it made; a replay or removed row names neither. The OPEN
+    standard requires any app
     that shows an OPEN rating to show its reliability next to it. Every
     rating is a demonstration rating while the engine is a demonstration
     package.
@@ -101,6 +116,23 @@ class RatingHistoryItemOut(Schema):
     spec_version: str = Field(description=_SPEC_VERSION)
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
     recorded_at: datetime = Field(description="When the change was recorded.")
+    match: str | None = Field(
+        description=(
+            "The OPEN Code of the match behind a live update. Null for a "
+            "replay or removed row. The player always sees it. Anyone else "
+            "sees it only for a live update from a singles match that is "
+            "confirmed now, while the player's match history is shown to "
+            "them and the opponent's current ratings and rating history are "
+            "both shown to them too; otherwise it is null. A doubles match's code is never shown to "
+            "anyone else."
+        )
+    )
+    delta: float | None = Field(
+        description=(
+            "The change the live update made to the rating, as the engine gave "
+            "it. Null for a replay or removed row."
+        )
+    )
 
 
 def rating_out(state: RatingState) -> RatingOut:
@@ -116,7 +148,10 @@ def rating_out(state: RatingState) -> RatingOut:
     )
 
 
-def rating_history_item_out(row: RatingHistory) -> RatingHistoryItemOut:
+def rating_history_item_out(
+    row: RatingHistory, *, match: str | None
+) -> RatingHistoryItemOut:
+    """``row`` as an item. ``match`` is the match code the viewer may see."""
     return RatingHistoryItemOut(
         rating_format=RatingFormat(row.rating_format),
         kind=RatingChangeKind(row.kind),
@@ -128,6 +163,105 @@ def rating_history_item_out(row: RatingHistory) -> RatingHistoryItemOut:
         spec_version=row.spec_version,
         demonstration=DEMONSTRATION_RATINGS,
         recorded_at=row.created_at,
+        match=match,
+        delta=row.delta,
+    )
+
+
+_AVERAGE_RATING = (
+    "The plain mean of the current ratings, in this rating format, of the "
+    "{who} in the player's counted matches, one value per match and player. "
+    "Only ratings the viewer may see count. Another player gets it only "
+    "when the player's match history is shown to them. Null when none "
+    "counts, and always null for singles."
+)
+_AVERAGE_RELIABILITY = (
+    "The plain mean of the OPEN-earned reliability, 0 to 100, of the same "
+    "{who} whose ratings make the rating mean. Null exactly when that mean is "
+    "null. The OPEN standard requires any app that shows an OPEN rating to "
+    "show its reliability next to it."
+)
+
+
+class FormatStatsOut(Schema):
+    """A player's stats in one rating format, from counted matches only.
+
+    Counts, sums, and plain means of the stored game scores, and plain
+    means of other players' stored current ratings, each with the mean
+    reliability of the same players: the OPEN standard requires any app
+    that shows an OPEN rating to show its reliability next to it. Every
+    rating is a demonstration rating while the engine is a demonstration
+    package.
+    """
+
+    matches_played: int = Field(description="Counted matches played.")
+    wins: int = Field(description="Matches the player's team won more games in.")
+    losses: int = Field(description="Matches the other team won more games in.")
+    games_played: int = Field(description="Games played in those matches.")
+    points_won: int = Field(description="Points the player's team scored.")
+    points_lost: int = Field(description="Points the other team scored.")
+    average_points_won_per_game: float | None = Field(
+        description="Points won divided by games played. Null with no game."
+    )
+    average_points_lost_per_game: float | None = Field(
+        description="Points lost divided by games played. Null with no game."
+    )
+    points_won_percentage: float | None = Field(
+        description=(
+            "100 times points won divided by all points played. Null with no point."
+        )
+    )
+    average_partner_rating: float | None = Field(
+        description=_AVERAGE_RATING.format(who="partners")
+    )
+    average_opponent_rating: float | None = Field(
+        description=_AVERAGE_RATING.format(who="opponents")
+    )
+    average_partner_reliability: float | None = Field(
+        description=_AVERAGE_RELIABILITY.format(who="partners")
+    )
+    average_opponent_reliability: float | None = Field(
+        description=_AVERAGE_RELIABILITY.format(who="opponents")
+    )
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+
+
+class PlayerStatsOut(Schema):
+    """A player's stats, one entry per rating format with a counted match.
+
+    A doubles match counts under its own rating format and under overall
+    doubles. Another player gets only ``singles`` and ``doubles``: mixed,
+    men's, and women's doubles name the players' gender divisions. Every
+    rating is a demonstration rating while the engine is a
+    demonstration package.
+    """
+
+    code: str = Field(description="The player's OPEN Code.")
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    stats: dict[RatingFormat, FormatStatsOut] = Field(
+        description=(
+            "The player's stats keyed by rating format. Only the formats with "
+            "a counted match appear; empty when none."
+        )
+    )
+
+
+def format_stats_out(found: FormatStats) -> FormatStatsOut:
+    return FormatStatsOut(
+        matches_played=found.matches_played,
+        wins=found.wins,
+        losses=found.losses,
+        games_played=found.games_played,
+        points_won=found.points_won,
+        points_lost=found.points_lost,
+        average_points_won_per_game=found.average_points_won_per_game,
+        average_points_lost_per_game=found.average_points_lost_per_game,
+        points_won_percentage=found.points_won_percentage,
+        average_partner_rating=found.average_partner_rating,
+        average_opponent_rating=found.average_opponent_rating,
+        average_partner_reliability=found.average_partner_reliability,
+        average_opponent_reliability=found.average_opponent_reliability,
+        demonstration=DEMONSTRATION_RATINGS,
     )
 
 

@@ -290,7 +290,8 @@ class ExportRatingOut(RatingOut, _RatingDetail):
 
 class ExportRatingHistoryItemOut(RatingHistoryItemOut, _RatingDetail):
     """A rating change, with its reliability and ``demonstration: true``,
-    plus the match that caused it, the change, and the stored detail."""
+    plus the stored detail. The player's own data, so ``match`` always
+    names the causing match, whatever its format or status."""
 
     match: str | None = Field(description="The causing match's OPEN Code.")
     delta: float | None = Field(description="The change a live update made.")

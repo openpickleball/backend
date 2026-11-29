@@ -120,3 +120,4 @@ Add each record here when it merges.
 - [0070. The legal name is derived from the first and last name](0070-derive-the-legal-name.md) (issue #389)
 - [0071. Player profile pictures](0071-player-profile-pictures.md) (issue #169)
 - [0072. One list of a player's own matches, filtered by states from their side](0072-my-matches-state-filter.md) (issue #338)
+- [0073. Player stats, and the match behind each rating change](0073-player-stats-and-the-match-behind-each-rating-change.md) (issue #359)

@@ -399,10 +399,10 @@ def _rating_history(player: Player | None) -> list[ExportRatingHistoryItemOut]:
     )
     return [
         ExportRatingHistoryItemOut(
-            **rating_history_item_out(row).model_dump(),
+            **rating_history_item_out(
+                row, match=None if row.match is None else row.match.public_code
+            ).model_dump(),
             **_detail(row),
-            match=None if row.match is None else row.match.public_code,
-            delta=row.delta,
         )
         for row in rows
     ]

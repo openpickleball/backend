@@ -19,7 +19,25 @@ player's ``rating_history_visibility`` exactly as match history follows
 ``match_history_visibility`` (``PlayerPrivacy.visible_to``): the player's
 own Account always sees it; another Account sees it only at ``signed_in``
 and only while the player's Account is active. A viewer it is hidden from
-gets the same 404 as an unknown or malformed code.
+gets the same 404 as an unknown or malformed code. Only a live update's item
+names its Match (issue #359), and only when the viewer could find that
+Match in the player's match history (``list_player_matches``): always for
+the player; for another Account only while ``match_history_visibility``
+shows it to them, the Match is confirmed now, it is a singles Match (a
+doubles Match's rating format names its players' gender divisions, ADR
+0024), and the viewer may see both every other player's current ratings
+(``apps.ratings.stats.rating_shown_to``) and their rating history (the
+delta, the scores, and the public engine config would let it solve for
+their rating at the match date). Otherwise ``match`` is null; the stored
+``delta`` is still shown.
+
+A player's stats (``get_player_stats``, issue #359) follow the player's
+``stats_visibility`` the same way, with the same 404. They count counted
+matches only, and average only the partner and opponent ratings the
+viewer may see, each mean with its reliability (``apps.ratings.stats``).
+Another Account gets only the ``singles`` and ``doubles`` keys (a doubles
+category names gender divisions, ADR 0024), and the means only while the
+player's match history is shown to it.
 
 Every rating comes with its reliability and ``demonstration: true``
 (``apps.ratings.schemas``).
@@ -30,10 +48,21 @@ and ``Cache-Control: no-store``. It returns times, an age, and versions
 only (``apps.ratings.freshness``, ADR 0069).
 """
 
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from django.conf import settings
-from django.db.models import QuerySet
+from django.db.models import (
+    Case,
+    CharField,
+    Exists,
+    F,
+    OuterRef,
+    Q,
+    QuerySet,
+    Value,
+    When,
+)
+from django.db.models.expressions import Combinable
 from django.http import Http404, HttpRequest
 from django.views.decorators.cache import never_cache
 from ninja import Router
@@ -41,23 +70,29 @@ from ninja.decorators import decorate_view
 from ninja.pagination import paginate
 
 from apps.matches.api import request_account
-from apps.matches.models import RatingFormat
-from apps.players.models import Player
+from apps.matches.models import MatchParticipant, MatchStatus, RatingFormat
+from apps.players.models import Player, Visibility
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
 from apps.ratings.freshness import rating_freshness
-from apps.ratings.models import RatingHistory, RatingState
-from apps.ratings.pagination import RatingHistoryPagination
+from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
+from apps.ratings.pagination import VISIBLE_MATCH, RatingHistoryPagination
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
     PlayerRatingsOut,
+    PlayerStatsOut,
     RatingHistoryItemOut,
     RatingStatusOut,
+    format_stats_out,
     rating_out,
 )
+from apps.ratings.stats import player_stats, rating_shown_to
 from config.api_errors import ErrorResponse
 from config.auth import account_auth
 from config.throttling import ClientIPThrottle, account_throttle
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
 
 router = Router(tags=["ratings"], auth=account_auth, throttle=account_throttle)
 # Public: no sign-in, throttled per client IP only.
@@ -119,6 +154,15 @@ def list_player_rating_history(
     Anyone else signed in sees it only when the player's rating history
     setting is signed-in players, and gets 404, as for an unknown code,
     when it is private or the player's Account is inactive.
+
+    A live update names the match behind it and the change it made. The
+    player always sees the match code. Anyone else sees it only for a
+    live update from a singles match that is confirmed now, while the
+    player's match history is shown to them and the opponent's current
+    ratings and rating history are both shown to them too; otherwise it
+    is null. A doubles match's
+    code is never shown to anyone else, since its rating format names the
+    players' gender divisions. A replay or removed row names neither.
     """
     viewer = request_account(request)
     player = get_by_public_code(
@@ -126,7 +170,99 @@ def list_player_rating_history(
     )
     if not player.privacy.visible_to("rating_history_visibility", viewer):
         raise Http404
-    return RatingHistory.objects.filter(player=player).order_by("-created_at", "-id")
+    return (
+        RatingHistory.objects.filter(player=player)
+        .annotate(**{VISIBLE_MATCH: _visible_match(player, viewer)})
+        .order_by("-created_at", "-id")
+    )
+
+
+def _visible_match(player: Player, viewer: "_User") -> Combinable:
+    """The match code of a history row as ``viewer`` may see it.
+
+    Only a live update row has a code, for every viewer: the database
+    lets a replay row name a Match, and the services never write one.
+    The player sees every live update's code. Another Account sees one
+    only as ``list_player_matches`` shows that match to it: while the
+    player's match history is shown to it, and only for a confirmed
+    match. And only for a singles match: a doubles match's rating format
+    names its players' gender divisions (ADR 0024), which the match
+    history would then tie to its four players. And only when it may see
+    both every other player's current ratings (``rating_shown_to``) and
+    their rating history: the delta and values, the scores, and the
+    public engine config would let it solve for their rating at the match
+    date. Current ratings and rating history are separate settings, so an
+    opponent may show one and hide the other.
+    """
+    live = Q(kind=RatingChangeKind.LIVE_UPDATE)
+    code = F("match__public_code")
+    if viewer.pk == player.account_id:
+        return Case(
+            When(live, then=code), default=Value(None), output_field=CharField()
+        )
+    if not player.privacy.visible_to("match_history_visibility", viewer):
+        return Value(None, output_field=CharField())
+    # Their current ratings and their rating history must both be shown
+    # to the viewer: the code dates a rating the delta lets it solve for.
+    history_shown = Q(player__account_id=viewer.pk) | Q(
+        player__privacy__rating_history_visibility=Visibility.SIGNED_IN
+    )
+    hidden_rating = (
+        MatchParticipant.objects.filter(match=OuterRef("match"))
+        .exclude(player=player)
+        .exclude(rating_shown_to(viewer) & history_shown)
+    )
+    return Case(
+        When(
+            live & ~Exists(hidden_rating),
+            match__status=MatchStatus.CONFIRMED,
+            match__rating_format=RatingFormat.SINGLES,
+            then=code,
+        ),
+        default=Value(None),
+        output_field=CharField(),
+    )
+
+
+@router.get(
+    "/{code}/stats",
+    response={200: PlayerStatsOut, 404: ErrorResponse},
+    operation_id="get_player_stats",
+)
+def get_player_stats(request: HttpRequest, code: PlayerCode) -> PlayerStatsOut:
+    """A player's stats in each rating format, from counted matches only.
+
+    Matches, wins, losses, games, and points, with points per game and the
+    share of points won, plus the mean current rating of the player's
+    partners and opponents in doubles formats, each with the mean
+    reliability of the same players: the OPEN standard requires any app
+    that shows an OPEN rating to show its reliability next to it. Every
+    rating is a demonstration rating while the engine is a demonstration
+    package. A doubles match counts under its own rating format and under
+    overall doubles. Only ratings the viewer may see go into a mean.
+
+    The player always sees their own stats, in every rating format.
+    Anyone else signed in sees them only when the player's stats setting
+    is signed-in players, and gets 404, as for an unknown code, when it is
+    private or the player's Account is inactive. They get singles and
+    overall doubles only, since mixed, men's, and women's doubles name the
+    players' gender divisions, and the means only when the player's match
+    history is shown to them.
+    """
+    viewer = request_account(request)
+    player = get_by_public_code(
+        Player.objects.select_related("account", "privacy"), code
+    )
+    if not player.privacy.visible_to("stats_visibility", viewer):
+        raise Http404
+    return PlayerStatsOut(
+        code=player.public_code,
+        demonstration=DEMONSTRATION_RATINGS,
+        stats={
+            key: format_stats_out(found)
+            for key, found in player_stats(player, viewer).items()
+        },
+    )
 
 
 @status_router.get(

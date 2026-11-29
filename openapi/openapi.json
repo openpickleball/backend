@@ -1445,7 +1445,7 @@
         "type": "object"
       },
       "ExportRatingHistoryItemOut": {
-        "description": "A rating change, with its reliability and ``demonstration: true``,\nplus the match that caused it, the change, and the stored detail.",
+        "description": "A rating change, with its reliability and ``demonstration: true``,\nplus the stored detail. The player's own data, so ``match`` always\nnames the causing match, whatever its format or status.",
         "properties": {
           "calculated_as_of": {
             "anyOf": [
@@ -2108,6 +2108,149 @@
           "message"
         ],
         "title": "FieldError",
+        "type": "object"
+      },
+      "FormatStatsOut": {
+        "description": "A player's stats in one rating format, from counted matches only.\n\nCounts, sums, and plain means of the stored game scores, and plain\nmeans of other players' stored current ratings, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage.",
+        "properties": {
+          "average_opponent_rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plain mean of the current ratings, in this rating format, of the opponents in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Another player gets it only when the player's match history is shown to them. Null when none counts, and always null for singles.",
+            "title": "Average Opponent Rating"
+          },
+          "average_opponent_reliability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plain mean of the OPEN-earned reliability, 0 to 100, of the same opponents whose ratings make the rating mean. Null exactly when that mean is null. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.",
+            "title": "Average Opponent Reliability"
+          },
+          "average_partner_rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plain mean of the current ratings, in this rating format, of the partners in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Another player gets it only when the player's match history is shown to them. Null when none counts, and always null for singles.",
+            "title": "Average Partner Rating"
+          },
+          "average_partner_reliability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plain mean of the OPEN-earned reliability, 0 to 100, of the same partners whose ratings make the rating mean. Null exactly when that mean is null. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.",
+            "title": "Average Partner Reliability"
+          },
+          "average_points_lost_per_game": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Points lost divided by games played. Null with no game.",
+            "title": "Average Points Lost Per Game"
+          },
+          "average_points_won_per_game": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Points won divided by games played. Null with no game.",
+            "title": "Average Points Won Per Game"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "games_played": {
+            "description": "Games played in those matches.",
+            "title": "Games Played",
+            "type": "integer"
+          },
+          "losses": {
+            "description": "Matches the other team won more games in.",
+            "title": "Losses",
+            "type": "integer"
+          },
+          "matches_played": {
+            "description": "Counted matches played.",
+            "title": "Matches Played",
+            "type": "integer"
+          },
+          "points_lost": {
+            "description": "Points the other team scored.",
+            "title": "Points Lost",
+            "type": "integer"
+          },
+          "points_won": {
+            "description": "Points the player's team scored.",
+            "title": "Points Won",
+            "type": "integer"
+          },
+          "points_won_percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "100 times points won divided by all points played. Null with no point.",
+            "title": "Points Won Percentage"
+          },
+          "wins": {
+            "description": "Matches the player's team won more games in.",
+            "title": "Wins",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "matches_played",
+          "wins",
+          "losses",
+          "games_played",
+          "points_won",
+          "points_lost",
+          "average_points_won_per_game",
+          "average_points_lost_per_game",
+          "points_won_percentage",
+          "average_partner_rating",
+          "average_opponent_rating",
+          "average_partner_reliability",
+          "average_opponent_reliability",
+          "demonstration"
+        ],
+        "title": "FormatStatsOut",
         "type": "object"
       },
       "GameOut": {
@@ -3747,6 +3890,40 @@
         "title": "PlayerSearchResult",
         "type": "object"
       },
+      "PlayerStatsOut": {
+        "description": "A player's stats, one entry per rating format with a counted match.\n\nA doubles match counts under its own rating format and under overall\ndoubles. Another player gets only ``singles`` and ``doubles``: mixed,\nmen's, and women's doubles name the players' gender divisions. Every\nrating is a demonstration rating while the engine is a\ndemonstration package.",
+        "properties": {
+          "code": {
+            "description": "The player's OPEN Code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "stats": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FormatStatsOut"
+            },
+            "description": "The player's stats keyed by rating format. Only the formats with a counted match appear; empty when none.",
+            "propertyNames": {
+              "$ref": "#/components/schemas/RatingFormat"
+            },
+            "title": "Stats",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "demonstration",
+          "stats"
+        ],
+        "title": "PlayerStatsOut",
+        "type": "object"
+      },
       "PlayerUpdateIn": {
         "additionalProperties": false,
         "description": "Changes to the signed-in Account's own Player.\n\nOnly the fields sent change. Null clears an optional text field\n(``city``, ``region``) and the home club. The birth year and month and the gender\ndivision are set once, when the Player is created, and cannot be sent\nhere (ADR 0023). Neither can the display name or the legal name: both\nare built from the first and last name given at signup, and the\nplayer changes only ``privacy.name_format`` (ADR 0062). ``privacy``\nchanges the settings it names. Unknown keys are refused.",
@@ -3943,8 +4120,20 @@
         "type": "string"
       },
       "RatingHistoryItemOut": {
-        "description": "One change to a player's rating in one rating format.\n\n``kind`` says what caused it: a live update from one match, a replay of\nthe ledger, or its removal by a replay that no longer produces it (the\nvalues are then the ones removed). The OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage.",
+        "description": "One change to a player's rating in one rating format.\n\n``kind`` says what caused it: a live update from one match, a replay of\nthe ledger, or its removal by a replay that no longer produces it (the\nvalues are then the ones removed). A live update names its match and\nthe change it made; a replay or removed row names neither. The OPEN\nstandard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage.",
         "properties": {
+          "delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The change the live update made to the rating, as the engine gave it. Null for a replay or removed row.",
+            "title": "Delta"
+          },
           "demonstration": {
             "const": true,
             "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
@@ -3970,6 +4159,18 @@
           },
           "kind": {
             "$ref": "#/components/schemas/RatingChangeKind"
+          },
+          "match": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The OPEN Code of the match behind a live update. Null for a replay or removed row. The player always sees it. Anyone else sees it only for a live update from a singles match that is confirmed now, while the player's match history is shown to them and the opponent's current ratings and rating history are both shown to them too; otherwise it is null. A doubles match's code is never shown to anyone else.",
+            "title": "Match"
           },
           "provisional": {
             "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay.",
@@ -4011,7 +4212,9 @@
           "established",
           "spec_version",
           "demonstration",
-          "recorded_at"
+          "recorded_at",
+          "match",
+          "delta"
         ],
         "title": "RatingHistoryItemOut",
         "type": "object"
@@ -10725,7 +10928,7 @@
     },
     "/api/v1/players/{code}/rating-history": {
       "get": {
-        "description": "Every change to a player's ratings, in every rating format, newest\nfirst.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. The player always sees their own history.\nAnyone else signed in sees it only when the player's rating history\nsetting is signed-in players, and gets 404, as for an unknown code,\nwhen it is private or the player's Account is inactive.",
+        "description": "Every change to a player's ratings, in every rating format, newest\nfirst.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. The player always sees their own history.\nAnyone else signed in sees it only when the player's rating history\nsetting is signed-in players, and gets 404, as for an unknown code,\nwhen it is private or the player's Account is inactive.\n\nA live update names the match behind it and the change it made. The\nplayer always sees the match code. Anyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nplayer's match history is shown to them and the opponent's current\nratings and rating history are both shown to them too; otherwise it\nis null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.",
         "operationId": "list_player_rating_history",
         "parameters": [
           {
@@ -10962,6 +11165,116 @@
           }
         ],
         "summary": "Get Player Ratings",
+        "tags": [
+          "ratings"
+        ]
+      }
+    },
+    "/api/v1/players/{code}/stats": {
+      "get": {
+        "description": "A player's stats in each rating format, from counted matches only.\n\nMatches, wins, losses, games, and points, with points per game and the\nshare of points won, plus the mean current rating of the player's\npartners and opponents in doubles formats, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. A doubles match counts under its own rating format and under\noverall doubles. Only ratings the viewer may see go into a mean.\n\nThe player always sees their own stats, in every rating format.\nAnyone else signed in sees them only when the player's stats setting\nis signed-in players, and gets 404, as for an unknown code, when it is\nprivate or the player's Account is inactive. They get singles and\noverall doubles only, since mixed, men's, and women's doubles name the\nplayers' gender divisions, and the means only when the player's match\nhistory is shown to them.",
+        "operationId": "get_player_stats",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "P-7K3M-QX9H"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "P-7K3M-QX9H"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerStatsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Player Stats",
         "tags": [
           "ratings"
         ]
