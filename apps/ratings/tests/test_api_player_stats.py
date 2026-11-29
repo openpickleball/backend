@@ -56,6 +56,8 @@ STATS_KEYS = {
     "points_won_percentage",
     "average_partner_rating",
     "average_opponent_rating",
+    "average_partner_reliability",
+    "average_opponent_reliability",
     "demonstration",
 }
 
@@ -255,6 +257,8 @@ def test_singles_wins_losses_games_and_points(player: Player, opponent: Player) 
         "points_won_percentage": pytest.approx(100 * 34 / 70),
         "average_partner_rating": None,
         "average_opponent_rating": None,
+        "average_partner_reliability": None,
+        "average_opponent_reliability": None,
         "demonstration": True,
     }
 
@@ -524,6 +528,8 @@ def test_means_with_no_game_or_point_are_null() -> None:
         points_lost=0,
         average_partner_rating=None,
         average_opponent_rating=None,
+        average_partner_reliability=None,
+        average_opponent_reliability=None,
     )
 
     assert found.average_points_won_per_game is None
