@@ -23,10 +23,12 @@ gets the same 404 as an unknown or malformed code. Only a live update's item
 names its Match (issue #359), and only when the viewer could find that
 Match in the player's match history (``list_player_matches``): always for
 the player; for another Account only while ``match_history_visibility``
-shows it to them, the Match is confirmed now, and it is a singles Match
-(a doubles Match's rating format names its players' gender divisions,
-ADR 0024). Otherwise ``match`` is
-null; the stored ``delta`` is still shown.
+shows it to them, the Match is confirmed now, it is a singles Match (a
+doubles Match's rating format names its players' gender divisions, ADR
+0024), and the viewer may see every other player's current rating in it
+(``apps.ratings.stats.rating_shown_to``; the delta, the scores, and the
+public engine config would let it solve for a hidden one). Otherwise
+``match`` is null; the stored ``delta`` is still shown.
 
 A player's stats (``get_player_stats``, issue #359) follow the player's
 ``stats_visibility`` the same way, with the same 404. They count counted
@@ -153,9 +155,12 @@ def list_player_rating_history(
     when it is private or the player's Account is inactive.
 
     A live update names the match behind it and the change it made. The
-    player always sees the match code. Anyone else sees it only when the
-    player's match history is shown to them and the match is confirmed;
-    otherwise it is null. A replay or removed row names neither.
+    player always sees the match code. Anyone else sees it only for a
+    live update from a singles match that is confirmed now, while the
+    player's match history is shown to them and the opponent's current
+    rating is shown to them too; otherwise it is null. A doubles match's
+    code is never shown to anyone else, since its rating format names the
+    players' gender divisions. A replay or removed row names neither.
     """
     viewer = request_account(request)
     player = get_by_public_code(
