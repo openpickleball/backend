@@ -4,11 +4,22 @@
 through config/__init__.py. Settings come from Django settings, under the
 CELERY_ prefix (see the Celery section of config/settings.py). Nothing
 here reads settings at import time.
+
+Logging (#66, ADR 0076): the ``setup_logging`` receiver applies
+``settings.LOGGING``, so worker and beat write the same JSON lines on
+stdout as the web process. With a receiver connected, Celery sets up no
+logging of its own and does not send stdout to a logger. The
+``task_prerun`` and ``task_postrun`` receivers put the running task's
+name, id, and queue on every record logged inside it.
 """
 
 import os
+from typing import Any
 
 from celery import Celery
+from celery.signals import setup_logging, task_postrun, task_prerun
+
+from config.logging import TaskContext, task_context
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
@@ -16,6 +27,42 @@ app = Celery("config")
 app.config_from_object("django.conf:settings", namespace="CELERY")
 # Finds a tasks module in each installed app.
 app.autodiscover_tasks()
+
+# The context tokens of the tasks running in this process, by task id, so
+# a nested eager task restores the outer task's context.
+_task_tokens: dict[str, Any] = {}
+
+
+@setup_logging.connect
+def configure_logging(**kwargs: Any) -> None:
+    """Apply Django's logging setup (``settings.LOGGING``), not Celery's."""
+    from django.conf import settings
+    from django.utils.log import configure_logging as django_configure_logging
+
+    django_configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
+
+
+@task_prerun.connect
+def set_task_context(
+    task_id: str | None = None, task: Any = None, **kwargs: Any
+) -> None:
+    if task_id is None or task is None:
+        return
+    delivery_info = getattr(task.request, "delivery_info", None) or {}
+    queue = delivery_info.get("routing_key")
+    context = TaskContext(
+        task_name=str(task.name),
+        task_id=str(task_id),
+        queue=queue if isinstance(queue, str) and queue else None,
+    )
+    _task_tokens[task_id] = task_context.set(context)
+
+
+@task_postrun.connect
+def reset_task_context(task_id: str | None = None, **kwargs: Any) -> None:
+    token = _task_tokens.pop(task_id, None) if task_id is not None else None
+    if token is not None:
+        task_context.reset(token)
 
 
 # Named explicitly: queued messages carry the name, so a rename or move
