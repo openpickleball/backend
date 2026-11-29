@@ -60,3 +60,104 @@ def test_a_trusted_logger_writes_info_records(
 def test_the_root_logger_is_at_warning() -> None:
     assert logging.getLogger().level == logging.WARNING
     assert logging.getLogger("oauthlib").level == logging.INFO
+
+
+# B. A message that quotes the record's own exception gets its class
+# name, and Celery's task lines name the exception's class only.
+
+EXC_TEXT = "player Ann Placeholder born 1990-04"
+
+
+def _assert_no_exception_text(entries: list[dict[str, Any]]) -> None:
+    text = json.dumps(entries)
+    assert "Ann Placeholder" not in text
+    assert "1990-04" not in text
+
+
+def test_a_task_failure_line_names_the_exception_class_only(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from config.celery import ping
+
+    def run() -> str:
+        raise ValueError(EXC_TEXT)
+
+    monkeypatch.setattr(ping, "run", run)
+    capsys.readouterr()
+
+    result = ping.apply(task_id="made-up-task-id", throw=False)
+
+    assert result.failed()
+    entries = [e for e in _lines(capsys) if e["logger"] == "celery.app.trace"]
+    assert len(entries) == 1
+    _assert_no_exception_text(entries)
+    assert entries[0]["exc_type"] == "ValueError"
+    assert entries[0]["message"].endswith(": ValueError")
+
+
+def test_a_task_retry_line_names_no_exception_text(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from celery.exceptions import Retry
+
+    from config.celery import ping
+
+    def run() -> str:
+        raise Retry(exc=ValueError(EXC_TEXT), when=5)
+
+    monkeypatch.setattr(ping, "run", run)
+    capsys.readouterr()
+
+    ping.apply(task_id="made-up-task-id", throw=False)
+
+    entries = [e for e in _lines(capsys) if e["logger"] == "celery.app.trace"]
+    assert len(entries) == 1
+    assert "retry:" in entries[0]["message"]
+    _assert_no_exception_text(entries)
+
+
+def test_logger_exception_quoting_its_exception_names_the_class(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    capsys.readouterr()
+    exc = ValueError(EXC_TEXT)
+    try:
+        raise exc
+    except ValueError:
+        logging.getLogger("config.made_up").exception("failed: %s", exc)
+        logging.getLogger("config.made_up").exception("failed: %r", exc)
+
+    entries = _lines(capsys)
+    _assert_no_exception_text(entries)
+    assert [e["message"] for e in entries] == [
+        "failed: ValueError",
+        "failed: ValueError",
+    ]
+
+
+def test_a_mapping_exc_that_is_an_exception_gives_its_class(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    capsys.readouterr()
+
+    logging.getLogger("celery.app.trace").warning(
+        "Task %(name)s rejected: %(exc)s",
+        {"name": "config.ping", "exc": KeyError(EXC_TEXT)},
+    )
+
+    (entry,) = _lines(capsys)
+    assert entry["message"] == "Task config.ping rejected: KeyError"
+
+
+def test_the_record_other_handlers_see_is_unchanged() -> None:
+    from config.logging import JsonFormatter
+
+    args = {"name": "config.ping", "exc": "ValueError('x')"}
+    record = logging.LogRecord(
+        "celery.app.trace", logging.INFO, "", 1, "Task %(name)s: %(exc)s", (args,), None
+    )
+
+    JsonFormatter().format(record)
+
+    assert record.args == args
+    assert record.getMessage() == "Task config.ping: ValueError('x')"
