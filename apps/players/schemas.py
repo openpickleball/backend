@@ -17,6 +17,7 @@ from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
 from apps.players.models import (
+    LEGAL_NAME_SET_ONCE_MESSAGE,
     SET_ONCE_CODE,
     SET_ONCE_MESSAGES,
     NameFormat,
@@ -111,6 +112,14 @@ class PrivacyIn(Schema):
     name_format: NameFormat | None = Field(None, description=_NAME_FORMAT)
 
 
+# The legal name is derived from the first and last name, not stored
+# (ADR 0070), but PATCH still refuses it as set once.
+_SET_ONCE_BODY_MESSAGES = {
+    **SET_ONCE_MESSAGES,
+    "legal_name": LEGAL_NAME_SET_ONCE_MESSAGE,
+}
+
+
 def _refuse_set_once(name: str) -> BeforeValidator:
     """Refuse any value sent for ``name``, a field set once, at create.
 
@@ -119,7 +128,7 @@ def _refuse_set_once(name: str) -> BeforeValidator:
     """
 
     def refuse(value: object) -> object:
-        raise PydanticCustomError(SET_ONCE_CODE, SET_ONCE_MESSAGES[name])
+        raise PydanticCustomError(SET_ONCE_CODE, _SET_ONCE_BODY_MESSAGES[name])
 
     return BeforeValidator(refuse)
 

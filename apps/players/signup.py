@@ -6,10 +6,12 @@ exists (ADR 0017, ADR 0019, ADR 0022). The signup view holds them in the session
 bound to the new Account (``hold_signup_details``), and the Player create
 endpoint (#124) reads them (``peek_signup_details``) and takes them once
 the Player exists (``take_signup_details``). The session never holds a
-day of birth or a raw gender (ADR 0009). The names are held as one legal
-name, "First Last", with the first name, so the Player create endpoint
-can start a player aged 13 to 17 with the display name "First L."
-(ADR 0022). The hold also carries the version of each legal agreement the
+day of birth or a raw gender (ADR 0009). The names are held as the first
+and last name, so the Player create endpoint can start a player aged 13
+to 17 with the display name "First L." (ADR 0022); the legal name is
+derived from them (ADR 0070). A hold in the shape used before that (one
+legal name and the first name) is refused like a malformed one, so the
+Player create endpoint asks for the names in its body. The hold also carries the version of each legal agreement the
 signup accepted (ADR 0026), which the signup view records for the new
 Account.
 
@@ -55,22 +57,16 @@ def refuse_signup(session: "SessionBase") -> None:
 
 @dataclass(frozen=True)
 class SignupDetails:
-    """A signup's birth year and month, gender division, legal name
-    ("First Last"), city and region (empty when not given), and first
-    name (the start of the legal name)."""
+    """A signup's birth year and month, gender division, first and last
+    name, and city and region (empty when not given)."""
 
     birth_year: int
     birth_month: int
     gender_division: str
-    legal_name: str
+    first_name: str
+    last_name: str
     city: str
     region: str
-    first_name: str
-
-    @property
-    def last_name(self) -> str:
-        """The legal name after the first name and its space."""
-        return self.legal_name[len(self.first_name) + 1 :]
 
 
 def hold_signup_details(
@@ -92,10 +88,10 @@ def hold_signup_details(
         "year": details.birth_year,
         "month": details.birth_month,
         "gender_division": details.gender_division,
-        "legal_name": details.legal_name,
+        "first_name": details.first_name,
+        "last_name": details.last_name,
         "city": details.city,
         "region": details.region,
-        "first_name": details.first_name,
     }
     if agreements is not None:
         held["agreements"] = dict(agreements)
@@ -108,7 +104,8 @@ def peek_signup_details(
     """The details held for ``account``, left in the session.
 
     None when nothing is held, it is held for another Account (or none),
-    or the held value is malformed. The Player create endpoint reads them
+    or the held value is malformed, the old shape (a legal name and the
+    first name, no last name, ADR 0070) included. The Player create endpoint reads them
     first and takes them only once the Player exists, so a create that
     fails keeps them for a retry.
     """
@@ -125,28 +122,23 @@ def peek_signup_details(
         return None
     if not isinstance(division, str) or division not in GenderDivision.values:
         return None
-    legal_name, city, region = (held.get(k) for k in ("legal_name", "city", "region"))
-    if not isinstance(legal_name, str) or not legal_name:
-        return None
-    if not isinstance(city, str) or not isinstance(region, str):
-        return None
-    first_name = held.get("first_name")
+    first_name, last_name, city, region = (
+        held.get(k) for k in ("first_name", "last_name", "city", "region")
+    )
     if not isinstance(first_name, str) or not first_name:
         return None
-    # The legal name is "First Last": the first name, a space, and more.
-    if (
-        not legal_name.startswith(f"{first_name} ")
-        or len(legal_name) <= len(first_name) + 1
-    ):
+    if not isinstance(last_name, str) or not last_name:
+        return None
+    if not isinstance(city, str) or not isinstance(region, str):
         return None
     return SignupDetails(
         birth_year=year,
         birth_month=month,
         gender_division=division,
-        legal_name=legal_name,
+        first_name=first_name,
+        last_name=last_name,
         city=city,
         region=region,
-        first_name=first_name,
     )
 
 

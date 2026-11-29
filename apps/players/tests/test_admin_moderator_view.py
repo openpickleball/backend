@@ -36,8 +36,12 @@ def _moderator() -> User:
 
 
 def _player() -> Player:
+    first, last = LEGAL_NAME.split(" ", 1)
     player: Player = PlayerFactory.create(
-        legal_name=LEGAL_NAME,
+        first_name=first,
+        last_name=last,
+        # Shown on the pages, so not the legal name.
+        display_name="Odalys M.",
         birth_year=BIRTH_YEAR,
         birth_month=11,
         gender_division="womens",

@@ -186,7 +186,8 @@ def test_the_email_names_no_player(
     players = [
         PlayerFactory.create(
             display_name=f"Quillon Made-up {letter}.",
-            legal_name=f"Quillon Made-up {letter}one",
+            first_name="Quillon",
+            last_name=f"Made-up {letter}one",
         )
         for letter in "WXYZ"
     ]

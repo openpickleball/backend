@@ -30,7 +30,8 @@ PERSONAL = frozenset({"legal_name", "birth_year", "birth_month", "gender_divisio
 OWN_PLAYER_OPERATIONS = frozenset(
     {"create_my_player", "get_my_player", "update_my_player", "download_data_export"}
 )
-LEGAL_NAME = "Orvanthe Made-up Legal"
+FIRST_NAME, LAST_NAME = "Orvanthe", "Made-up Legal"
+LEGAL_NAME = f"{FIRST_NAME} {LAST_NAME}"
 
 
 def _documents() -> list[dict[str, Any]]:
@@ -104,7 +105,10 @@ def test_the_own_player_operations_are_the_only_ones(index: int) -> None:
 def viewer_and_player() -> tuple[Client, str]:
     cache.clear()
     player = PlayerFactory.create(
-        legal_name=LEGAL_NAME, display_name="Orvanthe M.", gender_division="womens"
+        first_name=FIRST_NAME,
+        last_name=LAST_NAME,
+        display_name="Orvanthe M.",
+        gender_division="womens",
     )
     client = Client()
     client.force_login(UserFactory.create())
@@ -146,7 +150,7 @@ def test_allauth_session_payload_has_no_personal_data(kind: str) -> None:
     EmailAddress.objects.create(
         user=account, email=account.email, verified=True, primary=True
     )
-    PlayerFactory.create(account=account, legal_name=LEGAL_NAME)
+    PlayerFactory.create(account=account, first_name=FIRST_NAME, last_name=LAST_NAME)
     session = HeadlessSession(kind)
 
     login = session.login(account.email)

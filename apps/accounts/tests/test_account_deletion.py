@@ -105,7 +105,9 @@ def test_an_account_nothing_protects_is_hard_deleted() -> None:
 
 def test_a_player_in_the_ledger_is_kept_with_its_personal_data_cleared() -> None:
     account = _account_with_rows()
-    player = PlayerFactory.create(account=account, legal_name="Made Up Name")
+    player = PlayerFactory.create(
+        account=account, first_name="Made", last_name="Up Name"
+    )
     match = _played(player)
     pk, code = account.pk, player.public_code
 
@@ -141,7 +143,9 @@ def test_a_player_in_the_ledger_is_kept_with_its_personal_data_cleared() -> None
 
 def test_no_audit_event_holds_the_deleted_values() -> None:
     account = _account_with_rows()
-    player = PlayerFactory.create(account=account, legal_name="Made Up Name")
+    player = PlayerFactory.create(
+        account=account, first_name="Made", last_name="Up Name"
+    )
     _played(player)
     values = [account.email, player.display_name, player.legal_name, player.city]
 
@@ -464,7 +468,6 @@ def test_the_underage_action_records_its_event_with_the_field_names() -> None:
             "gender_division",
             "home_club",
             "last_name",
-            "legal_name",
             "region",
         ],
     }

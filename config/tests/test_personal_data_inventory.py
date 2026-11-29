@@ -126,5 +126,5 @@ def test_every_installed_model_is_checked() -> None:
     assert {"players.Player", "mfa.Authenticator", "sessions.Session"} <= labels
     player = next(e for e in installed_models() if e.label == "players.Player")
     assert player.first_party
-    assert "legal_name" in player.fields
+    assert "first_name" in player.fields
     assert "id" not in player.fields

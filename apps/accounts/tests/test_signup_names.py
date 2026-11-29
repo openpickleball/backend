@@ -22,6 +22,7 @@ from apps.accounts.tests.headless import (
     SESSION_EMAIL,
     SIGNUP_FULL_NAME,
     SIGNUP_LOCATION,
+    SIGNUP_NAMES,
     HeadlessSession,
 )
 from apps.emails.models import QueuedEmail
@@ -157,7 +158,7 @@ def test_a_full_name_at_the_display_name_limit_signs_up(base: str) -> None:
 
     assert response.status_code == 401
     held = session.store()[SIGNUP_DETAILS_SESSION_KEY]
-    assert held["legal_name"] == f"{'A' * 31} {'B' * 32}"
+    assert (held["first_name"], held["last_name"]) == ("A" * 31, "B" * 32)
 
 
 @pytest.mark.parametrize("base", CLIENTS)
@@ -210,7 +211,7 @@ def test_an_under_13_signup_with_valid_names_holds_nothing(base: str) -> None:
 
 
 @pytest.mark.parametrize("base", CLIENTS)
-def test_signup_holds_first_last_as_the_legal_name_with_the_place(
+def test_signup_holds_the_first_and_last_name_with_the_place(
     base: str,
 ) -> None:
     session = HeadlessSession(base)
@@ -223,7 +224,10 @@ def test_signup_holds_first_last_as_the_legal_name_with_the_place(
     account = get_user_model()._default_manager.get_by_natural_key(SESSION_EMAIL)
     held = session.store()[SIGNUP_DETAILS_SESSION_KEY]
     assert held["account"] == account.pk
-    assert held["legal_name"] == SIGNUP_FULL_NAME
+    assert (held["first_name"], held["last_name"]) == (
+        SIGNUP_NAMES["first_name"],
+        SIGNUP_NAMES["last_name"],
+    )
     assert (held["city"], held["region"]) == ("Lakeview", SIGNUP_LOCATION["region"])
 
 
@@ -237,7 +241,10 @@ def test_the_city_and_region_are_optional(base: str, value: object) -> None:
     assert response.status_code == 401
     held = session.store()[SIGNUP_DETAILS_SESSION_KEY]
     assert (held["city"], held["region"]) == ("", "")
-    assert held["legal_name"] == SIGNUP_FULL_NAME
+    assert (held["first_name"], held["last_name"]) == (
+        SIGNUP_NAMES["first_name"],
+        SIGNUP_NAMES["last_name"],
+    )
 
 
 @pytest.mark.parametrize("base", CLIENTS)
@@ -251,7 +258,10 @@ def test_a_taken_address_holds_the_names_with_no_account(base: str) -> None:
     assert response.status_code == 401
     held = session.store()[SIGNUP_DETAILS_SESSION_KEY]
     assert held["account"] is None
-    assert held["legal_name"] == SIGNUP_FULL_NAME
+    assert (held["first_name"], held["last_name"]) == (
+        SIGNUP_NAMES["first_name"],
+        SIGNUP_NAMES["last_name"],
+    )
     assert (held["city"], held["region"]) == (
         SIGNUP_LOCATION["city"],
         SIGNUP_LOCATION["region"],

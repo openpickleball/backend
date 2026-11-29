@@ -137,7 +137,8 @@ def test_the_task_gets_only_the_row_id(
 def test_the_build_stores_encrypted_json_and_mails_the_link(
     django_capture_on_commit_callbacks: Any,
 ) -> None:
-    player = PlayerFactory.create(legal_name=LEGAL_NAME)
+    first, last = LEGAL_NAME.split(" ", 1)
+    player = PlayerFactory.create(first_name=first, last_name=last)
     account = player.account
 
     key = _built(account, django_capture_on_commit_callbacks)

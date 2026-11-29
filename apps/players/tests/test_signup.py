@@ -1,7 +1,7 @@
 """The signup details held in the session (issues #114, #215, #221).
 
-Signup holds the birth year and month, the gender division, the legal
-name, and the city and region, bound to the new Account, until the Player
+Signup holds the birth year and month, the gender division, the first
+and last name, and the city and region, bound to the new Account, until the Player
 create endpoint takes them. Made-up names only.
 """
 
@@ -31,10 +31,10 @@ DETAILS = SignupDetails(
     birth_year=2000,
     birth_month=4,
     gender_division="mens",
-    legal_name="Sam Quillfeather",
+    first_name="Sam",
+    last_name="Quillfeather",
     city="Lakeview",
     region="",
-    first_name="Sam",
 )
 # A well-formed hold for Account 7, which the malformed cases change.
 HELD = {
@@ -42,10 +42,10 @@ HELD = {
     "year": 2000,
     "month": 4,
     "gender_division": "mens",
-    "legal_name": "Sam Quillfeather",
+    "first_name": "Sam",
+    "last_name": "Quillfeather",
     "city": "Lakeview",
     "region": "",
-    "first_name": "Sam",
 }
 
 
@@ -128,17 +128,22 @@ def test_peek_hands_nothing_to_another_account_or_nobody() -> None:
         {**HELD, "gender_division": None},
         # A hold from before #221, with no name or place.
         {"account": 7, "year": 2000, "month": 4, "gender_division": "mens"},
-        {**HELD, "legal_name": ""},
-        {**HELD, "legal_name": None},
-        {**HELD, "legal_name": 5},
+        # A hold from before #389: one legal name and the first name.
+        {
+            **{k: v for k, v in HELD.items() if k != "last_name"},
+            "legal_name": "Sam Quillfeather",
+        },
+        {k: v for k, v in HELD.items() if k != "last_name"},
+        {**HELD, "last_name": ""},
+        {**HELD, "last_name": None},
+        {**HELD, "last_name": 5},
         {k: v for k, v in HELD.items() if k != "city"},
         {**HELD, "city": None},
         {**HELD, "region": 5},
         {k: v for k, v in HELD.items() if k != "first_name"},
         {**HELD, "first_name": ""},
         {**HELD, "first_name": None},
-        {**HELD, "first_name": "Samuel"},
-        {**HELD, "first_name": "Sam Quillfeather"},
+        {**HELD, "first_name": 5},
     ],
 )
 def test_peek_ignores_a_malformed_value(held: dict[str, object]) -> None:

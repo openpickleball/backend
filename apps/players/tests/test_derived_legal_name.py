@@ -63,7 +63,9 @@ def test_update_profile_refuses_the_legal_name_before_any_write() -> None:
 
     stored = Player.objects.get(pk=player.pk)
     assert (stored.first_name, stored.last_name) == ("Wren", "Tallowmere")
-    assert not AuditEvent.objects.filter(action=AuditAction.PROFILE_CHANGE).exists()
+    assert not AuditEvent.objects.filter(
+        action=AuditAction.PLAYER_PROFILE_CHANGE
+    ).exists()
 
 
 @pytest.mark.django_db

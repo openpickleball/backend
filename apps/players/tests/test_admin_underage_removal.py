@@ -49,8 +49,9 @@ def _moderator() -> User:
 
 
 def _player(*, played: bool = True) -> Player:
+    first, last = LEGAL_NAME.split(" ", 1)
     player: Player = PlayerFactory.create(
-        display_name=DISPLAY_NAME, legal_name=LEGAL_NAME
+        display_name=DISPLAY_NAME, first_name=first, last_name=last
     )
     if played:
         others = [PlayerFactory.create() for _ in range(3)]
@@ -136,6 +137,7 @@ def test_a_post_removes_a_kept_player_and_returns_to_its_page(client: Client) ->
     assert response["Location"] == _change(player)
     player.refresh_from_db()
     assert player.display_name == DELETED_PLAYER_NAME
+    assert (player.first_name, player.last_name) == (None, None)
     assert player.legal_name == ""
     assert player.account.is_active is False
     [event] = _events()

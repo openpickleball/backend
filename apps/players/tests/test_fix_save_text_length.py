@@ -1,8 +1,8 @@
 """Player.save() checks the encrypted text fields' type and length
 (issue #115, ADR 0046).
 
-Their columns are text now, so the database no longer limits a legal
-name to 200 characters or a gender division to 8. save() refuses a
+Their columns are text now, so the database no longer limits a first or
+last name to 64 characters or a gender division to 8. save() refuses a
 value that is not text or is too long, with a fixed message that never
 holds the value.
 """
@@ -36,10 +36,11 @@ def _text(error: ValidationError) -> str:
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        ("legal_name", MARKER * 21),
-        ("legal_name", "x" * 500),
-        ("legal_name", 5),
-        ("legal_name", b"bytes"),
+        ("first_name", MARKER * 7),
+        ("first_name", "x" * 500),
+        ("first_name", 5),
+        ("last_name", b"bytes"),
+        ("last_name", MARKER * 7),
         ("gender_division", 7),
     ],
 )
@@ -54,23 +55,23 @@ def test_save_refuses_a_long_or_non_text_value(field: str, value: object) -> Non
     assert not Player.objects.exists()
 
 
-def test_an_update_fields_save_naming_legal_name_refuses_a_long_one() -> None:
-    player = _new()
+def test_an_update_fields_save_naming_last_name_refuses_a_long_one() -> None:
+    player = _new(first_name="Made", last_name="Up")
     player.save()
-    player.legal_name = "x" * 201
+    player.last_name = "x" * 65
 
     with pytest.raises(ValidationError) as caught:
-        player.save(update_fields=["legal_name"])
+        player.save(update_fields=["last_name"])
 
-    assert set(caught.value.message_dict) == {"legal_name"}
+    assert set(caught.value.message_dict) == {"last_name"}
     player.refresh_from_db()
-    assert player.legal_name == ""
+    assert player.last_name == "Up"
 
 
-def test_a_legal_name_at_the_limit_saves() -> None:
-    player = _new(legal_name="x" * 200)
+def test_a_last_name_at_the_limit_saves() -> None:
+    player = _new(first_name="Made", last_name="x" * 64)
 
     player.save()
 
     player.refresh_from_db()
-    assert player.legal_name == "x" * 200
+    assert player.last_name == "x" * 64

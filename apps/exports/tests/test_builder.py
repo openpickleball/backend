@@ -132,7 +132,8 @@ def test_account_addresses_sessions_mfa_and_agreements() -> None:
 
 
 def test_the_profile_has_the_players_own_decrypted_fields() -> None:
-    player = PlayerFactory.create(legal_name=LEGAL_NAME, birth_month=4)
+    first, last = LEGAL_NAME.split(" ", 1)
+    player = PlayerFactory.create(first_name=first, last_name=last, birth_month=4)
 
     profile = _json(build_export(player.account))["profile"]
 
@@ -151,8 +152,14 @@ def test_the_profile_has_the_players_own_decrypted_fields() -> None:
 
 def test_matches_show_other_players_only_as_match_responses_do() -> None:
     player = PlayerFactory.create()
+    first, last = OTHER_LEGAL_NAME.split(" ", 1)
     other = PlayerFactory.create(
-        legal_name=OTHER_LEGAL_NAME, city=OTHER_CITY, region=OTHER_REGION
+        first_name=first,
+        last_name=last,
+        # Shown in matches, so not the legal name.
+        display_name="Zephyrine M.",
+        city=OTHER_CITY,
+        region=OTHER_REGION,
     )
     match = _self_match([player, other], date(2026, 5, 1))
     gone = PlayerFactory.create()

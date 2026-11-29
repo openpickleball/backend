@@ -92,7 +92,7 @@ from django.utils import timezone
 from django.utils.decorators import method_decorator
 
 from apps.accounts.agreements import current_versions, record_acceptance
-from apps.accounts.forms import SignupAgeForm, SignupBirthForm, signup_full_name
+from apps.accounts.forms import SignupAgeForm, SignupBirthForm
 from apps.accounts.lockout import LockoutAnswers429
 from apps.accounts.mfa_views import (
     AuthenticateView,
@@ -270,12 +270,10 @@ class SignupInput(BaseSignupInput):
                 birth_year=cleaned["birth_year"],
                 birth_month=cleaned["birth_month"],
                 gender_division=cleaned["gender_division"],
-                legal_name=signup_full_name(
-                    cleaned["first_name"], cleaned["last_name"]
-                ),
+                first_name=cleaned["first_name"],
+                last_name=cleaned["last_name"],
                 city=cleaned["city"],
                 region=cleaned["region"],
-                first_name=cleaned["first_name"],
             )
             hold_signup_details(session, user, details, versions)
         return user, response

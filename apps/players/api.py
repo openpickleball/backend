@@ -396,8 +396,8 @@ class _NewProfile(TypedDict):
 def _profile_from_hold(details: SignupDetails) -> _NewProfile:
     """``create_player``'s values from the details held at signup.
 
-    ``create_player`` builds the legal name ("First Last") and the display
-    name from the held first and last name: "First Last" for an adult,
+    ``create_player`` builds the display name from the held first and last
+    name (the legal name is derived from them, ADR 0070): "First Last" for an adult,
     "First L." for a player aged 13 to 17 (ADR 0062).
     """
     return {

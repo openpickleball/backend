@@ -57,14 +57,19 @@ def test_privacy_player_bad_id(bad: object) -> None:
 
 def test_encrypted_fields_name_no_value() -> None:
     player = Player.objects.get(pk=PlayerFactory.create().pk)
-    player.legal_name = MARKER * 30
+    player.first_name = MARKER * 30
+    player.last_name = MARKER * 30
     player.birth_year = MARKER
     player.birth_month = MARKER
     player.gender_division = MARKER
 
     messages = _messages(player)
 
-    assert {"legal_name", "birth_year", "birth_month", "gender_division"} <= set(
-        messages
-    )
+    assert {
+        "first_name",
+        "last_name",
+        "birth_year",
+        "birth_month",
+        "gender_division",
+    } <= set(messages)
     assert MARKER not in _text(messages)

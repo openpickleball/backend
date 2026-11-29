@@ -3,8 +3,8 @@
 Only the player changes their own Player (ADR 0009). The birth year and
 month and the gender division are set once, when the Player is created:
 ``update_profile`` refuses them (ADR 0023). So are the first and last
-name, and the display name and legal name are built from them: the player
-changes only ``name_format``, through ``update_privacy``, which rebuilds the
+name, and the display name is built from them (the legal name is derived
+from them, ADR 0070): the player changes only ``name_format``, through ``update_privacy``, which rebuilds the
 display name (issue #354, ADR 0062). ``update_profile`` and
 ``update_privacy`` refuse any other actor before writing anything. Each
 change records one Audit Event in the same transaction. A profile change
@@ -37,17 +37,17 @@ from apps.players.models import (
     has_visible_character,
     normalize_input,
 )
-from apps.players.names import display_name_for, full_name
+from apps.players.names import display_name_for
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
 # Every profile field. ``update_profile`` refuses the set-once ones among
-# them (``SET_ONCE_FIELDS``, which hold the display name and legal name
-# too) before anything else (ADR 0023, ADR 0062).
+# them (``SET_ONCE_FIELDS``, which hold the display name too) before
+# anything else (ADR 0023, ADR 0062). The legal name is not a field: it is
+# derived from the first and last name (ADR 0070).
 PROFILE_FIELDS: tuple[str, ...] = (
     "display_name",
-    "legal_name",
     "birth_year",
     "birth_month",
     "gender_division",
@@ -163,8 +163,8 @@ def create_player(
     player under 13 on the age limit date (``apps.players.age``), when
     the Account already has a Player, or when the stored Account is gone
     or inactive (read under its lock). ``first_name`` and ``last_name``
-    are required (issue #354, ADR 0062): the legal name is "First Last",
-    and the display name is built from them and the starting
+    are required (issue #354, ADR 0062): the legal name is derived from
+    them ("First Last", ADR 0070), and the display name is built from them and the starting
     ``name_format``. ``gender_division`` is required, ``mens`` or
     ``womens`` (issue #215). None for an optional text field means empty.
     A player aged 13 to 17 starts with every privacy setting ``PRIVATE``
@@ -194,7 +194,6 @@ def create_player(
         player = Player(
             account=account,
             display_name=display_name_for(first, last, name_format),
-            legal_name=full_name(first, last),
             first_name=first,
             last_name=last,
             birth_year=birth_year,

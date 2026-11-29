@@ -2,8 +2,9 @@
 and an under-13 removal (issue #190, ADR 0059).
 
 Staff with ``players.view_player`` see a Player's OPEN Code, display
-name, and city and region. The legal name, birth year and month, and
-gender division show only as "Hidden": they are never listed, searched,
+name, and city and region. The legal name (derived from the stored first
+and last name, ADR 0070), birth year and month, and gender division show
+only as "Hidden": they are never listed, searched,
 filtered, or sorted on. The Account (shown as its email) shows only to
 an Account with ``players.view_personal_data``, and "Hidden" to anyone
 else, moderators included (ADR 0059). An Account that also has
@@ -55,11 +56,19 @@ from apps.players.underage import (
 
 VIEW_PERSONAL_DATA_PERMISSION = "players.view_personal_data"
 HIDDEN = "Hidden"
-# The fields a reveal shows, as the Audit Event names them.
+# The fields a reveal shows, as the Audit Event names them. ``legal_name``
+# is not stored: the reveal shows it derived from the first and last name
+# (ADR 0070), and the event keeps its name.
 REVEALED_FIELDS = ("birth_month", "birth_year", "gender_division", "legal_name")
-# Encrypted too, and never shown: the legal name the reveal shows is the
-# same first and last name joined (ADR 0062).
-_UNSHOWN_ENCRYPTED_FIELDS = ("first_name", "last_name")
+# The encrypted fields the list and detail pages never load: the reveal
+# reads them on access.
+_DEFERRED_ENCRYPTED_FIELDS = (
+    "birth_month",
+    "birth_year",
+    "gender_division",
+    "first_name",
+    "last_name",
+)
 
 
 @admin.register(Player)
@@ -89,11 +98,7 @@ class PlayerAdmin(admin.ModelAdmin[Player]):
         # Never load the encrypted fields for the list or the detail page,
         # which show none of them: a row no configured key decrypts must
         # not break the page. The reveal reads them on access.
-        return (
-            super()
-            .get_queryset(request)
-            .defer(*REVEALED_FIELDS, *_UNSHOWN_ENCRYPTED_FIELDS)
-        )
+        return super().get_queryset(request).defer(*_DEFERRED_ENCRYPTED_FIELDS)
 
     def _shown_fields(self, request: HttpRequest) -> tuple[str, ...]:
         # The Account renders as its email (User.__str__): only an Account

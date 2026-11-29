@@ -127,10 +127,10 @@ def test_signup_session_holds_no_birthdate_or_raw_gender() -> None:
         "year",
         "month",
         "gender_division",
-        "legal_name",
+        "first_name",
+        "last_name",
         "city",
         "region",
-        "first_name",
         "agreements",
     }
     assert all(isinstance(held[key], int) for key in ("year", "month"))
