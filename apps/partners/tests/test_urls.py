@@ -7,7 +7,10 @@ from django.test import Client
 from django.urls import reverse
 from oauth2_provider.models import get_access_token_model
 
-from apps.partners.tests.factories import PartnerApplicationFactory
+from apps.partners.tests.factories import (
+    PartnerApplicationFactory,
+    approved_application,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -27,11 +30,11 @@ def test_token_and_revoke_names_resolve() -> None:
 
 
 def test_client_credentials_gets_a_token(client: Client) -> None:
-    application = PartnerApplicationFactory.create(client_secret=RAW_SECRET)
+    application = approved_application(client_secret=RAW_SECRET)
 
     response = client.post(
         TOKEN_URL,
-        {"grant_type": "client_credentials"},
+        {"grant_type": "client_credentials", "scope": "ratings:read"},
         HTTP_AUTHORIZATION=_basic(application.client_id, RAW_SECRET),
     )
 
@@ -66,10 +69,10 @@ def test_unknown_client_is_refused(client: Client) -> None:
 
 
 def test_revoke_token_is_routed(client: Client) -> None:
-    application = PartnerApplicationFactory.create(client_secret=RAW_SECRET)
+    application = approved_application(client_secret=RAW_SECRET)
     token = client.post(
         TOKEN_URL,
-        {"grant_type": "client_credentials"},
+        {"grant_type": "client_credentials", "scope": "ratings:read"},
         HTTP_AUTHORIZATION=_basic(application.client_id, RAW_SECRET),
     ).json()["access_token"]
     tokens = get_access_token_model().objects.filter(application=application)

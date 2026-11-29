@@ -108,12 +108,29 @@ def test_a_revoked_refresh_token_stays_for_reuse_detection() -> None:
         user=account,
         application=application,
         token="made-up-refresh",
-        revoked=timezone.now() - timedelta(days=30),
+        revoked=timezone.now() - timedelta(days=29),
     )
 
     tasks.clear_expired_tokens.delay().get()
 
     assert RefreshToken.objects.filter(pk=refresh.pk).exists()
+
+
+@pytest.mark.django_db
+def test_a_revoked_refresh_token_past_its_lifetime_is_deleted() -> None:
+    """OAUTH_REFRESH_TOKEN_EXPIRE_DAYS (default 30) bounds how long it stays (#28)."""
+    application = _application()
+    account = UserFactory.create()
+    refresh = RefreshToken.objects.create(
+        user=account,
+        application=application,
+        token="made-up-refresh",
+        revoked=timezone.now() - timedelta(days=31),
+    )
+
+    tasks.clear_expired_tokens.delay().get()
+
+    assert not RefreshToken.objects.filter(pk=refresh.pk).exists()
 
 
 class MadeUpError(Exception):

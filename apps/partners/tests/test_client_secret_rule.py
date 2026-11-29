@@ -7,7 +7,7 @@ from django.contrib.auth.hashers import check_password, make_password
 from django.test import Client
 
 from apps.partners.models import PartnerApplication
-from apps.partners.tests.factories import PartnerApplicationFactory
+from apps.partners.tests.factories import PartnerApplicationFactory, approve
 
 pytestmark = pytest.mark.django_db
 
@@ -24,7 +24,7 @@ def _token(client: Client, client_id: str, secret: str) -> int:
     pair = base64.b64encode(f"{client_id}:{secret}".encode()).decode()
     response = client.post(
         "/oauth/token/",
-        {"grant_type": "client_credentials"},
+        {"grant_type": "client_credentials", "scope": "ratings:read"},
         HTTP_AUTHORIZATION=f"Basic {pair}",
     )
     return response.status_code
@@ -61,7 +61,7 @@ def test_blank_rotation_is_refused() -> None:
 
 
 def test_raw_rotation_is_hashed_and_written(client: Client) -> None:
-    application = PartnerApplicationFactory.create(client_secret=RAW_SECRET)
+    application = approve(PartnerApplicationFactory.create(client_secret=RAW_SECRET))
     loaded = PartnerApplication.objects.get(pk=application.pk)
     new_secret = "made-up-rotated-secret-for-tests"
 
@@ -85,7 +85,7 @@ def test_hash_shaped_value_on_loaded_row_is_not_written() -> None:
 
 
 def test_new_raw_secret_on_loaded_row_replaces_the_old(client: Client) -> None:
-    application = PartnerApplicationFactory.create(client_secret=RAW_SECRET)
+    application = approve(PartnerApplicationFactory.create(client_secret=RAW_SECRET))
     loaded = PartnerApplication.objects.get(pk=application.pk)
     new_secret = "made-up-rotated-secret-for-tests"
 

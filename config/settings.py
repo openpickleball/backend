@@ -775,6 +775,11 @@ OAUTH2_PROVIDER = {
     # scopes: none is given by default.
     "SCOPES": {scope.value: text for scope, text in SCOPE_DESCRIPTIONS.items()},
     "DEFAULT_SCOPES": [],
+    "SCOPES_BACKEND_CLASS": "apps.partners.oauth.PartnerScopes",
+    "OAUTH2_VALIDATOR_CLASS": "apps.partners.oauth.PartnerOAuth2Validator",
+    # The device grant is not issued. django-oauth-toolkit's default hook
+    # here looks up the device code before the client authenticates.
+    "OAUTH_PRE_TOKEN_VALIDATION": [],
     "ACCESS_TOKEN_EXPIRE_SECONDS": OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS,
     "REFRESH_TOKEN_EXPIRE_SECONDS": OAUTH_REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
     "REFRESH_TOKEN_GRACE_PERIOD_SECONDS": 0,
