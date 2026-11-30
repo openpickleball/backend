@@ -83,6 +83,11 @@ def _invite_key(organizer: Organizer, admin: User, email: str, role: str) -> str
     return body.split("/organizer/invites/")[1].split()[0]
 
 
+def _after(event: AuditEvent) -> dict[str, object]:
+    assert isinstance(event.after, dict)
+    return event.after
+
+
 def _events(action: str) -> list[AuditEvent]:
     return list(AuditEvent.objects.filter(action=action).order_by("pk"))
 
@@ -275,6 +280,7 @@ def test_flags_outside_the_window_do_not_count() -> None:
 
 def test_flags_before_the_current_verification_do_not_count() -> None:
     organizer = verified_organizer()
+    assert organizer.verified_at is not None
     _flags(organizer, 3, at=organizer.verified_at - timedelta(minutes=1))
 
     assert open_flag_rereviews() == 0
@@ -344,8 +350,8 @@ def test_a_moderator_clears_one_with_a_reason_and_one_event() -> None:
     assert event.actor_user_id == moderator.pk
     assert event.reason == REASON
     assert event.before == {"closed_at": None, "close_rule": ""}
-    assert event.after["close_rule"] == "moderator"
-    assert event.after["closed_at"] is not None
+    assert _after(event)["close_rule"] == "moderator"
+    assert _after(event)["closed_at"] is not None
 
 
 def test_clearing_twice_records_once() -> None:
@@ -408,7 +414,7 @@ def test_unverify_closes_the_open_rereview_with_its_reason() -> None:
     [event] = _events(AuditAction.ORGANIZER_REREVIEW_CLOSE)
     assert event.actor_user_id == moderator.pk
     assert event.reason == REASON
-    assert event.after["close_rule"] == "organizer_unverified"
+    assert _after(event)["close_rule"] == "organizer_unverified"
 
 
 def test_unverify_with_none_open_records_no_close() -> None:

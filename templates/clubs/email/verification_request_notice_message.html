@@ -1,0 +1,10 @@
+{% extends "emails/base_message.html" %}
+{% block title %}{% if closed %}Verification request closed for organizer {{ organizer_code }} on OPEN{% else %}A moderator asked about the verification request for organizer {{ organizer_code }} on OPEN{% endif %}{% endblock title %}
+{% block content %}{% if closed %}
+<p style="margin: 0 0 16px;">The verification request for organizer {{ organizer_code }} on OPEN, the Open Pickleball Evaluation Network, is closed. A moderator asked a question about it, and the request was not updated by {{ answer_by }} (UTC).</p>
+<p style="margin: 0;">The organizer is not verified. To ask again, an admin of the organizer can sign in to OPEN and make a new verification request.</p>
+{% else %}
+<p style="margin: 0 0 16px;">A moderator asked a question about the verification request for organizer {{ organizer_code }} on OPEN, the Open Pickleball Evaluation Network.</p>
+<p style="margin: 0;">To read the question, sign in to OPEN as an admin of the organizer. To answer, update the verification request by {{ answer_by }} (UTC). If it is not updated by then, the request closes.</p>
+{% endif %}{% endblock content %}
+{% block reason %}You received this email because you are an admin of organizer {{ organizer_code }} on OPEN.{% endblock reason %}
