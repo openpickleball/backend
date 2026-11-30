@@ -414,3 +414,19 @@ def test_a_save_that_only_normalizes_the_case_sends_nothing(
         account.save()
 
     assert _notices(queued) == []
+
+
+def test_a_change_undone_in_the_same_transaction_sends_nothing(
+    queued: list[tuple[str, str]], django_capture_on_commit_callbacks: Any
+) -> None:
+    account = _with_row(OLD, verified=True)
+
+    with django_capture_on_commit_callbacks(execute=True), transaction.atomic():
+        account.email = NEW
+        account.save()
+        account.email = OLD
+        account.save()
+
+    account.refresh_from_db()
+    assert account.email == OLD
+    assert _notices(queued) == []
