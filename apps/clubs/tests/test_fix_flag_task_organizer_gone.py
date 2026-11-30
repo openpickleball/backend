@@ -25,7 +25,7 @@ def _flags(organizer: Organizer) -> None:
         MatchFlag.objects.create(
             match=MatchFactory.create(event=event),
             reason=FlagReason.UNUSUAL_SUBMISSION,
-            rule=FlagRule.FIRST_MATCHES,
+            rule=FlagRule.LARGE_BATCH,
         )
 
 

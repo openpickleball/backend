@@ -100,7 +100,7 @@ def _flags(organizer: Organizer, count: int, *, at: object = None) -> None:
         flag = MatchFlag.objects.create(
             match=match,
             reason=FlagReason.UNUSUAL_SUBMISSION,
-            rule=FlagRule.FIRST_MATCHES,
+            rule=FlagRule.LARGE_BATCH,
         )
         if at is not None:
             MatchFlag.objects.filter(pk=flag.pk).update(created_at=at)
