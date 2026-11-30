@@ -14,7 +14,7 @@ ADR 0002 makes a Player's display name visible to every signed-in Account, playe
 
 - `GET /api/v1/players/search` (`search_players`) takes `q` and `limit` and needs a signed-in Account (`account_auth`). Partners have no access to it.
 - It is allowed before Ratings are published. It shows only what ADR 0002 will show every signed-in Account once they are: a Player's display name and OPEN Code. Each result holds those two fields and nothing else.
-- Players whose Account is inactive never appear. Neither does a player who left search (`search_visibility`, see the amendment below), which includes every player aged 13 to 17 by default.
+- Players whose Account is inactive never appear. Neither does a player who left search (`search_visibility`, see the amendment below), nor any player aged 13 to 17, who starts out of search and cannot join it before 18.
 - `q` is stripped, then must be 3 to 64 characters, with no control characters or lone surrogates. Matching ignores case and works on word starts: the name starts with `q`, or a word in it does, where a word starts after a space or a hyphen. A fragment in the middle of a word does not match.
 - `limit` is 1 to 20, default 10. There is no count, offset, or paging.
 - Each Account may search 30 times a minute and 300 times a day. A request refused with 422 counts. A request refused by the minute limit does not count toward the day limit. The counters are fixed windows (a clock minute, and a UTC day) in the default cache (Valkey), keyed by the Account's id, never its email. Past a limit, the answer is 429 with code `throttled` and a `Retry-After` header.
@@ -22,7 +22,7 @@ ADR 0002 makes a Player's display name visible to every signed-in Account, playe
 ## Consequences
 
 - Players can pick opponents and partners by name in the match form.
-- Any signed-in Account can learn the display name and OPEN Code of active players who have not left search, before Ratings are published. Since the amendment below, that excludes players aged 13 to 17 by default. One Account can see at most 300 searches of 20 names in a UTC day. Fixed windows allow about twice a limit across an edge: about 60 searches within seconds across a minute edge, and about 600 within about 20 minutes across midnight UTC, since the minute limit still applies.
+- Any signed-in Account can learn the display name and OPEN Code of active players who have not left search, before Ratings are published. Since the amendment below, that excludes every player aged 13 to 17. One Account can see at most 300 searches of 20 names in a UTC day. Fixed windows allow about twice a limit across an edge: about 60 searches within seconds across a minute edge, and about 600 within about 20 minutes across midnight UTC, since the minute limit still applies.
 - A player whose whole display name is shorter than 3 characters cannot be found. A word shorter than 3 characters is found only by a query that runs on into the next word.
 - A word that follows something other than a space or hyphen (an apostrophe, a no-break space) is not a word start, so a query that starts there does not match. "Bri" does not find "O'Brien".
 - Display names are stored as typed, without Unicode normalization, so a name typed in one form (NFC or NFD) is not found by a query in the other.
