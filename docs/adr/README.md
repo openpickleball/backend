@@ -128,3 +128,4 @@ Add each record here when it merges.
 - [0078. Partner records and head-to-head records](0078-partner-records-and-head-to-head.md) (issue #56)
 - [0080. A player's profile shows an age group and gender division](0080-profile-age-group-and-gender-division.md) (issue #404)
 - [0081. Tell the old address when the login email changes](0081-tell-the-old-address-when-the-login-email-changes.md) (issue #420)
+- [0082. Holding an Account until it accepts new agreement versions](0082-holding-an-account-until-it-accepts-new-agreement-versions.md) (issue #237)
