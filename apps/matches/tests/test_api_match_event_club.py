@@ -261,7 +261,9 @@ def test_match_out_reads_the_event_organizer_and_club_prefetched(
 ) -> None:
     players = _four()
     match = _event_match(players)
-    loaded = with_match_details(Match.objects.filter(pk=match.pk)).get()
+    loaded = with_match_details(
+        Match.objects.filter(pk=match.pk), players[0].account
+    ).get()
 
     with django_assert_num_queries(0):
         out = match_out(loaded, players[0].account)

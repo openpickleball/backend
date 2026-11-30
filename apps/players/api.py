@@ -173,7 +173,9 @@ def list_player_matches(request: HttpRequest, code: PlayerCode) -> QuerySet[Matc
         if not player.privacy.visible_to("match_history_visibility", viewer):
             raise Http404
         matches = matches.filter(status=MatchStatus.CONFIRMED)
-    return with_match_details(matches).order_by("-played_on", "-created_at", "-pk")
+    return with_match_details(matches, viewer).order_by(
+        "-played_on", "-created_at", "-pk"
+    )
 
 
 class SearchThrottle(FixedWindowThrottle):

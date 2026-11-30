@@ -246,7 +246,8 @@ def _matches(player: Player | None, account: "_User") -> list[ExportMatchOut]:
     matches = with_match_details(
         Match.objects.filter(pk__in=participations.values("match_id"))
         .select_related("corrects")
-        .order_by("played_on", "created_at", "pk")
+        .order_by("played_on", "created_at", "pk"),
+        account,
     )
     return [
         ExportMatchOut(

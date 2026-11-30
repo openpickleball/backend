@@ -121,6 +121,7 @@ def test_participant_submits_a_pending_match_with_defaults(
         "confirmed_by_team": {"a": True, "b": False},
         "event": None,
         "club": None,
+        "viewer_state": "waiting",
     }
     assert match.status == MatchStatus.PENDING
     assert match.submitted_by_user_id == players[0].account_id

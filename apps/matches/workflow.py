@@ -109,7 +109,17 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import connection, models, transaction
-from django.db.models import CharField, Exists, OuterRef, Q, QuerySet, Subquery
+from django.db.models import (
+    Case,
+    CharField,
+    Exists,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+)
 from django.db.models.expressions import RawSQL
 from django.db.models.functions import Cast
 from django.utils import timezone
@@ -292,7 +302,7 @@ def _both_teams_confirmed(match: Match) -> bool:
     return teams >= {Team.A, Team.B}
 
 
-def awaiting_confirmation(player: Player) -> QuerySet[Match]:
+def awaiting_confirmation(player: Player | int) -> QuerySet[Match]:
     """The matches waiting for ``player``'s team to confirm them. Read only.
 
     A Match is listed when it is pending, ``player`` played in it, and no
@@ -1312,7 +1322,7 @@ class MyMatchState(StrEnum):
     VOIDED = "voided"
 
 
-def _unvouched_by_team(player: Player) -> QuerySet[Match]:
+def _unvouched_by_team(player: Player | int) -> QuerySet[Match]:
     """The held matches ``player`` plays in and may vouch for as a player
     that ``player``'s team has not vouched for. Read only.
 
@@ -1346,7 +1356,7 @@ def _unvouched_by_team(player: Player) -> QuerySet[Match]:
     )
 
 
-def _state_filter(player: Player, state: MyMatchState) -> Q:
+def _state_filter(player: Player | int, state: MyMatchState) -> Q:
     """The condition for one ``MyMatchState`` on a Match ``player`` plays
     in. Each is a column test or a subquery, never a join, so a list that
     combines them keeps one row per Match."""
@@ -1383,6 +1393,60 @@ def my_matches(player: Player, states: Collection[MyMatchState]) -> QuerySet[Mat
     for state in sorted(set(states)):
         condition |= _state_filter(player, state)
     return mine.filter(condition)
+
+
+# The order ``viewer_state`` picks one state in when a match is in
+# several (#423): the first that holds wins.
+VIEWER_STATE_PRIORITY = (
+    MyMatchState.VOIDED,
+    MyMatchState.DISPUTED,
+    MyMatchState.NEEDS_YOU,
+    MyMatchState.ON_HOLD,
+    MyMatchState.WAITING,
+    MyMatchState.CONFIRMED,
+)
+
+
+def viewer_player_id(account: "_User | None") -> int | None:
+    """The id of ``account``'s Player, or None with no Account or no
+    Player. One query, so a list that annotates ``viewer_state`` with it
+    reads it once, however many matches it lists.
+
+    A plain id, not a subquery: the state conditions nest querysets that
+    correlate on the outer Match, and a shared subquery there is
+    relabeled into the wrong alias."""
+    if account is None:
+        return None
+    player_id: int | None = (
+        Player.objects.filter(account_id=account.pk)
+        .values_list("pk", flat=True)
+        .first()
+    )
+    return player_id
+
+
+def viewer_state(player: Player | int | None) -> Case:
+    """One ``MyMatchState`` for a Match (``pk``) from ``player``'s side,
+    as an expression to annotate. Read only.
+
+    The first state of ``VIEWER_STATE_PRIORITY`` whose ``_state_filter``
+    condition holds, the same conditions the ``show`` filter of
+    ``my_matches`` uses. NULL when ``player`` is None or did not play in
+    the match. Every condition is a column test or a subquery, so the
+    query count does not grow with the matches.
+    """
+    if player is None:
+        return Case(default=Value(None), output_field=CharField())
+    plays = Exists(MatchParticipant.objects.filter(match=OuterRef("pk"), player=player))
+    return Case(
+        When(~plays, then=Value(None)),
+        *(
+            When(_state_filter(player, state), then=Value(state.value))
+            for state in VIEWER_STATE_PRIORITY
+        ),
+        default=Value(None),
+        output_field=CharField(),
+    )
 
 
 def expire_unconfirmed_matches(now: datetime | None = None) -> int:

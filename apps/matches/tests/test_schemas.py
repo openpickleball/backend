@@ -6,6 +6,8 @@ as "Private player" with no code (ADR 0002), unless the viewer is that
 participant's own Account. Made-up data only.
 """
 
+from typing import TYPE_CHECKING
+
 import pytest
 from django.contrib.auth import get_user_model
 from pytest_django import DjangoAssertNumQueries
@@ -26,17 +28,20 @@ from apps.matches.workflow import confirm_match, dispute_match
 from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.tests.factories import PlayerFactory
 
+if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
+
 pytestmark = pytest.mark.django_db
 
 
-def _loaded(match: Match) -> Match:
-    return with_match_details(Match.objects.filter(pk=match.pk)).get()
+def _loaded(match: Match, viewer: "_User | None") -> Match:
+    return with_match_details(Match.objects.filter(pk=match.pk), viewer).get()
 
 
 def test_match_out_lists_teams_games_and_settings(
     pending: Match, players: list[Player]
 ) -> None:
-    out = match_out(_loaded(pending), players[0].account)
+    out = match_out(_loaded(pending, players[0].account), players[0].account)
 
     assert out.model_dump() == {
         "code": pending.public_code,
@@ -62,6 +67,7 @@ def test_match_out_lists_teams_games_and_settings(
         "event": None,
         "club": None,
         "created_at": pending.created_at,
+        "viewer_state": "needs-you",
     }
 
 
@@ -70,7 +76,7 @@ def test_inactive_participant_shows_as_private_player_to_others(
 ) -> None:
     get_user_model().objects.filter(pk=players[3].account_id).update(is_active=False)
 
-    out = match_out(_loaded(pending), players[0].account)
+    out = match_out(_loaded(pending, players[0].account), players[0].account)
 
     assert out.team_b[1].model_dump() == {
         "code": None,
@@ -89,7 +95,7 @@ def test_inactive_participant_sees_their_own_name(
     get_user_model().objects.filter(pk=players[3].account_id).update(is_active=False)
     viewer = get_user_model().objects.get(pk=players[3].account_id)
 
-    out = match_out(_loaded(pending), viewer)
+    out = match_out(_loaded(pending, viewer), viewer)
 
     assert out.team_b[1].model_dump() == {
         "code": players[3].public_code,
@@ -104,7 +110,7 @@ def test_private_privacy_settings_do_not_hide_a_participant(
         match_history_visibility=Visibility.PRIVATE
     )
 
-    out = match_out(_loaded(pending), players[0].account)
+    out = match_out(_loaded(pending, players[0].account), players[0].account)
 
     assert out.team_b[0].code == players[2].public_code
     assert out.team_b[0].display_name == players[2].display_name
@@ -117,7 +123,7 @@ def test_match_out_reads_only_prefetched_rows(
 ) -> None:
     confirm_match(pending, actor=players[0].account)
     dispute_match(pending, actor=players[2].account)
-    loaded = _loaded(pending)
+    loaded = _loaded(pending, players[2].account)
 
     with django_assert_num_queries(0):
         out = match_out(loaded, players[2].account)
@@ -135,7 +141,7 @@ def test_match_out_reads_only_prefetched_rows(
 def test_participant_sees_their_own_team(
     pending: Match, players: list[Player], index: int, team: str
 ) -> None:
-    out = match_out(_loaded(pending), players[index].account)
+    out = match_out(_loaded(pending, players[index].account), players[index].account)
 
     assert out.my_team == team
     assert out.my_decision == "none"
@@ -148,9 +154,9 @@ def test_confirmation_shows_for_the_confirming_team_only(
 ) -> None:
     confirm_match(pending, actor=players[3].account)
 
-    for_confirmer = match_out(_loaded(pending), players[3].account)
-    for_teammate = match_out(_loaded(pending), players[2].account)
-    for_opponent = match_out(_loaded(pending), players[0].account)
+    for_confirmer = match_out(_loaded(pending, players[3].account), players[3].account)
+    for_teammate = match_out(_loaded(pending, players[2].account), players[2].account)
+    for_opponent = match_out(_loaded(pending, players[0].account), players[0].account)
 
     assert for_confirmer.my_decision == "confirm"
     assert for_teammate.my_decision == "none"
@@ -161,7 +167,7 @@ def test_confirmation_shows_for_the_confirming_team_only(
 
 
 def test_both_teams_confirmed(confirmed: Match, players: list[Player]) -> None:
-    out = match_out(_loaded(confirmed), players[1].account)
+    out = match_out(_loaded(confirmed, players[1].account), players[1].account)
 
     assert out.status == "confirmed"
     assert out.my_decision == "none"
@@ -172,7 +178,7 @@ def test_both_teams_confirmed(confirmed: Match, players: list[Player]) -> None:
 def test_latest_decision_wins(confirmed: Match, players: list[Player]) -> None:
     dispute_match(confirmed, actor=players[0].account)
 
-    out = match_out(_loaded(confirmed), players[0].account)
+    out = match_out(_loaded(confirmed, players[0].account), players[0].account)
 
     assert out.my_decision == "dispute"
     # The earlier confirmation still counts for the team.
@@ -185,7 +191,7 @@ def test_dispute_does_not_count_as_confirmation(
 ) -> None:
     dispute_match(pending, actor=players[0].account)
 
-    out = match_out(_loaded(pending), players[0].account)
+    out = match_out(_loaded(pending, players[0].account), players[0].account)
 
     assert out.my_decision == "dispute"
     assert out.confirmed_by_team is not None
@@ -195,7 +201,7 @@ def test_dispute_does_not_count_as_confirmation(
 def test_non_participant_gets_no_viewer_fields(confirmed: Match) -> None:
     outsider = PlayerFactory.create()
 
-    out = match_out(_loaded(confirmed), outsider.account)
+    out = match_out(_loaded(confirmed, outsider.account), outsider.account)
 
     assert out.my_team is None
     assert out.my_decision == "none"
@@ -204,7 +210,8 @@ def test_non_participant_gets_no_viewer_fields(confirmed: Match) -> None:
 
 
 def test_account_without_a_player_gets_no_viewer_fields(confirmed: Match) -> None:
-    out = match_out(_loaded(confirmed), UserFactory.create())
+    account = UserFactory.create()
+    out = match_out(_loaded(confirmed, account), account)
 
     assert out.my_team is None
     assert out.my_decision == "none"
@@ -212,7 +219,7 @@ def test_account_without_a_player_gets_no_viewer_fields(confirmed: Match) -> Non
 
 
 def test_no_viewer_gets_no_viewer_fields(confirmed: Match) -> None:
-    out = match_out(_loaded(confirmed), None)
+    out = match_out(_loaded(confirmed, None), None)
 
     assert out.my_team is None
     assert out.my_decision == "none"
@@ -237,6 +244,7 @@ def test_match_out_has_only_the_documented_fields() -> None:
         "event",
         "club",
         "created_at",
+        "viewer_state",
     }
     assert set(TeamConfirmationsOut.model_fields) == {"a", "b"}
     assert set(MatchEventOut.model_fields) == {"code", "name", "organizer"}
