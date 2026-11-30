@@ -171,7 +171,10 @@ def open_flag_rereviews(now: datetime | None = None) -> int:
 
 def _open_one(candidate: Organizer, threshold: int, now: datetime) -> bool:
     with transaction.atomic():
-        locked = Organizer.objects.select_for_update().get(pk=candidate.pk)
+        locked = Organizer.objects.select_for_update().filter(pk=candidate.pk).first()
+        if locked is None:
+            # Deleted after the list was read.
+            return False
         if locked.verified_at is None or locked.verified_at != candidate.verified_at:
             return False
         count = rereview_flag_count(locked, now=now)
