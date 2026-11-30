@@ -11,7 +11,8 @@ transaction:
   calls ``open_rereview`` inside that change. A staff change in the admin
   opens none (staff are trusted; a known limit).
 - ``unusual_flags``: the daily task (``open_flag_rereviews``) counts the
-  signal flags (``SIGNAL_FLAG_REASONS``) on matches of the Organizer's
+  signal flags (``SIGNAL_FLAG_REASONS``, leaving out ``first_matches``,
+  a trial marker) on matches of the Organizer's
   Events since the latest of the window start
   (``ORGANIZER_REVIEW_WINDOW_DAYS``), its current ``verified_at``, and the
   close of its last re-review, and opens one at
@@ -46,7 +47,7 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Organizer, OrganizerRereview, RereviewTrigger
 from apps.clubs.reports import may_close
-from apps.matches.models import SIGNAL_FLAG_REASONS, MatchFlag
+from apps.matches.models import SIGNAL_FLAG_REASONS, FlagRule, MatchFlag
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
@@ -115,7 +116,8 @@ def rereview_flag_count(organizer: Organizer, *, now: datetime) -> int:
     after the latest of: ``now`` less ``ORGANIZER_REVIEW_WINDOW_DAYS``,
     its current ``verified_at``, and the close of its last closed
     re-review (so a cleared re-review does not open again on the same
-    flags). Zero for an unverified Organizer. Reads only.
+    flags), leaving out ``first_matches`` flags (trial markers). Zero for
+    an unverified Organizer. Reads only.
     """
     if organizer.verified_at is None:
         return 0
@@ -126,12 +128,19 @@ def rereview_flag_count(organizer: Organizer, *, now: datetime) -> int:
     ).aggregate(last=Max("closed_at"))["last"]
     if last_closed is not None:
         bounds.append(last_closed)
-    return MatchFlag.objects.filter(
-        match__event__organizer_id=organizer.pk,
-        reason__in=SIGNAL_FLAG_REASONS,
-        created_at__gte=max(bounds),
-        created_at__lte=now,
-    ).count()
+    return (
+        MatchFlag.objects.filter(
+            match__event__organizer_id=organizer.pk,
+            reason__in=SIGNAL_FLAG_REASONS,
+            created_at__gte=max(bounds),
+            created_at__lte=now,
+        )
+        # A first_matches flag marks a new Organizer's first matches,
+        # which its trial already holds (ADR 0049, ADR 0064): a trial
+        # marker, not an unusual submission.
+        .exclude(rule=FlagRule.FIRST_MATCHES)
+        .count()
+    )
 
 
 def open_flag_rereviews(now: datetime | None = None) -> int:
