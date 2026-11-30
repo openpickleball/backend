@@ -397,3 +397,20 @@ def test_a_confirmed_change_keeps_the_other_sessions(base: str) -> None:
 
     assert other.get("auth/session").status_code == 200
     assert other.get("account/email").status_code == 200
+
+
+def test_a_save_that_only_normalizes_the_case_sends_nothing(
+    queued: list[tuple[str, str]], django_capture_on_commit_callbacks: Any
+) -> None:
+    account = _with_row("repro.a@example.org", verified=True)
+    # A raw write stores the address in another case.
+    get_user_model()._default_manager.filter(pk=account.pk).update(
+        email="Repro.A@example.org"
+    )
+    account.refresh_from_db()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        account.email = "repro.a@example.org"
+        account.save()
+
+    assert _notices(queued) == []
