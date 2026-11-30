@@ -134,6 +134,7 @@ def test_a_headless_change_notifies_the_old_address_once(
     base: str, queued: list[tuple[str, str]]
 ) -> None:
     account = _verified_account()
+    queued.clear()
 
     _change_through_allauth(base)
 
