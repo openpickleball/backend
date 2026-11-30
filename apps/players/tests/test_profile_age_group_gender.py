@@ -160,20 +160,20 @@ def test_a_minor_who_turns_both_on_shows_the_gender_division_only(
     assert shown(signed_in(minor.account), minor) == (None, "mens")
 
 
-def test_an_18_year_old_has_no_age_group(viewer: Client) -> None:
+def test_an_18_year_old_shows_18_plus(viewer: Client) -> None:
     # Born March 2008: 18 on the fixed date, created as an adult.
     player = PlayerFactory.create(
         birth_year=2008, birth_month=3, gender_division="mens"
     )
 
-    assert shown(viewer, player) == (None, "mens")
+    assert shown(viewer, player) == ("18+", "mens")
 
 
 @pytest.mark.parametrize(
     ("birth_year", "before", "after"),
     [
-        (2007, None, "19+"),
-        (1991, "19+", "35+"),
+        (2008, None, "18+"),
+        (1991, "18+", "35+"),
         (1976, "35+", "50+"),
         (1961, "50+", "65+"),
     ],

@@ -3774,7 +3774,7 @@
                 "type": "null"
               }
             ],
-            "description": "The player's age group (19+, 35+, 50+, or 65+: the highest one they have reached), while their privacy settings let the viewer see it; null otherwise, before 19, and when it is not known. Never the age.",
+            "description": "The player's age group (18+, 35+, 50+, or 65+: the highest one they have reached), while their privacy settings let the viewer see it; null otherwise, before 18, and when it is not known. Never the age.",
             "title": "Age Group"
           },
           "city": {

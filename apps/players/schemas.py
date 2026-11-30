@@ -310,9 +310,9 @@ class PlayerProfileOut(Schema):
     )
     age_group: str | None = Field(
         description=(
-            "The player's age group (19+, 35+, 50+, or 65+: the highest one "
+            "The player's age group (18+, 35+, 50+, or 65+: the highest one "
             "they have reached), while their privacy settings let the viewer "
-            "see it; null otherwise, before 19, and when it is not known. "
+            "see it; null otherwise, before 18, and when it is not known. "
             "Never the age."
         )
     )

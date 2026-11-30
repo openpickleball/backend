@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-29
 - Amends: [ADR 0009](0009-personal-data.md)
+- Amended by: issue #404, 2026-11-29 (the first band is `18+`, so an 18-year-old shows one, by the maintainer's decision)
 
 This answers issue #404.
 
@@ -45,9 +46,9 @@ Each is null when the setting hides it from the viewer, and in the cases below, 
 
 ### Age bands
 
-The bands follow the age divisions organizers use: `19+`, `35+`, `50+`, and `65+` (`apps/players/age.py`, `age_group()`). A player's band is the highest one their age has reached, with the age worked out the way every age limit is (the end-of-month rule, on the date at UTC-12, ADR 0017). The server computes the band, so the birth year, the month, and the exact age never leave it.
+The bands follow the age divisions organizers use: `18+`, `35+`, `50+`, and `65+` (`apps/players/age.py`, `age_group()`). A player's band is the highest one their age has reached, with the age worked out the way every age limit is (the end-of-month rule, on the date at UTC-12, ADR 0017). The server computes the band, so the birth year, the month, and the exact age never leave it.
 
-A player under 19 has no age group: null. That covers every player aged 13 to 17, so there is no "Under 18" label. It also covers an 18-year-old, as organizers still count 18 as a junior age.
+A player under 18 has no age group: null. That covers every player aged 13 to 17, so there is no "Under 18" label. An 18-year-old shows `18+`, and so does every player aged 19 to 34.
 
 ### What does not change
 
@@ -59,7 +60,7 @@ A player under 19 has no age group: null. That covers every player aged 13 to 17
 ## Consequences
 
 - ADR 0009's "not shown as a profile field" for the gender division no longer holds: it is shown to signed-in Accounts by default for adults.
-- ADR 0009's "a band never reveals the birth year or month" holds for one look at a profile, but not for a viewer who looks again over time. A band changes on the last day of the birth month (at UTC-12), so a viewer who checks every day learns the exact birth month and year when the player turns 19, 35, 50, or 65. ADR 0077 (proposed) recommends against this for rankings, where one list shows it for every player at once. This change accepts it on the profile, because the player can hide the band.
+- ADR 0009's "a band never reveals the birth year or month" holds for one look at a profile, but not for a viewer who looks again over time. A band changes on the last day of the birth month (at UTC-12), so a viewer who checks every day learns the exact birth month and year when the player turns 18, 35, 50, or 65. ADR 0077 (proposed) recommends against this for rankings, where one list shows it for every player at once. This change accepts it on the profile, because the player can hide the band.
 - An adult who never opens the settings shows both fields to every signed-in Account. The migration gives both to every existing Player who was an adult when created, even one who had set every other setting to "Only me". A signed-in Account that finds players through search (ADR 0018) and reads each profile can collect the gender division and band of every such adult, slowed only by the per-Account throttles. ADR 0074 (proposed) holds back men's and women's doubles rankings partly because such a list is a list of women or of men. This change accepts the default on the profile, one player per request, with the setting to hide it.
 - "Only me" on `gender_division_visibility` hides only the profile field. A current Rating in `doubles_men` or `doubles_women` still reveals the division wherever `rating_visibility` shows the player's ratings (ADR 0002, ADR 0031), as ADR 0009 already accepts. The setting's API description says so, so the app can tell the player.
 - The Privacy Policy, which the app serves, must say what others now see, in the same release. The personal data inventory lists what others see, and openpickleball/frontend#367 holds the wording for the policy.
@@ -69,5 +70,5 @@ A player under 19 has no age group: null. That covers every player aged 13 to 17
 - **Show "Under 18" for players aged 13 to 17.** Rejected: it marks a minor to every viewer.
 - **Off by default for adults too.** Rejected by the maintainer: players want to find partners and opponents in their division.
 - **Wait for the shared visibility switches in #323.** Rejected: per-field settings follow the existing pattern and can land now.
-- **Band 18-year-olds as `18+`, or as `19+`.** Not chosen: `19+` would be false for an 18-year-old, and `18+` is not a band organizers use. A later change can add one.
+- **Leave 18-year-olds without a band.** Rejected by the maintainer: an 18-year-old is an adult, so `18+` is the first band and covers 18 to 34.
 - **Finer bands (every five years from 50).** Not chosen: each finer band says more about the birth year.

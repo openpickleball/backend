@@ -138,20 +138,21 @@ def test_age_module_does_not_import_accounts() -> None:
 
 
 def test_age_groups_are_the_organizer_bands() -> None:
-    assert AGE_GROUPS == ((19, "19+"), (35, "35+"), (50, "50+"), (65, "65+"))
+    assert AGE_GROUPS == ((18, "18+"), (35, "35+"), (50, "50+"), (65, "65+"))
 
 
 @pytest.mark.parametrize(
     ("birth_year", "birth_month", "on", "expected"),
     [
-        # 13 to 17, and 18, have no age group.
+        # 13 to 17 have no age group.
         (2012, 4, date(2025, 4, 30), None),
-        (2007, 6, date(2025, 6, 30), None),
-        # Born 30 June 2006: 19 on 30 June 2025, not the day before.
-        (2006, 6, date(2025, 6, 29), None),
-        (2006, 6, date(2025, 6, 30), "19+"),
+        # Born 30 June 2007: 18 on 30 June 2025, not the day before.
+        (2007, 6, date(2025, 6, 29), None),
+        (2007, 6, date(2025, 6, 30), "18+"),
+        # 19 to 34 stay 18+.
+        (2006, 6, date(2025, 6, 30), "18+"),
         # Born 31 January 1990: 35 on 31 January 2025.
-        (1990, 1, date(2025, 1, 30), "19+"),
+        (1990, 1, date(2025, 1, 30), "18+"),
         (1990, 1, date(2025, 1, 31), "35+"),
         # Born 29 February 1976: 50 counts from 1 March in a common year.
         (1976, 2, date(2026, 2, 28), "35+"),
@@ -175,7 +176,7 @@ def test_age_group_defaults_to_the_age_limit_date(
 ) -> None:
     # Born 31 May 1991: 35 on 31 May 2026 at UTC-12.
     _at(monkeypatch, datetime(2026, 5, 31, 5, 0, tzinfo=UTC))
-    assert age_group(1991, 5) == "19+"
+    assert age_group(1991, 5) == "18+"
 
     _at(monkeypatch, datetime(2026, 5, 31, 12, 0, tzinfo=UTC))
     assert age_group(1991, 5) == "35+"
