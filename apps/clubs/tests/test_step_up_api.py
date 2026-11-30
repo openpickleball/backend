@@ -1,6 +1,6 @@
 """Step-up for Organizer and Club admin changes and results uploads (#232).
 
-The nine operations need a second factor step within
+The ten operations need a second factor step within
 ``ORGANIZER_STEP_UP_SECONDS`` in the session behind the request. A
 session whose latest step is older gets 403 ``reauthentication_required``
 with fixed text, before any lookup of the path's records, so an unknown
@@ -31,7 +31,13 @@ from apps.accounts.tests.factories import (
     totp_secret,
 )
 from apps.accounts.tests.headless import APP, PASSWORD, HeadlessSession
-from apps.clubs.models import Club, ClubRole, MemberRole, Organizer
+from apps.clubs.models import (
+    Club,
+    ClubRole,
+    MemberRole,
+    Organizer,
+    OrganizerVerificationQuestion,
+)
 from apps.clubs.tests.factories import (
     ClubFactory,
     ClubOrganizerGrantFactory,
@@ -39,6 +45,7 @@ from apps.clubs.tests.factories import (
     OrganizerFactory,
     OrganizerMemberFactory,
     request_form_body,
+    verification_request,
     verified_organizer,
 )
 from apps.events.tests.factories import EventFactory
@@ -124,6 +131,19 @@ def _organizer_setup() -> dict[str, Any]:
     return {"actor": admin, "organizer": organizer, "other": other}
 
 
+def _question_setup() -> dict[str, Any]:
+    """An admin of an Organizer whose open request has an open Moderator
+    Question (#394), and the body that answers it."""
+    setup = _organizer_setup()
+    club: Club = ClubFactory.create()
+    request = verification_request(setup["organizer"], clubs=[club])
+    OrganizerVerificationQuestion.objects.create(
+        request=request, note="Made-up question."
+    )
+    setup["body"] = request_form_body(clubs=[club.public_code])
+    return setup
+
+
 def _club_setup() -> dict[str, Any]:
     club: Club = ClubFactory.create()
     admin = _account()
@@ -206,6 +226,14 @@ CASES = [
         201,
     ),
     Case(
+        "update_organizer_verification_request",
+        "patch",
+        lambda s: f"{ORG}/{s['organizer'].public_code}/verification-request",
+        lambda s: f"{ORG}/{_unknown(CodeType.ORGANIZER)}/verification-request",
+        lambda s: s["body"],
+        200,
+    ),
+    Case(
         "invite_club_admin",
         "post",
         lambda s: f"/clubs/{s['club'].public_code}/invites",
@@ -261,6 +289,7 @@ SETUPS: dict[str, Callable[[], dict[str, Any]]] = {
     "change_organizer_member_role": _organizer_setup,
     "remove_organizer_member": _organizer_setup,
     "request_organizer_verification": _organizer_setup,
+    "update_organizer_verification_request": _question_setup,
     "invite_club_admin": _club_setup,
     "remove_club_admin": _club_setup,
     "grant_club_organizer": _club_setup,

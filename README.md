@@ -134,7 +134,9 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `ORGANIZER_TRIAL_MATCHES` | Confirmed matches a new Organizer's trial needs before it ends (ADR 0064). Default 25. | no | no | `25` | default |
 | `ORGANIZER_TRIAL_DAYS` | Days since verification before a new Organizer's trial can end (ADR 0064). Default 30. | no | no | `30` | default |
 | `ORGANIZER_TRIAL_DAYS_BASIC` | The shortest trial, in days, for an Organizer verified on basic evidence (#372, ADR 0064); at least `ORGANIZER_TRIAL_DAYS`. Default 90. | no | no | `90` | default |
-| `ORGANIZER_REVIEW_WINDOW_DAYS` | Days back the moderator review counts disputes and flags. Default 90. | no | no | `90` | default |
+| `ORGANIZER_REVIEW_WINDOW_DAYS` | Days back the moderator review counts disputes and flags, and the window for the Re-review flag count (#394). Default 90. | no | no | `90` | default |
+| `ORGANIZER_VERIFICATION_REQUEST_DAYS` | Days an Organizer has to answer a moderator's question before its verification request closes (#394). Default 14. | no | no | `14` | default |
+| `ORGANIZER_REREVIEW_FLAG_COUNT` | Unusual submission flags in the review window, first matches flags left out, that put a verified Organizer back into review (#394). Default 3. | no | no | `3` | default |
 | `ORGANIZER_CREATE_LIMIT_PER_ACCOUNT` | Organizers an Account may be an admin of. Default 5. | no | no | `5` | default |
 | `ORGANIZER_OPEN_INVITES_LIMIT` | Unexpired invites an Organizer may have. Default 50. | no | no | `50` | default |
 | `ORGANIZER_INVITE_DAYS` | Days an Organizer invite link works. Default 7. | no | no | `7` | default |

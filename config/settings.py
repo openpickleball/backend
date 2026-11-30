@@ -1119,6 +1119,15 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=15),
         "options": {"expire_seconds": 3600},
     },
+    # Closes verification requests whose moderator question went
+    # unanswered, then opens re-reviews of verified Organizers past the
+    # unusual flag count (#394, ADR 0064). A run missed for an hour is
+    # dropped.
+    "review-organizer-verifications": {
+        "task": "apps.clubs.tasks.review_organizer_verifications",
+        "schedule": crontab(hour=4, minute=25),
+        "options": {"expire_seconds": 3600},
+    },
     # Runs django-oauth-toolkit's clear_expired(), as cleartokens does
     # (#52): deletes expired access tokens with no refresh token, expired
     # ID tokens with no access token, expired grants, and orphaned refresh
@@ -1198,8 +1207,24 @@ ORGANIZER_TRIAL_DAYS_BASIC = _days("ORGANIZER_TRIAL_DAYS_BASIC", 90)
 # Organizer review (#271)
 
 # Days back the Organizer admin's moderator review counts disputes and
-# signal flags on the Organizer's Events' matches. Unset or empty gives 90.
+# signal flags on the Organizer's Events' matches. It also bounds the
+# Re-review flag count (#394). Unset or empty gives 90.
 ORGANIZER_REVIEW_WINDOW_DAYS = _days("ORGANIZER_REVIEW_WINDOW_DAYS", 90)
+
+
+# Stale verification requests and re-reviews (#394, ADR 0064 as amended)
+
+# Days an Organizer has to answer a moderator's question on its open
+# verification request, counted from the question. The daily task closes a
+# request whose question is still unanswered after that. A request no
+# moderator asked about never closes on its own. Unset or empty gives 14.
+ORGANIZER_VERIFICATION_REQUEST_DAYS = _days("ORGANIZER_VERIFICATION_REQUEST_DAYS", 14)
+# Signal flags (unusual submission, ADR 0049) on a verified Organizer's
+# Events' matches, within ORGANIZER_REVIEW_WINDOW_DAYS and since its
+# verification, that put it back into review. The daily task counts them,
+# leaving out first_matches flags, which the trial already covers.
+# Unset or empty gives 3.
+ORGANIZER_REREVIEW_FLAG_COUNT = _version("ORGANIZER_REREVIEW_FLAG_COUNT", 3)
 
 
 # Organizer self-service (#229, ADR 0054)

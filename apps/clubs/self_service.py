@@ -15,6 +15,7 @@ Organizer made here stays unverified until a moderator verifies it.
   Organizer, so the answer never says who is a member.
 - ``rename_organizer``, ``invite_member``, ``list_members``,
   ``change_member_role``, ``remove_member``, ``request_verification``,
+  ``update_verification_request`` (to answer a Moderator Question, #394),
   ``open_verification_request`` (to read the domain token and check
   states, #373), and ``list_club_grants`` (the Clubs that granted it,
   #230).
@@ -43,6 +44,11 @@ Organizer's name, an address, or a statement (ADR 0009).
 ``VerificationRequestForm``) and checks its event links and attestations
 again, so a caller other than the API cannot skip them.
 
+Re-reviews (#394): an admin added to a verified Organizer here (an
+accepted admin invite, or a promotion to admin) opens a re-review under
+the Organizer lock (``apps.clubs.rereviews.open_rereview``). It changes
+no authority.
+
 Lock order: the acting Account (``FOR KEY SHARE`` through
 ``hold_active_account``, ``FOR NO KEY UPDATE`` in ``create_organizer``),
 then, in ``request_verification``, the named Club rows (``FOR KEY
@@ -51,7 +57,11 @@ and before the Organizer, as a Club grant takes the Club before the
 Organizer), then the Organizer row (``FOR UPDATE``), then invite and
 membership rows, as Account deletion takes the Account, then the Organizers, then
 their rows (ADR 0048), and ``verify_organizer`` takes the Organizer
-before its requests. Two concurrent demotions both wait on the
+before its requests. ``update_verification_request`` (#394) takes the
+same order as ``request_verification``, then the open request row, then
+its open question row, each ``FOR UPDATE``. A Re-review row is inserted
+only under the Organizer lock (``accept_invite``,
+``change_member_role``). Two concurrent demotions both wait on the
 Organizer lock, so the last admin count cannot pass twice.
 """
 
@@ -83,17 +93,21 @@ from apps.clubs.invites import (
 )
 from apps.clubs.models import (
     ADMIN_ACCOUNT_MESSAGE,
+    CheckState,
     Club,
     ClubOrganizerGrant,
     MemberRole,
     Organizer,
     OrganizerInvite,
     OrganizerMember,
+    OrganizerVerificationQuestion,
     OrganizerVerificationRequest,
+    RereviewTrigger,
     SubmissionMethod,
     admin_account_refused,
     not_held,
 )
+from apps.clubs.rereviews import open_rereview
 from apps.clubs.verification_checks import queue_checks
 from apps.clubs.verification_requests import (
     CLUBS_MAX,
@@ -132,6 +146,9 @@ VERIFIED_RENAME_MESSAGE: Final = (
     "A verified organizer cannot be renamed here. Ask a moderator to unverify it first."
 )
 REQUEST_OPEN_MESSAGE: Final = "This organizer already has an open verification request."
+NO_QUESTION_MESSAGE: Final = (
+    "The verification request can be updated only to answer a moderator's question."
+)
 ADMIN_ACCOUNT_CONFLICT_MESSAGE: Final = ADMIN_ACCOUNT_MESSAGE
 # The structured verification request (#372). Fixed text, never a value.
 FORM_LINKS_MESSAGE: Final = "Give 1 to 5 https event listing links."
@@ -443,6 +460,10 @@ def accept_invite(key: str, *, actor: "_User") -> OrganizerMember:
                 # The verifier of a verified Organizer cannot join it.
                 raise NotFound from None
             invite.delete()
+            if membership.role == MemberRole.ADMIN and organizer.is_verified:
+                # A new admin of a verified Organizer goes back to the
+                # moderators (#394), under the Organizer lock.
+                open_rereview(organizer, trigger=RereviewTrigger.ADMIN_ADDED)
     if already_member:
         raise Conflict(ALREADY_MEMBER_MESSAGE)
     return membership
@@ -573,8 +594,13 @@ def change_member_role(
             raise Conflict(ADMIN_ACCOUNT_CONFLICT_MESSAGE)
         if membership.role == MemberRole.ADMIN and role != MemberRole.ADMIN:
             _delete_sent_invites(organizer, membership.account_id)
+        promoted = role == MemberRole.ADMIN and membership.role != MemberRole.ADMIN
         membership.role = role
         save_access_row(membership, actor=actor)
+        if promoted and organizer.is_verified:
+            # A new admin of a verified Organizer goes back to the
+            # moderators (#394), under the Organizer lock.
+            open_rereview(organizer, trigger=RereviewTrigger.ADMIN_ADDED)
         changed = OrganizerMember.objects.select_related("account__player").get(
             pk=membership.pk
         )
@@ -708,6 +734,113 @@ def request_verification(
             after={"organizer": organizer.public_code},
         )
         # The automated evidence checks (#373), once the request exists.
+        transaction.on_commit(partial(queue_checks, request.pk))
+    return request
+
+
+# The form fields whose change resets the check states (#394).
+_CHECKED_FIELDS: Final = frozenset({"website", "event_links"})
+# The check states the change event records when a reset changed them.
+_CHECK_STATES: Final = ("domain_check", "listing_check")
+_CHECK_RESET: Final[dict[str, object]] = {
+    "domain_check": CheckState.NOT_RUN,
+    "domain_checked_at": None,
+    "listing_check": CheckState.NOT_RUN,
+    "listings_checked_at": None,
+    "listing_results": [],
+}
+
+
+def _form_values(form: VerificationRequestForm) -> dict[str, object]:
+    return {
+        "website": form.website,
+        "event_links": list(form.event_links),
+        "events_per_month": form.events_per_month,
+        "matches_per_month": form.matches_per_month,
+        "submission_method": form.submission_method,
+        "platform_name": form.platform_name,
+        "club_codes": list(form.club_codes),
+        "note": form.note,
+    }
+
+
+def update_verification_request(
+    organizer_id: int, *, actor: "_User", form: VerificationRequestForm
+) -> OrganizerVerificationRequest:
+    """Answer the open request's Moderator Question by updating its form
+    (#394, ADR 0064 as amended), and return the request.
+
+    The same form and checks as ``request_verification``
+    (``InvalidRequestForm``, ``UnknownClub``), and the same admin rule
+    (``NotFound``, checked without locks first, then under the Organizer
+    lock), with the same lock order, then the open request and its open
+    question ``FOR UPDATE``. ``NotFound`` when no request is open,
+    ``Conflict`` when the Organizer is verified or the request has no open
+    question. Any accepted update answers the question, even one that
+    changes nothing. A changed website or event links resets the check
+    states (``domain_token`` stays), so a passed check never carries over
+    to a new website. Records one ``organizer_verification_request.change``
+    with the changed field names only (and, when the reset changed them,
+    ``domain_check`` and ``listing_check`` before and after), and queues
+    the checks after commit.
+    """
+    _check_form(form)
+    if actor.pk is None or not _is_admin(actor.pk, organizer_id):
+        raise NotFound
+    with transaction.atomic():
+        if not hold_active_account(actor.pk):
+            raise NotFound
+        _hold_clubs(form.club_codes)
+        organizer = _admin_organizer(organizer_id, actor)
+        if organizer.is_verified:
+            raise Conflict(ALREADY_VERIFIED_MESSAGE)
+        request = (
+            OrganizerVerificationRequest.objects.select_for_update()
+            .filter(organizer_id=organizer.pk, closed_at__isnull=True)
+            .first()
+        )
+        if request is None:
+            raise NotFound
+        question = (
+            OrganizerVerificationQuestion.objects.select_for_update()
+            .filter(request_id=request.pk, answered_at__isnull=True)
+            .first()
+        )
+        if question is None:
+            raise Conflict(NO_QUESTION_MESSAGE)
+        changed = sorted(
+            name
+            for name, value in _form_values(form).items()
+            if getattr(request, name) != value
+        )
+        for name in changed:
+            setattr(request, name, _form_values(form)[name])
+        written = list(changed)
+        states_before = {name: getattr(request, name) for name in _CHECK_STATES}
+        if _CHECKED_FIELDS.intersection(changed):
+            # A passed check is about the old website or links.
+            for name, value in _CHECK_RESET.items():
+                setattr(request, name, value)
+            written += list(_CHECK_RESET)
+        if written:
+            request.save(update_fields=written)
+        question.answered_at = timezone.now()
+        question.save(update_fields=["answered_at"])
+        # Field names only, never a value (ADR 0009), plus the two check
+        # states when the update reset them.
+        after: dict[str, object] = {"fields": changed, "question": "answered"}
+        before: dict[str, object] | None = None
+        states_after = {name: getattr(request, name) for name in _CHECK_STATES}
+        if states_after != states_before:
+            before = {name: str(value) for name, value in states_before.items()}
+            after.update({name: str(value) for name, value in states_after.items()})
+        record_event(
+            action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CHANGE,
+            target=request,
+            actor=actor,
+            before=before,
+            after=after,
+        )
         transaction.on_commit(partial(queue_checks, request.pk))
     return request
 

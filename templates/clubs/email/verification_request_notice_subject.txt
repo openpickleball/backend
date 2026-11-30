@@ -1,0 +1,1 @@
+{% autoescape off %}{% if closed %}Verification request closed for organizer {{ organizer_code }} on OPEN{% else %}A moderator asked about the verification request for organizer {{ organizer_code }} on OPEN{% endif %}{% endautoescape %}

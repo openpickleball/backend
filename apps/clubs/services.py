@@ -64,6 +64,7 @@ from apps.clubs.reports import (
     close_open_reports,
     may_close,
 )
+from apps.clubs.rereviews import close_open_rereviews
 from apps.clubs.verification_requests import (
     close_open_verification_requests,
     evidence_problem,
@@ -235,8 +236,9 @@ def unverify_organizer(
     """Remove ``organizer``'s verification and return it.
 
     Raises ``NotAllowedToVerify`` for an actor who may not. A change also
-    closes every open Organizer Report on it in the same transaction, one
-    ``organizer_report.close`` Audit Event each, with ``actor`` and
+    closes every open Organizer Report on it and its open Re-review (#394)
+    in the same transaction, one ``organizer_report.close`` or
+    ``organizer_rereview.close`` Audit Event each, with ``actor`` and
     ``reason``. Does nothing and records nothing when the Organizer is not
     verified.
     """
@@ -338,6 +340,8 @@ def _set_verified(
                     reason=reason,
                     rule=RULE_ORGANIZER_UNVERIFIED,
                 )
+                # And its open re-review (#394), under the same lock.
+                close_open_rereviews(locked, actor=actor, reason=reason)
     organizer.verified_at = locked.verified_at
     organizer.verification_changed = changed
     organizer.verified_by_id = locked.verified_by_id

@@ -32,7 +32,7 @@ through ``apps.clubs.self_service``:
   ``mfa_required`` before any database lookup, the same for every
   well-formed code (ADR 0043); a malformed code is already a 404 when
   ``PublicCodePath`` reads the path. Then the invite, a member's role
-  and removal, and the verification request need a recent two-factor
+  and removal, and the verification request (made or updated) need a recent two-factor
   step (``require_step_up``, #232, ADR 0057): an older one gets 403
   ``reauthentication_required``, still before any lookup. A non-member, a match manager, and
   an unknown or malformed code (or member Player code) all get the same
@@ -58,7 +58,16 @@ form or the per-link results; ``POST .../verification-request/checks``
 keeps the router's Account throttle and counts
 ``OrganizerVerificationCheckThrottle``, per Organizer per hour, itself
 after the admin check, so a refused caller spends nothing. An Organizer
-with no open request is the same 404 as a non-member.
+with no open request is the same 404 as a non-member. The answer also
+holds a moderator's open question (#394), its note and dates.
+
+``PATCH /organizer/organizers/{code}/verification-request``
+(``update_organizer_verification_request``, #394) answers a moderator's
+question by sending the whole form again: MFA, then the step-up, then an
+unknown Club's 422, then the admin check (one 404), then
+``OrganizerVerificationCheckThrottle`` (shared with the checks
+operation), and 409 when no question is open. A new website or new event
+links reset the check states, and the checks run again after commit.
 """
 
 import math
@@ -100,6 +109,7 @@ from apps.clubs.schemas import (
     OrganizerTrialOut,
     OrganizerUpdateIn,
     OrganizerVerificationChecksOut,
+    OrganizerVerificationQuestionOut,
     OrganizerVerificationRequestIn,
     OrganizerVerificationRequestOut,
 )
@@ -109,6 +119,7 @@ from apps.clubs.verification_checks import (
     expected_value,
     queue_checks,
 )
+from apps.clubs.verification_questions import answer_by
 from apps.matches.api import request_account
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
@@ -640,6 +651,18 @@ class OrganizerVerificationCheckThrottle(FixedWindowThrottle):
         )
 
 
+def _question_out(
+    verification: OrganizerVerificationRequest,
+) -> OrganizerVerificationQuestionOut | None:
+    """The request's open Moderator Question (#394), or None."""
+    question = verification.questions.filter(answered_at__isnull=True).first()
+    if question is None:
+        return None
+    return OrganizerVerificationQuestionOut(
+        note=question.note, asked_at=question.asked_at, answer_by=answer_by(question)
+    )
+
+
 def _checks_out(
     code: str, verification: OrganizerVerificationRequest
 ) -> OrganizerVerificationChecksOut:
@@ -654,6 +677,7 @@ def _checks_out(
         domain_checked_at=verification.domain_checked_at,
         listing_check=CheckState(verification.listing_check),
         listings_checked_at=verification.listings_checked_at,
+        question=_question_out(verification),
     )
 
 
@@ -723,6 +747,87 @@ def check_organizer_verification_request(
         raise Throttled(wait=None if wait is None else math.ceil(wait))
     transaction.on_commit(partial(queue_checks, verification.pk))
     return Status(202, _checks_out(code, verification))
+
+
+@organizer_router.patch(
+    "/organizers/{code}/verification-request",
+    response={
+        200: OrganizerVerificationChecksOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+        422: ErrorResponse,
+        429: ErrorResponse,
+    },
+    operation_id="update_organizer_verification_request",
+)
+def update_organizer_verification_request(
+    request: HttpRequest, code: OrganizerCode, payload: OrganizerVerificationRequestIn
+) -> OrganizerVerificationChecksOut:
+    """Answer a moderator's question by updating the open verification
+    request. For an admin member with MFA.
+
+    Send the whole form again, as for `request_organizer_verification`,
+    with your changes. Allowed only while a moderator's question is open
+    (409 otherwise); any accepted update answers it. Changing the website
+    or the event listings resets the automated check states, and the
+    checks run again in the background. Limited per Organizer together
+    with `check_organizer_verification_request`; past that the answer is
+    429 with a Retry-After header. A named Club that does not exist gets
+    422 on ``clubs``. Nothing is verified automatically. 404 when no
+    request is open.
+
+    A two-factor step older than a few minutes gets 403
+    `reauthentication_required`: confirm your two-factor method again,
+    then retry.
+    """
+    account = _mfa_admin(request)
+    require_step_up(request)
+    # Another input's 422 comes before the Organizer lookup (CLAUDE.md, API).
+    if Club.objects.filter(public_code__in=payload.clubs).count() != len(payload.clubs):
+        _unknown_club()
+    verification = _open_request(account, code)
+    # Counted only now, after the admin check, so a refused caller spends
+    # nothing; shared with the checks operation.
+    throttle = OrganizerVerificationCheckThrottle(verification.organizer_id)
+    if not throttle.allow_request(request):
+        wait = throttle.wait()
+        raise Throttled(wait=None if wait is None else math.ceil(wait))
+    form = self_service.VerificationRequestForm(
+        website=payload.website or "",
+        event_links=tuple(payload.event_links),
+        events_per_month=payload.events_per_month,
+        matches_per_month=payload.matches_per_month,
+        submission_method=payload.submission_method,
+        platform_name=payload.platform_name,
+        club_codes=tuple(payload.clubs),
+        note=payload.note,
+        attests_honest_results=payload.attests_honest_results,
+        attests_no_players_under_13=payload.attests_no_players_under_13,
+        attests_void_and_unverify=payload.attests_void_and_unverify,
+    )
+    try:
+        updated = self_service.update_verification_request(
+            verification.organizer_id, actor=account, form=form
+        )
+    except self_service.UnknownClub:
+        # Deleted after the check above.
+        _unknown_club()
+    except self_service.InvalidRequestForm:
+        raise NinjaValidationError(
+            [
+                {
+                    "loc": ("body",),
+                    "type": "invalid",
+                    "msg": self_service.FORM_INVALID_MESSAGE,
+                }
+            ]
+        ) from None
+    except self_service.NotFound:
+        raise Http404 from None
+    except self_service.Conflict as error:
+        raise HttpError(409, str(error)) from None
+    return _checks_out(code, updated)
 
 
 def _unknown_club() -> NoReturn:

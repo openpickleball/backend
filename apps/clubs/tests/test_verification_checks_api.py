@@ -59,6 +59,8 @@ KEYS = {
     "domain_checked_at",
     "listing_check",
     "listings_checked_at",
+    # A moderator's open question (#394), null here.
+    "question",
 }
 
 

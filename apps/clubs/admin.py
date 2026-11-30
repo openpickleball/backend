@@ -42,6 +42,15 @@ the Organizer's admin members read only the open request's creation
 time, domain token, and check states and times
 (``get_organizer_verification_request``, #373), never the form or the
 listing results, and the submitting admin's data export holds the form.
+
+Moderator Questions and Re-reviews (#394). The request admin's "Ask the
+organizer for more information" action takes the typed reason as the
+question (``apps.clubs.verification_questions.ask_question``), and its
+checklist shows the open question as escaped text with its answer-by
+date. Re-reviews are read-only here, leaving out those on an Organizer
+the viewer is a member of; a moderator clears open ones with a typed
+reason (``apps.clubs.rereviews.clear_rereview``). The Organizer page's
+"Moderator review" section shows the open re-review.
 """
 
 from collections.abc import Callable, Sequence
@@ -76,10 +85,12 @@ from apps.clubs.models import (
     Organizer,
     OrganizerMember,
     OrganizerReport,
+    OrganizerRereview,
     OrganizerVerificationRequest,
     VerifiedOrganizerDelete,
 )
 from apps.clubs.reports import NotAllowedToClose, close_report, organizer_review
+from apps.clubs.rereviews import NotAllowedToClearRereview, clear_rereview
 from apps.clubs.services import (
     MAX_TRIAL_DAYS,
     NotAllowedToEndHolds,
@@ -96,6 +107,12 @@ from apps.clubs.verification_checks import (
     address_on_website,
     listing_reason_text,
     repeat_applicants,
+)
+from apps.clubs.verification_questions import (
+    NotAllowedToAsk,
+    QuestionRefused,
+    answer_by,
+    ask_question,
 )
 from apps.clubs.verification_requests import (
     NotAllowedToCloseRequest,
@@ -165,6 +182,8 @@ def _trial_days(request: HttpRequest, evidence_level: str) -> tuple[int | None, 
 
 BLANK_CLOSE_REASON = "Give a reason to close reports."
 BLANK_REQUEST_CLOSE_REASON = "Give a reason to close verification requests."
+BLANK_QUESTION = "Write the question to ask in the reason box."
+BLANK_CLEAR_REASON = "Give a reason to clear re-reviews."
 BLANK_HOLD_REASON = "Give a reason to end new member holds."
 REVIEW_FIELD = "moderator_review"
 
@@ -300,13 +319,37 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
             ),
         )
         return format_html(
-            "<p>Open reports: {}</p><ul>{}</ul>"
+            "<p>{}</p><p>Open reports: {}</p><ul>{}</ul>"
             "<p>On this organizer's events' matches, in the last {} days:</p>"
             "<ul>{}</ul>",
+            self._open_rereview(organizer),
             len(review.open_reports),
             reports,
             review.window_days,
             counts,
+        )
+
+    def _open_rereview(self, organizer: Organizer) -> SafeString:
+        """The open re-review (#394): why and when it opened, and the flag
+        count, with a link to the re-review admin; or none."""
+        rereview = organizer.rereviews.filter(closed_at__isnull=True).first()
+        if rereview is None:
+            return format_html("{}", "Open re-review: none")
+        flags = (
+            f", flags counted: {rereview.flag_count}"
+            if rereview.flag_count is not None
+            else ""
+        )
+        return format_html(
+            'Open re-review: <a href="{}">{}</a>, opened {}{}',
+            reverse(
+                "admin:clubs_organizerrereview_change",
+                args=[rereview.pk],
+                current_app=self.admin_site.name,
+            ),
+            rereview.get_trigger_display(),
+            rereview.opened_at.date().isoformat(),
+            flags,
         )
 
     def get_deleted_objects(
@@ -637,6 +680,32 @@ def _repeat_applicants(request: OrganizerVerificationRequest) -> SafeString:
     )
 
 
+def _questions(request: OrganizerVerificationRequest) -> SafeString:
+    """The open Moderator Question (#394), its note as escaped text, and
+    how many were answered. On a closed request an unanswered question is
+    not open: it shows with its time only, no answer-by date."""
+    questions = list(request.questions.order_by("pk"))
+    answered = sum(1 for question in questions if not question.is_open)
+    unanswered = next((q for q in questions if q.is_open), None)
+    if unanswered is not None and request.closed_at is not None:
+        line = format_html(
+            "<li>Unanswered question asked {} (UTC): {}</li>",
+            unanswered.asked_at.astimezone(UTC).isoformat(),
+            unanswered.note,
+        )
+    elif unanswered is None:
+        line = format_html("<li>{}</li>", "No open question")
+    else:
+        open_question = unanswered
+        line = format_html(
+            "<li>Open question asked {} (UTC). Answer by {} (UTC): {}</li>",
+            open_question.asked_at.astimezone(UTC).isoformat(),
+            answer_by(open_question).astimezone(UTC).isoformat(),
+            open_question.note,
+        )
+    return format_html("{}<li>Questions answered: {}</li>", line, answered)
+
+
 def _member_organizer_ids(request: HttpRequest) -> QuerySet[OrganizerMember, Any]:
     """The Organizers the signed-in Account is a member of, as a subquery."""
     return OrganizerMember.objects.filter(account_id=request.user.pk).values(
@@ -834,7 +903,7 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
     list_select_related = ("organizer",)
     search_fields = ("organizer__public_code",)
     ordering = ("-created_at", "-pk")
-    actions = ("close_selected",)
+    actions = ("close_selected", "ask_selected")
     action_form = ReasonActionForm
     fieldsets = (
         (
@@ -988,7 +1057,7 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
             "<li>Domain check: {}{}</li>"
             "<li>Listing check: {}{}</li>{}"
             "<li>Submitting admin's verified address is on the website host: {}</li>"
-            "{}{}</ul>",
+            "{}{}{}</ul>",
             len(links),
             clubs or format_html("<li>{}</li>", "None"),
             "all given" if attested else "missing",
@@ -1001,6 +1070,7 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
             # domain check, and never the address itself.
             address_on_website(request),
             _repeat_applicants(request),
+            _questions(request),
             status,
         )
 
@@ -1031,3 +1101,159 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
                 )
         if count:
             self.message_user(request, f"{count} request(s) closed.")
+
+    @audited_by_service
+    @admin.action(
+        permissions=["verify"], description="Ask the organizer for more information"
+    )
+    def ask_selected(
+        self, request: HttpRequest, queryset: QuerySet[OrganizerVerificationRequest]
+    ) -> None:
+        """The typed reason is the question (#394). The Organizer's admins
+        are emailed that one was asked, never its text."""
+        note = action_reason(request)
+        problem = reason_problem(note, BLANK_QUESTION)
+        if problem is not None:
+            self.message_user(request, problem, level=messages.WARNING)
+            return
+        count = 0
+        for verification in queryset.select_related("organizer").order_by("pk"):
+            # The OPEN Code only: the name may be a person's.
+            label = f"Request on {verification.organizer.public_code}"
+            try:
+                ask_question(verification, actor=request.user, note=note)
+            except NotAllowedToAsk:
+                self.message_user(
+                    request,
+                    f"{label} was not asked: you may not ask it.",
+                    level=messages.WARNING,
+                )
+                continue
+            except QuestionRefused as refused:
+                # Fixed text, never the note.
+                self.message_user(
+                    request,
+                    f"{label} was not asked: {refused}",
+                    level=messages.WARNING,
+                )
+                continue
+            count += 1
+        if count:
+            self.message_user(request, f"{count} question(s) asked.")
+
+
+class OpenRereviewFilter(admin.SimpleListFilter):
+    """Open (not closed) or closed re-reviews."""
+
+    title = "open"
+    parameter_name = "open"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, str]]:
+        return [("yes", "Open"), ("no", "Closed")]
+
+    def queryset(
+        self, request: HttpRequest, queryset: QuerySet[OrganizerRereview]
+    ) -> QuerySet[OrganizerRereview]:
+        if self.value() == "yes":
+            return queryset.filter(closed_at__isnull=True)
+        if self.value() == "no":
+            return queryset.filter(closed_at__isnull=False)
+        return queryset
+
+
+@admin.register(OrganizerRereview)
+class OrganizerRereviewAdmin(admin.ModelAdmin[OrganizerRereview]):
+    """Verified Organizers back in review (#394). Read-only.
+
+    Re-reviews on an Organizer the viewer is a member of are left out of
+    the list, the change page, and the clear action (``get_queryset``).
+    A moderator clears one with the clear action and a typed reason
+    (``apps.clubs.rereviews.clear_rereview``), or unverifies the
+    Organizer from its page. A re-review changes nothing on its own.
+    """
+
+    list_display = ("organizer_code", "trigger", "flag_count", "opened_at", "is_open")
+    list_filter = (OpenRereviewFilter, "trigger")
+    list_select_related = ("organizer",)
+    search_fields = ("organizer__public_code",)
+    ordering = ("-opened_at", "-pk")
+    actions = ("clear_selected",)
+    action_form = ReasonActionForm
+    fields = (
+        "organizer_code",
+        "trigger",
+        "flag_count",
+        "opened_at",
+        "closed_at",
+        "close_rule",
+    )
+    readonly_fields = fields
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[OrganizerRereview]:
+        return (
+            super()
+            .get_queryset(request)
+            .exclude(organizer_id__in=_member_organizer_ids(request))
+        )
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(
+        self, request: HttpRequest, obj: OrganizerRereview | None = None
+    ) -> bool:
+        return False
+
+    def has_delete_permission(
+        self, request: HttpRequest, obj: OrganizerRereview | None = None
+    ) -> bool:
+        return False
+
+    def has_verify_permission(self, request: HttpRequest) -> bool:
+        """Django shows an action marked ``permissions=["verify"]`` only
+        when this is True.
+        """
+        return request.user.has_perm(VERIFY_PERMISSION)
+
+    @admin.display(description="Organizer", ordering="organizer__public_code")
+    def organizer_code(self, rereview: OrganizerRereview) -> SafeString:
+        """The Organizer's OPEN Code, linked to its page, never its name."""
+        return format_html(
+            '<a href="{}">{}</a>',
+            reverse(
+                "admin:clubs_organizer_change",
+                args=[rereview.organizer_id],
+                current_app=self.admin_site.name,
+            ),
+            rereview.organizer.public_code,
+        )
+
+    @admin.display(boolean=True, description="Open")
+    def is_open(self, rereview: OrganizerRereview) -> bool:
+        return rereview.is_open
+
+    @audited_by_service
+    @admin.action(permissions=["verify"], description="Clear selected re-reviews")
+    def clear_selected(
+        self, request: HttpRequest, queryset: QuerySet[OrganizerRereview]
+    ) -> None:
+        reason = action_reason(request)
+        problem = reason_problem(reason, BLANK_CLEAR_REASON)
+        if problem is not None:
+            self.message_user(request, problem, level=messages.WARNING)
+            return
+        count = 0
+        for rereview in queryset.select_related("organizer").order_by("pk"):
+            # The OPEN Code only: the name may be a person's.
+            label = f"Re-review of {rereview.organizer.public_code}"
+            try:
+                if clear_rereview(rereview, actor=request.user, reason=reason):
+                    count += 1
+            except NotAllowedToClearRereview:
+                self.message_user(
+                    request,
+                    f"{label} was not cleared: you may not clear it.",
+                    level=messages.WARNING,
+                )
+        if count:
+            self.message_user(request, f"{count} re-review(s) cleared.")

@@ -3331,7 +3331,7 @@
         "type": "object"
       },
       "OrganizerVerificationChecksOut": {
-        "description": "The open request's domain token and its automated check states\n(#373), for the Organizer's admins. To prove it controls its website's\ndomain, the Organizer publishes ``expected_value`` either as a DNS TXT\nrecord named ``dns_record_name`` in front of its website's host (for\n``https://example.com``, the record ``_open-verification.example.com``)\nor as a line of the file at ``well_known_path`` on that host. Each\ncheck is ``not_run``, ``passed``, or ``failed``, with when it last ran\n(null until then). No check verifies the Organizer: a moderator\ndecides. Nothing of the form or the per-link results is shown.",
+        "description": "The open request's domain token and its automated check states\n(#373), for the Organizer's admins. To prove it controls its website's\ndomain, the Organizer publishes ``expected_value`` either as a DNS TXT\nrecord named ``dns_record_name`` in front of its website's host (for\n``https://example.com``, the record ``_open-verification.example.com``)\nor as a line of the file at ``well_known_path`` on that host. Each\ncheck is ``not_run``, ``passed``, or ``failed``, with when it last ran\n(null until then). No check verifies the Organizer: a moderator\ndecides. Nothing of the form or the per-link results is shown.\n``question`` is a moderator's open question (#394), null when none is\nopen.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -3384,6 +3384,16 @@
             "title": "Organizer",
             "type": "string"
           },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrganizerVerificationQuestionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "well_known_path": {
             "title": "Well Known Path",
             "type": "string"
@@ -3399,9 +3409,36 @@
           "domain_check",
           "domain_checked_at",
           "listing_check",
-          "listings_checked_at"
+          "listings_checked_at",
+          "question"
         ],
         "title": "OrganizerVerificationChecksOut",
+        "type": "object"
+      },
+      "OrganizerVerificationQuestionOut": {
+        "description": "A moderator's open question about the request (#394): the note the\nmoderator wrote, when it was asked, and when the time to answer ends\n(``answer_by``). To answer, update the request's form with\n``update_organizer_verification_request`` before ``answer_by``;\notherwise the request closes.",
+        "properties": {
+          "answer_by": {
+            "format": "date-time",
+            "title": "Answer By",
+            "type": "string"
+          },
+          "asked_at": {
+            "format": "date-time",
+            "title": "Asked At",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note",
+          "asked_at",
+          "answer_by"
+        ],
+        "title": "OrganizerVerificationQuestionOut",
         "type": "object"
       },
       "OrganizerVerificationRequestIn": {
@@ -10296,6 +10333,134 @@
           }
         ],
         "summary": "Get Organizer Verification Request",
+        "tags": [
+          "organizers"
+        ]
+      },
+      "patch": {
+        "description": "Answer a moderator's question by updating the open verification\nrequest. For an admin member with MFA.\n\nSend the whole form again, as for `request_organizer_verification`,\nwith your changes. Allowed only while a moderator's question is open\n(409 otherwise); any accepted update answers it. Changing the website\nor the event listings resets the automated check states, and the\nchecks run again in the background. Limited per Organizer together\nwith `check_organizer_verification_request`; past that the answer is\n429 with a Retry-After header. A named Club that does not exist gets\n422 on ``clubs``. Nothing is verified automatically. 404 when no\nrequest is open.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again,\nthen retry.",
+        "operationId": "update_organizer_verification_request",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizerVerificationRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizerVerificationChecksOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Update Organizer Verification Request",
         "tags": [
           "organizers"
         ]

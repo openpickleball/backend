@@ -49,7 +49,9 @@ from counting (``Match.objects.counted()`` ignores it), changes no
 rating or status, sends no signal or notice, writes no Audit Event, and
 no API response shows it. The submitter is never refused or limited.
 Moderators see these flags only as counts in the Organizer review
-(``apps.clubs.reports.organizer_review``, ADR 0037).
+(``apps.clubs.reports.organizer_review``, ADR 0037), and all but
+``first_matches`` flags also count toward a Re-review of a verified Organizer (``apps.clubs.rereviews``,
+ADR 0064 as amended on #394).
 
 Nothing here reads payment status (CLAUDE.md, hard rule 7).
 """

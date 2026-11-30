@@ -953,7 +953,11 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
 
     Create it only through ``apps.clubs.self_service.request_verification``
     and close it only through ``apps.clubs.verification_requests``: a
-    verify closes it, or a moderator closes it with a reason. A request
+    verify closes it, a moderator closes it with a reason, or the daily
+    task closes it when a Moderator Question went unanswered (#394,
+    ``apps.clubs.verification_questions``). An admin member changes the
+    form only to answer a Moderator Question
+    (``apps.clubs.self_service.update_verification_request``). A request
     changes nothing about verification. One open request per Organizer
     (a partial unique constraint).
 
@@ -965,7 +969,8 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     ``statement`` is the old free-text form (ADR 0054), kept read-only on
     closed old requests. The check fields hold the automated checks
     (#373, ``apps.clubs.verification_checks``), which only its task
-    writes; ``request_verification`` sets ``domain_token``.
+    writes; ``request_verification`` sets ``domain_token``, and the update
+    resets the check fields when the website or event links change.
     ``accepted_evidence_level`` is the level the verify that closed it
     accepted.
     """
@@ -1049,6 +1054,122 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     def __str__(self) -> str:
         # The row id only: Django lists protected rows by this text.
         return f"Organizer verification request {self.pk}"
+
+    @property
+    def is_open(self) -> bool:
+        return self.closed_at is None
+
+
+_REQUEST_MESSAGES = {"invalid": "Choose an existing verification request."}
+
+
+class OrganizerVerificationQuestion(_LinkMessagesModel):
+    """A moderator's question to an Organizer about its open Verification
+    Request (#394, ADR 0064 as amended): a Moderator Question.
+
+    Ask it only through ``apps.clubs.verification_questions.ask_question``,
+    which checks the moderator and records an Audit Event. An admin member
+    answers it only by updating the request's form
+    (``apps.clubs.self_service.update_verification_request``), which sets
+    ``answered_at``. One unanswered question per request (a partial unique
+    constraint). A request whose question stays unanswered for
+    ``ORGANIZER_VERIFICATION_REQUEST_DAYS`` closes (rule ``unanswered``).
+
+    ``note`` is free text a moderator wrote; it may name a person. Only
+    moderators and the Organizer's admin members read it, never in an
+    Audit Event, an email, or a log line. Account deletion blanks it with
+    the request's free text.
+    """
+
+    request = models.ForeignKey(
+        OrganizerVerificationRequest,
+        on_delete=models.CASCADE,
+        related_name="questions",
+        error_messages=_REQUEST_MESSAGES,
+    )
+    # Blank only so Account deletion can blank it: ask_question refuses a
+    # blank note.
+    note = models.TextField(blank=True)
+    asked_at = models.DateTimeField(auto_now_add=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ("view",)
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["request"],
+                condition=Q(answered_at__isnull=True),
+                name="clubs_one_open_question_per_request",
+                violation_error_message=(
+                    "This verification request already has an open question."
+                ),
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The row id only: never the note or the Organizer.
+        return f"Moderator question {self.pk}"
+
+    @property
+    def is_open(self) -> bool:
+        return self.answered_at is None
+
+
+class RereviewTrigger(models.TextChoices):
+    """Why a verified Organizer went back into review (#394)."""
+
+    ADMIN_ADDED = "admin_added", "An admin member was added"
+    UNUSUAL_FLAGS = "unusual_flags", "Unusual submission flags passed the threshold"
+
+
+class OrganizerRereview(_LinkMessagesModel):
+    """A verified Organizer back in the moderators' review queue (#394,
+    ADR 0064 as amended): a Re-review.
+
+    Open it only through ``apps.clubs.rereviews`` (an admin member added
+    through self-service, or the daily flag count), and close it only
+    there: a moderator clears it with a reason, or an unverify closes it.
+    At most one open re-review per Organizer (a partial unique
+    constraint). A re-review changes nothing else: no Organizer, Match,
+    flag, or rating field, and no authority.
+    """
+
+    organizer = models.ForeignKey(
+        Organizer,
+        on_delete=models.PROTECT,
+        related_name="rereviews",
+        error_messages=_ORGANIZER_MESSAGES,
+    )
+    trigger = models.CharField(
+        max_length=20, choices=RereviewTrigger, error_messages=_CHOICE_MESSAGES
+    )
+    # How many signal flags the daily task counted, for unusual_flags only.
+    flag_count = models.PositiveIntegerField(null=True, blank=True)
+    opened_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    # moderator or organizer_unverified; empty while open.
+    close_rule = models.CharField(max_length=32, blank=True)
+
+    class Meta:
+        default_permissions = ("view",)
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["organizer"],
+                condition=Q(closed_at__isnull=True),
+                name="clubs_one_open_rereview_per_organizer",
+                violation_error_message=(
+                    "This organizer already has an open re-review."
+                ),
+            ),
+            models.CheckConstraint(
+                condition=Q(trigger__in=RereviewTrigger.values),
+                name="clubs_organizerrereview_trigger_valid",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The row id only: Django lists protected rows by this text.
+        return f"Organizer re-review {self.pk}"
 
     @property
     def is_open(self) -> bool:

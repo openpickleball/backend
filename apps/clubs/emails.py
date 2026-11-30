@@ -22,6 +22,16 @@ sentence about the change, and what to do if it was not expected. It
 never names a person, an email address, an Organizer's or Club's name,
 or a client id. ``apps.clubs.notices`` builds the sentences and queues
 it.
+
+``render_verification_notice`` renders the verification request notice
+(#394, ``templates/clubs/email/verification_request_notice_*``) to an
+admin of an Organizer: a moderator asked a question on its open request
+(with the answer-by time in UTC, to the minute), or the request closed
+because the question went unanswered. Fixed sentences with the
+Organizer's OPEN Code and the answer-by time only. It never quotes the
+moderator's note (an email quotes no text another person wrote), and has
+no link.
+``apps.clubs.verification_questions`` queues it.
 """
 
 from datetime import UTC, datetime
@@ -36,6 +46,10 @@ from apps.emails.rendering import render_email
 ORGANIZER_INVITE: Final = "clubs/email/organizer_invite"
 CLUB_INVITE: Final = "clubs/email/club_invite"
 SECURITY_NOTICE: Final = "clubs/email/security_notice"
+VERIFICATION_REQUEST_NOTICE: Final = "clubs/email/verification_request_notice"
+# The two kinds of verification request notice (#394).
+NOTICE_QUESTION: Final = "question"
+NOTICE_CLOSED: Final = "closed"
 
 
 def invite_url(key: str) -> str:
@@ -94,4 +108,25 @@ def render_security_notice(
         SECURITY_NOTICE,
         to,
         {"scope": scope, "code": code, "summary": summary, "follow_up": follow_up},
+    )
+
+
+def render_verification_notice(
+    to: str, *, kind: str, organizer_code: str, answer_by: datetime
+) -> EmailMultiAlternatives:
+    """The verification request notice to ``to``. ``kind`` is
+    ``NOTICE_QUESTION`` or ``NOTICE_CLOSED``; ``answer_by`` is when the
+    question's time to answer ends, shown in UTC to the minute."""
+    if kind not in {NOTICE_QUESTION, NOTICE_CLOSED}:
+        raise ValueError("Unknown verification request notice.")
+    return render_email(
+        VERIFICATION_REQUEST_NOTICE,
+        to,
+        {
+            "closed": kind == NOTICE_CLOSED,
+            "organizer_code": organizer_code,
+            # To the minute: the request closes on the first daily run
+            # after this time, so a date alone would read as the whole day.
+            "answer_by": answer_by.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC"),
+        },
     )
