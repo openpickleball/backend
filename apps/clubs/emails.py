@@ -28,7 +28,7 @@ it.
 admin of an Organizer: a moderator asked a question on its open request
 (with the answer-by date in UTC), or the request closed because the
 question went unanswered. Fixed sentences with the Organizer's OPEN Code
-and a date only. It never quotes the moderator's note (an email quotes no
+and the answer-by date and time in UTC only. It never quotes the moderator's note (an email quotes no
 text another person wrote), and has no link.
 ``apps.clubs.verification_questions`` queues it.
 """
@@ -115,7 +115,7 @@ def render_verification_notice(
 ) -> EmailMultiAlternatives:
     """The verification request notice to ``to``. ``kind`` is
     ``NOTICE_QUESTION`` or ``NOTICE_CLOSED``; ``answer_by`` is when the
-    question's time to answer ends, shown as a UTC date."""
+    question's time to answer ends, shown in UTC to the minute."""
     if kind not in {NOTICE_QUESTION, NOTICE_CLOSED}:
         raise ValueError("Unknown verification request notice.")
     return render_email(
@@ -124,6 +124,8 @@ def render_verification_notice(
         {
             "closed": kind == NOTICE_CLOSED,
             "organizer_code": organizer_code,
-            "answer_by": answer_by.astimezone(UTC).strftime("%Y-%m-%d"),
+            # To the minute: the request closes on the first daily run
+            # after this time, so a date alone would read as the whole day.
+            "answer_by": answer_by.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC"),
         },
     )
