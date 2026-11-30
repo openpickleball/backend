@@ -46,7 +46,7 @@ OPEN ignores any other key. You can send your existing payload's extra keys, and
 Each entry in `team_a` and `team_b` names one player with exactly one of these keys:
 
 - `code`: the player's OPEN Code, such as `P-Z06Z-RMX0`. Case, spaces, and hyphens do not matter, and the `P-` prefix may be left out.
-- `platform_player_id`: your own ID for the player, 1 to 128 characters, with no control character and no space at either end. It finds a player only through a confirmed link between your ID and an OPEN player (#82). Until that feature lands, every `platform_player_id` fails with `unmapped_player`.
+- `platform_player_id`: your own ID for the player, 1 to 128 characters, with no control character and no space at either end. It finds a player only through a confirmed link between your ID and an OPEN player (#82). A member of the verified Organizer that runs the Event makes and confirms each link, for an application that Organizer owns or granted. Your application cannot make or confirm one. A link made by another Organizer does not count for this Event. Links are an interim step until Log in with OPEN (#75). An ID with no such confirmed link fails with `unmapped_player`, and the error names the reference by its place, such as `body.team_b.0`, never by your ID.
 
 An entry with both keys, or neither, is refused.
 
@@ -76,7 +76,7 @@ A recorded match returns `SubmittedMatchOut`:
 - `status`: `confirmed` for a match from a verified Organizer, or `pending` while that Organizer is in its trial period.
 - `held`: true while a possible duplicate holds the match from counting.
 - `event`, `club`, `played_on`, `location`, `format`, `scoring_type`, `best_of`, `game_target`, `event_label`, `bracket_label`: the stored values.
-- `team_a`, `team_b`: each player as `code` and `platform_player_id`. `code` is null for a player OPEN does not show to partners. `platform_player_id` is your ID for that player when a confirmed link exists, else null.
+- `team_a`, `team_b`: each player as `code` and `platform_player_id`. `code` is null for a player OPEN does not show to partners. `platform_player_id` is your ID for that player when the Event's Organizer has a confirmed link for it, else null. It is always null for a player aged 13 to 17, a player whose birth year and month were removed, and a player who deleted their OPEN account.
 - `games`: each game's `number`, `team_a`, and `team_b`.
 - `created_at`: when OPEN recorded the match.
 
@@ -86,7 +86,7 @@ Sometimes your match is already in OPEN as a pending match the players reported 
 
 Every error body is an `ErrorResponse`: `code`, `message`, and `errors`, a list of `{field, code, message}` items. A message never repeats a value you sent.
 
-- **422, `validation_error`.** One item per problem. `field` is the path in the body, such as `body.games.1` or `body.team_b.0`. Common codes: `unknown_player` (no player has this OPEN Code), `unmapped_player` (no confirmed link for this platform player ID), `unknown_event`, `unknown_club`, `player_reference`, `team_size`, `too_many_games`, `no_games`, `cannot_infer`, `target_not_reached`, `future_date`, and `outside_event_dates`. A refused `external_id` or `platform_player_id` gets `blank`, `whitespace`, `invalid` (a control character), or `too_long`. A refused `location` or label gets `invalid` or `too_long`, and a list over its limit gets `too_long`.
+- **422, `validation_error`.** One item per problem. `field` is the path in the body, such as `body.games.1` or `body.team_b.0`. Common codes: `unknown_player` (no player has this OPEN Code), `unmapped_player` (no confirmed link for this platform player ID; not checked while the event is unknown), `unknown_event`, `unknown_club`, `player_reference`, `team_size`, `too_many_games`, `no_games`, `cannot_infer`, `target_not_reached`, `future_date`, and `outside_event_dates`. A refused `external_id` or `platform_player_id` gets `blank`, `whitespace`, `invalid` (a control character), or `too_long`. A refused `location` or label gets `invalid` or `too_long`, and a list over its limit gets `too_long`.
 - **409, `duplicate_match`.** One item. Field `match` with code `duplicate_match` when the same teams, date, and scores were already recorded, or field `external_id` with code `duplicate_external_id` when your application already used that `external_id`. The item has `existing_code`, the earlier match's OPEN Code, when you may know it. A repeated `external_id` always names it.
 - **403, `forbidden`.** Your application may not submit this match, for example for this Event. The message never says which rule refused it. An unknown Event, Club, or player code is a 422. The endpoints (#32, #72) decide the order of these checks.
 - **Bulk (#72).** Each match that fails is reported as a `SubmissionFailureOut`: your `external_id` (null when the item had none OPEN could read) and the same `code`, `message`, and `errors` the single endpoint would return. Each match is recorded on its own, so one failure does not stop the others. The field paths in a bulk failure are set by the bulk endpoint (#72), not by this format.

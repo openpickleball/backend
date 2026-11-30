@@ -399,6 +399,13 @@
             "title": "Partner Applications",
             "type": "array"
           },
+          "platform_player_links": {
+            "items": {
+              "$ref": "#/components/schemas/ExportPlatformPlayerLinkOut"
+            },
+            "title": "Platform Player Links",
+            "type": "array"
+          },
           "profile": {
             "anyOf": [
               {
@@ -476,6 +483,7 @@
           "organizer_reports",
           "organizer_verification_requests",
           "partner_applications",
+          "platform_player_links",
           "oauth",
           "audit_events"
         ],
@@ -1456,6 +1464,63 @@
         "title": "ExportPartnerApplicationOut",
         "type": "object"
       },
+      "ExportPlatformPlayerLinkOut": {
+        "description": "A Partner Application's own player ID for the Account's Player\n(#82): confirmed or not, and who made it, as an Organizer's OPEN Code.\nNever the Account that confirmed it.",
+        "properties": {
+          "application": {
+            "description": "The application's client_id.",
+            "title": "Application",
+            "type": "string"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "organizer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The OPEN Code of the Organizer that made the link.",
+            "title": "Organizer"
+          },
+          "platform_player_id": {
+            "title": "Platform Player Id",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "application",
+          "platform_player_id",
+          "source",
+          "organizer",
+          "confirmed_at",
+          "created_at"
+        ],
+        "title": "ExportPlatformPlayerLinkOut",
+        "type": "object"
+      },
       "ExportRatingHistoryItemOut": {
         "description": "A rating change, with its reliability and ``demonstration: true``,\nplus the stored detail. The player's own data, so ``match`` always\nnames the causing match, whatever its format or status.",
         "properties": {
@@ -2411,6 +2476,15 @@
         "type": "object"
       },
       "JsonValue": {},
+      "LinkSource": {
+        "description": "How a link was made.",
+        "enum": [
+          "organizer_confirmed",
+          "oauth_linked"
+        ],
+        "title": "LinkSource",
+        "type": "string"
+      },
       "LiveOut": {
         "properties": {
           "status": {
@@ -3702,6 +3776,128 @@
         "title": "PartnerRecordOut",
         "type": "object"
       },
+      "PlatformPlayerLinkConfirmIn": {
+        "description": "Names one of the Organizer's links to confirm: the application's\n``client_id`` and the platform player ID the member checked. The\nPlayer is in the path. A link with another ID is not confirmed.",
+        "properties": {
+          "application": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Application",
+            "type": "string"
+          },
+          "platform_player_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Platform Player Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "application",
+          "platform_player_id"
+        ],
+        "title": "PlatformPlayerLinkConfirmIn",
+        "type": "object"
+      },
+      "PlatformPlayerLinkIn": {
+        "description": "A new link: the application's ``client_id``, its own ID for the\nplayer, and the Player's OPEN Code.",
+        "properties": {
+          "application": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Application",
+            "type": "string"
+          },
+          "platform_player_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Platform Player Id",
+            "type": "string"
+          },
+          "player": {
+            "maxLength": 64,
+            "title": "Player",
+            "type": "string"
+          }
+        },
+        "required": [
+          "application",
+          "platform_player_id",
+          "player"
+        ],
+        "title": "PlatformPlayerLinkIn",
+        "type": "object"
+      },
+      "PlatformPlayerLinkOut": {
+        "description": "One of the Organizer's links. It counts for a submission only once\n``confirmed`` is true.",
+        "properties": {
+          "application": {
+            "description": "The application's client_id.",
+            "title": "Application",
+            "type": "string"
+          },
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "platform_player_id": {
+            "title": "Platform Player Id",
+            "type": "string"
+          },
+          "player": {
+            "description": "The Player's OPEN Code.",
+            "title": "Player",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/LinkSource"
+          }
+        },
+        "required": [
+          "application",
+          "player",
+          "platform_player_id",
+          "source",
+          "confirmed",
+          "confirmed_at",
+          "created_at"
+        ],
+        "title": "PlatformPlayerLinkOut",
+        "type": "object"
+      },
+      "PlatformPlayerLinkRefIn": {
+        "description": "Names one of the Organizer's links, by the application's\n``client_id``; the Player is in the path.",
+        "properties": {
+          "application": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Application",
+            "type": "string"
+          }
+        },
+        "required": [
+          "application"
+        ],
+        "title": "PlatformPlayerLinkRefIn",
+        "type": "object"
+      },
       "PlayerCreateIn": {
         "additionalProperties": false,
         "description": "A new Player for the signed-in Account.\n\n``birth_year`` and ``birth_month`` take JSON integers only: a boolean,\na numeric string, or a float is refused, as ``Player.clean_fields``\nrefuses them.\n\nThe body is read only when the session holds no details from signup\n(ADR 0017, ADR 0019, ADR 0022): ``first_name``, ``last_name``,\n``birth_year``, ``birth_month``, and ``gender_division`` are then\nrequired, and the names get the same checks as at signup. Held details\nare used instead of every field here. Either way the legal name is\n\"First Last\", and the display name is built from the names: \"First\nLast\" for an adult, \"First L.\" for a player aged 13 to 17 (ADR 0062).\n``gender_division`` is ``mens`` or ``womens``. Optional text fields\nleft out or null are empty. Unknown keys are refused, ``display_name``\nand ``legal_name`` included.\n\n``home_club`` is not a signup detail, so it is read from the body\nwhether or not the session holds details (issue #157). Left out or\nnull, the new Player has no home club.",
@@ -3976,7 +4172,7 @@
         "type": "object"
       },
       "PlayerRefOut": {
-        "description": "A player in a submitted match.\n\n``code`` is the player's OPEN Code, null when the player is hidden\n(#32 decides which players, such as players aged 13 to 17 or one whose\nAccount is inactive). ``platform_player_id`` is the application's own\nID for the player when it has a confirmed mapping (#82), else null.",
+        "description": "A player in a submitted match.\n\n``code`` is the player's OPEN Code, null when the player is hidden\n(#32 decides which players, such as players aged 13 to 17 or one whose\nAccount is inactive). ``platform_player_id`` is the application's own\nID for the player when it has a confirmed link (#82) and may be\nshared (``shared_platform_player_ids``), else null.",
         "properties": {
           "code": {
             "anyOf": [
@@ -10249,6 +10445,520 @@
         "summary": "Change Organizer Member Role",
         "tags": [
           "organizers"
+        ]
+      }
+    },
+    "/api/v1/organizer/organizers/{code}/platform-player-links": {
+      "get": {
+        "description": "The Organizer's platform player ID links, oldest first.\n\nFor a member (either role) with two-factor authentication.",
+        "operationId": "list_platform_player_links",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlatformPlayerLinkOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Platform Player Links",
+        "tags": [
+          "platform player links"
+        ]
+      },
+      "post": {
+        "description": "Link an application's own player ID to an OPEN Player, unconfirmed.\n\nFor a member (either role) of a verified Organizer, with two-factor\nauthentication, for an application the Organizer owns or granted. The\nlink counts only once confirmed. 409 when this Organizer already\nlinks this platform player ID or this Player for the application.",
+        "operationId": "create_platform_player_link",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformPlayerLinkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformPlayerLinkOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Create Platform Player Link",
+        "tags": [
+          "platform player links"
+        ]
+      }
+    },
+    "/api/v1/organizer/organizers/{code}/platform-player-links/{player}": {
+      "delete": {
+        "description": "Remove the Organizer's link for the application (``application``,\nits client_id) and Player. Past matches do not change.\n\nFor a member (either role) with two-factor authentication, verified or\nnot.",
+        "operationId": "remove_platform_player_link",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "P-7K3M-QX9H"
+              }
+            },
+            "in": "path",
+            "name": "player",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "P-7K3M-QX9H"
+              ],
+              "title": "Player",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "application",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Application",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Remove Platform Player Link",
+        "tags": [
+          "platform player links"
+        ]
+      }
+    },
+    "/api/v1/organizer/organizers/{code}/platform-player-links/{player}/confirm": {
+      "post": {
+        "description": "Confirm the Organizer's link for the application and Player, so it\nresolves in submissions for the Organizer's Events.\n\nThe body names the platform player ID you checked: a link with\nanother ID gets 404, so a link removed and made again meanwhile is\nnever confirmed by mistake. By the same rule as create. Confirming a\nconfirmed link changes nothing. A two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again,\nthen retry.",
+        "operationId": "confirm_platform_player_link",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "P-7K3M-QX9H"
+              }
+            },
+            "in": "path",
+            "name": "player",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "P-7K3M-QX9H"
+              ],
+              "title": "Player",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformPlayerLinkConfirmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformPlayerLinkOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Confirm Platform Player Link",
+        "tags": [
+          "platform player links"
         ]
       }
     },

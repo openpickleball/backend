@@ -40,6 +40,10 @@
 # Application Grants, which decide which applications act for an Organizer.
 /apps/partners/ @openpickleball/maintainers
 
+# Interim platform player ID links (#82): which Player a partner's player
+# ID names in a submission. Identity linking (hard rule 8).
+/apps/platform_links/ @openpickleball/maintainers
+
 # The match ledger, append-only (hard rule 3).
 /apps/matches/ @openpickleball/maintainers
 

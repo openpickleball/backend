@@ -222,6 +222,21 @@ class ExportPartnerApplicationOut(Schema):
     updated: datetime
 
 
+class ExportPlatformPlayerLinkOut(Schema):
+    """A Partner Application's own player ID for the Account's Player
+    (#82): confirmed or not, and who made it, as an Organizer's OPEN Code.
+    Never the Account that confirmed it."""
+
+    application: str = Field(description="The application's client_id.")
+    platform_player_id: str
+    source: str
+    organizer: str | None = Field(
+        description="The OPEN Code of the Organizer that made the link."
+    )
+    confirmed_at: datetime | None
+    created_at: datetime
+
+
 class OAuthRecordKind(StrEnum):
     """Which kind of OAuth record an entry describes."""
 
@@ -358,5 +373,6 @@ class DataExportOut(Schema):
     organizer_reports: list[ExportOrganizerReportOut]
     organizer_verification_requests: list[ExportVerificationRequestOut]
     partner_applications: list[ExportPartnerApplicationOut]
+    platform_player_links: list[ExportPlatformPlayerLinkOut]
     oauth: list[ExportOAuthRecordOut]
     audit_events: list[ExportAuditEventOut]

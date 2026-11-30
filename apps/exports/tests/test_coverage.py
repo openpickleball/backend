@@ -23,6 +23,7 @@ EXPORTED: dict[tuple[str, str], str] = {
     ("clubs.ClubRole", "account"): "club_roles",
     ("clubs.OrganizerReport", "reporter"): "organizer_reports",
     ("partners.PartnerApplication", "user"): "partner_applications",
+    ("platform_links.PlatformPlayerLink", "player"): "platform_player_links",
     ("matches.SubmissionBatch", "submitted_by_user"): "submission_batches",
     ("matches.Match", "submitted_by_user"): "submitted_matches",
     ("matches.MatchParticipant", "player"): "matches",
@@ -53,6 +54,10 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "events in audit_events."
     ),
     ("exports.DataExport", "account"): "The export itself.",
+    ("platform_links.PlatformPlayerLink", "confirmed_by"): (
+        "An Organizer member's confirmation of another player's link; the "
+        "member's own platform_player_link.confirm events are in audit_events."
+    ),
     ("clubs.OrganizerInvite", "invited_by"): (
         "Short-lived and deleted once accepted or expired; the sender's own "
         "organizer_invite.create events are in audit_events."

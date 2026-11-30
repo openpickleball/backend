@@ -37,9 +37,15 @@ Hooks for later issues:
   order; the submission's fields are not stored. #32 and #72 must tell
   the partner, for example with 200 instead of 201, or a flag on the
   bulk item; they decide how.
-- #82 passes a ``PlatformPlayerResolver`` that reads the application's
-  confirmed platform ID mappings. Until then ``no_platform_mapping``
-  resolves none.
+- #32 and #72 pass ``apps.platform_links.services.platform_player_resolver(
+  application)`` (#82, interim, ADR 0083), after the authority check.
+  ``resolve_submission`` calls it with the resolved Event's Organizer, so
+  it resolves only the application's confirmed links made by the
+  Organizer that runs the Event, whatever the caller. Its default here,
+  ``no_platform_mapping``, resolves none. ``player_ref`` shows each
+  player's ``platform_player_id`` only through
+  ``shared_platform_player_ids``, which leaves out players aged 13 to 17
+  and players whose birth year and month were removed.
 
 No field carries a row id, a player's name, a birthdate, payment status,
 or an entitlement. Unknown keys are ignored, so a platform can send the
@@ -263,12 +269,17 @@ class MatchSubmissionIn(Schema):
     bracket_label: BracketLabelText = ""
 
 
-PlatformPlayerResolver = Callable[[str], Player | None]
+# Called with the row id of the submission's Event's Organizer, and the
+# platform player ID. ``resolve_submission`` takes the Organizer from the
+# Event it found, never from the caller, so a link only ever resolves for
+# the Events of the Organizer that made it (ADR 0083).
+PlatformPlayerResolver = Callable[[int, str], Player | None]
 
 
-def no_platform_mapping(platform_player_id: str) -> Player | None:
-    """Until #82: no platform ID resolves, so each fails its match with
-    ``unmapped_player``."""
+def no_platform_mapping(organizer_id: int, platform_player_id: str) -> Player | None:
+    """The default: no platform ID resolves, so each fails its match with
+    ``unmapped_player``. The partner endpoints (#32, #72), once they land,
+    pass ``apps.platform_links.services.platform_player_resolver`` instead."""
     return None
 
 
@@ -299,8 +310,10 @@ def resolve_submission(
     endpoint, the item's place for bulk).
 
     An OPEN code no active Account's Player has is ``unknown_player``
-    (ADR 0048); a platform ID with no mapping, or one that maps to a
-    Player whose Account is inactive, is ``unmapped_player``.
+    (ADR 0048); a platform ID with no confirmed link of the Event's
+    Organizer, or one linked to a Player whose Account is inactive, is
+    ``unmapped_player``. With an unknown Event, platform IDs are not
+    looked up and get no issue: ``unknown_event`` fails the match.
 
     This runs before ``record_match()``'s permission check, so it reveals
     whether a Player, Event, or Club code exists, and whether a Player's
@@ -347,12 +360,19 @@ def resolve_submission(
             public_code__in=wanted, account__is_active=True
         )
     }
-    mapped = {
-        (team, index): resolve_platform_player(ref.platform_player_id)
-        for team in _TEAMS
-        for index, ref in enumerate(refs[team])
-        if ref.platform_player_id is not None
-    }
+    # Links belong to the Event's Organizer. With no Event, no platform ID
+    # is looked up, and a platform reference gets no issue of its own:
+    # ``unknown_event`` already fails the match, and ``unmapped_player``
+    # would wrongly say a link is missing.
+    mapped: dict[tuple[str, int], Player | None] = {}
+    if event is not None:
+        organizer_id = event.organizer_id
+        mapped = {
+            (team, index): resolve_platform_player(organizer_id, ref.platform_player_id)
+            for team in _TEAMS
+            for index, ref in enumerate(refs[team])
+            if ref.platform_player_id is not None
+        }
     active = set(
         Player.objects.filter(
             pk__in=[player.pk for player in mapped.values() if player is not None],
@@ -375,7 +395,7 @@ def resolve_submission(
                     )
                 else:
                     teams[team].append(found)
-            else:
+            elif event is not None:
                 player = mapped[key]
                 if player is None or player.pk not in active:
                     issues.append(
@@ -457,7 +477,8 @@ class PlayerRefOut(Schema):
     ``code`` is the player's OPEN Code, null when the player is hidden
     (#32 decides which players, such as players aged 13 to 17 or one whose
     Account is inactive). ``platform_player_id`` is the application's own
-    ID for the player when it has a confirmed mapping (#82), else null.
+    ID for the player when it has a confirmed link (#82) and may be
+    shared (``shared_platform_player_ids``), else null.
     """
 
     code: str | None

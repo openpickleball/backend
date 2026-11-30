@@ -389,6 +389,41 @@ def can_manage_events(actor: Actor, organizer_id: int) -> bool:
     return _account_acts_for(account, organizer_id)
 
 
+def can_link_platform_players(
+    actor: Actor, organizer_id: int, application_id: int
+) -> bool:
+    """True when ``actor`` may create and confirm the Organizer's platform
+    player ID links for the application (#82, interim).
+
+    An active Account with MFA that is a member (either role) of
+    ``organizer_id``, with no New Member Hold in force, while that
+    Organizer is verified, and while the Organizer owns the application or
+    granted it an Organizer Application Grant (ADR 0021). The application
+    need not be approved: a link is only used for a submission, which
+    needs approval. Identity linking is security-sensitive (hard rule 8).
+    Everything is read from the database by id.
+    """
+    if not can_manage_events(actor, organizer_id):
+        return False
+    application_model = get_application_model()
+    application = application_model._default_manager.filter(pk=application_id).first()
+    if application is None:
+        return False
+    return _application_acts_for(cast("PartnerApplication", application), organizer_id)
+
+
+def can_remove_platform_links(actor: Actor, organizer_id: int) -> bool:
+    """True when ``actor`` may remove the Organizer's platform player ID
+    links (#82, interim): an active Account with MFA that is a member
+    (either role) of ``organizer_id``, with no New Member Hold in force.
+    The Organizer need not be verified, nor still act for the application:
+    removing a link only takes trust away."""
+    account = _account(actor)
+    if account is None:
+        return False
+    return _account_acts_for(account, organizer_id)
+
+
 MODERATE_PERMISSION = "matches.moderate_match"
 
 # The auth Group a data migration creates for moderators (#40), and its

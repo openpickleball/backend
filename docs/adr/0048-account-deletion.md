@@ -5,6 +5,7 @@
 - Amended by: [ADR 0054](0054-organizer-self-service.md) (deletion also deletes the Organizer Invites to the Account's addresses and those it sent, and blanks the verification statements of an Organizer it renames, and since #372 the request's website, event links, platform name, note, and listing check results too; creating, renaming, inviting to, or requesting verification of an Organizer, and accepting an invite, is acting)
 - Amended by: [ADR 0055](0055-club-self-service.md) (deletion also deletes the Club Invites to the Account's addresses and those it sent; creating, changing, or inviting to a Club, accepting a Club invite, and changing a Club's admins or grants is acting)
 - Amended by: [ADR 0059](0059-moderator-removal-of-an-under-13-player.md) (`delete_account` takes an `action`, so a moderator's removal of an under-13 player runs the same steps and records `player.underage_remove` instead of `account.delete`)
+- Amended by: [ADR 0083](0083-interim-platform-player-links.md) (deletion also deletes the Player's platform player links, under the Player lock, with no event of their own; a member who confirmed a link that still exists keeps a cleared Account row)
 - Amended by: [ADR 0070](0070-derive-the-legal-name.md) (no legal name is stored, so deletion clears none: it sets the first and last name to NULL, and the derived legal name is then empty)
 - Date: 2026-11-26
 

@@ -708,6 +708,9 @@ INSTALLED_APPS = [
     # Application admin that oauth2_provider registers.
     "apps.partners",
     "apps.matches",
+    # Interim platform player ID links (#82): a verified Organizer
+    # confirms which Player a Partner Application's player ID names.
+    "apps.platform_links",
     # Ratings: the engine adapter (apps/ratings/engine_adapter.py), rating
     # state, history, replays, replay requests, the engine snapshot, the
     # live update task, and the replay task.

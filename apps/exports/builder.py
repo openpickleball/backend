@@ -73,6 +73,7 @@ from apps.exports.schemas import (
     ExportOAuthRecordOut,
     ExportOrganizerReportOut,
     ExportPartnerApplicationOut,
+    ExportPlatformPlayerLinkOut,
     ExportRatingHistoryItemOut,
     ExportRatingOut,
     ExportResultsFileOut,
@@ -98,6 +99,7 @@ from apps.matches.models import (
     SubmissionBatch,
 )
 from apps.matches.schemas import match_out, with_match_details
+from apps.platform_links.services import links_of_player
 from apps.players.models import Player, PlayerPrivacy
 from apps.players.schemas import MyPlayerOut, my_player_out
 from apps.public_ids.models import PublicCodeModel
@@ -145,6 +147,7 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         organizer_reports=_organizer_reports(account),
         organizer_verification_requests=_verification_requests(account),
         partner_applications=_partner_applications(account),
+        platform_player_links=_platform_player_links(player),
         oauth=_oauth(account),
         audit_events=_audit_events(account, player),
     )
@@ -554,6 +557,25 @@ def _partner_applications(account: "_User") -> list[ExportPartnerApplicationOut]
             updated=row.updated,
         )
         for row in rows
+    ]
+
+
+def _platform_player_links(
+    player: Player | None,
+) -> list[ExportPlatformPlayerLinkOut]:
+    # Never who confirmed it: that Account is another person.
+    if player is None:
+        return []
+    return [
+        ExportPlatformPlayerLinkOut(
+            application=row.application,
+            platform_player_id=row.platform_player_id,
+            source=row.source,
+            organizer=row.organizer,
+            confirmed_at=row.confirmed_at,
+            created_at=row.created_at,
+        )
+        for row in links_of_player(player.pk)
     ]
 
 
