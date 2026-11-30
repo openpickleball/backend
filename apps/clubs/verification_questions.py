@@ -34,6 +34,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
+from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import DatabaseError, transaction
@@ -248,6 +249,9 @@ def send_notices(
             .order_by("pk")
             .values_list("email", flat=True)
         )
+    except SoftTimeLimitExceeded:
+        # A task out of time stops; never swallowed.
+        raise
     except Exception as exc:
         # The broad catch is safe: the change has committed, and a notice
         # is never worth failing the caller over.
@@ -265,6 +269,8 @@ def send_notices(
                 ),
                 template=VERIFICATION_REQUEST_NOTICE,
             )
+        except SoftTimeLimitExceeded:
+            raise
         except Exception as exc:
             # Per recipient, so one failure never drops the others.
             _failed(organizer_id, exc)

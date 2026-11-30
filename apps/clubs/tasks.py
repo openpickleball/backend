@@ -2,6 +2,7 @@
 queue."""
 
 from celery import shared_task
+from celery.exceptions import SoftTimeLimitExceeded
 
 from apps.clubs.invites import sweep_expired
 from apps.clubs.models import ClubInvite, OrganizerInvite
@@ -85,7 +86,7 @@ def review_organizer_verifications() -> int:
 
     Beat runs it daily. Takes no arguments and returns only the total
     count. One step's failure never skips the other: it raises the first
-    failure after both ran. Safe to run twice: each change is checked
+    failure after both ran. The soft time limit stops it at once. Safe to run twice: each change is checked
     again under its lock.
     """
     total = 0
@@ -93,6 +94,9 @@ def review_organizer_verifications() -> int:
     for step in (close_stale_requests, open_flag_rereviews):
         try:
             total += step()
+        except SoftTimeLimitExceeded:
+            # Out of time: stop now, never start the next step.
+            raise
         except Exception as exc:  # Raised again below, after both steps.
             failure = failure or exc
     if failure is not None:
