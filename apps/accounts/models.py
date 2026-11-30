@@ -183,7 +183,8 @@ class User(AbstractUser):
                     email_lower=Lower(Value(stored)), verified=True
                 ).exists()
                 rows.exclude(email_lower=Lower(Value(self.email))).delete()
-                if old_verified:
+                # A case-only change names the same mailbox: no notice.
+                if old_verified and stored.lower() != self.email.lower():
                     self._notify_old_address(stored, using=kwargs.get("using"))
 
     def _notify_old_address(self, stored: str, *, using: str | None) -> None:
