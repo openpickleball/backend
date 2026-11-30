@@ -1348,7 +1348,9 @@ OPEN_PUBLIC_PROFILE_URL = _base_url(
 # config/security_txt.py.
 
 # The security contact the organization security policy (SECURITY.md)
-# names. SECURITY_TXT_CONTACT overrides it in an environment.
+# names. SECURITY_TXT_CONTACT overrides it in an environment. The email
+# change notice shows this address when SECURITY_TXT_CONTACT is an https
+# URL (apps/accounts/email_change.py, ADR 0081).
 SECURITY_TXT_CONTACT_DEFAULT = "mailto:security@openpb.org"
 
 # A security.txt value: printable ASCII with no space, so it cannot break
@@ -1363,7 +1365,9 @@ def _security_txt_contact(name: str, *, require_https: bool) -> str:
     """Read the optional Contact URI, failing fast without echoing it.
 
     A ``mailto:`` address or an ``https://`` URL (``http://`` only with
-    DEBUG on). Unset or empty gives SECURITY_TXT_CONTACT_DEFAULT.
+    DEBUG on). Unset or empty gives SECURITY_TXT_CONTACT_DEFAULT. The
+    email change notice also shows it as plain text, falling back to the
+    default's address when it is an https URL.
     """
     value = _raw(name).strip()
     if not value:
