@@ -150,7 +150,9 @@ def test_a_player_whose_account_is_inactive_is_unknown(setup: Setup) -> None:
         _create(setup)
 
 
-def test_one_platform_id_and_one_player_per_application(setup: Setup) -> None:
+def test_one_platform_id_and_one_player_per_application_and_organizer(
+    setup: Setup,
+) -> None:
     _create(setup)
     other_player = PlayerFactory.create()
 
@@ -162,15 +164,90 @@ def test_one_platform_id_and_one_player_per_application(setup: Setup) -> None:
     assert PlatformPlayerLink.objects.count() == 1
 
 
-def test_the_unique_rules_hold_across_organizers(setup: Setup) -> None:
-    _create(setup)
+def _second_organizer(setup: Setup) -> tuple[Any, Any]:
     second = verified_organizer()
     OrganizerApplicationGrantFactory.create(
         organizer=second, application=setup.application
     )
+    return second, member_of(second)
 
+
+def test_organizers_sharing_an_application_link_independently(setup: Setup) -> None:
+    """Decision on #82: organizer-confirmed links are unique per
+    application and Organizer, so one Organizer cannot claim an ID or a
+    Player for the others, and a 409 tells nothing about other Organizers."""
+    _create(setup)
+    second, second_member = _second_organizer(setup)
+    other_player = PlayerFactory.create()
+
+    _create(setup, actor=second_member, organizer_id=second.pk)
+    _create(
+        setup,
+        actor=second_member,
+        organizer_id=second.pk,
+        platform_player_id="made-up-other-2",
+        player_code=other_player.public_code,
+    )
     with pytest.raises(services.Conflict):
-        _create(setup, actor=member_of(second), organizer_id=second.pk)
+        _create(
+            setup,
+            actor=second_member,
+            organizer_id=second.pk,
+            player_code=other_player.public_code,
+        )
+
+    assert PlatformPlayerLink.objects.filter(organizer=second).count() == 2
+
+
+def test_each_organizer_resolves_only_its_own_link(setup: Setup) -> None:
+    _create(setup)
+    _confirm(setup)
+    second, second_member = _second_organizer(setup)
+    other_player = PlayerFactory.create()
+    services.create_link(
+        second_member,
+        second.pk,
+        client_id=setup.application.client_id,
+        platform_player_id=PLATFORM_ID,
+        player_code=other_player.public_code,
+    )
+    services.confirm_link(
+        second_member,
+        second.pk,
+        client_id=setup.application.client_id,
+        player_code=other_player.public_code,
+    )
+
+    first = services.platform_player_resolver(setup.application, setup.organizer.pk)
+    other = services.platform_player_resolver(setup.application, second.pk)
+
+    assert first(PLATFORM_ID) == setup.player
+    assert other(PLATFORM_ID) == other_player
+
+
+def test_oauth_links_stay_unique_per_application(setup: Setup) -> None:
+    """#75 writes ``oauth_linked`` links: one per application and ID, and
+    one per application and Player, whatever the Organizer."""
+    PlatformPlayerLink.objects.create(
+        application=setup.application,
+        platform_player_id=PLATFORM_ID,
+        player=setup.player,
+        source=LinkSource.OAUTH_LINKED,
+    )
+    with pytest.raises(IntegrityError), transaction.atomic():
+        PlatformPlayerLink.objects.create(
+            application=setup.application,
+            platform_player_id=PLATFORM_ID,
+            player=PlayerFactory.create(),
+            source=LinkSource.OAUTH_LINKED,
+        )
+    with pytest.raises(IntegrityError), transaction.atomic():
+        PlatformPlayerLink.objects.create(
+            application=setup.application,
+            platform_player_id="made-up-other-3",
+            player=setup.player,
+            source=LinkSource.OAUTH_LINKED,
+        )
 
 
 def test_another_application_may_link_the_same_player(setup: Setup) -> None:
@@ -454,14 +531,48 @@ def test_shared_ids_leave_out_minors_and_removed_births(setup: Setup) -> None:
     )
 
     shared = services.shared_platform_player_ids(
-        setup.application, [setup.player, minor, removed, unconfirmed]
+        setup.application,
+        setup.organizer.pk,
+        [setup.player, minor, removed, unconfirmed],
     )
 
     assert shared == {setup.player.pk: adult_link.platform_player_id}
 
 
 def test_shared_ids_for_no_players_is_empty(setup: Setup) -> None:
-    assert services.shared_platform_player_ids(setup.application, []) == {}
+    assert (
+        services.shared_platform_player_ids(setup.application, setup.organizer.pk, [])
+        == {}
+    )
+
+
+def test_shared_ids_are_the_organizers_own(setup: Setup) -> None:
+    _create(setup)
+    _confirm(setup)
+    second, second_member = _second_organizer(setup)
+    services.create_link(
+        second_member,
+        second.pk,
+        client_id=setup.application.client_id,
+        platform_player_id="made-up-other-4",
+        player_code=setup.player.public_code,
+    )
+    services.confirm_link(
+        second_member,
+        second.pk,
+        client_id=setup.application.client_id,
+        player_code=setup.player.public_code,
+    )
+
+    first = services.shared_platform_player_ids(
+        setup.application, setup.organizer.pk, [setup.player]
+    )
+    other = services.shared_platform_player_ids(
+        setup.application, second.pk, [setup.player]
+    )
+
+    assert first == {setup.player.pk: PLATFORM_ID}
+    assert other == {setup.player.pk: "made-up-other-4"}
 
 
 # --- data export and Account deletion ---

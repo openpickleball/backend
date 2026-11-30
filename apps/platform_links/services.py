@@ -48,14 +48,12 @@ while a create or confirm runs does not wait for it. That link then
 names an application the Organizer no longer acts for, and the partner
 endpoints' own authority check refuses its submissions.
 
-Open questions for the maintainers (#82): a link resolves only for its
-own Organizer's Events, but it is unique per application, as the issue
-says. So when several Organizers use one application, a member of one can
-hold a platform player ID or a Player for that application with a link
-the others can neither see nor remove (no staff path exists), and a 409
-tells that member whether another Organizer already linked a Player or an
-ID there. Also open: whether the member who created a link may confirm
-it (allowed now).
+Decisions on #82 (project owner, 2026-11-30): an ``organizer_confirmed``
+link is unique per application and Organizer, so Organizers that share
+an application each keep their own links, and none can claim a platform
+player ID or a Player for another, or learn from a 409 whether another
+linked it. ``oauth_linked`` links (#75) stay unique per application. The
+member who created a link may also confirm it.
 """
 
 from collections.abc import Iterable
@@ -110,7 +108,8 @@ UNKNOWN_APPLICATION_MESSAGE = (
 )
 UNKNOWN_PLAYER_MESSAGE = "No player has this OPEN Code."
 CONFLICT_MESSAGE = (
-    "This application already links this platform player ID or this player."
+    "This organizer already links this platform player ID or this player"
+    " for this application."
 )
 
 
@@ -235,8 +234,9 @@ def create_link(
     Raises ``NotFound`` for a refused actor (before reading the
     application or the Player), ``UnknownApplication``, ``UnknownPlayer``
     (an unknown code or an inactive Account), and ``Conflict`` when the
-    application already links the platform player ID or the Player, by
-    any Organizer, confirmed or not.
+    Organizer already links the platform player ID or the Player for the
+    application, confirmed or not. Another Organizer's links never
+    conflict.
     """
     if not _may_link_any(actor, organizer_id):
         raise NotFound
@@ -273,7 +273,10 @@ def create_link(
 
 
 _UNIQUE_CONSTRAINTS = frozenset(
-    {"platform_link_unique_platform_id", "platform_link_unique_player"}
+    {
+        "platform_link_organizer_unique_platform_id",
+        "platform_link_organizer_unique_player",
+    }
 )
 
 
@@ -463,14 +466,20 @@ def platform_player_resolver(
 
 
 def shared_platform_player_ids(
-    application: "PartnerApplication", players: Iterable[Player]
+    application: "PartnerApplication",
+    organizer_id: int,
+    players: Iterable[Player],
 ) -> dict[int, str]:
     """The application's confirmed platform player IDs for ``players``, by
-    Player row id, for a response to that application.
+    Player row id, for a response to that application about an Event of
+    ``organizer_id``.
 
-    A Player aged 13 to 17, one whose birth year and month were removed,
-    and one whose Account is inactive are left out (ADR 0009), so the
-    response shows no platform player ID for them.
+    Only that Organizer's confirmed ``organizer_confirmed`` links count,
+    as in ``platform_player_resolver``: another Organizer on the same
+    application may link a Player under another ID. A Player aged 13 to
+    17, one whose birth year and month were removed, and one whose
+    Account is inactive are left out (ADR 0009), so the response shows no
+    platform player ID for them.
     """
     ids = {player.pk for player in players}
     if not ids:
@@ -478,6 +487,8 @@ def shared_platform_player_ids(
     # One query, so a Player deleted meanwhile never leaves a half-read row.
     rows = PlatformPlayerLink.objects.filter(
         application_id=application.pk,
+        organizer_id=organizer_id,
+        source=LinkSource.ORGANIZER_CONFIRMED,
         player_id__in=ids,
         confirmed_at__isnull=False,
         player__account__is_active=True,

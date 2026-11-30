@@ -34,9 +34,13 @@ class LinkSource(models.TextChoices):
 class PlatformPlayerLink(models.Model):
     """One Partner Application's player ID for one Player.
 
-    Unique per application and platform player ID, and one per application
-    and Player. An ``organizer_confirmed`` link names the Organizer whose
-    member made it. It counts only once ``confirmed_at`` is set.
+    An ``organizer_confirmed`` link names the Organizer whose member made
+    it, and is unique per application, Organizer, and platform player ID,
+    and per application, Organizer, and Player: each Organizer that uses
+    an application keeps its own links (decision on #82). An
+    ``oauth_linked`` link (#75) is unique per application and platform
+    player ID, and per application and Player. A link counts only once
+    ``confirmed_at`` is set.
     """
 
     # PROTECT on every link: a link is removed only through the services,
@@ -74,12 +78,24 @@ class PlatformPlayerLink(models.Model):
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(
+                fields=["application", "organizer", "platform_player_id"],
+                condition=Q(source=LinkSource.ORGANIZER_CONFIRMED),
+                name="platform_link_organizer_unique_platform_id",
+            ),
+            models.UniqueConstraint(
+                fields=["application", "organizer", "player"],
+                condition=Q(source=LinkSource.ORGANIZER_CONFIRMED),
+                name="platform_link_organizer_unique_player",
+            ),
+            models.UniqueConstraint(
                 fields=["application", "platform_player_id"],
-                name="platform_link_unique_platform_id",
+                condition=Q(source=LinkSource.OAUTH_LINKED),
+                name="platform_link_oauth_unique_platform_id",
             ),
             models.UniqueConstraint(
                 fields=["application", "player"],
-                name="platform_link_unique_player",
+                condition=Q(source=LinkSource.OAUTH_LINKED),
+                name="platform_link_oauth_unique_player",
             ),
             models.CheckConstraint(
                 condition=Q(source__in=LinkSource.values),

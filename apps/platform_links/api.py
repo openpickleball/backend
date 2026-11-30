@@ -15,8 +15,9 @@ lookup (ADR 0043), and the confirm needs a recent two-factor step
 a link its effect. A non-member, a refused member, an unknown or
 malformed Organizer code, and an unknown link all get the same 404.
 Create answers an unknown application or Player with a fixed 422 on its
-body field, and an application that already links the platform player
-ID or the Player with 409. No message repeats a submitted value.
+body field, and a link the Organizer already has for the application's
+platform player ID or Player with 409 (another Organizer's links never
+conflict). No message repeats a submitted value.
 """
 
 from typing import TYPE_CHECKING, Annotated
@@ -133,8 +134,8 @@ def create_platform_player_link(
 
     For a member (either role) of a verified Organizer, with two-factor
     authentication, for an application the Organizer owns or granted. The
-    link counts only once confirmed. 409 when the application already
-    links this platform player ID or this Player.
+    link counts only once confirmed. 409 when this Organizer already
+    links this platform player ID or this Player for the application.
     """
     account = _mfa_member(request)
     organizer_id = _organizer_id(code)
