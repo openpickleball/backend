@@ -477,8 +477,17 @@ def test_the_minimum_comes_from_settings(viewer: Client) -> None:
         {"region": "   "},
         {"region": REGION, "city": ""},
         {"region": "x" * 101},
+        {"region": "a\x00b"},
+        {"region": REGION, "city": "a\x00b"},
     ],
-    ids=["city_without_region", "blank_region", "blank_city", "long_region"],
+    ids=[
+        "city_without_region",
+        "blank_region",
+        "blank_city",
+        "long_region",
+        "nul_region",
+        "nul_city",
+    ],
 )
 def test_bad_area_filters_are_refused(viewer: Client, params: dict[str, str]) -> None:
     response = get(viewer, **params)

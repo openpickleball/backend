@@ -1,5 +1,6 @@
-"""Rating endpoints at /api/v1/players/ (issues #53, #359, #56), and the
-public rating status at /api/v1/status/ (#140).
+"""Rating endpoints at /api/v1/players/ (issues #53, #359, #56), player
+rankings at /api/v1/rankings (#259), and the public rating status at
+/api/v1/status/ (#140).
 
 Every operation on ``router`` needs sign-in (``account_auth``) and shares
 the per-Account throttle of every signed-in operation
@@ -81,7 +82,7 @@ and ``Cache-Control: no-store``. It returns times, an age, and versions
 only (``apps.ratings.freshness``, ADR 0069).
 """
 
-from typing import TYPE_CHECKING, Annotated, ClassVar
+from typing import TYPE_CHECKING, Annotated
 
 from django.conf import settings
 from django.db.models import (
@@ -166,8 +167,6 @@ class RankingThrottle(FixedWindowThrottle):
     operations, and the Account throttle never lets a scraper past these
     tighter limits.
     """
-
-    windows: ClassVar[Windows] = ()
 
     def bucket(self, request: HttpRequest) -> str | None:
         return account_bucket(request)

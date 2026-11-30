@@ -1312,6 +1312,9 @@ API_RANKING_THROTTLE_PER_DAY = _rate("API_RANKING_THROTTLE_PER_DAY", 300)
 RANKING_PAGE_SIZE = _version("RANKING_PAGE_SIZE", 25)
 RANKING_DEPTH = _version("RANKING_DEPTH", 100)
 RANKING_AREA_MINIMUM = _version("RANKING_AREA_MINIMUM", 5)
+if RANKING_PAGE_SIZE > RANKING_DEPTH:
+    # Every request without a limit would pass the depth and get a 422.
+    raise ImproperlyConfigured("RANKING_PAGE_SIZE must be at most RANKING_DEPTH.")
 # The request header the proxy in front of the app sets to the client IP.
 # DigitalOcean App Platform sets do-connecting-ip. X-Forwarded-For is never
 # read: a client can forge it.

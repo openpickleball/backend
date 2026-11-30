@@ -95,7 +95,8 @@ _GENDER_DIVISION_VISIBILITY = (
     "change it; the player may change it at any age. Private hides only this "
     "profile field. While the player's ratings are shown to signed-in "
     "players, a current rating in doubles_men or doubles_women still shows "
-    "the division."
+    "the division, and so do the men's and women's doubles rankings, which "
+    "division_ranking_visibility leaves."
 )
 _AGE_GROUP_VISIBILITY = (
     "Who may see the player's age group on their profile: signed_in for any "
@@ -111,7 +112,8 @@ _CITY_REGION_VISIBILITY = (
     "joined at 13 to 17 starts with private and keeps it at 18 until they "
     "change it. Only the player can change it, and not to signed_in while "
     "name_format_locked is true (the player is 13 to 17). Changing it to "
-    "private and sending the stored value are always accepted."
+    "private and sending the stored value are always accepted. At private "
+    "the player is also in no ranking with a region or city."
 )
 _SEARCH_VISIBILITY = (
     "Whether the player appears in player search: signed_in to be found by "

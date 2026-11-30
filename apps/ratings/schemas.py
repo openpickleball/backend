@@ -42,6 +42,7 @@ from pydantic_core import PydanticCustomError
 
 from apps.matches.models import RatingFormat
 from apps.matches.schemas import ParticipantOut
+from apps.players.models import has_refused_character
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
 from apps.ratings.rankings import Area, RankingPage
 from apps.ratings.records import HeadToHead, PartnerRecord, RecordCounts
@@ -459,6 +460,11 @@ def _area_text(value: object) -> object:
     if not isinstance(value, str):
         raise PydanticCustomError("string_type", "Enter the area as text.")
     text = value.strip()
+    # Postgres refuses a NUL in a query parameter, which would be a 500.
+    if has_refused_character(text):
+        raise PydanticCustomError(
+            "invalid_characters", "The area has a character not allowed."
+        )
     if not text:
         raise PydanticCustomError("blank", "Enter the area, or leave it out.")
     if len(text) > _AREA_MAX_LENGTH:
