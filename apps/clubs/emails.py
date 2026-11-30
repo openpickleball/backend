@@ -26,10 +26,11 @@ it.
 ``render_verification_notice`` renders the verification request notice
 (#394, ``templates/clubs/email/verification_request_notice_*``) to an
 admin of an Organizer: a moderator asked a question on its open request
-(with the answer-by date in UTC), or the request closed because the
-question went unanswered. Fixed sentences with the Organizer's OPEN Code
-and the answer-by date and time in UTC only. It never quotes the moderator's note (an email quotes no
-text another person wrote), and has no link.
+(with the answer-by time in UTC, to the minute), or the request closed
+because the question went unanswered. Fixed sentences with the
+Organizer's OPEN Code and the answer-by time only. It never quotes the
+moderator's note (an email quotes no text another person wrote), and has
+no link.
 ``apps.clubs.verification_questions`` queues it.
 """
 

@@ -9,7 +9,8 @@ on an open request with no open question. It records one
 ``organizer_verification_request.question`` Audit Event (the moderator as
 actor, the request as target, only the times, never the note) and, once
 it commits, emails each active admin member of the Organizer that a
-question was asked, with the answer-by date and no quote of the note.
+question was asked, with the answer-by time in UTC (to the minute) and
+no quote of the note.
 The admins read the note through ``get_organizer_verification_request``
 and answer only by updating the request's form
 (``apps.clubs.self_service.update_verification_request``).

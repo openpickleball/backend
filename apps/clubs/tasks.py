@@ -86,8 +86,11 @@ def review_organizer_verifications() -> int:
 
     Beat runs it daily. Takes no arguments and returns only the total
     count. One step's failure never skips the other: it raises the first
-    failure after both ran. The soft time limit stops it at once. Safe to run twice: each change is checked
-    again under its lock.
+    failure after both ran. The task and the notice code raise the soft
+    time limit again at once. The outbox's own broker step (``queue_email``
+    after commit) logs and returns, as everywhere else, and the sweep sends
+    that row later. Safe to run twice: each change is checked again under
+    its lock.
     """
     total = 0
     failure: Exception | None = None
