@@ -736,6 +736,8 @@ def request_verification(
 
 # The form fields whose change resets the check states (#394).
 _CHECKED_FIELDS: Final = frozenset({"website", "event_links"})
+# The check states the change event records when a reset changed them.
+_CHECK_STATES: Final = ("domain_check", "listing_check")
 _CHECK_RESET: Final[dict[str, object]] = {
     "domain_check": CheckState.NOT_RUN,
     "domain_checked_at": None,
@@ -774,7 +776,9 @@ def update_verification_request(
     changes nothing. A changed website or event links resets the check
     states (``domain_token`` stays), so a passed check never carries over
     to a new website. Records one ``organizer_verification_request.change``
-    with the changed field names only, and queues the checks after commit.
+    with the changed field names only (and, when the reset changed them,
+    ``domain_check`` and ``listing_check`` before and after), and queues
+    the checks after commit.
     """
     _check_form(form)
     if actor.pk is None or not _is_admin(actor.pk, organizer_id):
@@ -808,6 +812,7 @@ def update_verification_request(
         for name in changed:
             setattr(request, name, _form_values(form)[name])
         written = list(changed)
+        states_before = {name: getattr(request, name) for name in _CHECK_STATES}
         if _CHECKED_FIELDS.intersection(changed):
             # A passed check is about the old website or links.
             for name, value in _CHECK_RESET.items():
@@ -817,12 +822,20 @@ def update_verification_request(
             request.save(update_fields=written)
         question.answered_at = timezone.now()
         question.save(update_fields=["answered_at"])
+        # Field names only, never a value (ADR 0009), plus the two check
+        # states when the update reset them.
+        after: dict[str, object] = {"fields": changed, "question": "answered"}
+        before: dict[str, object] | None = None
+        states_after = {name: getattr(request, name) for name in _CHECK_STATES}
+        if states_after != states_before:
+            before = {name: str(value) for name, value in states_before.items()}
+            after.update({name: str(value) for name, value in states_after.items()})
         record_event(
             action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CHANGE,
             target=request,
             actor=actor,
-            # Field names only, never a value (ADR 0009).
-            after={"fields": changed, "question": "answered"},
+            before=before,
+            after=after,
         )
         transaction.on_commit(partial(queue_checks, request.pk))
     return request
