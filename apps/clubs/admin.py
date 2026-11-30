@@ -682,13 +682,21 @@ def _repeat_applicants(request: OrganizerVerificationRequest) -> SafeString:
 
 def _questions(request: OrganizerVerificationRequest) -> SafeString:
     """The open Moderator Question (#394), its note as escaped text, and
-    how many were answered."""
+    how many were answered. On a closed request an unanswered question is
+    not open: it shows with its time only, no answer-by date."""
     questions = list(request.questions.order_by("pk"))
     answered = sum(1 for question in questions if not question.is_open)
-    open_question = next((q for q in questions if q.is_open), None)
-    if open_question is None:
+    unanswered = next((q for q in questions if q.is_open), None)
+    if unanswered is not None and request.closed_at is not None:
+        line = format_html(
+            "<li>Unanswered question asked {} (UTC): {}</li>",
+            unanswered.asked_at.astimezone(UTC).isoformat(),
+            unanswered.note,
+        )
+    elif unanswered is None:
         line = format_html("<li>{}</li>", "No open question")
     else:
+        open_question = unanswered
         line = format_html(
             "<li>Open question asked {} (UTC). Answer by {} (UTC): {}</li>",
             open_question.asked_at.astimezone(UTC).isoformat(),
