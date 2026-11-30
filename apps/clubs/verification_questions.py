@@ -21,7 +21,8 @@ days ago and is still unanswered: no actor, a fixed reason, rule
 moderator asked about never closes on its own.
 
 Lock order: ``ask_question`` and the stale close lock only the request
-row ``FOR UPDATE``, never the Organizer, so they cannot cycle with
+row ``FOR UPDATE`` (``of=("self",)``: the joined Organizer row is read,
+never locked), so they cannot cycle with
 ``verify_organizer`` (Organizer, then request) or the update (Account,
 Clubs, Organizer, request, question). The stale close reads the question
 again under the request lock, so an answer that committed first keeps the
@@ -134,7 +135,7 @@ def ask_question(
         raise QuestionRefused(NOTE_MESSAGE)
     with transaction.atomic():
         locked = (
-            OrganizerVerificationRequest.objects.select_for_update()
+            OrganizerVerificationRequest.objects.select_for_update(of=("self",))
             .select_related("organizer")
             .get(pk=request.pk)
         )
@@ -202,7 +203,7 @@ def _close_one(request_id: int, question_id: int, now: datetime) -> bool:
     days: int = settings.ORGANIZER_VERIFICATION_REQUEST_DAYS
     with transaction.atomic():
         locked = (
-            OrganizerVerificationRequest.objects.select_for_update()
+            OrganizerVerificationRequest.objects.select_for_update(of=("self",))
             .select_related("organizer")
             .filter(pk=request_id)
             .first()
