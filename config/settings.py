@@ -1207,7 +1207,8 @@ ORGANIZER_TRIAL_DAYS_BASIC = _days("ORGANIZER_TRIAL_DAYS_BASIC", 90)
 # Organizer review (#271)
 
 # Days back the Organizer admin's moderator review counts disputes and
-# signal flags on the Organizer's Events' matches. Unset or empty gives 90.
+# signal flags on the Organizer's Events' matches. It also bounds the
+# Re-review flag count (#394). Unset or empty gives 90.
 ORGANIZER_REVIEW_WINDOW_DAYS = _days("ORGANIZER_REVIEW_WINDOW_DAYS", 90)
 
 

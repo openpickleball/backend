@@ -3,7 +3,7 @@
 An admin member asks moderators to verify an Organizer through
 ``apps.clubs.self_service.request_verification``. A request changes
 nothing about verification: only ``verify_organizer`` verifies. A request
-is closed in one of three ways, each with one
+is closed in one of four ways, each with one
 ``organizer_verification_request.close`` Audit Event in the same
 transaction:
 

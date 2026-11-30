@@ -953,7 +953,11 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
 
     Create it only through ``apps.clubs.self_service.request_verification``
     and close it only through ``apps.clubs.verification_requests``: a
-    verify closes it, or a moderator closes it with a reason. A request
+    verify closes it, a moderator closes it with a reason, or the daily
+    task closes it when a Moderator Question went unanswered (#394,
+    ``apps.clubs.verification_questions``). An admin member changes the
+    form only to answer a Moderator Question
+    (``apps.clubs.self_service.update_verification_request``). A request
     changes nothing about verification. One open request per Organizer
     (a partial unique constraint).
 
@@ -965,7 +969,8 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     ``statement`` is the old free-text form (ADR 0054), kept read-only on
     closed old requests. The check fields hold the automated checks
     (#373, ``apps.clubs.verification_checks``), which only its task
-    writes; ``request_verification`` sets ``domain_token``.
+    writes; ``request_verification`` sets ``domain_token``, and the update
+    resets the check fields when the website or event links change.
     ``accepted_evidence_level`` is the level the verify that closed it
     accepted.
     """

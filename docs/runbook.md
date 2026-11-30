@@ -42,7 +42,7 @@ At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, ADR 006
 
 - Ratings: the latest rating change, the oldest match not rated yet, and provisional ratings per format.
 - Replays: the ten most recent, with their versions and durations.
-- Moderation: disputed or held matches.
+- Moderation: disputed or held matches, open moderator questions, overdue moderator questions (the next daily run closes their requests), and open re-reviews (#394).
 - Background work: tasks waiting in each queue and whether a worker consumes it, the email outbox, and the last worker heartbeat. "late" means no worker has run the heartbeat for over 15 minutes: the worker or beat is down, or the `default` queue is stuck. "none yet" after a deploy is normal for up to 5 minutes, and also follows a cache clear.
 
 A check that fails shows "unavailable". The reason is in the web logs as `Operations check <name> failed: <exception class>`.

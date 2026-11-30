@@ -16,7 +16,8 @@
   is this Account is treated as that person: its name becomes
   ``REMOVED_ORGANIZER_NAME``, with an ``organizer.name_remove`` event,
   and the free text of its verification requests (the old statement,
-  the website, the event links, the platform name, and the note) is
+  the website, the event links, the platform name, the note, the listing
+  check results, and the notes of their Moderator Questions) is
   blanked;
 - its Player's personal data. A Player that nothing protects (no Match,
   confirmation, or rating points at it) is deleted with its privacy row.

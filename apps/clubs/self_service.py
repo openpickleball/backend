@@ -57,7 +57,11 @@ and before the Organizer, as a Club grant takes the Club before the
 Organizer), then the Organizer row (``FOR UPDATE``), then invite and
 membership rows, as Account deletion takes the Account, then the Organizers, then
 their rows (ADR 0048), and ``verify_organizer`` takes the Organizer
-before its requests. Two concurrent demotions both wait on the
+before its requests. ``update_verification_request`` (#394) takes the
+same order as ``request_verification``, then the open request row, then
+its open question row, each ``FOR UPDATE``. A Re-review row is inserted
+only under the Organizer lock (``accept_invite``,
+``change_member_role``). Two concurrent demotions both wait on the
 Organizer lock, so the last admin count cannot pass twice.
 """
 
