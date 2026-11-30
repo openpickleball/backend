@@ -27,10 +27,11 @@ from typing import Any
 from django.conf import settings
 from django.core.cache import cache
 from django.db import connection, transaction
-from django.db.models import Count, Max, Min, Q
+from django.db.models import Count, Max, Min, Q, QuerySet
 from django.utils import timezone
 from kombu import Connection
 
+from apps.clubs.models import OrganizerRereview, OrganizerVerificationQuestion
 from apps.emails.models import QueuedEmail
 from apps.matches.admin import disputed_or_held
 from apps.matches.models import Match, RatingFormat
@@ -91,6 +92,10 @@ class ReplayRow:
 @dataclass(frozen=True)
 class ModerationSection:
     disputed_or_held: Check[int]
+    # Moderator Questions and Re-reviews (#394), counts only.
+    open_questions: Check[int]
+    overdue_questions: Check[int]
+    open_rereviews: Check[int]
 
 
 @dataclass(frozen=True)
@@ -229,6 +234,33 @@ def _recent_replays() -> tuple[ReplayRow, ...]:
 def _disputed_or_held_count() -> int:
     """What the match admin's "Disputed or held" filter shows."""
     return disputed_or_held(Match.objects.all()).count()
+
+
+def _open_questions() -> QuerySet[OrganizerVerificationQuestion]:
+    return OrganizerVerificationQuestion.objects.filter(
+        answered_at__isnull=True, request__closed_at__isnull=True
+    )
+
+
+def _open_question_count() -> int:
+    """Unanswered Moderator Questions on open verification requests."""
+    return _open_questions().count()
+
+
+def _overdue_question_count() -> int:
+    """Open questions past ``ORGANIZER_VERIFICATION_REQUEST_DAYS``: the
+    daily task closes their requests on its next run."""
+    days: int = settings.ORGANIZER_VERIFICATION_REQUEST_DAYS
+    return (
+        _open_questions()
+        .filter(asked_at__lte=timezone.now() - timedelta(days=days))
+        .count()
+    )
+
+
+def _open_rereview_count() -> int:
+    """Verified Organizers waiting in the re-review queue."""
+    return OrganizerRereview.objects.filter(closed_at__isnull=True).count()
 
 
 # Background work
@@ -386,6 +418,11 @@ def build_report() -> OperationsReport:
             disputed_or_held=_run(
                 "disputed_or_held", _db_check(_disputed_or_held_count)
             ),
+            open_questions=_run("open_questions", _db_check(_open_question_count)),
+            overdue_questions=_run(
+                "overdue_questions", _db_check(_overdue_question_count)
+            ),
+            open_rereviews=_run("open_rereviews", _db_check(_open_rereview_count)),
         ),
         queues=_queue_rows(),
         email=_run("email_outbox", _db_check(_email_outbox)),

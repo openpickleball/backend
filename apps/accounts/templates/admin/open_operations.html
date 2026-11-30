@@ -52,6 +52,18 @@ failed shows "unavailable". Times are UTC (TIME_ZONE).
 <td>{% with check=report.moderation.disputed_or_held %}{% if check.ok %}{{ check.value }}{% else %}unavailable{% endif %}{% endwith %}</td>
 {% if can_view_matches %}<td><a href="{% url 'admin:matches_match_changelist' %}?held=yes">Review</a></td>{% endif %}
 </tr>
+<tr>
+<th scope="row">Open moderator questions</th>
+<td>{% with check=report.moderation.open_questions %}{% if check.ok %}{{ check.value }}{% else %}unavailable{% endif %}{% endwith %}</td>
+</tr>
+<tr>
+<th scope="row">Overdue moderator questions</th>
+<td>{% with check=report.moderation.overdue_questions %}{% if check.ok %}{{ check.value }}{% else %}unavailable{% endif %}{% endwith %}</td>
+</tr>
+<tr>
+<th scope="row">Open re-reviews</th>
+<td>{% with check=report.moderation.open_rereviews %}{% if check.ok %}{{ check.value }}{% else %}unavailable{% endif %}{% endwith %}</td>
+</tr>
 </table>
 </div>
 
