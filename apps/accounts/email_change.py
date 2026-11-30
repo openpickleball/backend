@@ -4,8 +4,10 @@ When a save changes an Account's login email (allauth's headless change
 of address, staff in the admin, or any code), ``User.save()`` registers
 ``send_email_change_notice`` as a ``transaction.on_commit`` callback,
 so a rolled back change queues nothing. It does so only when the old
-address had a verified ``EmailAddress`` row for the Account, the Account
-is active, and neither address is a deletion's placeholder.
+address had a verified ``EmailAddress`` row for the Account, the change
+is more than one of case, and neither address is a deletion's
+placeholder. The callback reads the Account again and sends nothing to
+an inactive one, or when the login is the old address again.
 
 The notice names the time of the change, in UTC to the minute, and
 OPEN's security contact as plain text. It names neither the old nor the

@@ -22,7 +22,9 @@ The notice goes out only when all of these hold:
 
 - the save changes an email that was stored before (a new Account sends nothing);
 - the old address had a verified `EmailAddress` row for the Account when the change was saved, compared lowercased. allauth's change of address saves the Account while the old row still exists, so the check reads it before `User.save()` deletes it. An address never shown to belong to the player is never mailed;
-- the Account is active, when saved and again when the callback runs;
+- the change is more than one of case (`Repro@example.org` to `repro@example.org` names the same mailbox);
+- the Account is active, checked in the callback, which reads the stored row again;
+- the login is not the old address again when the callback runs (a change undone in the same transaction sends nothing);
 - neither the old nor the new address is a deletion's placeholder (`is_deleted_email`), so `delete_account` and the under-13 removal send nothing.
 
 ## Consequences

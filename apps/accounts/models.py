@@ -152,10 +152,12 @@ class User(AbstractUser):
         that row is kept and only the old ones go.
 
         When the old address had a verified row for the Account, the
-        Account is active, and neither address is a deletion's
-        placeholder, the old address gets the email change notice once
-        the change commits (``apps.accounts.email_change``, #420, ADR
-        0081). The check runs before the old rows are deleted.
+        change is more than one of case, and neither address is a
+        deletion's placeholder, the old address gets the email change
+        notice once the change commits (``apps.accounts.email_change``,
+        #420, ADR 0081), unless the Account is inactive then (checked in
+        the callback, from the stored row). The check of the old row
+        runs before the old rows are deleted.
 
         Raw writes (`QuerySet.update`, `bulk_update`, raw SQL) skip this.
         """
@@ -190,17 +192,16 @@ class User(AbstractUser):
     def _notify_old_address(self, stored: str, *, using: str | None) -> None:
         """Tell the old, verified address of the change once it commits.
 
-        Nothing for an inactive Account or a deletion's placeholder
-        address, old or new (#420, ADR 0081).
+        Nothing for a deletion's placeholder address, old or new. The
+        callback reads the Account again and sends nothing to an inactive
+        one (#420, ADR 0081).
         """
         # Imported here: the notice imports the email outbox, whose models
         # load after this one.
         from apps.accounts.deletion import is_deleted_email
         from apps.accounts.email_change import send_email_change_notice
 
-        if not self.is_active or is_deleted_email(stored):
-            return
-        if is_deleted_email(self.email):
+        if is_deleted_email(stored) or is_deleted_email(self.email):
             return
         transaction.on_commit(
             partial(
