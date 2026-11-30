@@ -105,6 +105,7 @@ def test_the_setting_follows_the_earlier_privacy_settings() -> None:
     assert PRIVACY_SETTINGS[6:] == (
         "gender_division_visibility",
         "age_group_visibility",
+        "search_visibility",
     )
 
 

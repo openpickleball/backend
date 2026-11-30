@@ -131,6 +131,8 @@ def test_a_player_in_the_ledger_is_kept_with_its_personal_data_cleared() -> None
     # The age group and gender division settings too (issue #404).
     assert privacy.gender_division_visibility == Visibility.PRIVATE
     assert privacy.age_group_visibility == Visibility.PRIVATE
+    # Out of player search (issue #323).
+    assert privacy.search_visibility == Visibility.PRIVATE
     assert privacy.name_format == NameFormat.FIRST_LAST_INITIAL
     assert MatchParticipant.objects.filter(match=match, player=kept).exists()
 

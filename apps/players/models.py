@@ -117,8 +117,10 @@ ENCRYPTED_CHECKED_FIELDS = (*BIRTH_FIELDS, *ENCRYPTED_TEXT_FIELDS)
 # One setting per profile detail other than the display name, which has
 # none (ADR 0002). ``rating_visibility`` covers current Ratings (#53), and
 # ``gender_division_visibility`` and ``age_group_visibility`` the gender
-# division and age group on the profile (#404). Each later setting is
-# added at the end, so the earlier order is kept.
+# division and age group on the profile (#404). ``search_visibility``
+# decides whether the player appears in player search at all (#323): it
+# hides no detail, but is a visibility level like the rest. Each later
+# setting is added at the end, so the earlier order is kept.
 PRIVACY_SETTINGS = (
     "city_region_visibility",
     "match_history_visibility",
@@ -128,6 +130,7 @@ PRIVACY_SETTINGS = (
     "rating_visibility",
     "gender_division_visibility",
     "age_group_visibility",
+    "search_visibility",
 )
 # Every field ``update_privacy()`` changes: the visibility settings, and
 # how the last name is shown in the display name (issue #354, ADR 0062).
@@ -523,7 +526,9 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     adult's is always signed-in (``apps.players.services.update_privacy``
     enforces both). Its model default is private, so a row made outside
     ``create_player()`` fails closed; ``create_player()`` sets it for an
-    adult.
+    adult. ``search_visibility`` (#323) decides whether the player appears
+    in player search; it and ``city_region_visibility`` cannot be widened
+    while the player is 13 to 17 (``update_privacy``).
     """
 
     SETTINGS: ClassVar[tuple[str, ...]] = PRIVACY_SETTINGS
@@ -585,6 +590,19 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         error_messages=_CHOICE_MESSAGES,
     )
     age_group_visibility = models.CharField(
+        max_length=16,
+        choices=Visibility,
+        default=Visibility.PRIVATE,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    # Whether the player appears in player search (issue #323, ADR 0018):
+    # ``SIGNED_IN`` for found, ``PRIVATE`` for left out, to every viewer,
+    # the player included. It hides nothing else: the player can still be
+    # named in a match by OPEN Code. A player aged 13 to 17 cannot widen it
+    # (``update_privacy()``), and nothing changes it at 18. Its model
+    # default is private, so a row made outside ``create_player()`` fails
+    # closed; ``create_player()`` sets it for an adult.
+    search_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
         default=Visibility.PRIVATE,

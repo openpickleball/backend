@@ -278,10 +278,11 @@ def test_player_with_inactive_account_never_appears(client: Client) -> None:
     assert names(search(client, q="sam")) == ["Sam Rivera"]
 
 
-def test_player_aged_13_to_17_appears(client: Client) -> None:
+def test_player_aged_13_to_17_is_left_out_by_default(client: Client) -> None:
+    # A player aged 13 to 17 starts with search_visibility private (#323).
     player("Sam Rivera", minor=True)
 
-    assert names(search(client, q="sam")) == ["Sam Rivera"]
+    assert names(search(client, q="sam")) == []
 
 
 def test_own_player_may_appear() -> None:

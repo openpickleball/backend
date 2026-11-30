@@ -13,7 +13,7 @@ A registered OPEN login. An Account creates its own Player, and has at most one.
 _Avoid_: profile (a profile is the view of a Player that others see behind authentication).
 
 **Display Name**:
-The name a Player shows to others. As ADR 0002 sets out, once Ratings are published, the Display Name of a Player whose Account is active is visible to every signed-in Account. Partners see it too, except for players aged 13 to 17 (ADR 0009). While a Player's Account is inactive, match responses show "Private player" in place of the Display Name and OPEN Code (ADR 0015). Signed-in Accounts can find a Player whose Account is active by the start of a word in their Display Name, before Ratings are published too (ADR 0018).
+The name a Player shows to others. As ADR 0002 sets out, once Ratings are published, the Display Name of a Player whose Account is active is visible to every signed-in Account. Partners see it too, except for players aged 13 to 17 (ADR 0009). While a Player's Account is inactive, match responses show "Private player" in place of the Display Name and OPEN Code (ADR 0015). Signed-in Accounts can find a Player whose Account is active by the start of a word in their Display Name, before Ratings are published too, unless the player left search with its Privacy Setting; a player aged 13 to 17 starts out of search and cannot join it before 18 (ADR 0018).
 _Avoid_: username, nickname.
 
 **Legal Name**:
@@ -25,7 +25,7 @@ A band derived from a Player's birth year and month, shown in their place: `18+`
 _Avoid_: age, birthdate.
 
 **Privacy Setting**:
-A Player's choice of who sees one of their other profile details (city and region, match history, rating history, stats, home club, gender division, Age Group) or their current Ratings: every active signed-in Account, or only the player. While the player's own Account is inactive, nobody sees them. The current Ratings setting cannot be narrowed, and a player aged 13 to 17 cannot widen it (ADR 0031). Display Name has no Privacy Setting (ADR 0002). Backend: the `*_visibility` fields of `players.PlayerPrivacy`.
+A Player's choice of who sees one of their other profile details (city and region, match history, rating history, stats, home club, gender division, Age Group) or their current Ratings: every active signed-in Account, or only the player. While the player's own Account is inactive, nobody sees them. The current Ratings setting cannot be narrowed, and a player aged 13 to 17 cannot widen it (ADR 0031). One setting hides no detail: the search setting decides whether the player appears in player search at all ("only the player" leaves them out for everyone; they can still be named in a Match by OPEN Code). A player aged 13 to 17 starts out of search and cannot widen the search or the city and region setting before 18 (ADR 0018). Display Name has no Privacy Setting (ADR 0002). Backend: the `*_visibility` fields of `players.PlayerPrivacy`.
 _Avoid_: visibility flag, opt-out.
 
 **Gender Division**:
