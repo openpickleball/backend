@@ -5,7 +5,7 @@ own player ID names. It is interim: it lets the first platform pilot
 name players before "Log in with OPEN" (#75) exists, and #75 reuses it
 with source ``oauth_linked``. Change one only through
 ``apps.platform_links.services``, the one module the rest of the code
-uses, so the mapping can be replaced later.
+uses, so the links can be replaced later.
 
 The platform player ID is identifying personal data (ADR 0009): no Audit
 Event, log line, error message, or ``__str__`` holds it.

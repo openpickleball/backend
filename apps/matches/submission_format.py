@@ -38,9 +38,10 @@ Hooks for later issues:
   the partner, for example with 200 instead of 201, or a flag on the
   bulk item; they decide how.
 - #32 and #72 pass ``apps.platform_links.services.platform_player_resolver(
-  application, organizer_id)`` (#82, interim), with the Event's
-  Organizer, after the authority check: it resolves only the
-  application's confirmed links made by that Organizer. Its default here,
+  application)`` (#82, interim, ADR 0083), after the authority check.
+  ``resolve_submission`` calls it with the resolved Event's Organizer, so
+  it resolves only the application's confirmed links made by the
+  Organizer that runs the Event, whatever the caller. Its default here,
   ``no_platform_mapping``, resolves none. ``player_ref`` shows each
   player's ``platform_player_id`` only through
   ``shared_platform_player_ids``, which leaves out players aged 13 to 17
@@ -268,13 +269,17 @@ class MatchSubmissionIn(Schema):
     bracket_label: BracketLabelText = ""
 
 
-PlatformPlayerResolver = Callable[[str], Player | None]
+# Called with the row id of the submission's Event's Organizer, and the
+# platform player ID. ``resolve_submission`` takes the Organizer from the
+# Event it found, never from the caller, so a link only ever resolves for
+# the Events of the Organizer that made it (ADR 0083).
+PlatformPlayerResolver = Callable[[int, str], Player | None]
 
 
-def no_platform_mapping(platform_player_id: str) -> Player | None:
+def no_platform_mapping(organizer_id: int, platform_player_id: str) -> Player | None:
     """The default: no platform ID resolves, so each fails its match with
-    ``unmapped_player``. The partner endpoints pass
-    ``apps.platform_links.services.platform_player_resolver`` instead."""
+    ``unmapped_player``. The partner endpoints (#32, #72), once they land,
+    pass ``apps.platform_links.services.platform_player_resolver`` instead."""
     return None
 
 
@@ -353,8 +358,13 @@ def resolve_submission(
             public_code__in=wanted, account__is_active=True
         )
     }
+    # With no Event there is no Organizer, so no platform ID resolves.
     mapped = {
-        (team, index): resolve_platform_player(ref.platform_player_id)
+        (team, index): (
+            resolve_platform_player(event.organizer_id, ref.platform_player_id)
+            if event is not None
+            else None
+        )
         for team in _TEAMS
         for index, ref in enumerate(refs[team])
         if ref.platform_player_id is not None

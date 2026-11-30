@@ -3,6 +3,7 @@
 - Status: Proposed
 - Amended by: [ADR 0054](0054-organizer-self-service.md) (memberships gain `verification_requested`; Organizer Invites and the verification request statement are not exported)
 - Amended by: [ADR 0055](0055-club-self-service.md) (Club Invites are left out of the export)
+- Amended by: [ADR 0083](0083-interim-platform-player-links.md) (a `platform_player_links` section lists the Player's platform player links; who confirmed each is left out)
 - Date: 2026-11-26
 
 ## Context

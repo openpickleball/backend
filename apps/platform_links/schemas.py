@@ -49,6 +49,15 @@ class PlatformPlayerLinkRefIn(Schema):
     application: ClientId
 
 
+class PlatformPlayerLinkConfirmIn(Schema):
+    """Names one of the Organizer's links to confirm: the application's
+    ``client_id`` and the platform player ID the member checked. The
+    Player is in the path. A link with another ID is not confirmed."""
+
+    application: ClientId
+    platform_player_id: PlatformPlayerId
+
+
 class PlatformPlayerLinkOut(Schema):
     """One of the Organizer's links. It counts for a submission only once
     ``confirmed`` is true."""

@@ -54,11 +54,18 @@ def _create(s: Setup, **overrides: Any) -> PlatformPlayerLink:
 
 
 def _confirm(s: Setup, player: Player | None = None) -> PlatformPlayerLink:
+    target = player or s.player
+    stored = (
+        PlatformPlayerLink.objects.filter(organizer=s.organizer, player=target)
+        .values_list("platform_player_id", flat=True)
+        .first()
+    )
     return services.confirm_link(
         s.member,
         s.organizer.pk,
         client_id=s.application.client_id,
-        player_code=(player or s.player).public_code,
+        player_code=target.public_code,
+        platform_player_id=stored or PLATFORM_ID,
     )
 
 
@@ -216,13 +223,13 @@ def test_each_organizer_resolves_only_its_own_link(setup: Setup) -> None:
         second.pk,
         client_id=setup.application.client_id,
         player_code=other_player.public_code,
+        platform_player_id=PLATFORM_ID,
     )
 
-    first = services.platform_player_resolver(setup.application, setup.organizer.pk)
-    other = services.platform_player_resolver(setup.application, second.pk)
+    resolve = services.platform_player_resolver(setup.application)
 
-    assert first(PLATFORM_ID) == setup.player
-    assert other(PLATFORM_ID) == other_player
+    assert resolve(setup.organizer.pk, PLATFORM_ID) == setup.player
+    assert resolve(second.pk, PLATFORM_ID) == other_player
 
 
 def test_oauth_links_stay_unique_per_application(setup: Setup) -> None:
@@ -298,6 +305,7 @@ def test_another_organizer_cannot_confirm_a_link(setup: Setup) -> None:
             second.pk,
             client_id=setup.application.client_id,
             player_code=setup.player.public_code,
+            platform_player_id=PLATFORM_ID,
         )
 
 
@@ -351,9 +359,7 @@ def _played_match(s: Setup) -> Match:
     )
     resolved = resolve_submission(
         submission,
-        resolve_platform_player=services.platform_player_resolver(
-            s.application, s.organizer.pk
-        ),
+        resolve_platform_player=services.platform_player_resolver(s.application),
     )
     with transaction.atomic():
         recorded = record_submission(
@@ -416,10 +422,8 @@ def test_a_non_member_cannot_remove(setup: Setup) -> None:
 
 
 def _resolve(s: Setup, organizer_id: int | None = None) -> Player | None:
-    resolver = services.platform_player_resolver(
-        s.application, organizer_id or s.organizer.pk
-    )
-    return resolver(PLATFORM_ID)
+    resolver = services.platform_player_resolver(s.application)
+    return resolver(organizer_id or s.organizer.pk, PLATFORM_ID)
 
 
 def test_an_unconfirmed_link_resolves_nothing(setup: Setup) -> None:
@@ -444,8 +448,8 @@ def test_a_link_resolves_only_for_its_application(setup: Setup) -> None:
     _create(setup)
     _confirm(setup)
     other = PartnerApplicationFactory.create(organizer=setup.organizer)
-    resolver = services.platform_player_resolver(other, setup.organizer.pk)
-    assert resolver(PLATFORM_ID) is None
+    resolver = services.platform_player_resolver(other)
+    assert resolver(setup.organizer.pk, PLATFORM_ID) is None
 
 
 def test_a_link_to_an_inactive_account_resolves_nothing(setup: Setup) -> None:
@@ -476,7 +480,7 @@ def test_an_unconfirmed_link_cannot_submit_a_match(setup: Setup) -> None:
         resolve_submission(
             submission,
             resolve_platform_player=services.platform_player_resolver(
-                setup.application, setup.organizer.pk
+                setup.application
             ),
         )
 
@@ -562,6 +566,7 @@ def test_shared_ids_are_the_organizers_own(setup: Setup) -> None:
         second.pk,
         client_id=setup.application.client_id,
         player_code=setup.player.public_code,
+        platform_player_id="made-up-other-4",
     )
 
     first = services.shared_platform_player_ids(
@@ -685,10 +690,86 @@ def test_an_id_with_no_link_at_all_fails_by_its_field_path(setup: Setup) -> None
         resolve_submission(
             submission,
             resolve_platform_player=services.platform_player_resolver(
-                setup.application, setup.organizer.pk
+                setup.application
             ),
         )
 
     assert [(i.field, i.code) for i in caught.value.issues] == [
         ("team_a.0", "unmapped_player")
     ]
+
+
+def test_a_link_never_resolves_in_another_organizers_event(setup: Setup) -> None:
+    """The resolver is called with the submitted Event's Organizer, so a
+    confirmed link of one Organizer on a shared application cannot name a
+    player in an Event of another Organizer on it (ADR 0083)."""
+    _create(setup)
+    _confirm(setup)
+    second, _ = _second_organizer(setup)
+    resolver = services.platform_player_resolver(setup.application)
+
+    def submission(event_code: str) -> MatchSubmissionIn:
+        return MatchSubmissionIn.model_validate(
+            {
+                "external_id": "made-up-match-9",
+                "event": event_code,
+                "played_on": date.today().isoformat(),
+                "format": MatchFormat.SINGLES,
+                "team_a": [{"platform_player_id": PLATFORM_ID}],
+                "team_b": [{"code": PlayerFactory.create().public_code}],
+                "games": [{"team_a": 11, "team_b": 7}],
+            }
+        )
+
+    own = EventFactory.create(organizer=setup.organizer)
+    other = EventFactory.create(organizer=second)
+
+    resolved = resolve_submission(
+        submission(own.public_code), resolve_platform_player=resolver
+    )
+    assert resolved.team_a == (setup.player,)
+    with pytest.raises(MatchValidationError) as caught:
+        resolve_submission(
+            submission(other.public_code), resolve_platform_player=resolver
+        )
+    assert [(i.field, i.code) for i in caught.value.issues] == [
+        ("team_a.0", "unmapped_player")
+    ]
+
+
+def test_another_insert_failure_never_repeats_the_platform_id(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(**_: Any) -> None:
+        raise IntegrityError(f"Failing row contains ({PLATFORM_ID}).")
+
+    monkeypatch.setattr(PlatformPlayerLink.objects, "create", fail)
+
+    with pytest.raises(services.LinkWriteFailed) as caught:
+        _create(setup)
+
+    assert PLATFORM_ID not in str(caught.value)
+    assert caught.value.__suppress_context__
+
+
+def test_confirm_refuses_a_link_with_another_platform_id(setup: Setup) -> None:
+    """A link removed and made again with another ID between the member's
+    check and the confirm is not confirmed."""
+    _create(setup)
+    services.remove_link(
+        setup.member,
+        setup.organizer.pk,
+        client_id=setup.application.client_id,
+        player_code=setup.player.public_code,
+    )
+    _create(setup, platform_player_id="made-up-other-5")
+
+    with pytest.raises(services.NotFound):
+        services.confirm_link(
+            setup.member,
+            setup.organizer.pk,
+            client_id=setup.application.client_id,
+            player_code=setup.player.public_code,
+            platform_player_id=PLATFORM_ID,
+        )
+    assert not PlatformPlayerLink.objects.filter(confirmed_at__isnull=False).exists()

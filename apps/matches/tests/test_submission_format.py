@@ -339,9 +339,17 @@ def test_a_platform_id_resolves_through_the_given_resolver(event: Event) -> None
         )
     )
 
-    resolved = resolve_submission(submission, resolve_platform_player=mapped.get)
+    seen: list[int] = []
+
+    def resolve(organizer_id: int, raw: str) -> Player | None:
+        seen.append(organizer_id)
+        return mapped.get(raw)
+
+    resolved = resolve_submission(submission, resolve_platform_player=resolve)
 
     assert (resolved.team_a, resolved.team_b) == ((a,), (b,))
+    # The resolver gets the Event's own Organizer, never one a caller picks.
+    assert seen == [event.organizer_id, event.organizer_id]
 
 
 def test_every_unresolved_reference_is_reported_at_once(organizer: Organizer) -> None:
@@ -365,7 +373,7 @@ def test_every_unresolved_reference_is_reported_at_once(organizer: Organizer) ->
     with pytest.raises(MatchValidationError) as caught:
         resolve_submission(
             submission,
-            resolve_platform_player=lambda raw: (
+            resolve_platform_player=lambda _organizer, raw: (
                 mapped_inactive if raw == "secret-mapped" else None
             ),
         )

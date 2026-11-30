@@ -5,7 +5,7 @@ A member of a verified Organizer links a Partner Application's own player
 ID to an OPEN Player, for an application that Organizer owns or granted,
 then confirms the link. Only a confirmed link resolves a platform player
 ID in a submission from that application for that Organizer's Events
-(``apps.platform_links.services``, which also holds the open questions).
+(``apps.platform_links.services``; ADR 0083 records the decisions).
 A member removes a link at any time. A Partner Application can do none
 of this.
 
@@ -33,6 +33,7 @@ from apps.matches.api import request_account
 from apps.platform_links import services
 from apps.platform_links.models import LinkSource
 from apps.platform_links.schemas import (
+    PlatformPlayerLinkConfirmIn,
     PlatformPlayerLinkIn,
     PlatformPlayerLinkOut,
     PlatformPlayerLinkRefIn,
@@ -167,12 +168,14 @@ def confirm_platform_player_link(
     request: HttpRequest,
     code: OrganizerCode,
     player: PlayerCode,
-    payload: PlatformPlayerLinkRefIn,
+    payload: PlatformPlayerLinkConfirmIn,
 ) -> PlatformPlayerLinkOut:
     """Confirm the Organizer's link for the application and Player, so it
     resolves in submissions for the Organizer's Events.
 
-    By the same rule as create. Confirming a confirmed link changes
+    The body names the platform player ID you checked: a link with
+    another ID gets 404, so a link removed and made again meanwhile is
+    never confirmed by mistake. By the same rule as create. Confirming a confirmed link changes
     nothing. A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again,
     then retry.
@@ -186,6 +189,7 @@ def confirm_platform_player_link(
             organizer_id,
             client_id=payload.application,
             player_code=player,
+            platform_player_id=payload.platform_player_id,
         )
     except services.NotFound:
         raise Http404 from None

@@ -1,6 +1,6 @@
 """Interim platform player ID links (#82).
 
-This is an interim mapping. It lets the first platform pilot name OPEN
+These links are interim. They let the first platform pilot name OPEN
 players by the platform's own player IDs before "Log in with OPEN" (#75)
 exists. Every other module reads and changes links only through this
 one, so it can be replaced later without touching its callers.
@@ -23,8 +23,10 @@ security-sensitive (CLAUDE.md, hard rule 8).
   link is confirmed.
 - ``platform_player_resolver`` is the ``PlatformPlayerResolver`` the
   open submission format's ``resolve_submission`` takes (#80, #32, #72).
-  It finds a Player only through a confirmed ``organizer_confirmed``
-  link of that application made by the Event's own Organizer, and only
+  ``resolve_submission`` calls it with the Organizer of the submission's
+  Event, never one the caller picks. It finds a Player only through a
+  confirmed ``organizer_confirmed`` link of that application made by
+  that Organizer, and only
   while the Player's Account is active. An unconfirmed link, another
   Organizer's link, and a removed link resolve nothing, so the
   submission fails with ``unmapped_player`` at the reference's field
@@ -87,6 +89,7 @@ if TYPE_CHECKING:
 __all__ = [
     "Conflict",
     "LinkView",
+    "LinkWriteFailed",
     "NotFound",
     "PlatformPlayerLink",
     "PlayerLinkView",
@@ -125,6 +128,14 @@ class UnknownApplication(ValueError):
 class UnknownPlayer(ValueError):
     def __init__(self) -> None:
         super().__init__(UNKNOWN_PLAYER_MESSAGE)
+
+
+class LinkWriteFailed(RuntimeError):
+    """A link insert failed on a rule other than uniqueness. Fixed text:
+    the database's own message can hold the platform player ID."""
+
+    def __init__(self) -> None:
+        super().__init__("The platform player link could not be saved.")
 
 
 class Conflict(Exception):
@@ -261,7 +272,9 @@ def create_link(
         except IntegrityError as error:
             if _constraint_name(error) in _UNIQUE_CONSTRAINTS:
                 raise Conflict from None
-            raise
+            # Postgres's detail for a failed check names the row, platform
+            # player ID included, so it never reaches a log (ADR 0009).
+            raise LinkWriteFailed from None
         record_event(
             action=AuditAction.PLATFORM_PLAYER_LINK_CREATE,
             target=player,
@@ -299,21 +312,26 @@ def _may_link_any(actor: "_User", organizer_id: int) -> bool:
     return can_manage_events(actor, organizer_id)
 
 
-def _link_for(organizer_id: int, client_id: str, player_code: str) -> int:
-    """The row id of the Organizer's link for the application and Player."""
+def _link_for(
+    organizer_id: int,
+    client_id: str,
+    player_code: str,
+    platform_player_id: str | None = None,
+) -> int:
+    """The row id of the Organizer's link for the application and Player,
+    and, when given, for that platform player ID."""
     canonical = normalize(player_code, CodeType.PLAYER)
     if canonical is None:
         raise NotFound
-    pk = (
-        PlatformPlayerLink.objects.filter(
-            organizer_id=organizer_id,
-            source=LinkSource.ORGANIZER_CONFIRMED,
-            application__client_id=client_id,
-            player__public_code=canonical,
-        )
-        .values_list("pk", flat=True)
-        .first()
+    links = PlatformPlayerLink.objects.filter(
+        organizer_id=organizer_id,
+        source=LinkSource.ORGANIZER_CONFIRMED,
+        application__client_id=client_id,
+        player__public_code=canonical,
     )
+    if platform_player_id is not None:
+        links = links.filter(platform_player_id=platform_player_id)
+    pk = links.values_list("pk", flat=True).first()
     if pk is None:
         raise NotFound
     return int(pk)
@@ -325,16 +343,20 @@ def confirm_link(
     *,
     client_id: str,
     player_code: str,
+    platform_player_id: str,
 ) -> PlatformPlayerLink:
-    """Confirm the Organizer's link for the application and Player.
+    """Confirm the Organizer's link for the application and Player, only
+    while it names ``platform_player_id``: the ID the member saw, so a link
+    removed and made again with another ID meanwhile is never confirmed.
 
-    ``NotFound`` for a refused actor, an unknown link, and a link whose
-    Player's Account is inactive alike. Confirming a confirmed link
+    ``NotFound`` for a refused actor, an unknown link, a link with another
+    platform player ID, and a link whose Player's Account is inactive
+    alike. Confirming a confirmed link
     changes nothing and records nothing.
     """
     if not _may_link_any(actor, organizer_id):
         raise NotFound
-    pk = _link_for(organizer_id, client_id, player_code)
+    pk = _link_for(organizer_id, client_id, player_code, platform_player_id)
     with transaction.atomic():
         if not hold_active_account(actor.pk):
             raise NotFound
@@ -435,19 +457,20 @@ def list_links(actor: "_User", organizer_id: int) -> list[LinkView]:
 
 
 def platform_player_resolver(
-    application: "PartnerApplication", organizer_id: int
+    application: "PartnerApplication",
 ) -> PlatformPlayerResolver:
-    """The resolver for a submission by ``application`` for an Event of
-    ``organizer_id``.
+    """The resolver for submissions by ``application``.
 
-    The caller (#32, #72) has already checked the application's authority
-    for that Event, and passes the Event's Organizer. Only a confirmed
-    ``organizer_confirmed`` link of this application made by that
-    Organizer, to a Player whose Account is active, resolves. One query
-    per reference.
+    ``resolve_submission`` calls it with the Organizer of the Event it
+    found, so one resolver serves every Event of a bulk request. Only a
+    confirmed ``organizer_confirmed`` link of this application made by
+    that Organizer, to a Player whose Account is active, resolves. It does
+    not check that the Organizer is still verified or still acts for the
+    application: the caller (#32, #72) checks the application's authority
+    for the Event. One query per reference.
     """
 
-    def resolve(platform_player_id: str) -> Player | None:
+    def resolve(organizer_id: int, platform_player_id: str) -> Player | None:
         link = (
             PlatformPlayerLink.objects.filter(
                 application_id=application.pk,

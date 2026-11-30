@@ -52,7 +52,7 @@ def _create(client: Client, s: Setup, **overrides: Any) -> Any:
 def _confirm(client: Client, s: Setup) -> Any:
     return client.post(
         _url(s, f"/{s.player.public_code}/confirm"),
-        {"application": s.application.client_id},
+        {"application": s.application.client_id, "platform_player_id": PLATFORM_ID},
         content_type="application/json",
     )
 
