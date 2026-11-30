@@ -384,13 +384,63 @@ def test_every_unresolved_reference_is_reported_at_once(organizer: Organizer) ->
         ("club", "unknown_club"),
         ("team_a.0", "unknown_player"),
         ("team_a.1", "unknown_player"),
-        ("team_b.0", "unmapped_player"),
-        ("team_b.1", "unmapped_player"),
     ]
     for issue in issues:
         assert "SECRET" not in issue.message
         assert "secret" not in issue.message
         assert inactive.public_code not in issue.message
+
+
+def test_a_platform_id_linked_to_an_inactive_account_is_unmapped(
+    event: Event,
+) -> None:
+    (closed,) = _players(1)
+    closed.account.is_active = False
+    closed.account.save(update_fields=["is_active"])
+    submission = MatchSubmissionIn.model_validate(
+        _payload(
+            event=event.public_code,
+            team_a=[{"platform_player_id": "plat-closed"}],
+            team_b=[{"platform_player_id": "plat-none"}],
+        )
+    )
+
+    with pytest.raises(MatchValidationError) as caught:
+        resolve_submission(
+            submission,
+            resolve_platform_player=lambda _organizer, raw: (
+                closed if raw == "plat-closed" else None
+            ),
+        )
+
+    assert [(issue.field, issue.code) for issue in caught.value.issues] == [
+        ("team_a.0", "unmapped_player"),
+        ("team_b.0", "unmapped_player"),
+    ]
+
+
+def test_an_unknown_event_looks_up_no_platform_id() -> None:
+    called: list[str] = []
+
+    def resolve(organizer_id: int, raw: str) -> Player | None:
+        called.append(raw)
+        return None
+
+    submission = MatchSubmissionIn.model_validate(
+        _payload(
+            event="E-SECRET99",
+            team_a=[{"platform_player_id": "plat-a"}],
+            team_b=[{"platform_player_id": "plat-b"}],
+        )
+    )
+
+    with pytest.raises(MatchValidationError) as caught:
+        resolve_submission(submission, resolve_platform_player=resolve)
+
+    assert called == []
+    assert [(issue.field, issue.code) for issue in caught.value.issues] == [
+        ("event", "unknown_event")
+    ]
 
 
 def test_the_default_resolver_maps_no_platform_id(event: Event) -> None:

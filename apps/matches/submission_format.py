@@ -310,8 +310,10 @@ def resolve_submission(
     endpoint, the item's place for bulk).
 
     An OPEN code no active Account's Player has is ``unknown_player``
-    (ADR 0048); a platform ID with no mapping, or one that maps to a
-    Player whose Account is inactive, is ``unmapped_player``.
+    (ADR 0048); a platform ID with no confirmed link of the Event's
+    Organizer, or one linked to a Player whose Account is inactive, is
+    ``unmapped_player``. With an unknown Event, platform IDs are not
+    looked up and get no issue: ``unknown_event`` fails the match.
 
     This runs before ``record_match()``'s permission check, so it reveals
     whether a Player, Event, or Club code exists, and whether a Player's
@@ -358,17 +360,19 @@ def resolve_submission(
             public_code__in=wanted, account__is_active=True
         )
     }
-    # With no Event there is no Organizer, so no platform ID resolves.
-    mapped = {
-        (team, index): (
-            resolve_platform_player(event.organizer_id, ref.platform_player_id)
-            if event is not None
-            else None
-        )
-        for team in _TEAMS
-        for index, ref in enumerate(refs[team])
-        if ref.platform_player_id is not None
-    }
+    # Links belong to the Event's Organizer. With no Event, no platform ID
+    # is looked up, and a platform reference gets no issue of its own:
+    # ``unknown_event`` already fails the match, and ``unmapped_player``
+    # would wrongly say a link is missing.
+    mapped: dict[tuple[str, int], Player | None] = {}
+    if event is not None:
+        organizer_id = event.organizer_id
+        mapped = {
+            (team, index): resolve_platform_player(organizer_id, ref.platform_player_id)
+            for team in _TEAMS
+            for index, ref in enumerate(refs[team])
+            if ref.platform_player_id is not None
+        }
     active = set(
         Player.objects.filter(
             pk__in=[player.pk for player in mapped.values() if player is not None],
@@ -391,7 +395,7 @@ def resolve_submission(
                     )
                 else:
                     teams[team].append(found)
-            else:
+            elif event is not None:
                 player = mapped[key]
                 if player is None or player.pk not in active:
                     issues.append(

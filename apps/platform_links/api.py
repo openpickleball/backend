@@ -175,8 +175,8 @@ def confirm_platform_player_link(
 
     The body names the platform player ID you checked: a link with
     another ID gets 404, so a link removed and made again meanwhile is
-    never confirmed by mistake. By the same rule as create. Confirming a confirmed link changes
-    nothing. A two-factor step older than a few minutes gets 403
+    never confirmed by mistake. By the same rule as create. Confirming a
+    confirmed link changes nothing. A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again,
     then retry.
     """
