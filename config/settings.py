@@ -1221,7 +1221,8 @@ ORGANIZER_REVIEW_WINDOW_DAYS = _days("ORGANIZER_REVIEW_WINDOW_DAYS", 90)
 ORGANIZER_VERIFICATION_REQUEST_DAYS = _days("ORGANIZER_VERIFICATION_REQUEST_DAYS", 14)
 # Signal flags (unusual submission, ADR 0049) on a verified Organizer's
 # Events' matches, within ORGANIZER_REVIEW_WINDOW_DAYS and since its
-# verification, that put it back into review. The daily task counts them.
+# verification, that put it back into review. The daily task counts them,
+# leaving out first_matches flags, which the trial already covers.
 # Unset or empty gives 3.
 ORGANIZER_REREVIEW_FLAG_COUNT = _version("ORGANIZER_REREVIEW_FLAG_COUNT", 3)
 
