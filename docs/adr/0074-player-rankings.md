@@ -1,9 +1,11 @@
 # 0074. Player rankings by rating format and area
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
+- Accepted: 2026-11-30
+- See also: [ADR 0077](0077-leaving-rankings.md) (leaving rankings, #322), which ships with this record.
 
-This record is a draft for the project owner. It answers issue #259. It lays out the options and recommends one for each decision. Nothing here is decided until the owner settles the open questions at the end and the record is accepted. Issue #322 (leaving rankings) builds on it.
+This record answers issue #259. It was drafted with options and a recommendation for each decision. The project owner accepted it on 2026-11-30 with every recommendation (the decision comment on #259). Each decision below keeps its options and tradeoffs, and "Decisions on the open questions" at the end lists the answers. Issue #322 (leaving rankings, ADR 0077) builds on it.
 
 ## Context
 
@@ -181,3 +183,19 @@ Recommendation: read `RatingState` at request time, order by rating, reliability
 7. **Limits.** Page size 25, depth 100, and 30 a minute and 300 a day per Account: are these right?
 8. **Clubs.** The issue mentions clubs. A home club ranking would follow `home_club_visibility` the way an area ranking follows `city_region_visibility`. Add it here, or in a later issue?
 9. **Partners and the MCP tool.** Confirm that no partner path offers rankings until a later ADR, and that #262 reuses this record's eligibility rule.
+
+## Decisions on the open questions
+
+The project owner decided these on issue #259 on 2026-11-30, accepting every recommendation.
+
+1. **Who appears.** `rating_visibility` "Signed-in players", an active Account, a birth year and month, and no age read, so nothing widens at 18. The viewer's own entry does not appear in a ranking it would not otherwise be in. No "my position" field for now.
+2. **Order with #322.** Rankings ship together with the #322 opt-outs (ADR 0077), so an adult can leave a ranking from day one.
+3. **Category formats.** `singles`, `doubles`, and `mixed_doubles` from the start. `doubles_men` and `doubles_women` only once #322's opt-out exists; since they ship together, all five formats are offered.
+4. **Which ratings.** Established ratings only, no backend threshold.
+5. **Areas.** An optional `region`, and an optional `city` that needs `region`, matched exactly after stripping and ignoring case. A minimum list size of 5 for an area ranking, from a setting.
+6. **Shadow Mode.** Ship labeled as demonstration ratings during Shadow Mode, like the lookup.
+7. **Limits.** Page size 1 to 25, depth 100, and 30 a minute and 300 a day per Account, all from settings.
+8. **Clubs.** A home club ranking is a later issue.
+9. **Partners and the MCP tool.** No partner path offers rankings until a later ADR. #262 reuses this record's eligibility rule.
+
+How it was built: `GET /api/v1/rankings` (`list_rankings`), with the eligibility function `ranking_candidates()` in `apps/ratings/rankings.py`, the throttle `RankingThrottle` (`API_RANKING_THROTTLE_PER_MINUTE`, `API_RANKING_THROTTLE_PER_DAY`), and the settings `RANKING_PAGE_SIZE`, `RANKING_DEPTH`, and `RANKING_AREA_MINIMUM`. Responses carry `Cache-Control: no-store` (ADR 0077 decision 9).
