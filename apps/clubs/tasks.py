@@ -1,11 +1,14 @@
-"""Organizer and Club tasks (#229, #230, #371, #373), on the default queue."""
+"""Organizer and Club tasks (#229, #230, #371, #373, #394), on the default
+queue."""
 
 from celery import shared_task
 
 from apps.clubs.invites import sweep_expired
 from apps.clubs.models import ClubInvite, OrganizerInvite
+from apps.clubs.rereviews import open_flag_rereviews
 from apps.clubs.trials import end_organizer_trials as end_trials
 from apps.clubs.verification_checks import run_verification_checks as run_checks
+from apps.clubs.verification_questions import close_stale_requests
 
 
 @shared_task(
@@ -68,3 +71,30 @@ def run_verification_checks(request_id: int) -> bool:
     about verification.
     """
     return run_checks(request_id)
+
+
+@shared_task(
+    name="apps.clubs.tasks.review_organizer_verifications",
+    soft_time_limit=240,
+    time_limit=300,
+)
+def review_organizer_verifications() -> int:
+    """Close verification requests whose moderator question went
+    unanswered, then open re-reviews of verified Organizers whose unusual
+    submission flags passed the threshold (#394, ADR 0064 as amended).
+
+    Beat runs it daily. Takes no arguments and returns only the total
+    count. One step's failure never skips the other: it raises the first
+    failure after both ran. Safe to run twice: each change is checked
+    again under its lock.
+    """
+    total = 0
+    failure: Exception | None = None
+    for step in (close_stale_requests, open_flag_rereviews):
+        try:
+            total += step()
+        except Exception as exc:  # Raised again below, after both steps.
+            failure = failure or exc
+    if failure is not None:
+        raise failure
+    return total

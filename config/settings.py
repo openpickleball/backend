@@ -1119,6 +1119,15 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=15),
         "options": {"expire_seconds": 3600},
     },
+    # Closes verification requests whose moderator question went
+    # unanswered, then opens re-reviews of verified Organizers past the
+    # unusual flag count (#394, ADR 0064). A run missed for an hour is
+    # dropped.
+    "review-organizer-verifications": {
+        "task": "apps.clubs.tasks.review_organizer_verifications",
+        "schedule": crontab(hour=4, minute=25),
+        "options": {"expire_seconds": 3600},
+    },
     # Runs django-oauth-toolkit's clear_expired(), as cleartokens does
     # (#52): deletes expired access tokens with no refresh token, expired
     # ID tokens with no access token, expired grants, and orphaned refresh
