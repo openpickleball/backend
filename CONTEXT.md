@@ -21,7 +21,7 @@ A Player's full legal name, private, used only for identity checks and Organizer
 _Avoid_: real name.
 
 **Age Group**:
-A band derived from a Player's birth year and month, shown in their place: `19+`, `35+`, `50+`, or `65+`, the age divisions organizers use. A player under 19 has none, so a player aged 13 to 17 never shows one (ADR 0080). OPEN stores birth year and month, never the day, and applies age limits as if the player were born on the last day of the month (ADR 0009).
+A band derived from a Player's birth year and month, shown in their place: `18+`, `35+`, `50+`, or `65+`, the age divisions organizers use. A player under 18 has none, so a player aged 13 to 17 never shows one (ADR 0080). OPEN stores birth year and month, never the day, and applies age limits as if the player were born on the last day of the month (ADR 0009).
 _Avoid_: age, birthdate.
 
 **Privacy Setting**:

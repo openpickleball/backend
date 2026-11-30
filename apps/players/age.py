@@ -21,9 +21,9 @@ ADULT_AGE = 18
 
 # The age groups a profile shows (issue #404), lowest first: the organizer
 # convention, each band open-ended above its lower bound. A player under
-# the first bound (13 to 17, and 18) has none.
+# the first bound (13 to 17) has none.
 AGE_GROUPS: tuple[tuple[int, str], ...] = (
-    (19, "19+"),
+    (ADULT_AGE, "18+"),
     (35, "35+"),
     (50, "50+"),
     (65, "65+"),
