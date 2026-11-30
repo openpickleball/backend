@@ -430,3 +430,19 @@ def test_a_change_undone_in_the_same_transaction_sends_nothing(
     account.refresh_from_db()
     assert account.email == OLD
     assert _notices(queued) == []
+
+
+def test_an_unsaved_inactive_flag_does_not_stop_the_notice(
+    queued: list[tuple[str, str]], django_capture_on_commit_callbacks: Any
+) -> None:
+    account = _with_row(OLD, verified=True)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        account.is_active = False
+        account.email = NEW
+        account.save(update_fields=["email"])
+
+    account.refresh_from_db()
+    assert account.is_active
+    assert account.email == NEW
+    assert _notices(queued) == [(EMAIL_CHANGED, OLD)]
