@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from allauth.account.models import EmailAddress
+from django.conf import settings as django_settings
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.db import IntegrityError, transaction
@@ -164,16 +165,35 @@ def test_signup_records_each_agreement_with_its_version_and_time(
 
 @pytest.mark.parametrize("base", CLIENTS)
 def test_signup_records_the_published_versions_by_default(base: str) -> None:
-    # openpb.org shows Terms of Service "Version 2" and Privacy Policy
-    # "Version 3" (#345). Assumes the environment leaves both unset.
+    # openpb.org shows Terms of Service "Version 3" and Privacy Policy
+    # "Version 7" (#237). Assumes the environment leaves both unset.
     response = HeadlessSession(base).signup()
 
     assert response.status_code == 401
     account = get_user_model()._default_manager.get_by_natural_key(SESSION_EMAIL)
     rows = AgreementAcceptance.objects.filter(account=account)
     assert {(row.agreement, row.version) for row in rows} == {
-        (Agreement.TERMS_OF_SERVICE, 2),
-        (Agreement.PRIVACY_POLICY, 3),
+        (Agreement.TERMS_OF_SERVICE, 3),
+        (Agreement.PRIVACY_POLICY, 7),
+    }
+
+
+@pytest.mark.parametrize("base", CLIENTS)
+def test_signup_records_the_versions_settings_hold(base: str) -> None:
+    # No override: whatever settings hold now, from code or the
+    # environment, is what a new Account's rows record (#237).
+    response = HeadlessSession(base).signup()
+
+    assert response.status_code == 401
+    account = get_user_model()._default_manager.get_by_natural_key(SESSION_EMAIL)
+    recorded = dict(
+        AgreementAcceptance.objects.filter(account=account).values_list(
+            "agreement", "version"
+        )
+    )
+    assert recorded == {
+        Agreement.TERMS_OF_SERVICE.value: django_settings.TERMS_OF_SERVICE_VERSION,
+        Agreement.PRIVACY_POLICY.value: django_settings.PRIVACY_POLICY_VERSION,
     }
 
 
@@ -206,14 +226,14 @@ def test_an_under_13_signup_records_and_holds_nothing(base: str) -> None:
 
 @pytest.mark.parametrize("base", CLIENTS)
 def test_signup_holds_the_accepted_versions(base: str, settings: Settings) -> None:
-    settings.TERMS_OF_SERVICE_VERSION = 3
-    settings.PRIVACY_POLICY_VERSION = 5
+    settings.TERMS_OF_SERVICE_VERSION = 5
+    settings.PRIVACY_POLICY_VERSION = 9
     session = HeadlessSession(base)
 
     session.signup()
 
     held = session.store()[SIGNUP_DETAILS_SESSION_KEY]
-    assert held["agreements"] == {"terms_of_service": 3, "privacy_policy": 5}
+    assert held["agreements"] == {"terms_of_service": 5, "privacy_policy": 9}
 
 
 @pytest.mark.parametrize("base", CLIENTS)
