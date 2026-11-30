@@ -31,8 +31,9 @@ MATCHES = "/api/v1/matches/"
 NOT_FOUND = {"code": "not_found", "message": "Not found.", "errors": []}
 # Session, Account, the two-factor requirement check (ADR 0043), the
 # Match by code, the Account's active check, the viewer's Player, the
-# Match again, then its participants, games, and confirmations.
-QUERIES = 10
+# viewer's Player id for ``viewer_state`` (#423), the Match again, then
+# its participants, games, and confirmations.
+QUERIES = 11
 
 
 def signed_in(account: Any) -> Client:
@@ -42,7 +43,7 @@ def signed_in(account: Any) -> Client:
 
 
 def expected(match: Match, viewer: User) -> dict[str, Any]:
-    loaded = with_match_details(Match.objects.filter(pk=match.pk)).get()
+    loaded = with_match_details(Match.objects.filter(pk=match.pk), viewer).get()
     body = match_out(loaded, viewer).model_dump(mode="json")
     body.pop("created_at")
     return body

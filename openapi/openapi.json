@@ -1188,6 +1188,17 @@
             },
             "title": "Team B",
             "type": "array"
+          },
+          "viewer_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MyMatchState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The match's one state from your side, null when you did not play in it. When the match is in several states, the first of these wins: voided, disputed, needs-you (pending and nobody on your team has confirmed it, or held as a possible duplicate and nobody on your team has vouched for it), on-hold (held, and your team has vouched or cannot vouch), waiting (pending, your team confirmed it, the other team has not), confirmed. The values mean what they mean in list_my_matches' show filter."
           }
         },
         "required": [
@@ -1207,6 +1218,7 @@
           "event",
           "club",
           "created_at",
+          "viewer_state",
           "match_type",
           "location",
           "played_at",
@@ -2618,7 +2630,7 @@
         "type": "string"
       },
       "MatchOut": {
-        "description": "A match, its teams, and its games, as the signed-in Account sees it.\n\n``my_team`` is the viewer's own team, null when the viewer's Player did\nnot play in the match. ``my_decision`` is the latest confirm, dispute,\nor withdraw this player recorded on the match, ``none`` when they\nrecorded none or did not play. A repeated decision is not recorded\nagain, so confirming again after a dispute that the Event's verified\norganizer resolved still shows ``dispute``. An organizer's confirmation is not a player\ndecision: a player who confirms as a member of the match's Event\nOrganizer still shows ``none``. For a participant, ``confirmed_by_team``\nsays whether a player on each team recorded a confirmation (a dispute is\nnot a confirmation); it is null for anyone else. A confirmation still\nshows in ``confirmed_by_team`` after the same player disputes, and\nafter they withdraw that dispute, since a recorded decision is never\nremoved: a player who confirmed, disputed, then withdrew shows\n``withdraw`` while their confirmation stays in ``confirmed_by_team``.\nIt counts player confirmations only: a match confirmed by an organizer,\nor a correction, can be confirmed with both false, so\nread ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.\n``event`` is the Event the match was recorded under, null for a match\nwith none, and ``club`` the match's own Club, null for a match with\nnone.",
+        "description": "A match, its teams, and its games, as the signed-in Account sees it.\n\n``my_team`` is the viewer's own team, null when the viewer's Player did\nnot play in the match. ``my_decision`` is the latest confirm, dispute,\nor withdraw this player recorded on the match, ``none`` when they\nrecorded none or did not play. A repeated decision is not recorded\nagain, so confirming again after a dispute that the Event's verified\norganizer resolved still shows ``dispute``. An organizer's confirmation is not a player\ndecision: a player who confirms as a member of the match's Event\nOrganizer still shows ``none``. For a participant, ``confirmed_by_team``\nsays whether a player on each team recorded a confirmation (a dispute is\nnot a confirmation); it is null for anyone else. A confirmation still\nshows in ``confirmed_by_team`` after the same player disputes, and\nafter they withdraw that dispute, since a recorded decision is never\nremoved: a player who confirmed, disputed, then withdrew shows\n``withdraw`` while their confirmation stays in ``confirmed_by_team``.\nIt counts player confirmations only: a match confirmed by an organizer,\nor a correction, can be confirmed with both false, so\nread ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.\n``event`` is the Event the match was recorded under, null for a match\nwith none, and ``club`` the match's own Club, null for a match with\nnone. ``viewer_state`` is the match's one state from the viewer's\nside, null when the viewer's Player did not play in it.",
         "properties": {
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
@@ -2712,6 +2724,17 @@
             },
             "title": "Team B",
             "type": "array"
+          },
+          "viewer_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MyMatchState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The match's one state from your side, null when you did not play in it. When the match is in several states, the first of these wins: voided, disputed, needs-you (pending and nobody on your team has confirmed it, or held as a possible duplicate and nobody on your team has vouched for it), on-hold (held, and your team has vouched or cannot vouch), waiting (pending, your team confirmed it, the other team has not), confirmed. The values mean what they mean in list_my_matches' show filter."
           }
         },
         "required": [
@@ -2730,7 +2753,8 @@
           "confirmed_by_team",
           "event",
           "club",
-          "created_at"
+          "created_at",
+          "viewer_state"
         ],
         "title": "MatchOut",
         "type": "object"

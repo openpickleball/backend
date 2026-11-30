@@ -260,8 +260,8 @@ def _nameable(corrected: Match | None) -> Q:
     return allowed
 
 
-def _loaded(match: Match) -> Match:
-    return with_match_details(Match.objects.filter(pk=match.pk)).get()
+def _loaded(match: Match, viewer: "_User") -> Match:
+    return with_match_details(Match.objects.filter(pk=match.pk), viewer).get()
 
 
 _SUBMIT_RESPONSES = {201: MatchOut, 403: ErrorResponse, 409: ErrorResponse}
@@ -301,7 +301,7 @@ def create_match(request: HttpRequest, payload: MatchCreateIn) -> Status[MatchOu
                 workflow.confirm_match(recorded.match, actor=account)
     except MatchValidationError as error:
         raise _in_body(error) from None
-    return Status(201, match_out(_loaded(recorded.match), account))
+    return Status(201, match_out(_loaded(recorded.match, account), account))
 
 
 @router.get(
@@ -318,7 +318,7 @@ def get_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     match = get_by_public_code(Match.objects.all(), code)
     if participant_player(account, match) is None:
         raise Http404
-    return match_out(_loaded(match), account)
+    return match_out(_loaded(match, account), account)
 
 
 _CHANGE_RESPONSES = {
@@ -358,7 +358,7 @@ def _change(
             service(match, actor=account)
     except MatchActionDenied:
         raise Http404 from None
-    return match_out(_loaded(match), account)
+    return match_out(_loaded(match, account), account)
 
 
 @router.post(
@@ -496,7 +496,7 @@ def correct_match(
         raise Http404 from None
     except MatchValidationError as error:
         raise _in_body(error) from None
-    return match_out(_loaded(corrected), account)
+    return match_out(_loaded(corrected, account), account)
 
 
 def _settled_match(request: HttpRequest, code: str) -> tuple["_User", Match]:
@@ -544,7 +544,7 @@ def resolve_match_dispute(
             )
     except MatchActionDenied:
         raise Http404 from None
-    return match_out(_loaded(match), account)
+    return match_out(_loaded(match, account), account)
 
 
 @router.post(
@@ -619,7 +619,7 @@ def correct_disputed_match(
         raise workflow.MatchStateError from None
     except MatchValidationError as error:
         raise _in_body(error) from None
-    return match_out(_loaded(corrected), account)
+    return match_out(_loaded(corrected, account), account)
 
 
 @router.post(
@@ -674,7 +674,7 @@ def list_my_holds(request: HttpRequest) -> QuerySet[Match]:
     hold is never named. A match leaves the list once the hold ends.
     """
     viewer = request_account(request)
-    return with_match_details(workflow.vouchable_holds(viewer)).order_by(
+    return with_match_details(workflow.vouchable_holds(viewer), viewer).order_by(
         "-played_on", "-created_at", "-pk"
     )
 
@@ -698,7 +698,7 @@ def list_organizer_disputes(request: HttpRequest) -> QuerySet[Match]:
     its dispute is settled or ends.
     """
     viewer = request_account(request)
-    return with_match_details(workflow.organizer_disputes(viewer)).order_by(
+    return with_match_details(workflow.organizer_disputes(viewer), viewer).order_by(
         "-played_on", "-created_at", "-pk"
     )
 
@@ -723,7 +723,9 @@ def list_my_disputes(request: HttpRequest) -> QuerySet[Match]:
     disputed = Match.objects.filter(
         status=MatchStatus.DISPUTED, participants__player=player
     )
-    return with_match_details(disputed).order_by("-played_on", "-created_at", "-pk")
+    return with_match_details(disputed, viewer).order_by(
+        "-played_on", "-created_at", "-pk"
+    )
 
 
 @me_router.get(
@@ -744,7 +746,7 @@ def list_matches_awaiting_confirmation(request: HttpRequest) -> QuerySet[Match]:
     player = Player.objects.filter(account=viewer).first()
     if player is None:
         return Match.objects.none()
-    return with_match_details(workflow.awaiting_confirmation(player)).order_by(
+    return with_match_details(workflow.awaiting_confirmation(player), viewer).order_by(
         "-played_on", "-created_at", "-pk"
     )
 
@@ -799,9 +801,9 @@ def list_my_matches(
     player = Player.objects.filter(account=viewer).first()
     if player is None:
         return Match.objects.none()
-    return with_match_details(workflow.my_matches(player, filters.show)).order_by(
-        "-played_on", "-created_at", "-pk"
-    )
+    return with_match_details(
+        workflow.my_matches(player, filters.show), viewer
+    ).order_by("-played_on", "-created_at", "-pk")
 
 
 # CSV results files (#71), mounted at /api/v1/organizer/.

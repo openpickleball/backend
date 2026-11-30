@@ -44,6 +44,7 @@ from apps.matches.models import (
     Team,
 )
 from apps.matches.results_files import ResultRow
+from apps.matches.workflow import MyMatchState, viewer_player_id, viewer_state
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -275,7 +276,8 @@ class MatchOut(Schema):
     read ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.
     ``event`` is the Event the match was recorded under, null for a match
     with none, and ``club`` the match's own Club, null for a match with
-    none.
+    none. ``viewer_state`` is the match's one state from the viewer's
+    side, null when the viewer's Player did not play in it.
     """
 
     code: str
@@ -294,14 +296,32 @@ class MatchOut(Schema):
     event: MatchEventOut | None
     club: MatchClubOut | None
     created_at: datetime
+    viewer_state: MyMatchState | None = Field(
+        description=(
+            "The match's one state from your side, null when you did not "
+            "play in it. When the match is in several states, the first of "
+            "these wins: voided, disputed, needs-you (pending and nobody on "
+            "your team has confirmed it, or held as a possible duplicate "
+            "and nobody on your team has vouched for it), on-hold (held, "
+            "and your team has vouched or cannot vouch), waiting (pending, "
+            "your team confirmed it, the other team has not), confirmed. "
+            "The values mean what they mean in list_my_matches' show filter."
+        )
+    )
 
 
-def with_match_details(queryset: QuerySet[Match]) -> QuerySet[Match]:
-    """Prefetch what ``match_out`` reads, in a fixed number of queries."""
+def with_match_details(
+    queryset: QuerySet[Match], viewer: "_User | None"
+) -> QuerySet[Match]:
+    """Prefetch what ``match_out`` reads, in a fixed number of queries,
+    and annotate each match's ``viewer_state`` for ``viewer`` in SQL.
+
+    Reads the viewer's Player id here, one query, before the list runs."""
     participants = MatchParticipant.objects.select_related("player__account")
     confirmations = MatchConfirmation.objects.order_by("pk")
     return (
-        queryset.select_related("event__organizer", "club")
+        queryset.annotate(viewer_state=viewer_state(viewer_player_id(viewer)))
+        .select_related("event__organizer", "club")
         .prefetch_related(
             Prefetch("participants", queryset=participants.order_by("pk"))
         )
@@ -400,8 +420,12 @@ def match_out(match: Match, viewer: "_User | None") -> MatchOut:
 
     Reads the participants, their players and Accounts, the games, the
     confirmations, and the Event, its Organizer, and the Club, so load
-    the match through ``with_match_details`` first.
+    the match through ``with_match_details`` for the same ``viewer``
+    first.
     """
+    # Set by ``with_match_details``; a match loaded without it has none,
+    # and reading it then raises rather than guessing a state.
+    state: str | None = match.viewer_state  # type: ignore[attr-defined]
     participants = list(match.participants.all())
     my_team, my_decision, confirmed_by_team = _viewer_fields(
         participants, list(match.confirmations.all()), viewer
@@ -426,6 +450,7 @@ def match_out(match: Match, viewer: "_User | None") -> MatchOut:
         event=_event_out(match),
         club=_club_out(match),
         created_at=match.created_at,
+        viewer_state=None if state is None else MyMatchState(state),
     )
 
 
