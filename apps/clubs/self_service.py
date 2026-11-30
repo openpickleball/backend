@@ -15,6 +15,7 @@ Organizer made here stays unverified until a moderator verifies it.
   Organizer, so the answer never says who is a member.
 - ``rename_organizer``, ``invite_member``, ``list_members``,
   ``change_member_role``, ``remove_member``, ``request_verification``,
+  ``update_verification_request`` (to answer a Moderator Question, #394),
   ``open_verification_request`` (to read the domain token and check
   states, #373), and ``list_club_grants`` (the Clubs that granted it,
   #230).
@@ -42,6 +43,11 @@ Organizer's name, an address, or a statement (ADR 0009).
 ``request_verification`` takes the structured form (#372, ADR 0064,
 ``VerificationRequestForm``) and checks its event links and attestations
 again, so a caller other than the API cannot skip them.
+
+Re-reviews (#394): an admin added to a verified Organizer here (an
+accepted admin invite, or a promotion to admin) opens a re-review under
+the Organizer lock (``apps.clubs.rereviews.open_rereview``). It changes
+no authority.
 
 Lock order: the acting Account (``FOR KEY SHARE`` through
 ``hold_active_account``, ``FOR NO KEY UPDATE`` in ``create_organizer``),

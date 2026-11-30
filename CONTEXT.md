@@ -59,6 +59,14 @@ _Avoid_: invitation code, join request.
 An admin member's request that OPEN Moderators verify an Organizer (ADR 0054), on a structured form: a website, public event listings, expected volume, how it will submit, the Clubs it runs events for, a note, and attestations (ADR 0064, #372). It changes nothing by itself: a moderator verifies the Organizer on the Evidence Level the request meets, which closes the request, or closes it without verifying. An Organizer has at most one open request, and a verify needs one. Backend: `clubs.OrganizerVerificationRequest`.
 _Avoid_: application, verification ticket.
 
+**Moderator Question**:
+A moderator's question to an Organizer about its open Verification Request (#394, ADR 0064), with a note only moderators and the Organizer's admins read. The admins answer by updating the request's form. A request whose question goes unanswered for a set number of days closes; a request no moderator asked about never closes on its own. A request has at most one open question. Backend: `clubs.OrganizerVerificationQuestion`.
+_Avoid_: ticket, information request, reply.
+
+**Re-review**:
+A verified Organizer back in the moderators' review queue (#394, ADR 0064), opened when an admin member is added through self-service or its unusual submission flags reach a threshold. It changes nothing by itself: a moderator clears it with a reason, or unverifies the Organizer, which closes it. An Organizer has at most one open re-review. Backend: `clubs.OrganizerRereview`.
+_Avoid_: review flag, suspension, probation.
+
 **Evidence Level**:
 What a moderator accepted to verify an Organizer (ADR 0064): **strong** (proved domain or website control, plus basic) or **basic** (a public event listing and a grant from a Club the request names). Only these two exist. Basic gets a longer trial. Backend: `clubs.EvidenceLevel`, stored on the Organizer, in the verify Audit Event, and on the closed request.
 _Avoid_: trust level, verification tier.

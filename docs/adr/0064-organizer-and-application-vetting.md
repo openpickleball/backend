@@ -4,6 +4,7 @@
 - Date: 2026-11-28
 - Amended: 2026-11-28, by the maintainer's decisions on #372 (see Organizer verification)
 - Amended: 2026-11-28, by the maintainer's decisions on #373 (see Automated checks)
+- Amended: 2026-11-29, by the maintainer's decisions on #394 (see Stale requests and re-review)
 
 This amends [ADR 0010](0010-partner-application-model.md) (approval review rules), [ADR 0013](0013-match-confirmation-and-changes.md) and [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (a new Organizer's matches are created pending during its trial), [ADR 0041](0041-recorded-match-notices.md) (a trial match's notice asks the players to confirm it), [ADR 0049](0049-flag-unusual-submissions.md) (the trial is the hold that the `first_matches` rule does not apply), and [ADR 0054](0054-organizer-self-service.md) (the Verification Request becomes a structured form).
 
@@ -34,7 +35,7 @@ Partner Application approval (#29) has no written review rules yet. Some applica
 ### Automated checks (#373)
 
 - A program gathers evidence for the moderator: domain or website control through a token published as a DNS TXT record or a file under `/.well-known/`, whether each event listing answers and is on the Organizer's domain, earlier Organizers with the same domain or members that were refused, unverified, or reported, and which named Clubs have granted the Organizer.
-- Stale requests close after a set number of days. A verified Organizer goes back into the review queue when it adds an admin member or its unusual submission flags pass a threshold. (Not part of #373: the amendment below moves both to a follow-up issue.)
+- Stale requests close after a set number of days. A verified Organizer goes back into the review queue when it adds an admin member or its unusual submission flags pass a threshold. (Not part of #373: the amendment below moves both to a follow-up issue, #394; see Stale requests and re-review.)
 - No check verifies, refuses, unverifies, or closes a request for a reason of its own judgment. A person makes every approve, reject, and revoke decision, with a reason and an Audit Event.
 - Amendment (#373, the maintainer's decisions):
   - The checks run when a request is made and when an Organizer admin asks again, limited per Organizer per hour. There is no schedule. An admin reads the request's token and the check states through the API.
@@ -45,6 +46,18 @@ Partner Application approval (#29) has no written review rules yet. Some applica
   - Repeat applicants are information only. "Refused" is a request closed by a moderator, "reported" is any Organizer Report ever, "unverified" is any unverify, "same members" are current members plus past members the Audit Events record, and "same domain" is matched against other requests' website and event link hosts.
   - A check run records one `organizer_verification_request.check` Audit Event (no actor, only the two check states), besides the request's `.create` and `.close` from ADR 0054. A run that checks nothing records none.
   - Stale request closing and re-review are not part of #373. They move to a follow-up issue, which first adds a way for a moderator to ask for information.
+
+### Stale requests and re-review (#394)
+
+The maintainer's decisions on #394, and the details the implementation set:
+
+- A moderator asks an open request's Organizer a question (a Moderator Question): a note of 1 to 1000 characters, by the request note's rules. The moderator is never a member of the Organizer. A request has at most one open question. The question records an Audit Event with the times only, never the note. Each active admin gets an email that a question was asked, with the answer-by date in UTC and no quote of the note (an email quotes no text another person wrote). The admins read the note through the API.
+- An admin answers only by updating the request's form, through a new update operation. It needs the step-up second factor (ADR 0057), counts the existing hourly check limit per Organizer, and is allowed only while a question is open. Any accepted update answers the question. There is no free-text answer. A new website or new event links reset the check states, so a passed domain check never carries over to a new website, and the checks run again. The update records the changed field names, never their values.
+- A request closes on its own only when its open question went unanswered for `ORGANIZER_VERIFICATION_REQUEST_DAYS` days (default 14), counted from the question. The close has no actor and rule `unanswered`, and each admin gets an email. A request no moderator asked about never closes on its own.
+- A verified Organizer, trial included, gets a Re-review when an admin member is added through self-service (an accepted admin invite, or a promotion to admin), or when the daily task counts `ORGANIZER_REREVIEW_FLAG_COUNT` signal flags (default 3) on its Events' matches within `ORGANIZER_REVIEW_WINDOW_DAYS`. Flags count only since its current verification and since its last re-review closed, so a cleared re-review does not open again on the same flags. A staff change in the admin opens none: staff are trusted (a known limit).
+- At most one re-review is open per Organizer. A trigger while one is open does nothing. A moderator clears one with a required reason, and unverifying the Organizer closes it in the same transaction with the unverify's reason. A re-review sends no email and changes nothing else: no Organizer, Match, flag, or rating field, and no authority.
+- One daily scheduled task closes stale requests and then counts the flags. Each change is checked again under its lock, so the task is safe to run twice. Every status change records an Audit Event, and none holds a value of a field that may name a person.
+- The Operations page counts open questions, overdue questions, and open re-reviews. The request admin's checklist shows the open question, and the Organizer page's review section shows the open re-review.
 
 ### A trial for every new Organizer (#371)
 

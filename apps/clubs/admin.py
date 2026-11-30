@@ -42,6 +42,15 @@ the Organizer's admin members read only the open request's creation
 time, domain token, and check states and times
 (``get_organizer_verification_request``, #373), never the form or the
 listing results, and the submitting admin's data export holds the form.
+
+Moderator Questions and Re-reviews (#394). The request admin's "Ask the
+organizer for more information" action takes the typed reason as the
+question (``apps.clubs.verification_questions.ask_question``), and its
+checklist shows the open question as escaped text with its answer-by
+date. Re-reviews are read-only here, leaving out those on an Organizer
+the viewer is a member of; a moderator clears open ones with a typed
+reason (``apps.clubs.rereviews.clear_rereview``). The Organizer page's
+"Moderator review" section shows the open re-review.
 """
 
 from collections.abc import Callable, Sequence
