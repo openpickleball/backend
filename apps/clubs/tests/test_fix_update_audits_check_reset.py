@@ -7,6 +7,7 @@ the states were already ``not_run``, nothing about them is recorded.
 Made-up data only.
 """
 
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -43,7 +44,7 @@ def _admin(request: OrganizerVerificationRequest) -> User:
     return account
 
 
-def _asked(**fields: object) -> tuple[OrganizerVerificationRequest, User]:
+def _asked(**fields: Any) -> tuple[OrganizerVerificationRequest, User]:
     request = verification_request(**fields)
     moderator: User = UserFactory.create(is_staff=True)
     moderator.groups.add(Group.objects.get(name=MODERATOR_GROUP))
