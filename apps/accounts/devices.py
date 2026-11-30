@@ -26,7 +26,7 @@ location, request host, or recipient address.
 """
 
 import logging
-from datetime import UTC, datetime
+from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Literal
 
@@ -39,7 +39,7 @@ from django.http import HttpRequest, HttpResponseBase
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
-from apps.emails.rendering import render_email
+from apps.emails.rendering import render_email, utc_minute
 from apps.emails.services import queue_email
 
 if TYPE_CHECKING:
@@ -139,12 +139,6 @@ def write_marker(request: HttpRequest, response: HttpResponseBase) -> None:
     )
 
 
-def _minute(at: datetime) -> str:
-    """``at`` in UTC to the minute, such as ``26 November 2026 at 14:05 UTC``."""
-    utc = at.astimezone(UTC)
-    return f"{utc.day} {utc:%B %Y at %H:%M} UTC"
-
-
 def render_sign_in_alert(
     account: "_User", *, client: Client, at: datetime
 ) -> EmailMultiAlternatives:
@@ -154,7 +148,7 @@ def render_sign_in_alert(
         str(account.email),
         {
             "client": _CLIENT_NAMES[client],
-            "signed_in_at": _minute(at),
+            "signed_in_at": utc_minute(at),
             "sessions_url": f"{settings.FRONTEND_URL}/account/sessions",
         },
     )

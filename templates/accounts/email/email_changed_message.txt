@@ -1,0 +1,7 @@
+{% extends "emails/base_message.txt" %}
+{% block content %}The login email of your OPEN account was changed on {{ changed_at }}. This email address no longer signs in to the account.
+
+If you made this change, there is nothing to do.
+
+If you did not make this change, contact OPEN at {{ contact }} right away.{% endblock content %}
+{% block reason %}You received this email because the login email of the OPEN account that used this address was changed.{% endblock reason %}
