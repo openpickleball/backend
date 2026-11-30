@@ -22,10 +22,14 @@ from apps.players.age import ADULT_AGE, age_on
 # gets search_visibility and city_region_visibility private: the safer
 # defaults for a current minor, who can no longer widen either before 18.
 # That step depends on the run date, so it is not the same on every run,
-# but it only ever narrows. A Player with no birth year or month, no
-# issued code, or no privacy row stays as it is (search stays private).
-# The reverse changes nothing: the previous migration's reverse drops the
-# search column, and a narrowed city and region setting stays narrowed.
+# but it only narrows. A Player with no birth year or month, no issued
+# code, or no privacy row stays as it is (search stays private).
+# The reverse changes nothing: a narrowed city and region setting stays
+# narrowed, and the search column stays until the previous migration's
+# reverse drops it. So migrating back to 0017 and forward again sets
+# search_visibility back to signed_in for every Player who was an adult
+# when created, discarding any later choice to leave search. Never do
+# that on a database with real players.
 
 # The earliest time zone in use (Baker Island, UTC-12), as in
 # apps.players.age, fixed here so this migration keeps its meaning.
