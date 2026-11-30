@@ -1,12 +1,12 @@
 # 0077. Leaving rankings: area, gender division, or all
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 - See also: [ADR 0080](0080-profile-age-group-and-gender-division.md) adds `age_group_visibility` and `gender_division_visibility` for the profile only. They are not ranking settings, so this record's "no age group setting" means none for rankings.
 
-This record is a draft for the project owner. It answers issue #322. It lays out the options and recommends one for each decision. Nothing here is decided until the owner settles the open questions at the end and the record is accepted.
+This record answers issue #322. It was drafted with options and a recommendation for each decision. The maintainer decided the open questions on PR #414: take the recommendations, with men's and women's doubles rankings in by default for adults (out for players aged 13 to 17, and nothing widens at 18), every existing player starting out, a player who left a ranking still seeing their own would-be position (to themselves only), and club rankings left to a later issue. Each decision below keeps its options and tradeoffs, and "Decisions on the open questions" at the end lists the answers.
 
-It builds on the recommendations of ADR 0074 (player rankings, #259), which is itself still Proposed, and depends on their outcome. Where ADR 0074's owner decisions differ from its recommendations (who appears, which formats, area rankings, caching), the matching parts of this record change with them. This record does not amend ADR 0074.
+It builds on the recommendations of ADR 0074 (player rankings, #259), which is still Proposed. The decisions here apply once ADR 0074's ranking design is accepted. Where ADR 0074's owner decisions differ from its recommendations (who appears, which formats, area rankings, caching, "my position"), the matching parts of this record change with them. This record does not amend ADR 0074.
 
 ## Context
 
@@ -24,9 +24,9 @@ What exists today that a new setting plugs into:
 - **Account deletion** (ADR 0048) resets every setting in `PlayerPrivacy.SETTINGS` to "Only me".
 - **Encrypted fields** (ADR 0046). The birth year and month and the gender division cannot be filtered in SQL. The rating format of a `RatingState` is plain text, and a `doubles_men` or `doubles_women` rating already says the player's division (ADR 0024, ADR 0031).
 
-## Decisions to make
+## Decisions
 
-Each decision lists the options, then the recommendation. The recommendations fit together as one design, summarized under "Recommended design".
+Each decision lists the options, then what was decided. The decisions fit together as one design, summarized under "Decided design".
 
 ### 1. Which rankings exist, and so which opt-outs are needed
 
@@ -47,9 +47,9 @@ An opt-out is needed only for a ranking OPEN offers. ADR 0074 decision 4 recomme
 - **Offer them, with an opt-out** (this record's setting). The player who does not want to be in a list of women or men leaves it, and stays in `doubles` and `mixed_doubles` rankings.
 - **Do not offer them.** No bulk list of divisions ever exists. Players lose the division rankings many of them expect from tournament play.
 
-Recommendation: do not offer age group rankings, and add no age group setting. A later ADR that offers them adds its own setting, default out for everyone. Offer `doubles_men` and `doubles_women` rankings once the division opt-out in decision 2 lands, and not before. No singles by division. So this record needs opt-outs for three things: all rankings, area rankings, and division rankings.
+Decision: do not offer age group rankings, and add no age group setting. A later ADR that offers them adds its own setting, default out for everyone. Offer `doubles_men` and `doubles_women` rankings once the division opt-out in decision 2 lands, and not before. No singles by division. So this record needs opt-outs for three things: all rankings, area rankings, and division rankings.
 
-**When rankings ship.** ADR 0074 open question 2 asks whether rankings ship before this record's settings, with them, or after. Before them, an adult with an established rating is listed with no way out, which is the gap this record exists to close. Recommendation: rankings ship with these settings or after them, never before.
+**When rankings ship.** ADR 0074 open question 2 asks whether rankings ship before this record's settings, with them, or after. Before them, an adult with an established rating is listed with no way out, which is the gap this record exists to close. Decision: rankings ship with these settings or after them, never before.
 
 ### 2. The shape of the settings, and how "all" combines
 
@@ -64,20 +64,20 @@ How "all" combines, under A or C:
 - **A main switch.** `ranking_visibility` at "Only me" keeps the player out of every ranking, whatever the other two say. The other two only narrow. Turning the main switch back on restores the player's earlier per-kind choices, since nothing overwrote them. One field to check for "in no ranking at all", and one audit entry for the main choice.
 - **"All" as a shortcut only.** No main field: the PWA's "leave all" sets every per-kind field. Fewer fields, but there is no kind called "overall" to turn off, so an overall-ranking field is needed anyway, and turning everything back on loses the earlier per-kind choices.
 
-**No separate "overall" setting.** Under the main switch, a player cannot be in area rankings while out of the overall ranking. An area ranking is a subset of the same players, so being shown in one but not the other protects little. If the owner wants it, a fourth setting `overall_ranking_visibility` fits the same shape (open question 2).
+**No separate "overall" setting.** Under the main switch, a player cannot be in area rankings while out of the overall ranking. An area ranking is a subset of the same players, so being shown in one but not the other protects little. A fourth setting `overall_ranking_visibility` would fit the same shape. The maintainer decided the main switch covers it, so there is no such setting (open question 2).
 
-Recommendation: option C, three visibility settings with the main switch. A player appears in a ranking only when `ranking_visibility` is "Signed-in players", and also `area_ranking_visibility` for a ranking with an area filter, and also `division_ranking_visibility` for a `doubles_men` or `doubles_women` ranking.
+Decision: option C, three visibility settings with the main switch. A player appears in a ranking only when `ranking_visibility` is "Signed-in players", and also `area_ranking_visibility` for a ranking with an area filter, and also `division_ranking_visibility` for a `doubles_men` or `doubles_women` ranking.
 
 ### 3. Defaults, minors, and the 18th birthday
 
-- **A player created as an adult** starts at "Signed-in players" for all three, the same as every other setting. The issue frames these as "leave me out" settings, and ADR 0074 lists such players by default. An opt-in default for division rankings is the main alternative: fewer bulk lists of men and women, but division rankings would start nearly empty and fill only as players find the setting (open question 3).
+- **A player created as an adult** starts at "Signed-in players" for all three, the same as every other setting. The issue frames these as "leave me out" settings, and ADR 0074 lists such players by default. An opt-in default for division rankings was the main alternative: fewer bulk lists of men and women, but division rankings would start nearly empty and fill only as players find the setting. The maintainer decided adults start in division rankings too, matching the profile's gender division, which is shown by default with an opt-out (ADR 0080, #404) (open question 3).
 - **A player created aged 13 to 17** starts at "Only me" for all three, as for every setting. They are out of rankings twice over, since `rating_visibility` is "Only me" and cannot widen before 18 (ADR 0031).
 - **Nothing widens at 18.** No code reads an age for these settings, and `create_player()` sets them once. A former minor stays out of every ranking until they act: widen `rating_visibility`, and keep or widen `ranking_visibility`. So a player's first appearance in a ranking always follows their own action, never a birthday, and no list changes on one.
 - **No lock before 18.** Unlike `rating_visibility`, a player aged 13 to 17 may set the three to "Signed-in players". It has no effect while `rating_visibility` is "Only me", which they cannot widen before 18. A lock would be a third age rule with no privacy gain. The PWA can say the setting takes effect only once current ratings are shown.
 - **The model default is "Only me"**, like `rating_visibility`, so a row made outside `create_player()` fails closed.
-- **Existing rows.** A migration that adds the fields gives every existing row the model default, so every existing player, adults included, starts out of every ranking until they opt in. A data migration could copy each row's `rating_visibility` instead, so an adult already showing ratings stays in. That opts players into a list they never saw offered, so it is not recommended (open question 4).
+- **Existing rows.** A migration that adds the fields gives every existing row the model default, so every existing player, adults included, starts out of every ranking until they opt in. A data migration could copy each row's `rating_visibility` instead, so an adult already showing ratings stays in. That opts players into a list they never saw offered, so it was not chosen. The maintainer decided every existing row starts out. The choice is moot for now, since no real players exist yet (open question 4).
 
-Recommendation: adults start in, players aged 13 to 17 start out, nothing changes at 18, no lock before 18, the model default is out, and existing rows start out.
+Decision: adults start in all three, division rankings included; players aged 13 to 17 start out; nothing changes at 18; no lock before 18; the model default is out; and existing rows start out.
 
 ### 4. What each setting hides, and what it never changes
 
@@ -91,13 +91,14 @@ Leaving a ranking changes nothing else:
 
 - **No rating changes.** The settings are not an engine input. Replays and live updates ignore them, so the Ledger replays the same, and replay provenance is unchanged (hard rules 2, 3, and 4).
 - **No match is hidden.** Matches, match history, and other players' ratings and histories show exactly as before. The ranking just skips the player.
+- **The player still sees their own place.** A player who left a ranking can still see where they would stand in it, to themselves only (decision 10).
 - **The rating lookup is unchanged.** A player out of every ranking still has their current ratings shown to signed-in Accounts through the lookup, per `rating_visibility` (ADR 0031). A `doubles_women` rating there still shows the division. Leaving division rankings removes the bulk list, not the single lookup.
 - **The city and region are unchanged.** `area_ranking_visibility` at "Only me" keeps the player out of area lists, while `city_region_visibility` still shows the city and region on the profile. A player who hides `city_region_visibility` is already out of area rankings (ADR 0074 decision 3), whatever `area_ranking_visibility` says.
 - **Rank numbers of others shift.** Ranks are among shown players only, with no total count (ADR 0074 decision 7), so a player who leaves leaves no gap. Others move up one place, so a single list does not show where a player was. Anyone who compares two copies of a list over time can still see a name go. In an area ranking near ADR 0074's minimum size (5), one player leaving can empty the whole list.
 
 What a leaver still reveals: a player with an established rating who is missing from a ranking their rating would qualify for has left it, has a private rating, or has an inactive Account. A viewer who knows their code and rating can see they are missing. That reveals a privacy choice, not a value, and the rating lookup already shows the rating.
 
-Recommendation: the table above, and the OpenAPI description of the settings says that leaving a ranking changes no rating and hides no match.
+Decision: the table above, and the OpenAPI description of the settings says that leaving a ranking changes no rating and hides no match.
 
 ### 5. Where the settings are read: ADR 0074's one eligibility function
 
@@ -109,9 +110,9 @@ ADR 0074 decision 9 leaves one function that every ranking query builds on. The 
 
 No other code reads them. A new kind of ranking (a club ranking, a later age group ranking) adds its own setting and its own filter in the same function. A test per filter, with made-up players, shows each setting removes the player from its kinds and no others.
 
-Options: one function (recommended, as ADR 0074 says), or a filter in each caller. Rejected: a caller that forgets the filter fails open.
+Options: one function (chosen, as ADR 0074 recommends), or a filter in each caller. Rejected: a caller that forgets the filter fails open.
 
-Recommendation: the three filters in the one function, and no other reader.
+Decision: the three filters in the one function, and no other reader.
 
 ### 6. Partners and the MCP tool (#262)
 
@@ -119,23 +120,23 @@ Recommendation: the three filters in the one function, and no other reader.
 - **Partners.** ADR 0074 offers no partner ranking. Any later partner ranking, or any partner read that lists players by rating, must build its candidates through the same function, so these settings apply. Partner sharing rules can narrow it further (players aged 13 to 17 and players with removed birth dates are out of all partner sharing, ADR 0009), never widen it.
 - **No partner-only setting.** A separate "leave partner rankings" setting is possible later, but a player who left a ranking would not expect to appear in a partner's copy of it.
 
-Recommendation: the MCP tool and every later partner path honor the same settings through the same function, with no setting of their own.
+Decision: the MCP tool and every later partner path honor the same settings through the same function, with no setting of their own.
 
 ### 7. The API, the export, deletion, and audit
 
 - **API.** The three fields join `PrivacyIn` (optional, each `Visibility | None`) and `PrivacyOut` (required), read and written through `GET` and `PATCH /api/v1/me/player`, and `openapi/openapi.json` is regenerated. `update_privacy()` needs no new rule for them: any level is accepted for any player (decision 3). Each field's description says what it hides and that it changes no rating and hides no match.
 - **Data export** (ADR 0051). The settings appear in the privacy section through `my_player_out()` with no export code of their own, and each change appears among the `privacy.change` events with its old and new levels.
 - **Account deletion** (ADR 0048). Deletion resets every setting in `PlayerPrivacy.SETTINGS` to "Only me", so a kept Player leaves every ranking. ADR 0074's birth year and month check, and its inactive Account check, keep a deleted player out even if a later path forgets the reset. A moderator's under-13 removal (ADR 0059) does the same.
-- **Audit.** A change records the usual `privacy.change` event: the field names that changed, with their old and new levels. The levels are not identifying data. `division_ranking_visibility` says whether a player wants to be in men's and women's lists, not which division they are in, so no division value is ever recorded. An alternative is to record only the field names for these three, which loses nothing private but breaks the event's one shape for every privacy field. Not recommended.
+- **Audit.** A change records the usual `privacy.change` event: the field names that changed, with their old and new levels. The levels are not identifying data. `division_ranking_visibility` says whether a player wants to be in men's and women's lists, not which division they are in, so no division value is ever recorded. An alternative is to record only the field names for these three, which loses nothing private but breaks the event's one shape for every privacy field. Not chosen.
 - **Inventory.** The implementing pull request adds the three fields to the `players.PlayerPrivacy` row of `docs/privacy/personal-data-inventory.md`. They are not encrypted, like the other settings.
 
-Recommendation: as above. No new endpoint, model, or audit action.
+Decision: as above. No new endpoint, model, or audit action.
 
 ### 8. Rate and size of change
 
-The settings are toggles a player rarely changes, so no throttle of their own: `PATCH /api/v1/me/player` keeps the per-Account throttle (ADR 0030). Turning a setting off and on to probe one's own rank is possible, and harmless: it shows only the player's own place.
+The settings are toggles a player rarely changes, so no throttle of their own: `PATCH /api/v1/me/player` keeps the per-Account throttle (ADR 0030). Turning a setting off and on to probe one's own rank is possible, and harmless: it shows only the player's own place, which decision 10 already lets them see.
 
-Recommendation: no extra throttle.
+Decision: no extra throttle.
 
 ### 9. Immediate, or after caching and replays
 
@@ -148,9 +149,24 @@ Recommendation: no extra throttle.
 - **The rating lookup cache** (#54, open PR #361) caches one player at a time and does not hold lists, so it does not affect these settings.
 - **Copies outside OPEN.** A list a client already fetched, or an assistant's earlier answer through #262, can still show the player. OPEN cannot recall them. The OpenAPI description can ask clients not to store ranking responses, and ranking responses can carry `Cache-Control: no-store`.
 
-Recommendation: immediate. No ranking cache now. If one is added, it is cleared after commit on every change to an input the eligibility function reads (privacy settings, Account deletion, under-13 removal, an inactive Account), not only on `update_privacy()`, and keeps a short time-to-live for rating changes. Ranking responses carry `Cache-Control: no-store`.
+Decision: immediate. No ranking cache now. If one is added, it is cleared after commit on every change to an input the eligibility function reads (privacy settings, Account deletion, under-13 removal, an inactive Account), not only on `update_privacy()`, and keeps a short time-to-live for rating changes. Ranking responses carry `Cache-Control: no-store`.
 
-## Recommended design
+### 10. A leaver's own position
+
+ADR 0074 open question 1 asks whether the response adds a separate "my position" for the viewer. If it does, should a player who left a ranking through these settings still see theirs? Options:
+
+- **Yes, to themselves only.** The player sees where they would stand, as if they were listed, while the list itself still skips them. It reveals nothing to anyone else, and it is the same place the player could find by turning the setting back on (decision 8).
+- **No.** Leaving a ranking hides the player from it completely, their own view included. Simpler, but it takes away a view that harms no one.
+
+Decision: yes, to themselves only. The would-be position appears only in a response to the player's own Account, never in the list other viewers see, never in a partner path, and it never takes a place in the list or shifts anyone else's rank. It applies only once ADR 0074 adds a "my position" field. Whether a player out of a ranking for another reason (a private rating, an inactive Account) also sees one is ADR 0074's question, not this record's.
+
+### 11. Club rankings
+
+ADR 0074 open question 8 asks whether a home club ranking is added. If one is, it could get its own setting (for example `club_ranking_visibility`, filtered in the same function) or share `area_ranking_visibility`.
+
+Decision: club rankings are left to a later issue, which decides their setting before they ship (decision 5). This record adds no club setting.
+
+## Decided design
 
 - Three `PlayerPrivacy` visibility settings in `PRIVACY_SETTINGS`: `ranking_visibility` (all rankings, a main switch), `area_ranking_visibility`, and `division_ranking_visibility` (`doubles_men` and `doubles_women` rankings).
 - Adults start at "Signed-in players", players aged 13 to 17 at "Only me", the model default and existing rows at "Only me". Nothing reads an age and nothing changes at 18. No lock before 18.
@@ -160,6 +176,8 @@ Recommendation: immediate. No ranking cache now. If one is added, it is cleared 
 - The MCP tool and any later partner ranking honor them through the same function.
 - A change takes effect on the next request. A later ranking cache must be cleared on every change to an input the function reads, Account deletion and deactivation included.
 - Rankings ship with these settings or after them, never before, so no adult is ever listed without a way out.
+- A player who left a ranking still sees their own would-be position, to themselves only, once ADR 0074 adds one.
+- Club rankings, and any setting for them, wait for a later issue.
 
 ## Cost
 
@@ -180,8 +198,9 @@ Recommendation: immediate. No ranking cache now. If one is added, it is cleared 
 
 ## Consequences
 
-- ADR 0074's open question 2 (ship rankings before or with #322) and open question 3 (when to offer category formats) are answered by this record if it is accepted: rankings ship with these settings or after them, and `doubles_men` and `doubles_women` ship with them.
-- Every existing player starts out of every ranking until they opt in, so rankings start small on any database that already holds players.
+- ADR 0074's open question 2 (ship rankings before or with #322) and open question 3 (when to offer category formats) are answered by this record once ADR 0074's ranking design is accepted: rankings ship with these settings or after them, and `doubles_men` and `doubles_women` ship with them.
+- Every existing player starts out of every ranking until they opt in, so rankings start small on any database that already holds players. No real players exist yet, so this affects only development and test data.
+- ADR 0074's open question 1 ("my position") gains a rule from this record: if it is added, a player who left a ranking still sees their own.
 - A new kind of ranking needs a decision on its own setting before it ships.
 - `PrivacyOut` grows three fields. Clients that show every privacy setting need new labels, since "Only me" does not describe a ranking well (openpickleball/frontend#272).
 
@@ -195,18 +214,22 @@ Recommendation: immediate. No ranking cache now. If one is added, it is cleared 
 - **Copy `rating_visibility` into the new settings for existing rows.** Rejected for now: it opts players into a list nobody offered them.
 - **A filter in each caller.** Rejected: a caller that forgets it fails open.
 - **A cache with only a time-to-live.** Rejected if a cache is added: a player who leaves stays listed until it expires.
+- **Division rankings opt-in for adults.** Rejected: division rankings would start nearly empty, and the profile already shows the gender division by default with an opt-out (ADR 0080).
+- **Hiding a leaver's own position from them.** Rejected: no one else sees it, so hiding it protects no one.
 
-## Open questions for the project owner
+## Decisions on the open questions
 
-1. **Shape.** Three visibility settings with a main switch (recommended), separate booleans, or one setting with levels?
-2. **Overall.** Is a separate "leave the overall ranking but stay in area rankings" setting wanted, or does the main switch cover it (recommended)?
-3. **Division default.** Adults start in division rankings (recommended, like every other setting), or out until they opt in?
-4. **Existing players.** Every existing row starts out (recommended), or copy `rating_visibility` so adults already showing ratings start in?
-5. **Age groups.** Confirm that age group rankings are not offered, and that a later ADR offering them must default every player out.
-6. **Order.** Confirm that rankings ship with these settings or after them, never before.
-7. **Division rankings.** Confirm that `doubles_men` and `doubles_women` rankings ship once `division_ranking_visibility` lands, and that singles is never split by division.
-8. **Minors.** Confirm no lock before 18 for these three settings.
-9. **Caching.** Confirm that a change takes effect on the next request, and that any later ranking cache is cleared on every change to an input the eligibility function reads, Account deletion and deactivation included. Should ranking responses carry `Cache-Control: no-store`?
-10. **Partners.** Confirm that the MCP tool and every later partner path honor these settings through the same function, with no partner-only setting.
-11. **Club rankings.** If ADR 0074's open question 8 adds a home club ranking, does it get its own setting, or share `area_ranking_visibility`?
-12. **"My position."** If ADR 0074's open question 1 adds a "my position" field, does a player who left a ranking still see their own position in it?
+The maintainer decided these on PR #414.
+
+1. **Shape.** Three visibility settings with a main switch (decision 2, option C).
+2. **Overall.** No separate overall setting: the main switch covers it.
+3. **Division default.** Adults start in division rankings, like every other setting and like the profile's gender division (ADR 0080). Players aged 13 to 17 start out, and nothing widens at 18.
+4. **Existing players.** Every existing row starts out. Moot for now: no real players exist yet.
+5. **Age groups.** Not offered. A later ADR offering them must default every player out.
+6. **Order.** Rankings ship with these settings or after them, never before.
+7. **Division rankings.** `doubles_men` and `doubles_women` rankings ship once `division_ranking_visibility` lands. Singles is never split by division.
+8. **Minors.** No lock before 18 for these three settings.
+9. **Caching.** A change takes effect on the next request. Any later ranking cache is cleared on every change to an input the eligibility function reads, Account deletion and deactivation included, and ranking responses carry `Cache-Control: no-store`.
+10. **Partners.** The MCP tool and every later partner path honor these settings through the same function, with no partner-only setting.
+11. **Club rankings.** Left to a later issue (decision 11).
+12. **"My position."** A player who left a ranking still sees their own would-be position, to themselves only (decision 10).
