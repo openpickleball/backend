@@ -12,7 +12,7 @@ ADR 0002 puts profiles behind sign-in and shows every active Player's display na
 
 Two versions of this change were rejected in review:
 
-- A public lookup for adults only leaked a minor's age. A signed-in Account can find a minor's OPEN Code through search (ADR 0018). Polling the lookup until 404 turned to 200 revealed the day the player turned 18, so their birth year and month.
+- A public lookup for adults only leaked a minor's age. A signed-in Account could find a minor's OPEN Code through search (ADR 0018; since its amendment for issue #323, players aged 13 to 17 are out of search by default). Polling the lookup until 404 turned to 200 revealed the day the player turned 18, so their birth year and month.
 - A signed-in lookup that showed every player, minors included, as ADR 0002 says. The project owner did not accept showing minors' current ratings.
 
 The project owner decided (comments on #53, 2026-11-24): both operations need sign-in, nothing about a player is public without sign-in, minors' current ratings stay hidden, and no answer may change on an 18th birthday.

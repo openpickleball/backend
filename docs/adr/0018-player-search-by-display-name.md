@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-18
+- Amended by: issue #323, 2026-11-30 (a "Leave me out of player search" setting for every player; players aged 13 to 17 start out of search and cannot join it before 18, by the project owner's decision; see "Amendment: leaving player search")
 
 ## Context
 
@@ -13,7 +14,7 @@ ADR 0002 makes a Player's display name visible to every signed-in Account, playe
 
 - `GET /api/v1/players/search` (`search_players`) takes `q` and `limit` and needs a signed-in Account (`account_auth`). Partners have no access to it.
 - It is allowed before Ratings are published. It shows only what ADR 0002 will show every signed-in Account once they are: a Player's display name and OPEN Code. Each result holds those two fields and nothing else.
-- Players whose Account is inactive never appear. Players aged 13 to 17 appear like any other player, as ADR 0002 sets out for their names. There is no privacy setting for it, since the display name has none (ADR 0002).
+- Players whose Account is inactive never appear. Neither does a player who left search (`search_visibility`, see the amendment below), which includes every player aged 13 to 17 by default.
 - `q` is stripped, then must be 3 to 64 characters, with no control characters or lone surrogates. Matching ignores case and works on word starts: the name starts with `q`, or a word in it does, where a word starts after a space or a hyphen. A fragment in the middle of a word does not match.
 - `limit` is 1 to 20, default 10. There is no count, offset, or paging.
 - Each Account may search 30 times a minute and 300 times a day. A request refused with 422 counts. A request refused by the minute limit does not count toward the day limit. The counters are fixed windows (a clock minute, and a UTC day) in the default cache (Valkey), keyed by the Account's id, never its email. Past a limit, the answer is 429 with code `throttled` and a `Retry-After` header.
@@ -21,7 +22,7 @@ ADR 0002 makes a Player's display name visible to every signed-in Account, playe
 ## Consequences
 
 - Players can pick opponents and partners by name in the match form.
-- Any signed-in Account can learn the display name and OPEN Code of active players, minors included, before Ratings are published. One Account can see at most 300 searches of 20 names in a UTC day. Fixed windows allow about twice a limit across an edge: about 60 searches within seconds across a minute edge, and about 600 within about 20 minutes across midnight UTC, since the minute limit still applies.
+- Any signed-in Account can learn the display name and OPEN Code of active players who have not left search, before Ratings are published. Since the amendment below, that excludes players aged 13 to 17 by default. One Account can see at most 300 searches of 20 names in a UTC day. Fixed windows allow about twice a limit across an edge: about 60 searches within seconds across a minute edge, and about 600 within about 20 minutes across midnight UTC, since the minute limit still applies.
 - A player whose whole display name is shorter than 3 characters cannot be found. A word shorter than 3 characters is found only by a query that runs on into the next word.
 - A word that follows something other than a space or hyphen (an apostrophe, a no-break space) is not a word start, so a query that starts there does not match. "Bri" does not find "O'Brien".
 - Display names are stored as typed, without Unicode normalization, so a name typed in one form (NFC or NFD) is not found by a query in the other.
@@ -33,7 +34,36 @@ ADR 0002 makes a Player's display name visible to every signed-in Account, playe
 ## Alternatives considered
 
 - **Wait until Ratings are published.** Follows ADR 0002 to the letter, but the match form could not use search until then, and players would have to share codes by hand.
-- **Leave players aged 13 to 17 out of search.** Narrower, but ADR 0002 already makes their names visible to signed-in Accounts, and it would make them the only players another player must ask for a code.
+- **Leave players aged 13 to 17 out of search.** First rejected: ADR 0002 already makes their names visible to signed-in Accounts, and it would make them the only players another player must ask for a code. The amendment below takes it, as a default with an opt-out for every player.
 - **Match a fragment anywhere in the name.** Simpler, but a 3-letter fragment matches many more players, which makes listing players easier.
-- **A privacy setting for the display name.** ADR 0002 rules out hiding the display name.
+- **A privacy setting for the display name.** ADR 0002 rules out hiding the display name. The amendment's search setting does not hide it: it only keeps the player out of search results.
 - **ninja's built-in throttles.** `AuthRateThrottle` keys on a hash of `str(request.auth)`, the Account's email, so its key changes when the email does. ninja's throttles keep a timestamp list with a non-atomic read and write, so parallel requests can exceed the limit. Two of them on one operation also count a request one refuses against the other.
+
+## Amendment: leaving player search (issue #323)
+
+The project owner decided issue #323 on 2026-11-30. Players asked for more say over how they can be found (openpickleball/frontend#276).
+
+### Decision
+
+- **A "Leave me out of player search" setting for every player.** It is `search_visibility` on `players.PlayerPrivacy`, one of the Privacy Settings, with the usual two levels. At "Signed-in players" (`signed_in`) the player appears in `search_players`. At "Only me" (`private`) they never appear, to anyone, their own Account included. The shape follows ADR 0077: a visibility setting in `PRIVACY_SETTINGS`, so the database check, the export, Account deletion, the under-13 removal, and the `privacy.change` Audit Event cover it with no code of their own. The app labels it in its own words, since "Only me" reads oddly for search.
+- **Leaving search hides nothing else.** The display name still shows wherever ADR 0002 and ADR 0015 show it (matches, profiles, rankings under their own settings). A player who left search can still be added to a match by their OPEN Code, and their profile still answers by code.
+- **Defaults.** A player created as an adult starts in search (`signed_in`). A player created aged 13 to 17 starts out of search, and with `city_region_visibility` at "Only me", as `create_player()` already starts every setting for them. The model default is "Only me", so a row made outside `create_player()` fails closed, and a Player with no privacy row never appears.
+- **No widening before 18.** While a player is 13 to 17 on the age limit date (ADR 0017), judged at the request, `update_privacy()` refuses a change of `search_visibility` or `city_region_visibility` to "Signed-in players", with a fixed 422 on that field. This is the rule `rating_visibility` follows (ADR 0031), except that a Player with no birth year and month is refused too, so the check fails closed, as for `name_format` (ADR 0062). Narrowing is always allowed, and an unchanged value is always accepted.
+- **Nothing changes at 18** (ADR 0031). No code widens either setting on a birthday. A former minor stays out of search, with the city and region hidden, until they widen the settings themselves.
+- **Existing players.** The migration that adds the setting gives it "Only me", then a data migration puts every Player who was an adult when created back in search, as the migration for ADR 0080's settings judged it. It also sets `search_visibility` and `city_region_visibility` to "Only me" for every Player under 18 on the day the migration runs, so no current minor keeps a setting they could no longer choose. No real players exist yet.
+
+### Consequences
+
+- Another player must ask a player who left search, and every player aged 13 to 17 who has not turned 18 and opted in, for their OPEN Code before adding them to a match. That is the cost the first decision weighed; the owner accepted it for the privacy gain.
+- A player's absence from search reveals a privacy choice (or an age under 18, or an inactive Account), never a value.
+- The search throttle, query rules, and result shape do not change.
+
+### Open: what search results carry (issue #383)
+
+Issue #383 asks for city, region, and current ratings in each search result. It has no owner decision yet. Its open questions are:
+
+- Which of city, region, and current ratings appear in a result.
+- Whether they appear to every caller of search or only to signed-in players (search already needs a signed-in Account).
+- The rule for players aged 13 to 17.
+
+Whatever #383 decides must honor this amendment: a player who left search never appears in any result, players aged 13 to 17 stay out of search by default and cannot opt in before 18, and a result never shows a detail the player's profile or rating settings would hide from the same viewer.
