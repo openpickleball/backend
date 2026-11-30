@@ -455,6 +455,18 @@ class OrganizerVerificationRequestOut(Schema):
     created_at: datetime
 
 
+class OrganizerVerificationQuestionOut(Schema):
+    """A moderator's open question about the request (#394): the note the
+    moderator wrote, when it was asked, and when the time to answer ends
+    (``answer_by``). To answer, update the request's form with
+    ``update_organizer_verification_request`` before ``answer_by``;
+    otherwise the request closes."""
+
+    note: str
+    asked_at: datetime
+    answer_by: datetime
+
+
 class OrganizerVerificationChecksOut(Schema):
     """The open request's domain token and its automated check states
     (#373), for the Organizer's admins. To prove it controls its website's
@@ -464,7 +476,9 @@ class OrganizerVerificationChecksOut(Schema):
     or as a line of the file at ``well_known_path`` on that host. Each
     check is ``not_run``, ``passed``, or ``failed``, with when it last ran
     (null until then). No check verifies the Organizer: a moderator
-    decides. Nothing of the form or the per-link results is shown."""
+    decides. Nothing of the form or the per-link results is shown.
+    ``question`` is a moderator's open question (#394), null when none is
+    open."""
 
     organizer: str
     created_at: datetime
@@ -476,6 +490,7 @@ class OrganizerVerificationChecksOut(Schema):
     domain_checked_at: datetime | None
     listing_check: CheckState
     listings_checked_at: datetime | None
+    question: OrganizerVerificationQuestionOut | None
 
 
 class ClubOut(Schema):
