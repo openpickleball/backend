@@ -63,12 +63,16 @@ def send_email_change_notice(account_pk: int, old_address: str, at: str) -> None
     """Queue the email change notice (an on_commit callback of the change).
 
     It reads the Account again and sends nothing to an inactive or
-    missing one. A failure is logged with the error class only and never
+    missing one, or when its login is the old address again (the change
+    was undone in the same transaction). A failure is logged with the error class only and never
     fails the change, which has already committed.
     """
     try:
         account = get_user_model()._default_manager.filter(pk=account_pk).first()
         if account is None or not account.is_active:
+            return
+        # The change was undone before it committed: nothing changed.
+        if str(account.email).lower() == old_address.lower():
             return
         message = render_email_change_notice(old_address, at=datetime.fromisoformat(at))
         queue_email(message, template=EMAIL_CHANGED)
