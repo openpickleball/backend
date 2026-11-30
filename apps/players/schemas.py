@@ -105,6 +105,26 @@ _AGE_GROUP_VISIBILITY = (
     "before 19, whatever this setting, and the age itself never is."
 )
 
+_CITY_REGION_VISIBILITY = (
+    "Who may see the player's city and region on their profile: signed_in "
+    "for any signed-in player, private for only the player. A player who "
+    "joined at 13 to 17 starts with private and keeps it at 18 until they "
+    "change it. Only the player can change it, and not to signed_in while "
+    "name_format_locked is true (the player is 13 to 17). Changing it to "
+    "private and sending the stored value are always accepted."
+)
+_SEARCH_VISIBILITY = (
+    "Whether the player appears in player search: signed_in to be found by "
+    "any signed-in player, private to be left out of every search, the "
+    "player's own included. It hides nothing else: the display name still "
+    "shows where it always does, and the player can still be named in a "
+    "match by OPEN Code. An adult starts with signed_in, a player aged 13 to "
+    "17 with private, kept at 18 until they change it. Only the player can "
+    "change it, and not to signed_in while name_format_locked is true (the "
+    "player is 13 to 17). Changing it to private and sending the stored "
+    "value are always accepted."
+)
+
 
 _NAME_FORMAT = (
     'How the display name shows the last name: full ("First Last") or '
@@ -122,7 +142,9 @@ class PrivacyIn(Schema):
 
     model_config = ConfigDict(extra="forbid")
 
-    city_region_visibility: Visibility | None = None
+    city_region_visibility: Visibility | None = Field(
+        None, description=_CITY_REGION_VISIBILITY
+    )
     match_history_visibility: Visibility | None = None
     rating_history_visibility: Visibility | None = None
     stats_visibility: Visibility | None = None
@@ -136,6 +158,7 @@ class PrivacyIn(Schema):
     age_group_visibility: Visibility | None = Field(
         None, description=_AGE_GROUP_VISIBILITY
     )
+    search_visibility: Visibility | None = Field(None, description=_SEARCH_VISIBILITY)
     name_format: NameFormat | None = Field(None, description=_NAME_FORMAT)
 
 
@@ -198,7 +221,7 @@ class PlayerUpdateIn(Schema):
 class PrivacyOut(Schema):
     """Who may see each of the player's other profile details."""
 
-    city_region_visibility: Visibility
+    city_region_visibility: Visibility = Field(description=_CITY_REGION_VISIBILITY)
     match_history_visibility: Visibility
     rating_history_visibility: Visibility
     stats_visibility: Visibility
@@ -208,13 +231,15 @@ class PrivacyOut(Schema):
         description=_GENDER_DIVISION_VISIBILITY
     )
     age_group_visibility: Visibility = Field(description=_AGE_GROUP_VISIBILITY)
+    search_visibility: Visibility = Field(description=_SEARCH_VISIBILITY)
     name_format: NameFormat = Field(description=_NAME_FORMAT)
 
 
 _NAME_FORMAT_LOCKED = (
     "True while the player is 13 to 17: privacy.name_format cannot be changed "
-    "to full. Judged at the time of the request, so the app never works out "
-    "an age."
+    "to full, and privacy.city_region_visibility and privacy.search_visibility "
+    "cannot be changed to signed_in. Judged at the time of the request, so "
+    "the app never works out an age."
 )
 
 

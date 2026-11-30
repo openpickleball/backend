@@ -13,7 +13,9 @@ Player search (issue #191): a signed-in Account finds players to pick as
 opponents or partners by the start of a word in their display name (the
 name starts with ``q``, or a word after a space or a hyphen does), case
 insensitive. It returns only each player's OPEN Code and display name,
-and never a player whose Account is inactive. ADR 0002 shows a Display
+and never a player whose Account is inactive or whose
+``search_visibility`` is private (issue #323: a player who left search,
+and every player aged 13 to 17 by default). ADR 0002 shows a Display
 Name to every signed-in Account once Ratings are published; ADR 0018
 allows this search before then. A query of at least three characters, at
 most ``SEARCH_MAX_LIMIT`` results, and a per-Account throttle
@@ -85,6 +87,7 @@ from apps.players.models import (
     FUTURE_BIRTH_MONTH_MESSAGE,
     UNDER_MINIMUM_AGE_MESSAGE,
     Player,
+    Visibility,
 )
 from apps.players.schemas import (
     MyPlayerOut,
@@ -280,7 +283,10 @@ def search_players_by_name(text: str, limit: int) -> list[Player]:
 
     Case insensitive. Django escapes LIKE wildcards, so ``%``, ``_``, and
     ``\\`` match literally. Names that start with ``text`` come first,
-    then by name (case insensitive), then by OPEN Code. One query.
+    then by name (case insensitive), then by OPEN Code. Only players whose
+    ``search_visibility`` is ``SIGNED_IN`` (issue #323), so a player who
+    left search, every player aged 13 to 17 by default, and a Player with
+    no privacy row never appear, to any viewer. One query.
     """
     matches = (
         Q(display_name__istartswith=text)
@@ -288,7 +294,9 @@ def search_players_by_name(text: str, limit: int) -> list[Player]:
         | Q(display_name__icontains=f"-{text}")
     )
     return list(
-        Player.objects.filter(account__is_active=True)
+        Player.objects.filter(
+            account__is_active=True, privacy__search_visibility=Visibility.SIGNED_IN
+        )
         .filter(matches)
         .annotate(
             later_word=Case(
@@ -314,7 +322,10 @@ def search_players(
     """Find players by the start of a word in their display name.
 
     For picking an opponent or partner. Players whose Account is inactive
-    never appear. Limited per Account to 30 searches a minute and 300 a
+    never appear, nor does a player whose privacy.search_visibility is
+    private, to anyone, the player included. Every player aged 13 to 17
+    starts private. A player left out can still be named in a match by
+    OPEN Code. Limited per Account to 30 searches a minute and 300 a
     day; past that the answer is 429 with a Retry-After header.
     """
     players = search_players_by_name(query.q, query.limit)

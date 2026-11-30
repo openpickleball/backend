@@ -412,6 +412,7 @@ def test_create_takes_the_optional_profile_fields() -> None:
         "rating_visibility": "signed_in",
         "gender_division_visibility": "signed_in",
         "age_group_visibility": "signed_in",
+        "search_visibility": "signed_in",
         "name_format": "full",
     }
 
@@ -708,6 +709,7 @@ def test_get_returns_the_own_profile(mine: Player) -> None:
             "rating_visibility": "signed_in",
             "gender_division_visibility": "signed_in",
             "age_group_visibility": "signed_in",
+            "search_visibility": "signed_in",
             "name_format": "full",
         },
         "name_format_locked": False,

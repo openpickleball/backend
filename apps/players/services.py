@@ -168,10 +168,11 @@ def create_player(
     ``name_format``. ``gender_division`` is required, ``mens`` or
     ``womens`` (issue #215). None for an optional text field means empty.
     A player aged 13 to 17 starts with every privacy setting ``PRIVATE``
-    and ``name_format`` ``first_last_initial`` ("First L."); an older one
-    starts with every setting ``SIGNED_IN``, ``rating_visibility``,
-    ``gender_division_visibility``, and ``age_group_visibility`` included
-    (their model default is ``PRIVATE``), and ``name_format``
+    and ``name_format`` ``first_last_initial`` ("First L."), so out of
+    player search (issue #323); an older one starts with every setting
+    ``SIGNED_IN``, ``rating_visibility``, ``gender_division_visibility``,
+    ``age_group_visibility``, and ``search_visibility`` included (their
+    model default is ``PRIVATE``), and ``name_format``
     ``full`` ("First Last"). Turning 18 later changes no setting.
     ``home_club`` is optional (issue #157): without one the new Player has
     none. Records no Audit Event: creating a Player changes no privacy
@@ -228,6 +229,17 @@ RATINGS_SHOWN_FROM_18_MESSAGE = (
     "Current ratings can be shown to other players only from age 18."
 )
 FULL_NAME_FROM_18_MESSAGE = "Your full last name can be shown only from age 18."
+SEARCH_FROM_18_MESSAGE = "You can be found in player search only from age 18."
+CITY_REGION_FROM_18_MESSAGE = (
+    "Your city and region can be shown to other players only from age 18."
+)
+# The settings a player aged 13 to 17 cannot widen to ``SIGNED_IN``
+# (issue #323), each with its fixed refusal. ``rating_visibility`` has
+# rules of its own (``_refuse_rating_visibility``).
+_WIDEN_FROM_18_MESSAGES = {
+    "search_visibility": SEARCH_FROM_18_MESSAGE,
+    "city_region_visibility": CITY_REGION_FROM_18_MESSAGE,
+}
 
 
 def _refuse_unless_owner(player: Player, actor: "_User | AnonymousUser | None") -> None:
@@ -397,6 +409,24 @@ def _refuse_name_format(player: Player, stored: str, value: object) -> None:
         )
 
 
+def _refuse_widening_before_18(
+    player: Player, name: str, stored: str, value: object
+) -> None:
+    """Refuse widening ``name`` to ``SIGNED_IN`` while the player is locked.
+
+    Locked is ``is_name_format_locked``: 13 to 17 on the age limit date,
+    judged at the time of the call, or no birth year and month, so it fails
+    closed (issue #323). The stored value is always accepted, and so is
+    ``PRIVATE``. Fixed message, never the value.
+    """
+    if value == stored or value != Visibility.SIGNED_IN:
+        return
+    if is_name_format_locked(player):
+        raise ValidationError(
+            {name: ValidationError(_WIDEN_FROM_18_MESSAGES[name], code="invalid")}
+        )
+
+
 def _rebuild_display_name(player: Player, name_format: str) -> None:
     """Rebuild and save the display name from the stored names.
 
@@ -425,8 +455,10 @@ def update_privacy(
 
     Raises like ``update_profile``, with keys checked against
     ``PlayerPrivacy.FIELDS``. A change to ``rating_visibility`` follows
-    ``_refuse_rating_visibility``, and one to ``name_format`` follows
-    ``_refuse_name_format``, both checked before anything is written. A
+    ``_refuse_rating_visibility``, one to ``name_format`` follows
+    ``_refuse_name_format``, and one to ``search_visibility`` or
+    ``city_region_visibility`` follows ``_refuse_widening_before_18``
+    (issue #323), all checked before anything is written. A
     ``name_format`` change rebuilds the display name from the stored first
     and last name in the same transaction (issue #354, ADR 0062). The
     Audit Event targets the Player, so it is one of the events about that
@@ -445,6 +477,9 @@ def update_privacy(
             )
         if "name_format" in changes:
             _refuse_name_format(locked, old["name_format"], changes["name_format"])
+        for name in _WIDEN_FROM_18_MESSAGES:
+            if name in changes:
+                _refuse_widening_before_18(locked, name, old[name], changes[name])
         for name, value in changes.items():
             setattr(privacy, name, value)
         privacy.full_clean()
