@@ -1202,6 +1202,20 @@ ORGANIZER_TRIAL_DAYS_BASIC = _days("ORGANIZER_TRIAL_DAYS_BASIC", 90)
 ORGANIZER_REVIEW_WINDOW_DAYS = _days("ORGANIZER_REVIEW_WINDOW_DAYS", 90)
 
 
+# Stale verification requests and re-reviews (#394, ADR 0064 as amended)
+
+# Days an Organizer has to answer a moderator's question on its open
+# verification request, counted from the question. The daily task closes a
+# request whose question is still unanswered after that. A request no
+# moderator asked about never closes on its own. Unset or empty gives 14.
+ORGANIZER_VERIFICATION_REQUEST_DAYS = _days("ORGANIZER_VERIFICATION_REQUEST_DAYS", 14)
+# Signal flags (unusual submission, ADR 0049) on a verified Organizer's
+# Events' matches, within ORGANIZER_REVIEW_WINDOW_DAYS and since its
+# verification, that put it back into review. The daily task counts them.
+# Unset or empty gives 3.
+ORGANIZER_REREVIEW_FLAG_COUNT = _version("ORGANIZER_REREVIEW_FLAG_COUNT", 3)
+
+
 # Organizer self-service (#229, ADR 0054)
 
 # Organizers an Account may be an admin member of before creating another

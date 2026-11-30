@@ -90,10 +90,12 @@ from apps.clubs.models import (
     OrganizerInvite,
     OrganizerMember,
     OrganizerVerificationRequest,
+    RereviewTrigger,
     SubmissionMethod,
     admin_account_refused,
     not_held,
 )
+from apps.clubs.rereviews import open_rereview
 from apps.clubs.verification_checks import queue_checks
 from apps.clubs.verification_requests import (
     CLUBS_MAX,
@@ -443,6 +445,10 @@ def accept_invite(key: str, *, actor: "_User") -> OrganizerMember:
                 # The verifier of a verified Organizer cannot join it.
                 raise NotFound from None
             invite.delete()
+            if membership.role == MemberRole.ADMIN and organizer.is_verified:
+                # A new admin of a verified Organizer goes back to the
+                # moderators (#394), under the Organizer lock.
+                open_rereview(organizer, trigger=RereviewTrigger.ADMIN_ADDED)
     if already_member:
         raise Conflict(ALREADY_MEMBER_MESSAGE)
     return membership
@@ -573,8 +579,13 @@ def change_member_role(
             raise Conflict(ADMIN_ACCOUNT_CONFLICT_MESSAGE)
         if membership.role == MemberRole.ADMIN and role != MemberRole.ADMIN:
             _delete_sent_invites(organizer, membership.account_id)
+        promoted = role == MemberRole.ADMIN and membership.role != MemberRole.ADMIN
         membership.role = role
         save_access_row(membership, actor=actor)
+        if promoted and organizer.is_verified:
+            # A new admin of a verified Organizer goes back to the
+            # moderators (#394), under the Organizer lock.
+            open_rereview(organizer, trigger=RereviewTrigger.ADMIN_ADDED)
         changed = OrganizerMember.objects.select_related("account__player").get(
             pk=membership.pk
         )
