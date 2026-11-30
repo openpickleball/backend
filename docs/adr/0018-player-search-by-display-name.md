@@ -34,7 +34,7 @@ ADR 0002 makes a Player's display name visible to every signed-in Account, playe
 ## Alternatives considered
 
 - **Wait until Ratings are published.** Follows ADR 0002 to the letter, but the match form could not use search until then, and players would have to share codes by hand.
-- **Leave players aged 13 to 17 out of search.** First rejected: ADR 0002 already makes their names visible to signed-in Accounts, and it would make them the only players another player must ask for a code. The amendment below takes it, as a default with an opt-out for every player.
+- **Leave players aged 13 to 17 out of search.** First rejected: ADR 0002 already makes their names visible to signed-in Accounts, and it would make them the only players another player must ask for a code. The amendment below takes it: players aged 13 to 17 start out of search and cannot join it before 18, and every player has a search setting.
 - **Match a fragment anywhere in the name.** Simpler, but a 3-letter fragment matches many more players, which makes listing players easier.
 - **A privacy setting for the display name.** ADR 0002 rules out hiding the display name. The amendment's search setting does not hide it: it only keeps the player out of search results.
 - **ninja's built-in throttles.** `AuthRateThrottle` keys on a hash of `str(request.auth)`, the Account's email, so its key changes when the email does. ninja's throttles keep a timestamp list with a non-atomic read and write, so parallel requests can exceed the limit. Two of them on one operation also count a request one refuses against the other.
@@ -45,7 +45,7 @@ The project owner decided issue #323 on 2026-11-30. Players asked for more say o
 
 ### Decision
 
-- **A "Leave me out of player search" setting for every player.** It is `search_visibility` on `players.PlayerPrivacy`, one of the Privacy Settings, with the usual two levels. At "Signed-in players" (`signed_in`) the player appears in `search_players`. At "Only me" (`private`) they never appear, to anyone, their own Account included. The shape follows ADR 0077: a visibility setting in `PRIVACY_SETTINGS`, so the database check, the export, Account deletion, the under-13 removal, and the `privacy.change` Audit Event cover it with no code of their own. The app labels it in its own words, since "Only me" reads oddly for search.
+- **A "Leave me out of player search" setting for every player.** It is `search_visibility` on `players.PlayerPrivacy`, one of the Privacy Settings, with the usual two levels. At "Signed-in players" (`signed_in`) the player appears in `search_players`. At "Only me" (`private`) they never appear, to anyone, their own Account included. The shape follows ADR 0077: a visibility setting in `PRIVACY_SETTINGS`, so the database check, the export, Account deletion, the under-13 removal, and the `privacy.change` Audit Event cover it with no code of their own. The app chooses how to label it (openpickleball/frontend#276).
 - **Leaving search hides nothing else.** The display name still shows wherever ADR 0002 and ADR 0015 show it (matches, profiles, rankings under their own settings). A player who left search can still be added to a match by their OPEN Code, and their profile still answers by code.
 - **Defaults.** A player created as an adult starts in search (`signed_in`). A player created aged 13 to 17 starts out of search, and with `city_region_visibility` at "Only me", as `create_player()` already starts every setting for them. The model default is "Only me", so a row made outside `create_player()` fails closed, and a Player with no privacy row never appears.
 - **No widening before 18.** While a player is 13 to 17 on the age limit date (ADR 0017), judged at the request, `update_privacy()` refuses a change of `search_visibility` or `city_region_visibility` to "Signed-in players", with a fixed 422 on that field. This is the rule `rating_visibility` follows (ADR 0031), except that a Player with no birth year and month is refused too, so the check fails closed, as for `name_format` (ADR 0062). Narrowing is always allowed, and an unchanged value is always accepted.
@@ -54,7 +54,7 @@ The project owner decided issue #323 on 2026-11-30. Players asked for more say o
 
 ### Consequences
 
-- Another player must ask a player who left search, and every player aged 13 to 17 who has not turned 18 and opted in, for their OPEN Code before adding them to a match. That is the cost the first decision weighed; the owner accepted it for the privacy gain.
+- Another player must ask for the OPEN Code of a player who left search, of every player aged 13 to 17, and of every player who joined at 13 to 17 and has not joined search since turning 18, before adding them to a match. That is the cost the first decision weighed.
 - A player's absence from search reveals a privacy choice (or an age under 18, or an inactive Account), never a value.
 - The search throttle, query rules, and result shape do not change.
 
@@ -66,4 +66,4 @@ Issue #383 asks for city, region, and current ratings in each search result. It 
 - Whether they appear to every caller of search or only to signed-in players (search already needs a signed-in Account).
 - The rule for players aged 13 to 17.
 
-Whatever #383 decides must honor this amendment: a player who left search never appears in any result, players aged 13 to 17 stay out of search by default and cannot opt in before 18, and a result never shows a detail the player's profile or rating settings would hide from the same viewer.
+Whatever #383 decides must honor this amendment: a player who left search never appears in any result, and players aged 13 to 17 start out of search and cannot join it before 18. #383's own acceptance criteria add that a result never shows a detail the player's profile or rating settings would hide from the same viewer.
