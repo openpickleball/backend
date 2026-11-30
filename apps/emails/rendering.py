@@ -8,6 +8,7 @@ the one ``text/html`` alternative. Nothing here logs an address.
 """
 
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any
 
 from django.conf import settings
@@ -29,3 +30,9 @@ def render_email(
     message = EmailMultiAlternatives(subject, body, settings.DEFAULT_FROM_EMAIL, [to])
     message.attach_alternative(html, "text/html")
     return message
+
+
+def utc_minute(at: datetime) -> str:
+    """``at`` in UTC to the minute, such as ``26 November 2026 at 14:05 UTC``."""
+    utc = at.astimezone(UTC)
+    return f"{utc.day} {utc:%B %Y at %H:%M} UTC"

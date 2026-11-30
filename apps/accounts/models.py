@@ -1,3 +1,4 @@
+from functools import partial
 from typing import Any, ClassVar
 
 from django.apps import apps
@@ -6,6 +7,7 @@ from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models, transaction
 from django.db.models import Q, QuerySet, Value
 from django.db.models.functions import Lower
+from django.utils import timezone
 
 from apps.accounts.validators import (
     ASCII_EMAIL_MESSAGE,
@@ -149,6 +151,14 @@ class User(AbstractUser):
         `email` after making the new address its primary, verified row, so
         that row is kept and only the old ones go.
 
+        When the old address had a verified row for the Account, the
+        change is more than one of case, and neither address is a
+        deletion's placeholder, the old address gets the email change
+        notice once the change commits (``apps.accounts.email_change``,
+        #420, ADR 0081), unless the Account is inactive then (checked in
+        the callback, from the stored row). The check of the old row
+        runs before the old rows are deleted.
+
         Raw writes (`QuerySet.update`, `bulk_update`, raw SQL) skip this.
         """
         update_fields = kwargs.get("update_fields")
@@ -168,9 +178,40 @@ class User(AbstractUser):
             super().save(*args, **kwargs)
             if stored is not None and stored != self.email:
                 email_address = apps.get_model("account", "EmailAddress")
-                email_address.objects.filter(user_id=self.pk).alias(
+                rows = email_address.objects.filter(user_id=self.pk).alias(
                     email_lower=Lower("email")
-                ).exclude(email_lower=Lower(Value(self.email))).delete()
+                )
+                old_verified = rows.filter(
+                    email_lower=Lower(Value(stored)), verified=True
+                ).exists()
+                rows.exclude(email_lower=Lower(Value(self.email))).delete()
+                # A case-only change names the same mailbox: no notice.
+                if old_verified and stored.lower() != self.email.lower():
+                    self._notify_old_address(stored, using=kwargs.get("using"))
+
+    def _notify_old_address(self, stored: str, *, using: str | None) -> None:
+        """Tell the old, verified address of the change once it commits.
+
+        Nothing for a deletion's placeholder address, old or new. The
+        callback reads the Account again and sends nothing to an inactive
+        one (#420, ADR 0081).
+        """
+        # Imported here: the notice imports the email outbox, whose models
+        # load after this one.
+        from apps.accounts.deletion import is_deleted_email
+        from apps.accounts.email_change import send_email_change_notice
+
+        if is_deleted_email(stored) or is_deleted_email(self.email):
+            return
+        transaction.on_commit(
+            partial(
+                send_email_change_notice,
+                self.pk,
+                stored,
+                timezone.now().isoformat(),
+            ),
+            using=using,
+        )
 
     def get_full_name(self) -> str:
         """Accounts carry no name; a person's name lives on Player."""
