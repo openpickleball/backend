@@ -4365,6 +4365,17 @@
             ],
             "description": "Who may see the player's age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. The age group is never shown before 19, whatever this setting, and the age itself never is."
           },
+          "area_ranking_visibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Visibility"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the rating lookup still follows rating_visibility. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, at any age; a player aged 13 to 17 appears in no ranking anyway, since rating_visibility keeps their current ratings private."
+          },
           "city_region_visibility": {
             "anyOf": [
               {
@@ -4375,6 +4386,17 @@
               }
             ],
             "description": "Who may see the player's city and region on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
+          },
+          "division_ranking_visibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Visibility"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the player appears in the men's and women's doubles rankings (doubles_men and doubles_women), which show each listed player's gender division: signed_in to be listed, private to be left out of them while staying in the singles, doubles, and mixed doubles rankings. Has no effect while ranking_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the rating lookup still follows rating_visibility. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, at any age; a player aged 13 to 17 appears in no ranking anyway, since rating_visibility keeps their current ratings private."
           },
           "gender_division_visibility": {
             "anyOf": [
@@ -4418,6 +4440,17 @@
               }
             ],
             "description": "How the display name shows the last name: full (\"First Last\") or first_last_initial (\"First L.\"), built from the first and last name given at signup. An adult starts with full, a player aged 13 to 17 with first_last_initial. Changing it rebuilds the display name. Only the player can change it, and not to full while name_format_locked is true (the player is 13 to 17). Nothing changes it at 18. Sending the stored value is always accepted."
+          },
+          "ranking_visibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Visibility"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility and division_ranking_visibility say. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the rating lookup still follows rating_visibility. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, at any age; a player aged 13 to 17 appears in no ranking anyway, since rating_visibility keeps their current ratings private."
           },
           "rating_history_visibility": {
             "anyOf": [
@@ -4472,9 +4505,17 @@
             "$ref": "#/components/schemas/Visibility",
             "description": "Who may see the player's age group on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. The age group is never shown before 19, whatever this setting, and the age itself never is."
           },
+          "area_ranking_visibility": {
+            "$ref": "#/components/schemas/Visibility",
+            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the rating lookup still follows rating_visibility. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, at any age; a player aged 13 to 17 appears in no ranking anyway, since rating_visibility keeps their current ratings private."
+          },
           "city_region_visibility": {
             "$ref": "#/components/schemas/Visibility",
             "description": "Who may see the player's city and region on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
+          },
+          "division_ranking_visibility": {
+            "$ref": "#/components/schemas/Visibility",
+            "description": "Whether the player appears in the men's and women's doubles rankings (doubles_men and doubles_women), which show each listed player's gender division: signed_in to be listed, private to be left out of them while staying in the singles, doubles, and mixed doubles rankings. Has no effect while ranking_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the rating lookup still follows rating_visibility. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, at any age; a player aged 13 to 17 appears in no ranking anyway, since rating_visibility keeps their current ratings private."
           },
           "gender_division_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -4490,6 +4531,10 @@
           "name_format": {
             "$ref": "#/components/schemas/NameFormat",
             "description": "How the display name shows the last name: full (\"First Last\") or first_last_initial (\"First L.\"), built from the first and last name given at signup. An adult starts with full, a player aged 13 to 17 with first_last_initial. Changing it rebuilds the display name. Only the player can change it, and not to full while name_format_locked is true (the player is 13 to 17). Nothing changes it at 18. Sending the stored value is always accepted."
+          },
+          "ranking_visibility": {
+            "$ref": "#/components/schemas/Visibility",
+            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility and division_ranking_visibility say. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the rating lookup still follows rating_visibility. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, at any age; a player aged 13 to 17 appears in no ranking anyway, since rating_visibility keeps their current ratings private."
           },
           "rating_history_visibility": {
             "$ref": "#/components/schemas/Visibility"
@@ -4516,9 +4561,225 @@
           "gender_division_visibility",
           "age_group_visibility",
           "search_visibility",
+          "ranking_visibility",
+          "area_ranking_visibility",
+          "division_ranking_visibility",
           "name_format"
         ],
         "title": "PrivacyOut",
+        "type": "object"
+      },
+      "RankingEntryOut": {
+        "description": "One player's place in a ranking, with the rating and its reliability.",
+        "properties": {
+          "code": {
+            "description": "The player's OPEN Code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "display_name": {
+            "description": "The player's display name.",
+            "title": "Display Name",
+            "type": "string"
+          },
+          "established": {
+            "description": "True once the rating rests on enough matches to be established.",
+            "title": "Established",
+            "type": "boolean"
+          },
+          "imported_reliability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reliability carried from an external rating, 0 to 100, shown apart from the OPEN-earned reliability. Null when there is none.",
+            "title": "Imported Reliability"
+          },
+          "provisional": {
+            "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay.",
+            "title": "Provisional",
+            "type": "boolean"
+          },
+          "rank": {
+            "description": "The player's place among the players this ranking may show, not among all rated players. Exactly equal ratings share a rank (1, 2, 2, 4).",
+            "title": "Rank",
+            "type": "integer"
+          },
+          "rating": {
+            "description": "The rating, as the engine gave it.",
+            "title": "Rating",
+            "type": "number"
+          },
+          "reliability": {
+            "description": "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.",
+            "title": "Reliability",
+            "type": "number"
+          }
+        },
+        "required": [
+          "rank",
+          "code",
+          "display_name",
+          "rating",
+          "reliability",
+          "imported_reliability",
+          "established",
+          "provisional",
+          "demonstration"
+        ],
+        "title": "RankingEntryOut",
+        "type": "object"
+      },
+      "RankingOut": {
+        "description": "One page of a ranking: the established ratings in one rating format,\nbest first, optionally in one area. There is no total count.",
+        "properties": {
+          "area_too_small": {
+            "description": "True when the area has too few players to list (fewer than 5 by default): entries is then empty. Always false with no area.",
+            "title": "Area Too Small",
+            "type": "boolean"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The date the latest replay of the ledger rated as of; null before any replay. Ratings are provisional between replays of the ledger: each entry's provisional says whether its rating holds live updates not yet replayed, and a page can shift while live updates and replays land. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "As Of"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The city filter as given, spaces at each end removed, or null.",
+            "title": "City"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/RankingEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "has_more": {
+            "description": "True when more entries follow this page within the ranking's depth.",
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "rating_format": {
+            "$ref": "#/components/schemas/RatingFormat"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The region filter as given, spaces at each end removed, or null.",
+            "title": "Region"
+          }
+        },
+        "required": [
+          "rating_format",
+          "region",
+          "city",
+          "demonstration",
+          "as_of",
+          "area_too_small",
+          "has_more",
+          "entries"
+        ],
+        "title": "RankingOut",
+        "type": "object"
+      },
+      "RankingQuery": {
+        "description": "Which ranking, which area, and which page.",
+        "properties": {
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only players whose city is this too, matched like the region. Needs region.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "City"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many entries to return: 1 to the page size (25 by default), which is also what leaving it out gives.",
+            "title": "Limit"
+          },
+          "offset": {
+            "default": 0,
+            "description": "How many entries to skip. offset plus limit may not pass the ranking's depth (100 by default): no ranking lists more.",
+            "minimum": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "rating_format": {
+            "$ref": "#/components/schemas/RatingFormat",
+            "description": "The rating format to rank. Ratings in different formats are not compared."
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only players whose region is this, ignoring case and spaces at each end, and who show their city and region to signed-in players. Leave it out for the ranking with no area.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Region"
+          }
+        },
+        "required": [
+          "rating_format"
+        ],
+        "title": "RankingQuery",
         "type": "object"
       },
       "RatingChangeKind": {
@@ -12636,6 +12897,177 @@
         "summary": "List Player Partner Stats",
         "tags": [
           "ratings"
+        ]
+      }
+    },
+    "/api/v1/rankings": {
+      "get": {
+        "description": "The established ratings in one rating format, best first.\n\nOptionally only players in one region, or one city in a region, who\nshow their city and region to signed-in players. A player appears only\nwhile their current ratings are shown to signed-in players, their\nAccount is active, they have not left rankings (privacy\nranking_visibility, and area_ranking_visibility for an area,\ndivision_ranking_visibility for men's and women's doubles), and the\nengine labels their rating established. Players aged 13 to 17 never\nappear, and turning 18 adds no one: a player appears only once they\nchoose to show their current ratings. The viewer's own entry follows\nthe same rules. Ordered by rating, then reliability, then OPEN Code;\nexactly equal ratings share a rank, and ranks count only the players\nshown. No total count. An area with too few players lists no one.\n\nRatings are provisional between replays: each entry says whether its\nrating holds live updates not yet replayed. The OPEN standard requires\nany app that shows an OPEN rating to show its reliability next to it.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. Limited per Account (30 a minute and 300 a day\nby default); past that the answer is 429 with a Retry-After header.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
+        "operationId": "list_rankings",
+        "parameters": [
+          {
+            "description": "The rating pool a Match counts in (ADR 0024).\n\nThe values are ``open_engine.RatingFormat``'s. ``record_match`` stores\none per Match from the players' gender divisions when the match is\nrecorded (``apps.matches.services.derive_rating_format``), and it never\nchanges afterward. A singles match is ``singles``; a doubles match is\none of the four doubles values.",
+            "in": "query",
+            "name": "rating_format",
+            "required": true,
+            "schema": {
+              "description": "The rating pool a Match counts in (ADR 0024).\n\nThe values are ``open_engine.RatingFormat``'s. ``record_match`` stores\none per Match from the players' gender divisions when the match is\nrecorded (``apps.matches.services.derive_rating_format``), and it never\nchanges afterward. A singles match is ``singles``; a doubles match is\none of the four doubles values.",
+              "enum": [
+                "singles",
+                "doubles",
+                "mixed_doubles",
+                "doubles_men",
+                "doubles_women"
+              ],
+              "title": "RatingFormat",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only players whose region is this, ignoring case and spaces at each end, and who show their city and region to signed-in players. Leave it out for the ranking with no area.",
+            "in": "query",
+            "name": "region",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only players whose region is this, ignoring case and spaces at each end, and who show their city and region to signed-in players. Leave it out for the ranking with no area.",
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Region"
+            }
+          },
+          {
+            "description": "Only players whose city is this too, matched like the region. Needs region.",
+            "in": "query",
+            "name": "city",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only players whose city is this too, matched like the region. Needs region.",
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "City"
+            }
+          },
+          {
+            "description": "How many entries to return: 1 to the page size (25 by default), which is also what leaving it out gives.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How many entries to return: 1 to the page size (25 by default), which is also what leaving it out gives.",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "How many entries to skip. offset plus limit may not pass the ranking's depth (100 by default): no ranking lists more.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "How many entries to skip. offset plus limit may not pass the ranking's depth (100 by default): no ranking lists more.",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RankingOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Rankings",
+        "tags": [
+          "rankings"
         ]
       }
     },

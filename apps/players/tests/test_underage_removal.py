@@ -200,6 +200,10 @@ def test_a_player_in_the_ledger_is_kept_and_shown_as_after_account_deletion() ->
     assert privacy.age_group_visibility == Visibility.PRIVATE
     # Out of player search (issue #323).
     assert privacy.search_visibility == Visibility.PRIVATE
+    # Out of every ranking (issue #322).
+    assert privacy.ranking_visibility == Visibility.PRIVATE
+    assert privacy.area_ranking_visibility == Visibility.PRIVATE
+    assert privacy.division_ranking_visibility == Visibility.PRIVATE
     assert MatchParticipant.objects.filter(match=match, player=kept).exists()
     account = get_user_model().objects.get(pk=pk)
     assert account.email.endswith(f"@{DELETED_EMAIL_DOMAIN}")

@@ -1303,6 +1303,15 @@ API_CLUB_INVITE_THROTTLE_PER_DAY = _rate("API_CLUB_INVITE_THROTTLE_PER_DAY", 20)
 API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR = _rate(
     "API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR", 5
 )
+# Player rankings (#259, ADR 0074): requests per Account to the ranking
+# operation, its own throttle in place of the Account throttle; the
+# largest page; how deep any ranking goes (offset plus limit); and the
+# fewest entries an area ranking needs before it lists anyone.
+API_RANKING_THROTTLE_PER_MINUTE = _rate("API_RANKING_THROTTLE_PER_MINUTE", 30)
+API_RANKING_THROTTLE_PER_DAY = _rate("API_RANKING_THROTTLE_PER_DAY", 300)
+RANKING_PAGE_SIZE = _version("RANKING_PAGE_SIZE", 25)
+RANKING_DEPTH = _version("RANKING_DEPTH", 100)
+RANKING_AREA_MINIMUM = _version("RANKING_AREA_MINIMUM", 5)
 # The request header the proxy in front of the app sets to the client IP.
 # DigitalOcean App Platform sets do-connecting-ip. X-Forwarded-For is never
 # read: a client can forge it.

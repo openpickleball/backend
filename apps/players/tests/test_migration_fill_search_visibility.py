@@ -214,9 +214,14 @@ def test_no_other_setting_changes(executor: MigrationExecutor) -> None:
 
     _migrate(executor, AFTER)
 
-    adult_privacy = PlayerPrivacy.objects.get(player=adult)
-    assert (adult_privacy.stats_visibility, adult_privacy.name_format) == (
-        "private",
-        "first_last_initial",
+    # Only these columns: a later migration adds more (#322), and the
+    # schema here stops at this migration.
+    assert PlayerPrivacy.objects.values_list("stats_visibility", "name_format").get(
+        player=adult
+    ) == ("private", "first_last_initial")
+    assert (
+        PlayerPrivacy.objects.values_list("stats_visibility", flat=True).get(
+            player=minor
+        )
+        == "signed_in"
     )
-    assert PlayerPrivacy.objects.get(player=minor).stats_visibility == "signed_in"
