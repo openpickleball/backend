@@ -23,6 +23,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.cache import cache
+from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
 from django.db.models.signals import post_save
 from django.test import Client
@@ -175,6 +176,7 @@ def test_the_notice_names_no_address_and_has_no_link() -> None:
     )
 
     [message] = [m for m in mail.outbox if m.to == [OLD]]
+    assert isinstance(message, EmailMultiAlternatives)
     assert message.subject == SUBJECT
     body = str(message.body)
     html = str(message.alternatives[0][0])
