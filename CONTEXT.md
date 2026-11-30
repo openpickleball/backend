@@ -25,7 +25,7 @@ A band derived from a Player's birth year and month, shown in their place: `18+`
 _Avoid_: age, birthdate.
 
 **Privacy Setting**:
-A Player's choice of who sees one of their other profile details (city and region, match history, rating history, stats, home club, gender division, Age Group) or their current Ratings: every active signed-in Account, or only the player. While the player's own Account is inactive, nobody sees them. The current Ratings setting cannot be narrowed, and a player aged 13 to 17 cannot widen it (ADR 0031). Display Name has no Privacy Setting (ADR 0002). Backend: the `*_visibility` fields of `players.PlayerPrivacy`.
+A Player's choice of who sees one of their other profile details (city and region, match history, rating history, stats, home club, gender division, Age Group) or their current Ratings: every active signed-in Account, or only the player. While the player's own Account is inactive, nobody sees them. The current Ratings setting cannot be narrowed, and a player aged 13 to 17 cannot widen it (ADR 0031). One setting hides no detail: the search setting decides whether the player appears in player search at all ("only the player" leaves them out for everyone; they can still be named in a Match by OPEN Code). A player aged 13 to 17 starts out of search and cannot widen the search or the city and region setting before 18 (ADR 0018). Display Name has no Privacy Setting (ADR 0002). Backend: the `*_visibility` fields of `players.PlayerPrivacy`.
 _Avoid_: visibility flag, opt-out.
 
 **Gender Division**:
