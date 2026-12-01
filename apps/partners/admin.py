@@ -5,7 +5,9 @@ model. This module runs after it (``apps.partners`` follows
 ``oauth2_provider`` in ``INSTALLED_APPS``) and replaces it.
 
 The client secret is shown only on the add form, as the generated value
-to copy before saving; it is stored hashed and never shown again.
+to copy before saving; it is stored hashed and never shown again. The
+purpose and security contact are read-only once registered (#430), and
+the open production access request is shown read-only and filtered.
 Approval, the Scope Set, and the rest of the review state are read-only:
 six actions change them through the approval service
 (``apps.partners.approval``, #29), each with a typed reason, shown only
@@ -53,6 +55,10 @@ MEETS_RULES = "Meets the approval rules (the sandbox check comes with #74)."
 _GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 # Read-only once reviewed (get_readonly_fields).
 _REVIEWED_LINKS = ("user", "organizer")
+# Registration data, read-only once registered (#430, the owner's
+# decision 3). The requested Scope Set stays editable (see
+# get_readonly_fields).
+_REGISTRATION_DATA = ("purpose", "security_contact_email")
 
 admin.site.unregister(PartnerApplication)
 
@@ -98,9 +104,11 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "scope_set",
         "suspended_at",
         "revoked_at",
+        "production_requested_at",
     )
     list_filter = (
         "is_sandbox",
+        "production_requested_at",
         "requested_scope_set",
         "scope_set",
         "client_type",
@@ -125,6 +133,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "first_approved_scope_set",
         "suspended_at",
         "revoked_at",
+        "production_requested_at",
     )
     actions = (
         "approve_selected",
@@ -147,16 +156,20 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     def get_readonly_fields(
         self, request: HttpRequest, obj: PartnerApplication | None = None
     ) -> tuple[str, ...]:
-        """The owner and Organizer too, once a review relied on them:
-        approved, a pending first approval, or revoked.
+        """The registration data on an existing application (#430), and the
+        owner and Organizer too, once a review relied on them: approved, a
+        pending first approval, or revoked.
 
         Otherwise staff could give a platform an Organizer, approve it
         alone, and clear the Organizer again. The requested Scope Set stays
         editable, so staff can fill it on an application approved before
         #28 or widen a request: approval and set Scope Set check it again
-        under the row lock, so an edit grants nothing by itself.
+        under the row lock, and approval needs an open production access
+        request, so an edit grants nothing by itself.
         """
         fields = tuple(super().get_readonly_fields(request, obj))
+        if obj is not None:
+            fields = (*fields, *_REGISTRATION_DATA)
         if obj is not None and (
             obj.approved_at is not None
             or obj.first_approved_at is not None
