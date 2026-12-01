@@ -4,6 +4,7 @@ ADR 0075 item 4), from a kept Account row too. Made-up data only."""
 import pytest
 
 from apps.accounts.deletion import delete_account
+from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.matches.models import Team
 from apps.matches.tests.factories import MatchFactory
@@ -21,8 +22,8 @@ from apps.ratings.tests.builders import saved_match
 pytestmark = pytest.mark.django_db
 
 
-def _rows(account: object, endpoint: str) -> None:
-    notify(account, NotificationKind.MATCH_HELD, matches=[MatchFactory.create()])  # type: ignore[arg-type]
+def _rows(account: User, endpoint: str) -> None:
+    notify(account, NotificationKind.MATCH_HELD, matches=[MatchFactory.create()])
     PushSubscription.objects.create(
         account=account,
         endpoint=endpoint,
