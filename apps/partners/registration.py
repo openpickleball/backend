@@ -31,8 +31,8 @@ Neither gives production access: only the approval service
   suspended application, and an approved one that already holds the
   requested set, get ``Conflict``. A request already open with no change
   returns False and records nothing. Another Account's application and an unknown ``client_id``
-  get ``NotFound``. Registration data cannot be changed after
-  registration.
+  get ``NotFound``. The owner cannot edit registration data after
+  registration: there is no operation for it.
 
 Every message is fixed text that never repeats an input.
 

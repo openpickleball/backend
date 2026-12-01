@@ -25,14 +25,17 @@ Approval (``approve_application``) needs the rules of ``approval_problem``,
 an open production access request among them (``production_requested_at``,
 #430), and grants the requested Scope Set or a narrower one. An approval
 closes the request (a platform's first approval keeps it open) and, after
-commit, queues the approval email to the owner (``apps.partners.emails``); so do a
-rejection and a revocation. Suspension and unsuspension leave it alone,
-and unsuspension needs none: it restores the current set. It sets
-``is_sandbox`` to False. An application with no owning Organizer is a
-platform (``is_platform``) and needs two different moderators: the first
-records a pending first approval, and a second, naming the same Scope
-Set, completes it, while the first moderator still may review it (else
-``ApprovalRefused``: reject it, then approve again). On an approved
+commit, queues the approval email to the owner (``apps.partners.emails``).
+A rejection and a revocation also close the request, and send no email.
+Suspension and unsuspension leave it alone, and unsuspension needs none:
+it restores the current set. Approval sets ``is_sandbox`` to False. An
+application with no owning Organizer is a platform (``is_platform``) and
+needs two different moderators: the first records a pending first
+approval, and a second, naming the same Scope Set, completes it, while
+the first moderator still may review it (else ``ApprovalRefused``: a
+rejection clears the first approval and closes the request, and the owner
+asks again). When the owner raises the requested Scope Set, the request
+clears a pending first approval (``clear_pending_first_approval``). On an approved
 application, approval only widens its Scope Set, by the same rule; the
 application keeps its current set meanwhile. The sandbox check (#74) is not a condition yet.
 
@@ -160,7 +163,9 @@ OWNER_PROBLEM = (
     "The owner account must exist, be active, and have two-factor authentication."
 )
 FIRST_SCOPE_SET_DIFFERS = (
-    "The second approval must name the same Scope Set as the first."
+    "The second approval must name the same Scope Set as the first. To "
+    "change it, reject the first approval: that closes the request, and the "
+    "owner asks again."
 )
 FIRST_STALE = "The first approval no longer counts. Reject it, then approve again."
 NARROWER_BY_APPROVAL = (
