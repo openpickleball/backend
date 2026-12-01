@@ -800,3 +800,98 @@ def test_confirm_refuses_a_link_with_another_platform_id(setup: Setup) -> None:
             platform_player_id=PLATFORM_ID,
         )
     assert not PlatformPlayerLink.objects.filter(confirmed_at__isnull=False).exists()
+
+
+# --- players for platform player IDs (#83) ---
+
+
+def test_players_for_ids_finds_a_confirmed_link(setup: Setup) -> None:
+    _create(setup)
+    _confirm(setup)
+
+    found = services.players_for_platform_player_ids(
+        setup.application, setup.organizer.pk, [PLATFORM_ID, "made-up-unknown-1"]
+    )
+
+    assert found == {PLATFORM_ID: setup.player}
+
+
+def test_players_for_ids_skips_an_unconfirmed_link(setup: Setup) -> None:
+    _create(setup)
+
+    assert (
+        services.players_for_platform_player_ids(
+            setup.application, setup.organizer.pk, [PLATFORM_ID]
+        )
+        == {}
+    )
+
+
+def test_players_for_ids_reads_only_the_organizers_own_links(setup: Setup) -> None:
+    _create(setup)
+    _confirm(setup)
+    second, _ = _second_organizer(setup)
+
+    assert (
+        services.players_for_platform_player_ids(
+            setup.application, second.pk, [PLATFORM_ID]
+        )
+        == {}
+    )
+
+
+def test_players_for_ids_reads_only_the_applications_own_links(setup: Setup) -> None:
+    _create(setup)
+    _confirm(setup)
+    other = PartnerApplicationFactory.create()
+    OrganizerApplicationGrantFactory.create(
+        organizer=setup.organizer, application=other
+    )
+
+    assert (
+        services.players_for_platform_player_ids(
+            other, setup.organizer.pk, [PLATFORM_ID]
+        )
+        == {}
+    )
+
+
+def test_players_for_ids_skips_an_inactive_account(setup: Setup) -> None:
+    _create(setup)
+    _confirm(setup)
+    setup.player.account.is_active = False
+    setup.player.account.save(update_fields=["is_active"])
+
+    assert (
+        services.players_for_platform_player_ids(
+            setup.application, setup.organizer.pk, [PLATFORM_ID]
+        )
+        == {}
+    )
+
+
+def test_players_for_ids_loads_account_and_privacy_in_one_query(
+    setup: Setup, django_assert_num_queries: Any
+) -> None:
+    _create(setup)
+    _confirm(setup)
+
+    with django_assert_num_queries(1):
+        found = services.players_for_platform_player_ids(
+            setup.application, setup.organizer.pk, [PLATFORM_ID]
+        )
+        player = found[PLATFORM_ID]
+        assert player.account.is_active
+        assert player.privacy.rating_visibility
+
+
+def test_players_for_no_ids_runs_no_query(
+    setup: Setup, django_assert_num_queries: Any
+) -> None:
+    with django_assert_num_queries(0):
+        assert (
+            services.players_for_platform_player_ids(
+                setup.application, setup.organizer.pk, []
+            )
+            == {}
+        )

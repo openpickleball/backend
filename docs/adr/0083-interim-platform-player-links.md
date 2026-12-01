@@ -1,6 +1,7 @@
 # 0083. Interim platform player links, confirmed by Organizers
 
 - Status: Accepted
+- Amended by: [ADR 0086](0086-partner-rating-reads.md) (#83: a rating lookup by platform player ID uses the links of an Organizer the caller names, which must own or grant the application)
 - Date: 2026-11-30
 
 This answers issue #82, with the project owner's decisions on it (2026-11-30).

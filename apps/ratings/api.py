@@ -76,6 +76,28 @@ its own per-Account throttle (``RankingThrottle``, from settings) in place
 of the Account throttle, a page size and depth from settings, and
 ``Cache-Control: no-store``.
 
+A Partner Application's rating reads (#83) are on ``partner_router``,
+mounted at /api/v1/partner/, each with ``PartnerAuth`` for
+``ratings:read`` and ``partner_throttle``: the batch lookup
+(``lookup_partner_ratings``), one player's ratings
+(``get_partner_player_ratings``), and their rating history
+(``list_partner_player_rating_history``), and the same batch lookup with
+its values in a JSON body (``lookup_partner_ratings_by_body``, a read
+under ``ratings:read`` that changes nothing), for platform player IDs too
+long to fit in a request line. A partner never sees more than
+a signed-in Account: a player is shown only when
+``apps.players.sharing.ratings_shared_with_partners`` allows it, and the
+history only when ``rating_history_shared_with_partners`` does. Any other
+player is answered exactly like an unknown one. Only the singles and
+doubles formats (``SHARED_KEYS``) are read, in SQL: a doubles category
+names the player's gender division, which no partner output carries
+(ADR 0024). A partner history item has no match field
+(``PartnerRatingHistoryItemOut``). The batch takes at most
+``PARTNER_RATINGS_MAX`` values, and platform player IDs only with an
+Organizer that owns or granted the application; every refusal is
+decided from the request and that Organizer alone, before any Player or
+link is read (``apps.ratings.partner_reads``).
+
 The rating status (``status_ratings``, on ``status_router``) is public: no
 sign-in, only the per client IP throttle (``ClientIPThrottle``, ADR 0030),
 and ``Cache-Control: no-store``. It returns times, an age, and versions
@@ -101,22 +123,46 @@ from django.http import Http404, HttpRequest
 from django.views.decorators.cache import never_cache
 from ninja import Query, Router
 from ninja.decorators import decorate_view
+from ninja.errors import ValidationError as NinjaValidationError
 from ninja.pagination import paginate
+from ninja.params.functions import Query as QueryParam
 
 from apps.matches.api import request_account
 from apps.matches.models import MatchParticipant, MatchStatus, RatingFormat
 from apps.matches.schemas import player_out
+from apps.matches.submission_format import PlatformPlayerId
+from apps.partners.auth import PartnerAuth, partner_application
+from apps.partners.scopes import Scope
 from apps.players.models import Player, Visibility
+from apps.players.sharing import (
+    rating_history_shared_with_partners,
+    ratings_shared_with_partners,
+)
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
 from apps.ratings.freshness import rating_freshness
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
-from apps.ratings.pagination import VISIBLE_MATCH, RatingHistoryPagination
+from apps.ratings.pagination import (
+    VISIBLE_MATCH,
+    PartnerRatingHistoryPagination,
+    RatingHistoryPagination,
+)
+from apps.ratings.partner_reads import (
+    acting_organizer,
+    partner_players,
+    partner_ratings,
+)
 from apps.ratings.rankings import ranking_page
 from apps.ratings.records import head_to_head, partner_records
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
+    PARTNER_RATINGS_MAX,
+    PARTNER_RATINGS_ORGANIZER_MESSAGE,
+    PARTNER_RATINGS_ORGANIZER_MISSING_MESSAGE,
     HeadToHeadOut,
+    PartnerRatingHistoryItemOut,
+    PartnerRatingsLookupIn,
+    PartnerRatingsOut,
     PlayerPartnerStatsOut,
     PlayerRatingsOut,
     PlayerStatsOut,
@@ -126,11 +172,12 @@ from apps.ratings.schemas import (
     RatingStatusOut,
     format_stats_out,
     head_to_head_out,
+    partner_ratings_count_problem,
     partner_record_out,
     ranking_out,
     rating_out,
 )
-from apps.ratings.stats import player_stats, rating_shown_to
+from apps.ratings.stats import SHARED_KEYS, player_stats, rating_shown_to
 from config.api_errors import ErrorResponse
 from config.auth import account_auth
 from config.throttling import (
@@ -141,6 +188,7 @@ from config.throttling import (
     Windows,
     account_bucket,
     account_throttle,
+    partner_throttle,
 )
 
 if TYPE_CHECKING:
@@ -154,6 +202,8 @@ status_router = Router(tags=["status"])
 rankings_router = Router(
     tags=["rankings"], auth=account_auth, throttle=account_throttle
 )
+# A Partner Application's rating reads at /api/v1/partner/ (issue #83).
+partner_router = Router(tags=["partner"])
 
 
 class RankingThrottle(FixedWindowThrottle):
@@ -505,3 +555,245 @@ def status_ratings(request: HttpRequest) -> RatingStatusOut:
         last_replay_as_of=freshness.last_replay_as_of,
         last_replay_config_version=freshness.last_replay_config_version,
     )
+
+
+# Partner rating reads (#83), mounted at /api/v1/partner/.
+
+_PARTNER_RATINGS_AUTH = PartnerAuth(scopes=[Scope.RATINGS_READ])
+
+_PLAYER_DESCRIPTION = (
+    "A player's OPEN Code. Repeat it to look up several players: up to "
+    f"{PARTNER_RATINGS_MAX} `player` and `platform_player_id` values in "
+    "total, repeats counted. Any case, spaces, and hyphens are accepted."
+)
+_PLATFORM_PLAYER_ID_DESCRIPTION = (
+    "One of your own platform player IDs, linked to an OPEN player by the "
+    "organizer you name in `organizer`. Repeat it to look up several "
+    f"players: up to {PARTNER_RATINGS_MAX} `player` and `platform_player_id` "
+    "values in total, repeats counted."
+)
+_ORGANIZER_DESCRIPTION = (
+    "The OPEN Code of the organizer whose links your platform player IDs "
+    "use. It must own or have granted your application. Required with "
+    "`platform_player_id`. It is checked whenever it is sent, also in a "
+    "request with OPEN Codes only."
+)
+_PLAYER_QUERY = QueryParam(None, description=_PLAYER_DESCRIPTION)
+_PLATFORM_PLAYER_ID_QUERY = QueryParam(
+    None, description=_PLATFORM_PLAYER_ID_DESCRIPTION
+)
+_ORGANIZER_QUERY = QueryParam(None, description=_ORGANIZER_DESCRIPTION)
+
+
+def _refused(loc: tuple[str, ...], code: str, message: str) -> NinjaValidationError:
+    return NinjaValidationError([{"loc": loc, "type": code, "msg": message}])
+
+
+def _lookup(
+    request: HttpRequest,
+    *,
+    codes: list[str],
+    platform_ids: list[str],
+    organizer: str | None,
+    source: str,
+) -> PartnerRatingsOut:
+    """The batch lookup both operations share, its refusals located under
+    ``source`` (``query`` or ``body``).
+
+    The count, then a missing organizer, then an organizer that does not
+    act for the application: each a fixed-text 422 decided from the
+    request and that Organizer alone, before any Player or link is read.
+    """
+    problem = partner_ratings_count_problem(len(codes) + len(platform_ids))
+    if problem is not None:
+        raise _refused((source,), *problem)
+    if platform_ids and organizer is None:
+        raise _refused(
+            (source, "organizer"),
+            "missing",
+            PARTNER_RATINGS_ORGANIZER_MISSING_MESSAGE,
+        )
+    application = partner_application(request)
+    organizer_id = None
+    if organizer is not None:
+        found = acting_organizer(application, organizer)
+        if found is None:
+            raise _refused(
+                (source, "organizer"), "invalid", PARTNER_RATINGS_ORGANIZER_MESSAGE
+            )
+        organizer_id = found.pk
+    return partner_ratings(
+        application,
+        codes=codes,
+        platform_player_ids=platform_ids,
+        organizer_id=organizer_id,
+    )
+
+
+@partner_router.get(
+    "/ratings",
+    response={200: PartnerRatingsOut},
+    auth=_PARTNER_RATINGS_AUTH,
+    throttle=partner_throttle,
+    operation_id="lookup_partner_ratings",
+)
+def lookup_partner_ratings(
+    request: HttpRequest,
+    player: list[str] | None = _PLAYER_QUERY,
+    platform_player_id: list[PlatformPlayerId] | None = _PLATFORM_PLAYER_ID_QUERY,
+    organizer: str | None = _ORGANIZER_QUERY,
+) -> PartnerRatingsOut:
+    """Current OPEN ratings for up to 100 players in one request.
+
+    Name players by OPEN Code (`player`), by your own platform player IDs
+    (`platform_player_id`, with the `organizer` whose links they use), or
+    both, up to 100 values in total, repeats counted. The answer has one
+    result per value, in the order sent: every `player` first, then every
+    `platform_player_id`. A player OPEN does not share with partners is
+    listed as not found, exactly like an unknown player, without saying
+    why. Each rating comes with its reliability: the OPEN standard
+    requires any app that shows an OPEN rating to show its reliability
+    next to it. A rating that is not established is shown as provisional.
+    Every rating is a demonstration rating while the engine is a
+    demonstration package. Only the singles and doubles ratings are
+    shown: a mixed, men's, or women's doubles rating would name the
+    player's gender division.
+
+    A 422 refuses no values, more than 100, platform player IDs without
+    an organizer, and an organizer that is unknown or does not own or
+    grant your application. The organizer is checked whenever it is sent,
+    also in a request with OPEN Codes only. These refusals never depend
+    on the players.
+
+    Long platform player IDs may not fit in a GET request line, which
+    servers and proxies limit to about 4,000 bytes. Send them with
+    `POST /api/v1/partner/ratings/lookup` instead: the same lookup, with
+    the values in a JSON body.
+    """
+    return _lookup(
+        request,
+        codes=player or [],
+        platform_ids=platform_player_id or [],
+        organizer=organizer,
+        source="query",
+    )
+
+
+@partner_router.post(
+    "/ratings/lookup",
+    response={200: PartnerRatingsOut},
+    auth=_PARTNER_RATINGS_AUTH,
+    throttle=partner_throttle,
+    operation_id="lookup_partner_ratings_by_body",
+)
+def lookup_partner_ratings_by_body(
+    request: HttpRequest, payload: PartnerRatingsLookupIn | None = None
+) -> PartnerRatingsOut:
+    """Current OPEN ratings for up to 100 players, with the values in a
+    JSON body.
+
+    The same lookup as `GET /api/v1/partner/ratings`, for values that do
+    not fit in a request line, such as long platform player IDs. It only
+    reads: it changes nothing. Name players by OPEN Code (`player`), by
+    your own platform player IDs (`platform_player_id`, with the
+    `organizer` whose links they use), or both, up to 100 values in
+    total, repeats counted. The answer has one result per value, in the
+    order sent: every `player` first, then every `platform_player_id`. A
+    player OPEN does not share with partners is listed as not found,
+    exactly like an unknown player, without saying why. Each rating comes
+    with its reliability: the OPEN standard requires any app that shows
+    an OPEN rating to show its reliability next to it. A rating that is
+    not established is shown as provisional. Every rating is a
+    demonstration rating while the engine is a demonstration package.
+    Only the singles and doubles ratings are shown: a mixed, men's, or
+    women's doubles rating would name the player's gender division.
+
+    A 422 refuses no values, more than 100 (before any value is read),
+    platform player IDs without an organizer, and an organizer that is
+    unknown or does not own or grant your application. The organizer is
+    checked whenever it is sent, also with OPEN Codes only. These
+    refusals never depend on the players.
+    """
+    # An empty body names no value: the same refusal as ``{}``.
+    return _lookup(
+        request,
+        codes=payload.player if payload else [],
+        platform_ids=payload.platform_player_id if payload else [],
+        organizer=payload.organizer if payload else None,
+        source="body",
+    )
+
+
+def _partner_player(code: str) -> Player:
+    """The Player ``code`` names, loaded for the partner sharing rule."""
+    player: Player = get_by_public_code(partner_players(), code)
+    return player
+
+
+@partner_router.get(
+    "/players/{code}/ratings",
+    response={200: PlayerRatingsOut, 404: ErrorResponse},
+    auth=_PARTNER_RATINGS_AUTH,
+    throttle=partner_throttle,
+    operation_id="get_partner_player_ratings",
+)
+def get_partner_player_ratings(
+    request: HttpRequest, code: PlayerCode
+) -> PlayerRatingsOut:
+    """One player's current OPEN ratings, one per rating format they have.
+
+    Each rating comes with its reliability: the OPEN standard requires any
+    app that shows an OPEN rating to show its reliability next to it. A
+    rating that is not established is shown as provisional. Every rating
+    is a demonstration rating while the engine is a demonstration
+    package. Only the singles and doubles ratings are shown: a mixed,
+    men's, or women's doubles rating would name the player's gender
+    division. A player OPEN does not share with
+    partners gets the same 404 as an unknown or malformed code.
+    """
+    player = _partner_player(code)
+    if not ratings_shared_with_partners(player):
+        raise Http404
+    states = RatingState.objects.filter(
+        player=player, rating_format__in=SHARED_KEYS
+    ).order_by("rating_format")
+    return PlayerRatingsOut(
+        code=player.public_code,
+        profile_url=f"{settings.OPEN_PUBLIC_PROFILE_URL}{player.public_code}",
+        demonstration=DEMONSTRATION_RATINGS,
+        ratings={
+            RatingFormat(state.rating_format): rating_out(state, own=False)
+            for state in states
+        },
+    )
+
+
+@partner_router.get(
+    "/players/{code}/rating-history",
+    response={200: list[PartnerRatingHistoryItemOut], 404: ErrorResponse},
+    auth=_PARTNER_RATINGS_AUTH,
+    throttle=partner_throttle,
+    operation_id="list_partner_player_rating_history",
+)
+@paginate(PartnerRatingHistoryPagination)
+def list_partner_player_rating_history(
+    request: HttpRequest, code: PlayerCode
+) -> QuerySet[RatingHistory]:
+    """Every change to one player's singles and doubles ratings, newest
+    first.
+
+    Each change comes with its reliability: the OPEN standard requires any
+    app that shows an OPEN rating to show its reliability next to it. A
+    rating that is not established is shown as provisional. Every rating
+    is a demonstration rating while the engine is a demonstration
+    package. No item names a match; a live update shows the change it
+    made in `delta`. A player OPEN does not share with partners,
+    or whose rating history is private, gets the same 404 as an unknown
+    or malformed code.
+    """
+    player = _partner_player(code)
+    if not rating_history_shared_with_partners(player):
+        raise Http404
+    return RatingHistory.objects.filter(
+        player=player, rating_format__in=SHARED_KEYS
+    ).order_by("-created_at", "-id")

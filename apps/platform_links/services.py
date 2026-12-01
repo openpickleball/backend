@@ -37,6 +37,12 @@ security-sensitive (CLAUDE.md, hard rule 8).
   under 18, every Player whose birth year and month were removed, and
   every Player whose Account is inactive: they are left out of all
   partner sharing (ADR 0009, ``apps.players.sharing``).
+- ``players_for_platform_player_ids`` finds the Players a partner's
+  rating lookup names by platform player ID (#83), by the resolver's
+  rules, for an Organizer the caller has checked acts for the
+  application. The caller applies the partner sharing rule
+  (``apps.players.sharing.ratings_shared_with_partners``) to every Player
+  it returns.
 - ``links_of_player`` is the data export's section (ADR 0051), and
   ``delete_links_for_player`` is Account deletion's step (ADR 0048).
 
@@ -59,7 +65,7 @@ linked it. ``oauth_linked`` links (#75) stay unique per application. The
 member who created a link may also confirm it.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -102,6 +108,7 @@ __all__ = [
     "links_of_player",
     "list_links",
     "platform_player_resolver",
+    "players_for_platform_player_ids",
     "remove_link",
     "shared_platform_player_ids",
 ]
@@ -487,6 +494,46 @@ def platform_player_resolver(
         return None if link is None else link.player
 
     return resolve
+
+
+def players_for_platform_player_ids(
+    application: "PartnerApplication",
+    organizer_id: int,
+    platform_player_ids: Collection[str],
+) -> dict[str, Player]:
+    """The Players ``application``'s own IDs name for ``organizer_id``, by
+    platform player ID, in one query.
+
+    The resolver's rules: only a confirmed ``organizer_confirmed`` link of
+    this application made by this Organizer, to a Player whose Account is
+    active. An ID with no such link is left out. Each Player comes with
+    its Account and privacy row loaded. It does not check that the
+    Organizer acts for the application or apply the partner sharing rule:
+    the caller does both (#83). No IDs runs no query.
+    """
+    if not platform_player_ids:
+        return {}
+    links = PlatformPlayerLink.objects.filter(
+        application_id=application.pk,
+        organizer_id=organizer_id,
+        source=LinkSource.ORGANIZER_CONFIRMED,
+        confirmed_at__isnull=False,
+        platform_player_id__in=set(platform_player_ids),
+        player__account__is_active=True,
+    ).select_related("player__account", "player__privacy")
+    # Only the columns the partner sharing rule reads: no name is decrypted.
+    links = links.only(
+        "platform_player_id",
+        "player",
+        "player__public_code",
+        "player__birth_year",
+        "player__birth_month",
+        "player__account",
+        "player__account__is_active",
+        "player__privacy__rating_visibility",
+        "player__privacy__rating_history_visibility",
+    )
+    return {link.platform_player_id: link.player for link in links}
 
 
 def shared_platform_player_ids(

@@ -32,6 +32,14 @@ matches, with no rating and no rating format. A Private player shows as
 ADR 0074): OPEN Codes, display names, and ratings with their reliability
 only, no row id, no match, and no count.
 
+``PartnerRatingsOut`` is a partner's batch rating lookup (#83): one
+``PartnerRatingResultOut`` per value the partner sent, in request order,
+each echoing that value and, when the player is found and shared with
+partners, their OPEN Code, profile link, and singles and doubles ratings
+as ``RatingOut`` (a doubles category names the gender division).
+A player not shared with partners is answered exactly like an unknown
+one. No name, birth date, gender, or payment field (hard rule 7).
+
 ``RatingStatusOut`` is the public rating status (#140, ADR 0069): times,
 an age, and versions only, never a rating or a code.
 """
@@ -41,11 +49,19 @@ from typing import Annotated, Final, Literal
 
 from django.conf import settings
 from ninja import Field, Schema
-from pydantic import BeforeValidator, ValidationInfo, field_validator
+from ninja.schema import DjangoGetter
+from pydantic import (
+    BeforeValidator,
+    ConfigDict,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from apps.matches.models import RatingFormat
 from apps.matches.schemas import ParticipantOut
+from apps.matches.submission_format import PlatformPlayerId
 from apps.players.models import has_refused_character
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
 from apps.ratings.rankings import Area, RankingPage
@@ -214,6 +230,201 @@ def rating_out(state: RatingState, *, own: bool) -> RatingOut:
         updated_at=state.updated_at,
         matches_played=state.matches_played if shown else None,
         last_played=state.last_played if shown else None,
+    )
+
+
+# The partner batch lookup's limit and fixed refusals (#83). No message
+# repeats a submitted value.
+PARTNER_RATINGS_MAX: Final = 100
+PARTNER_RATINGS_TOO_MANY_MESSAGE: Final = (
+    f"Enter at most {PARTNER_RATINGS_MAX} players and platform player IDs in total."
+)
+PARTNER_RATINGS_NONE_MESSAGE: Final = "Enter at least one player or platform player ID."
+PARTNER_RATINGS_ORGANIZER_MISSING_MESSAGE: Final = (
+    "Name the organizer whose platform player IDs these are."
+)
+PARTNER_RATINGS_ORGANIZER_MESSAGE: Final = (
+    "Name an organizer, by its OPEN Code, that owns or granted your application."
+)
+
+
+def partner_ratings_count_problem(total: int) -> tuple[str, str] | None:
+    """The error code and fixed text for a batch of ``total`` values, or
+    None when the count is allowed: one value at least, at most
+    ``PARTNER_RATINGS_MAX``, repeats counted."""
+    if total == 0:
+        return "too_short", PARTNER_RATINGS_NONE_MESSAGE
+    if total > PARTNER_RATINGS_MAX:
+        return "too_long", PARTNER_RATINGS_TOO_MANY_MESSAGE
+    return None
+
+
+_LOOKUP_PLAYER = (
+    "Players' OPEN Codes. Up to "
+    f"{PARTNER_RATINGS_MAX} `player` and `platform_player_id` values in "
+    "total, repeats counted. Any case, spaces, and hyphens are accepted."
+)
+_LOOKUP_PLATFORM_PLAYER_ID = (
+    "Your own platform player IDs, linked to OPEN players by the organizer "
+    f"you name in `organizer`. Up to {PARTNER_RATINGS_MAX} `player` and "
+    "`platform_player_id` values in total, repeats counted."
+)
+_LOOKUP_ORGANIZER = (
+    "The OPEN Code of the organizer whose links your platform player IDs "
+    "use. It must own or have granted your application. Required with "
+    "`platform_player_id`. It is checked whenever it is sent, also with "
+    "OPEN Codes only."
+)
+
+
+class PartnerRatingsLookupIn(Schema):
+    """The values of a partner's batch rating lookup, sent in a JSON body.
+
+    The count is checked before any value, so a body with too many values
+    is refused without reading each one. A list sent as null counts as
+    empty. An unknown key is refused. No message repeats a value.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    player: list[str] = Field(
+        default_factory=list,
+        description=_LOOKUP_PLAYER,
+        json_schema_extra={"maxItems": PARTNER_RATINGS_MAX},
+    )
+    platform_player_id: list[PlatformPlayerId] = Field(
+        default_factory=list,
+        description=_LOOKUP_PLATFORM_PLAYER_ID,
+        json_schema_extra={"maxItems": PARTNER_RATINGS_MAX},
+    )
+    organizer: str | None = Field(default=None, description=_LOOKUP_ORGANIZER)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _count(cls, data: object) -> object:
+        # ninja hands a Schema its input wrapped in a DjangoGetter.
+        raw = data._obj if isinstance(data, DjangoGetter) else data
+        if not isinstance(raw, dict):
+            return data
+        total = sum(
+            len(value)
+            for value in (raw.get("player"), raw.get("platform_player_id"))
+            if isinstance(value, list)
+        )
+        problem = partner_ratings_count_problem(total)
+        if problem is not None:
+            raise PydanticCustomError(*problem)
+        return data
+
+    @field_validator("player", "platform_player_id", mode="before")
+    @classmethod
+    def _null_is_empty(cls, value: object) -> object:
+        return [] if value is None else value
+
+    @field_validator("organizer", mode="before")
+    @classmethod
+    def _organizer_text(cls, value: object) -> object:
+        # Anything but text gets the one organizer refusal, never the
+        # type error, so the answer is the same as for a malformed code.
+        if value is not None and not isinstance(value, str):
+            raise PydanticCustomError("invalid", PARTNER_RATINGS_ORGANIZER_MESSAGE)
+        return value
+
+
+class PartnerRatingResultOut(Schema):
+    """One value of a partner's batch rating lookup, and what it found.
+
+    A player who is unknown, and a player OPEN does not share with
+    partners, are both answered with ``found`` false and nothing else,
+    so the answer never says why. The OPEN standard requires any app that
+    shows an OPEN rating to show its reliability next to it.
+    """
+
+    player: str | None = Field(
+        description="The OPEN Code as you sent it, or null for a platform player ID."
+    )
+    platform_player_id: str | None = Field(
+        description="The platform player ID as you sent it, or null for an OPEN Code."
+    )
+    found: bool = Field(
+        description=(
+            "True when OPEN shares this player's ratings with partners. False "
+            "for an unknown player and for any player it does not share, "
+            "without saying why."
+        )
+    )
+    code: str | None = Field(
+        description="The player's OPEN Code, or null when not found."
+    )
+    profile_url: str | None = Field(
+        description="The player's public profile page, or null when not found."
+    )
+    ratings: dict[RatingFormat, RatingOut] = Field(
+        description=(
+            "The player's singles and doubles ratings keyed by rating format. "
+            "Only the formats the player has a rating in appear; empty when "
+            "none or when not found. A mixed, men's, or women's doubles "
+            "rating is never shown: it would name the player's gender "
+            "division."
+        )
+    )
+
+
+class PartnerRatingsOut(Schema):
+    """A partner's batch rating lookup: one result per value sent.
+
+    The results are in request order: every ``player`` value first, then
+    every ``platform_player_id`` value. Every rating is a demonstration
+    rating while the engine is a demonstration package.
+    """
+
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    results: list[PartnerRatingResultOut]
+
+
+class PartnerRatingHistoryItemOut(Schema):
+    """One change to a player's singles or doubles rating, for a partner.
+
+    ``kind`` says what caused it: a live update from one match, a replay of
+    the ledger, or its removal by a replay that no longer produces it (the
+    values are then the ones removed). A live update gives the change it
+    made; no item names a match. The OPEN standard requires any app that
+    shows an OPEN rating to show its reliability next to it. Every rating
+    is a demonstration rating while the engine is a demonstration package.
+    """
+
+    rating_format: RatingFormat
+    kind: RatingChangeKind
+    rating: float = Field(description="The rating after the change.")
+    reliability: float = Field(description=_RELIABILITY)
+    imported_reliability: float | None = Field(description=_IMPORTED_RELIABILITY)
+    provisional: bool = Field(description=_PROVISIONAL)
+    established: bool = Field(description=_ESTABLISHED)
+    spec_version: str = Field(description=_SPEC_VERSION)
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    recorded_at: datetime = Field(description="When the change was recorded.")
+    delta: float | None = Field(
+        description=(
+            "The change the live update made to the rating, as the engine gave "
+            "it. Null for a replay or removed row."
+        )
+    )
+
+
+def partner_rating_history_item_out(row: RatingHistory) -> PartnerRatingHistoryItemOut:
+    """``row`` as a partner's item: the stored values, and no match."""
+    return PartnerRatingHistoryItemOut(
+        rating_format=RatingFormat(row.rating_format),
+        kind=RatingChangeKind(row.kind),
+        rating=row.rating,
+        reliability=row.reliability,
+        imported_reliability=row.imported_reliability,
+        provisional=row.provisional,
+        established=row.established,
+        spec_version=row.spec_version,
+        demonstration=DEMONSTRATION_RATINGS,
+        recorded_at=row.created_at,
+        delta=row.delta,
     )
 
 
