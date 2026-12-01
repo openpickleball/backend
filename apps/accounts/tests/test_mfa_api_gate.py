@@ -187,7 +187,13 @@ def test_every_signed_in_operation_documents_the_403() -> None:
     for operation in operations:
         forbidden = operation["responses"]["403"]
         assert forbidden["content"]["application/json"]["schema"] == ERROR_REF
-        assert "mfa_required" in forbidden["description"]
+        # A partner operation that takes no Account (ADR 0067, #32)
+        # describes its insufficient_scope 403 instead.
+        partner_only = all(
+            set(requirement) == {"PartnerAuth"} for requirement in operation["security"]
+        )
+        expected = "insufficient_scope" if partner_only else "mfa_required"
+        assert expected in forbidden["description"]
 
 
 def test_an_operations_own_403_description_is_kept() -> None:

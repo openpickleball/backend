@@ -46,6 +46,7 @@ from apps.exports.services import request_export
 from apps.matches.models import Match, MatchParticipant, Team
 from apps.matches.permissions import MODERATOR_GROUP, MODERATOR_PERMISSIONS
 from apps.players.models import Player, PlayerPrivacy, Visibility
+from apps.players.sharing import shared_with_partners
 from apps.players.tests.factories import PlayerFactory
 from apps.players.underage import (
     REMOVE_UNDERAGE_PERMISSION,
@@ -295,8 +296,9 @@ def test_the_removed_account_cannot_sign_in_again() -> None:
 
 
 def test_the_removed_player_has_no_birth_year_or_month_for_partner_sharing() -> None:
-    # No partner sharing helper exists yet: a Player whose birth year and
-    # month were removed is excluded from all partner sharing (ADR 0048).
+    # A Player whose birth year and month were removed is excluded from all
+    # partner sharing (ADR 0048): partner responses (#32) name it by
+    # neither OPEN Code nor platform player ID.
     player = _player()
     _played(player)
 
@@ -304,6 +306,8 @@ def test_the_removed_player_has_no_birth_year_or_month_for_partner_sharing() -> 
 
     assert Player.objects.filter(pk=player.pk, birth_year__isnull=True).exists()
     assert Player.objects.filter(pk=player.pk, birth_month__isnull=True).exists()
+    removed = Player.objects.select_related("account").get(pk=player.pk)
+    assert shared_with_partners(removed) is False
 
 
 def test_a_full_recompute_gives_every_player_the_same_ratings() -> None:

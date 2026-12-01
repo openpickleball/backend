@@ -49,7 +49,9 @@ Account whose Player plays in the match. An application may never
 self-submit.
 
 ``can_create_match`` needs event authority and club consent for a match
-with an Event. A match with a Club and no Event is refused for every
+with an Event. ``can_submit_for_event`` is event authority alone, which
+the partner match endpoints (#32) check before they resolve a
+submission's codes. A match with a Club and no Event is refused for every
 actor, since no Organizer stands behind it and it has no Match Type. A
 match with neither needs self-submission.
 
@@ -145,6 +147,7 @@ from typing import TYPE_CHECKING, ClassVar, cast
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
+from django.db.models import Q, QuerySet
 from oauth2_provider.models import get_application_model
 
 from apps.accounts.mfa import accounts_with_mfa
@@ -269,18 +272,46 @@ def _application_event_authority(
     return _application_acts_for(application, organizer_id)
 
 
+def organizers_acting_for(application: "PartnerApplication") -> QuerySet[Organizer]:
+    """The Organizers ``application`` acts for: the one that owns it and
+    each that granted it an Organizer Application Grant (ADR 0021).
+
+    A lazy queryset read from the database by the application's id, so it
+    can be a subquery. Verification is not part of it: the callers that
+    need it check it themselves.
+    """
+    application_model = type(application)
+    return Organizer.objects.filter(
+        Q(
+            pk__in=application_model.objects.filter(pk=application.pk).values(
+                "organizer_id"
+            )
+        )
+        | Q(
+            pk__in=OrganizerApplicationGrant.objects.filter(
+                application_id=application.pk
+            ).values("organizer_id")
+        )
+    )
+
+
 def _application_acts_for(application: "PartnerApplication", organizer_id: int) -> bool:
     """True when ``organizer_id`` owns ``application`` or granted it an
     Organizer Application Grant (ADR 0021). Read from the database."""
-    if (
-        type(application)
-        .objects.filter(pk=application.pk, organizer_id=organizer_id)
-        .exists()
-    ):
-        return True
-    return OrganizerApplicationGrant.objects.filter(
-        organizer_id=organizer_id, application_id=application.pk
-    ).exists()
+    return organizers_acting_for(application).filter(pk=organizer_id).exists()
+
+
+def partner_readable(application: "PartnerApplication") -> Q:
+    """The Matches ``application`` may read back (#32, owner's decision on
+    ADR 0085): its own submissions whose Event's Organizer it still acts
+    for (``organizers_acting_for``). A grant removed hides them until it
+    is given again; verification is not part of the rule. For a
+    ``Match`` queryset, as one filter, so a read's query count stays
+    fixed."""
+    return Q(
+        submitted_by_application_id=application.pk,
+        event__organizer__in=organizers_acting_for(application),
+    )
 
 
 def _clubs_consent(organizer_id: int, club_ids: Collection[int | None]) -> bool:
@@ -345,6 +376,29 @@ def can_create_match(actor: Actor, submission: MatchSubmission) -> bool:
     return authorized and _clubs_consent(
         organizer_id, (stored["club_id"], club.pk if club is not None else None)
     )
+
+
+def can_submit_for_event(actor: Actor, event: Event) -> bool:
+    """True when ``actor`` has event authority over the saved ``event``.
+
+    That is an approved application that the Event's verified Organizer
+    owns or granted, or an active Account with MFA that is a member of
+    that verified Organizer (as for ``can_create_match``). Club consent
+    is not checked: ``record_match()`` checks every rule again. The
+    partner match endpoints (#32, #72) call it before they resolve any
+    Player, Club, or platform player ID, so a refused application learns
+    nothing about them. Read from the database by id.
+    """
+    if event.pk is None:
+        return False
+    organizer_id = _verified_organizer_id(event.pk)
+    if organizer_id is None:
+        return False
+    account = _account(actor)
+    if account is not None:
+        return _account_acts_for(account, organizer_id)
+    application = _application(actor)
+    return application is not None and _application_acts_for(application, organizer_id)
 
 
 def check_can_create_match(actor: Actor, submission: MatchSubmission) -> None:

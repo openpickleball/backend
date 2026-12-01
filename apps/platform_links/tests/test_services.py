@@ -578,6 +578,33 @@ def test_shared_ids_are_the_organizers_own(setup: Setup) -> None:
 
     assert first == {setup.player.pk: PLATFORM_ID}
     assert other == {setup.player.pk: "made-up-other-4"}
+    both = services.shared_platform_player_ids_by_organizer(
+        setup.application,
+        {setup.organizer.pk: [setup.player], second.pk: [setup.player]},
+    )
+    assert both == {
+        (setup.organizer.pk, setup.player.pk): PLATFORM_ID,
+        (second.pk, setup.player.pk): "made-up-other-4",
+    }
+
+
+def test_the_batched_read_keeps_each_organizers_players_apart(
+    setup: Setup,
+) -> None:
+    _create(setup)
+    _confirm(setup)
+    second, _ = _second_organizer(setup)
+    other_player = PlayerFactory.create()
+
+    # The first Organizer's link counts only where its Player is listed
+    # under it, never under another Organizer on the same page.
+    shared = services.shared_platform_player_ids_by_organizer(
+        setup.application,
+        {setup.organizer.pk: [other_player], second.pk: [setup.player]},
+    )
+
+    assert shared == {}
+    assert services.shared_platform_player_ids_by_organizer(setup.application, {}) == {}
 
 
 # --- data export and Account deletion ---

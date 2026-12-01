@@ -31,7 +31,7 @@ The token endpoint is #28's work and the approval service is #29's. The auth cla
 - Until #28 defines the scopes, the token endpoint issues none of them, so no issued token reaches a partner operation.
 - Revoking a token deletes it, so it is refused at once. Revoking an application (#29) must delete its tokens or clear its approval; either one refuses its tokens on the next request.
 - `config.throttling.account_throttle` keys on `request.auth.pk`, which is the token's here, so partner operations take `config.throttling.partner_throttle` instead, keyed by the token's application (#119, ADR 0030).
-- No partner operation is in the public document yet. The tests mount placeholder operations, one per scope, on a test-only API.
+- No partner operation was in the public document when this was decided. The tests mount placeholder operations, one per scope, on a test-only API. The partner match operations (#32, ADR 0085) are the first in it.
 
 ## Alternatives considered
 

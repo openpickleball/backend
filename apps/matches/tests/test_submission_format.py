@@ -640,7 +640,9 @@ def test_submitted_match_out_shows_the_recorded_match(
         "event_label",
         "bracket_label",
         "created_at",
+        "correction",
     }
+    assert data["correction"] is None
     assert data["code"] == match.public_code
     assert data["external_id"] == submission.external_id
     assert data["status"] == "confirmed"

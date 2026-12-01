@@ -26,4 +26,5 @@ Several Organizers can use one Partner Application: one owns it, and others are 
 
 - Two Organizers on one application may link the same platform player ID to different Players. A submission resolves it by the Event's Organizer, so each sees only its own.
 - `resolve_submission` passes the resolver the Organizer of the Event it found, never one the caller picks, so a link of the Organizer that owns an application never resolves in the Event of an Organizer it granted the application to. The resolver does not check that the Organizer is still verified or still acts for the application: the partner endpoints (#32, #72) must run their authority check for the Event first.
+- A confirmed link stays confirmed after the member who confirmed it leaves the Organizer or deletes their Account (project owner's decision, 2026-12-01, on #82).
 - #75 decides which link wins when an `oauth_linked` link and an `organizer_confirmed` link name the same application and ID.

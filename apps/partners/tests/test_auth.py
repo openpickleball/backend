@@ -1,7 +1,6 @@
 """PartnerAuth: OAuth2 bearer tokens with per-operation scopes (issue #27).
 
-No partner operation is mounted yet (#31, #32, and #83 add them), so
-these tests mount placeholder operations, one per scope, on their own
+These tests mount placeholder operations, one per scope, on their own
 API and URLconf. Requests go through Django's test client and the full
 middleware. Tokens are made up.
 """

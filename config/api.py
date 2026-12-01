@@ -26,6 +26,9 @@ reading a Club, its profile, admins, invites, and Club Organizer Grants. The
 public rating status (`apps.ratings.api.status_router`, #140) is at
 /api/v1/status/ratings, with no sign-in. Player rankings
 (`apps.ratings.api.rankings_router`, #259) are at /api/v1/rankings.
+A Partner Application's match submission and reads of its own
+submissions (`apps.matches.api.partner_router`, #32) are at
+/api/v1/partner/matches.
 
 Adding an app's endpoints (usually one router per app):
 
@@ -128,6 +131,7 @@ from apps.events.api import router as events_router
 from apps.exports.api import me_router as exports_me_router
 from apps.matches.api import me_router
 from apps.matches.api import organizer_router as matches_organizer_router
+from apps.matches.api import partner_router as matches_partner_router
 from apps.matches.api import router as matches_router
 from apps.matches.submission_format import (
     MatchSubmissionIn,
@@ -569,6 +573,7 @@ api.add_router("organizer/", matches_organizer_router)
 api.add_router("organizer/", clubs_organizer_router)
 api.add_router("organizer/", platform_links_router)
 api.add_router("organizers/", organizers_router)
+api.add_router("partner/", matches_partner_router)
 # No trailing slash: the create is POST /api/v1/clubs, and a "clubs/"
 # prefix would make it /api/v1/clubs/ (the bare path then redirects).
 api.add_router("clubs", club_router)

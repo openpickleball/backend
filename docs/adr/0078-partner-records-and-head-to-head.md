@@ -33,7 +33,7 @@ Several existing rules limit what may be shown:
 - A player whose match history is private, but whose stats are shown, shows other Accounts their stats but not their partner records or head-to-head records.
 - Either player of a head-to-head sees the record even when the other hides their stats and match history. They learn nothing new: they played in every match counted.
 - Merging every inactive partner into one item loses the count per inactive partner. A player can still see each of those matches in their own match history.
-- Partner sharing of these records, and its exclusion of players aged 13 to 17, needs its own decision with the partner API (#32, #96), as ADR 0073 says for stats.
+- Partner sharing of these records, and its exclusion of players aged 13 to 17, needs its own decision (#96), as ADR 0073 says for stats.
 
 ## Alternatives considered
 

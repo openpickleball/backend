@@ -672,12 +672,15 @@ def test_the_document_names_agreements_required_only_on_held_operations() -> Non
 
     for operation_id, operation in operations.items():
         description = operation["responses"]["403"]["description"]
-        assert "mfa_required" in description, operation_id
         partner_only = all(
             name not in {"SessionTokenAuth", "SessionAuth"}
             for requirement in operation["security"]
             for name in requirement
         )
+        # A partner operation takes no Account (ADR 0067), so its 403 is
+        # insufficient_scope, never mfa_required.
+        expected = "insufficient_scope" if partner_only else "mfa_required"
+        assert expected in description, operation_id
         if operation_id in EXEMPT_OPERATIONS or partner_only:
             assert "agreements_required" not in description, operation_id
         else:

@@ -3,9 +3,10 @@
 ``partner_throttle`` counts a ``PartnerAuth`` request under its Partner
 Application, never its token or an Account, in a minute and a day window
 from settings. An Account request on an operation that also takes
-``account_auth`` spends that Account's one budget instead. No partner
-operation is mounted yet, so these tests mount placeholders on their own
-API and URLconf, as ``test_auth.py`` does. Tokens are made up.
+``account_auth`` spends that Account's one budget instead. These tests
+mount placeholders on their own API and URLconf, as ``test_auth.py``
+does, so each case has an operation of its own shape. Tokens are made
+up.
 """
 
 import secrets

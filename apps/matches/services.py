@@ -1573,7 +1573,9 @@ def record_match(
     and one ``match_confirmed`` signal. The exception is an Organizer in
     its trial (#371, ADR 0064), read under its share lock
     (``hold_organizer_trial``): its match is a trial match
-    (``organizer_trial``), created pending with no Audit Event or signal,
+    (``organizer_trial``), created pending with one ``match.trial_record``
+    Audit Event naming the submitter (``after.rule`` is ``trial``) and no
+    ``match.confirm`` or signal,
     and its exact duplicate of a pending Match raises instead of
     confirming it. No submitter's duplicate ever confirms a pending trial
     match. A match with a Club and no Event
@@ -1732,6 +1734,17 @@ def record_match(
                 **audit_actor(submitter),
             )
             match_confirmed.send(sender=Match, match=match)
+        elif trial:
+            # A trial match (#371) is pending, so it gets no match.confirm,
+            # but its recording is still audited (owner's decision on ADR
+            # 0085, #32).
+            record_event(
+                action=AuditAction.MATCH_TRIAL_RECORD,
+                target=match,
+                before=None,
+                after={**snapshot(match, ["status"]), "rule": "trial"},
+                **audit_actor(submitter),
+            )
         send_holds(held)
         if trusted and submitter is not None:
             # Last: the submitter's lock, then the signal-only flags
