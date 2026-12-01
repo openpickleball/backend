@@ -563,6 +563,7 @@ def _partner_applications(account: "_User") -> list[ExportPartnerApplicationOut]
             requested_scope_set=row.requested_scope_set,
             scope_set=row.scope_set,
             sharing_rules_accepted_at=row.sharing_rules_accepted_at,
+            production_requested_at=row.production_requested_at,
             approved_at=row.approved_at,
             suspended_at=row.suspended_at,
             revoked_at=row.revoked_at,
