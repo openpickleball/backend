@@ -81,7 +81,10 @@ mounted at /api/v1/partner/, each with ``PartnerAuth`` for
 ``ratings:read`` and ``partner_throttle``: the batch lookup
 (``lookup_partner_ratings``), one player's ratings
 (``get_partner_player_ratings``), and their rating history
-(``list_partner_player_rating_history``). A partner never sees more than
+(``list_partner_player_rating_history``), and the same batch lookup with
+its values in a JSON body (``lookup_partner_ratings_by_body``, a read
+under ``ratings:read`` that changes nothing), for platform player IDs too
+long to fit in a request line. A partner never sees more than
 a signed-in Account: a player is shown only when
 ``apps.players.sharing.ratings_shared_with_partners`` allows it, and the
 history only when ``rating_history_shared_with_partners`` does. Any other
@@ -154,12 +157,11 @@ from apps.ratings.records import head_to_head, partner_records
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
     PARTNER_RATINGS_MAX,
-    PARTNER_RATINGS_NONE_MESSAGE,
     PARTNER_RATINGS_ORGANIZER_MESSAGE,
     PARTNER_RATINGS_ORGANIZER_MISSING_MESSAGE,
-    PARTNER_RATINGS_TOO_MANY_MESSAGE,
     HeadToHeadOut,
     PartnerRatingHistoryItemOut,
+    PartnerRatingsLookupIn,
     PartnerRatingsOut,
     PlayerPartnerStatsOut,
     PlayerRatingsOut,
@@ -170,6 +172,7 @@ from apps.ratings.schemas import (
     RatingStatusOut,
     format_stats_out,
     head_to_head_out,
+    partner_ratings_count_problem,
     partner_record_out,
     ranking_out,
     rating_out,
@@ -582,10 +585,49 @@ _PLATFORM_PLAYER_ID_QUERY = QueryParam(
 _ORGANIZER_QUERY = QueryParam(None, description=_ORGANIZER_DESCRIPTION)
 
 
-def _query_refused(
-    loc: tuple[str, ...], code: str, message: str
-) -> NinjaValidationError:
+def _refused(loc: tuple[str, ...], code: str, message: str) -> NinjaValidationError:
     return NinjaValidationError([{"loc": loc, "type": code, "msg": message}])
+
+
+def _lookup(
+    request: HttpRequest,
+    *,
+    codes: list[str],
+    platform_ids: list[str],
+    organizer: str | None,
+    source: str,
+) -> PartnerRatingsOut:
+    """The batch lookup both operations share, its refusals located under
+    ``source`` (``query`` or ``body``).
+
+    The count, then a missing organizer, then an organizer that does not
+    act for the application: each a fixed-text 422 decided from the
+    request and that Organizer alone, before any Player or link is read.
+    """
+    problem = partner_ratings_count_problem(len(codes) + len(platform_ids))
+    if problem is not None:
+        raise _refused((source,), *problem)
+    if platform_ids and organizer is None:
+        raise _refused(
+            (source, "organizer"),
+            "missing",
+            PARTNER_RATINGS_ORGANIZER_MISSING_MESSAGE,
+        )
+    application = partner_application(request)
+    organizer_id = None
+    if organizer is not None:
+        found = acting_organizer(application, organizer)
+        if found is None:
+            raise _refused(
+                (source, "organizer"), "invalid", PARTNER_RATINGS_ORGANIZER_MESSAGE
+            )
+        organizer_id = found.pk
+    return partner_ratings(
+        application,
+        codes=codes,
+        platform_player_ids=platform_ids,
+        organizer_id=organizer_id,
+    )
 
 
 @partner_router.get(
@@ -623,36 +665,61 @@ def lookup_partner_ratings(
     also in a request with OPEN Codes only. These refusals never depend
     on the players.
 
-    The whole request line must stay under about 4,000 bytes. When your
-    platform player IDs are long, send fewer values per request.
+    Long platform player IDs may not fit in a GET request line, which
+    servers and proxies limit to about 4,000 bytes. Send them with
+    `POST /api/v1/partner/ratings/lookup` instead: the same lookup, with
+    the values in a JSON body.
     """
-    codes = player or []
-    platform_ids = platform_player_id or []
-    total = len(codes) + len(platform_ids)
-    if total == 0:
-        raise _query_refused(("query",), "too_short", PARTNER_RATINGS_NONE_MESSAGE)
-    if total > PARTNER_RATINGS_MAX:
-        raise _query_refused(("query",), "too_long", PARTNER_RATINGS_TOO_MANY_MESSAGE)
-    if platform_ids and organizer is None:
-        raise _query_refused(
-            ("query", "organizer"),
-            "missing",
-            PARTNER_RATINGS_ORGANIZER_MISSING_MESSAGE,
-        )
-    application = partner_application(request)
-    organizer_id = None
-    if organizer is not None:
-        found = acting_organizer(application, organizer)
-        if found is None:
-            raise _query_refused(
-                ("query", "organizer"), "invalid", PARTNER_RATINGS_ORGANIZER_MESSAGE
-            )
-        organizer_id = found.pk
-    return partner_ratings(
-        application,
-        codes=codes,
-        platform_player_ids=platform_ids,
-        organizer_id=organizer_id,
+    return _lookup(
+        request,
+        codes=player or [],
+        platform_ids=platform_player_id or [],
+        organizer=organizer,
+        source="query",
+    )
+
+
+@partner_router.post(
+    "/ratings/lookup",
+    response={200: PartnerRatingsOut},
+    auth=_PARTNER_RATINGS_AUTH,
+    throttle=partner_throttle,
+    operation_id="lookup_partner_ratings_by_body",
+)
+def lookup_partner_ratings_by_body(
+    request: HttpRequest, payload: PartnerRatingsLookupIn
+) -> PartnerRatingsOut:
+    """Current OPEN ratings for up to 100 players, with the values in a
+    JSON body.
+
+    The same lookup as `GET /api/v1/partner/ratings`, for values that do
+    not fit in a request line, such as long platform player IDs. It only
+    reads: it changes nothing. Name players by OPEN Code (`player`), by
+    your own platform player IDs (`platform_player_id`, with the
+    `organizer` whose links they use), or both, up to 100 values in
+    total, repeats counted. The answer has one result per value, in the
+    order sent: every `player` first, then every `platform_player_id`. A
+    player OPEN does not share with partners is listed as not found,
+    exactly like an unknown player, without saying why. Each rating comes
+    with its reliability: the OPEN standard requires any app that shows
+    an OPEN rating to show its reliability next to it. A rating that is
+    not established is shown as provisional. Every rating is a
+    demonstration rating while the engine is a demonstration package.
+    Only the singles and doubles ratings are shown: a mixed, men's, or
+    women's doubles rating would name the player's gender division.
+
+    A 422 refuses no values, more than 100 (before any value is read),
+    platform player IDs without an organizer, and an organizer that is
+    unknown or does not own or grant your application. The organizer is
+    checked whenever it is sent, also with OPEN Codes only. These
+    refusals never depend on the players.
+    """
+    return _lookup(
+        request,
+        codes=payload.player,
+        platform_ids=payload.platform_player_id,
+        organizer=payload.organizer,
+        source="body",
     )
 
 

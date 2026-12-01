@@ -49,11 +49,13 @@ from typing import Annotated, Final, Literal
 
 from django.conf import settings
 from ninja import Field, Schema
-from pydantic import BeforeValidator, ValidationInfo, field_validator
+from ninja.schema import DjangoGetter
+from pydantic import BeforeValidator, ValidationInfo, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 from apps.matches.models import RatingFormat
 from apps.matches.schemas import ParticipantOut
+from apps.matches.submission_format import PlatformPlayerId
 from apps.players.models import has_refused_character
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
 from apps.ratings.rankings import Area, RankingPage
@@ -238,6 +240,66 @@ PARTNER_RATINGS_ORGANIZER_MISSING_MESSAGE: Final = (
 PARTNER_RATINGS_ORGANIZER_MESSAGE: Final = (
     "Name an organizer, by its OPEN Code, that owns or granted your application."
 )
+
+
+def partner_ratings_count_problem(total: int) -> tuple[str, str] | None:
+    """The error code and fixed text for a batch of ``total`` values, or
+    None when the count is allowed: one value at least, at most
+    ``PARTNER_RATINGS_MAX``, repeats counted."""
+    if total == 0:
+        return "too_short", PARTNER_RATINGS_NONE_MESSAGE
+    if total > PARTNER_RATINGS_MAX:
+        return "too_long", PARTNER_RATINGS_TOO_MANY_MESSAGE
+    return None
+
+
+_LOOKUP_PLAYER = (
+    "Players' OPEN Codes. Up to "
+    f"{PARTNER_RATINGS_MAX} `player` and `platform_player_id` values in "
+    "total, repeats counted. Any case, spaces, and hyphens are accepted."
+)
+_LOOKUP_PLATFORM_PLAYER_ID = (
+    "Your own platform player IDs, linked to OPEN players by the organizer "
+    f"you name in `organizer`. Up to {PARTNER_RATINGS_MAX} `player` and "
+    "`platform_player_id` values in total, repeats counted."
+)
+_LOOKUP_ORGANIZER = (
+    "The OPEN Code of the organizer whose links your platform player IDs "
+    "use. It must own or have granted your application. Required with "
+    "`platform_player_id`. It is checked whenever it is sent, also with "
+    "OPEN Codes only."
+)
+
+
+class PartnerRatingsLookupIn(Schema):
+    """The values of a partner's batch rating lookup, sent in a JSON body.
+
+    The count is checked before any value, so a body with too many values
+    is refused without reading each one. No message repeats a value.
+    """
+
+    player: list[str] = Field(default_factory=list, description=_LOOKUP_PLAYER)
+    platform_player_id: list[PlatformPlayerId] = Field(
+        default_factory=list, description=_LOOKUP_PLATFORM_PLAYER_ID
+    )
+    organizer: str | None = Field(default=None, description=_LOOKUP_ORGANIZER)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _count(cls, data: object) -> object:
+        # ninja hands a Schema its input wrapped in a DjangoGetter.
+        raw = data._obj if isinstance(data, DjangoGetter) else data
+        if not isinstance(raw, dict):
+            return data
+        total = sum(
+            len(value)
+            for value in (raw.get("player"), raw.get("platform_player_id"))
+            if isinstance(value, list)
+        )
+        problem = partner_ratings_count_problem(total)
+        if problem is not None:
+            raise PydanticCustomError(*problem)
+        return data
 
 
 class PartnerRatingResultOut(Schema):

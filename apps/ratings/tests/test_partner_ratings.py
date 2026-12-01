@@ -182,8 +182,9 @@ class Scene:
             )
 
 
-@pytest.fixture
-def scene() -> Scene:
+def make_scene() -> Scene:
+    """A verified Organizer, its member, a read-only application it
+    granted, and an adult Player with ratings in three formats."""
     organizer = verified_organizer()
     application = approved_application(ScopeSet.READ_ONLY)
     OrganizerApplicationGrantFactory.create(
@@ -206,6 +207,11 @@ def scene() -> Scene:
         application=application,
         player=player,
     )
+
+
+@pytest.fixture
+def scene() -> Scene:
+    return make_scene()
 
 
 def _expected_ratings(player: Player) -> dict[str, Any]:
