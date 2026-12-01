@@ -15,7 +15,10 @@ from apps.events.tests.factories import EventFactory
 from apps.matches.models import FlagReason, MatchFlag, MatchStatus
 from apps.matches.tests.factories import MatchFactory, void_for_test
 from apps.partners.models import PartnerApplication
-from apps.partners.tests.factories import approved_application
+from apps.partners.tests.factories import (
+    OrganizerApplicationGrantFactory,
+    approved_application,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -36,10 +39,14 @@ def _token(application: PartnerApplication) -> str:
 
 def test_a_voided_match_is_not_held_and_is_listed_as_unheld() -> None:
     application = approved_application()
+    event = EventFactory.create()
+    OrganizerApplicationGrantFactory.create(
+        organizer=event.organizer, application=application
+    )
     own = MatchFactory.create(
         by_application=True,
         submitted_by_application=application,
-        event=EventFactory.create(),
+        event=event,
     )
     other = MatchFactory.create()
     MatchFlag.objects.create(
