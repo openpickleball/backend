@@ -25,9 +25,10 @@ and grants the requested Scope Set or a narrower one. It sets
 ``is_sandbox`` to False. An application with no owning Organizer is a
 platform (``is_platform``) and needs two different moderators: the first
 records a pending first approval, and a second, naming the same Scope
-Set, completes it. On an approved application, approval only widens its
-Scope Set, by the same rule; the application keeps its current set
-meanwhile. The sandbox check (#74) is not a condition yet.
+Set, completes it, while the first moderator still may review it (else
+``ApprovalRefused``: reject it, then approve again). On an approved
+application, approval only widens its Scope Set, by the same rule; the
+application keeps its current set meanwhile. The sandbox check (#74) is not a condition yet.
 
 Suspension can be undone; revocation is permanent. Both end every token
 of the application at once (``revoke_tokens``), and ``is_approved`` turns
@@ -145,6 +146,7 @@ OWNER_PROBLEM = (
 FIRST_SCOPE_SET_DIFFERS = (
     "The second approval must name the same Scope Set as the first."
 )
+FIRST_STALE = "The first approval no longer counts. Reject it, then approve again."
 NARROWER_BY_APPROVAL = (
     "Approval only widens a Scope Set. Use set Scope Set to narrow it."
 )
@@ -212,6 +214,8 @@ def approve_application(
                     raise NotAllowedToReview(SAME_MODERATOR)
                 if locked.first_approved_scope_set != granted:
                     raise ApprovalRefused(FIRST_SCOPE_SET_DIFFERS)
+                if not _first_still_counts(locked):
+                    raise ApprovalRefused(FIRST_STALE)
                 stage = ApprovalStage.FINAL
             else:
                 stage = ApprovalStage.SINGLE
@@ -548,15 +552,45 @@ def _check_actor(actor: "_User | AnonymousUser") -> "_User":
     """
     if not getattr(actor, "is_authenticated", False) or actor.pk is None:
         raise NotAllowedToReview(NOT_ALLOWED)
-    fresh = get_user_model().objects.filter(pk=actor.pk).first()
+    fresh = _reviewer(actor.pk)
+    if fresh is None:
+        raise NotAllowedToReview(NOT_ALLOWED)
+    return fresh
+
+
+def _reviewer(pk: Any) -> "_User | None":
+    """The Account ``pk``, loaded again, when it is active with the review
+    permission and MFA; else None."""
+    fresh = get_user_model().objects.filter(pk=pk).first()
     if (
         fresh is None
         or not fresh.is_active
         or not fresh.has_perm(REVIEW_PERMISSION)
         or not has_mfa(fresh)
     ):
-        raise NotAllowedToReview(NOT_ALLOWED)
+        return None
     return fresh
+
+
+def _first_still_counts(locked: PartnerApplication) -> bool:
+    """Whether the pending first approval's moderator still may review it:
+    active, with the permission and MFA, and not now its owner or a member
+    of its owning Organizer. Under the application lock."""
+    first = _reviewer(locked.first_approved_by_id)
+    return first is not None and not _conflicts(locked, first)
+
+
+def _conflicts(locked: PartnerApplication, account: "_User") -> bool:
+    """Whether ``account`` owns ``locked`` or is a member, in any role, of
+    its owning Organizer."""
+    if locked.user_id == account.pk:
+        return True
+    return (
+        locked.organizer_id is not None
+        and OrganizerMember.objects.filter(
+            organizer_id=locked.organizer_id, account_id=account.pk
+        ).exists()
+    )
 
 
 def _lock(application: PartnerApplication, account: "_User") -> PartnerApplication:
@@ -566,14 +600,7 @@ def _lock(application: PartnerApplication, account: "_User") -> PartnerApplicati
     the first's writes (a platform's two approvals included).
     """
     locked = PartnerApplication.objects.select_for_update().get(pk=application.pk)
-    if locked.user_id == account.pk:
-        raise NotAllowedToReview(CONFLICT)
-    if (
-        locked.organizer_id is not None
-        and OrganizerMember.objects.filter(
-            organizer_id=locked.organizer_id, account_id=account.pk
-        ).exists()
-    ):
+    if _conflicts(locked, account):
         raise NotAllowedToReview(CONFLICT)
     return locked
 
