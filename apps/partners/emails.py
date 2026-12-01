@@ -66,7 +66,11 @@ def send_approval_email(application_pk: int) -> None:
             .filter(pk=application_pk)
             .first()
         )
-        if application is None or not application.is_approved:
+        if (
+            application is None
+            or not application.is_approved
+            or application.approved_at is None
+        ):
             return
         owner = application.user
         if owner is None or not owner.is_active or is_deleted_email(owner.email):
