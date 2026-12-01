@@ -6,7 +6,8 @@
 - the Account's sessions (each ``UserSession`` row and the Django session
   it names, the app client's token session included), allauth's
   ``EmailAddress`` rows, MFA authenticators, accepted agreement rows,
-  OAuth tokens and grants issued to it, its data export (ADR 0051), the
+  OAuth tokens and grants issued to it, its data export (ADR 0051), its
+  in-app notifications and push subscriptions (ADR 0075), the
   Organizer Reports it filed (an open one is closed first, with an Audit
   Event), the Organizer and Club Invites addressed to its addresses or
   sent by it (#229, #230), queued emails to its addresses, and the admin
@@ -107,6 +108,9 @@ from apps.clubs.reports import delete_reporter_reports
 from apps.clubs.verification_requests import blank_free_text
 from apps.emails.models import QueuedEmail
 from apps.exports.services import delete_exports_for
+from apps.notifications.services import (
+    delete_for_account as delete_notifications_for,
+)
 from apps.platform_links.services import delete_links_for_player
 from apps.players.models import NameFormat, Player, PlayerPrivacy, Visibility
 
@@ -226,6 +230,7 @@ def delete_account(
         # A build holds the Account FOR KEY SHARE, so it committed before
         # the Account lock above; its email is deleted with the rest.
         delete_exports_for(locked.pk)
+        delete_notifications_for(locked.pk)
         _delete_invites(locked, addresses)
         _delete_queued_emails(addresses)
         _delete_log_entries(locked, log_targets)

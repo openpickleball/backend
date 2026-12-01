@@ -170,3 +170,10 @@ def sweep_notifications() -> None:
     PushSubscription.objects.filter(
         last_used_at__lt=now - timedelta(days=settings.PUSH_SUBSCRIPTION_UNUSED_DAYS)
     ).delete()
+
+
+def delete_for_account(account_id: int) -> None:
+    """Delete the Account's notifications and push subscriptions (Account
+    deletion, ADR 0048). A kept Account row keeps neither."""
+    Notification.objects.filter(account_id=account_id).delete()
+    PushSubscription.objects.filter(account_id=account_id).delete()

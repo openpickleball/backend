@@ -364,6 +364,13 @@
             "title": "Mfa Methods",
             "type": "array"
           },
+          "notifications": {
+            "items": {
+              "$ref": "#/components/schemas/ExportNotificationOut"
+            },
+            "title": "Notifications",
+            "type": "array"
+          },
           "oauth": {
             "items": {
               "$ref": "#/components/schemas/ExportOAuthRecordOut"
@@ -415,6 +422,13 @@
                 "type": "null"
               }
             ]
+          },
+          "push_subscriptions": {
+            "items": {
+              "$ref": "#/components/schemas/ExportPushSubscriptionOut"
+            },
+            "title": "Push Subscriptions",
+            "type": "array"
           },
           "rating_history": {
             "items": {
@@ -485,6 +499,8 @@
           "partner_applications",
           "platform_player_links",
           "oauth",
+          "notifications",
+          "push_subscriptions",
           "audit_events"
         ],
         "title": "DataExportOut",
@@ -1238,6 +1254,52 @@
         "title": "ExportMatchOut",
         "type": "object"
       },
+      "ExportNotificationOut": {
+        "description": "One in-app notification (ADR 0075).",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "match": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Match's OPEN Code, or null for a data export notice.",
+            "title": "Match"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          }
+        },
+        "required": [
+          "kind",
+          "match",
+          "created_at",
+          "read_at"
+        ],
+        "title": "ExportNotificationOut",
+        "type": "object"
+      },
       "ExportOAuthRecordOut": {
         "description": "An OAuth token or grant issued to the Account, never its value.",
         "properties": {
@@ -1519,6 +1581,32 @@
           "created_at"
         ],
         "title": "ExportPlatformPlayerLinkOut",
+        "type": "object"
+      },
+      "ExportPushSubscriptionOut": {
+        "description": "One device's push subscription (ADR 0075): only its push service's\nhost and its times, never the endpoint or the keys.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "title": "Last Used At",
+            "type": "string"
+          },
+          "service_host": {
+            "title": "Service Host",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service_host",
+          "created_at",
+          "last_used_at"
+        ],
+        "title": "ExportPushSubscriptionOut",
         "type": "object"
       },
       "ExportRatingHistoryItemOut": {
