@@ -167,6 +167,11 @@ def register(
 
 
 def _update(row: PushSubscription, values: dict[str, object]) -> None:
+    """Refresh ``row`` from a new registration. Another Account taking the
+    browser over starts the row afresh, so the first Account's
+    ``created_at`` never shows in the second's data export."""
+    if row.account_id != values["account_id"]:
+        row.created_at = values["last_used_at"]  # type: ignore[assignment]
     for name, value in values.items():
         setattr(row, name, value)
     row.save(
@@ -176,6 +181,7 @@ def _update(row: PushSubscription, values: dict[str, object]) -> None:
             "endpoint",
             "p256dh",
             "auth",
+            "created_at",
             "last_used_at",
         ]
     )
