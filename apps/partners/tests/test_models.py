@@ -29,7 +29,8 @@ def approver() -> "_User":
 
 
 def _approve(application: PartnerApplication, approver: "_User") -> None:
-    """Approve as #29's service will: an explicit update_fields save."""
+    """Approve as the approval service writes it: an explicit update_fields
+    save, without the service's checks (test only)."""
     application.approved_at = timezone.now()
     application.approved_by = approver
     application.save(update_fields=["approved_at", "approved_by"])

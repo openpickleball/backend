@@ -3,6 +3,7 @@
 - Status: Proposed
 - Amended by: [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (the verified Organizer is the only trusted submitter: club authority and the Club Application Grant are gone, an application also acts for an Organizer that granted it an Organizer Application Grant, a match with a Club needs an Event and the Club's Club Organizer Grant to its Organizer, and a Club admin no longer changes matches)
 - Amended by: [ADR 0043](0043-mfa-totp-and-recovery-codes.md) (a member's event authority also needs MFA on the member's Account)
+- Amended by: [ADR 0064](0064-organizer-and-application-vetting.md), amendment for issue #29 (an application counts only while approved and neither suspended nor revoked)
 - Date: 2026-11-15
 
 ## Context
@@ -29,7 +30,7 @@ Once #26 lands, a match that a permitted Organizer, Club, or application submits
 - A near duplicate is not tied to the submitter's own Club or Event. Any permitted submitter, for example a match manager at one Club, can send the players and date of another Club's or Event's match with other scores. That match is then held from counting until moderator review (ADR 0011). This narrows the risk ADR 0011 left to #79 to permitted submitters but does not remove it. #40 (review) and #26 or #44 (refining the hold) carry the rest.
 - Any permitted submitter can still learn from a 409 that a match with given players, date, and scores exists (ADR 0011). A refused submitter cannot.
 - Changing a match needs only one authority (Event or Club), while creating one with both needs both. #26 must call `can_change_match` from its change service.
-- Only #29's service will write approval. Until it lands, tests approve an application through a test-only helper.
+- Only #29's service will write approval. Until it lands, tests approve an application through a test-only helper. (It has landed: `apps.partners.approval` writes approval, and an application counts only while approved and neither suspended nor revoked. Tests still use the helper where approval is not what they test.)
 
 ## Alternatives considered
 
