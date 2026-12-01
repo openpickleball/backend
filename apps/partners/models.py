@@ -40,6 +40,11 @@ REVIEW_FIELDS = (
     "suspended_at",
     "revoked_at",
 )
+# Left out of a full save of an existing application: the review fields,
+# and is_sandbox, which approval sets (a stale copy must not put an
+# approved application back in the sandbox: the owner's MFA rule in
+# apps.accounts.mfa reads it).
+_NOT_IN_FULL_SAVE = (*REVIEW_FIELDS, "is_sandbox")
 # The permission to approve, reject, suspend, unsuspend, and revoke an
 # application and set its Scope Set (the Moderator group holds it).
 REVIEW_PERMISSION = "partners.review_partnerapplication"
@@ -322,8 +327,11 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         A full save of an existing application writes every loaded field
         except the review fields (``REVIEW_FIELDS``: ``approved_at``,
         ``approved_by``, ``scope_set``, the first approval, suspension, and
-        revocation), so an instance loaded before a review cannot write
-        the old value back (a stale copy cannot unsuspend or un-revoke).
+        revocation) and ``is_sandbox``, which approval sets, so an instance
+        loaded before a review cannot write the old value back (a stale
+        copy cannot unsuspend, un-revoke, or put an approved application
+        back in the sandbox). Write ``is_sandbox`` on an existing row only
+        through ``update_fields``.
         A new application must start unapproved, with no Scope Set and no
         review field set, so a copy of an approved, suspended, or revoked
         one is refused before any write. A new application is always inserted:
@@ -387,7 +395,7 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
                 for field in self._meta.concrete_fields
                 if not field.primary_key
                 and field.attname not in deferred
-                and field.name not in REVIEW_FIELDS
+                and field.name not in _NOT_IN_FULL_SAVE
                 and not (keep_secret and field.name == "client_secret")
             ]
         super().save(*args, **kwargs)
