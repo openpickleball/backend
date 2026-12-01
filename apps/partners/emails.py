@@ -10,9 +10,10 @@ The callback reads the application and its owner Account again and
 queues the email (``templates/partners/email/application_approved_*``)
 through ``apps.emails.services.queue_email`` to the owner's login
 address. It sends nothing to a missing or inactive owner, or to a
-deletion's placeholder address. The email names the application's
-``client_id``, the Scope Set granted, and the time in UTC to the minute:
-never the application's name, purpose, secret, or a link. A failure is
+deletion's placeholder address, nor when the application may no longer
+act (``is_approved``: a suspension or revocation committed first). The
+email names the application's ``client_id``, the Scope Set granted, and
+the time in UTC to the minute: never the application's name, purpose, secret, or a link. A failure is
 logged with the application's row id and the error class only, and never
 fails the approval, which has already committed.
 """
@@ -53,8 +54,9 @@ def send_approval_email(application_pk: int) -> None:
     """Queue the approval email (an on_commit callback of the approval).
 
     Reads the application and its owner again. Sends nothing when either
-    is gone, the application is no longer approved, or the owner is
-    inactive or has a deletion's placeholder address.
+    is gone, the application may not act now (not approved, suspended, or
+    revoked: ``is_approved``), or the owner is inactive or has a
+    deletion's placeholder address.
     """
     from apps.partners.models import PartnerApplication
 
@@ -64,7 +66,7 @@ def send_approval_email(application_pk: int) -> None:
             .filter(pk=application_pk)
             .first()
         )
-        if application is None or application.approved_at is None:
+        if application is None or not application.is_approved:
             return
         owner = application.user
         if owner is None or not owner.is_active or is_deleted_email(owner.email):
