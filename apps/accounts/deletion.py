@@ -396,22 +396,31 @@ def _delete_oauth_rows(account: "_User") -> None:
 def _clear_application_contacts(account: "_User") -> None:
     """Clear the security contact address and the purpose (personal data,
     #29) of every Partner Application the Account owns, and close its open
-    production access request (#430: the owner can no longer ask). The
-    applications stay (decision 4 on #116). Each row is locked ``FOR
-    UPDATE`` by id, after the Account, as the approval service locks an
-    application."""
+    production access request (#430: the owner can no longer ask). Clear
+    the name too of one that was never approved (#430, the owner's
+    decision of 2026-12-01); an approved one keeps it. The applications
+    stay (decision 4 on #116). Each row is locked ``FOR UPDATE`` by id,
+    after the Account, as the approval service locks an application."""
     model: Any = get_application_model()
     fields = ["security_contact_email", "purpose", "production_requested_at"]
     for application in (
         model._default_manager.select_for_update()
         .filter(user_id=account.pk)
-        .only("pk", *fields)
+        .only("pk", "name", "approved_at", "is_sandbox", *fields)
         .order_by("pk")
     ):
         application.security_contact_email = ""
         application.purpose = ""
         application.production_requested_at = None
-        application.save(update_fields=fields)
+        written = list(fields)
+        # "Ever approved" must survive a revocation, which clears
+        # approved_at: only a completed approval sets is_sandbox to False,
+        # and nothing sets it back (a full save leaves it out, the admin
+        # shows it read-only), so either marker means it was approved.
+        if application.approved_at is None and application.is_sandbox:
+            application.name = ""
+            written.append("name")
+        application.save(update_fields=written)
 
 
 def _delete_invites(account: "_User", addresses: set[str]) -> None:

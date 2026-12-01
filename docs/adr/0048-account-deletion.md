@@ -8,6 +8,7 @@
 - Amended by: [ADR 0083](0083-interim-platform-player-links.md) (deletion also deletes the Player's platform player links, under the Player lock, with no event of their own; a member who confirmed a link that still exists keeps a cleared Account row)
 - Amended by: [ADR 0070](0070-derive-the-legal-name.md) (no legal name is stored, so deletion clears none: it sets the first and last name to NULL, and the derived legal name is then empty)
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#29: deletion also clears the security contact address and purpose of each Partner Application the Account owns; a moderator who recorded a platform's first approval keeps a cleared Account row, `PartnerApplication.first_approved_by`)
+- Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#430: deletion also closes each owned Partner Application's open production access request, and clears its name when it was never approved; an approved application, even one revoked since, keeps its name, read from `approved_at` or `is_sandbox` False, which only a completed approval sets)
 - Date: 2026-11-26
 
 ## Context
