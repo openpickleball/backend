@@ -113,6 +113,7 @@ from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
 from ninja.pagination import paginate
 from ninja.params import FormEx, P
+from ninja.params.functions import Query as QueryParam
 
 from apps.events.models import Event
 from apps.matches import results_files, workflow
@@ -129,6 +130,9 @@ from apps.matches.partner_reads import (
     PARTNER_EXTERNAL_ID_FILTER_MAX,
     ExternalIdFilter,
     PartnerMatchPagination,
+    PartnerMatchStatus,
+    check_external_id_count,
+    filter_held,
     own_matches,
     partner_matches,
     partner_matches_out,
@@ -1058,31 +1062,25 @@ def get_partner_match(request: HttpRequest, code: MatchCode) -> SubmittedMatchOu
     return out
 
 
-class PartnerMatchesQuery(Schema):
-    """The filters of ``list_partner_matches``. Each list filter may be
-    repeated (``?status=pending&status=disputed``), and a match in any of
-    its values is listed. Different filters combine: a match must pass
-    each one given."""
-
-    external_id: ExternalIdFilter = Field(
-        default_factory=list,
-        description=(
-            "Your external IDs. Repeat it, up to "
-            f"{PARTNER_EXTERNAL_ID_FILTER_MAX} times, to list the matches "
-            "with any of them, voided ones and their corrections included."
-        ),
-    )
-    status: list[MatchStatus] = Field(
-        default_factory=list,
-        description="Repeat it to list matches in any of several statuses.",
-    )
-    held: bool | None = Field(
-        None,
-        description=(
-            "true lists only matches a possible duplicate holds from counting, "
-            "false only matches none holds."
-        ),
-    )
+# The list's filters are separate query parameters, not one schema, so a
+# refused value is reported at its own name (``query.status.1``), like
+# every other query parameter.
+_EXTERNAL_ID_DESCRIPTION = (
+    "Your external IDs. Repeat it, up to "
+    f"{PARTNER_EXTERNAL_ID_FILTER_MAX} times, to list the matches with any "
+    "of them, voided ones and their corrections included."
+)
+_STATUS_DESCRIPTION = (
+    "A match status: pending, confirmed, disputed, or voided. Repeat it to "
+    "list matches in any of several statuses."
+)
+_HELD_DESCRIPTION = (
+    "true lists only matches a possible duplicate holds from counting, "
+    "false only matches none holds."
+)
+_EXTERNAL_ID_QUERY = QueryParam(None, description=_EXTERNAL_ID_DESCRIPTION)
+_STATUS_QUERY = QueryParam(None, description=_STATUS_DESCRIPTION)
+_HELD_QUERY = QueryParam(None, description=_HELD_DESCRIPTION)
 
 
 @partner_router.get(
@@ -1094,24 +1092,29 @@ class PartnerMatchesQuery(Schema):
 )
 @paginate(PartnerMatchPagination)
 def list_partner_matches(
-    request: HttpRequest, filters: Query[PartnerMatchesQuery]
+    request: HttpRequest,
+    external_id: ExternalIdFilter = _EXTERNAL_ID_QUERY,
+    status: list[PartnerMatchStatus] | None = _STATUS_QUERY,
+    held: bool | None = _HELD_QUERY,
 ) -> QuerySet[Match]:
     """The matches your application submitted, newest first, in any
     status.
 
     Filter by your external IDs, by status, and by whether a possible
-    duplicate holds the match. Only your application's own submissions
-    are listed: a match your submission confirmed as a pending match the
-    players reported themselves is not one.
+    duplicate holds the match. Each list filter may be repeated
+    (`?status=pending&status=disputed`), and a match with any of its
+    values is listed. Different filters combine: a match must pass each
+    one given. Only your application's own submissions are listed: a
+    match your submission confirmed as a pending match the players
+    reported themselves is not one.
     """
+    check_external_id_count(external_id)
     application = partner_application(request)
     matches = own_matches(application)
-    if filters.external_id:
-        matches = matches.filter(external_id__in=filters.external_id)
-    if filters.status:
-        matches = matches.filter(status__in=filters.status)
-    if filters.held is True:
-        matches = matches.filter(workflow.held_condition())
-    elif filters.held is False:
-        matches = matches.exclude(workflow.held_condition())
+    if external_id:
+        matches = matches.filter(external_id__in=external_id)
+    if status:
+        matches = matches.filter(status__in=status)
+    if held is not None:
+        matches = filter_held(matches, held=held)
     return matches.order_by("-created_at", "-pk")

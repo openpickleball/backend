@@ -4118,50 +4118,6 @@
         "title": "ParticipantOut",
         "type": "object"
       },
-      "PartnerMatchesQuery": {
-        "description": "The filters of ``list_partner_matches``. Each list filter may be\nrepeated (``?status=pending&status=disputed``), and a match in any of\nits values is listed. Different filters combine: a match must pass\neach one given.",
-        "properties": {
-          "external_id": {
-            "description": "Your external IDs. Repeat it, up to 100 times, to list the matches with any of them, voided ones and their corrections included.",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 100,
-            "title": "External Id",
-            "type": "array"
-          },
-          "held": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "true lists only matches a possible duplicate holds from counting, false only matches none holds.",
-            "title": "Held"
-          },
-          "status": {
-            "description": "Repeat it to list matches in any of several statuses.",
-            "items": {
-              "description": "Where a Match is in confirmation.\n\nOnly ``record_match`` (the initial status) and the services in\n``apps.matches.workflow`` set it.",
-              "enum": [
-                "pending",
-                "confirmed",
-                "disputed",
-                "voided"
-              ],
-              "title": "MatchStatus",
-              "type": "string"
-            },
-            "title": "Status",
-            "type": "array"
-          }
-        },
-        "title": "PartnerMatchesQuery",
-        "type": "object"
-      },
       "PartnerRecordOut": {
         "description": "The player's record with one partner, in counted doubles matches.\n\nEvery doubles match counts, whatever its rating format.",
         "properties": {
@@ -13144,7 +13100,7 @@
     },
     "/api/v1/partner/matches": {
       "get": {
-        "description": "The matches your application submitted, newest first, in any\nstatus.\n\nFilter by your external IDs, by status, and by whether a possible\nduplicate holds the match. Only your application's own submissions\nare listed: a match your submission confirmed as a pending match the\nplayers reported themselves is not one.",
+        "description": "The matches your application submitted, newest first, in any\nstatus.\n\nFilter by your external IDs, by status, and by whether a possible\nduplicate holds the match. Each list filter may be repeated\n(`?status=pending&status=disputed`), and a match with any of its\nvalues is listed. Different filters combine: a match must pass each\none given. Only your application's own submissions are listed: a\nmatch your submission confirmed as a pending match the players\nreported themselves is not one.",
         "operationId": "list_partner_matches",
         "parameters": [
           {
@@ -13153,35 +13109,48 @@
             "name": "external_id",
             "required": false,
             "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "Your external IDs. Repeat it, up to 100 times, to list the matches with any of them, voided ones and their corrections included.",
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 100,
-              "title": "External Id",
-              "type": "array"
+              "title": "External Id"
             }
           },
           {
-            "description": "Repeat it to list matches in any of several statuses.",
+            "description": "A match status: pending, confirmed, disputed, or voided. Repeat it to list matches in any of several statuses.",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "description": "Repeat it to list matches in any of several statuses.",
-              "items": {
-                "description": "Where a Match is in confirmation.\n\nOnly ``record_match`` (the initial status) and the services in\n``apps.matches.workflow`` set it.",
-                "enum": [
-                  "pending",
-                  "confirmed",
-                  "disputed",
-                  "voided"
-                ],
-                "title": "MatchStatus",
-                "type": "string"
-              },
-              "title": "Status",
-              "type": "array"
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "pending",
+                      "confirmed",
+                      "disputed",
+                      "voided"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A match status: pending, confirmed, disputed, or voided. Repeat it to list matches in any of several statuses.",
+              "title": "Status"
             }
           },
           {

@@ -33,12 +33,13 @@ from django.db.models import (
 )
 from django.http import HttpRequest
 from ninja import Field, Schema
+from ninja.errors import ValidationError as NinjaValidationError
 from ninja.pagination import LimitOffsetPagination
-from pydantic import BeforeValidator
+from pydantic import WithJsonSchema
 
-from apps.matches.models import Match, MatchParticipant
-from apps.matches.schemas import _at_most
+from apps.matches.models import Match, MatchParticipant, MatchStatus
 from apps.matches.submission_format import (
+    ExternalId,
     PlayerRefOut,
     SubmittedMatchOut,
     submitted_match_out,
@@ -51,6 +52,9 @@ if TYPE_CHECKING:
     from apps.partners.models import PartnerApplication
 
 PARTNER_PAGE_SIZE = 20
+PARTNER_MAX_PAGE_SIZE = 100
+# Postgres takes a bigint OFFSET: a larger one would fail in the database.
+PARTNER_MAX_OFFSET = 2**63 - 1
 # The bulk endpoint's limit (#72): a platform re-checks one bulk request's
 # matches with one read.
 PARTNER_EXTERNAL_ID_FILTER_MAX = 100
@@ -58,16 +62,34 @@ EXTERNAL_ID_FILTER_MESSAGE = (
     f"Enter at most {PARTNER_EXTERNAL_ID_FILTER_MAX} external IDs."
 )
 
-ExternalIdFilter = Annotated[
-    list[str],
-    BeforeValidator(
-        _at_most(PARTNER_EXTERNAL_ID_FILTER_MAX, EXTERNAL_ID_FILTER_MESSAGE)
-    ),
-    Field(json_schema_extra={"maxItems": PARTNER_EXTERNAL_ID_FILTER_MAX}),
+# Each value passes the submitted ``external_id``'s own rule (no control
+# character, not blank, no space at either end, at most 128 characters),
+# with the same fixed text, so a NUL never reaches Postgres. The count is
+# checked by ``check_external_id_count``: ninja reads a repeated query
+# parameter only when its type is a plain list.
+ExternalIdFilter = list[ExternalId] | None
+
+# A match status as a partner filters by it: the values only, so the
+# OpenAPI document shows no internal description of ``MatchStatus``.
+PartnerMatchStatus = Annotated[
+    MatchStatus,
+    WithJsonSchema({"type": "string", "enum": [str(v) for v in MatchStatus]}),
 ]
-PARTNER_MAX_PAGE_SIZE = 100
-# Postgres takes a bigint OFFSET: a larger one would fail in the database.
-PARTNER_MAX_OFFSET = 2**63 - 1
+
+
+def check_external_id_count(values: list[str] | None) -> None:
+    """Refuse more than ``PARTNER_EXTERNAL_ID_FILTER_MAX`` external IDs
+    with a fixed-text 422 on ``query.external_id``."""
+    if values is not None and len(values) > PARTNER_EXTERNAL_ID_FILTER_MAX:
+        raise NinjaValidationError(
+            [
+                {
+                    "loc": ("query", "external_id"),
+                    "type": "too_long",
+                    "msg": EXTERNAL_ID_FILTER_MESSAGE,
+                }
+            ]
+        )
 
 
 def partner_matches(application: "PartnerApplication") -> QuerySet[Match]:
@@ -107,6 +129,12 @@ def own_matches(application: "PartnerApplication") -> QuerySet[Match]:
     return partner_matches(application).filter(
         submitted_by_application_id=application.pk
     )
+
+
+def filter_held(matches: QuerySet[Match], *, held: bool) -> QuerySet[Match]:
+    """``matches`` a possible duplicate holds (``held``), or the others."""
+    condition = held_condition()
+    return matches.filter(condition) if held else matches.exclude(condition)
 
 
 def partner_matches_out(
