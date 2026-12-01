@@ -9,7 +9,8 @@ from factory.django import DjangoModelFactory
 from faker import Faker
 
 from apps.accounts.tests.factories import UserFactory
-from apps.clubs.tests.factories import OrganizerFactory
+from apps.clubs.models import MemberRole
+from apps.clubs.tests.factories import OrganizerFactory, OrganizerMemberFactory
 from apps.partners.models import (
     APPROVAL_FIELDS,
     REQUEST_FIELDS,
@@ -98,7 +99,8 @@ def reviewable_application(
     URI uses https, it has a security contact, and its partner accepted
     the sharing rules, and its owner asked for production access (an
     open request, written with ``open_request``). With no ``organizer`` it
-    is a platform; pass a verified Organizer for an Organizer-owned one.
+    is a platform; pass a verified Organizer for an Organizer-owned one,
+    whose owner is then made its admin member.
     Made-up data only.
     """
     kwargs.setdefault("user", UserFactory.create(mfa=True))
@@ -107,6 +109,15 @@ def reviewable_application(
     kwargs.setdefault("security_contact_email", _faker.safe_email())
     kwargs.setdefault("sharing_rules_accepted_at", timezone.now())
     application: PartnerApplication = PartnerApplicationFactory.create(**kwargs)
+    if application.organizer_id is not None and application.user_id is not None:
+        # The owner administers its owning Organizer (#430). mfa=False
+        # leaves the owner's MFA as the caller made it.
+        OrganizerMemberFactory.create(
+            organizer_id=application.organizer_id,
+            account_id=application.user_id,
+            role=MemberRole.ADMIN,
+            mfa=False,
+        )
     return open_request(application)
 
 

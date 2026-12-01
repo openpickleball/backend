@@ -28,8 +28,10 @@ Neither gives production access: only the approval service
   submitter, or fill an empty one, never narrow it (``InvalidScopeSet``).
   A raise goes back to review: it clears a pending first approval
   (``apps.partners.approval.clear_pending_first_approval``). A revoked or
-  suspended application, and an approved one that already holds the
-  requested set, get ``Conflict``. A request already open with no change
+  suspended application, one whose owner is no longer an admin member of
+  its owning Organizer (checked again under the Organizer's lock, #430),
+  and an approved one that already holds the requested set, get
+  ``Conflict``. A request already open with no change
   returns False and records nothing. Another Account's application and an unknown ``client_id``
   get ``NotFound``. The owner cannot edit registration data after
   registration: there is no operation for it.
@@ -38,7 +40,7 @@ Every message is fixed text that never repeats an input.
 
 Lock order: the Account first (``FOR NO KEY UPDATE`` in the register, so
 two registrations by one Account run in turn and the limit holds;
-``hold_active_account`` in the request), then, in the register, a named
+``hold_active_account`` in the request), then a named or owning
 Organizer row (``FOR NO KEY UPDATE``, so the admin and verified checks
 wait for a member change, verify, or unverify that holds it ``FOR
 UPDATE``), then the application row ``FOR UPDATE``: the same order as
@@ -114,6 +116,13 @@ NARROWER_REQUEST: Final = (
     "A request may only keep or widen the requested Scope Set, never narrow it."
 )
 NO_SCOPE_SET: Final = "Choose a Scope Set: read only or submitter."
+NOT_ORGANIZER_ADMIN: Final = (
+    "You are no longer an admin of this application's organizer, so it "
+    "cannot ask for production access."
+)
+ORGANIZER_CHANGED: Final = (
+    "The application's organizer changed while you asked. Try again."
+)
 MFA_NEEDED: Final = (
     "Set up two-factor authentication before asking for production access."
 )
@@ -253,17 +262,29 @@ def request_production_access(
     with transaction.atomic():
         if actor.pk is None or not hold_active_account(actor.pk):
             raise NotFound
-        locked = (
-            PartnerApplication.objects.select_for_update()
-            .filter(client_id=client_id, user_id=actor.pk)
-            .first()
-        )
+        own = PartnerApplication.objects.filter(client_id=client_id, user_id=actor.pk)
+        # The owning Organizer before the application, as registration and
+        # approval take them (#430): FOR NO KEY UPDATE waits for a member
+        # change, verify, or unverify, which hold it FOR UPDATE.
+        organizer_id = own.values_list("organizer_id", flat=True).first()
+        if organizer_id is not None:
+            list(
+                Organizer.objects.select_for_update(no_key=True)
+                .filter(pk=organizer_id)
+                .values_list("pk", flat=True)
+            )
+        locked = own.select_for_update().first()
         if locked is None:
             raise NotFound
+        if locked.organizer_id != organizer_id:
+            raise Conflict(ORGANIZER_CHANGED)
         if locked.revoked_at is not None:
             raise Conflict(REVOKED_MESSAGE)
         if locked.suspended_at is not None:
             raise Conflict(SUSPENDED_MESSAGE)
+        if organizer_id is not None and not _is_admin(actor.pk, organizer_id):
+            # The owner still administers its owning Organizer (#430).
+            raise Conflict(NOT_ORGANIZER_ADMIN)
         wanted = _wanted_scope_set(locked, requested_scope_set)
         if locked.approved_at is not None and locked.scope_set == wanted:
             raise Conflict(ALREADY_HELD)

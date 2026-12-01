@@ -21,7 +21,7 @@ from django.test.utils import CaptureQueriesContext
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
-from apps.clubs.models import MemberRole
+from apps.clubs.models import MemberRole, OrganizerMember
 from apps.clubs.tests.factories import (
     OrganizerFactory,
     OrganizerMemberFactory,
@@ -34,6 +34,7 @@ from apps.partners.registration import (
     ALREADY_HELD,
     LIMIT_MESSAGE,
     NARROWER_REQUEST,
+    NOT_ORGANIZER_ADMIN,
     ORGANIZER_NOT_VERIFIED,
     ORGANIZER_UNKNOWN,
     SUSPENDED_MESSAGE,
@@ -441,6 +442,9 @@ def _approved_read_only(account: User) -> str:
     application = PartnerApplication.objects.get(client_id=client_id)
     application.organizer = verified_organizer()
     application.save(update_fields=["organizer"])
+    OrganizerMemberFactory.create(
+        organizer=application.organizer, account=account, role=MemberRole.ADMIN
+    )
     approve_application(
         application,
         actor=reviewer(),
@@ -473,3 +477,18 @@ def test_a_suspended_application_gets_409() -> None:
 
     assert response.status_code == 409
     assert response.json()["message"] == SUSPENDED_MESSAGE
+
+
+def test_an_owner_no_longer_admin_of_its_organizer_gets_409() -> None:
+    account = _account(mfa=True)
+    organizer = verified_organizer()
+    OrganizerMemberFactory.create(
+        organizer=organizer, account=account, role=MemberRole.ADMIN
+    )
+    client_id = _register(account, organizer=organizer.public_code).json()["client_id"]
+    OrganizerMember.objects.filter(organizer=organizer, account=account).delete()
+
+    response = _requested(account, client_id)
+
+    assert response.status_code == 409
+    assert response.json()["message"] == NOT_ORGANIZER_ADMIN

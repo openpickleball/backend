@@ -15,7 +15,8 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
-from apps.clubs.tests.factories import verified_organizer
+from apps.clubs.models import MemberRole
+from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organizer
 from apps.partners.approval import ApprovalRefused, approve_application
 from apps.partners.models import PartnerApplication
 from apps.partners.registration import (
@@ -280,9 +281,13 @@ def test_an_owner_without_mfa_is_refused() -> None:
 def test_approval_grants_only_the_requested_set_or_narrower() -> None:
     """End to end: a read-only request cannot be approved as submitter."""
     owner: User = UserFactory.create(mfa=True)
+    organizer = verified_organizer()
+    OrganizerMemberFactory.create(
+        organizer=organizer, account=owner, role=MemberRole.ADMIN
+    )
     application = PartnerApplicationFactory.create(
         user=owner,
-        organizer=verified_organizer(),
+        organizer=organizer,
         requested_scope_set=ScopeSet.READ_ONLY,
         security_contact_email="security@example.org",
         sharing_rules_accepted_at=timezone.now(),

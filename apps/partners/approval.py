@@ -66,6 +66,7 @@ from apps.audit.admin_actions import REASON_MAX_LENGTH
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Organizer, OrganizerMember
+from apps.clubs.self_service import _is_admin
 from apps.partners.emails import send_approval_email
 from apps.partners.models import (
     REQUEST_FIELDS,
@@ -79,6 +80,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "NO_REQUEST",
+    "OWNER_NOT_ORGANIZER_ADMIN",
     "REVIEW_PERMISSION",
     "ApprovalOutcome",
     "ApprovalRefused",
@@ -159,6 +161,12 @@ ORGANIZER_NOT_VERIFIED = "The owning organizer is not verified."
 REDIRECT_NOT_HTTPS = "Every redirect URI must use https."
 NO_SECURITY_CONTACT = "The application has no security contact address."
 NO_SHARING_RULES = "The partner has not accepted the sharing rules."
+OWNER_NOT_ORGANIZER_ADMIN = (
+    "The owner account is no longer an admin of the owning organizer."
+)
+ORGANIZER_CHANGED = (
+    "The application's owning organizer changed during the review. Try again."
+)
 OWNER_PROBLEM = (
     "The owner account must exist, be active, and have two-factor authentication."
 )
@@ -210,7 +218,7 @@ def approve_application(
     reason = _check_reason(reason)
     account = _check_actor(actor)
     with transaction.atomic():
-        locked = _lock(application, account)
+        locked = _lock(application, account, with_organizer=True)
         if locked.revoked_at is not None:
             raise ApprovalRefused(REVOKED)
         if locked.suspended_at is not None:
@@ -361,7 +369,7 @@ def unsuspend_application(
     reason = _check_reason(reason)
     account = _check_actor(actor)
     with transaction.atomic():
-        locked = _lock(application, account)
+        locked = _lock(application, account, with_organizer=True)
         if locked.revoked_at is not None:
             raise ApprovalRefused(REVOKED)
         if locked.suspended_at is None:
@@ -575,6 +583,13 @@ def _approval_problem(
         return NO_SHARING_RULES
     if not _owner_ok(application):
         return OWNER_PROBLEM
+    if application.organizer_id is not None and (
+        application.user_id is None
+        or not _is_admin(application.user_id, application.organizer_id)
+    ):
+        # The owner still administers its owning Organizer (#430): admin
+        # role, active, MFA, no New Member Hold.
+        return OWNER_NOT_ORGANIZER_ADMIN
     return None
 
 
@@ -666,13 +681,43 @@ def _conflicts(locked: PartnerApplication, account: "_User") -> bool:
     )
 
 
-def _lock(application: PartnerApplication, account: "_User") -> PartnerApplication:
+def _lock(
+    application: PartnerApplication,
+    account: "_User",
+    *,
+    with_organizer: bool = False,
+) -> PartnerApplication:
     """Lock the row and refuse the owner and the owning Organizer's members.
 
     Under the lock, so concurrent calls run in turn and the second sees
     the first's writes (a platform's two approvals included).
+
+    ``with_organizer`` (approve and unsuspend, which check the owner's
+    admin membership and the Organizer's verification, #430) first locks
+    the owning Organizer ``FOR NO KEY UPDATE``, before the application:
+    the order Account deletion, member removal and role changes, verify,
+    unverify, registration, and the production request take (Organizer,
+    then application, or the Organizer alone), so none can deadlock with
+    it. It conflicts with the ``FOR UPDATE`` those changes take, so the
+    checks see what they committed. The Organizer is read from the
+    application before its lock; a change to it meanwhile is refused.
     """
+    organizer_id = None
+    if with_organizer:
+        organizer_id = (
+            PartnerApplication.objects.filter(pk=application.pk)
+            .values_list("organizer_id", flat=True)
+            .first()
+        )
+        if organizer_id is not None:
+            list(
+                Organizer.objects.select_for_update(no_key=True)
+                .filter(pk=organizer_id)
+                .values_list("pk", flat=True)
+            )
     locked = PartnerApplication.objects.select_for_update().get(pk=application.pk)
+    if with_organizer and locked.organizer_id != organizer_id:
+        raise ApprovalRefused(ORGANIZER_CHANGED)
     if _conflicts(locked, account):
         raise NotAllowedToReview(CONFLICT)
     return locked
