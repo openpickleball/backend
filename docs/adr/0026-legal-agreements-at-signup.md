@@ -23,9 +23,9 @@ This amends ADR 0017 and ADR 0022 (signup checks and holds more), and ADR 0009 (
 
 ## Consequences
 
-- Every Account made through signup from now on has a record of the version of each agreement it accepted, and when. Accounts made before this change, and Accounts made by staff or `createsuperuser`, have none. #237 asks every Account that has not accepted the current versions to accept them.
+- Every Account made through signup from now on has a record of the version of each agreement it accepted, and when. Accounts made before this change, and Accounts made by staff or `createsuperuser`, have none. The API holds every Account that has not accepted the current versions until it accepts them (#237, ADR 0082).
 - The web and Expo apps must send `accepted_terms: true` and `accepted_privacy: true` with every signup, after the player ticks the boxes that link to the published pages (openpickleball/frontend#197).
-- Publishing a new version on openpb.org needs the matching setting changed in the same release, or signup records the old number. Until #237 lands, a change of version does not ask existing players again.
+- Publishing a new version on openpb.org needs the matching setting changed in the same release, or signup records the old number. A change of version also asks existing players again: the API answers 403 `agreements_required` until they accept the new version (#237, ADR 0082).
 - The acceptance is personal data linked to an Account. The inventory lists it, and the data export (#39) must include it.
 
 ## Alternatives considered
