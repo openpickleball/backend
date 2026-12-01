@@ -34,8 +34,9 @@ security-sensitive (CLAUDE.md, hard rule 8).
   Players, never a platform player ID.
 - ``shared_platform_player_ids`` gives the application's own IDs for
   Players in a response to that application. It leaves out every Player
-  aged 13 to 17 and every Player whose birth year and month were
-  removed: they are left out of all partner sharing (ADR 0009).
+  under 18, every Player whose birth year and month were removed, and
+  every Player whose Account is inactive: they are left out of all
+  partner sharing (ADR 0009, ``apps.players.sharing``).
 - ``links_of_player`` is the data export's section (ADR 0051), and
   ``delete_links_for_player`` is Account deletion's step (ADR 0048).
 
@@ -77,8 +78,8 @@ from apps.matches.permissions import (
 )
 from apps.matches.submission_format import PlatformPlayerResolver
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
-from apps.players.age import is_minor
 from apps.players.models import Player
+from apps.players.sharing import shares_with_partners
 from apps.public_ids.codes import CodeType, normalize
 
 if TYPE_CHECKING:
@@ -499,10 +500,10 @@ def shared_platform_player_ids(
 
     Only that Organizer's confirmed ``organizer_confirmed`` links count,
     as in ``platform_player_resolver``: another Organizer on the same
-    application may link a Player under another ID. A Player aged 13 to
-    17, one whose birth year and month were removed, and one whose
-    Account is inactive are left out (ADR 0009), so the response shows no
-    platform player ID for them. One query
+    application may link a Player under another ID. A Player under 18,
+    one whose birth year and month were removed, and one whose Account is
+    inactive are left out (ADR 0009, ``apps.players.sharing``), so the
+    response shows no platform player ID for them. One query
     (``shared_platform_player_ids_by_organizer``).
     """
     shared = shared_platform_player_ids_by_organizer(
@@ -521,7 +522,8 @@ def shared_platform_player_ids_by_organizer(
     Each Organizer's own confirmed links count only for the Players listed
     under it, so a page of matches from many Organizers never shows one
     Organizer's link on another Organizer's match. The same Players are
-    left out.
+    left out, by ``apps.players.sharing.shares_with_partners`` applied to
+    the values this query reads.
     """
     wanted = {
         (organizer_id, player.pk)
@@ -544,14 +546,17 @@ def shared_platform_player_ids_by_organizer(
         "organizer_id",
         "player_id",
         "platform_player_id",
+        "player__account__is_active",
         "player__birth_year",
         "player__birth_month",
     )
     shared: dict[tuple[int, int], str] = {}
-    for organizer_id, player_id, platform_player_id, year, month in rows:
+    for organizer_id, player_id, platform_player_id, active, year, month in rows:
         if organizer_id is None or (organizer_id, player_id) not in wanted:
             continue
-        if year is None or month is None or is_minor(year, month):
+        if not shares_with_partners(
+            account_is_active=active, birth_year=year, birth_month=month
+        ):
             continue
         shared[(organizer_id, player_id)] = platform_player_id
     return shared

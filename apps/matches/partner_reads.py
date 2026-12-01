@@ -180,8 +180,8 @@ def partner_matches_out(
 
         def player_ref(participant: MatchParticipant) -> PlayerRefOut:
             player = participant.player
-            # A player whose code is hidden never gets a platform ID either:
-            # the link query leaves out only players aged 13 to 17.
+            # A player whose code is hidden never gets a platform ID; the
+            # link query applies the same rule (``apps.players.sharing``).
             if not shared_with_partners(player):
                 return PlayerRefOut(code=None, platform_player_id=None)
             return PlayerRefOut(
