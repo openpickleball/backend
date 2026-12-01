@@ -3,7 +3,8 @@ the daily retention sweep, on the default queue.
 
 ``send_push`` takes the notification row ids one notice callback or
 batch task made, groups them by Account (active Accounts only), and
-queues one ``deliver_push`` per device of each Account, so a batch of 50
+queues one ``deliver_push`` per device of each Account (with that
+Account's id), so a batch of 50
 matches sends a device one push. ``deliver_push`` sends that push and
 retries it alone, so a retry never sends to the other devices again.
 Arguments are row ids and fixed strings only, and neither task returns
@@ -52,21 +53,33 @@ def send_push(notification_ids: list[int]) -> None:
         for subscription_id in PushSubscription.objects.filter(
             account_id=account_id
         ).values_list("pk", flat=True):
-            deliver_push.delay(subscription_id, payload["kind"], payload["url"])
+            deliver_push.delay(
+                subscription_id, account_id, payload["kind"], payload["url"]
+            )
 
 
 def _deliver_push(
-    self: "Task[..., None]", subscription_id: int, kind: str, url: str
+    self: "Task[..., None]",
+    subscription_id: int,
+    account_id: int,
+    kind: str,
+    url: str,
 ) -> None:
     """Send one push to one device, retrying a failure that may pass.
 
-    A 404 or 410 deletes the subscription. Safe to run twice: a push is
-    shown again at worst, and a gone subscription is skipped.
+    Sent only while the row still belongs to ``account_id``, whose
+    notifications it carries, and that Account is active: the same
+    browser registering for another Account takes the row over, maybe
+    during a retry wait. A 404 or 410 deletes the subscription, only if
+    it is still that Account's. Safe to run twice: a push is shown again
+    at worst, and a gone subscription is skipped.
     """
     if not push_enabled():
         return
     subscription = (
-        PushSubscription.objects.filter(pk=subscription_id, account__is_active=True)
+        PushSubscription.objects.filter(
+            pk=subscription_id, account_id=account_id, account__is_active=True
+        )
         .only("pk", "endpoint", "p256dh", "auth")
         .first()
     )
@@ -78,7 +91,9 @@ def _deliver_push(
             "Push sent to subscription %s (%s).", subscription_id, attempt.status
         )
     elif attempt.outcome == push.Outcome.GONE:
-        PushSubscription.objects.filter(pk=subscription_id).delete()
+        PushSubscription.objects.filter(
+            pk=subscription_id, account_id=account_id
+        ).delete()
         logger.info(
             "Push subscription %s is gone (%s); deleted.",
             subscription_id,
