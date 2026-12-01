@@ -167,7 +167,10 @@ FIRST_SCOPE_SET_DIFFERS = (
     "change it, reject the first approval: that closes the request, and the "
     "owner asks again."
 )
-FIRST_STALE = "The first approval no longer counts. Reject it, then approve again."
+FIRST_STALE = (
+    "The first approval no longer counts. Reject it: that closes the "
+    "request, and the owner asks for production access again."
+)
 NARROWER_BY_APPROVAL = (
     "Approval only widens a Scope Set. Use set Scope Set to narrow it."
 )
