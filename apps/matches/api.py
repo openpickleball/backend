@@ -125,11 +125,13 @@ from apps.matches.models import (
     ResultsFile,
 )
 from apps.matches.pagination import HoldPagination, MatchHistoryPagination
+from apps.matches.partner_reads import partner_matches, partner_matches_out
 from apps.matches.permissions import (
     MatchActionDenied,
     MatchPermissionDenied,
     can_correct_as_player,
     can_manage_events,
+    can_submit_for_event,
     corrects_as_player,
     participant_player,
     settles_dispute,
@@ -147,12 +149,23 @@ from apps.matches.schemas import (
     with_match_details,
 )
 from apps.matches.services import MatchIssue, MatchValidationError, record_match
+from apps.matches.submission_format import (
+    UNKNOWN_EVENT_MESSAGE,
+    MatchSubmissionIn,
+    SubmittedMatchOut,
+    located,
+    record_submission,
+    resolve_submission,
+)
+from apps.partners.auth import PartnerAuth, partner_application
+from apps.partners.scopes import Scope
+from apps.platform_links.services import platform_player_resolver
 from apps.players.models import Player
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType, normalize
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import account_auth, require_step_up
-from config.throttling import account_throttle
+from config.throttling import account_throttle, partner_throttle
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -918,3 +931,95 @@ def get_results_file(request: HttpRequest, code: ResultsFileCode) -> ResultsFile
     if results_file.submission_batch.submitted_by_user_id != account.pk:
         raise Http404
     return results_file_out(results_file)
+
+
+# Partner match endpoints (#32), mounted at /api/v1/partner/.
+
+partner_router = Router(tags=["partner"])
+
+_PARTNER_SUBMIT_RESPONSES = {
+    200: SubmittedMatchOut,
+    201: SubmittedMatchOut,
+    403: ErrorResponse,
+    409: ErrorResponse,
+}
+_PARTNER_SUBMIT_OPENAPI = {
+    "responses": {
+        403: {
+            "description": (
+                "Code `forbidden`: your application may not submit a match for "
+                "this Event, or with this Club. The message never says which "
+                "rule refused it."
+            )
+        }
+    }
+}
+
+
+def _submission_event(code: str) -> Event:
+    """The Event a submission names, or a 422 on ``body.event``.
+
+    A malformed code and an unknown one get the same issue. Nothing else
+    in the body is read first.
+    """
+    canonical = normalize(code, CodeType.EVENT)
+    event = (
+        Event.objects.filter(public_code=canonical).first()
+        if canonical is not None
+        else None
+    )
+    if event is None:
+        raise MatchValidationError(
+            [MatchIssue("body.event", "unknown_event", UNKNOWN_EVENT_MESSAGE)]
+        )
+    return event
+
+
+@partner_router.post(
+    "/matches",
+    response=_PARTNER_SUBMIT_RESPONSES,
+    auth=PartnerAuth(scopes=[Scope.MATCHES_WRITE]),
+    throttle=partner_throttle,
+    operation_id="submit_partner_match",
+    openapi_extra=_PARTNER_SUBMIT_OPENAPI,
+)
+def submit_partner_match(
+    request: HttpRequest, payload: MatchSubmissionIn
+) -> Status[SubmittedMatchOut]:
+    """Submit one match in the open submission format, version 1.
+
+    A new match answers 201. Its status is `confirmed`, or `pending` while
+    the Event's Organizer is in its trial period. When your match is
+    already in OPEN as a pending match the players reported themselves,
+    with the same players, date, and scores, your submission confirms
+    that match instead and answers 200 with it as stored: its own
+    `external_id` (empty), no Event, and its players' team order. That
+    match is not your application's submission, so the reads do not list
+    it.
+
+    The checks run in this order: the body, then the Event (an unknown
+    Event is a 422 on `body.event`, and nothing else is checked), then
+    your application's authority for that Event (403 before any player,
+    Club, or platform player ID is looked up), then the players and the
+    Club (422), then the match itself (403, 422, or 409). A repeated
+    `external_id` is a 409 that names the earlier match.
+    """
+    application = partner_application(request)
+    event = _submission_event(payload.event)
+    if not can_submit_for_event(application, event):
+        raise MatchPermissionDenied
+    try:
+        resolved = resolve_submission(
+            payload, resolve_platform_player=platform_player_resolver(application)
+        )
+        with transaction.atomic():
+            recorded = record_submission(
+                payload, resolved, submitted_by_application=application
+            )
+    except MatchValidationError as error:
+        raise located(error, "body") from None
+    match = partner_matches(application).get(pk=recorded.match.pk)
+    (out,) = partner_matches_out(
+        application, [match], organizer_id=resolved.event.organizer_id
+    )
+    return Status(201 if recorded.created else 200, out)
