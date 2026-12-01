@@ -65,6 +65,7 @@ def test_rotation_moves_every_value_to_the_newest_key() -> None:
     assert out.getvalue().splitlines() == [
         "players.Player: 1 rows re-encrypted.",
         "exports.DataExport: 0 rows re-encrypted.",
+        "notifications.PushSubscription: 0 rows re-encrypted.",
         "mfa.Authenticator: 2 rows re-encrypted.",
     ]
     for token in _raw_tokens():
@@ -86,6 +87,39 @@ def test_rotation_moves_every_value_to_the_newest_key() -> None:
         assert _decrypts_with(new, stored)
 
 
+def test_rotation_moves_push_subscriptions_to_the_newest_key() -> None:
+    from apps.notifications.models import PushSubscription, endpoint_hash
+
+    endpoint = "https://fcm.googleapis.com/fcm/send/made-up-vexmoor"
+    old, new = _key(), _key()
+    with override_settings(FIELD_ENCRYPTION_KEYS=[old]):
+        PushSubscription.objects.create(
+            account=UserFactory.create(),
+            endpoint=endpoint,
+            endpoint_hash=endpoint_hash(endpoint),
+            p256dh="made-up-p256dh",
+            auth="made-up-auth",
+        )
+
+    out = StringIO()
+    with override_settings(FIELD_ENCRYPTION_KEYS=[new, old]):
+        call_command("reencrypt_fields", stdout=out)
+
+    assert "notifications.PushSubscription: 1 rows re-encrypted." in (
+        out.getvalue().splitlines()
+    )
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT endpoint, p256dh, auth FROM notifications_pushsubscription"
+        )
+        tokens = list(cursor.fetchone())
+    for token in tokens:
+        assert _decrypts_with(new, token)
+        assert not _decrypts_with(old, token)
+    with override_settings(FIELD_ENCRYPTION_KEYS=[new]):
+        assert PushSubscription.objects.get().endpoint == endpoint
+
+
 def test_output_holds_counts_only() -> None:
     PlayerFactory.create(**NAMES)
     out = StringIO()
@@ -97,6 +131,7 @@ def test_output_holds_counts_only() -> None:
     assert out.getvalue().splitlines() == [
         "players.Player: 1 rows re-encrypted.",
         "exports.DataExport: 0 rows re-encrypted.",
+        "notifications.PushSubscription: 0 rows re-encrypted.",
         "mfa.Authenticator: 0 rows re-encrypted.",
     ]
 
