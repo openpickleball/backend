@@ -95,6 +95,12 @@ The maintainer's decisions on #394, and the details the implementation set:
   - The request may raise the requested Scope Set from read-only to submitter, which goes back to review (a platform's pending first approval is cleared), and never narrows it. The owner cannot edit registration data after registration: there is no operation for it. Staff keep the admin's existing edits: the requested Scope Set, the owner and Organizer before review (#29), and the purpose and security contact only while empty.
   - `approve_application` sends the approval email after commit, through the email queue, on an approval only (not a platform's first approval), to the owner's login address, for the first approval and for a widening.
   - A self-registered application's owner Account is kept, cleared, at Account deletion, like any owner's (ADR 0048), so it cannot be hard-deleted. Deletion also closes the application's open request.
+- Amendment (#430, the owner's decisions of 2026-12-01 on the open questions of PR #448):
+  - The owner's admin membership of the owning Organizer (admin role, active, MFA, no New Member Hold) is checked again, under the Organizer's lock, at the production access request and at approval. An owner who no longer administers it cannot request production access (409), and the application cannot be approved, or unsuspended, for it.
+  - Naming an owning Organizer at registration gets ADR 0057's protections: a recent second factor step, a security notice to the Organizer's other admins, and an `oauth_app.register` Audit Event holding only the Organizer's OPEN Code and the requested Scope Set. A platform's registration gets none of them.
+  - The refusal of a stale platform first approval says that rejecting closes the request and the owner asks again, since a rejection closes the request.
+  - At Account deletion, an application's name is cleared only when it was never approved. An approved application keeps its name, even after a revocation.
+  - Applications made before this change start with no open request. Their owners request production access before approval.
 
 ## Consequences
 
