@@ -67,6 +67,7 @@ class NoticeKind(StrEnum):
     CLUB_GRANT_REMOVED = "club_grant_removed"
     APPLICATION_GRANT_ADDED = "application_grant_added"
     APPLICATION_GRANT_REMOVED = "application_grant_removed"
+    APPLICATION_REGISTERED = "application_registered"
     ORGANIZER_VERIFIED = "organizer_verified"
     ORGANIZER_UNVERIFIED = "organizer_unverified"
     MFA_REMOVED = "mfa_removed"
@@ -95,6 +96,10 @@ _SUMMARIES: Final[dict[NoticeKind, str]] = {
     ),
     NoticeKind.APPLICATION_GRANT_REMOVED: (
         "A partner application no longer has permission to act for organizer {code}."
+    ),
+    NoticeKind.APPLICATION_REGISTERED: (
+        "An admin registered a partner application owned by organizer {code}. "
+        "It gets no access until an OPEN moderator approves it."
     ),
     NoticeKind.ORGANIZER_VERIFIED: (
         "Organizer {code} was verified by an OPEN moderator. Matches its "

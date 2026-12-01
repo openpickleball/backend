@@ -10242,7 +10242,7 @@
         ]
       },
       "post": {
-        "description": "Register a Partner Application that you own.\n\nYour login address must be verified (403 otherwise). The application\nis a confidential client that gets tokens with client credentials. It\nstarts unapproved, in the sandbox: it gets no token until an OPEN\nmoderator approves it, after you ask for production access with\n`request_partner_production_access`. The answer holds the client\nsecret, once: store it now, since OPEN keeps only its hash and never\nshows it again. Sent with Cache-Control: no-store. 409 when you\nalready own as many applications that are not revoked as an Account\nmay register (5 by default).",
+        "description": "Register a Partner Application that you own.\n\nYour login address must be verified (403 otherwise). The application\nis a confidential client that gets tokens with client credentials. It\nstarts unapproved, in the sandbox: it gets no token until an OPEN\nmoderator approves it, after you ask for production access with\n`request_partner_production_access`. The answer holds the client\nsecret, once: store it now, since OPEN keeps only its hash and never\nshows it again. Sent with Cache-Control: no-store. Naming an\n`organizer` needs two-factor authentication (403 `mfa_required`) and a\nrecent two-factor step (403 `reauthentication_required`), checked\nbefore the Organizer is looked up; its other admins get an email that\nan application was registered for it. 409 when you\nalready own as many applications that are not revoked as an Account\nmay register (5 by default).",
         "operationId": "register_partner_application",
         "parameters": [],
         "requestBody": {

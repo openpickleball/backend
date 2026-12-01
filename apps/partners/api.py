@@ -55,7 +55,7 @@ from apps.partners.schemas import (
     registered_out,
 )
 from config.api_errors import ErrorResponse
-from config.auth import MFARequired, account_auth
+from config.auth import MFARequired, account_auth, require_step_up
 from config.throttling import account_throttle
 
 if TYPE_CHECKING:
@@ -182,11 +182,21 @@ def register_partner_application(
     moderator approves it, after you ask for production access with
     `request_partner_production_access`. The answer holds the client
     secret, once: store it now, since OPEN keeps only its hash and never
-    shows it again. Sent with Cache-Control: no-store. 409 when you
+    shows it again. Sent with Cache-Control: no-store. Naming an
+    `organizer` needs two-factor authentication (403 `mfa_required`) and a
+    recent two-factor step (403 `reauthentication_required`), checked
+    before the Organizer is looked up; its other admins get an email that
+    an application was registered for it. 409 when you
     already own as many applications that are not revoked as an Account
     may register (5 by default).
     """
     account = request_account(request)
+    if payload.organizer is not None:
+        # Naming an owning Organizer changes who acts for it: ADR 0057's
+        # order, MFA, then a recent step, then any lookup (#430).
+        if not has_mfa(account):
+            raise MFARequired
+        require_step_up(request)
     try:
         registered = registration.register_application(
             actor=account,

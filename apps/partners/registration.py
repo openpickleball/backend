@@ -18,8 +18,13 @@ Neither gives production access: only the approval service
   member of (with MFA, no New Member Hold, ``apps.clubs.self_service._is_admin``):
   an unknown or malformed code and one it may not manage get the same
   ``InvalidOrganizer`` text; one that is not verified gets its own.
-  Without one, the application is a platform. It records no Audit Event:
-  nothing it writes gives any authority.
+  Without one, the application is a platform. A registration that names
+  an Organizer gets ADR 0057's protections (#430): the API asks for a
+  recent second factor step first (``require_step_up``), and the service
+  records one ``oauth_app.register`` Audit Event and, after commit, a
+  security notice to the Organizer's other active admins. A platform's
+  registration records neither: it acts for no Organizer until one grants
+  it.
 - ``request_production_access``: the owner, with MFA (``MFANeeded``),
   opens a request (``production_requested_at``) and records one
   ``oauth_app.request`` Audit Event with the requested Scope Set and the
@@ -63,6 +68,13 @@ from apps.accounts.validators import normalize_email_address, normalized_email_e
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Organizer
+from apps.clubs.notices import (
+    ORGANIZER,
+    NoticeKind,
+    SecurityNotice,
+    account_ids,
+    schedule_notice,
+)
 from apps.clubs.self_service import _is_admin
 from apps.clubs.verification_requests import (
     NOTE_ALLOWED,
@@ -232,7 +244,37 @@ def register_application(
             client_secret=secret,
         )
         application.save()
+        if organizer is not None:
+            _record_owned_registration(account, application, organizer)
     return RegisteredApplication(application=application, client_secret=secret)
+
+
+def _record_owned_registration(
+    account: "_User", application: PartnerApplication, organizer: Organizer
+) -> None:
+    """ADR 0057's record of a change to who acts for an Organizer (#430):
+    one ``oauth_app.register`` Audit Event holding only the Organizer's
+    OPEN Code and the requested Scope Set, and, after commit, a security
+    notice to the Organizer's other active admins. In the registration's
+    transaction, under the Organizer's lock."""
+    record_event(
+        action=AuditAction.OAUTH_APP_REGISTER,
+        target=application,
+        actor=account,
+        after={
+            "organizer": organizer.public_code,
+            "requested_scope_set": application.requested_scope_set,
+        },
+    )
+    schedule_notice(
+        SecurityNotice(
+            kind=NoticeKind.APPLICATION_REGISTERED,
+            scope=ORGANIZER,
+            scope_id=organizer.pk,
+            code=organizer.public_code,
+            exclude=account_ids(account),
+        )
+    )
 
 
 def is_client_id(value: object) -> bool:
