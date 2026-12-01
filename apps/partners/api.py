@@ -287,9 +287,11 @@ def request_partner_production_access(
     which goes back to review (an approved application keeps its current
     Scope Set meanwhile); a narrower one is a 422. Asking again while
     the request is open changes nothing. 409 for a revoked or suspended
-    application, and for an approved one that already holds the Scope Set
-    it asks for. Another Account's application, or an unknown client ID,
-    is a 404.
+    application, for an Organizer-owned one whose owning Organizer you no
+    longer administer (removed, demoted, or in a New Member Hold), for one
+    whose Organizer changed while you asked (try again), and for an
+    approved one that already holds the Scope Set it asks for. Another
+    Account's application, or an unknown client ID, is a 404.
     """
     account = request_account(request)
     if not has_mfa(account):
