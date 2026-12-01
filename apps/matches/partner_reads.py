@@ -5,8 +5,9 @@ A partner sees a match in the open submission format's
 participants (with each Player's Account), and games, and annotated with
 two values computed in SQL:
 
-- ``partner_held``: an open possible duplicate flag holds it
-  (``workflow.held_condition``, the rule ``counted()`` applies). The
+- ``partner_held``: it is not voided, and an open possible duplicate
+  flag holds it (``workflow.held_condition``, the rule ``counted()``
+  applies). The
   other match of a flag is never named (ADR 0011).
 - ``partner_correction``: the OPEN Code of the match that corrects it
   (``Match.corrects``), only when the same application submitted that
@@ -14,10 +15,10 @@ two values computed in SQL:
 
 A Player is named by OPEN Code only when ``shared_with_partners`` allows
 it, and by the application's own platform player ID only when that also
-holds and the Organizer of the match's Event has a confirmed link
-(``shared_platform_player_ids``).
+holds and the Organizer of the match's Event has a confirmed link.
 No rating, name, or birth date is ever shown. A page of matches reads
-every platform ID in one query, whatever its matches, players, and
+every platform ID with one ``shared_platform_player_ids_by_organizer``
+query, keyed by Organizer and Player, whatever its matches, players, and
 Organizers, so the query count does not grow with them.
 """
 

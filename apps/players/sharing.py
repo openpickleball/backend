@@ -1,9 +1,13 @@
 """Which Players a response to a partner names (#32, ADR 0009).
 
-Players aged 13 to 17, Players whose birth year and month were removed,
-and Players whose Account is inactive are left out of all partner
-sharing. ``apps.platform_links.services.shared_platform_player_ids``
-applies the same rule to platform player IDs.
+A partner response names a Player only when the Player is 18 or older,
+has a birth year and month, and has an active Account. Players aged 13
+to 17, Players whose birth year and month were removed, and Players
+whose Account is inactive are left out of all partner sharing.
+``apps.platform_links.services.shared_platform_player_ids`` leaves out
+only the last three groups, not a Player under 13 who has birth data, so
+the partner reads (``apps.matches.partner_reads``) also require
+``shared_with_partners`` before they show a platform player ID.
 """
 
 from datetime import date
