@@ -17,6 +17,7 @@ the sweep deletes it once unused for ``PUSH_SUBSCRIPTION_UNUSED_DAYS``.
 """
 
 import logging
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from allauth.usersessions.models import UserSession
@@ -151,27 +152,33 @@ def register(
             "auth": auth_text,
             "last_used_at": now,
         }
+        row = _upsert(digest, values, now)
+        _trim(account.pk)
+    return row
+
+
+def _upsert(digest: str, values: dict[str, object], now: datetime) -> PushSubscription:
+    """Update the browser's row, or insert one. Losing an insert race to
+    the same browser reads the winner's row; when that row is already
+    gone again (a sign-out, a 410), the insert is tried once more."""
+    for _attempt in range(2):
         row = (
             PushSubscription.objects.select_for_update()
             .filter(endpoint_hash=digest)
             .first()
         )
-        if row is None:
-            try:
-                with transaction.atomic():
-                    row = PushSubscription.objects.create(
-                        endpoint_hash=digest, created_at=now, **values
-                    )
-            except IntegrityError:
-                # The same browser registered at the same moment.
-                row = PushSubscription.objects.select_for_update().get(
-                    endpoint_hash=digest
-                )
-                _update(row, values)
-        else:
+        if row is not None:
             _update(row, values)
-        _trim(account.pk)
-    return row
+            return row
+        try:
+            with transaction.atomic():
+                created: PushSubscription = PushSubscription.objects.create(
+                    endpoint_hash=digest, created_at=now, **values
+                )
+                return created
+        except IntegrityError:
+            continue
+    raise InvalidSubscription
 
 
 def _update(row: PushSubscription, values: dict[str, object]) -> None:
