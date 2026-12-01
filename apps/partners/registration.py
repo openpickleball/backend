@@ -40,6 +40,7 @@ two registrations by one Account run in turn and the limit holds;
 ``FOR UPDATE``, the same order as Account deletion (ADR 0048).
 """
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
@@ -73,6 +74,9 @@ NAME_MAX_LENGTH: Final = 255
 PURPOSE_MAX_LENGTH: Final = 1000
 REDIRECT_URIS_MAX: Final = 10
 _GRANTED: Final = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
+# django-oauth-toolkit's generated client_id: ASCII letters and digits,
+# within its column's 100 characters.
+_CLIENT_ID = re.compile(r"[A-Za-z0-9]{1,100}")
 _REQUEST_SNAPSHOT: Final = ["requested_scope_set", *REQUEST_FIELDS]
 
 # Fixed texts, never a submitted value.
@@ -209,6 +213,13 @@ def register_application(
     return RegisteredApplication(application=application, client_secret=secret)
 
 
+def is_client_id(value: object) -> bool:
+    """Whether ``value`` could be a client_id: 1 to 100 ASCII letters and
+    digits. Anything else is unknown, refused before any query (a NUL
+    would make Postgres fail)."""
+    return isinstance(value, str) and _CLIENT_ID.fullmatch(value) is not None
+
+
 def request_production_access(
     *, actor: "_User", client_id: str, requested_scope_set: ScopeSet | None
 ) -> bool:
@@ -219,6 +230,8 @@ def request_production_access(
         raise InvalidScopeSet(NO_SCOPE_SET)
     if not has_mfa(actor):
         raise MFANeeded
+    if not is_client_id(client_id):
+        raise NotFound
     with transaction.atomic():
         if actor.pk is None or not hold_active_account(actor.pk):
             raise NotFound

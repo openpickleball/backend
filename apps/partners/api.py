@@ -65,8 +65,6 @@ PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
 # Postgres takes a bigint OFFSET: a larger one would fail in the database.
 MAX_OFFSET = 2**63 - 1
-# DOT's client_id column length: a longer one is unknown.
-CLIENT_ID_MAX_LENGTH = PartnerApplication._meta.get_field("client_id").max_length
 
 
 class PartnerApplicationPagination(LimitOffsetPagination):
@@ -108,7 +106,7 @@ def _out(application: PartnerApplication) -> PartnerApplicationOut:
 
 
 def _one(account: "_User", client_id: str) -> PartnerApplication:
-    if not client_id or len(client_id) > (CLIENT_ID_MAX_LENGTH or 0):
+    if not registration.is_client_id(client_id):
         raise Http404
     application = _own(account).filter(client_id=client_id).first()
     if application is None:
@@ -244,7 +242,7 @@ def request_partner_production_access(
     account = request_account(request)
     if not has_mfa(account):
         raise MFARequired
-    if not client_id or len(client_id) > (CLIENT_ID_MAX_LENGTH or 0):
+    if not registration.is_client_id(client_id):
         raise Http404
     try:
         registration.request_production_access(
