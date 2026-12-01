@@ -3,9 +3,9 @@
 allauth's change endpoint sets a first password for an Account with no
 usable one (no current password sent). Its ``password.change`` event
 records ``{"method": "set"}``. Setting a first password needs a recent
-reauthentication (#427); an Account with no usable password signed in
-with a passkey or a code, so it reauthenticates with an MFA code. Made-up
-data only.
+reauthentication (#427). An Account with no usable password can only
+have signed in with a passkey, so it has MFA and reauthenticates with
+it; here with a TOTP code. Made-up data only.
 """
 
 import pytest

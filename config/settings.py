@@ -1512,15 +1512,16 @@ ACCOUNT_EMAIL_VERIFICATION = "mandatory"
 # Verification and password reset use emailed links, not codes.
 ACCOUNT_EMAIL_VERIFICATION_BY_CODE_ENABLED = False
 ACCOUNT_PASSWORD_RESET_BY_CODE_ENABLED = False
-# Adding, marking as primary, or removing an email address (so starting
-# or confirming a change of login), and setting a first password, need a
+# Adding an email address (which starts a change of login), marking one
+# as primary, removing one, and setting a first password need a
 # reauthentication within ACCOUNT_REAUTHENTICATION_TIMEOUT (allauth's
-# default, 300 seconds). A login alone does not count (#427, ADR 0084).
+# default, 300 seconds). Confirming a change with the emailed key does
+# not. A login alone does not count (#427, ADR 0084).
 ACCOUNT_REAUTHENTICATION_REQUIRED = True
 # Reauthentication (before an email change, a first password, or an MFA
-# change) is by password or by an MFA code only. allauth's default also
-# allows an emailed code, which would mail allauth's own login_code
-# template.
+# change) is by password or by MFA only: an MFA code or a passkey, which
+# allauth records as "mfa". allauth's default also allows an emailed
+# code, which would mail allauth's own login_code template.
 ACCOUNT_REAUTHENTICATION_METHODS = ("password", "mfa")
 # Sign-up and password reset answer the same way whether or not an Account
 # has the address (allauth's default, set explicitly), and nothing is
