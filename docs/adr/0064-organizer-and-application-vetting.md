@@ -6,6 +6,7 @@
 - Amended: 2026-11-28, by the maintainer's decisions on #373 (see Automated checks)
 - Amended: 2026-11-29, by the maintainer's decisions on #394 (see Stale requests and re-review)
 - Amended: 2026-11-30, by the owner's decisions on #29 (see Partner Application approval)
+- Amended: 2026-12-01, by the owner's decisions on #430 (see Partner Application approval)
 
 This amends [ADR 0010](0010-partner-application-model.md) (approval review rules), [ADR 0013](0013-match-confirmation-and-changes.md) and [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (a new Organizer's matches are created pending during its trial), [ADR 0041](0041-recorded-match-notices.md) (a trial match's notice asks the players to confirm it), [ADR 0049](0049-flag-unusual-submissions.md) (the trial is the hold that the `first_matches` rule does not apply), and [ADR 0054](0054-organizer-self-service.md) (the Verification Request becomes a structured form).
 
@@ -91,8 +92,9 @@ The maintainer's decisions on #394, and the details the implementation set:
   - An Account with a verified login address registers an application it owns, as a confidential client that uses client credentials, with https redirect URIs optional. It gets the client secret once; OPEN stores only its hash. An Account may own at most `PARTNER_APPLICATIONS_PER_ACCOUNT` (default 5) applications that are not revoked. A new application starts unapproved, in the sandbox, and gets no token until approved.
   - Registration may name an owning Organizer, only from an admin member who may manage it (with MFA and no New Member Hold), and only if the Organizer is verified. Without one, the application is a platform.
   - The owner asks for production access with a separate request, which needs MFA and records `oauth_app.request`. The request is stored (`production_requested_at`). Approval and widening are allowed only while a request is open. An approval closes it (a platform's first approval keeps it open), and so do a rejection and a revocation. A rejection is also accepted on an approved application with an open request, to refuse a widening. Unsuspending needs no request: it restores the current Scope Set.
-  - The request may raise the requested Scope Set from read-only to submitter, which goes back to review, and never narrows it. Registration data cannot be edited after registration.
+  - The request may raise the requested Scope Set from read-only to submitter, which goes back to review (a platform's pending first approval is cleared), and never narrows it. The owner cannot edit registration data after registration: there is no operation for it. Staff keep the admin's existing edits: the requested Scope Set, the owner and Organizer before review (#29), and the purpose and security contact only while empty.
   - `approve_application` sends the approval email after commit, through the email queue, on an approval only (not a platform's first approval), to the owner's login address, for the first approval and for a widening.
+  - A self-registered application's owner Account is kept, cleared, at Account deletion, like any owner's (ADR 0048), so it cannot be hard-deleted. Deletion also closes the application's open request.
 
 ## Consequences
 

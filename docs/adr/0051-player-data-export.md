@@ -5,6 +5,7 @@
 - Amended by: [ADR 0055](0055-club-self-service.md) (Club Invites are left out of the export)
 - Amended by: [ADR 0083](0083-interim-platform-player-links.md) (a `platform_player_links` section lists the Player's platform player links; who confirmed each is left out)
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#29: each owned Partner Application also lists its purpose, security contact address, requested and held Scope Sets, sharing rules acceptance, and suspension and revocation times; a platform's pending first approval and `first_approved_by` are left out)
+- Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#430: each owned Partner Application also lists `production_requested_at`, when its open production access request was made, or null)
 - Date: 2026-11-26
 
 ## Context
