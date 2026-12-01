@@ -4,14 +4,17 @@ It serves the suite over plain http, swaps the cache for an in-memory
 one, runs Celery tasks eagerly, stores static files without the
 collectstatic manifest, hashes passwords with a fast hasher, serves the
 admin at admin/, encrypts personal data fields with a key generated
-when this module is imported, and points the breached password check at
+when this module is imported, signs web push with a VAPID key generated
+the same way, and points the breached password check at
 a local port nothing listens on, so the tests need no cache server,
 broker, collectstatic step, stored key, or network.
 """
 
+import base64
 from typing import Any
 
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.asymmetric import ec
 from django.conf import global_settings, settings
 from django.test.runner import DiscoverRunner, ParallelTestSuite
 from django.test.utils import override_settings
@@ -29,10 +32,26 @@ from django.test.utils import override_settings
 # Personal data fields need an encryption key (ADR 0046). Each process
 # generates its own when it imports this module, so no key is ever
 # stored; config/settings_test.py reads this one, so the two sets match.
+# Web push needs a VAPID key with DEBUG off (ADR 0075). Each process
+# generates its own the same way, so no key is ever stored, and the
+# subject is a made-up address at an example domain.
 # The breached password check (#100) would ask a public service. Tests
 # point it at a local port nothing listens on, so a test that misses the
 # pytest stand-in (conftest.py) fails open instead of reaching the network.
 _UNREACHABLE_BREACH_API_URL = "http://127.0.0.1:9/range/"
+
+
+def generate_vapid_private_key() -> str:
+    """Return a new VAPID private key as VAPID_PRIVATE_KEY takes it.
+
+    Urlsafe base64, without padding, of the raw 32-byte P-256 private
+    scalar. For tests only: never store the result.
+    """
+    key = ec.generate_private_key(ec.SECP256R1())
+    raw = key.private_numbers().private_value.to_bytes(32, "big")
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
 _TEST_OVERRIDES: dict[str, Any] = {
     "SECURE_SSL_REDIRECT": False,
     "ADMIN_URL": "admin/",
@@ -52,6 +71,8 @@ _TEST_OVERRIDES: dict[str, Any] = {
     ],
     "FIELD_ENCRYPTION_KEYS": [Fernet.generate_key().decode()],
     "PASSWORD_BREACH_API_URL": _UNREACHABLE_BREACH_API_URL,
+    "VAPID_PRIVATE_KEY": generate_vapid_private_key(),
+    "VAPID_SUBJECT": "mailto:push@example.org",
 }
 
 

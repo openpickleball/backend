@@ -150,17 +150,25 @@ _SENSITIVE_KEY_WORDS: Final = (
     "dsn",
     "user_agent",
     "user-agent",
+    # Web push (ADR 0075): the VAPID key and a subscription's receiver key.
+    "vapid",
+    "p256dh",
 )
 # Sentry's own keys that look sensitive but are not: the DSN's public key
 # in the trace's dynamic sampling context, which Sentry needs.
 _KEPT_KEYS: Final = frozenset({"public_key"})
-_SENSITIVE_KEYS: Final = frozenset({"code", "keys", "args", "kwargs", "user"})
+# "auth" is a push subscription's secret (ADR 0075); "endpoint" names a
+# device at its push service.
+_SENSITIVE_KEYS: Final = frozenset(
+    {"code", "keys", "args", "kwargs", "user", "auth", "endpoint"}
+)
 
 _EMAIL: Final = re.compile(
     r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9-]{1,63}"
     r"(?:\.[A-Za-z0-9-]{1,63}){1,8}"
 )
-_BEARER: Final = re.compile(r"(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]+")
+# A VAPID Authorization value is "vapid t=<JWT>, k=<public key>".
+_BEARER: Final = re.compile(r"(?i)\b(bearer|basic|token|vapid)\s+[A-Za-z0-9._~+/=-]+")
 _NAMED_SECRET: Final = re.compile(
     r"(?i)\b([\w.-]{0,64}(?:password|passwd|secret|token|key|code|session|csrf|"
     r"signature|email|dsn)[\w.-]{0,64})=([^&\s;,'\"]+)"

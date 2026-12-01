@@ -1,8 +1,8 @@
 # DigitalOcean App Platform spec for OPEN's production backend (issue #61).
 # README.md, "App Platform", explains how to deploy it and what is still
 # set by hand. This file holds no secret values: DJANGO_SECRET_KEY,
-# FIELD_ENCRYPTION_KEYS, RESEND_API_KEY, ADMIN_URL, and SENTRY_DSN are set
-# in the App Platform console.
+# FIELD_ENCRYPTION_KEYS, VAPID_PRIVATE_KEY, VAPID_SUBJECT, RESEND_API_KEY,
+# ADMIN_URL, and SENTRY_DSN are set in the App Platform console.
 name: open-backend-production
 
 # Set once here, so every component gets them (ADR 0038). Every one is
@@ -16,6 +16,14 @@ envs:
     scope: RUN_TIME
   # Keys that encrypt personal data fields, newest first (ADR 0046).
   - key: FIELD_ENCRYPTION_KEYS
+    type: SECRET
+    scope: RUN_TIME
+  # The key that signs web push, and the contact push services see (ADR
+  # 0075). The subject is not secret, but it is set with the key.
+  - key: VAPID_PRIVATE_KEY
+    type: SECRET
+    scope: RUN_TIME
+  - key: VAPID_SUBJECT
     type: SECRET
     scope: RUN_TIME
   # The two hosts Django answers on (#183, ADR 0063). Not ${APP_DOMAIN}:

@@ -17,6 +17,7 @@ from pathlib import Path
 from cryptography.fernet import Fernet
 from django.test import SimpleTestCase
 
+from config.test_runner import generate_vapid_private_key
 from config.tests.test_settings import SETTINGS_VARS, TEST_SECRET_KEY
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -51,6 +52,9 @@ ADMIN_URL=dotenv-staff-x7/
 """
 # Generated at test time: no key is ever committed (ADR 0046).
 DOT_ENV += f"FIELD_ENCRYPTION_KEYS={Fernet.generate_key().decode()}\n"
+# And the VAPID key (ADR 0075), with a made-up subject.
+DOT_ENV += f"VAPID_PRIVATE_KEY={generate_vapid_private_key()}\n"
+DOT_ENV += "VAPID_SUBJECT=mailto:push@dotenv.example\n"
 
 
 class EnvFileTests(SimpleTestCase):

@@ -20,6 +20,8 @@ from pathlib import Path
 from cryptography.fernet import Fernet
 from django.test import SimpleTestCase
 
+from config.test_runner import generate_vapid_private_key
+
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 PROBE_TESTS = """
@@ -101,6 +103,9 @@ class ParallelSpawnTests(SimpleTestCase):
                 "ADMIN_URL": "staff-test-x7/",
                 # DEBUG off needs a field encryption key. Generated here.
                 "FIELD_ENCRYPTION_KEYS": Fernet.generate_key().decode(),
+                # And a VAPID key (ADR 0075). Generated here, and a made-up subject.
+                "VAPID_PRIVATE_KEY": generate_vapid_private_key(),
+                "VAPID_SUBJECT": "mailto:push@example.org",
             }
             if "HOME" in os.environ:
                 env["HOME"] = os.environ["HOME"]

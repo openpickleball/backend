@@ -5,7 +5,7 @@ It applies the same overrides as config/test_runner.py, the `manage.py test`
 counterpart, and nothing else: tests run over plain http, with an
 in-memory cache, with Celery tasks run eagerly in the caller and an
 in-memory broker, with plain static file storage, with a fast password hasher, with the
-admin at admin/, with a field encryption key generated at import, and
+admin at admin/, with a field encryption key and a VAPID key generated at import, and
 with the breached password check pointed at a local port nothing listens
 on. The overrides live in the settings module, so
 every process that loads it, parallel workers included, gets them. A test
@@ -55,6 +55,11 @@ PASSWORD_HASHERS = [
 # runner module generates one per process at import, so no key is ever
 # stored and both sets of overrides hold the same one.
 FIELD_ENCRYPTION_KEYS = _test_runner._TEST_OVERRIDES["FIELD_ENCRYPTION_KEYS"]
+
+# Web push signs with a VAPID key (ADR 0075). The test runner module
+# generates one per process at import, so no key is ever stored.
+VAPID_PRIVATE_KEY = _test_runner._TEST_OVERRIDES["VAPID_PRIVATE_KEY"]
+VAPID_SUBJECT = _test_runner._TEST_OVERRIDES["VAPID_SUBJECT"]
 
 # The breached password check (#100) asks a public service. Tests point
 # it at a local port nothing listens on; conftest.py also replaces its
