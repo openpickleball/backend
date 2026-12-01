@@ -4677,7 +4677,8 @@
         "type": "object"
       },
       "PartnerRatingsLookupIn": {
-        "description": "The values of a partner's batch rating lookup, sent in a JSON body.\n\nThe count is checked before any value, so a body with too many values\nis refused without reading each one. No message repeats a value.",
+        "additionalProperties": false,
+        "description": "The values of a partner's batch rating lookup, sent in a JSON body.\n\nThe count is checked before any value, so a body with too many values\nis refused without reading each one. A list sent as null counts as\nempty. An unknown key is refused. No message repeats a value.",
         "properties": {
           "organizer": {
             "anyOf": [
@@ -4698,6 +4699,7 @@
               "minLength": 1,
               "type": "string"
             },
+            "maxItems": 100,
             "title": "Platform Player Id",
             "type": "array"
           },
@@ -4706,6 +4708,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 100,
             "title": "Player",
             "type": "array"
           }
@@ -15062,11 +15065,18 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PartnerRatingsLookupIn"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PartnerRatingsLookupIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
           },
-          "required": true
+          "required": false
         },
         "responses": {
           "200": {

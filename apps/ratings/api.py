@@ -687,7 +687,7 @@ def lookup_partner_ratings(
     operation_id="lookup_partner_ratings_by_body",
 )
 def lookup_partner_ratings_by_body(
-    request: HttpRequest, payload: PartnerRatingsLookupIn
+    request: HttpRequest, payload: PartnerRatingsLookupIn | None = None
 ) -> PartnerRatingsOut:
     """Current OPEN ratings for up to 100 players, with the values in a
     JSON body.
@@ -714,11 +714,12 @@ def lookup_partner_ratings_by_body(
     checked whenever it is sent, also with OPEN Codes only. These
     refusals never depend on the players.
     """
+    # An empty body names no value: the same refusal as ``{}``.
     return _lookup(
         request,
-        codes=payload.player,
-        platform_ids=payload.platform_player_id,
-        organizer=payload.organizer,
+        codes=payload.player if payload else [],
+        platform_ids=payload.platform_player_id if payload else [],
+        organizer=payload.organizer if payload else None,
         source="body",
     )
 

@@ -21,6 +21,7 @@ from apps.partners.scopes import Scope
 from apps.partners.tests.factories import PartnerApplicationFactory
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
+from apps.ratings.schemas import PartnerRatingsLookupIn
 from apps.ratings.tests.factories import make_state
 from apps.ratings.tests.test_partner_ratings import (
     BATCH,
@@ -324,3 +325,93 @@ def test_a_signed_in_account_cannot_use_it(scene: Scene) -> None:
     )
 
     assert response.status_code in {401, 403}
+
+
+# Body shape edges
+
+
+@pytest.mark.parametrize("key", ["player", "platform_player_id"])
+def test_a_null_list_counts_as_empty(scene: Scene, key: str) -> None:
+    body: dict[str, Any] = (
+        {"player": None}
+        if key == "player"
+        else {"player": [scene.player.public_code], key: None}
+    )
+
+    response = _post(scene.token(), body)
+
+    if key == "player":
+        assert _error(response) == {
+            "field": "body",
+            "code": "too_short",
+            "message": "Enter at least one player or platform player ID.",
+        }
+    else:
+        assert response.status_code == 200
+        assert response.json()["results"][0]["found"] is True
+
+
+def test_null_lists_with_values_answer_like_missing_ones(scene: Scene) -> None:
+    raw = scene.token()
+
+    with_null = _post(
+        raw, {"player": [scene.player.public_code], "platform_player_id": None}
+    )
+    without = _post(raw, {"player": [scene.player.public_code]})
+
+    assert with_null.status_code == without.status_code == 200
+    assert with_null.json() == without.json()
+
+
+def test_an_empty_body_is_the_no_value_422(scene: Scene) -> None:
+    response = Client().post(
+        LOOKUP,
+        b"",
+        content_type="application/json",
+        headers={"Authorization": f"Bearer {scene.token()}"},
+    )
+
+    assert _error(response) == {
+        "field": "body",
+        "code": "too_short",
+        "message": "Enter at least one player or platform player ID.",
+    }
+
+
+@pytest.mark.parametrize("value", [123, ["G-made-up"], {"code": "x"}, True])
+def test_a_non_string_organizer_is_the_one_organizer_422(
+    scene: Scene, value: Any
+) -> None:
+    response = _post(
+        scene.token(), {"player": [scene.player.public_code], "organizer": value}
+    )
+
+    assert _error(response) == {
+        "field": "body.organizer",
+        "code": "invalid",
+        "message": ORGANIZER_MESSAGE,
+    }
+    assert "G-made-up" not in response.content.decode()
+
+
+def test_an_unknown_key_is_a_422(scene: Scene) -> None:
+    response = _post(
+        scene.token(),
+        {
+            "player": [scene.player.public_code],
+            "platform_player_ids": ["made-up-platform-typo"],
+        },
+    )
+
+    error = _error(response)
+    assert error["field"] == "body.platform_player_ids"
+    assert error["code"] == "extra_forbidden"
+    assert "made-up-platform-typo" not in response.content.decode()
+
+
+def test_the_body_lists_document_their_limit() -> None:
+    schema = PartnerRatingsLookupIn.model_json_schema()
+
+    assert schema["properties"]["player"]["maxItems"] == 100
+    assert schema["properties"]["platform_player_id"]["maxItems"] == 100
+    assert schema.get("additionalProperties") is False

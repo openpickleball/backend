@@ -50,7 +50,13 @@ from typing import Annotated, Final, Literal
 from django.conf import settings
 from ninja import Field, Schema
 from ninja.schema import DjangoGetter
-from pydantic import BeforeValidator, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    BeforeValidator,
+    ConfigDict,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from apps.matches.models import RatingFormat
@@ -275,12 +281,21 @@ class PartnerRatingsLookupIn(Schema):
     """The values of a partner's batch rating lookup, sent in a JSON body.
 
     The count is checked before any value, so a body with too many values
-    is refused without reading each one. No message repeats a value.
+    is refused without reading each one. A list sent as null counts as
+    empty. An unknown key is refused. No message repeats a value.
     """
 
-    player: list[str] = Field(default_factory=list, description=_LOOKUP_PLAYER)
+    model_config = ConfigDict(extra="forbid")
+
+    player: list[str] = Field(
+        default_factory=list,
+        description=_LOOKUP_PLAYER,
+        json_schema_extra={"maxItems": PARTNER_RATINGS_MAX},
+    )
     platform_player_id: list[PlatformPlayerId] = Field(
-        default_factory=list, description=_LOOKUP_PLATFORM_PLAYER_ID
+        default_factory=list,
+        description=_LOOKUP_PLATFORM_PLAYER_ID,
+        json_schema_extra={"maxItems": PARTNER_RATINGS_MAX},
     )
     organizer: str | None = Field(default=None, description=_LOOKUP_ORGANIZER)
 
@@ -300,6 +315,20 @@ class PartnerRatingsLookupIn(Schema):
         if problem is not None:
             raise PydanticCustomError(*problem)
         return data
+
+    @field_validator("player", "platform_player_id", mode="before")
+    @classmethod
+    def _null_is_empty(cls, value: object) -> object:
+        return [] if value is None else value
+
+    @field_validator("organizer", mode="before")
+    @classmethod
+    def _organizer_text(cls, value: object) -> object:
+        # Anything but text gets the one organizer refusal, never the
+        # type error, so the answer is the same as for a malformed code.
+        if value is not None and not isinstance(value, str):
+            raise PydanticCustomError("invalid", PARTNER_RATINGS_ORGANIZER_MESSAGE)
+        return value
 
 
 class PartnerRatingResultOut(Schema):
