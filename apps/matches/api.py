@@ -1076,7 +1076,7 @@ _STATUS_DESCRIPTION = (
 )
 _HELD_DESCRIPTION = (
     "true lists only matches a possible duplicate holds from counting, "
-    "false only matches none holds."
+    "false only matches none holds. A voided match is never held."
 )
 _EXTERNAL_ID_QUERY = QueryParam(None, description=_EXTERNAL_ID_DESCRIPTION)
 _STATUS_QUERY = QueryParam(None, description=_STATUS_DESCRIPTION)

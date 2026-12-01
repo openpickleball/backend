@@ -1182,14 +1182,16 @@ def _held() -> Q:
 
 
 def held_condition() -> Q:
-    """The hold rule in SQL, for a Match (``OuterRef("pk")``): an open
-    possible duplicate flag holds it, its other match not voided.
+    """The hold rule in SQL, for a Match (``OuterRef("pk")``): it is not
+    voided, and an open possible duplicate flag holds it, its other match
+    not voided.
 
-    The same condition ``vouchable_holds`` and ``my_matches`` use. The
-    partner match reads (#32) annotate each match's ``held`` with it, so
-    a partner sees the rule ``counted()`` applies, never a copy of it.
+    The same condition ``vouchable_holds`` and ``my_matches`` use (a
+    voided match is never held). The partner match reads (#32) annotate
+    each match's ``held`` with it and filter on it, so a partner sees the
+    rule ``counted()`` applies, never a copy of it.
     """
-    return _held()
+    return ~Q(status=MatchStatus.VOIDED) & _held()
 
 
 def vouchable_holds(account: "_User") -> QuerySet[Match]:
@@ -1380,7 +1382,7 @@ def _state_filter(player: Player | int, state: MyMatchState) -> Q:
         case MyMatchState.DISPUTED:
             return Q(status=MatchStatus.DISPUTED)
         case MyMatchState.ON_HOLD:
-            return ~Q(status=MatchStatus.VOIDED) & _held()
+            return held_condition()
         case MyMatchState.CONFIRMED:
             return Q(status=MatchStatus.CONFIRMED)
         case MyMatchState.VOIDED:

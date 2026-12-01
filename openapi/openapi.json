@@ -13154,7 +13154,7 @@
             }
           },
           {
-            "description": "true lists only matches a possible duplicate holds from counting, false only matches none holds.",
+            "description": "true lists only matches a possible duplicate holds from counting, false only matches none holds. A voided match is never held.",
             "in": "query",
             "name": "held",
             "required": false,
@@ -13167,7 +13167,7 @@
                   "type": "null"
                 }
               ],
-              "description": "true lists only matches a possible duplicate holds from counting, false only matches none holds.",
+              "description": "true lists only matches a possible duplicate holds from counting, false only matches none holds. A voided match is never held.",
               "title": "Held"
             }
           },
