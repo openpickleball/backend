@@ -19,7 +19,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from ninja.operation import Operation
 
-from apps.accounts.agreements import current_versions
+from apps.accounts.agreements import AccountGone, accept_pending, current_versions
 from apps.accounts.forms import ACCEPT_PRIVACY, ACCEPT_TERMS
 from apps.accounts.models import Agreement, AgreementAcceptance
 from apps.accounts.tests.factories import UserFactory, enroll_totp, totp_code
@@ -636,3 +636,14 @@ def test_an_old_session_is_held_from_its_next_request(settings: Any) -> None:
     _bump_privacy(settings)
 
     assert client.get(HELD).json() == AGREEMENTS_REQUIRED
+
+
+def test_accepting_for_an_account_no_longer_active_writes_nothing() -> None:
+    """Deleted while the request ran: the lock reads the inactive row."""
+    account = UserFactory.create(agreements=False)
+    type(account).objects.filter(pk=account.pk).update(is_active=False)
+
+    with pytest.raises(AccountGone):
+        accept_pending(account, {TERMS: True, PRIVACY: True})
+
+    assert _rows(account) == set()
