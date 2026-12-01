@@ -855,6 +855,9 @@ OAUTH_REFRESH_TOKEN_EXPIRE_DAYS = _days("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", 30)
 # together (apps.partners.views), read on each request.
 OAUTH_TOKEN_THROTTLE_PER_MINUTE = _rate("OAUTH_TOKEN_THROTTLE_PER_MINUTE", 30)
 OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
+# Partner Applications an Account may own that are not revoked before
+# registering another is refused (409, #430). Unset or empty gives 5.
+PARTNER_APPLICATIONS_PER_ACCOUNT = _version("PARTNER_APPLICATIONS_PER_ACCOUNT", 5)
 
 # Every record goes to stdout as one JSON object per line, with an
 # allowlist of fields and the message scrubbed (config/logging.py, #66,

@@ -6,7 +6,7 @@ keeps it open. Rejection and revocation close it; suspension and
 unsuspension leave it alone. Made-up data only.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from django.contrib.contenttypes.models import ContentType
@@ -52,7 +52,7 @@ def _closed(application: PartnerApplication) -> PartnerApplication:
     return _stored(application)
 
 
-def _events(application: PartnerApplication) -> list[AuditEvent]:
+def _events(application: PartnerApplication) -> list[Any]:
     return list(
         AuditEvent.objects.filter(
             target_content_type=ContentType.objects.get_for_model(PartnerApplication),
