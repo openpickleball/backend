@@ -96,9 +96,17 @@ def _send(session: HeadlessSession, method: str, path: str, data: Any = None) ->
 
 
 def _register(session: HeadlessSession, endpoint: str = ENDPOINT, **keys: str) -> Any:
-    body = {"endpoint": endpoint, "expirationTime": None, "keys": _receiver_keys()}
-    body["keys"].update(keys)
+    body = {
+        "endpoint": endpoint,
+        "expirationTime": None,
+        "keys": {**_receiver_keys(), **keys},
+    }
     return _send(session, "post", SUBSCRIPTIONS, body)
+
+
+def _code(notification: Notification) -> str:
+    assert notification.match is not None
+    return str(notification.match.public_code)
 
 
 def _notifications(account: Any, count: int) -> list[Notification]:
@@ -150,7 +158,7 @@ def test_the_list_is_the_accounts_own_newest_first() -> None:
     assert body["count"] == 3
     assert body["unread_count"] == 3
     codes = [item["match"] for item in body["items"]]
-    assert codes == [str(row.match.public_code) for row in reversed(rows)]
+    assert codes == [_code(row) for row in reversed(rows)]
     item = body["items"][0]
     assert set(item) == {"handle", "kind", "match", "created_at", "read_at"}
     assert item["kind"] == "match_recorded"
@@ -197,7 +205,7 @@ def test_marking_one_read_is_idempotent() -> None:
     handle = next(
         item["handle"]
         for item in _get(session, LIST).json()["items"]
-        if item["match"] == str(first.match.public_code)
+        if item["match"] == _code(first)
     )
 
     response = _send(session, "post", f"{LIST}/{handle}/read")

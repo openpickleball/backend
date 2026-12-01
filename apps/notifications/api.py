@@ -20,6 +20,7 @@ from ninja.errors import HttpError
 
 from apps.matches.api import request_account
 from apps.notifications import services, subscriptions
+from apps.notifications.models import NotificationKind
 from apps.notifications.schemas import (
     MarkedReadOut,
     NotificationListIn,
@@ -64,7 +65,7 @@ def list_my_notifications(
         items=[
             NotificationOut(
                 handle=services.public_notification_id(row),
-                kind=row.kind,
+                kind=NotificationKind(row.kind),
                 match=str(row.match.public_code) if row.match else None,
                 created_at=row.created_at,
                 read_at=row.read_at,

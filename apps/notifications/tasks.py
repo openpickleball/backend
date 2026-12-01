@@ -1,8 +1,111 @@
-"""Web push tasks (issue #369, ADR 0075), on the webhooks queue."""
+"""Web push tasks (issue #369, ADR 0075), on the webhooks queue.
+
+``send_push`` takes the notification row ids one notice callback or
+batch task made, groups them by Account (active Accounts only), and
+queues one ``deliver_push`` per device of each Account, so a batch of 50
+matches sends a device one push. ``deliver_push`` sends that push and
+retries it alone, so a retry never sends to the other devices again.
+Arguments are row ids and fixed strings only, and neither task returns
+anything, so no endpoint, key, or personal data reaches the broker or
+the worker log.
+"""
+
+import logging
+from collections import defaultdict
+from typing import TYPE_CHECKING
 
 from celery import shared_task
+from django.utils import timezone
+
+from apps.notifications import push
+from apps.notifications.models import Notification, PushSubscription
+from apps.notifications.vapid import push_enabled
+
+if TYPE_CHECKING:
+    from celery import Task
+
+logger = logging.getLogger(__name__)
 
 
-@shared_task(name="apps.notifications.tasks.send_push")
+# Both limits sit above the outbound client's 15-second deadline (plus
+# name resolution) and far under the broker's one-hour visibility
+# timeout.
+@shared_task(
+    name="apps.notifications.tasks.send_push",
+    soft_time_limit=60,
+    time_limit=90,
+)
 def send_push(notification_ids: list[int]) -> None:
-    """Send the pushes for ``notification_ids``."""
+    """Queue one push per device for each Account's new notifications."""
+    if not push_enabled():
+        return
+    grouped: dict[int, list[Notification]] = defaultdict(list)
+    for notification in (
+        Notification.objects.filter(pk__in=notification_ids, account__is_active=True)
+        .select_related("match")
+        .order_by("pk")
+    ):
+        grouped[notification.account_id].append(notification)
+    for account_id, notifications in grouped.items():
+        payload = push.payload_for(notifications)
+        for subscription_id in PushSubscription.objects.filter(
+            account_id=account_id
+        ).values_list("pk", flat=True):
+            deliver_push.delay(subscription_id, payload["kind"], payload["url"])
+
+
+def _deliver_push(
+    self: "Task[..., None]", subscription_id: int, kind: str, url: str
+) -> None:
+    """Send one push to one device, retrying a failure that may pass.
+
+    A 404 or 410 deletes the subscription. Safe to run twice: a push is
+    shown again at worst, and a gone subscription is skipped.
+    """
+    if not push_enabled():
+        return
+    subscription = (
+        PushSubscription.objects.filter(pk=subscription_id, account__is_active=True)
+        .only("pk", "endpoint", "p256dh", "auth")
+        .first()
+    )
+    if subscription is None:
+        return
+    attempt = push.deliver(subscription, {"kind": kind, "url": url}, now=timezone.now())
+    if attempt.outcome == push.Outcome.SENT:
+        logger.info(
+            "Push sent to subscription %s (%s).", subscription_id, attempt.status
+        )
+    elif attempt.outcome == push.Outcome.GONE:
+        PushSubscription.objects.filter(pk=subscription_id).delete()
+        logger.info(
+            "Push subscription %s is gone (%s); deleted.",
+            subscription_id,
+            attempt.status,
+        )
+    elif attempt.outcome == push.Outcome.RETRY and (
+        self.request.retries < push.MAX_RETRIES
+    ):
+        logger.warning(
+            "Push to subscription %s failed (%s); retrying.",
+            subscription_id,
+            attempt.status or attempt.reason,
+        )
+        raise self.retry(
+            countdown=push.retry_countdown(self.request.retries, attempt.retry_after),
+            max_retries=push.MAX_RETRIES,
+        )
+    else:
+        logger.warning(
+            "Push to subscription %s dropped (%s).",
+            subscription_id,
+            attempt.status or attempt.reason,
+        )
+
+
+deliver_push: "Task[..., None]" = shared_task(
+    bind=True,
+    name="apps.notifications.tasks.deliver_push",
+    soft_time_limit=60,
+    time_limit=90,
+)(_deliver_push)

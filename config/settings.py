@@ -1099,6 +1099,9 @@ CELERY_TASK_ROUTES = {
     "apps.ratings.tasks.*": {"queue": "ratings"},
     "apps.emails.tasks.*": {"queue": "email"},
     "apps.webhooks.tasks.*": {"queue": "webhooks"},
+    # Web push goes to outside URLs that can be slow (ADR 0075).
+    "apps.notifications.tasks.send_push": {"queue": "webhooks"},
+    "apps.notifications.tasks.deliver_push": {"queue": "webhooks"},
 }
 
 # A task is acknowledged after it finishes, so a crash mid-task redelivers
