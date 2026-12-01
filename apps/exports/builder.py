@@ -605,8 +605,10 @@ def _notifications(account: "_User") -> list[ExportNotificationOut]:
 def _push_subscriptions(account: "_User") -> list[ExportPushSubscriptionOut]:
     # The push service's host only: the endpoint identifies the device and
     # the keys are secrets (ADR 0075, decided question 6).
-    rows = PushSubscription.objects.filter(account_id=account.pk).order_by(
-        "created_at", "pk"
+    rows = (
+        PushSubscription.objects.filter(account_id=account.pk)
+        .only("endpoint", "created_at", "last_used_at")
+        .order_by("created_at", "pk")
     )
     return [
         ExportPushSubscriptionOut(
