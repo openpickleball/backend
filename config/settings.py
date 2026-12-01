@@ -1229,6 +1229,14 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=25),
         "options": {"expire_seconds": 3600},
     },
+    # Deletes notifications 90 days old or beyond each Account's newest
+    # 500, and push subscriptions not registered again in 60 days (#369,
+    # ADR 0075). A run missed for an hour is dropped.
+    "sweep-notifications": {
+        "task": "apps.notifications.tasks.sweep_notifications",
+        "schedule": crontab(hour=4, minute=30),
+        "options": {"expire_seconds": 3600},
+    },
     # Runs django-oauth-toolkit's clear_expired(), as cleartokens does
     # (#52): deletes expired access tokens with no refresh token, expired
     # ID tokens with no access token, expired grants, and orphaned refresh

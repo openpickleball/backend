@@ -199,3 +199,12 @@ def remove(account: "_User", endpoint: object) -> None:
     PushSubscription.objects.filter(
         account_id=account.pk, endpoint_hash=endpoint_hash(endpoint)
     ).delete()
+
+
+def delete_for_sessions(session_keys: list[str]) -> None:
+    """Delete the subscriptions these sessions registered: signing out of
+    that device, or the player ending that session from the session list.
+    Not called when a session only times out, which keeps them."""
+    keys = [key for key in session_keys if key]
+    if keys:
+        PushSubscription.objects.filter(session__session_key__in=keys).delete()

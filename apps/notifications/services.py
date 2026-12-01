@@ -10,17 +10,19 @@ commit.
 
 import logging
 from collections.abc import Iterable, Sequence
+from datetime import timedelta
 from functools import partial
 from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Count
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from kombu.exceptions import OperationalError
 
 from apps.accounts.locks import hold_active_account
-from apps.notifications.models import Notification
+from apps.notifications.models import Notification, PushSubscription
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -144,3 +146,27 @@ def mark_all_read(account: "_User") -> int:
     return Notification.objects.filter(
         account_id=account.pk, read_at__isnull=True
     ).update(read_at=timezone.now())
+
+
+def sweep_notifications() -> None:
+    """Delete notifications past ``NOTIFICATION_RETENTION_DAYS`` or beyond
+    each Account's newest ``NOTIFICATIONS_PER_ACCOUNT``, and push
+    subscriptions not registered again in ``PUSH_SUBSCRIPTION_UNUSED_DAYS``.
+
+    Safe to run twice: each step deletes only what is past its limit.
+    """
+    now = timezone.now()
+    Notification.objects.filter(
+        created_at__lt=now - timedelta(days=settings.NOTIFICATION_RETENTION_DAYS)
+    ).delete()
+    crowded = (
+        Notification.objects.values("account_id")
+        .annotate(total=Count("pk"))
+        .filter(total__gt=settings.NOTIFICATIONS_PER_ACCOUNT)
+        .values_list("account_id", flat=True)
+    )
+    for account_id in list(crowded):
+        _trim(account_id)
+    PushSubscription.objects.filter(
+        last_used_at__lt=now - timedelta(days=settings.PUSH_SUBSCRIPTION_UNUSED_DAYS)
+    ).delete()

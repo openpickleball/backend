@@ -55,6 +55,7 @@ from django.utils.crypto import salted_hmac
 
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
+from apps.notifications.subscriptions import delete_for_sessions
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -204,8 +205,11 @@ def end_sessions_by_player(
     Account, ``after`` only whether it was the current session: never
     its IP address, user agent, or key. Call it inside the change's
     ``transaction.atomic()``. Ending the current session logs it out.
+    The push subscriptions those sessions registered are deleted too
+    (ADR 0075).
     """
     chosen = list(sessions)
+    delete_for_sessions([row.session_key for row in chosen])
     for row in chosen:
         record_event(
             action=AuditAction.SESSION_END,

@@ -1,4 +1,5 @@
-"""Web push tasks (issue #369, ADR 0075), on the webhooks queue.
+"""Web push tasks (issue #369, ADR 0075), on the webhooks queue, and
+the daily retention sweep, on the default queue.
 
 ``send_push`` takes the notification row ids one notice callback or
 batch task made, groups them by Account (active Accounts only), and
@@ -17,7 +18,7 @@ from typing import TYPE_CHECKING
 from celery import shared_task
 from django.utils import timezone
 
-from apps.notifications import push
+from apps.notifications import push, services
 from apps.notifications.models import Notification, PushSubscription
 from apps.notifications.vapid import push_enabled
 
@@ -109,3 +110,14 @@ deliver_push: "Task[..., None]" = shared_task(
     soft_time_limit=60,
     time_limit=90,
 )(_deliver_push)
+
+
+@shared_task(
+    name="apps.notifications.tasks.sweep_notifications",
+    soft_time_limit=240,
+    time_limit=300,
+)
+def sweep_notifications() -> None:
+    """The daily retention sweep of notifications and push subscriptions,
+    on the default queue."""
+    services.sweep_notifications()
