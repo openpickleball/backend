@@ -17,11 +17,16 @@ never repeats an input.
 
 Each call records at most one Audit Event in the same transaction, none
 when it changes nothing, with ``before`` and ``after`` from ``snapshot``
-of the review fields and ``is_sandbox`` (never the name, purpose,
+of the review fields, ``is_sandbox``, and ``production_requested_at``
+(never the name, purpose,
 contact address, or secret), and the reason.
 
-Approval (``approve_application``) needs the rules of ``approval_problem``
-and grants the requested Scope Set or a narrower one. It sets
+Approval (``approve_application``) needs the rules of ``approval_problem``,
+an open production access request among them (``production_requested_at``,
+#430), and grants the requested Scope Set or a narrower one. An approval
+closes the request (a platform's first approval keeps it open); so do a
+rejection and a revocation. Suspension and unsuspension leave it alone,
+and unsuspension needs none: it restores the current set. It sets
 ``is_sandbox`` to False. An application with no owning Organizer is a
 platform (``is_platform``) and needs two different moderators: the first
 records a pending first approval, and a second, naming the same Scope
@@ -56,13 +61,18 @@ from apps.audit.admin_actions import REASON_MAX_LENGTH
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Organizer, OrganizerMember
-from apps.partners.models import REVIEW_PERMISSION, PartnerApplication
+from apps.partners.models import (
+    REQUEST_FIELDS,
+    REVIEW_PERMISSION,
+    PartnerApplication,
+)
 from apps.partners.scopes import SCOPE_SETS, ScopeSet
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
 
 __all__ = [
+    "NO_REQUEST",
     "REVIEW_PERMISSION",
     "ApprovalOutcome",
     "ApprovalRefused",
@@ -105,7 +115,8 @@ class ApprovalRefused(ValueError):
     what is missing."""
 
 
-# The review fields and is_sandbox: never a name, purpose, contact, or secret.
+# The review fields, is_sandbox, and the production access request: never
+# a name, purpose, contact, or secret.
 _SNAPSHOT_FIELDS = [
     "approved_at",
     "approved_by",
@@ -116,6 +127,7 @@ _SNAPSHOT_FIELDS = [
     "first_approved_scope_set",
     "suspended_at",
     "revoked_at",
+    "production_requested_at",
 ]
 _FIRST_FIELDS = ["first_approved_at", "first_approved_by", "first_approved_scope_set"]
 _APPROVE_FIELDS = ["approved_at", "approved_by", "scope_set", "is_sandbox"]
@@ -151,9 +163,10 @@ NARROWER_BY_APPROVAL = (
     "Approval only widens a Scope Set. Use set Scope Set to narrow it."
 )
 REJECT_APPROVED = (
-    "An approved application with no pending approval is not rejected: "
-    "suspend or revoke it instead."
+    "An approved application with no pending approval or open request is "
+    "not rejected: suspend or revoke it instead."
 )
+NO_REQUEST = "The owner has not asked for production access."
 NOT_APPROVED = "Only an approved application can be changed this way."
 SCOPE_SET_WIDENS = "Set Scope Set only narrows a Scope Set. Approve to widen it."
 
@@ -167,7 +180,9 @@ def approval_problem(application: PartnerApplication, scope_set: str) -> str | N
     """Why ``application`` may not be approved with ``scope_set`` now, as
     fixed text, or None. Every approval rule but the actor's. Reads only.
     """
-    return _approval_problem(application, scope_set, suspended_ok=False)
+    return _approval_problem(
+        application, scope_set, suspended_ok=False, needs_request=True
+    )
 
 
 def approve_application(
@@ -224,7 +239,12 @@ def approve_application(
             locked.scope_set = granted
             locked.is_sandbox = False
             _clear_first(locked)
-            locked.save(update_fields=[*_APPROVE_FIELDS, *_FIRST_FIELDS])
+            # Approval is the decision on the request, a narrower grant
+            # included: the owner may ask again.
+            locked.production_requested_at = None
+            locked.save(
+                update_fields=[*_APPROVE_FIELDS, *_FIRST_FIELDS, *REQUEST_FIELDS]
+            )
             outcome = ApprovalOutcome.APPROVED
         record_event(
             action=AuditAction.OAUTH_APP_APPROVE,
@@ -245,11 +265,13 @@ def reject_application(
     reason: str,
 ) -> bool:
     """Reject the application's request for approval or a wider Scope Set,
-    clearing any pending first approval, and record ``oauth_app.reject``.
+    clearing any pending first approval and closing an open production
+    access request, and record ``oauth_app.reject``.
 
     The owner may ask again. Refused for a revoked application, and for
-    an approved one with no pending first approval (suspend or revoke it
-    instead). Always records the rejection, which is the decision.
+    an approved one with no pending first approval and no open request
+    (suspend or revoke it instead). Always records the rejection, which
+    is the decision.
     """
     reason = _check_reason(reason)
     account = _check_actor(actor)
@@ -257,12 +279,20 @@ def reject_application(
         locked = _lock(application, account)
         if locked.revoked_at is not None:
             raise ApprovalRefused(REVOKED)
-        if locked.approved_at is not None and locked.first_approved_at is None:
+        if (
+            locked.approved_at is not None
+            and locked.first_approved_at is None
+            and locked.production_requested_at is None
+        ):
             raise ApprovalRefused(REJECT_APPROVED)
         before = snapshot(locked, _SNAPSHOT_FIELDS)
-        if locked.first_approved_at is not None:
+        if (
+            locked.first_approved_at is not None
+            or locked.production_requested_at is not None
+        ):
             _clear_first(locked)
-            locked.save(update_fields=_FIRST_FIELDS)
+            locked.production_requested_at = None
+            locked.save(update_fields=[*_FIRST_FIELDS, *REQUEST_FIELDS])
         _record(AuditAction.OAUTH_APP_REJECT, locked, account, before, reason)
     _copy(locked, application)
     return True
@@ -322,7 +352,11 @@ def unsuspend_application(
             raise ApprovalRefused(REVOKED)
         if locked.suspended_at is None:
             return False
-        problem = _approval_problem(locked, locked.scope_set, suspended_ok=True)
+        # It restores the current set, not a new grant: no open request
+        # is needed.
+        problem = _approval_problem(
+            locked, locked.scope_set, suspended_ok=True, needs_request=False
+        )
         if problem is not None:
             raise ApprovalRefused(problem)
         before = snapshot(locked, _SNAPSHOT_FIELDS)
@@ -351,7 +385,8 @@ def revoke_application(
     reason: str,
 ) -> bool:
     """Revoke the application for good: clear approval, the Scope Set, any
-    first approval, and suspension, and end every token. False, recording
+    first approval, suspension, and an open production access request,
+    and end every token. False, recording
     nothing, when it is already revoked."""
     reason = _check_reason(reason)
     account = _check_actor(actor)
@@ -365,6 +400,7 @@ def revoke_application(
         locked.approved_by = None
         locked.scope_set = ScopeSet.NONE
         locked.suspended_at = None
+        locked.production_requested_at = None
         _clear_first(locked)
         locked.save(
             update_fields=[
@@ -374,6 +410,7 @@ def revoke_application(
                 "scope_set",
                 "suspended_at",
                 *_FIRST_FIELDS,
+                *REQUEST_FIELDS,
             ]
         )
         ended = revoke_tokens(locked)
@@ -474,7 +511,11 @@ def revoke_tokens(application: PartnerApplication) -> int:
 
 
 def _approval_problem(
-    application: PartnerApplication, scope_set: str, *, suspended_ok: bool
+    application: PartnerApplication,
+    scope_set: str,
+    *,
+    suspended_ok: bool,
+    needs_request: bool,
 ) -> str | None:
     if application.revoked_at is not None:
         return REVOKED
@@ -487,6 +528,8 @@ def _approval_problem(
     requested_problem = _requested_problem(application, ScopeSet(scope_set))
     if requested_problem is not None:
         return requested_problem
+    if needs_request and application.production_requested_at is None:
+        return NO_REQUEST
     if (
         application.organizer_id is not None
         and not Organizer.objects.filter(

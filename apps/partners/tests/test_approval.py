@@ -46,6 +46,7 @@ from apps.partners.models import PartnerApplication
 from apps.partners.scopes import ScopeSet
 from apps.partners.tests.factories import (
     PartnerApplicationFactory,
+    open_request,
     reviewable_application,
     reviewer,
 )
@@ -195,6 +196,7 @@ def test_the_event_holds_no_identifying_value(
         "first_approved_scope_set",
         "suspended_at",
         "revoked_at",
+        "production_requested_at",
         "stage",
     }
 
@@ -598,6 +600,8 @@ def test_widening_an_organizer_owned_application(
     owned: PartnerApplication, moderator: "_User"
 ) -> None:
     approved = _approved(owned, moderator, ScopeSet.READ_ONLY)
+    # A widening needs an open production access request (#430).
+    open_request(approved)
 
     outcome = approve_application(
         approved, actor=reviewer(), scope_set=ScopeSet.SUBMITTER, reason=REASON
@@ -612,6 +616,8 @@ def test_widening_a_platform_needs_two_moderators(
     platform: PartnerApplication, moderator: "_User", second: "_User"
 ) -> None:
     approved = _approved(platform, reviewer(), ScopeSet.READ_ONLY)
+    # A widening needs an open production access request (#430).
+    open_request(approved)
 
     first = approve_application(
         approved, actor=moderator, scope_set=ScopeSet.SUBMITTER, reason=REASON
@@ -680,6 +686,8 @@ def test_reject_of_a_pending_widening_keeps_the_approval(
     platform: PartnerApplication, moderator: "_User", second: "_User"
 ) -> None:
     approved = _approved(platform, reviewer(), ScopeSet.READ_ONLY)
+    # A widening needs an open production access request (#430).
+    open_request(approved)
     approve_application(
         approved, actor=moderator, scope_set=ScopeSet.SUBMITTER, reason=REASON
     )
@@ -764,6 +772,8 @@ def test_suspend_clears_a_pending_widening(
     platform: PartnerApplication, moderator: "_User"
 ) -> None:
     approved = _approved(platform, reviewer(), ScopeSet.READ_ONLY)
+    # A widening needs an open production access request (#430).
+    open_request(approved)
     approve_application(
         approved, actor=moderator, scope_set=ScopeSet.SUBMITTER, reason=REASON
     )
@@ -1005,6 +1015,7 @@ def test_set_scope_set_clears_a_pending_widening(
     approved = _approved(platform, reviewer(), ScopeSet.SUBMITTER)
     # Approved before #28: no Scope Set, so approving a set widens it.
     PartnerApplication.objects.filter(pk=platform.pk).update(scope_set=ScopeSet.NONE)
+    open_request(approved)
     approve_application(
         approved, actor=moderator, scope_set=ScopeSet.SUBMITTER, reason=REASON
     )
