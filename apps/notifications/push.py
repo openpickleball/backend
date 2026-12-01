@@ -9,7 +9,8 @@ origin, through ``pyjwt``). It goes through the outbound client
 allowlist, checked again before every send.
 
 ``deliver`` sends one push and says what to do next: a 2xx is sent, a
-404 or 410 means the subscription is gone, a network error, timeout,
+404 or 410 means the subscription is gone, a network error (a failed
+name lookup included), timeout,
 429, or 5xx may pass and is retried, and anything else drops the push.
 Log lines hold row ids, the outbound reason code, and the status code
 only: never the endpoint, its host, a key, or the payload.
@@ -37,6 +38,7 @@ from apps.outbound_http.client import (
     OutboundHTTPError,
     OutboundRequestFailed,
     OutboundResponse,
+    RefusalReason,
     request,
     validate_url,
 )
@@ -170,6 +172,10 @@ def deliver(
         )
         response = _post(endpoint, headers, body)
     except DestinationRefused as error:
+        # A resolver failure is a network error that may pass; a refused
+        # address, host, scheme, or port will not.
+        if error.reason == RefusalReason.DNS:
+            return Attempt(Outcome.RETRY, reason=str(error.reason))
         return Attempt(Outcome.DROPPED, reason=str(error.reason))
     except OutboundRequestFailed as error:
         return Attempt(Outcome.RETRY, reason=str(error.reason))
