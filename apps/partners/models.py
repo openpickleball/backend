@@ -222,12 +222,12 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
                 name="partners_application_revoked_is_clean",
             ),
         ]
-        permissions: ClassVar[list[tuple[str, str]]] = [
+        permissions = (
             (
                 "review_partnerapplication",
                 "Can approve, reject, suspend, and revoke partner applications",
             ),
-        ]
+        )
 
     def __str__(self) -> str:
         # The client_id, never the name: it may name a person.
