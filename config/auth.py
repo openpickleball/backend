@@ -28,6 +28,19 @@ session, such as one made before the Account enrolled, gets the same
 Account still gets 401, and for a browser session after ninja's CSRF
 check, so an unsafe request without its token still gets the CSRF 403.
 
+An Account that has not accepted the current version of each agreement
+(``apps.accounts.agreements.agreements_pending``, #237, ADR 0082) is
+then refused with ``AgreementsRequired``, a 403 with code
+``agreements_required``, read in the MFA check's query. So the answers
+keep their order: 401, then the CSRF 403, then ``mfa_required``, then
+``agreements_required``. Staff are held too; the admin site is not.
+``account_auth_unheld`` is the same two classes without the agreements
+check (the MFA and CSRF checks stay). Only the operations ADR 0082 lists
+use it: ``get_current_account``, ``delete_current_account``,
+``request_data_export``, ``download_data_export``, ``get_agreements``,
+and ``accept_agreements``. A test lists them, so a new one is a visible
+change. allauth's own endpoints are not behind either list.
+
 `require_step_up(request)` (#232, ADR 0057) refuses an operation with
 403 ``reauthentication_required`` (``STEP_UP_MESSAGE`` for an Account with
 MFA, the general reauthentication text for one without) unless the
@@ -60,6 +73,7 @@ from django.http import HttpRequest
 from ninja.errors import HttpError
 from ninja.security import SessionAuth as NinjaSessionAuth
 
+from apps.accounts.agreements import agreements_pending
 from apps.accounts.mfa import (
     has_mfa,
     last_authenticated_at,
@@ -77,6 +91,12 @@ MFA_REQUIRED_MESSAGE = (
 )
 
 
+AGREEMENTS_REQUIRED_STATUS = 403
+AGREEMENTS_REQUIRED_MESSAGE = (
+    "Accept the current Terms of Service and Privacy Policy to continue."
+)
+
+
 class MFARequired(HttpError):
     """The Account must set up two-factor authentication first (403).
 
@@ -85,6 +105,18 @@ class MFARequired(HttpError):
 
     def __init__(self) -> None:
         super().__init__(MFA_REQUIRED_STATUS, MFA_REQUIRED_MESSAGE)
+
+
+class AgreementsRequired(HttpError):
+    """The Account must accept the current agreement versions first (403,
+    #237, ADR 0082).
+
+    Fixed text. The client reads ``get_agreements`` and sends
+    ``accept_agreements``.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(AGREEMENTS_REQUIRED_STATUS, AGREEMENTS_REQUIRED_MESSAGE)
 
 
 REAUTHENTICATION_REQUIRED_STATUS = 403
@@ -165,19 +197,27 @@ def require_step_up(request: HttpRequest) -> None:
         )
 
 
-def require_mfa(account: Any, session: SessionBase | None) -> Any:
-    """``account``, or ``MFARequired`` (ADR 0043).
+def require_mfa(
+    account: Any, session: SessionBase | None, *, hold_for_agreements: bool = False
+) -> Any:
+    """``account``, or ``MFARequired`` (ADR 0043), then, when
+    ``hold_for_agreements``, ``AgreementsRequired`` (ADR 0082).
 
     An Account with a method counts only with a ``session`` that passed
     the second factor (``session_passed_mfa``). One without a method is
-    refused when it needs one (``mfa_required``). One query.
+    refused when it needs one (``mfa_required``). An Account past the MFA
+    check is refused when it has an agreement to accept again. One query.
     """
-    status = mfa_status(account)
+    status = mfa_status(
+        account, hold=agreements_pending() if hold_for_agreements else None
+    )
     if status.enrolled:
         if session is None or not session_passed_mfa(session, account):
             raise MFARequired
     elif status.required:
         raise MFARequired
+    if status.held:
+        raise AgreementsRequired
     return account
 
 
@@ -186,10 +226,17 @@ class SessionTokenAuth(XSessionTokenAuth):
 
     allauth's class names only the scheme type, which leaves its OpenAPI
     security scheme without the required `in` and `name`.
+    ``hold_for_agreements=False`` skips the agreements check only
+    (``account_auth_unheld``); the class name, the OpenAPI security
+    scheme's name, stays the same.
     """
 
     openapi_in: str = "header"
     openapi_name: str = "X-Session-Token"
+
+    def __init__(self, *, hold_for_agreements: bool = True) -> None:
+        super().__init__()
+        self.hold_for_agreements = hold_for_agreements
 
     def __call__(self, request: HttpRequest) -> Any | None:
         """allauth's check, keeping the token's session on the request.
@@ -204,7 +251,11 @@ class SessionTokenAuth(XSessionTokenAuth):
         result = authenticate_by_x_session_token(token)
         if result is None or result.user is None:
             return None
-        require_mfa(result.user, result.session)
+        require_mfa(
+            result.user,
+            result.session,
+            hold_for_agreements=self.hold_for_agreements,
+        )
         usersessionkit.track_activity(request, user=result.user, session=result.session)
         request.user = result.user
         setattr(request, _TOKEN_SESSION_ATTRIBUTE, result.session)
@@ -220,8 +271,13 @@ class SessionAuth(NinjaSessionAuth):
     the request has no signed-in user (Django's auth backends leave an
     inactive Account's session signed out), and runs ninja's check, CSRF
     included, only when it has one. The name stays `SessionAuth`, the
-    OpenAPI security scheme's name.
+    OpenAPI security scheme's name. ``hold_for_agreements=False`` skips
+    the agreements check only (``account_auth_unheld``).
     """
+
+    def __init__(self, *, hold_for_agreements: bool = True) -> None:
+        super().__init__()
+        self.hold_for_agreements = hold_for_agreements
 
     def __call__(self, request: HttpRequest) -> Any | None:
         if not request.user.is_authenticated:
@@ -238,10 +294,17 @@ class SessionAuth(NinjaSessionAuth):
         return require_mfa(
             getattr(request.user, "_wrapped", request.user),
             getattr(request, "session", None),
+            hold_for_agreements=self.hold_for_agreements,
         )
 
 
 account_auth = [SessionTokenAuth(), SessionAuth()]
+# Without the agreements hold (ADR 0082). Only the operations the module
+# docstring lists may use it.
+account_auth_unheld = [
+    SessionTokenAuth(hold_for_agreements=False),
+    SessionAuth(hold_for_agreements=False),
+]
 
 
 def auth_session(request: HttpRequest) -> SessionBase:

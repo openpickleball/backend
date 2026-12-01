@@ -5,6 +5,11 @@
 ``UserFactory`` enrolls a staff or superuser Account by default, since
 the admin and the API refuse one without a method; pass ``mfa=False`` to
 leave it out, or ``mfa=True`` to enroll any Account.
+
+``UserFactory`` also records that the Account accepted the current
+version of each agreement, as sign-up does, so the API does not hold it
+(#237, ADR 0082). Pass ``agreements=False`` for an Account with no
+acceptance rows, which the API holds.
 """
 
 import time
@@ -22,9 +27,12 @@ from allauth.mfa.totp.internal.auth import (
 )
 from allauth.mfa.utils import decrypt
 from django.conf import settings
+from django.utils import timezone
 from factory.declarations import PostGeneration, Sequence
 from factory.django import DjangoModelFactory
 from faker import Faker
+
+from apps.accounts.agreements import current_versions, record_acceptance
 
 if TYPE_CHECKING:
     # The django-stubs plugin resolves this alias to AUTH_USER_MODEL, so the
@@ -85,6 +93,16 @@ def _enroll(account: "_User", create: bool, extracted: object, **kwargs: Any) ->
         enroll_totp(account)
 
 
+def _accept_agreements(
+    account: "_User", create: bool, extracted: object, **kwargs: Any
+) -> None:
+    """UserFactory's ``agreements`` flag: record acceptance of the current
+    versions unless it is False."""
+    if not create or extracted is False:
+        return
+    record_acceptance(account, current_versions(), timezone.now())
+
+
 def _email(n: int) -> str:
     # Faker's safe_email is on a reserved example domain. The sequence
     # number keeps it unique across a run, which Faker alone does not.
@@ -98,13 +116,15 @@ class UserFactory(DjangoModelFactory["_User"]):
 
     class Meta:
         model = settings.AUTH_USER_MODEL
-        # ``mfa`` writes its own rows; the Account needs no second save.
+        # ``mfa`` and ``agreements`` write their own rows; the Account
+        # needs no second save.
         skip_postgeneration_save = True
 
     # factory_boy's declarations carry no type hints.
     email = Sequence(_email)  # type: ignore[no-untyped-call]
     password = DEFAULT_PASSWORD
     mfa = PostGeneration(_enroll)  # type: ignore[no-untyped-call]
+    agreements = PostGeneration(_accept_agreements)  # type: ignore[no-untyped-call]
 
     @classmethod
     def _build(cls, model_class: type[Any], *args: Any, **kwargs: Any) -> "_User":

@@ -30,7 +30,7 @@ from apps.partners.tests.factories import (
     approved_application,
 )
 from config.api import OpenNinjaAPI
-from config.auth import account_auth
+from config.auth import AGREEMENTS_REQUIRED_MESSAGE, account_auth
 
 if TYPE_CHECKING:
     from django.test.client import _MonkeyPatchedWSGIResponse as Response
@@ -489,6 +489,34 @@ def test_with_account_auth_a_session_is_accepted_without_a_challenge() -> None:
     assert response.status_code == 200
     assert response.json() == {"kind": "account"}
     assert "WWW-Authenticate" not in response
+
+
+def test_with_account_auth_a_held_session_gets_agreements_required() -> None:
+    """An Account that must accept new agreement versions is held on an
+    operation that also takes a partner token (#237, ADR 0082)."""
+    client = Client()
+    client.force_login(UserFactory.create(agreements=False))
+
+    response = client.get(EITHER)
+
+    assert response.status_code == 403
+    assert response.json() == {
+        "code": "agreements_required",
+        "message": AGREEMENTS_REQUIRED_MESSAGE,
+        "errors": [],
+    }
+
+
+def test_with_account_auth_a_token_is_not_held_for_agreements() -> None:
+    """A partner token is not an Account session, so the hold does not
+    apply, even when the token names an Account that is held."""
+    held = UserFactory.create(agreements=False)
+    raw, _ = _token(approved_application(), "ratings:read", user=held)
+
+    response = _get(EITHER, raw)
+
+    assert response.status_code == 200
+    assert response.json() == {"kind": "token"}
 
 
 def test_with_account_auth_nothing_is_401_with_the_challenge() -> None:

@@ -56,7 +56,8 @@ def _params(response: Any) -> list[str | None]:
 
 
 def _taken_account() -> None:
-    taken = UserFactory.create(email=TAKEN)
+    # No acceptance rows of its own, so the test sees any sign-up writes.
+    taken = UserFactory.create(email=TAKEN, agreements=False)
     EmailAddress.objects.create(user=taken, email=taken.email, verified=True)
 
 

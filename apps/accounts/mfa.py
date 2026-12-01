@@ -18,7 +18,8 @@ Account's id, never from an instance cache:
   method for every staff Account (``config/admin.py``), and Organizer
   authority needs one for every member (``apps.matches.permissions``).
   ``lacks_required_mfa`` asks both questions in one query, and
-  ``mfa_status`` returns both answers in one query.
+  ``mfa_status`` returns both answers in one query, with the API's
+  agreements hold (#237) read in the same query when asked.
 - ``session_passed_mfa``: the session passed the second factor (an MFA
   login, a passkey login, an MFA reauthentication, or enrolling in it).
   The API
@@ -55,6 +56,7 @@ from django.db.models import (
     OuterRef,
     Q,
     QuerySet,
+    Value,
 )
 from oauth2_provider.models import get_application_model
 
@@ -183,20 +185,33 @@ def lacks_required_mfa(actor: object) -> bool:
 
 @dataclass(frozen=True)
 class MFAStatus:
-    """Whether an Account must have a method, and whether it has one."""
+    """Whether an Account must have a method, and whether it has one.
+
+    ``held`` is the answer to the extra filter ``mfa_status`` was given
+    (the API's agreements hold, #237), False when it was given none.
+    """
 
     required: bool
     enrolled: bool
+    held: bool = False
 
 
-def mfa_status(actor: object) -> MFAStatus:
+def mfa_status(actor: object, *, hold: Q | None = None) -> MFAStatus:
     """``mfa_required`` and ``has_mfa`` for ``actor``, in one query.
 
-    Both False for an unsaved or anonymous actor.
+    ``hold`` is a filter on Accounts read in the same query, so the API's
+    agreements check (``apps.accounts.agreements.agreements_pending``,
+    ADR 0082) costs no query of its own. All False for an unsaved or
+    anonymous actor.
     """
     pk = _saved_account_pk(actor)
     if pk is None:
         return MFAStatus(required=False, enrolled=False)
+    held = (
+        ExpressionWrapper(hold, output_field=BooleanField())
+        if hold is not None
+        else Value(False)
+    )
     row = (
         get_user_model()
         .objects.filter(pk=pk)
@@ -207,13 +222,14 @@ def mfa_status(actor: object) -> MFAStatus:
                     user_id=OuterRef("pk"), type__in=MFA_METHOD_TYPES
                 )
             ),
+            held=held,
         )
-        .values_list("required", "enrolled")
+        .values_list("required", "enrolled", "held")
         .first()
     )
     if row is None:
         return MFAStatus(required=False, enrolled=False)
-    return MFAStatus(required=bool(row[0]), enrolled=bool(row[1]))
+    return MFAStatus(required=bool(row[0]), enrolled=bool(row[1]), held=bool(row[2]))
 
 
 def session_passed_mfa(session: SessionBase, account: "_User") -> bool:

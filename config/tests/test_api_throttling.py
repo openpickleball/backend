@@ -40,7 +40,7 @@ from apps.partners.scopes import Scope
 from apps.players.api import SearchThrottle
 from apps.ratings.api import RankingThrottle
 from config.api import OpenNinjaAPI, api
-from config.auth import account_auth
+from config.auth import account_auth, account_auth_unheld
 from config.throttling import (
     AccountThrottle,
     ClientIPThrottle,
@@ -64,6 +64,16 @@ OWN_THROTTLE_OPERATIONS = {
     "invite_organizer_member",
     "invite_club_admin",
     "list_rankings",
+}
+# Signed-in operations that skip the agreements hold (ADR 0082); they
+# take ``account_auth_unheld`` instead of ``account_auth``.
+UNHELD_OPERATIONS = {
+    "get_current_account",
+    "delete_current_account",
+    "request_data_export",
+    "download_data_export",
+    "get_agreements",
+    "accept_agreements",
 }
 THROTTLED = {"code": "throttled", "message": "Too many requests.", "errors": []}
 
@@ -118,7 +128,10 @@ def test_every_signed_in_operation_shares_the_account_throttle() -> None:
             or _is_partner(operation)
         ):
             continue
-        assert operation.auth_callbacks == account_auth, operation_id
+        expected = (
+            account_auth_unheld if operation_id in UNHELD_OPERATIONS else account_auth
+        )
+        assert operation.auth_callbacks == expected, operation_id
         assert operation.throttle_objects == [account_throttle], operation_id
         assert operation.throttle_objects[0] is account_throttle, operation_id
 
@@ -234,7 +247,7 @@ def test_club_invite_has_only_its_own_throttle() -> None:
 def test_data_export_request_has_only_its_own_throttle() -> None:
     operation = _by_id()["request_data_export"]
 
-    assert operation.auth_callbacks == account_auth
+    assert operation.auth_callbacks == account_auth_unheld
     assert len(operation.throttle_objects) == 1
     assert isinstance(operation.throttle_objects[0], DataExportThrottle)
     assert not isinstance(operation.throttle_objects[0], AccountThrottle)

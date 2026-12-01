@@ -70,11 +70,16 @@ that does not parse, `Http404`, any `HttpError`, a failed `auth` check,
 which returns 401, a `DuplicateMatchError`, which returns 409, a
 `MatchValidationError`, which returns 422, a `MatchPermissionDenied` or
 `MatchActionDenied`, which return 403, a `config.auth.MFARequired`, which
-returns 403 `mfa_required` (ADR 0043), and a `MatchStateError`, which
+returns 403 `mfa_required` (ADR 0043), a `config.auth.AgreementsRequired`,
+which returns 403 `agreements_required` (ADR 0082), and a
+`MatchStateError`, which
 returns 409) come back as `ErrorResponse` (see `config/api_errors.py`). Every operation that
 takes input documents a 422 response with that schema, and may not declare
 a different 422 schema. Every operation with `auth` (such as
 `config.auth.account_auth`) documents a 401 and a 403 response with it.
+The 403 names `agreements_required` only on the operations that hold an
+Account for new agreement versions, read from their auth (not those with
+`config.auth.account_auth_unheld`).
 A partner operation (`apps.partners.auth.PartnerAuth`, ADR 0067) lists
 its scopes in its security requirement, documents the `WWW-Authenticate`
 header on its 401 and 403, and describes the 403 `insufficient_scope`
@@ -145,7 +150,7 @@ from config.api_errors import (
     ErrorResponse,
     install_error_handlers,
 )
-from config.auth import MFA_REQUIRED_STATUS
+from config.auth import MFA_REQUIRED_STATUS, SessionAuth, SessionTokenAuth
 from config.health import router as health_router
 
 _SCHEMA_REF = "#/components/schemas/{model}"
@@ -188,7 +193,12 @@ class OpenNinjaAPI(NinjaAPI):
         schema = super().get_openapi_schema(
             path_prefix=path_prefix, path_params=path_params
         )
-        _document_errors(schema, _throttled_operation_ids(self), _bearer_scopes(self))
+        _document_errors(
+            schema,
+            _throttled_operation_ids(self),
+            _bearer_scopes(self),
+            _held_operation_ids(self),
+        )
         _add_component_schemas(
             schema, PUBLISHED_SCHEMAS, "a schema published ahead of its operation"
         )
@@ -241,6 +251,23 @@ def _bearer_scopes(target: NinjaAPI) -> dict[str, list[list[str] | None]]:
     return result
 
 
+def _held_operation_ids(target: NinjaAPI) -> set[str]:
+    """The operation ids of every operation whose Account auth holds an
+    Account for new agreement versions (``config.auth.account_auth``, not
+    ``account_auth_unheld``, ADR 0082)."""
+    return {
+        str(operation.operation_id)
+        for bound_router in target._get_bound_routers()
+        for path_view in bound_router.path_operations.values()
+        for operation in path_view.operations
+        if any(
+            isinstance(auth, SessionTokenAuth | SessionAuth)
+            and auth.hold_for_agreements
+            for auth in operation.auth_callbacks
+        )
+    }
+
+
 def _throttled_operation_ids(target: NinjaAPI) -> set[str]:
     """The operation ids of every operation that has a throttle."""
     return {
@@ -290,6 +317,14 @@ _MFA_REQUIRED_DESCRIPTION = (
     "`auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or "
     "`auth/reauthenticate`, then retry. Only operations whose description "
     "says so return it."
+)
+
+
+_AGREEMENTS_REQUIRED_DESCRIPTION = (
+    "Code `agreements_required`: the Account has not accepted the current "
+    "version of the Terms of Service or the Privacy Policy. Read "
+    "`get_agreements`, show the pending ones, accept them with "
+    "`accept_agreements`, then retry."
 )
 
 
@@ -350,9 +385,12 @@ def _document_security(
     error_ref: dict[str, str],
     unauthorized: dict[str, Any],
     bearer: Sequence[Sequence[str] | None],
+    held: bool,
 ) -> None:
     """Document the 401 and 403 of an operation that takes auth.
 
+    ``held`` adds the 403 `agreements_required` (ADR 0082) for an
+    operation whose Account auth holds for new agreement versions.
     ``bearer`` is the operation's ``_bearer_scopes`` entry (empty for an
     operation without ``PartnerAuth``): each ``PartnerAuth``'s scopes fill
     its security requirement, whose scopes ninja leaves empty, and the 401
@@ -373,9 +411,12 @@ def _document_security(
             requirement[name] = list(scopes)
             partner.append(requirement)
     responses = operation.setdefault("responses", {})
+    account_descriptions = [_MFA_REQUIRED_DESCRIPTION]
+    if held:
+        account_descriptions.append(_AGREEMENTS_REQUIRED_DESCRIPTION)
     if not partner:
         responses[UNAUTHORIZED_STATUS] = unauthorized
-        _document_mfa_required(operation, error_ref)
+        _document_mfa_required(operation, error_ref, " ".join(account_descriptions))
         return
     responses[UNAUTHORIZED_STATUS] = {
         **unauthorized,
@@ -383,7 +424,7 @@ def _document_security(
     }
     descriptions = [_INSUFFICIENT_SCOPE_DESCRIPTION]
     if len(partner) < len(security):
-        descriptions.insert(0, _MFA_REQUIRED_DESCRIPTION)
+        descriptions[:0] = account_descriptions
     _document_mfa_required(operation, error_ref, " ".join(descriptions))
     # ninja keys responses by int status; JSON rendering makes them strings.
     for code, forbidden in responses.items():
@@ -422,6 +463,7 @@ def _document_errors(
     schema: OpenAPISchema,
     throttled: set[str],
     bearer: Mapping[str, Sequence[Sequence[str] | None]],
+    held: set[str],
 ) -> None:
     """Add `ErrorResponse`, a 422 response to every operation with input, a
     401 and a 403 response to every operation that takes auth, and a 429
@@ -431,7 +473,8 @@ def _document_errors(
     on the operations that need a recent reauthentication or step-up
     (#116, #232); the one description names both codes. An operation that
     declares its own 403 keeps its description, with these cases added,
-    and must declare `ErrorResponse`, the schema every 403 returns.
+    and must declare `ErrorResponse`, the schema every 403 returns. The
+    operations in ``held`` also name `agreements_required` (ADR 0082).
     ``bearer`` maps an operation id to the scopes of each ``PartnerAuth``
     it takes (``_document_security``)."""
     _add_component_schemas(schema, (ErrorResponse,), "the shared error schema")
@@ -469,6 +512,7 @@ def _document_errors(
                     error_ref,
                     unauthorized,
                     bearer.get(operation.get("operationId", ""), []),
+                    operation.get("operationId") in held,
                 )
             has_input = bool(operation.get("parameters")) or "requestBody" in operation
             if not has_input:

@@ -55,6 +55,11 @@ An Account that must set up two-factor authentication and has not
 (`config.auth.MFARequired`, ADR 0043) gets 403 with code "mfa_required",
 fixed text, and no items, on every signed-in operation.
 
+An Account that has not accepted the current version of each agreement
+(`config.auth.AgreementsRequired`, #237, ADR 0082) gets 403 with code
+"agreements_required", fixed text, and no items, on every signed-in
+operation but the few that `config.auth.account_auth_unheld` protects.
+
 An operation that needs a recent reauthentication (Account deletion,
 `config.auth.ReauthenticationRequired`, #116) gets 403 with code
 "reauthentication_required", fixed text, and no items. The Organizer and
@@ -102,8 +107,10 @@ from apps.partners.auth import (
     challenge_for,
 )
 from config.auth import (
+    AGREEMENTS_REQUIRED_STATUS,
     MFA_REQUIRED_STATUS,
     REAUTHENTICATION_REQUIRED_STATUS,
+    AgreementsRequired,
     MFARequired,
     ReauthenticationRequired,
 )
@@ -250,6 +257,14 @@ def install_error_handlers(api: NinjaAPI) -> None:
         # Fixed text: never which rule made a method required.
         body = ErrorResponse(code="mfa_required", message=str(exc), errors=[])
         return _respond(api, request, MFA_REQUIRED_STATUS, body)
+
+    @api.exception_handler(AgreementsRequired)
+    def on_agreements_required(
+        request: HttpRequest, exc: AgreementsRequired
+    ) -> HttpResponse:
+        # Fixed text: the client reads get_agreements for the details.
+        body = ErrorResponse(code="agreements_required", message=str(exc), errors=[])
+        return _respond(api, request, AGREEMENTS_REQUIRED_STATUS, body)
 
     @api.exception_handler(ReauthenticationRequired)
     def on_reauthentication_required(
