@@ -1569,6 +1569,19 @@
             "title": "Post Logout Redirect Uris",
             "type": "string"
           },
+          "production_requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the owner asked for production access, while that request is open, or null.",
+            "title": "Production Requested At"
+          },
           "purpose": {
             "title": "Purpose",
             "type": "string"
@@ -1654,6 +1667,7 @@
           "requested_scope_set",
           "scope_set",
           "sharing_rules_accepted_at",
+          "production_requested_at",
           "approved_at",
           "suspended_at",
           "revoked_at",
