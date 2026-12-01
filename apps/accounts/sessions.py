@@ -221,12 +221,16 @@ def end_sessions_by_player(
 
 
 def end_other_sessions(request: "HttpRequest", account: "_User") -> None:
-    """End every session of ``account`` but the request's (allauth's flow).
+    """End every session of ``account`` but the request's.
+
+    Deletes the push subscriptions those sessions registered first
+    (locking their rows, ADR 0075), then ends them through allauth's
+    ``end_sessions``.
 
     Only sessions with a ``UserSession`` row: one made before user
     sessions were installed has none. A password change also ends those,
-    through Django's session auth hash. The push subscriptions the ended
-    sessions registered are deleted (ADR 0075): only a timeout keeps one.
+    through Django's session auth hash. Only a timeout keeps a push
+    subscription.
     """
     others = [
         row
