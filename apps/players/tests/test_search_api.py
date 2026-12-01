@@ -88,9 +88,10 @@ def test_signed_in_account_finds_a_player(client: Client) -> None:
     response = search(client, q="sam")
 
     assert response.status_code == 200
-    assert response.json() == {
-        "items": [{"code": found.public_code, "display_name": "Sam Rivera"}]
-    }
+    items = response.json()["items"]
+    assert [(item["code"], item["display_name"]) for item in items] == [
+        (found.public_code, "Sam Rivera")
+    ]
 
 
 def test_no_signed_in_account_gets_401() -> None:
@@ -296,14 +297,19 @@ def test_own_player_may_appear() -> None:
 # Criterion 6: the response shape.
 
 
-def test_items_carry_only_code_and_display_name(client: Client) -> None:
+def test_items_carry_only_the_result_fields(client: Client) -> None:
+    # Issue #383 added the city and region and the ratings, each behind
+    # the player's own setting (test_search_result_details.py).
     player("Sam Rivera")
     player("Sam Rivas")
 
     content = search(client, q="sam").json()
 
     assert set(content) == {"items"}
-    assert all(set(item) == {"code", "display_name"} for item in content["items"])
+    assert all(
+        set(item) == {"code", "display_name", "city", "region", "ratings"}
+        for item in content["items"]
+    )
 
 
 # Criterion 7: order.
