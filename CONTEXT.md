@@ -180,7 +180,10 @@ The kind of play a rating covers: `singles`, `doubles`, `mixed_doubles`, `double
 How uncertain a Rating is. Grows with inactivity and shrinks with play. Engine: `RatingState.rd`. Backend: `rd` on `ratings.RatingState` and `ratings.RatingHistory`.
 
 **Reliability**:
-A 0 to 100% score shown with every Rating, earned through OPEN matches, opponent and partner variety, and recent play. It cannot be chosen or converted from another system. Engine: `reliability()`, `PlayerSummary.reliability`. Backend: `reliability` on `ratings.RatingState` and `ratings.RatingHistory`.
+A 0 to 100% score shown with every Rating, earned through OPEN matches, opponent and partner variety, and recent play. Confirmed self-reported Matches count toward it at a lower weight than the other Match Types (openpickleball/.github#14 as amended). It cannot be chosen or converted from another system. Engine: `reliability()`, `PlayerSummary.reliability`. Backend: `reliability` on `ratings.RatingState` and `ratings.RatingHistory`.
+
+**Established**:
+The engine's label for a Rating whose Reliability has reached the engine's threshold and whose Player has enough Matches of Match Type `tournament`, `league`, or `rec_verified` in the Rating Format. Self-reported Matches never make a Rating established on their own. Every Rating is shown with it, and a Rating that is not established is shown as provisional (a label for players, apart from a Live Update's provisional Rating). Only established Ratings appear in a Ranking. Engine: `PlayerSummary.established`. Backend: `established` on `ratings.RatingState` and `ratings.RatingHistory`.
 
 **Ranking**:
 A list of the established current Ratings in one Rating Format, best first, optionally in one region and city, shown to signed-in Accounts with each player's OPEN Code, Display Name, and Reliability (ADR 0074). Ranks count only the players shown. A player appears only while their current Ratings are shown to signed-in players and they have not left that kind of Ranking with its Privacy Setting (ADR 0077), so a player aged 13 to 17 never appears. It sorts the engine's stored values and computes nothing. Backend: `GET /api/v1/rankings`, `apps.ratings.rankings`.

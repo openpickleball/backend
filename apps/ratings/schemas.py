@@ -2,7 +2,11 @@
 
 A rating is always returned with its reliability: the OPEN standard
 requires any app that shows an OPEN rating to show its reliability next
-to it. Every rating is a demonstration rating while the engine is a
+to it, and with ``established``: a rating that is not established is
+shown as provisional. Confirmed self-reported matches count, at a lower
+weight than matches from an organized event, and never make a rating
+established on their own (openpickleball/.github#14 as amended, issue
+#418). Every rating is a demonstration rating while the engine is a
 demonstration package, so every entry, and the lookup's answer,
 carries ``demonstration: true``. Values are returned as stored, never
 rounded (hard rule 2). No row id or replay id is returned.
@@ -51,9 +55,23 @@ from apps.ratings.stats import SHARED_KEYS, FormatStats
 # True while the engine is a demonstration package (CLAUDE.md, decision Q4).
 DEMONSTRATION_RATINGS: Final = True
 
+# How much each kind of match counts, and the provisional label, for every
+# rating's description (openpickleball/.github#14 as amended, issue #418).
+_MATCHES_COUNT = (
+    "Confirmed self-reported matches count toward the rating and its "
+    "reliability, but less than matches from an organized event: a "
+    "tournament, a league, or verified rec play."
+)
+_NOT_ESTABLISHED = (
+    "Show a rating that is not established labeled as provisional, next to "
+    "its reliability."
+)
 _RELIABILITY = (
     "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app "
-    "that shows an OPEN rating to show its reliability next to it."
+    "that shows an OPEN rating to show its reliability next to it. "
+    + _MATCHES_COUNT
+    + " "
+    + _NOT_ESTABLISHED
 )
 _IMPORTED_RELIABILITY = (
     "The reliability carried from an external rating, 0 to 100, shown apart "
@@ -62,9 +80,17 @@ _IMPORTED_RELIABILITY = (
 _PROVISIONAL = (
     "True when the rating holds live updates not yet confirmed by a replay of "
     "the ledger, or was never replayed. A provisional rating can change at "
-    "the next replay."
+    "the next replay. This is apart from established: a rating that is not "
+    "established is shown as provisional too."
 )
-_ESTABLISHED = "True once the rating rests on enough matches to be established."
+_ESTABLISHED = (
+    "True once the engine labels the rating established: its reliability "
+    "has reached the engine's threshold and the player has enough matches "
+    "from a tournament, a league, or verified rec play in this rating "
+    "format. Confirmed self-reported matches count toward "
+    "the rating, at a lower weight, but never make it established on their "
+    "own. " + _NOT_ESTABLISHED
+)
 _SPEC_VERSION = "The OPEN rating spec version the rating follows."
 _DEMONSTRATION = (
     "Always true: every rating is a demonstration rating while the rating "
