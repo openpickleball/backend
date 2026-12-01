@@ -83,6 +83,7 @@ __all__ = [
     "NotAllowedToReview",
     "approval_problem",
     "approve_application",
+    "clear_pending_first_approval",
     "is_platform",
     "reject_application",
     "revoke_application",
@@ -469,6 +470,22 @@ def set_scope_set(
         locked.save(update_fields=["scope_set", *_FIRST_FIELDS])
         _record(AuditAction.OAUTH_APP_SCOPE_SET, locked, account, before, reason)
     _copy(locked, application)
+    return True
+
+
+def clear_pending_first_approval(locked: PartnerApplication) -> bool:
+    """Clear a platform's pending first approval, because the owner raised
+    the requested Scope Set and the review starts again (#430). True when
+    one was pending.
+
+    Call only inside the caller's transaction, under the application's
+    row lock (``apps.partners.registration`` holds it). Only this module
+    writes the review fields; the caller records the Audit Event.
+    """
+    if locked.first_approved_at is None:
+        return False
+    _clear_first(locked)
+    locked.save(update_fields=_FIRST_FIELDS)
     return True
 
 

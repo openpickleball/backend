@@ -23,12 +23,14 @@ Neither gives production access: only the approval service
 - ``request_production_access``: the owner, with MFA (``MFANeeded``),
   opens a request (``production_requested_at``) and records one
   ``oauth_app.request`` Audit Event with the requested Scope Set and the
-  request time before and after. It may raise the requested Scope Set
-  from read only to submitter, or fill an empty one, never narrow it
-  (``InvalidScopeSet``). A revoked or suspended application, and an
-  approved one that already holds the requested set, get ``Conflict``. A
-  request already open with no change returns False and records
-  nothing. Another Account's application and an unknown ``client_id``
+  request time before and after (and, for a raise, the pending first
+  approval). It may raise the requested Scope Set from read only to
+  submitter, or fill an empty one, never narrow it (``InvalidScopeSet``).
+  A raise goes back to review: it clears a pending first approval
+  (``apps.partners.approval.clear_pending_first_approval``). A revoked or
+  suspended application, and an approved one that already holds the
+  requested set, get ``Conflict``. A request already open with no change
+  returns False and records nothing. Another Account's application and an unknown ``client_id``
   get ``NotFound``. Registration data cannot be changed after
   registration.
 
@@ -63,6 +65,7 @@ from apps.clubs.verification_requests import (
     free_text_ok,
     https_link,
 )
+from apps.partners.approval import clear_pending_first_approval
 from apps.partners.models import REQUEST_FIELDS, PartnerApplication
 from apps.partners.scopes import SCOPE_SETS, ScopeSet
 from apps.public_ids.codes import CodeType, normalize
@@ -77,7 +80,15 @@ _GRANTED: Final = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 # django-oauth-toolkit's generated client_id: ASCII letters and digits,
 # within its column's 100 characters.
 _CLIENT_ID = re.compile(r"[A-Za-z0-9]{1,100}")
-_REQUEST_SNAPSHOT: Final = ["requested_scope_set", *REQUEST_FIELDS]
+_REQUEST_FIELDS: Final = ["requested_scope_set", *REQUEST_FIELDS]
+# A raise's event also records a platform's pending first approval, which
+# the raise clears.
+_RAISE_SNAPSHOT: Final = [
+    *_REQUEST_FIELDS,
+    "first_approved_at",
+    "first_approved_by",
+    "first_approved_scope_set",
+]
 
 # Fixed texts, never a submitted value.
 ADDRESS_NOT_VERIFIED: Final = (
@@ -254,17 +265,23 @@ def request_production_access(
             and locked.requested_scope_set == wanted
         ):
             return False
-        before = snapshot(locked, _REQUEST_SNAPSHOT)
+        raised = wanted != locked.requested_scope_set
+        fields = _RAISE_SNAPSHOT if raised else _REQUEST_FIELDS
+        before = snapshot(locked, fields)
+        if raised:
+            # A raise goes back to review: a first approval named the old
+            # set (the owner's decision 3).
+            clear_pending_first_approval(locked)
         locked.requested_scope_set = wanted
         if locked.production_requested_at is None:
             locked.production_requested_at = timezone.now()
-        locked.save(update_fields=_REQUEST_SNAPSHOT)
+        locked.save(update_fields=_REQUEST_FIELDS)
         record_event(
             action=AuditAction.OAUTH_APP_REQUEST,
             target=locked,
             actor=actor,
             before=before,
-            after=snapshot(locked, _REQUEST_SNAPSHOT),
+            after=snapshot(locked, fields),
         )
     return True
 
