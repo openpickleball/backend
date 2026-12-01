@@ -27,10 +27,12 @@ Every operation takes ``account_auth`` (held until the agreements are
 accepted, ADR 0082) and the router's Account throttle.
 """
 
+from collections.abc import Callable
+from functools import wraps
 from typing import TYPE_CHECKING, Any
 
 from django.db.models import QuerySet
-from django.http import Http404, HttpRequest
+from django.http import Http404, HttpRequest, HttpResponse
 from django.views.decorators.cache import never_cache
 from ninja import Field, Router, Schema, Status
 from ninja.decorators import decorate_view
@@ -112,6 +114,32 @@ def _one(account: "_User", client_id: str) -> PartnerApplication:
     if application is None:
         raise Http404
     return application
+
+
+_FORM_TYPES = ("multipart/form-data", "application/x-www-form-urlencoded")
+
+
+def _empty_form_is_no_body(
+    view: Callable[..., HttpResponse],
+) -> Callable[..., HttpResponse]:
+    """Treat a form post with no fields and no files as no body.
+
+    The production request's body is optional, and a client that posts an
+    empty form (as many HTTP libraries do for a bare POST) means the same
+    as one that sends nothing. The JSON parser would refuse the form's
+    framing with a 400. Any other body is left for the parser.
+    """
+
+    @wraps(view)
+    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        if request.content_type in _FORM_TYPES:
+            # Read the body first, so the form parse below reads from it.
+            raw = request.body
+            if raw and not request.POST and not request.FILES:
+                request._body = b""
+        return view(request, *args, **kwargs)
+
+    return wrapper
 
 
 def _field_error(field: str, message: str) -> NinjaValidationError:
@@ -222,13 +250,15 @@ def get_my_partner_application(
     },
     operation_id="request_partner_production_access",
 )
+@decorate_view(_empty_form_is_no_body)
 def request_partner_production_access(
-    request: HttpRequest, client_id: str, payload: ProductionRequestIn
+    request: HttpRequest, client_id: str, payload: ProductionRequestIn | None = None
 ) -> PartnerApplicationOut:
     """Ask OPEN moderators to approve your application for production.
 
     Needs two-factor authentication on your Account (403 `mfa_required`
-    otherwise, before the application is looked up). Opens a request
+    otherwise, before the application is looked up). The body is
+    optional: no body asks for the Scope Set already requested. Opens a request
     that moderators review; an application gets tokens only once they
     approve it, with the requested Scope Set or a narrower one. Give
     `requested_scope_set` as `submitter` to raise a `read_only` request,
@@ -248,7 +278,7 @@ def request_partner_production_access(
         registration.request_production_access(
             actor=account,
             client_id=client_id,
-            requested_scope_set=payload.requested_scope_set,
+            requested_scope_set=payload.requested_scope_set if payload else None,
         )
     except registration.MFANeeded:
         raise MFARequired from None
