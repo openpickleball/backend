@@ -120,8 +120,10 @@ def test_a_session_that_times_out_keeps_its_subscription() -> None:
     forget_session(_key(session))
     sweep_user_sessions()
 
+    # The link is soft: it names a row that is gone, which is unlinked in
+    # effect, and nothing deleted the subscription.
     row = PushSubscription.objects.get()
-    assert row.session_id is None
+    assert row.session_id is not None
     assert not UserSession.objects.exists()
 
 
