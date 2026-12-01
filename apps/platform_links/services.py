@@ -58,7 +58,7 @@ linked it. ``oauth_linked`` links (#75) stay unique per application. The
 member who created a link may also confirm it.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -502,29 +502,58 @@ def shared_platform_player_ids(
     application may link a Player under another ID. A Player aged 13 to
     17, one whose birth year and month were removed, and one whose
     Account is inactive are left out (ADR 0009), so the response shows no
-    platform player ID for them.
+    platform player ID for them. One query
+    (``shared_platform_player_ids_by_organizer``).
     """
-    ids = {player.pk for player in players}
-    if not ids:
+    shared = shared_platform_player_ids_by_organizer(
+        application, {organizer_id: players}
+    )
+    return {player_id: value for (_, player_id), value in shared.items()}
+
+
+def shared_platform_player_ids_by_organizer(
+    application: "PartnerApplication",
+    players_by_organizer: Mapping[int, Iterable[Player]],
+) -> dict[tuple[int, int], str]:
+    """``shared_platform_player_ids`` for several Organizers at once, keyed
+    by (Organizer row id, Player row id), in one query.
+
+    Each Organizer's own confirmed links count only for the Players listed
+    under it, so a page of matches from many Organizers never shows one
+    Organizer's link on another Organizer's match. The same Players are
+    left out.
+    """
+    wanted = {
+        (organizer_id, player.pk)
+        for organizer_id, players in players_by_organizer.items()
+        for player in players
+    }
+    if not wanted:
         return {}
     # One query, so a Player deleted meanwhile never leaves a half-read row.
     rows = PlatformPlayerLink.objects.filter(
         application_id=application.pk,
-        organizer_id=organizer_id,
+        organizer_id__in={organizer_id for organizer_id, _ in wanted},
         source=LinkSource.ORGANIZER_CONFIRMED,
-        player_id__in=ids,
+        player_id__in={player_id for _, player_id in wanted},
         confirmed_at__isnull=False,
         player__account__is_active=True,
         player__birth_year__isnull=False,
         player__birth_month__isnull=False,
     ).values_list(
-        "player_id", "platform_player_id", "player__birth_year", "player__birth_month"
+        "organizer_id",
+        "player_id",
+        "platform_player_id",
+        "player__birth_year",
+        "player__birth_month",
     )
-    shared: dict[int, str] = {}
-    for player_id, platform_player_id, year, month in rows:
+    shared: dict[tuple[int, int], str] = {}
+    for organizer_id, player_id, platform_player_id, year, month in rows:
+        if organizer_id is None or (organizer_id, player_id) not in wanted:
+            continue
         if year is None or month is None or is_minor(year, month):
             continue
-        shared[player_id] = platform_player_id
+        shared[(organizer_id, player_id)] = platform_player_id
     return shared
 
 

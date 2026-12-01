@@ -16,9 +16,9 @@ A Player is named by OPEN Code only when ``shared_with_partners`` allows
 it, and by the application's own platform player ID only when that also
 holds and the Organizer of the match's Event has a confirmed link
 (``shared_platform_player_ids``).
-No rating, name, or birth date is ever shown. A page of matches runs one
-platform ID query per distinct Organizer on it, so the query count does
-not grow with the number of matches or players.
+No rating, name, or birth date is ever shown. A page of matches reads
+every platform ID in one query, whatever its matches, players, and
+Organizers, so the query count does not grow with them.
 """
 
 from collections.abc import Iterable, Sequence
@@ -46,7 +46,7 @@ from apps.matches.submission_format import (
     submitted_match_out,
 )
 from apps.matches.workflow import held_condition
-from apps.platform_links.services import shared_platform_player_ids
+from apps.platform_links.services import shared_platform_player_ids_by_organizer
 from apps.players.sharing import shared_with_partners
 
 if TYPE_CHECKING:
@@ -168,14 +168,10 @@ def partner_matches_out(
             players.setdefault(owner, []).extend(
                 participant.player for participant in match.participants.all()
             )
-    shared = {
-        owner: shared_platform_player_ids(application, owner, named)
-        for owner, named in players.items()
-    }
+    shared = shared_platform_player_ids_by_organizer(application, players)
 
     def out(match: Match) -> SubmittedMatchOut:
         owner = organizer_of(match)
-        ids = shared.get(owner, {}) if owner is not None else {}
 
         def player_ref(participant: MatchParticipant) -> PlayerRefOut:
             player = participant.player
@@ -184,7 +180,10 @@ def partner_matches_out(
             if not shared_with_partners(player):
                 return PlayerRefOut(code=None, platform_player_id=None)
             return PlayerRefOut(
-                code=player.public_code, platform_player_id=ids.get(player.pk)
+                code=player.public_code,
+                platform_player_id=(
+                    shared.get((owner, player.pk)) if owner is not None else None
+                ),
             )
 
         return submitted_match_out(
