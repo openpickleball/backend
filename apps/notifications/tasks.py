@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 from celery import shared_task
 from django.utils import timezone
+from kombu.exceptions import OperationalError
 
 from apps.notifications import push, services
 from apps.notifications.models import Notification, PushSubscription
@@ -53,9 +54,18 @@ def send_push(notification_ids: list[int]) -> None:
         for subscription_id in PushSubscription.objects.filter(
             account_id=account_id
         ).values_list("pk", flat=True):
-            deliver_push.delay(
-                subscription_id, account_id, payload["kind"], payload["url"]
-            )
+            try:
+                deliver_push.delay(
+                    subscription_id, account_id, payload["kind"], payload["url"]
+                )
+            except (OperationalError, OSError) as exc:
+                # That device's push is lost; the in-app list still holds
+                # the notification. The other devices still get theirs.
+                logger.error(
+                    "Could not queue a push to subscription %s (%s).",
+                    subscription_id,
+                    type(exc).__name__,
+                )
 
 
 def _deliver_push(
