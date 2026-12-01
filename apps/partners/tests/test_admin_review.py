@@ -30,7 +30,7 @@ from apps.partners.admin import (
     SCOPE_SET_PROBLEM,
     PartnerApplicationAdmin,
 )
-from apps.partners.approval import approve_application
+from apps.partners.approval import CONFLICT, SAME_MODERATOR, approve_application
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import ScopeSet
 from apps.partners.tests.factories import reviewable_application, reviewer
@@ -186,7 +186,7 @@ def test_a_platform_takes_two_moderators() -> None:
         "1 first approval(s) recorded. A second moderator must approve."
     ]
     again = _run(_client(first), "approve_selected", [application])
-    assert again == [f"{application.client_id} was not changed: you may not review it."]
+    assert again == [f"{application.client_id} was not changed: {SAME_MODERATOR}"]
     assert _stored(application).approved_at is None
 
     assert _run(_client(_moderator()), "approve_selected", [application]) == [
@@ -217,9 +217,7 @@ def test_a_member_of_the_owning_organizer_is_refused() -> None:
 
     messages = _run(_client(moderator), "approve_selected", [application])
 
-    assert messages == [
-        f"{application.client_id} was not changed: you may not review it."
-    ]
+    assert messages == [f"{application.client_id} was not changed: {CONFLICT}"]
 
 
 def test_reject() -> None:

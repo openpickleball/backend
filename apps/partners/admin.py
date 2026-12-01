@@ -291,9 +291,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         for application in queryset.order_by("pk"):
             try:
                 results.append(change(application, request.user, reason))
-            except NotAllowedToReview:
-                self._warn(request, application, "you may not review it.")
-            except ApprovalRefused as refused:
+            except (NotAllowedToReview, ApprovalRefused) as refused:
+                # The service's fixed text, never an input.
                 self._warn(request, application, str(refused))
             except PartnerApplication.DoesNotExist:
                 # Deleted after the action loaded it.
