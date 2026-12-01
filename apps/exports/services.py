@@ -34,6 +34,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
+from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -151,14 +152,35 @@ def build_data_export(export_id: int, *, now: datetime | None = None) -> bool:
             render_export_ready(account, key=key, expires_at=export.expires_at),
             template=DATA_EXPORT_READY,
         )
-        # The in-app notice (ADR 0075): no key, just a pointer to the row,
-        # so it goes when the export does. Its push is queued after commit.
-        notification_services.queue_push(
-            notification_services.notify(
+        _notify_ready(account, export)
+    return True
+
+
+def _notify_ready(account: "_User", export: DataExport) -> None:
+    """Make the in-app notice (ADR 0075) and queue its push after commit.
+
+    No key, just a pointer to the row, so it goes when the export does.
+    It runs in a savepoint: a failure is logged with the row id and the
+    error class only and never fails the build or its email, as a failed
+    match notification never stops a notice email.
+    """
+    # The broad catch is safe: the savepoint rolls the notice back, and the
+    # export and its email are worth more than it.
+    try:
+        with transaction.atomic():
+            made = notification_services.notify(
                 account, NotificationKind.DATA_EXPORT_READY, data_export=export
             )
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "Could not make the notification for data export %s (%s).",
+            export.pk,
+            type(exc).__name__,
         )
-    return True
+        return
+    notification_services.queue_push(made)
 
 
 def render_export_ready(
