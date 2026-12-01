@@ -91,9 +91,11 @@ def _verified_account() -> Any:
 
 
 def _change_through_allauth(base: str, **confirm_headers: str) -> Any:
-    """Sign in, add NEW, and confirm it with the key from its email."""
+    """Sign in, reauthenticate, add NEW, and confirm it with the key from
+    its email."""
     session = HeadlessSession(base)
     assert session.login(OLD).status_code == 200
+    assert session.reauthenticate().status_code == 200
     added = session.post("account/email", {"email": NEW})
     assert added.status_code == 200, added.content
     key = key_from_link(link_in_last_mail(VERIFY_PREFIX), VERIFY_PREFIX)

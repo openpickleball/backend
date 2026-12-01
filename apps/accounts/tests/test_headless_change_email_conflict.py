@@ -25,6 +25,7 @@ from apps.accounts.tests.headless import (
     link_in_last_mail,
     login,
     post,
+    reauthenticate,
     signup,
     verify_from_last_mail,
 )
@@ -61,6 +62,7 @@ def test_verifying_another_accounts_login_is_refused_without_a_500() -> None:
     # B's sign-up mail used up the address's send limit.
     cache.clear()
 
+    assert reauthenticate(Client(), APP, **app_headers(token)).status_code == 200
     added = post(
         Client(), f"{APP}/account/email", {"email": B_EMAIL}, **app_headers(token)
     )

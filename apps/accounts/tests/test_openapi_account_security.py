@@ -3,18 +3,23 @@
 The session list and end use opaque string ids. Login and the MFA login
 stage document the app client's ``X-Device-Token`` header, sent and
 returned, and login documents its 429. The password rules list the
-breached password code.
+breached password code. Changing an address and setting a first password
+document allauth's reauthentication 401 (#427).
 """
 
 from typing import Any
 
 import pytest
+from django.test import override_settings
 
 from apps.accounts.openapi import open_schema
 
 LOGIN = "/_allauth/{client}/v1/auth/login"
 MFA_LOGIN = "/_allauth/{client}/v1/auth/2fa/authenticate"
 PASSWORD_CHECK = "/_allauth/{client}/v1/auth/signup/password-check"
+REAUTHENTICATION_401 = {
+    "$ref": "#/components/responses/AuthenticationOrReauthentication"
+}
 
 
 @pytest.fixture(scope="module")
@@ -58,3 +63,36 @@ def test_the_lockout_429_is_documented(spec: dict[str, Any], path: str) -> None:
 
 def test_the_password_check_lists_the_breached_code(spec: dict[str, Any]) -> None:
     assert "password_breached" in spec["paths"][PASSWORD_CHECK]["post"]["description"]
+
+
+@pytest.mark.parametrize(
+    ("path", "method"),
+    [
+        ("/_allauth/{client}/v1/account/email", "post"),
+        ("/_allauth/{client}/v1/account/email", "patch"),
+        ("/_allauth/{client}/v1/account/email", "delete"),
+        ("/_allauth/{client}/v1/account/password/change", "post"),
+    ],
+)
+def test_the_reauthentication_401_is_documented(
+    spec: dict[str, Any], path: str, method: str
+) -> None:
+    """Each needs a recent reauthentication (#427)."""
+    responses = spec["paths"][path][method]["responses"]
+
+    assert responses["401"] == REAUTHENTICATION_401
+
+
+@override_settings(HEADLESS_CLIENTS=("app",))
+@pytest.mark.parametrize(
+    ("endpoint", "method"),
+    [("account/email", "patch"), ("account/email", "delete")],
+)
+def test_one_client_documents_the_reauthentication_401(
+    endpoint: str, method: str
+) -> None:
+    spec = open_schema()
+
+    responses = spec["paths"][f"/_allauth/app/v1/{endpoint}"][method]["responses"]
+
+    assert responses["401"] == REAUTHENTICATION_401

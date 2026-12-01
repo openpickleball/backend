@@ -130,3 +130,4 @@ Add each record here when it merges.
 - [0081. Tell the old address when the login email changes](0081-tell-the-old-address-when-the-login-email-changes.md) (issue #420)
 - [0082. Holding an Account until it accepts new agreement versions](0082-holding-an-account-until-it-accepts-new-agreement-versions.md) (issue #237)
 - [0083. Interim platform player links, confirmed by Organizers](0083-interim-platform-player-links.md) (issue #82)
+- [0084. A recent reauthentication before changing the login email](0084-reauthentication-before-changing-the-login-email.md) (issue #427)

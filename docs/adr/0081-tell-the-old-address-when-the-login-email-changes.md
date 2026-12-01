@@ -31,6 +31,6 @@ The notice goes out only when all of these hold:
 
 - A player whose login is taken over learns of it at the old address, and has a contact to act on.
 - Raw writes (`QuerySet.update`, `bulk_update`, raw SQL, `loaddata`) skip `User.save()`, so they send no notice, as they already skip the old rows' delete.
-- A stolen session can still change the email without the password, because `ACCOUNT_REAUTHENTICATION_REQUIRED` is off. Requiring a reauthentication before a change of address is out of scope here and may become its own issue.
+- A stolen session could still change the email without the password, because `ACCOUNT_REAUTHENTICATION_REQUIRED` was off. ADR 0084 (#427) now requires a recent reauthentication before a change of address.
 - Delivery is at least once, like every email through the outbox (ADR 0016).
 - Account deletion keeps a pending notice to the old address. `delete_account` deletes the queued emails to the Account's addresses (its login and its `EmailAddress` rows), and the old address is neither once the change is saved. This is on purpose: deleting the row would let someone who took over the Account and then deleted it suppress the notice. The sweep removes the row within three days, and it names no address or other data.

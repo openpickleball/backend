@@ -290,6 +290,17 @@ def _add_account_security(spec: dict[str, Any], root: str, pinned: bool) -> None
         operation["responses"]["429"] = {
             "$ref": "#/components/responses/TooManyRequests"
         }
+    # Each needs a recent reauthentication (ACCOUNT_REAUTHENTICATION_REQUIRED,
+    # #427): allauth documents the answer on adding an address only.
+    for endpoint, method in (
+        ("account/email", "patch"),
+        ("account/email", "delete"),
+        ("account/password/change", "post"),
+    ):
+        operation = spec["paths"][f"{root}/{client}/v1/{endpoint}"][method]
+        operation["responses"]["401"] = {
+            "$ref": "#/components/responses/AuthenticationOrReauthentication"
+        }
 
 
 def open_schema() -> dict[str, Any]:

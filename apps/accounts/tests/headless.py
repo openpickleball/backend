@@ -87,6 +87,18 @@ def login(
     )
 
 
+def reauthenticate(
+    client: Client,
+    base: str,
+    password: str = PASSWORD,
+    **headers: str,
+) -> Any:
+    """Reauthenticate with the password, as an email change needs (#427)."""
+    return post(
+        client, f"{base}/auth/reauthenticate", {"password": password}, **headers
+    )
+
+
 def link_in_last_mail(prefix: str) -> str:
     """The one link in the last email that starts with prefix."""
     body = str(mail.outbox[-1].body)
