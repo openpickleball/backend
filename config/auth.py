@@ -198,7 +198,7 @@ def require_step_up(request: HttpRequest) -> None:
 
 
 def require_mfa(
-    account: Any, session: SessionBase | None, *, hold_for_agreements: bool = False
+    account: Any, session: SessionBase | None, *, hold_for_agreements: bool = True
 ) -> Any:
     """``account``, or ``MFARequired`` (ADR 0043), then, when
     ``hold_for_agreements``, ``AgreementsRequired`` (ADR 0082).

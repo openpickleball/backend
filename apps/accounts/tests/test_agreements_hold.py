@@ -8,12 +8,14 @@ that changed is asked for. A few operations stay open while held.
 Made-up data only.
 """
 
+import uuid
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from allauth.account.models import EmailAddress
 from django.db import connection
+from django.http import HttpRequest
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
@@ -22,6 +24,7 @@ from ninja.operation import Operation
 from apps.accounts.agreements import AccountGone, accept_pending, current_versions
 from apps.accounts.forms import ACCEPT_PRIVACY, ACCEPT_TERMS
 from apps.accounts.models import Agreement, AgreementAcceptance
+from apps.accounts.tests.agreements import UNHELD_OPERATIONS
 from apps.accounts.tests.factories import UserFactory, enroll_totp, totp_code
 from apps.accounts.tests.headless import (
     APP,
@@ -31,10 +34,14 @@ from apps.accounts.tests.headless import (
     browser_client,
     csrf_header,
 )
-from config.api import api
+from apps.partners.auth import PartnerAuth
+from apps.partners.scopes import Scope
+from config.api import OpenNinjaAPI, _held_operation_ids, api
 from config.auth import (
     AGREEMENTS_REQUIRED_MESSAGE,
     MFA_REQUIRED_MESSAGE,
+    SessionAuth,
+    SessionTokenAuth,
     account_auth,
     account_auth_unheld,
 )
@@ -55,16 +62,8 @@ PLAYER = "/api/v1/me/player"
 TERMS = Agreement.TERMS_OF_SERVICE.value
 PRIVACY = Agreement.PRIVACY_POLICY.value
 
-# The only operations that skip the agreements check. A new one is a
-# visible change here (ADR 0082, item 3).
-EXEMPT_OPERATIONS = {
-    "get_current_account",
-    "delete_current_account",
-    "request_data_export",
-    "download_data_export",
-    "get_agreements",
-    "accept_agreements",
-}
+# The only operations that skip the agreements check (ADR 0082, item 3).
+EXEMPT_OPERATIONS = UNHELD_OPERATIONS
 
 AGREEMENTS_REQUIRED = {
     "code": "agreements_required",
@@ -572,23 +571,87 @@ def test_the_hold_shares_the_mfa_query(settings: Any) -> None:
 # Which operations are exempt
 
 
-def _operations() -> dict[str, Operation]:
+def _operations(target: OpenNinjaAPI = api) -> dict[str, Operation]:
     return {
         str(operation.operation_id): operation
-        for bound_router in api._get_bound_routers()
+        for bound_router in target._get_bound_routers()
         for path_view in bound_router.path_operations.values()
         for operation in path_view.operations
     }
 
 
-def test_only_the_listed_operations_skip_the_hold() -> None:
-    exempt = {
+def _account_auths(operation: Operation) -> list[SessionTokenAuth | SessionAuth]:
+    return [
+        auth
+        for auth in operation.auth_callbacks
+        if isinstance(auth, SessionTokenAuth | SessionAuth)
+    ]
+
+
+def _skipping(target: OpenNinjaAPI) -> set[str]:
+    """The operations of ``target`` with any Account auth that skips the
+    hold."""
+    return {
         operation_id
-        for operation_id, operation in _operations().items()
-        if operation.auth_callbacks == account_auth_unheld
+        for operation_id, operation in _operations(target).items()
+        if any(not auth.hold_for_agreements for auth in _account_auths(operation))
     }
 
-    assert exempt == EXEMPT_OPERATIONS
+
+def _ok(request: HttpRequest) -> dict[str, bool]:
+    return {"ok": True}
+
+
+def _throwaway() -> OpenNinjaAPI:
+    target = OpenNinjaAPI(urls_namespace=f"test-hold-{uuid.uuid4().hex}")
+    target.get("/held", auth=account_auth, operation_id="held")(_ok)
+    target.get(
+        "/fresh",
+        auth=[
+            SessionTokenAuth(hold_for_agreements=False),
+            SessionAuth(hold_for_agreements=False),
+        ],
+        operation_id="fresh",
+    )(_ok)
+    target.get(
+        "/with_partner",
+        auth=[*account_auth_unheld, PartnerAuth(scopes=[Scope.RATINGS_READ])],
+        operation_id="with_partner",
+    )(_ok)
+    target.get(
+        "/mixed",
+        auth=[SessionTokenAuth(), SessionAuth(hold_for_agreements=False)],
+        operation_id="mixed",
+    )(_ok)
+    return target
+
+
+def test_the_walk_finds_exemptions_built_any_way() -> None:
+    assert _skipping(_throwaway()) == {"fresh", "with_partner", "mixed"}
+
+
+def test_the_document_calls_held_only_an_operation_that_holds_in_every_auth() -> None:
+    assert _held_operation_ids(_throwaway()) == {"held"}
+
+
+def test_only_the_listed_operations_skip_the_hold() -> None:
+    """Read from each auth instance, not the list's identity, so an
+    exemption built from fresh instances or a list with other methods is
+    still found."""
+    operations = _operations()
+
+    assert _skipping(api) == EXEMPT_OPERATIONS
+    for operation_id in EXEMPT_OPERATIONS:
+        auths = _account_auths(operations[operation_id])
+        assert auths, operation_id
+        assert not any(auth.hold_for_agreements for auth in auths), operation_id
+
+
+def test_the_exempt_operations_use_the_shared_unheld_list() -> None:
+    operations = _operations()
+
+    for operation_id in EXEMPT_OPERATIONS:
+        assert operations[operation_id].auth_callbacks == account_auth_unheld
 
 
 def test_the_exempt_variant_keeps_the_scheme_names() -> None:

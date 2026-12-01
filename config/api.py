@@ -254,18 +254,21 @@ def _bearer_scopes(target: NinjaAPI) -> dict[str, list[list[str] | None]]:
 def _held_operation_ids(target: NinjaAPI) -> set[str]:
     """The operation ids of every operation whose Account auth holds an
     Account for new agreement versions (``config.auth.account_auth``, not
-    ``account_auth_unheld``, ADR 0082)."""
-    return {
-        str(operation.operation_id)
-        for bound_router in target._get_bound_routers()
-        for path_view in bound_router.path_operations.values()
-        for operation in path_view.operations
-        if any(
-            isinstance(auth, SessionTokenAuth | SessionAuth)
-            and auth.hold_for_agreements
-            for auth in operation.auth_callbacks
-        )
-    }
+    ``account_auth_unheld``, ADR 0082): it takes an Account, and every
+    Account auth it takes holds. One that skips the hold in any of them
+    is not documented as held."""
+    held: set[str] = set()
+    for bound_router in target._get_bound_routers():
+        for path_view in bound_router.path_operations.values():
+            for operation in path_view.operations:
+                accounts = [
+                    auth
+                    for auth in operation.auth_callbacks
+                    if isinstance(auth, SessionTokenAuth | SessionAuth)
+                ]
+                if accounts and all(auth.hold_for_agreements for auth in accounts):
+                    held.add(str(operation.operation_id))
+    return held
 
 
 def _throttled_operation_ids(target: NinjaAPI) -> set[str]:

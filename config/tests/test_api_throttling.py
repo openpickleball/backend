@@ -31,6 +31,7 @@ from ninja import Schema
 from ninja.operation import Operation
 from openapi_spec_validator import validate
 
+from apps.accounts.tests.agreements import UNHELD_OPERATIONS
 from apps.accounts.tests.factories import UserFactory
 from apps.clubs.api import OrganizerInviteThrottle, OrganizerReportThrottle
 from apps.clubs.club_api import ClubInviteThrottle
@@ -64,16 +65,6 @@ OWN_THROTTLE_OPERATIONS = {
     "invite_organizer_member",
     "invite_club_admin",
     "list_rankings",
-}
-# Signed-in operations that skip the agreements hold (ADR 0082); they
-# take ``account_auth_unheld`` instead of ``account_auth``.
-UNHELD_OPERATIONS = {
-    "get_current_account",
-    "delete_current_account",
-    "request_data_export",
-    "download_data_export",
-    "get_agreements",
-    "accept_agreements",
 }
 THROTTLED = {"code": "throttled", "message": "Too many requests.", "errors": []}
 
