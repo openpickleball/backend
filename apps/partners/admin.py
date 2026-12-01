@@ -52,6 +52,8 @@ _ALWAYS_EXCLUDED: tuple[str, ...] = ("hash_client_secret",)
 BLANK_REVIEW_REASON = "Give a reason to review partner applications."
 SCOPE_SET_PROBLEM = "Choose the Scope Set: read only or submitter."
 MEETS_RULES = "Meets the approval rules (the sandbox check comes with #74)."
+# An approved application needs a request only to widen (#430).
+APPROVED_NO_REQUEST = "Approved. No production access request is open."
 _GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 # Read-only once reviewed (get_readonly_fields).
 _REVIEWED_LINKS = ("user", "organizer")
@@ -194,6 +196,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         """The approval rules for the requested Scope Set, as fixed text."""
         if application.pk is None:
             return "-"
+        if application.is_approved and application.production_requested_at is None:
+            return APPROVED_NO_REQUEST
         problem = approval_problem(application, application.requested_scope_set)
         return MEETS_RULES if problem is None else problem
 
