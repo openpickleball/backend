@@ -11,6 +11,7 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from django.contrib.auth.models import Permission
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -50,6 +51,7 @@ from apps.partners.tests.factories import (
 from apps.platform_links import services as links
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
+from apps.players.underage import remove_underage_player
 
 if TYPE_CHECKING:
     from django.test.client import _MonkeyPatchedWSGIResponse as Response
@@ -741,13 +743,92 @@ def _keys(data: dict[str, Any]) -> set[str]:
 
 
 def test_reads_survive_a_removed_grant(scene: Scene) -> None:
-    submitted = _submitted(scene)
+    # D4: the application still reads its own match after the Organizer
+    # removes its grant. The platform ID still shows, because it comes
+    # from the Organizer's own confirmed link, which removing the grant
+    # does not remove; only a member's removal of the link hides it.
+    scene.link(scene.players[0], "made-up-platform-7")
+    submitted = _submitted(scene, team_a=[{"platform_player_id": "made-up-platform-7"}])
     OrganizerApplicationGrant.objects.filter(application=scene.application).delete()
 
     response = _get(f"{MATCHES}/{submitted['code']}", scene.token())
+    listed = _get(MATCHES, scene.token()).json()
 
     assert response.status_code == 200
-    assert response.json()["team_a"][0]["platform_player_id"] is None
+    assert response.json() == submitted
+    assert response.json()["team_a"] == [
+        {
+            "code": scene.players[0].public_code,
+            "platform_player_id": "made-up-platform-7",
+        }
+    ]
+    assert [item["code"] for item in listed["items"]] == [submitted["code"]]
+
+
+def _moderator() -> User:
+    account: User = UserFactory.create()
+    account.user_permissions.add(
+        Permission.objects.get(
+            content_type__app_label="players", codename="remove_underage_player"
+        )
+    )
+    return account
+
+
+def test_a_player_whose_birth_data_was_removed_is_not_named(scene: Scene) -> None:
+    removed = scene.players[0]
+    scene.link(removed, "made-up-platform-8")
+    by_link = _submitted(scene, team_a=[{"platform_player_id": "made-up-platform-8"}])
+    by_code = _submitted(
+        scene,
+        team_a=[{"code": removed.public_code}],
+        team_b=_ref(scene, 2),
+    )
+
+    remove_underage_player(removed, moderator=_moderator())
+    stored = Player.objects.get(pk=removed.pk)
+    raw = scene.token()
+
+    assert stored.birth_year is None
+    assert stored.birth_month is None
+    hidden = [{"code": None, "platform_player_id": None}]
+    for submitted in (by_link, by_code):
+        read = _get(f"{MATCHES}/{submitted['code']}", raw).json()
+        assert read["team_a"] == hidden
+    listed = _get(MATCHES, raw).json()
+    assert all(item["team_a"] == hidden for item in listed["items"])
+    # Removal also ends the Account and deletes its links, so the player
+    # can no longer be submitted by code or by platform ID.
+    after_code = scene.post(
+        scene.payload(team_a=[{"code": removed.public_code}], team_b=_ref(scene, 3))
+    )
+    after_link = scene.post(
+        scene.payload(
+            team_a=[{"platform_player_id": "made-up-platform-8"}],
+            team_b=_ref(scene, 3),
+        )
+    )
+    assert after_code.status_code == 422
+    assert after_code.json()["errors"][0]["field"] == "body.team_a.0"
+    assert after_code.json()["errors"][0]["code"] == "unknown_player"
+    assert after_link.status_code == 422
+    assert after_link.json()["errors"][0]["code"] == "unmapped_player"
+    assert "made-up-platform-8" not in after_link.content.decode()
+
+
+@pytest.mark.parametrize("read", ["one", "list"])
+def test_reads_need_matches_read_in_the_scope_set(scene: Scene, read: str) -> None:
+    submitted = _submitted(scene)
+    raw = scene.token()
+    scene.application.scope_set = ScopeSet.READ_ONLY
+    scene.application.save(update_fields=["scope_set"])
+    url = f"{MATCHES}/{submitted['code']}" if read == "one" else MATCHES
+
+    response = _get(url, raw)
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "insufficient_scope"
+    assert submitted["code"] not in response.content.decode()
 
 
 def _query_count(scene: Scene, raw: str, url: str) -> int:
