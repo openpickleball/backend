@@ -24,7 +24,8 @@ contact address, or secret), and the reason.
 Approval (``approve_application``) needs the rules of ``approval_problem``,
 an open production access request among them (``production_requested_at``,
 #430), and grants the requested Scope Set or a narrower one. An approval
-closes the request (a platform's first approval keeps it open); so do a
+closes the request (a platform's first approval keeps it open) and, after
+commit, queues the approval email to the owner (``apps.partners.emails``); so do a
 rejection and a revocation. Suspension and unsuspension leave it alone,
 and unsuspension needs none: it restores the current set. It sets
 ``is_sandbox`` to False. An application with no owning Organizer is a
@@ -42,6 +43,7 @@ false, so ``PartnerAuth``, the token endpoint, and
 """
 
 from enum import StrEnum
+from functools import partial
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -61,6 +63,7 @@ from apps.audit.admin_actions import REASON_MAX_LENGTH
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Organizer, OrganizerMember
+from apps.partners.emails import send_approval_email
 from apps.partners.models import (
     REQUEST_FIELDS,
     REVIEW_PERMISSION,
@@ -246,6 +249,8 @@ def approve_application(
                 update_fields=[*_APPROVE_FIELDS, *_FIRST_FIELDS, *REQUEST_FIELDS]
             )
             outcome = ApprovalOutcome.APPROVED
+            # After commit, so a rolled back approval sends nothing (#430).
+            transaction.on_commit(partial(send_approval_email, locked.pk))
         record_event(
             action=AuditAction.OAUTH_APP_APPROVE,
             target=locked,
