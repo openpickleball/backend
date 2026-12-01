@@ -209,7 +209,7 @@ def end_sessions_by_player(
     (ADR 0075).
     """
     chosen = list(sessions)
-    delete_for_sessions([row.session_key for row in chosen])
+    session_pks = [row.pk for row in chosen]
     for row in chosen:
         record_event(
             action=AuditAction.SESSION_END,
@@ -218,13 +218,15 @@ def end_sessions_by_player(
             after={"current": row.is_current()},
         )
     allauth_sessions.end_sessions(request, chosen)
+    # After the sessions' rows are gone, in the same transaction (ADR 0075).
+    delete_for_sessions(session_pks)
 
 
 def end_other_sessions(request: "HttpRequest", account: "_User") -> None:
     """End every session of ``account`` but the request's.
 
-    Deletes the push subscriptions those sessions registered first (ADR
-    0075), then ends them through allauth's ``end_sessions``.
+    Ends them through allauth's ``end_sessions``, then deletes the push
+    subscriptions those sessions registered (ADR 0075).
 
     Only sessions with a ``UserSession`` row: one made before user
     sessions were installed has none. A password change also ends those,
@@ -236,18 +238,21 @@ def end_other_sessions(request: "HttpRequest", account: "_User") -> None:
         for row in UserSession.objects.filter(user_id=account.pk)
         if not row.is_current()
     ]
-    # Not a timeout, so the push subscriptions they registered go too
-    # (ADR 0075).
-    delete_for_sessions([row.session_key for row in others])
+    # Ending a session clears its instance's pk, so take the ids first.
+    session_pks = [row.pk for row in others]
     allauth_sessions.end_sessions(request, others)
+    # Not a timeout, so the push subscriptions they registered go too,
+    # after the sessions' rows (ADR 0075).
+    delete_for_sessions(session_pks)
 
 
 def end_all_sessions(request: "HttpRequest", account: "_User") -> None:
     """End every session of ``account`` that has a ``UserSession`` row, and
     delete the push subscriptions they registered (ADR 0075)."""
     rows = list(UserSession.objects.filter(user_id=account.pk))
-    delete_for_sessions([row.session_key for row in rows])
+    session_pks = [row.pk for row in rows]
     allauth_sessions.end_sessions(request, rows)
+    delete_for_sessions(session_pks)
 
 
 def end_sessions_after_password_change(
@@ -275,9 +280,15 @@ def end_sessions_after_password_change(
 
 
 def forget_session(session_key: str | None) -> None:
-    """Delete the ``UserSession`` row of a session that ended, if any."""
+    """Delete the ``UserSession`` row of a session that ended, if any.
+
+    The row is deleted as an instance (its key is unique, so at most one),
+    which never touches a push subscription: their link to it is soft.
+    """
     if session_key:
-        UserSession.objects.filter(session_key=session_key).delete()
+        row = UserSession.objects.filter(session_key=session_key).first()
+        if row is not None:
+            row.delete()
 
 
 def sweep_user_sessions() -> int:

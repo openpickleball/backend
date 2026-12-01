@@ -10,7 +10,7 @@ A ``PushSubscription`` is one browser's web push subscription: its
 endpoint and keys, encrypted (ADR 0046), and a keyed hash of the endpoint
 that is unique, so the same browser registering again updates its row.
 It is linked to the session that registered it, so signing out of that
-device deletes it; a session that only times out keeps it (``SET_NULL``)
+device deletes it; a session that only times out keeps it (a soft link)
 until the sweep deletes it 60 days after its last registration.
 
 No admin is registered, and ``__str__`` never shows the Account, the
@@ -127,10 +127,15 @@ class PushSubscription(models.Model):
         related_name="push_subscriptions",
     )
     # The session that registered it. Sign-out of that device deletes the
-    # subscription; a session that only times out leaves it, unlinked.
+    # subscription; a session that only times out leaves it, naming a row
+    # that is gone. A soft link: no database constraint and no cascade, so
+    # deleting a session never touches or waits on a subscription row
+    # (Postgres never reuses the id). Compare ``session_id``; never follow
+    # ``session``, which may be gone.
     session = models.ForeignKey(
         "usersessions.UserSession",
-        on_delete=models.SET_NULL,
+        on_delete=models.DO_NOTHING,
+        db_constraint=False,
         related_name="+",
         null=True,
         blank=True,
