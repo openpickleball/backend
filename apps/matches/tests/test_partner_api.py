@@ -742,26 +742,61 @@ def _keys(data: dict[str, Any]) -> set[str]:
     return set(data) | {key for ref in players for key in ref}
 
 
-def test_reads_survive_a_removed_grant(scene: Scene) -> None:
-    # D4: the application still reads its own match after the Organizer
-    # removes its grant. The platform ID still shows, because it comes
-    # from the Organizer's own confirmed link, which removing the grant
-    # does not remove; only a member's removal of the link hides it.
-    scene.link(scene.players[0], "made-up-platform-7")
-    submitted = _submitted(scene, team_a=[{"platform_player_id": "made-up-platform-7"}])
-    OrganizerApplicationGrant.objects.filter(application=scene.application).delete()
+def test_reads_stop_while_the_grant_is_removed(scene: Scene) -> None:
+    # The owner's decision on ADR 0085 (#32): after an Organizer removes
+    # its grant, the application no longer reads its submissions under
+    # that Organizer. Giving the grant again restores the reads.
+    submitted = _submitted(scene, external_id="made-up-granted")
+    other = _scene()
+    other.application = scene.application
+    OrganizerApplicationGrantFactory.create(
+        organizer=other.organizer, application=scene.application
+    )
+    kept = _submitted(other, external_id="made-up-kept")
+    raw = scene.token()
+    OrganizerApplicationGrant.objects.filter(
+        organizer=scene.organizer, application=scene.application
+    ).delete()
 
-    response = _get(f"{MATCHES}/{submitted['code']}", scene.token())
-    listed = _get(MATCHES, scene.token()).json()
+    single = _get(f"{MATCHES}/{submitted['code']}", raw)
+    unknown = _get(f"{MATCHES}/M-0000-0000-0000", raw)
+    listed = _get(MATCHES, raw).json()
+    by_id = _get(MATCHES, raw, external_id=["made-up-granted", "made-up-kept"]).json()
 
-    assert response.status_code == 200
-    assert response.json() == submitted
-    assert response.json()["team_a"] == [
-        {
-            "code": scene.players[0].public_code,
-            "platform_player_id": "made-up-platform-7",
-        }
-    ]
+    assert single.status_code == 404
+    assert single.content == unknown.content
+    assert [item["code"] for item in listed["items"]] == [kept["code"]]
+    assert listed["count"] == 1
+    assert [item["code"] for item in by_id["items"]] == [kept["code"]]
+
+    OrganizerApplicationGrantFactory.create(
+        organizer=scene.organizer, application=scene.application
+    )
+    again = _get(f"{MATCHES}/{submitted['code']}", raw)
+
+    assert again.status_code == 200
+    assert again.json() == submitted
+    assert _get(MATCHES, raw).json()["count"] == 2
+
+
+def test_an_owned_application_reads_with_no_grant() -> None:
+    organizer = verified_organizer()
+    owned = approved_application(organizer=organizer)
+    scene = Scene(
+        organizer=organizer,
+        event=EventFactory.create(organizer=organizer),
+        member=_member_of(organizer),
+        application=owned,
+        players=[PlayerFactory.create() for _ in range(4)],
+    )
+    submitted = _submitted(scene)
+    raw = scene.token()
+
+    single = _get(f"{MATCHES}/{submitted['code']}", raw)
+    listed = _get(MATCHES, raw).json()
+
+    assert not OrganizerApplicationGrant.objects.filter(application=owned).exists()
+    assert single.status_code == 200
     assert [item["code"] for item in listed["items"]] == [submitted["code"]]
 
 
