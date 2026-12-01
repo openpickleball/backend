@@ -5,7 +5,9 @@ model. This module runs after it (``apps.partners`` follows
 ``oauth2_provider`` in ``INSTALLED_APPS``) and replaces it.
 
 The client secret is shown only on the add form, as the generated value
-to copy before saving; it is stored hashed and never shown again.
+to copy before saving; it is stored hashed and never shown again. The
+purpose and security contact are read-only once given (#430), and
+the open production access request is shown read-only and filtered.
 Approval, the Scope Set, and the rest of the review state are read-only:
 six actions change them through the approval service
 (``apps.partners.approval``, #29), each with a typed reason, shown only
@@ -21,6 +23,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest
 from oauth2_provider.admin import ApplicationAdmin
 
+from apps.accounts.deletion import is_deleted_email
 from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.admin_actions import ReasonActionForm, action_reason, reason_problem
 from apps.audit.admin_audit import audited_by_service
@@ -50,9 +53,16 @@ _ALWAYS_EXCLUDED: tuple[str, ...] = ("hash_client_secret",)
 BLANK_REVIEW_REASON = "Give a reason to review partner applications."
 SCOPE_SET_PROBLEM = "Choose the Scope Set: read only or submitter."
 MEETS_RULES = "Meets the approval rules (the sandbox check comes with #74)."
+# An approved application needs a request only to widen (#430).
+APPROVED_NO_REQUEST = "Approved. No production access request is open."
 _GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 # Read-only once reviewed (get_readonly_fields).
 _REVIEWED_LINKS = ("user", "organizer")
+# Registration data, read-only once given (#430, the owner's decision 3);
+# staff may fill an empty one on an application made before #430 while
+# its owner is active, never after Account deletion cleared it. The requested Scope Set stays editable (see
+# get_readonly_fields).
+_REGISTRATION_DATA = ("purpose", "security_contact_email")
 
 admin.site.unregister(PartnerApplication)
 
@@ -78,6 +88,14 @@ class PartnerApplicationActionForm(ReasonActionForm):
     )
 
 
+def _owner_deleted(application: PartnerApplication) -> bool:
+    """Whether the owner Account is inactive or holds a deletion's
+    placeholder address (ADR 0048). An application with no owner is
+    not: deletion keeps the owner row."""
+    owner = application.user
+    return owner is not None and (not owner.is_active or is_deleted_email(owner.email))
+
+
 def _scope_set(request: HttpRequest) -> str | None:
     """The posted Scope Set, or None when blank or not one of the two."""
     raw = request.POST.get("scope_set", "")
@@ -98,9 +116,11 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "scope_set",
         "suspended_at",
         "revoked_at",
+        "production_requested_at",
     )
     list_filter = (
         "is_sandbox",
+        "production_requested_at",
         "requested_scope_set",
         "scope_set",
         "client_type",
@@ -125,6 +145,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "first_approved_scope_set",
         "suspended_at",
         "revoked_at",
+        "production_requested_at",
     )
     actions = (
         "approve_selected",
@@ -147,16 +168,33 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     def get_readonly_fields(
         self, request: HttpRequest, obj: PartnerApplication | None = None
     ) -> tuple[str, ...]:
-        """The owner and Organizer too, once a review relied on them:
-        approved, a pending first approval, or revoked.
+        """The registration data once given on an existing application
+        (#430; an empty one stays editable for staff while the owner is
+        active with a real address), and the
+        owner and Organizer too, once a review relied on them: approved, a
+        pending first approval, or revoked.
 
         Otherwise staff could give a platform an Organizer, approve it
         alone, and clear the Organizer again. The requested Scope Set stays
         editable, so staff can fill it on an application approved before
         #28 or widen a request: approval and set Scope Set check it again
-        under the row lock, so an edit grants nothing by itself.
+        under the row lock, and approval needs an open production access
+        request, so an edit grants nothing by itself.
         """
         fields = tuple(super().get_readonly_fields(request, obj))
+        if obj is not None:
+            # Only once given: staff may fill an empty one on an
+            # application made before #430, but never on a deleted (or
+            # deactivated) owner's, whose data deletion cleared.
+            owner_gone = _owner_deleted(obj)
+            fields = (
+                *fields,
+                *(
+                    name
+                    for name in _REGISTRATION_DATA
+                    if owner_gone or getattr(obj, name)
+                ),
+            )
         if obj is not None and (
             obj.approved_at is not None
             or obj.first_approved_at is not None
@@ -175,6 +213,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         """The approval rules for the requested Scope Set, as fixed text."""
         if application.pk is None:
             return "-"
+        if application.is_approved and application.production_requested_at is None:
+            return APPROVED_NO_REQUEST
         problem = approval_problem(application, application.requested_scope_set)
         return MEETS_RULES if problem is None else problem
 

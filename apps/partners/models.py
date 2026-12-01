@@ -40,11 +40,16 @@ REVIEW_FIELDS = (
     "suspended_at",
     "revoked_at",
 )
+# The open production access request (#430): written only through
+# update_fields, by the request service (apps.partners.registration) and
+# the approval service, which closes it. A full save never writes it, and
+# a new application starts with none open.
+REQUEST_FIELDS = ("production_requested_at",)
 # Left out of a full save of an existing application: the review fields,
-# and is_sandbox, which approval sets (a stale copy must not put an
-# approved application back in the sandbox: the owner's MFA rule in
-# apps.accounts.mfa reads it).
-_NOT_IN_FULL_SAVE = (*REVIEW_FIELDS, "is_sandbox")
+# the request, and is_sandbox, which approval sets (a stale copy must not
+# put an approved application back in the sandbox: the owner's MFA rule
+# in apps.accounts.mfa reads it).
+_NOT_IN_FULL_SAVE = (*REVIEW_FIELDS, *REQUEST_FIELDS, "is_sandbox")
 # The permission to approve, reject, suspend, unsuspend, and revoke an
 # application and set its Scope Set (the Moderator group holds it).
 REVIEW_PERMISSION = "partners.review_partnerapplication"
@@ -168,6 +173,12 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
     # Suspension can be undone; revocation is permanent (#29).
     suspended_at = models.DateTimeField(null=True, blank=True, editable=False)
     revoked_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # When the owner asked for production access (#430), while the request
+    # is open. Approval needs one open; approval, rejection, and revocation
+    # close it.
+    production_requested_at = models.DateTimeField(
+        null=True, blank=True, editable=False
+    )
 
     class Meta(AbstractApplication.Meta):
         swappable = "OAUTH2_PROVIDER_APPLICATION_MODEL"
@@ -223,6 +234,7 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
                     approved_at__isnull=True,
                     first_approved_at__isnull=True,
                     suspended_at__isnull=True,
+                    production_requested_at__isnull=True,
                 ),
                 name="partners_application_revoked_is_clean",
             ),
@@ -262,9 +274,14 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         raise AttributeError("A partner application has no page.")
 
     def _has_review_value(self) -> bool:
-        """True when any review field holds something but its default."""
+        """True when any review field, the production access request, or
+        ``is_sandbox`` holds something but its default. A new application
+        starts in the sandbox: only a completed approval takes it out, so
+        Account deletion can read ``is_sandbox`` False as "ever approved"
+        (#430)."""
         return (
-            self.approved_at is not None
+            not self.is_sandbox
+            or self.approved_at is not None
             or self.approved_by_id is not None
             or self.scope_set != ScopeSet.NONE
             or self.first_approved_at is not None
@@ -272,6 +289,7 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
             or self.first_approved_scope_set != ScopeSet.NONE
             or self.suspended_at is not None
             or self.revoked_at is not None
+            or self.production_requested_at is not None
         )
 
     def _keeps_stored_secret(self) -> bool:
@@ -327,13 +345,15 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         A full save of an existing application writes every loaded field
         except the review fields (``REVIEW_FIELDS``: ``approved_at``,
         ``approved_by``, ``scope_set``, the first approval, suspension, and
-        revocation) and ``is_sandbox``, which approval sets, so an instance
+        revocation), the production access request (``REQUEST_FIELDS``),
+        and ``is_sandbox``, which approval sets, so an instance
         loaded before a review cannot write the old value back (a stale
         copy cannot unsuspend, un-revoke, or put an approved application
         back in the sandbox). Write ``is_sandbox`` on an existing row only
         through ``update_fields``.
-        A new application must start unapproved, with no Scope Set and no
-        review field set, so a copy of an approved, suspended, or revoked
+        A new application must start unapproved and in the sandbox, with
+        no Scope Set, no review field set, and no production access request
+        open, so a copy of an approved, suspended, or revoked
         one is refused before any write. A new application is always inserted:
         ``force_insert`` is set even when ``asave()`` or a caller passes
         False, and a truthy ``force_update`` or any ``update_fields`` is

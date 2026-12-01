@@ -1,0 +1,8 @@
+{% extends "emails/base_message.html" %}
+{% block title %}Partner application {{ client_id }} is approved on OPEN{% endblock title %}
+{% block content %}
+<p style="margin: 0 0 16px;">Your partner application {{ client_id }} on OPEN, the Open Pickleball Evaluation Network, was approved on {{ approved_at }} with the {{ scope_set_label }} Scope Set.</p>
+<p style="margin: 0 0 16px;">It can now ask for tokens with the scopes of that Scope Set, using its client ID and secret.{% if can_widen %} To ask for a wider Scope Set, sign in to OPEN and request production access again.{% endif %}</p>
+<p style="margin: 0;">If you did not register this application, change your password and review your sessions.</p>
+{% endblock content %}
+{% block reason %}You received this email because the OPEN account that uses this email address owns partner application {{ client_id }}.{% endblock reason %}

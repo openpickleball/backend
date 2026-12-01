@@ -51,6 +51,7 @@ class AuditAction(models.TextChoices):
     ACCOUNT_DELETE = "account.delete", "Account deleted"
     DATA_EXPORT_REQUEST = "data_export.request", "Data export requested"
     DATA_EXPORT_DOWNLOAD = "data_export.download", "Data export downloaded"
+    OAUTH_APP_REGISTER = "oauth_app.register", "OAuth application registration"
     OAUTH_APP_REQUEST = "oauth_app.request", "OAuth application request"
     OAUTH_APP_APPROVE = "oauth_app.approve", "OAuth application approval"
     OAUTH_APP_REJECT = "oauth_app.reject", "OAuth application rejection"

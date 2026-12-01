@@ -1569,6 +1569,19 @@
             "title": "Post Logout Redirect Uris",
             "type": "string"
           },
+          "production_requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the owner asked for production access, while that request is open, or null.",
+            "title": "Production Requested At"
+          },
           "purpose": {
             "title": "Purpose",
             "type": "string"
@@ -1654,6 +1667,7 @@
           "requested_scope_set",
           "scope_set",
           "sharing_rules_accepted_at",
+          "production_requested_at",
           "approved_at",
           "suspended_at",
           "revoked_at",
@@ -4050,6 +4064,27 @@
         "title": "PagedMatchOut",
         "type": "object"
       },
+      "PagedPartnerApplicationOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PartnerApplicationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "count"
+        ],
+        "title": "PagedPartnerApplicationOut",
+        "type": "object"
+      },
       "PagedRatingHistoryItemOut": {
         "properties": {
           "count": {
@@ -4116,6 +4151,342 @@
           "display_name"
         ],
         "title": "ParticipantOut",
+        "type": "object"
+      },
+      "PartnerApplicationOut": {
+        "description": "One of your Partner Applications. Never its secret, who reviewed\nit, or a pending first approval.\n\n``organizer`` is the owning Organizer's OPEN Code, or null for a\nplatform. ``scope_set`` is the Scope Set it holds while approved\n(empty before). ``approved`` is true while it may get tokens:\napproved, not suspended, and not revoked. ``production_requested_at``\nis when you asked for production access, while that request is open\n(null otherwise). Tokens are issued only once a moderator approves it.",
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "is_sandbox": {
+            "title": "Is Sandbox",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "organizer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organizer"
+          },
+          "production_requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Production Requested At"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "redirect_uris": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Redirect Uris",
+            "type": "array"
+          },
+          "requested_scope_set": {
+            "$ref": "#/components/schemas/ScopeSet"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "scope_set": {
+            "$ref": "#/components/schemas/ScopeSet"
+          },
+          "security_contact_email": {
+            "title": "Security Contact Email",
+            "type": "string"
+          },
+          "sharing_rules_accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharing Rules Accepted At"
+          },
+          "suspended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suspended At"
+          }
+        },
+        "required": [
+          "client_id",
+          "name",
+          "organizer",
+          "purpose",
+          "security_contact_email",
+          "redirect_uris",
+          "requested_scope_set",
+          "scope_set",
+          "approved",
+          "is_sandbox",
+          "sharing_rules_accepted_at",
+          "production_requested_at",
+          "approved_at",
+          "suspended_at",
+          "revoked_at",
+          "created"
+        ],
+        "title": "PartnerApplicationOut",
+        "type": "object"
+      },
+      "PartnerApplicationRegisterIn": {
+        "additionalProperties": false,
+        "description": "A new Partner Application, owned by the signed-in Account.\n\n- ``name``: 1 to 255 characters after trimming, no control characters.\n  Shown to OPEN staff and to you.\n- ``purpose``: what the application is for, 1 to 1000 characters,\n  line breaks and tabs allowed. Moderators read it.\n- ``requested_scope_set``: ``read_only`` or ``submitter``. Approval\n  grants it or a narrower one.\n- ``security_contact_email``: where OPEN writes about a security\n  problem with the application.\n- ``redirect_uris``: optional, up to 10 https links with no fragment.\n  Tokens are issued with client credentials, which need none.\n- ``organizer``: optional, the OPEN Code of a verified Organizer you\n  are an admin of, which then owns the application. Without one the\n  application is a platform, which acts only for Organizers that\n  grant it, and needs two moderators to approve it.\n- ``sharing_rules_accepted``: must be ``true``: you accept OPEN's\n  partner sharing rules (no players aged 13 to 17, none whose data\n  was removed).",
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "title": "Name",
+            "type": "string"
+          },
+          "organizer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organizer"
+          },
+          "purpose": {
+            "maxLength": 1000,
+            "title": "Purpose",
+            "type": "string"
+          },
+          "redirect_uris": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Redirect Uris",
+            "type": "array"
+          },
+          "requested_scope_set": {
+            "$ref": "#/components/schemas/ScopeSet"
+          },
+          "security_contact_email": {
+            "maxLength": 254,
+            "title": "Security Contact Email",
+            "type": "string"
+          },
+          "sharing_rules_accepted": {
+            "title": "Sharing Rules Accepted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "purpose",
+          "requested_scope_set",
+          "security_contact_email",
+          "sharing_rules_accepted"
+        ],
+        "title": "PartnerApplicationRegisterIn",
+        "type": "object"
+      },
+      "PartnerApplicationRegisteredOut": {
+        "description": "The new application, with its client secret. The secret is shown\nonly here, once: store it now. OPEN keeps only its hash and cannot\nshow it again.",
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_secret": {
+            "title": "Client Secret",
+            "type": "string"
+          },
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "is_sandbox": {
+            "title": "Is Sandbox",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "organizer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organizer"
+          },
+          "production_requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Production Requested At"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "redirect_uris": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Redirect Uris",
+            "type": "array"
+          },
+          "requested_scope_set": {
+            "$ref": "#/components/schemas/ScopeSet"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "scope_set": {
+            "$ref": "#/components/schemas/ScopeSet"
+          },
+          "security_contact_email": {
+            "title": "Security Contact Email",
+            "type": "string"
+          },
+          "sharing_rules_accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharing Rules Accepted At"
+          },
+          "suspended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suspended At"
+          }
+        },
+        "required": [
+          "client_id",
+          "name",
+          "organizer",
+          "purpose",
+          "security_contact_email",
+          "redirect_uris",
+          "requested_scope_set",
+          "scope_set",
+          "approved",
+          "is_sandbox",
+          "sharing_rules_accepted_at",
+          "production_requested_at",
+          "approved_at",
+          "suspended_at",
+          "revoked_at",
+          "created",
+          "client_secret"
+        ],
+        "title": "PartnerApplicationRegisteredOut",
         "type": "object"
       },
       "PartnerRecordOut": {
@@ -4981,6 +5352,24 @@
         "title": "PrivacyOut",
         "type": "object"
       },
+      "ProductionRequestIn": {
+        "additionalProperties": false,
+        "description": "A request for production access. ``requested_scope_set`` is\noptional: leave it out to ask for the Scope Set already requested, or\ngive ``submitter`` to raise a ``read_only`` request (which goes back\nto review). It never narrows the request.",
+        "properties": {
+          "requested_scope_set": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScopeSet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ProductionRequestIn",
+        "type": "object"
+      },
       "PushConfigOut": {
         "description": "Whether push is on, and the key the browser subscribes with.",
         "properties": {
@@ -5839,6 +6228,16 @@
         ],
         "title": "ResultsRowOut",
         "type": "object"
+      },
+      "ScopeSet": {
+        "description": "The named set of scopes an approved application may hold.",
+        "enum": [
+          "",
+          "read_only",
+          "submitter"
+        ],
+        "title": "ScopeSet",
+        "type": "string"
       },
       "ScoringType": {
         "description": "How points are scored. The values are ``open_engine.ScoringType``'s.",
@@ -9735,6 +10134,446 @@
         "summary": "Mark Notification Read",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/v1/me/partner-applications": {
+      "get": {
+        "description": "Your Partner Applications, newest first. Never a client secret.",
+        "operationId": "list_my_partner_applications",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedPartnerApplicationOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List My Partner Applications",
+        "tags": [
+          "partner applications"
+        ]
+      },
+      "post": {
+        "description": "Register a Partner Application that you own.\n\nYour login address must be verified (403 otherwise). The application\nis a confidential client that gets tokens with client credentials. It\nstarts unapproved, in the sandbox: it gets no token until an OPEN\nmoderator approves it, after you ask for production access with\n`request_partner_production_access`. The answer holds the client\nsecret, once: store it now, since OPEN keeps only its hash and never\nshows it again. Sent with Cache-Control: no-store. Naming an\n`organizer` needs two-factor authentication (403 `mfa_required`) and a\nrecent two-factor step (403 `reauthentication_required`), checked\nbefore the Organizer is looked up; its other admins get an email that\nan application was registered for it. 409 when you\nalready own as many applications that are not revoked as an Account\nmay register (5 by default).",
+        "operationId": "register_partner_application",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerApplicationRegisterIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerApplicationRegisteredOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Register Partner Application",
+        "tags": [
+          "partner applications"
+        ]
+      }
+    },
+    "/api/v1/me/partner-applications/{client_id}": {
+      "get": {
+        "description": "One of your Partner Applications, by its client ID. Never its\nclient secret. Another Account's application, or an unknown client\nID, is a 404.",
+        "operationId": "get_my_partner_application",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerApplicationOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Partner Application",
+        "tags": [
+          "partner applications"
+        ]
+      }
+    },
+    "/api/v1/me/partner-applications/{client_id}/production-request": {
+      "post": {
+        "description": "Ask OPEN moderators to approve your application for production.\n\nNeeds two-factor authentication on your Account (403 `mfa_required`\notherwise, before the application is looked up). The body is\noptional: no body asks for the Scope Set already requested. Opens a request\nthat moderators review; an application gets tokens only once they\napprove it, with the requested Scope Set or a narrower one. Give\n`requested_scope_set` as `submitter` to raise a `read_only` request,\nwhich goes back to review (an approved application keeps its current\nScope Set meanwhile); a narrower one is a 422. Asking again while\nthe request is open changes nothing. 409 for a revoked or suspended\napplication, for an Organizer-owned one whose owning Organizer you no\nlonger administer (removed, demoted, or in a New Member Hold), for one\nwhose Organizer changed while you asked (try again), and for an\napproved one that already holds the Scope Set it asks for. Another\nAccount's application, or an unknown client ID, is a 404.",
+        "operationId": "request_partner_production_access",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ProductionRequestIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerApplicationOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Request Partner Production Access",
+        "tags": [
+          "partner applications"
         ]
       }
     },

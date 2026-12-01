@@ -16,6 +16,9 @@ email, so a takeover of one admin's Account is seen by the rest:
 - A member removing their last two-factor method
   (``apps.accounts.mfa_views``), for each Organizer it is a member of and
   each Club it is an admin of.
+- A Partner Application registered with the Organizer as its owner, by
+  one of its admins (``apps.partners.registration``, #430): to the other
+  admins, with the Organizer's OPEN Code only.
 
 Recipients are every active admin of the Organizer (members with role
 admin) or the Club (admin Club Roles) when the change commits, except
@@ -67,6 +70,7 @@ class NoticeKind(StrEnum):
     CLUB_GRANT_REMOVED = "club_grant_removed"
     APPLICATION_GRANT_ADDED = "application_grant_added"
     APPLICATION_GRANT_REMOVED = "application_grant_removed"
+    APPLICATION_REGISTERED = "application_registered"
     ORGANIZER_VERIFIED = "organizer_verified"
     ORGANIZER_UNVERIFIED = "organizer_unverified"
     MFA_REMOVED = "mfa_removed"
@@ -95,6 +99,10 @@ _SUMMARIES: Final[dict[NoticeKind, str]] = {
     ),
     NoticeKind.APPLICATION_GRANT_REMOVED: (
         "A partner application no longer has permission to act for organizer {code}."
+    ),
+    NoticeKind.APPLICATION_REGISTERED: (
+        "An admin registered a partner application owned by organizer {code}. "
+        "It gets no access until an OPEN moderator approves it."
     ),
     NoticeKind.ORGANIZER_VERIFIED: (
         "Organizer {code} was verified by an OPEN moderator. Matches its "

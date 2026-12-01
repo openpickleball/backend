@@ -1,0 +1,1 @@
+{% autoescape off %}Partner application {{ client_id }} is approved on OPEN{% endautoescape %}

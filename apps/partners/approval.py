@@ -17,16 +17,25 @@ never repeats an input.
 
 Each call records at most one Audit Event in the same transaction, none
 when it changes nothing, with ``before`` and ``after`` from ``snapshot``
-of the review fields and ``is_sandbox`` (never the name, purpose,
+of the review fields, ``is_sandbox``, and ``production_requested_at``
+(never the name, purpose,
 contact address, or secret), and the reason.
 
-Approval (``approve_application``) needs the rules of ``approval_problem``
-and grants the requested Scope Set or a narrower one. It sets
-``is_sandbox`` to False. An application with no owning Organizer is a
-platform (``is_platform``) and needs two different moderators: the first
-records a pending first approval, and a second, naming the same Scope
-Set, completes it, while the first moderator still may review it (else
-``ApprovalRefused``: reject it, then approve again). On an approved
+Approval (``approve_application``) needs the rules of ``approval_problem``,
+an open production access request among them (``production_requested_at``,
+#430), and grants the requested Scope Set or a narrower one. An approval
+closes the request (a platform's first approval keeps it open) and, after
+commit, queues the approval email to the owner (``apps.partners.emails``).
+A rejection and a revocation also close the request, and send no email.
+Suspension and unsuspension leave it alone, and unsuspension needs none:
+it restores the current set. Approval sets ``is_sandbox`` to False. An
+application with no owning Organizer is a platform (``is_platform``) and
+needs two different moderators: the first records a pending first
+approval, and a second, naming the same Scope Set, completes it, while
+the first moderator still may review it (else ``ApprovalRefused``: a
+rejection clears the first approval and closes the request, and the owner
+asks again). When the owner raises the requested Scope Set, the request
+clears a pending first approval (``clear_pending_first_approval``). On an approved
 application, approval only widens its Scope Set, by the same rule; the
 application keeps its current set meanwhile. The sandbox check (#74) is not a condition yet.
 
@@ -37,6 +46,7 @@ false, so ``PartnerAuth``, the token endpoint, and
 """
 
 from enum import StrEnum
+from functools import partial
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -56,13 +66,21 @@ from apps.audit.admin_actions import REASON_MAX_LENGTH
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Organizer, OrganizerMember
-from apps.partners.models import REVIEW_PERMISSION, PartnerApplication
+from apps.clubs.self_service import _is_admin
+from apps.partners.emails import send_approval_email
+from apps.partners.models import (
+    REQUEST_FIELDS,
+    REVIEW_PERMISSION,
+    PartnerApplication,
+)
 from apps.partners.scopes import SCOPE_SETS, ScopeSet
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
 
 __all__ = [
+    "NO_REQUEST",
+    "OWNER_NOT_ORGANIZER_ADMIN",
     "REVIEW_PERMISSION",
     "ApprovalOutcome",
     "ApprovalRefused",
@@ -70,6 +88,7 @@ __all__ = [
     "NotAllowedToReview",
     "approval_problem",
     "approve_application",
+    "clear_pending_first_approval",
     "is_platform",
     "reject_application",
     "revoke_application",
@@ -105,7 +124,8 @@ class ApprovalRefused(ValueError):
     what is missing."""
 
 
-# The review fields and is_sandbox: never a name, purpose, contact, or secret.
+# The review fields, is_sandbox, and the production access request: never
+# a name, purpose, contact, or secret.
 _SNAPSHOT_FIELDS = [
     "approved_at",
     "approved_by",
@@ -116,6 +136,7 @@ _SNAPSHOT_FIELDS = [
     "first_approved_scope_set",
     "suspended_at",
     "revoked_at",
+    "production_requested_at",
 ]
 _FIRST_FIELDS = ["first_approved_at", "first_approved_by", "first_approved_scope_set"]
 _APPROVE_FIELDS = ["approved_at", "approved_by", "scope_set", "is_sandbox"]
@@ -140,20 +161,32 @@ ORGANIZER_NOT_VERIFIED = "The owning organizer is not verified."
 REDIRECT_NOT_HTTPS = "Every redirect URI must use https."
 NO_SECURITY_CONTACT = "The application has no security contact address."
 NO_SHARING_RULES = "The partner has not accepted the sharing rules."
+OWNER_NOT_ORGANIZER_ADMIN = (
+    "The owner account is no longer an admin of the owning organizer."
+)
+ORGANIZER_CHANGED = (
+    "The application's owning organizer changed during the review. Try again."
+)
 OWNER_PROBLEM = (
     "The owner account must exist, be active, and have two-factor authentication."
 )
 FIRST_SCOPE_SET_DIFFERS = (
-    "The second approval must name the same Scope Set as the first."
+    "The second approval must name the same Scope Set as the first. To "
+    "change it, reject the first approval: that closes the request, and the "
+    "owner asks again."
 )
-FIRST_STALE = "The first approval no longer counts. Reject it, then approve again."
+FIRST_STALE = (
+    "The first approval no longer counts. Reject it: that closes the "
+    "request, and the owner asks for production access again."
+)
 NARROWER_BY_APPROVAL = (
     "Approval only widens a Scope Set. Use set Scope Set to narrow it."
 )
 REJECT_APPROVED = (
-    "An approved application with no pending approval is not rejected: "
-    "suspend or revoke it instead."
+    "An approved application with no pending approval or open request is "
+    "not rejected: suspend or revoke it instead."
 )
+NO_REQUEST = "The owner has not asked for production access."
 NOT_APPROVED = "Only an approved application can be changed this way."
 SCOPE_SET_WIDENS = "Set Scope Set only narrows a Scope Set. Approve to widen it."
 
@@ -167,7 +200,9 @@ def approval_problem(application: PartnerApplication, scope_set: str) -> str | N
     """Why ``application`` may not be approved with ``scope_set`` now, as
     fixed text, or None. Every approval rule but the actor's. Reads only.
     """
-    return _approval_problem(application, scope_set, suspended_ok=False)
+    return _approval_problem(
+        application, scope_set, suspended_ok=False, needs_request=True
+    )
 
 
 def approve_application(
@@ -183,7 +218,7 @@ def approve_application(
     reason = _check_reason(reason)
     account = _check_actor(actor)
     with transaction.atomic():
-        locked = _lock(application, account)
+        locked = _lock(application, account, with_organizer=True)
         if locked.revoked_at is not None:
             raise ApprovalRefused(REVOKED)
         if locked.suspended_at is not None:
@@ -224,8 +259,15 @@ def approve_application(
             locked.scope_set = granted
             locked.is_sandbox = False
             _clear_first(locked)
-            locked.save(update_fields=[*_APPROVE_FIELDS, *_FIRST_FIELDS])
+            # Approval is the decision on the request, a narrower grant
+            # included: the owner may ask again.
+            locked.production_requested_at = None
+            locked.save(
+                update_fields=[*_APPROVE_FIELDS, *_FIRST_FIELDS, *REQUEST_FIELDS]
+            )
             outcome = ApprovalOutcome.APPROVED
+            # After commit, so a rolled back approval sends nothing (#430).
+            transaction.on_commit(partial(send_approval_email, locked.pk))
         record_event(
             action=AuditAction.OAUTH_APP_APPROVE,
             target=locked,
@@ -245,11 +287,13 @@ def reject_application(
     reason: str,
 ) -> bool:
     """Reject the application's request for approval or a wider Scope Set,
-    clearing any pending first approval, and record ``oauth_app.reject``.
+    clearing any pending first approval and closing an open production
+    access request, and record ``oauth_app.reject``.
 
     The owner may ask again. Refused for a revoked application, and for
-    an approved one with no pending first approval (suspend or revoke it
-    instead). Always records the rejection, which is the decision.
+    an approved one with no pending first approval and no open request
+    (suspend or revoke it instead). Always records the rejection, which
+    is the decision.
     """
     reason = _check_reason(reason)
     account = _check_actor(actor)
@@ -257,12 +301,20 @@ def reject_application(
         locked = _lock(application, account)
         if locked.revoked_at is not None:
             raise ApprovalRefused(REVOKED)
-        if locked.approved_at is not None and locked.first_approved_at is None:
+        if (
+            locked.approved_at is not None
+            and locked.first_approved_at is None
+            and locked.production_requested_at is None
+        ):
             raise ApprovalRefused(REJECT_APPROVED)
         before = snapshot(locked, _SNAPSHOT_FIELDS)
-        if locked.first_approved_at is not None:
+        if (
+            locked.first_approved_at is not None
+            or locked.production_requested_at is not None
+        ):
             _clear_first(locked)
-            locked.save(update_fields=_FIRST_FIELDS)
+            locked.production_requested_at = None
+            locked.save(update_fields=[*_FIRST_FIELDS, *REQUEST_FIELDS])
         _record(AuditAction.OAUTH_APP_REJECT, locked, account, before, reason)
     _copy(locked, application)
     return True
@@ -317,12 +369,16 @@ def unsuspend_application(
     reason = _check_reason(reason)
     account = _check_actor(actor)
     with transaction.atomic():
-        locked = _lock(application, account)
+        locked = _lock(application, account, with_organizer=True)
         if locked.revoked_at is not None:
             raise ApprovalRefused(REVOKED)
         if locked.suspended_at is None:
             return False
-        problem = _approval_problem(locked, locked.scope_set, suspended_ok=True)
+        # It restores the current set, not a new grant: no open request
+        # is needed.
+        problem = _approval_problem(
+            locked, locked.scope_set, suspended_ok=True, needs_request=False
+        )
         if problem is not None:
             raise ApprovalRefused(problem)
         before = snapshot(locked, _SNAPSHOT_FIELDS)
@@ -351,7 +407,8 @@ def revoke_application(
     reason: str,
 ) -> bool:
     """Revoke the application for good: clear approval, the Scope Set, any
-    first approval, and suspension, and end every token. False, recording
+    first approval, suspension, and an open production access request,
+    and end every token. False, recording
     nothing, when it is already revoked."""
     reason = _check_reason(reason)
     account = _check_actor(actor)
@@ -365,6 +422,7 @@ def revoke_application(
         locked.approved_by = None
         locked.scope_set = ScopeSet.NONE
         locked.suspended_at = None
+        locked.production_requested_at = None
         _clear_first(locked)
         locked.save(
             update_fields=[
@@ -374,6 +432,7 @@ def revoke_application(
                 "scope_set",
                 "suspended_at",
                 *_FIRST_FIELDS,
+                *REQUEST_FIELDS,
             ]
         )
         ended = revoke_tokens(locked)
@@ -430,6 +489,22 @@ def set_scope_set(
     return True
 
 
+def clear_pending_first_approval(locked: PartnerApplication) -> bool:
+    """Clear a platform's pending first approval, because the owner raised
+    the requested Scope Set and the review starts again (#430). True when
+    one was pending.
+
+    Call only inside the caller's transaction, under the application's
+    row lock (``apps.partners.registration`` holds it). Only this module
+    writes the review fields; the caller records the Audit Event.
+    """
+    if locked.first_approved_at is None:
+        return False
+    _clear_first(locked)
+    locked.save(update_fields=_FIRST_FIELDS)
+    return True
+
+
 def revoke_tokens(application: PartnerApplication) -> int:
     """End every token of ``application`` and return how many.
 
@@ -474,7 +549,11 @@ def revoke_tokens(application: PartnerApplication) -> int:
 
 
 def _approval_problem(
-    application: PartnerApplication, scope_set: str, *, suspended_ok: bool
+    application: PartnerApplication,
+    scope_set: str,
+    *,
+    suspended_ok: bool,
+    needs_request: bool,
 ) -> str | None:
     if application.revoked_at is not None:
         return REVOKED
@@ -487,6 +566,8 @@ def _approval_problem(
     requested_problem = _requested_problem(application, ScopeSet(scope_set))
     if requested_problem is not None:
         return requested_problem
+    if needs_request and application.production_requested_at is None:
+        return NO_REQUEST
     if (
         application.organizer_id is not None
         and not Organizer.objects.filter(
@@ -502,6 +583,13 @@ def _approval_problem(
         return NO_SHARING_RULES
     if not _owner_ok(application):
         return OWNER_PROBLEM
+    if application.organizer_id is not None and (
+        application.user_id is None
+        or not _is_admin(application.user_id, application.organizer_id)
+    ):
+        # The owner still administers its owning Organizer (#430): admin
+        # role, active, MFA, no New Member Hold.
+        return OWNER_NOT_ORGANIZER_ADMIN
     return None
 
 
@@ -593,13 +681,43 @@ def _conflicts(locked: PartnerApplication, account: "_User") -> bool:
     )
 
 
-def _lock(application: PartnerApplication, account: "_User") -> PartnerApplication:
+def _lock(
+    application: PartnerApplication,
+    account: "_User",
+    *,
+    with_organizer: bool = False,
+) -> PartnerApplication:
     """Lock the row and refuse the owner and the owning Organizer's members.
 
     Under the lock, so concurrent calls run in turn and the second sees
     the first's writes (a platform's two approvals included).
+
+    ``with_organizer`` (approve and unsuspend, which check the owner's
+    admin membership and the Organizer's verification, #430) first locks
+    the owning Organizer ``FOR NO KEY UPDATE``, before the application:
+    the order Account deletion, member removal and role changes, verify,
+    unverify, registration, and the production request take (Organizer,
+    then application, or the Organizer alone), so none can deadlock with
+    it. It conflicts with the ``FOR UPDATE`` those changes take, so the
+    checks see what they committed. The Organizer is read from the
+    application before its lock; a change to it meanwhile is refused.
     """
+    organizer_id = None
+    if with_organizer:
+        organizer_id = (
+            PartnerApplication.objects.filter(pk=application.pk)
+            .values_list("organizer_id", flat=True)
+            .first()
+        )
+        if organizer_id is not None:
+            list(
+                Organizer.objects.select_for_update(no_key=True)
+                .filter(pk=organizer_id)
+                .values_list("pk", flat=True)
+            )
     locked = PartnerApplication.objects.select_for_update().get(pk=application.pk)
+    if with_organizer and locked.organizer_id != organizer_id:
+        raise ApprovalRefused(ORGANIZER_CHANGED)
     if _conflicts(locked, account):
         raise NotAllowedToReview(CONFLICT)
     return locked

@@ -226,6 +226,10 @@ class ExportPartnerApplicationOut(Schema):
         description="The Scope Set it holds while approved, or empty."
     )
     sharing_rules_accepted_at: datetime | None
+    production_requested_at: datetime | None = Field(
+        description="When the owner asked for production access, while that "
+        "request is open, or null."
+    )
     approved_at: datetime | None
     suspended_at: datetime | None
     revoked_at: datetime | None

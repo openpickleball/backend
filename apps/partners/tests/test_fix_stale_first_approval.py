@@ -26,7 +26,12 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.django_db
 
 REASON = "Made-up review reason."
-STALE = "The first approval no longer counts. Reject it, then approve again."
+# The owner approved changing this pinned text on #430 (2026-12-01):
+# rejecting now closes the production access request.
+STALE = (
+    "The first approval no longer counts. Reject it: that closes the "
+    "request, and the owner asks for production access again."
+)
 
 
 def _deactivate(account: "_User", application: PartnerApplication) -> None:

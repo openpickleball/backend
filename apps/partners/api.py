@@ -1,0 +1,315 @@
+"""The signed-in Account's own Partner Applications, at
+/api/v1/me/partner-applications (#430, ADR 0064 as amended).
+
+Through ``apps.partners.registration``:
+
+- ``POST /me/partner-applications`` (``register_partner_application``):
+  an Account whose login address is verified (403 otherwise) registers a
+  confidential client credentials application and gets 201 with its
+  ``client_id`` and its client secret, once (``Cache-Control:
+  no-store``). 409 past ``PARTNER_APPLICATIONS_PER_ACCOUNT`` applications
+  that are not revoked. An ``organizer`` it may not manage gets one 422
+  on ``body.organizer``, an unverified one its own 422 text. No MFA is
+  needed: a new application gets no token until a moderator approves it.
+- ``GET /me/partner-applications`` (``list_my_partner_applications``,
+  newest first, paged) and ``GET .../{client_id}``
+  (``get_my_partner_application``) show the Account its own
+  applications, never the secret, who reviewed them, or a pending first
+  approval. Another Account's or an unknown ``client_id`` is a 404.
+- ``POST .../{client_id}/production-request``
+  (``request_partner_production_access``): an Account without MFA gets
+  403 ``mfa_required`` before any lookup; then another Account's or an
+  unknown ``client_id`` is a 404, a revoked or suspended application or
+  an approved one already holding the requested set a 409, and a
+  narrower Scope Set a 422 on ``body.requested_scope_set``.
+
+Every operation takes ``account_auth`` (held until the agreements are
+accepted, ADR 0082) and the router's Account throttle.
+"""
+
+from collections.abc import Callable
+from functools import wraps
+from typing import TYPE_CHECKING, Any
+
+from django.core.exceptions import RequestDataTooBig
+from django.db.models import QuerySet
+from django.http import Http404, HttpRequest, HttpResponse
+from django.http.request import RawPostDataException
+from django.views.decorators.cache import never_cache
+from ninja import Field, Router, Schema, Status
+from ninja.decorators import decorate_view
+from ninja.errors import HttpError
+from ninja.errors import ValidationError as NinjaValidationError
+from ninja.pagination import LimitOffsetPagination, paginate
+
+from apps.accounts.mfa import has_mfa
+from apps.matches.api import request_account
+from apps.partners import registration
+from apps.partners.models import PartnerApplication
+from apps.partners.schemas import (
+    PartnerApplicationOut,
+    PartnerApplicationRegisteredOut,
+    PartnerApplicationRegisterIn,
+    ProductionRequestIn,
+    application_out,
+    registered_out,
+)
+from config.api_errors import ErrorResponse
+from config.auth import MFARequired, account_auth, require_step_up
+from config.throttling import account_throttle
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
+
+me_router = Router(
+    tags=["partner applications"], auth=account_auth, throttle=account_throttle
+)
+
+PAGE_SIZE = 20
+MAX_PAGE_SIZE = 100
+# Postgres takes a bigint OFFSET: a larger one would fail in the database.
+MAX_OFFSET = 2**63 - 1
+
+
+class PartnerApplicationPagination(LimitOffsetPagination):
+    """Limit and offset paging of the Account's applications, with bounded
+    limit and offset. Each page's applications become
+    ``PartnerApplicationOut``."""
+
+    class Input(Schema):
+        limit: int = Field(PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE)
+        offset: int = Field(0, ge=0, le=MAX_OFFSET)
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(max_limit=MAX_PAGE_SIZE, **kwargs)
+
+    def paginate_queryset(
+        self,
+        queryset: QuerySet[PartnerApplication],
+        pagination: Any,
+        request: HttpRequest,
+        **params: Any,
+    ) -> Any:
+        page = super().paginate_queryset(queryset, pagination, request, **params)
+        page[self.items_attribute] = [
+            _out(application) for application in page[self.items_attribute]
+        ]
+        return page
+
+
+def _own(account: "_User") -> QuerySet[PartnerApplication]:
+    """The Account's own applications, with the owning Organizer's code."""
+    return PartnerApplication.objects.filter(user_id=account.pk).select_related(
+        "organizer"
+    )
+
+
+def _out(application: PartnerApplication) -> PartnerApplicationOut:
+    organizer = application.organizer
+    return application_out(application, organizer.public_code if organizer else None)
+
+
+def _one(account: "_User", client_id: str) -> PartnerApplication:
+    if not registration.is_client_id(client_id):
+        raise Http404
+    application = _own(account).filter(client_id=client_id).first()
+    if application is None:
+        raise Http404
+    return application
+
+
+def _empty_form_is_no_body(
+    view: Callable[..., HttpResponse],
+) -> Callable[..., HttpResponse]:
+    """Treat an empty multipart form as no body.
+
+    The production request's body is optional, and a client that posts an
+    empty multipart form (as some HTTP libraries do for a bare POST) means
+    the same as one that sends nothing; the JSON parser would refuse the
+    form's framing with a 400. This runs before auth, so it never parses a
+    form: it only compares the raw body with the form's closing boundary,
+    and passes the request through untouched on any doubt (no boundary, a
+    body it cannot read, or any other body), for auth and the JSON parser
+    to answer as for any other request.
+    """
+
+    @wraps(view)
+    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        boundary = (request.content_params or {}).get("boundary", "")
+        if request.content_type == "multipart/form-data" and boundary:
+            try:
+                closing = f"--{boundary}--".encode("ascii")
+                raw = request.body
+            except (
+                UnicodeEncodeError,
+                RequestDataTooBig,
+                RawPostDataException,
+                OSError,
+            ):
+                return view(request, *args, **kwargs)
+            if raw.strip() == closing:
+                request._body = b""
+        return view(request, *args, **kwargs)
+
+    return wrapper
+
+
+def _field_error(field: str, message: str) -> NinjaValidationError:
+    return NinjaValidationError(
+        [{"loc": ("body", field), "type": "invalid", "msg": message}]
+    )
+
+
+@me_router.post(
+    "/partner-applications",
+    response={
+        201: PartnerApplicationRegisteredOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+    },
+    operation_id="register_partner_application",
+)
+@decorate_view(never_cache)
+def register_partner_application(
+    request: HttpRequest, payload: PartnerApplicationRegisterIn
+) -> Status[PartnerApplicationRegisteredOut]:
+    """Register a Partner Application that you own.
+
+    Your login address must be verified (403 otherwise). The application
+    is a confidential client that gets tokens with client credentials. It
+    starts unapproved, in the sandbox: it gets no token until an OPEN
+    moderator approves it, after you ask for production access with
+    `request_partner_production_access`. The answer holds the client
+    secret, once: store it now, since OPEN keeps only its hash and never
+    shows it again. Sent with Cache-Control: no-store. Naming an
+    `organizer` needs two-factor authentication (403 `mfa_required`) and a
+    recent two-factor step (403 `reauthentication_required`), checked
+    before the Organizer is looked up; its other admins get an email that
+    an application was registered for it. 409 when you
+    already own as many applications that are not revoked as an Account
+    may register (5 by default).
+    """
+    account = request_account(request)
+    if payload.organizer is not None:
+        # Naming an owning Organizer changes who acts for it: ADR 0057's
+        # order, MFA, then a recent step, then any lookup (#430).
+        if not has_mfa(account):
+            raise MFARequired
+        require_step_up(request)
+    try:
+        registered = registration.register_application(
+            actor=account,
+            registration=registration.Registration(
+                name=payload.name,
+                purpose=payload.purpose,
+                requested_scope_set=payload.requested_scope_set,
+                security_contact_email=payload.security_contact_email,
+                redirect_uris=tuple(payload.redirect_uris),
+                organizer_code=payload.organizer,
+            ),
+        )
+    except registration.AddressNotVerified as error:
+        raise HttpError(403, str(error)) from None
+    except registration.Conflict as error:
+        raise HttpError(409, str(error)) from None
+    except registration.InvalidOrganizer as error:
+        raise _field_error("organizer", str(error)) from None
+    except registration.InvalidRegistration as error:
+        raise NinjaValidationError(
+            [{"loc": ("body",), "type": "invalid", "msg": str(error)}]
+        ) from None
+    except registration.NotFound:
+        raise Http404 from None
+    application = registered.application
+    organizer = application.organizer
+    return Status(
+        201,
+        registered_out(
+            application,
+            organizer.public_code if organizer else None,
+            registered.client_secret,
+        ),
+    )
+
+
+@me_router.get(
+    "/partner-applications",
+    response={200: list[PartnerApplicationOut]},
+    operation_id="list_my_partner_applications",
+)
+@paginate(PartnerApplicationPagination)
+def list_my_partner_applications(
+    request: HttpRequest,
+) -> QuerySet[PartnerApplication]:
+    """Your Partner Applications, newest first. Never a client secret."""
+    account = request_account(request)
+    return _own(account).order_by("-created", "-pk")
+
+
+@me_router.get(
+    "/partner-applications/{client_id}",
+    response={200: PartnerApplicationOut, 404: ErrorResponse},
+    operation_id="get_my_partner_application",
+)
+def get_my_partner_application(
+    request: HttpRequest, client_id: str
+) -> PartnerApplicationOut:
+    """One of your Partner Applications, by its client ID. Never its
+    client secret. Another Account's application, or an unknown client
+    ID, is a 404."""
+    account = request_account(request)
+    return _out(_one(account, client_id))
+
+
+@me_router.post(
+    "/partner-applications/{client_id}/production-request",
+    response={
+        200: PartnerApplicationOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+    },
+    operation_id="request_partner_production_access",
+)
+@decorate_view(_empty_form_is_no_body)
+def request_partner_production_access(
+    request: HttpRequest, client_id: str, payload: ProductionRequestIn | None = None
+) -> PartnerApplicationOut:
+    """Ask OPEN moderators to approve your application for production.
+
+    Needs two-factor authentication on your Account (403 `mfa_required`
+    otherwise, before the application is looked up). The body is
+    optional: no body asks for the Scope Set already requested. Opens a request
+    that moderators review; an application gets tokens only once they
+    approve it, with the requested Scope Set or a narrower one. Give
+    `requested_scope_set` as `submitter` to raise a `read_only` request,
+    which goes back to review (an approved application keeps its current
+    Scope Set meanwhile); a narrower one is a 422. Asking again while
+    the request is open changes nothing. 409 for a revoked or suspended
+    application, for an Organizer-owned one whose owning Organizer you no
+    longer administer (removed, demoted, or in a New Member Hold), for one
+    whose Organizer changed while you asked (try again), and for an
+    approved one that already holds the Scope Set it asks for. Another
+    Account's application, or an unknown client ID, is a 404.
+    """
+    account = request_account(request)
+    if not has_mfa(account):
+        raise MFARequired
+    if not registration.is_client_id(client_id):
+        raise Http404
+    try:
+        registration.request_production_access(
+            actor=account,
+            client_id=client_id,
+            requested_scope_set=payload.requested_scope_set if payload else None,
+        )
+    except registration.MFANeeded:
+        raise MFARequired from None
+    except registration.NotFound:
+        raise Http404 from None
+    except registration.Conflict as error:
+        raise HttpError(409, str(error)) from None
+    except registration.InvalidScopeSet as error:
+        raise _field_error("requested_scope_set", str(error)) from None
+    return _out(_one(account, client_id))
