@@ -28,7 +28,7 @@ MFA changes already need a reauthentication through their own setting, `MFA_REAU
 
 - A stolen session can no longer start a change of login address without the password, a code, or a passkey.
 - A change of address added before this decision shipped stays pending: its holder can still resend the verification email (`PUT account/email`, which allauth does not gate) and confirm it. The player can remove it, after a reauthentication.
-- Changing the email takes one more step: a client that gets this 401 (signed in, `meta.is_authenticated` true) must ask for the password or a code and send the request again, not treat it as signed out. Cancelling a pending change asks too.
+- Changing the email takes one more step: a client that gets this 401 (signed in, `meta.is_authenticated` true) must ask for the password, a code, or a passkey (the flows it lists) and send the request again, not treat it as signed out. Cancelling a pending change asks too.
 - On `account/email`, allauth validates the input before it checks the reauthentication, so an invalid or refused address still gets allauth's 400 first, without a reauthentication. With `ACCOUNT_PREVENT_ENUMERATION` on, that 400 never says another Account has the address.
 - An Account with no usable password and no MFA would get a 401 it cannot clear, with no flow, on every gated action (allauth offers it no reauthentication flow). No such Account can sign in today; it would use a password reset instead.
 - For an Account with MFA, a password reauthentication is enough for marking an address as primary or removing one, unlike OPEN's MFA management views. It cannot add an address at all, and only a verified address can become primary.
