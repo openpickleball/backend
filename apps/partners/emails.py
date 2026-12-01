@@ -45,6 +45,8 @@ def render_approval_email(
         {
             "client_id": client_id,
             "scope_set_label": str(ScopeSet(scope_set).label).lower(),
+            # Submitter is the widest set: there is nothing wider to ask for.
+            "can_widen": ScopeSet(scope_set) != ScopeSet.SUBMITTER,
             "approved_at": utc_minute(at),
         },
     )
