@@ -6,7 +6,7 @@ model. This module runs after it (``apps.partners`` follows
 
 The client secret is shown only on the add form, as the generated value
 to copy before saving; it is stored hashed and never shown again. The
-purpose and security contact are read-only once registered (#430), and
+purpose and security contact are read-only once given (#430), and
 the open production access request is shown read-only and filtered.
 Approval, the Scope Set, and the rest of the review state are read-only:
 six actions change them through the approval service
@@ -55,8 +55,8 @@ MEETS_RULES = "Meets the approval rules (the sandbox check comes with #74)."
 _GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 # Read-only once reviewed (get_readonly_fields).
 _REVIEWED_LINKS = ("user", "organizer")
-# Registration data, read-only once registered (#430, the owner's
-# decision 3). The requested Scope Set stays editable (see
+# Registration data, read-only once given (#430, the owner's decision 3);
+# staff may fill an empty one on an application made before #430. The requested Scope Set stays editable (see
 # get_readonly_fields).
 _REGISTRATION_DATA = ("purpose", "security_contact_email")
 
@@ -156,7 +156,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     def get_readonly_fields(
         self, request: HttpRequest, obj: PartnerApplication | None = None
     ) -> tuple[str, ...]:
-        """The registration data on an existing application (#430), and the
+        """The registration data once given on an existing application
+        (#430; an empty one stays editable for staff), and the
         owner and Organizer too, once a review relied on them: approved, a
         pending first approval, or revoked.
 
@@ -169,7 +170,12 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         """
         fields = tuple(super().get_readonly_fields(request, obj))
         if obj is not None:
-            fields = (*fields, *_REGISTRATION_DATA)
+            # Only once given: staff may fill an empty one on an
+            # application made before #430.
+            fields = (
+                *fields,
+                *(name for name in _REGISTRATION_DATA if getattr(obj, name)),
+            )
         if obj is not None and (
             obj.approved_at is not None
             or obj.first_approved_at is not None
