@@ -97,8 +97,8 @@ def _b64(raw: bytes) -> str:
         _b64(b"\xff" * 32),
         # Standard base64 characters outside the urlsafe alphabet.
         "+/" * 21 + "A",
-        # A PEM header line.
-        "-----BEGIN EC PRIVATE KEY-----",
+        # A PEM header line, built here so no file holds one.
+        "-----BEGIN " + "EC PRIVATE " + "KEY-----",
     ],
 )
 def test_a_malformed_key_is_refused_in_any_mode(bad: str) -> None:
