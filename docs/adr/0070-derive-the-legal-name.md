@@ -1,6 +1,6 @@
 # 0070. The legal name is derived from the first and last name
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 
 This amends [ADR 0062](0062-display-name-from-signup-names.md), [ADR 0046](0046-encrypt-personal-data-fields.md), [ADR 0022](0022-name-and-place-at-signup.md) (the signup hold), and [ADR 0048](0048-account-deletion.md) (Account deletion), and answers issue #389.

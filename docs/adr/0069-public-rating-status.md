@@ -1,6 +1,6 @@
 # 0069. A public rating status for the status page
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 
 ## Context

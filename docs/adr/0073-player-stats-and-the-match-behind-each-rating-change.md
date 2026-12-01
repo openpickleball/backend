@@ -1,6 +1,6 @@
 # 0073. Player stats, and the match behind each rating change
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 - Amended by: issue #405, 2026-11-29 (each rating in the rating lookup carries `matches_played` and `last_played`; another Account gets them only on `singles` and `doubles`)
 
