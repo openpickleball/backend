@@ -24,6 +24,7 @@ from allauth.usersessions.models import UserSession
 from cryptography.hazmat.primitives.asymmetric import ec
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.sessions.models import Session
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
@@ -119,53 +120,93 @@ def register(
     """Store or refresh the browser's subscription for ``account``.
 
     ``session_key`` is the request's session; its ``UserSession`` row (the
-    Account's own) is linked so signing out of the device deletes it.
-    Raises ``InvalidSubscription`` before any write. A sign-out of that
-    session racing the registration never fails either: when it commits
-    first, the subscription is stored unlinked (the sweep deletes it once
-    unused); when it comes later, it waits and deletes the subscription
-    with the session.
+    Account's own) is linked so signing out of the device deletes it. A
+    session with no such row (one from before user sessions, a test
+    login) stores the subscription unlinked. Raises
+    ``InvalidSubscription`` before any write.
+
+    No session row is locked: every delete of a ``UserSession`` sets its
+    subscriptions' link to null before it deletes the session, so a lock
+    on the session first would deadlock against it. Instead, a sign-out
+    racing the registration ends with nothing stored for that session,
+    and the API still answers 204, as it does for a registration that
+    changes nothing: when the session is already gone (its Django session
+    row no longer exists) nothing is written; when the session row
+    vanishes between the read and the write, the link fails at commit and
+    nothing is stored; when the sign-out comes after the commit, it
+    deletes the subscription with the session. When nothing was stored,
+    the row returned is not in the database (no ``pk``).
     """
     endpoint = check_endpoint(endpoint)
     p256dh_text, auth_text = check_keys(p256dh, auth)
     digest = endpoint_hash(endpoint)
     now = timezone.now()
-    with transaction.atomic():
-        # FOR NO KEY UPDATE, first: two registrations of the Account wait
-        # for each other, so the limit holds, and Account deletion (FOR
-        # UPDATE) and this never interleave.
-        if not (
-            get_user_model()
-            .objects.select_for_update(no_key=True)
-            .filter(pk=account.pk, is_active=True)
-            .exists()
+    unstored = PushSubscription(
+        account_id=account.pk,
+        endpoint=endpoint,
+        endpoint_hash=digest,
+        p256dh=p256dh_text,
+        auth=auth_text,
+        created_at=now,
+        last_used_at=now,
+    )
+    if session_key and _session_gone(session_key):
+        return unstored
+    session: UserSession | None = None
+    try:
+        with transaction.atomic():
+            # FOR NO KEY UPDATE, first: two registrations of the Account
+            # wait for each other, so the limit holds, and Account
+            # deletion (FOR UPDATE) and this never interleave.
+            if not (
+                get_user_model()
+                .objects.select_for_update(no_key=True)
+                .filter(pk=account.pk, is_active=True)
+                .exists()
+            ):
+                raise InvalidSubscription
+            session = (
+                UserSession.objects.filter(user_id=account.pk, session_key=session_key)
+                .order_by("pk")
+                .first()
+                if session_key
+                else None
+            )
+            values = {
+                "account_id": account.pk,
+                "session": session,
+                "endpoint": endpoint,
+                "p256dh": p256dh_text,
+                "auth": auth_text,
+                "last_used_at": now,
+            }
+            row = _upsert(digest, values, now)
+            _trim(account.pk)
+    except IntegrityError:
+        # The foreign key to the session is checked at commit: the session
+        # was signed out after it was read. Nothing is stored.
+        if session is not None and not (
+            UserSession.objects.filter(pk=session.pk).exists()
         ):
-            raise InvalidSubscription
-        # The session's row FOR UPDATE, after the Account and before any
-        # subscription row, the order a sign-out takes them in
-        # (``delete_for_sessions``). A sign-out that comes first has
-        # deleted the row: the subscription is stored with no link, and
-        # the sweep deletes it once unused. One that comes later waits,
-        # then deletes this subscription with the session.
-        session = (
-            UserSession.objects.select_for_update()
-            .filter(user_id=account.pk, session_key=session_key)
-            .order_by("pk")
-            .first()
-            if session_key
-            else None
-        )
-        values = {
-            "account_id": account.pk,
-            "session": session,
-            "endpoint": endpoint,
-            "p256dh": p256dh_text,
-            "auth": auth_text,
-            "last_used_at": now,
-        }
-        row = _upsert(digest, values, now)
-        _trim(account.pk)
+            return unstored
+        raise
+    if session is None and session_key and _session_gone(session_key):
+        # Signed out between the check and the write, with no row to
+        # link: the subscription must not outlive the sign-out.
+        PushSubscription.objects.filter(
+            pk=row.pk, account_id=account.pk, session__isnull=True
+        ).delete()
+        return unstored
     return row
+
+
+def _session_gone(session_key: str) -> bool:
+    """True when the Django session behind ``session_key`` no longer
+    exists (signed out or expired). Both clients' sessions, browser
+    cookie and app token, are rows of Django's database session store."""
+    return not Session.objects.filter(
+        session_key=session_key, expire_date__gt=timezone.now()
+    ).exists()
 
 
 def _upsert(digest: str, values: dict[str, object], now: datetime) -> PushSubscription:
@@ -238,19 +279,7 @@ def delete_for_sessions(session_keys: list[str]) -> None:
     that device, or the player ending that session from the session list.
     Not called when a session only times out, which keeps them."""
     keys = [key for key in session_keys if key]
-    if not keys:
-        return
-    with transaction.atomic():
-        # Lock the sessions' rows first, as ``register`` does, so a
-        # registration by one of them either finishes before this delete
-        # sees it or waits and finds the session gone. Call it in the
-        # transaction that then deletes the sessions, so the lock holds.
-        list(
-            UserSession.objects.select_for_update()
-            .filter(session_key__in=keys)
-            .order_by("pk")
-            .values_list("pk", flat=True)
-        )
+    if keys:
         PushSubscription.objects.filter(session__session_key__in=keys).delete()
 
 
