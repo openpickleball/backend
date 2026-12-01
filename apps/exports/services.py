@@ -47,6 +47,8 @@ from apps.emails.rendering import render_email
 from apps.emails.services import queue_email
 from apps.exports.builder import build_export
 from apps.exports.models import DataExport, ExportStatus
+from apps.notifications import services as notification_services
+from apps.notifications.models import NotificationKind
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -148,6 +150,13 @@ def build_data_export(export_id: int, *, now: datetime | None = None) -> bool:
         queue_email(
             render_export_ready(account, key=key, expires_at=export.expires_at),
             template=DATA_EXPORT_READY,
+        )
+        # The in-app notice (ADR 0075): no key, just a pointer to the row,
+        # so it goes when the export does. Its push is queued after commit.
+        notification_services.queue_push(
+            notification_services.notify(
+                account, NotificationKind.DATA_EXPORT_READY, data_export=export
+            )
         )
     return True
 
