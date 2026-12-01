@@ -22,10 +22,10 @@ from typing import TYPE_CHECKING
 from allauth.usersessions.models import UserSession
 from cryptography.hazmat.primitives.asymmetric import ec
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from apps.accounts.locks import hold_active_account
 from apps.notifications.models import PushSubscription, endpoint_hash
 from apps.notifications.vapid import b64url, b64url_decode
 from apps.outbound_http.client import (
@@ -126,7 +126,15 @@ def register(
     digest = endpoint_hash(endpoint)
     now = timezone.now()
     with transaction.atomic():
-        if not hold_active_account(account.pk):
+        # FOR NO KEY UPDATE, first: two registrations of the Account wait
+        # for each other, so the limit holds, and Account deletion (FOR
+        # UPDATE) and this never interleave.
+        if not (
+            get_user_model()
+            .objects.select_for_update(no_key=True)
+            .filter(pk=account.pk, is_active=True)
+            .exists()
+        ):
             raise InvalidSubscription
         session = (
             UserSession.objects.filter(user_id=account.pk, session_key=session_key)
