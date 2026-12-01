@@ -21,6 +21,12 @@ ADR 0025 records these decisions. Rating changes are a security-sensitive area (
 - In tests, build plain engine results with `rating_summary()` and `replay_provenance()` in `apps/ratings/tests/factories.py`, and go through the services.
 - The public rating status (`rating_freshness()` in `apps/ratings/freshness.py`, ADR 0069) reads the loaded config's `EngineSnapshot.updated_at` (never the snapshot JSON), the oldest `RatingReplayRequest`, the oldest counted Match recorded after that `updated_at`, and the latest `RatingReplay` by row id, each through an index. Keep every write path that changes ratings saving the snapshot row in the same transaction, or the status reports `delayed` for work that is done.
 
+### Partner reads
+
+ADR 0086 (#83) records these decisions.
+
+- The partner rating reads (see API) show a player only through `apps.players.sharing.ratings_shared_with_partners` (history: `rating_history_shared_with_partners`), so a partner never sees more than a signed-in Account and no answer changes on a birthday. They return only `SHARED_KEYS` formats, filtered in SQL, through `rating_out(state, own=False)`, and partner history items (`PartnerRatingHistoryItemOut`) carry no match. The batch (`apps/ratings/partner_reads.py`) runs its ratings query even when no player is shown, so its query count never tells a partner whether a player was found. Peak ratings are not shared with partners until ADR 0079 lands.
+
 ### Rankings
 
 ADR 0074 (#259) and ADR 0077 (#322) record these decisions.

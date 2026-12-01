@@ -14,7 +14,7 @@ Planned services, from the project roadmap:
 
 ## Current status
 
-The Django project, its apps under `apps/`, the django-ninja API at `/api/v1/`, allauth's headless auth at `/_allauth/`, Celery, and the App Platform deploy exist. The full inventory of what has landed, module by module, is in `.claude/rules/current-status.md`. No OPEN rating is published: the rating operations return demonstration ratings to signed-in Accounts only (ADR 0031). The work is planned as GitHub issues grouped into outcome milestones (v0.1 MVP through v0.4), epics with sub-issues, native blocked-by links, and the "OPEN backend" org project board. Issue #1 records the plan's decisions and open questions; other issues cite them as "decisions Qn" or "Fn". Read the relevant ones before starting an issue.
+The Django project, its apps under `apps/`, the django-ninja API at `/api/v1/`, allauth's headless auth at `/_allauth/`, Celery, and the App Platform deploy exist. The full inventory of what has landed, module by module, is in `.claude/rules/current-status.md`. No OPEN rating is published: the rating operations return demonstration ratings to signed-in Accounts (ADR 0031) and to approved Partner Applications holding `ratings:read` (ADR 0086). The work is planned as GitHub issues grouped into outcome milestones (v0.1 MVP through v0.4), epics with sub-issues, native blocked-by links, and the "OPEN backend" org project board. Issue #1 records the plan's decisions and open questions; other issues cite them as "decisions Qn" or "Fn". Read the relevant ones before starting an issue.
 
 ## Topic rules
 
