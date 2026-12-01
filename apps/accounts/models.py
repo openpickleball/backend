@@ -233,8 +233,10 @@ class AgreementAcceptance(models.Model):
 
     Written at sign-up for the new Account (``record_acceptance``), one row
     per agreement, with the version in settings (ADR 0026). An Account
-    accepts each version once. #237 adds rows when a new version is
-    accepted later.
+    accepts each version once. When a version in settings moves, the
+    Account accepts it again through ``accept_agreements``, which adds a
+    row for the agreement that changed and keeps the older ones (#237,
+    ADR 0082).
     """
 
     account = models.ForeignKey(

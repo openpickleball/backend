@@ -31,6 +31,7 @@ from ninja import Schema
 from ninja.operation import Operation
 from openapi_spec_validator import validate
 
+from apps.accounts.tests.agreements import UNHELD_OPERATIONS
 from apps.accounts.tests.factories import UserFactory
 from apps.clubs.api import OrganizerInviteThrottle, OrganizerReportThrottle
 from apps.clubs.club_api import ClubInviteThrottle
@@ -40,7 +41,7 @@ from apps.partners.scopes import Scope
 from apps.players.api import SearchThrottle
 from apps.ratings.api import RankingThrottle
 from config.api import OpenNinjaAPI, api
-from config.auth import account_auth
+from config.auth import account_auth, account_auth_unheld
 from config.throttling import (
     AccountThrottle,
     ClientIPThrottle,
@@ -118,7 +119,10 @@ def test_every_signed_in_operation_shares_the_account_throttle() -> None:
             or _is_partner(operation)
         ):
             continue
-        assert operation.auth_callbacks == account_auth, operation_id
+        expected = (
+            account_auth_unheld if operation_id in UNHELD_OPERATIONS else account_auth
+        )
+        assert operation.auth_callbacks == expected, operation_id
         assert operation.throttle_objects == [account_throttle], operation_id
         assert operation.throttle_objects[0] is account_throttle, operation_id
 
@@ -234,7 +238,7 @@ def test_club_invite_has_only_its_own_throttle() -> None:
 def test_data_export_request_has_only_its_own_throttle() -> None:
     operation = _by_id()["request_data_export"]
 
-    assert operation.auth_callbacks == account_auth
+    assert operation.auth_callbacks == account_auth_unheld
     assert len(operation.throttle_objects) == 1
     assert isinstance(operation.throttle_objects[0], DataExportThrottle)
     assert not isinstance(operation.throttle_objects[0], AccountThrottle)

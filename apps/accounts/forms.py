@@ -69,8 +69,9 @@ _BIRTH_MONTH_MESSAGES = {
     "min_value": "Enter a month from 1 to 12.",
     "max_value": "Enter a month from 1 to 12.",
 }
-_ACCEPT_TERMS = "Accept the Terms of Service."
-_ACCEPT_PRIVACY = "Accept the Privacy Policy."
+# Shared with the accept operation (#237).
+ACCEPT_TERMS = "Accept the Terms of Service."
+ACCEPT_PRIVACY = "Accept the Privacy Policy."
 _GENDER_DIVISION_MESSAGES = {
     "required": "Choose a gender division.",
     "invalid_choice": "Choose one of the listed options.",
@@ -230,8 +231,8 @@ class SignupAgeForm(SignupBirthForm):
     # JSON true accepts. A plain BooleanField, so allauth's OpenAPI document
     # lists a boolean; ``_accepted`` refuses the strings and numbers its
     # conversion would read as true.
-    accepted_terms = forms.BooleanField(error_messages={"required": _ACCEPT_TERMS})
-    accepted_privacy = forms.BooleanField(error_messages={"required": _ACCEPT_PRIVACY})
+    accepted_terms = forms.BooleanField(error_messages={"required": ACCEPT_TERMS})
+    accepted_privacy = forms.BooleanField(error_messages={"required": ACCEPT_PRIVACY})
 
     def _accepted(self, name: str) -> bool:
         if self.data.get(name) is not True:

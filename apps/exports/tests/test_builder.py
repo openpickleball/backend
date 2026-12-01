@@ -93,7 +93,7 @@ def test_an_account_with_no_player_still_builds() -> None:
 
 
 def test_account_addresses_sessions_mfa_and_agreements() -> None:
-    account = UserFactory.create()
+    account = UserFactory.create(agreements=False)
     EmailAddress.objects.create(
         user=account, email=account.email, verified=True, primary=True
     )

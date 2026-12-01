@@ -1,9 +1,9 @@
 # 0082. Holding an Account until it accepts new agreement versions
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-30
 
-This answers the first task of issue #237. It waits on the project owner's decision (see Open question). Nothing in it is built yet.
+This answers the first task of issue #237. The project owner chose option B on 2026-12-01 (see Decisions).
 
 ## Context
 
@@ -28,9 +28,9 @@ OPEN adds its own login stage (for example `accept_agreements`) after the MFA st
 - The pending login lasts allauth's `ACCOUNT_LOGIN_TIMEOUT` (15 minutes by default; OPEN does not change it), so a player who reads the documents slowly starts the login again.
 - Passkey login (`auth/webauthn/login`) runs the same stages, so it is covered.
 
-### B. A 403 with its own code on first-party operations (recommended)
+### B. A 403 with its own code on first-party operations (chosen)
 
-`account_auth` gains a second check after the MFA check: an Account that has not accepted at least the current version of each agreement (see Proposed decision, item 1) gets 403 with code `agreements_required` (a fixed message, the shape of `mfa_required`) on every first-party operation, except the few listed below. The check reads the Account's acceptance rows, which can share the query the MFA check already runs. allauth's sign-in is unchanged: the player signs in, and the first API call tells the client to ask.
+`account_auth` gains a second check after the MFA check: an Account that has not accepted at least the current version of each agreement (see Decision, item 1) gets 403 with code `agreements_required` (a fixed message, the shape of `mfa_required`) on every first-party operation, except the few listed below. The check reads the Account's acceptance rows, which can share the query the MFA check already runs. allauth's sign-in is unchanged: the player signs in, and the first API call tells the client to ask.
 
 - It holds every session, old and new, on its next request, so the acceptance criterion holds without ending any session. A version bump takes effect on the next request after the setting changes.
 - Both clients get the same answer from the same code path, as with `mfa_required`. The app and the web app each handle one more stable error code.
@@ -46,9 +46,9 @@ The login stage for new sign-ins and the 403 for sessions that already exist. It
 - **A notice without a hold** (a flag in a response, a banner in the app). It does not meet the acceptance criterion.
 - **Ending every session at a version bump**, so that option A alone covers everyone. It signs every player out of every device for a document change, and it still blocks deletion and export behind the new terms.
 
-## Proposed decision
+## Decision
 
-Option B, pending the owner's decision.
+Option B.
 
 1. **Who is held.** An Account is held when, for either agreement, it has no `AgreementAcceptance` row whose version is at least the current one in settings (so rolling a setting back does not hold an Account that accepted the newer version). This includes Accounts with no rows at all (made before #222, or by staff or `createsuperuser`). Only the agreement that changed is asked for again: an Account that accepted the current Terms of Service but an old Privacy Policy is asked for the Privacy Policy only.
 2. **What the hold is.** `account_auth` refuses a held Account with 403 `agreements_required`, after authentication, after the CSRF check for the browser client, and after the MFA check, so the answers already defined keep their order: no Account is 401, a missing CSRF token is 403 from the CSRF check, and an Account that needs MFA first gets `mfa_required`. Operations open to anyone (`auth=None`, such as the public ratings reads) are not affected, and neither are partner operations, which use partner tokens and not `account_auth` (ADR 0067).
@@ -63,24 +63,17 @@ Option B, pending the owner's decision.
 5. **Both clients.** The accept and read operations live in OPEN's API at `/api/v1/` like every other first-party operation, so the app client sends its `X-Session-Token` and the browser client its session cookie and CSRF token, with no allauth view to override. Tests drive each exempt operation, a held operation, and the acceptance on both clients, and the OpenAPI document lists the new operations and the 403 on the held ones.
 6. **Audit and data.** An acceptance records no Audit Event beyond the row, which already holds the agreement, version, and time. The rows stay in the personal data inventory and the data export as they are now. Account deletion keeps deleting them (ADR 0048).
 
-## Open question for the owner
+## Decisions
 
-The owner decided that a new version is accepted "at the player's next sign-in". Option B asks a player who is already signed in at their next API request instead, which is sooner than their next sign-in. Option A asks exactly at sign-in, but leaves sessions that were signed in before the change working until they end (up to `SESSION_MAX_AGE_DAYS`), and while it asks, the player cannot delete their Account or export their data without accepting first.
+The project owner decided on 2026-12-01, in a comment on issue #237:
 
-Which should OPEN do?
+- **Option B.** An Account that has not accepted the current versions gets a 403 with the code `agreements_required` on first-party API operations, the way `mfa_required` works. Logout, allauth's endpoints, Account deletion (#116), data export (#39), reading the current Account, and the accept operation keep working. A player already signed in when a version changes is asked at their next API request, not at their next sign-in.
+- **Only the agreement that changed** is asked for again.
+- **Staff Accounts are held on the API too.** The admin site is not affected.
 
-1. **Option B** (recommended): hold every signed-in Account on its next API request, with deletion, export, and allauth's account endpoints still open.
-2. **Option A**: hold only at sign-in, and accept that existing sessions keep working until they end, and that deletion and export wait behind the new terms during that sign-in.
-3. **Option C**: both.
-
-Two smaller choices go with it, and the proposal above takes the first answer of each:
-
-- Ask again only for the agreement that changed, or for both whenever either changes.
-- Whether staff and superuser Accounts are held on the API like any other Account. The admin site is not behind `account_auth`, so it stays open either way.
-
-## Consequences (if option B is accepted)
+## Consequences
 
 - A version bump in settings holds every Account that has not accepted it on its next first-party API call. The web app (openpickleball/frontend) must handle `agreements_required` by showing the changed documents and calling the accept operation, on every screen that calls the API.
 - Accounts with no acceptance rows (made before #222, or by staff) are held until they accept, which also fills the record for them.
 - Each first-party request reads the acceptance rows. The check should share the MFA check's query, or the cost is one more indexed query per request.
-- The rest of #237 (the accept operation, the hold, and the tests on both clients) is built after the owner decides, and this record's status moves to Accepted in that pull request.
+- The accept operation, the hold, and the tests on both clients are built in the pull request that accepted this record.
