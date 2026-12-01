@@ -31,8 +31,10 @@ from collections.abc import Callable
 from functools import wraps
 from typing import TYPE_CHECKING, Any
 
+from django.core.exceptions import RequestDataTooBig
 from django.db.models import QuerySet
 from django.http import Http404, HttpRequest, HttpResponse
+from django.http.request import RawPostDataException
 from django.views.decorators.cache import never_cache
 from ninja import Field, Router, Schema, Status
 from ninja.decorators import decorate_view
@@ -116,26 +118,36 @@ def _one(account: "_User", client_id: str) -> PartnerApplication:
     return application
 
 
-_FORM_TYPES = ("multipart/form-data", "application/x-www-form-urlencoded")
-
-
 def _empty_form_is_no_body(
     view: Callable[..., HttpResponse],
 ) -> Callable[..., HttpResponse]:
-    """Treat a form post with no fields and no files as no body.
+    """Treat an empty multipart form as no body.
 
     The production request's body is optional, and a client that posts an
-    empty form (as many HTTP libraries do for a bare POST) means the same
-    as one that sends nothing. The JSON parser would refuse the form's
-    framing with a 400. Any other body is left for the parser.
+    empty multipart form (as some HTTP libraries do for a bare POST) means
+    the same as one that sends nothing; the JSON parser would refuse the
+    form's framing with a 400. This runs before auth, so it never parses a
+    form: it only compares the raw body with the form's closing boundary,
+    and passes the request through untouched on any doubt (no boundary, a
+    body it cannot read, or any other body), for auth and the JSON parser
+    to answer as for any other request.
     """
 
     @wraps(view)
     def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-        if request.content_type in _FORM_TYPES:
-            # Read the body first, so the form parse below reads from it.
-            raw = request.body
-            if raw and not request.POST and not request.FILES:
+        boundary = (request.content_params or {}).get("boundary", "")
+        if request.content_type == "multipart/form-data" and boundary:
+            try:
+                closing = f"--{boundary}--".encode("ascii")
+                raw = request.body
+            except (
+                UnicodeEncodeError,
+                RequestDataTooBig,
+                RawPostDataException,
+                OSError,
+            ):
+                return view(request, *args, **kwargs)
+            if raw.strip() == closing:
                 request._body = b""
         return view(request, *args, **kwargs)
 
