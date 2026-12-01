@@ -27,16 +27,19 @@ from apps.clubs.tests.factories import (
     OrganizerMemberFactory,
     verified_organizer,
 )
+from apps.partners.approval import approve_application, suspend_application
 from apps.partners.models import PartnerApplication
 from apps.partners.registration import (
     ADDRESS_NOT_VERIFIED,
+    ALREADY_HELD,
     LIMIT_MESSAGE,
     NARROWER_REQUEST,
     ORGANIZER_NOT_VERIFIED,
     ORGANIZER_UNKNOWN,
+    SUSPENDED_MESSAGE,
 )
 from apps.partners.scopes import ScopeSet
-from apps.partners.tests.factories import PartnerApplicationFactory
+from apps.partners.tests.factories import PartnerApplicationFactory, reviewer
 from apps.public_ids.codes import CodeType, generate
 from config.auth import MFA_REQUIRED_MESSAGE
 
@@ -430,3 +433,43 @@ def test_an_unknown_body_key_gets_422() -> None:
     assert PartnerApplication.objects.get(client_id=client_id).purpose == (
         "Made-up purpose."
     )
+
+
+def _approved_read_only(account: User) -> str:
+    client_id = str(_register(account).json()["client_id"])
+    assert _requested(account, client_id).status_code == 200
+    application = PartnerApplication.objects.get(client_id=client_id)
+    application.organizer = verified_organizer()
+    application.save(update_fields=["organizer"])
+    approve_application(
+        application,
+        actor=reviewer(),
+        scope_set=ScopeSet.READ_ONLY,
+        reason="Made-up review reason.",
+    )
+    return client_id
+
+
+def test_an_application_already_holding_the_set_gets_409() -> None:
+    account = _account(mfa=True)
+    client_id = _approved_read_only(account)
+
+    response = _requested(account, client_id)
+
+    assert response.status_code == 409
+    assert response.json()["message"] == ALREADY_HELD
+
+
+def test_a_suspended_application_gets_409() -> None:
+    account = _account(mfa=True)
+    client_id = _approved_read_only(account)
+    suspend_application(
+        PartnerApplication.objects.get(client_id=client_id),
+        actor=reviewer(),
+        reason="Made-up review reason.",
+    )
+
+    response = _requested(account, client_id, {"requested_scope_set": "submitter"})
+
+    assert response.status_code == 409
+    assert response.json()["message"] == SUSPENDED_MESSAGE
