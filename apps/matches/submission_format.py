@@ -494,7 +494,10 @@ class SubmittedMatchOut(Schema):
     that confirmed an existing pending match returns that match as
     stored, with its own ``external_id``, Event, and team order. ``scoring_type``,
     ``best_of``, and ``game_target`` are the values OPEN stored, with the
-    defaults and inference applied.
+    defaults and inference applied. ``correction`` is the OPEN Code of the
+    match that corrected this one (#32), only when the same application
+    submitted that correction, else null. It is always null in the
+    submission response.
     """
 
     code: str
@@ -515,6 +518,7 @@ class SubmittedMatchOut(Schema):
     event_label: str
     bracket_label: str
     created_at: datetime
+    correction: str | None = None
 
 
 def submitted_match_out(
@@ -522,6 +526,7 @@ def submitted_match_out(
     *,
     held: bool,
     player_ref: Callable[[MatchParticipant], PlayerRefOut],
+    correction: str | None = None,
 ) -> SubmittedMatchOut:
     """The response for a submitted ``match``.
 
@@ -529,7 +534,8 @@ def submitted_match_out(
     game order), and the Event and Club, so load the match with them
     (``select_related("event", "club")`` and the participants' players
     prefetched) to keep the query count fixed. ``player_ref`` shows each
-    participant.
+    participant. ``correction`` is the correcting match's OPEN Code, when
+    the caller may name it.
     """
     participants = sorted(match.participants.all(), key=lambda p: p.pk)
     games = sorted(match.games.all(), key=lambda g: g.game_number)
@@ -556,6 +562,7 @@ def submitted_match_out(
         event_label=match.event_label,
         bracket_label=match.bracket_label,
         created_at=match.created_at,
+        correction=correction,
     )
 
 

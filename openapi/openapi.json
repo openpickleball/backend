@@ -4071,6 +4071,27 @@
         "title": "PagedRatingHistoryItemOut",
         "type": "object"
       },
+      "PagedSubmittedMatchOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SubmittedMatchOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "count"
+        ],
+        "title": "PagedSubmittedMatchOut",
+        "type": "object"
+      },
       "ParticipantOut": {
         "description": "A player in a match. ``code`` is null for a Private player.",
         "properties": {
@@ -4095,6 +4116,50 @@
           "display_name"
         ],
         "title": "ParticipantOut",
+        "type": "object"
+      },
+      "PartnerMatchesQuery": {
+        "description": "The filters of ``list_partner_matches``. Each list filter may be\nrepeated (``?status=pending&status=disputed``), and a match in any of\nits values is listed. Different filters combine: a match must pass\neach one given.",
+        "properties": {
+          "external_id": {
+            "description": "Your external IDs. Repeat it, up to 100 times, to list the matches with any of them, voided ones and their corrections included.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "External Id",
+            "type": "array"
+          },
+          "held": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true lists only matches a possible duplicate holds from counting, false only matches none holds.",
+            "title": "Held"
+          },
+          "status": {
+            "description": "Repeat it to list matches in any of several statuses.",
+            "items": {
+              "description": "Where a Match is in confirmation.\n\nOnly ``record_match`` (the initial status) and the services in\n``apps.matches.workflow`` set it.",
+              "enum": [
+                "pending",
+                "confirmed",
+                "disputed",
+                "voided"
+              ],
+              "title": "MatchStatus",
+              "type": "string"
+            },
+            "title": "Status",
+            "type": "array"
+          }
+        },
+        "title": "PartnerMatchesQuery",
         "type": "object"
       },
       "PartnerRecordOut": {
@@ -5878,7 +5943,7 @@
         "type": "string"
       },
       "SubmittedMatchOut": {
-        "description": "A match a partner submitted, as OPEN recorded it.\n\n``code`` is the match's OPEN Code. ``held`` is true while an open\npossible duplicate flag holds it from counting. ``event`` is the\nEvent's OPEN Code, null when the stored match has none: a submission\nthat confirmed an existing pending match returns that match as\nstored, with its own ``external_id``, Event, and team order. ``scoring_type``,\n``best_of``, and ``game_target`` are the values OPEN stored, with the\ndefaults and inference applied.",
+        "description": "A match a partner submitted, as OPEN recorded it.\n\n``code`` is the match's OPEN Code. ``held`` is true while an open\npossible duplicate flag holds it from counting. ``event`` is the\nEvent's OPEN Code, null when the stored match has none: a submission\nthat confirmed an existing pending match returns that match as\nstored, with its own ``external_id``, Event, and team order. ``scoring_type``,\n``best_of``, and ``game_target`` are the values OPEN stored, with the\ndefaults and inference applied. ``correction`` is the OPEN Code of the\nmatch that corrected this one (#32), only when the same application\nsubmitted that correction, else null. It is always null in the\nsubmission response.",
         "properties": {
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
@@ -5901,6 +5966,17 @@
           "code": {
             "title": "Code",
             "type": "string"
+          },
+          "correction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correction"
           },
           "created_at": {
             "format": "date-time",
@@ -13067,6 +13143,179 @@
       }
     },
     "/api/v1/partner/matches": {
+      "get": {
+        "description": "The matches your application submitted, newest first, in any\nstatus.\n\nFilter by your external IDs, by status, and by whether a possible\nduplicate holds the match. Only your application's own submissions\nare listed: a match your submission confirmed as a pending match the\nplayers reported themselves is not one.",
+        "operationId": "list_partner_matches",
+        "parameters": [
+          {
+            "description": "Your external IDs. Repeat it, up to 100 times, to list the matches with any of them, voided ones and their corrections included.",
+            "in": "query",
+            "name": "external_id",
+            "required": false,
+            "schema": {
+              "description": "Your external IDs. Repeat it, up to 100 times, to list the matches with any of them, voided ones and their corrections included.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "title": "External Id",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Repeat it to list matches in any of several statuses.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "description": "Repeat it to list matches in any of several statuses.",
+              "items": {
+                "description": "Where a Match is in confirmation.\n\nOnly ``record_match`` (the initial status) and the services in\n``apps.matches.workflow`` set it.",
+                "enum": [
+                  "pending",
+                  "confirmed",
+                  "disputed",
+                  "voided"
+                ],
+                "title": "MatchStatus",
+                "type": "string"
+              },
+              "title": "Status",
+              "type": "array"
+            }
+          },
+          {
+            "description": "true lists only matches a possible duplicate holds from counting, false only matches none holds.",
+            "in": "query",
+            "name": "held",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true lists only matches a possible duplicate holds from counting, false only matches none holds.",
+              "title": "Held"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedSubmittedMatchOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "matches:read"
+            ]
+          }
+        ],
+        "summary": "List Partner Matches",
+        "tags": [
+          "partner"
+        ]
+      },
       "post": {
         "description": "Submit one match in the open submission format, version 1.\n\nA new match answers 201. Its status is `confirmed`, or `pending` while\nthe Event's Organizer is in its trial period. When your match is\nalready in OPEN as a pending match the players reported themselves,\nwith the same players, date, and scores, your submission confirms\nthat match instead and answers 200 with it as stored: its own\n`external_id` (empty), no Event, and its players' team order. That\nmatch is not your application's submission, so the reads do not list\nit.\n\nThe checks run in this order: the body, then the Event (an unknown\nEvent is a 422 on `body.event`, and nothing else is checked), then\nyour application's authority for that Event (403 before any player,\nClub, or platform player ID is looked up), then the players and the\nClub (422), then the match itself (403, 422, or 409). A repeated\n`external_id` is a 409 that names the earlier match.",
         "operationId": "submit_partner_match",
@@ -13186,6 +13435,131 @@
           }
         ],
         "summary": "Submit Partner Match",
+        "tags": [
+          "partner"
+        ]
+      }
+    },
+    "/api/v1/partner/matches/{code}": {
+      "get": {
+        "description": "One match your application submitted, by its OPEN Code, in any\nstatus.\n\n`status` and `held` are read now, so a match disputed, held, or\nvoided after you submitted it shows that. A voided match names its\n`correction` when your application submitted that correction too.\nAnother application's match, any other match, and an unknown code\nall get the same 404.",
+        "operationId": "get_partner_match",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a match. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "M-7K3M-QX9R-D2KR"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a match. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "M-7K3M-QX9R-D2KR"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmittedMatchOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "matches:read"
+            ]
+          }
+        ],
+        "summary": "Get Partner Match",
         "tags": [
           "partner"
         ]

@@ -21,7 +21,7 @@ not grow with the number of matches or players.
 """
 
 from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from django.db.models import (
     BooleanField,
@@ -34,8 +34,10 @@ from django.db.models import (
 from django.http import HttpRequest
 from ninja import Field, Schema
 from ninja.pagination import LimitOffsetPagination
+from pydantic import BeforeValidator
 
 from apps.matches.models import Match, MatchParticipant
+from apps.matches.schemas import _at_most
 from apps.matches.submission_format import (
     PlayerRefOut,
     SubmittedMatchOut,
@@ -49,6 +51,20 @@ if TYPE_CHECKING:
     from apps.partners.models import PartnerApplication
 
 PARTNER_PAGE_SIZE = 20
+# The bulk endpoint's limit (#72): a platform re-checks one bulk request's
+# matches with one read.
+PARTNER_EXTERNAL_ID_FILTER_MAX = 100
+EXTERNAL_ID_FILTER_MESSAGE = (
+    f"Enter at most {PARTNER_EXTERNAL_ID_FILTER_MAX} external IDs."
+)
+
+ExternalIdFilter = Annotated[
+    list[str],
+    BeforeValidator(
+        _at_most(PARTNER_EXTERNAL_ID_FILTER_MAX, EXTERNAL_ID_FILTER_MESSAGE)
+    ),
+    Field(json_schema_extra={"maxItems": PARTNER_EXTERNAL_ID_FILTER_MAX}),
+]
 PARTNER_MAX_PAGE_SIZE = 100
 # Postgres takes a bigint OFFSET: a larger one would fail in the database.
 PARTNER_MAX_OFFSET = 2**63 - 1
@@ -98,6 +114,7 @@ def partner_matches_out(
     matches: Sequence[Match],
     *,
     organizer_id: int | None = None,
+    show_correction: bool = True,
 ) -> list[SubmittedMatchOut]:
     """``matches`` (loaded by ``partner_matches``) as ``application`` sees
     them.
@@ -106,7 +123,8 @@ def partner_matches_out(
     Organizer, none for a match with no Event. ``organizer_id`` replaces
     that Organizer for every match: the submission endpoint passes the
     resolved Event's Organizer, since a self-reported match it confirmed
-    has no Event of its own.
+    has no Event of its own, and ``show_correction=False``, since its
+    response never names a correction.
     """
 
     def organizer_of(match: Match) -> int | None:
@@ -141,6 +159,9 @@ def partner_matches_out(
             match,
             held=bool(getattr(match, "partner_held", False)),
             player_ref=player_ref,
+            correction=(
+                getattr(match, "partner_correction", None) if show_correction else None
+            ),
         )
 
     return [out(match) for match in matches]

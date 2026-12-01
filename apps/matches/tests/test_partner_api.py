@@ -11,7 +11,9 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from faker import Faker
 from oauth2_provider.models import get_access_token_model, set_token_value
@@ -29,13 +31,15 @@ from apps.clubs.tests.factories import (
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
 from apps.matches import api as matches_api
-from apps.matches.models import Match, MatchFormat
+from apps.matches import workflow
+from apps.matches.models import FlagReason, Match, MatchFlag, MatchFormat
 from apps.matches.services import record_match
 from apps.matches.submission_format import (
     MatchSubmissionIn,
     record_submission,
     resolve_submission,
 )
+from apps.matches.tests.factories import MatchFactory, void_for_test
 from apps.partners.models import OrganizerApplicationGrant, PartnerApplication
 from apps.partners.scopes import Scope, ScopeSet
 from apps.partners.tests.factories import (
@@ -460,6 +464,350 @@ def test_post_needs_matches_write_in_the_scope_set(scene: Scene) -> None:
     scene.application.save(update_fields=["scope_set"])
 
     response = _post(scene, raw)
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "insufficient_scope"
+
+
+# GET /api/v1/partner/matches/{code} and GET /api/v1/partner/matches
+
+
+def _get(url: str, raw: str | None, **params: Any) -> "Response":
+    return Client().get(url, params, headers=_headers(raw))
+
+
+def _submitted(scene: Scene, **overrides: Any) -> dict[str, Any]:
+    response = scene.post(scene.payload(**overrides))
+    assert response.status_code == 201, response.json()
+    data: dict[str, Any] = response.json()
+    return data
+
+
+def _ref(scene: Scene, index: int) -> list[dict[str, str]]:
+    """A team of one: the scene's Player at ``index``, by OPEN Code. A
+    second match of other players is no possible duplicate of the first."""
+    return [{"code": scene.players[index].public_code}]
+
+
+def _match(code: str) -> Match:
+    return Match.objects.get(public_code=code)
+
+
+def test_reading_an_own_match_shows_it_as_submitted(scene: Scene) -> None:
+    submitted = _submitted(scene)
+
+    response = _get(f"{MATCHES}/{submitted['code']}", scene.token())
+
+    assert response.status_code == 200
+    assert response.json() == submitted
+
+
+def test_other_matches_and_unknown_codes_get_the_same_404(scene: Scene) -> None:
+    other_application = approved_application()
+    OrganizerApplicationGrantFactory.create(
+        organizer=scene.organizer, application=other_application
+    )
+    others = MatchFactory.create(
+        by_application=True,
+        submitted_by_application=other_application,
+        event=scene.event,
+    )
+    account_match = MatchFactory.create()
+    raw = scene.token()
+    answers = [
+        _get(f"{MATCHES}/{code}", raw)
+        for code in (
+            others.public_code,
+            account_match.public_code,
+            "M-0000-0000-0000",
+            "not-a-code",
+        )
+    ]
+
+    assert {answer.status_code for answer in answers} == {404}
+    assert len({answer.content for answer in answers}) == 1
+
+
+def test_the_list_holds_only_own_matches_newest_first(scene: Scene) -> None:
+    first = _submitted(scene)
+    second = _submitted(scene, games=[{"team_a": 11, "team_b": 3}])
+    MatchFactory.create(by_application=True, event=scene.event)
+    MatchFactory.create()
+
+    response = _get(MATCHES, scene.token())
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["count"] == 2
+    assert [item["code"] for item in data["items"]] == [
+        second["code"],
+        first["code"],
+    ]
+
+
+def test_the_list_is_paged(scene: Scene) -> None:
+    for points in (1, 2, 3):
+        _submitted(scene, games=[{"team_a": 11, "team_b": points}])
+    raw = scene.token()
+
+    page = _get(MATCHES, raw, limit=2, offset=1).json()
+    too_many = _get(MATCHES, raw, limit=101)
+
+    assert page["count"] == 3
+    assert len(page["items"]) == 2
+    assert too_many.status_code == 422
+
+
+def test_filtering_by_external_ids(scene: Scene) -> None:
+    one = _submitted(scene, external_id="made-up-one")
+    _submitted(scene, external_id="made-up-two", games=[{"team_a": 11, "team_b": 2}])
+    three = _submitted(
+        scene, external_id="made-up-three", games=[{"team_a": 11, "team_b": 4}]
+    )
+    other_application = approved_application()
+    MatchFactory.create(
+        by_application=True,
+        submitted_by_application=other_application,
+        external_id="made-up-one",
+    )
+
+    data = _get(
+        MATCHES, scene.token(), external_id=["made-up-one", "made-up-three"]
+    ).json()
+
+    assert {item["code"] for item in data["items"]} == {one["code"], three["code"]}
+    assert data["count"] == 2
+
+
+def test_more_than_100_external_ids_is_a_422_with_fixed_text(scene: Scene) -> None:
+    ids = [f"made-up-{index}" for index in range(101)]
+
+    response = _get(MATCHES, scene.token(), external_id=ids)
+
+    assert response.status_code == 422
+    (item,) = response.json()["errors"]
+    assert item["field"] == "query.external_id"
+    assert item["message"] == "Enter at most 100 external IDs."
+    assert "made-up-" not in response.content.decode()
+
+
+def test_100_external_ids_are_accepted(scene: Scene) -> None:
+    ids = [f"made-up-{index}" for index in range(100)]
+
+    response = _get(MATCHES, scene.token(), external_id=ids)
+
+    assert response.status_code == 200
+
+
+def test_a_disputed_match_shows_its_status_and_filters_by_it(scene: Scene) -> None:
+    disputed = _submitted(scene)
+    _submitted(scene, games=[{"team_a": 11, "team_b": 2}])
+    workflow.dispute_match(_match(disputed["code"]), actor=scene.players[0].account)
+    raw = scene.token()
+
+    one = _get(f"{MATCHES}/{disputed['code']}", raw).json()
+    listed = _get(MATCHES, raw, status=["disputed"]).json()
+
+    assert one["status"] == "disputed"
+    assert [item["code"] for item in listed["items"]] == [disputed["code"]]
+
+
+def test_a_voided_match_names_the_correction_its_application_made(
+    scene: Scene,
+) -> None:
+    original = _submitted(scene, external_id="made-up-corrected")
+    correction = workflow.edit_match(
+        _match(original["code"]),
+        actor=scene.application,
+        format=MatchFormat.SINGLES,
+        team_a=[scene.players[0]],
+        team_b=[scene.players[1]],
+        games=[(11, 5)],
+        played_on=PLAYED_ON,
+    )
+    raw = scene.token()
+
+    voided = _get(f"{MATCHES}/{original['code']}", raw).json()
+    listed = _get(MATCHES, raw, external_id="made-up-corrected").json()
+    by_status = _get(MATCHES, raw, status=["voided", "confirmed"]).json()
+
+    assert original["correction"] is None
+    assert voided["status"] == "voided"
+    assert voided["correction"] == correction.public_code
+    assert {item["code"] for item in listed["items"]} == {
+        original["code"],
+        correction.public_code,
+    }
+    assert by_status["count"] == 2
+
+
+def test_a_correction_another_submitter_made_is_not_named(scene: Scene) -> None:
+    original = _submitted(scene)
+    stored = void_for_test(_match(original["code"]))
+    MatchFactory.create(corrects=stored, event=scene.event)
+
+    voided = _get(f"{MATCHES}/{original['code']}", scene.token()).json()
+
+    assert voided["status"] == "voided"
+    assert voided["correction"] is None
+
+
+def test_a_held_match_shows_held_without_its_other_match(scene: Scene) -> None:
+    held = _submitted(scene)
+    _submitted(scene, team_a=_ref(scene, 2), team_b=_ref(scene, 3))
+    other = MatchFactory.create()
+    MatchFlag.objects.create(
+        match=other,
+        reason=FlagReason.POSSIBLE_DUPLICATE,
+        duplicate_of=_match(held["code"]),
+    )
+    raw = scene.token()
+
+    one = _get(f"{MATCHES}/{held['code']}", raw)
+    listed = _get(MATCHES, raw, held="true").json()
+    unheld = _get(MATCHES, raw, held="false").json()
+
+    assert one.json()["held"] is True
+    assert other.public_code not in one.content.decode()
+    assert [item["code"] for item in listed["items"]] == [held["code"]]
+    assert held["code"] not in {item["code"] for item in unheld["items"]}
+    assert unheld["count"] == 1
+
+
+def test_filters_combine(scene: Scene) -> None:
+    disputed = _submitted(scene, external_id="made-up-a")
+    _submitted(
+        scene, external_id="made-up-b", team_a=_ref(scene, 2), team_b=_ref(scene, 3)
+    )
+    workflow.dispute_match(_match(disputed["code"]), actor=scene.players[0].account)
+
+    data = _get(
+        MATCHES,
+        scene.token(),
+        external_id=["made-up-a", "made-up-b"],
+        status="disputed",
+        held="false",
+    ).json()
+
+    assert [item["code"] for item in data["items"]] == [disputed["code"]]
+
+
+def test_an_unknown_status_is_a_422(scene: Scene) -> None:
+    response = _get(MATCHES, scene.token(), status="lost")
+
+    assert response.status_code == 422
+
+
+def test_reads_hide_players_partners_may_not_see(scene: Scene) -> None:
+    minor = PlayerFactory.create(minor=True)
+    scene.link(minor, "made-up-platform-4")
+    scene.link(scene.players[0], "made-up-platform-5")
+    submitted = _submitted(
+        scene,
+        format="doubles",
+        team_a=[
+            {"platform_player_id": "made-up-platform-5"},
+            {"code": scene.players[1].public_code},
+        ],
+        team_b=[
+            {"platform_player_id": "made-up-platform-4"},
+            {"code": scene.players[2].public_code},
+        ],
+        games=[{"team_a": 11, "team_b": 6}],
+    )
+    account = scene.players[1].account
+    account.is_active = False
+    account.save(update_fields=["is_active"])
+
+    data = _get(f"{MATCHES}/{submitted['code']}", scene.token()).json()
+
+    assert data["team_a"] == [
+        {
+            "code": scene.players[0].public_code,
+            "platform_player_id": "made-up-platform-5",
+        },
+        {"code": None, "platform_player_id": None},
+    ]
+    assert data["team_b"] == [
+        {"code": None, "platform_player_id": None},
+        {"code": scene.players[2].public_code, "platform_player_id": None},
+    ]
+    assert "rating" not in _keys(data)
+
+
+def _keys(data: dict[str, Any]) -> set[str]:
+    players = [ref for team in ("team_a", "team_b") for ref in data[team]]
+    return set(data) | {key for ref in players for key in ref}
+
+
+def test_reads_survive_a_removed_grant(scene: Scene) -> None:
+    submitted = _submitted(scene)
+    OrganizerApplicationGrant.objects.filter(application=scene.application).delete()
+
+    response = _get(f"{MATCHES}/{submitted['code']}", scene.token())
+
+    assert response.status_code == 200
+    assert response.json()["team_a"][0]["platform_player_id"] is None
+
+
+def _query_count(scene: Scene, raw: str, url: str) -> int:
+    with CaptureQueriesContext(connection) as queries:
+        response = _get(url, raw)
+    assert response.status_code == 200
+    return len(queries)
+
+
+def test_the_reads_run_a_fixed_number_of_queries(scene: Scene) -> None:
+    scene.link(scene.players[0], "made-up-platform-6")
+    first = _submitted(scene, team_a=[{"platform_player_id": "made-up-platform-6"}])
+    raw = scene.token()
+    one_list = _query_count(scene, raw, MATCHES)
+    one_single = _query_count(scene, raw, f"{MATCHES}/{first['code']}")
+    for points in (2, 3):
+        _submitted(
+            scene,
+            format="doubles",
+            team_a=[
+                {"platform_player_id": "made-up-platform-6"},
+                {"code": scene.players[1].public_code},
+            ],
+            team_b=[
+                {"code": scene.players[2].public_code},
+                {"code": scene.players[3].public_code},
+            ],
+            games=[{"team_a": 11, "team_b": points}],
+        )
+
+    assert _query_count(scene, raw, MATCHES) == one_list
+    assert _query_count(scene, raw, f"{MATCHES}/{first['code']}") == one_single
+
+
+# Auth on the reads
+
+
+def _read_one(scene: Scene, raw: str | None) -> "Response":
+    return _get(f"{MATCHES}/M-0000-0000-0000", raw)
+
+
+def _read_list(scene: Scene, raw: str | None) -> "Response":
+    return _get(MATCHES, raw)
+
+
+@pytest.mark.parametrize("read", [_read_one, _read_list])
+@pytest.mark.parametrize("token", [_no_token, _unapproved, _suspended, _revoked])
+def test_reads_refuse_a_missing_or_unusable_token_with_401(
+    scene: Scene, read: Any, token: Any
+) -> None:
+    response = read(scene, token(scene))
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "unauthorized"
+    assert "WWW-Authenticate" in response.headers
+
+
+@pytest.mark.parametrize("read", [_read_one, _read_list])
+def test_reads_need_matches_read(scene: Scene, read: Any) -> None:
+    response = read(scene, scene.token(Scope.MATCHES_WRITE))
 
     assert response.status_code == 403
     assert response.json()["code"] == "insufficient_scope"

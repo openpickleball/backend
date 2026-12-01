@@ -125,7 +125,14 @@ from apps.matches.models import (
     ResultsFile,
 )
 from apps.matches.pagination import HoldPagination, MatchHistoryPagination
-from apps.matches.partner_reads import partner_matches, partner_matches_out
+from apps.matches.partner_reads import (
+    PARTNER_EXTERNAL_ID_FILTER_MAX,
+    ExternalIdFilter,
+    PartnerMatchPagination,
+    own_matches,
+    partner_matches,
+    partner_matches_out,
+)
 from apps.matches.permissions import (
     MatchActionDenied,
     MatchPermissionDenied,
@@ -1020,6 +1027,91 @@ def submit_partner_match(
         raise located(error, "body") from None
     match = partner_matches(application).get(pk=recorded.match.pk)
     (out,) = partner_matches_out(
-        application, [match], organizer_id=resolved.event.organizer_id
+        application,
+        [match],
+        organizer_id=resolved.event.organizer_id,
+        show_correction=False,
     )
     return Status(201 if recorded.created else 200, out)
+
+
+@partner_router.get(
+    "/matches/{code}",
+    response={200: SubmittedMatchOut, 404: ErrorResponse},
+    auth=PartnerAuth(scopes=[Scope.MATCHES_READ]),
+    throttle=partner_throttle,
+    operation_id="get_partner_match",
+)
+def get_partner_match(request: HttpRequest, code: MatchCode) -> SubmittedMatchOut:
+    """One match your application submitted, by its OPEN Code, in any
+    status.
+
+    `status` and `held` are read now, so a match disputed, held, or
+    voided after you submitted it shows that. A voided match names its
+    `correction` when your application submitted that correction too.
+    Another application's match, any other match, and an unknown code
+    all get the same 404.
+    """
+    application = partner_application(request)
+    match = get_by_public_code(own_matches(application), code)
+    (out,) = partner_matches_out(application, [match])
+    return out
+
+
+class PartnerMatchesQuery(Schema):
+    """The filters of ``list_partner_matches``. Each list filter may be
+    repeated (``?status=pending&status=disputed``), and a match in any of
+    its values is listed. Different filters combine: a match must pass
+    each one given."""
+
+    external_id: ExternalIdFilter = Field(
+        default_factory=list,
+        description=(
+            "Your external IDs. Repeat it, up to "
+            f"{PARTNER_EXTERNAL_ID_FILTER_MAX} times, to list the matches "
+            "with any of them, voided ones and their corrections included."
+        ),
+    )
+    status: list[MatchStatus] = Field(
+        default_factory=list,
+        description="Repeat it to list matches in any of several statuses.",
+    )
+    held: bool | None = Field(
+        None,
+        description=(
+            "true lists only matches a possible duplicate holds from counting, "
+            "false only matches none holds."
+        ),
+    )
+
+
+@partner_router.get(
+    "/matches",
+    response={200: list[SubmittedMatchOut]},
+    auth=PartnerAuth(scopes=[Scope.MATCHES_READ]),
+    throttle=partner_throttle,
+    operation_id="list_partner_matches",
+)
+@paginate(PartnerMatchPagination)
+def list_partner_matches(
+    request: HttpRequest, filters: Query[PartnerMatchesQuery]
+) -> QuerySet[Match]:
+    """The matches your application submitted, newest first, in any
+    status.
+
+    Filter by your external IDs, by status, and by whether a possible
+    duplicate holds the match. Only your application's own submissions
+    are listed: a match your submission confirmed as a pending match the
+    players reported themselves is not one.
+    """
+    application = partner_application(request)
+    matches = own_matches(application)
+    if filters.external_id:
+        matches = matches.filter(external_id__in=filters.external_id)
+    if filters.status:
+        matches = matches.filter(status__in=filters.status)
+    if filters.held is True:
+        matches = matches.filter(workflow.held_condition())
+    elif filters.held is False:
+        matches = matches.exclude(workflow.held_condition())
+    return matches.order_by("-created_at", "-pk")
