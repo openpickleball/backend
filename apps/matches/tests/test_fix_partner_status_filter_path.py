@@ -38,7 +38,7 @@ def _token() -> str:
     ],
 )
 def test_a_refused_filter_names_its_own_query_parameter(
-    params: dict[str, object], field: str
+    params: dict[str, str | list[str]], field: str
 ) -> None:
     response = Client().get(
         MATCHES, params, headers={"Authorization": f"Bearer {_token()}"}
