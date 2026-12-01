@@ -5,26 +5,12 @@
         "description": "The Account's answers. Each pending agreement's field must be JSON\n`true`; a field for an agreement that is not pending is ignored.",
         "properties": {
           "accepted_privacy": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Accepted Privacy"
+            "title": "Accepted Privacy",
+            "type": "boolean"
           },
           "accepted_terms": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Accepted Terms"
+            "title": "Accepted Terms",
+            "type": "boolean"
           }
         },
         "title": "AcceptAgreementsIn",
@@ -6288,7 +6274,7 @@
         ]
       },
       "post": {
-        "description": "Accept the current version of each pending agreement.\n\nSend `accepted_terms` and `accepted_privacy` as JSON `true` for each\nagreement `get_agreements` lists as pending. A pending one that is\nmissing, null, or false gets 422 with one error on its field, and\nnothing is recorded; a string such as `\"true\"` is refused too. A field\nfor an agreement that is not pending is ignored. Each acceptance is\nrecorded with the agreement, its current version, and the time, and\nthe answer is the same list as `get_agreements`. With nothing\npending, nothing is recorded. After it, the operations that answered\n`agreements_required` work again. 404 when the Account was deleted\nwhile the request ran.",
+        "description": "Accept the current version of each pending agreement.\n\nSend `accepted_terms` and `accepted_privacy` as JSON `true` for each\nagreement `get_agreements` lists as pending. A pending one that is\nmissing, null, false, or any other value (a string such as `\"true\"`,\na number) gets 422 with one error on its field, code `required` and\nsign-up's message, and nothing is recorded. A field for an agreement\nthat is not pending is ignored, whatever its value. Each acceptance is\nrecorded with the agreement, its current version, and the time, and\nthe answer is the same list as `get_agreements`. With nothing\npending, nothing is recorded. After it, the operations that answered\n`agreements_required` work again. 404 when the Account was deleted\nwhile the request ran.",
         "operationId": "accept_agreements",
         "parameters": [],
         "requestBody": {

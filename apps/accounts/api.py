@@ -6,13 +6,14 @@ a new agreement version (ADR 0082). The MFA and CSRF checks still apply.
 """
 
 from contextlib import suppress
+from typing import Any
 
 from django.contrib.auth import logout
 from django.http import Http404, HttpRequest
 from ninja import Router, Schema, Status
 from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
-from pydantic import StrictBool
+from pydantic import Field
 
 from apps.accounts.agreements import (
     AccountGone,
@@ -111,12 +112,19 @@ class AgreementsOut(Schema):
     agreements: list[AgreementStatusOut]
 
 
+# Any JSON value is read, so a pending agreement sent as anything but
+# `true` gets sign-up's fixed message, and a field for an agreement that
+# is not pending is ignored whatever its type. The document still shows a
+# boolean, the only value that accepts.
+_BOOLEAN_ANSWER = Field(default=None, json_schema_extra={"type": "boolean"})
+
+
 class AcceptAgreementsIn(Schema):
     """The Account's answers. Each pending agreement's field must be JSON
     `true`; a field for an agreement that is not pending is ignored."""
 
-    accepted_terms: StrictBool | None = None
-    accepted_privacy: StrictBool | None = None
+    accepted_terms: Any = _BOOLEAN_ANSWER
+    accepted_privacy: Any = _BOOLEAN_ANSWER
 
 
 def _agreements_out(statuses: list[AgreementStatus]) -> AgreementsOut:
@@ -165,9 +173,10 @@ def accept_agreements(
 
     Send `accepted_terms` and `accepted_privacy` as JSON `true` for each
     agreement `get_agreements` lists as pending. A pending one that is
-    missing, null, or false gets 422 with one error on its field, and
-    nothing is recorded; a string such as `"true"` is refused too. A field
-    for an agreement that is not pending is ignored. Each acceptance is
+    missing, null, false, or any other value (a string such as `"true"`,
+    a number) gets 422 with one error on its field, code `required` and
+    sign-up's message, and nothing is recorded. A field for an agreement
+    that is not pending is ignored, whatever its value. Each acceptance is
     recorded with the agreement, its current version, and the time, and
     the answer is the same list as `get_agreements`. With nothing
     pending, nothing is recorded. After it, the operations that answered

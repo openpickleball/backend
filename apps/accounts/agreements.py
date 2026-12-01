@@ -121,12 +121,13 @@ class AccountGone(Exception):
 
 
 def accept_pending(
-    account: "AbstractBaseUser", accepted: Mapping[str, bool | None]
+    account: "AbstractBaseUser", accepted: Mapping[str, object]
 ) -> list[AgreementStatus]:
     """Record ``account``'s acceptance of each pending agreement.
 
-    ``accepted`` maps an agreement's value to the client's answer. Each
-    pending agreement must be True, or ``AgreementsNotAccepted`` names
+    ``accepted`` maps an agreement's value to the client's answer, any
+    JSON value. Each pending agreement must be exactly True (never a
+    string or number that reads as true), or ``AgreementsNotAccepted`` names
     the ones that are not and nothing is written. An answer for an
     agreement that is not pending is ignored. Each pending agreement gets
     one new row with its current version and the time, in one
