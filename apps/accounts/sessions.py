@@ -223,9 +223,8 @@ def end_sessions_by_player(
 def end_other_sessions(request: "HttpRequest", account: "_User") -> None:
     """End every session of ``account`` but the request's.
 
-    Deletes the push subscriptions those sessions registered first
-    (locking their rows, ADR 0075), then ends them through allauth's
-    ``end_sessions``.
+    Deletes the push subscriptions those sessions registered first (ADR
+    0075), then ends them through allauth's ``end_sessions``.
 
     Only sessions with a ``UserSession`` row: one made before user
     sessions were installed has none. A password change also ends those,
