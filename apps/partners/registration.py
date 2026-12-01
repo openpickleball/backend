@@ -38,8 +38,11 @@ Every message is fixed text that never repeats an input.
 
 Lock order: the Account first (``FOR NO KEY UPDATE`` in the register, so
 two registrations by one Account run in turn and the limit holds;
-``hold_active_account`` in the request), then the application row
-``FOR UPDATE``, the same order as Account deletion (ADR 0048).
+``hold_active_account`` in the request), then, in the register, a named
+Organizer row (``FOR NO KEY UPDATE``, so the admin and verified checks
+wait for a member change, verify, or unverify that holds it ``FOR
+UPDATE``), then the application row ``FOR UPDATE``: the same order as
+Account deletion, which takes the Account, then its Organizers (ADR 0048).
 """
 
 import re
@@ -304,13 +307,19 @@ def _wanted_scope_set(
 
 
 def _owning_organizer(account: "_User", code: str | None) -> Organizer | None:
-    """The Organizer ``code`` names, when ``account`` is its admin member
-    and it is verified; None for no code. Call under the Account lock."""
+    """The Organizer ``code`` names, locked, when ``account`` is its admin
+    member and it is verified; None for no code. Call under the Account
+    lock."""
     if code is None:
         return None
     canonical = normalize(code, CodeType.ORGANIZER)
+    # FOR NO KEY UPDATE conflicts with the FOR UPDATE that a member's
+    # removal or demotion, verify, and unverify take on the Organizer
+    # first, so the checks below see what they committed.
     organizer = (
-        Organizer.objects.filter(public_code=canonical).first()
+        Organizer.objects.select_for_update(no_key=True)
+        .filter(public_code=canonical)
+        .first()
         if canonical is not None
         else None
     )
