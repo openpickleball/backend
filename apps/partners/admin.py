@@ -51,6 +51,8 @@ BLANK_REVIEW_REASON = "Give a reason to review partner applications."
 SCOPE_SET_PROBLEM = "Choose the Scope Set: read only or submitter."
 MEETS_RULES = "Meets the approval rules (the sandbox check comes with #74)."
 _GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
+# Read-only once reviewed (get_readonly_fields).
+_REVIEWED_LINKS = ("user", "organizer", "requested_scope_set")
 
 admin.site.unregister(PartnerApplication)
 
@@ -141,6 +143,24 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             return _ALWAYS_EXCLUDED
         # A saved secret is a hash: never shown, and not replaced here.
         return (*_ALWAYS_EXCLUDED, "client_secret")
+
+    def get_readonly_fields(
+        self, request: HttpRequest, obj: PartnerApplication | None = None
+    ) -> tuple[str, ...]:
+        """The owner, Organizer, and requested Scope Set too, once a review
+        relied on them: approved, a pending first approval, or revoked.
+
+        Otherwise staff could give a platform an Organizer, approve it
+        alone, and clear the Organizer again.
+        """
+        fields = tuple(super().get_readonly_fields(request, obj))
+        if obj is not None and (
+            obj.approved_at is not None
+            or obj.first_approved_at is not None
+            or obj.revoked_at is not None
+        ):
+            return (*fields, *_REVIEWED_LINKS)
+        return fields
 
     def has_review_permission(self, request: HttpRequest) -> bool:
         """Django shows an action marked ``permissions=["review"]`` only
