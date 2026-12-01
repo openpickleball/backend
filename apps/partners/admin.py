@@ -23,6 +23,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest
 from oauth2_provider.admin import ApplicationAdmin
 
+from apps.accounts.deletion import is_deleted_email
 from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.admin_actions import ReasonActionForm, action_reason, reason_problem
 from apps.audit.admin_audit import audited_by_service
@@ -58,7 +59,8 @@ _GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 # Read-only once reviewed (get_readonly_fields).
 _REVIEWED_LINKS = ("user", "organizer")
 # Registration data, read-only once given (#430, the owner's decision 3);
-# staff may fill an empty one on an application made before #430. The requested Scope Set stays editable (see
+# staff may fill an empty one on an application made before #430 while
+# its owner is active, never after Account deletion cleared it. The requested Scope Set stays editable (see
 # get_readonly_fields).
 _REGISTRATION_DATA = ("purpose", "security_contact_email")
 
@@ -84,6 +86,14 @@ class PartnerApplicationActionForm(ReasonActionForm):
             ]
         ),
     )
+
+
+def _owner_deleted(application: PartnerApplication) -> bool:
+    """Whether the owner Account is inactive or holds a deletion's
+    placeholder address (ADR 0048). An application with no owner is
+    not: deletion keeps the owner row."""
+    owner = application.user
+    return owner is not None and (not owner.is_active or is_deleted_email(owner.email))
 
 
 def _scope_set(request: HttpRequest) -> str | None:
@@ -159,7 +169,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         self, request: HttpRequest, obj: PartnerApplication | None = None
     ) -> tuple[str, ...]:
         """The registration data once given on an existing application
-        (#430; an empty one stays editable for staff), and the
+        (#430; an empty one stays editable for staff while the owner is
+        active with a real address), and the
         owner and Organizer too, once a review relied on them: approved, a
         pending first approval, or revoked.
 
@@ -173,10 +184,16 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         fields = tuple(super().get_readonly_fields(request, obj))
         if obj is not None:
             # Only once given: staff may fill an empty one on an
-            # application made before #430.
+            # application made before #430, but never on a deleted (or
+            # deactivated) owner's, whose data deletion cleared.
+            owner_gone = _owner_deleted(obj)
             fields = (
                 *fields,
-                *(name for name in _REGISTRATION_DATA if getattr(obj, name)),
+                *(
+                    name
+                    for name in _REGISTRATION_DATA
+                    if owner_gone or getattr(obj, name)
+                ),
             )
         if obj is not None and (
             obj.approved_at is not None
