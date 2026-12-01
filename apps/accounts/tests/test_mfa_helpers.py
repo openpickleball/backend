@@ -127,7 +127,10 @@ def test_an_inactive_moderator_does_not_count_as_one() -> None:
 
 def test_the_owner_of_a_production_application_needs_mfa() -> None:
     account = UserFactory.create()
-    PartnerApplicationFactory.create(user=account, is_sandbox=False)
+    application = PartnerApplicationFactory.create(user=account)
+    # Out of the sandbox the only way the model allows: on an existing row.
+    application.is_sandbox = False
+    application.save(update_fields=["is_sandbox"])
 
     assert mfa_required(account)
 

@@ -60,7 +60,10 @@ def _moderator() -> "_User":
 
 def _production_owner() -> "_User":
     account = _verified()
-    PartnerApplicationFactory.create(user=account, is_sandbox=False)
+    application = PartnerApplicationFactory.create(user=account)
+    # Out of the sandbox the only way the model allows: on an existing row.
+    application.is_sandbox = False
+    application.save(update_fields=["is_sandbox"])
     return account
 
 
