@@ -106,6 +106,8 @@ The list takes these filters. Repeat a filter to list matches with any of its va
 - `status`: `pending`, `confirmed`, `disputed`, or `voided`.
 - `held`: `true` for matches a possible duplicate holds from counting, `false` for the others.
 
+The reads show a match only while your application still acts for its Event's Organizer: the Organizer owns your application or grants it. After the Organizer removes its grant, its matches answer 404 and leave the list; if it grants your application again, they come back.
+
 Each read shows the match as it is now, so a match disputed, held, or voided after you submitted it shows that status. No response names the other match of a possible duplicate, and no response shows a rating.
 
 ### Order of checks
