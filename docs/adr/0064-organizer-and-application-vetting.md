@@ -87,6 +87,12 @@ The maintainer's decisions on #394, and the details the implementation set:
   - Suspension can be undone; revocation is permanent. Both end every token at once (access tokens, grants, and ID tokens deleted, refresh tokens revoked) and block new ones. Unsuspending needs the approval rules for the current set, and ends every token again, so a token stored by a request that raced the suspension never works. A rejection records a reason, and the owner may ask again.
   - Each action records one Audit Event: `oauth_app.approve` (with the stage: single, first, or final), `oauth_app.reject`, `oauth_app.suspend`, `oauth_app.unsuspend`, `oauth_app.revoke`, or `oauth_app.scope_set`.
   - Self-serve registration, the production access request (`oauth_app.request`), the limit on applications per Account, and the approval email are #430.
+- Amendment (#430, the owner's decisions of 2026-12-01):
+  - An Account with a verified login address registers an application it owns, as a confidential client that uses client credentials, with https redirect URIs optional. It gets the client secret once; OPEN stores only its hash. An Account may own at most `PARTNER_APPLICATIONS_PER_ACCOUNT` (default 5) applications that are not revoked. A new application starts unapproved, in the sandbox, and gets no token until approved.
+  - Registration may name an owning Organizer, only from an admin member who may manage it (with MFA and no New Member Hold), and only if the Organizer is verified. Without one, the application is a platform.
+  - The owner asks for production access with a separate request, which needs MFA and records `oauth_app.request`. The request is stored (`production_requested_at`). Approval and widening are allowed only while a request is open. An approval closes it (a platform's first approval keeps it open), and so do a rejection and a revocation. A rejection is also accepted on an approved application with an open request, to refuse a widening. Unsuspending needs no request: it restores the current Scope Set.
+  - The request may raise the requested Scope Set from read-only to submitter, which goes back to review, and never narrows it. Registration data cannot be edited after registration.
+  - `approve_application` sends the approval email after commit, through the email queue, on an approval only (not a platform's first approval), to the owner's login address, for the first approval and for a widening.
 
 ## Consequences
 
