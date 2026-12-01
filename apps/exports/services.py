@@ -12,6 +12,10 @@ ADR 0051).
   builds only a pending row: the JSON (encrypted by its field), the
   download key's SHA-256, the build and expiry times, and one email with
   the link, in one transaction. Run twice, it builds and mails once.
+  In a savepoint of that transaction it also makes the Account's
+  ``data_export_ready`` notification (ADR 0075), which points at the
+  export row and is deleted with it; a failure there is logged and never
+  fails the build.
 - ``download_export(account, key)`` holds the Account (``FOR KEY
   SHARE``, checking it is active), finds a ready, unexpired export of
   that Account by the key's hash under ``FOR UPDATE``, records one

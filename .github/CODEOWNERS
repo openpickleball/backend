@@ -58,5 +58,9 @@
 # or organizer gives (ADR 0065).
 /apps/outbound_http/ @openpickleball/maintainers
 
+# In-app notifications and web push: subscriptions of player devices and
+# requests to URLs a browser gives, through the outbound client (ADR 0075).
+/apps/notifications/ @openpickleball/maintainers
+
 # CI, the DCO check, and this file.
 /.github/ @openpickleball/maintainers
