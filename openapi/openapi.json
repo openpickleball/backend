@@ -4590,7 +4590,7 @@
         "type": "object"
       },
       "PlayerRefOut": {
-        "description": "A player in a submitted match.\n\n``code`` is the player's OPEN Code, null when the player is hidden\n(#32 decides which players, such as players aged 13 to 17 or one whose\nAccount is inactive). ``platform_player_id`` is the application's own\nID for the player when it has a confirmed link (#82) and may be\nshared (``shared_platform_player_ids``), else null.",
+        "description": "A player in a submitted match.\n\n``code`` is the player's OPEN Code, null when the player is hidden:\naged 13 to 17, with birth year and month removed, or with an inactive\nAccount (``apps.players.sharing.shared_with_partners``, #32).\n``platform_player_id`` is the application's own ID for the player when\nit has a confirmed link (#82) and may be shared\n(``shared_platform_player_ids``), else null.",
         "properties": {
           "code": {
             "anyOf": [
