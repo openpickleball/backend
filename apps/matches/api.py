@@ -1,4 +1,5 @@
-"""First-party match endpoints at /api/v1/matches/ (issue #31).
+"""Match endpoints: first-party at /api/v1/matches/ (issue #31), and a
+Partner Application's at /api/v1/partner/ (issue #32).
 
 A signed-in player submits a match they played in. With no Event and no
 Club it is a self-submission (decision F1): it is created pending, and
@@ -96,6 +97,20 @@ uploads a file
 a worker processes, and reads its report (``get_results_file``). Anyone
 else, and an unknown Event or file, gets the same 404. Only the uploader
 reads a report.
+
+A Partner Application's match operations are on ``partner_router``,
+mounted at /api/v1/partner/ (#32), each with ``PartnerAuth`` and
+``partner_throttle``. ``submit_partner_match`` (``matches:write``) takes
+the open submission format and checks, in order: the body, the Event (an
+unknown one is a 422 on ``body.event``), the application's authority for
+it (``permissions.can_submit_for_event``, a 403 before any Player, Club,
+or platform player ID is read), the players and Club
+(``resolve_submission``), then ``record_submission`` in its own
+transaction. A new match answers 201, and a confirmed pending
+self-reported match 200. ``get_partner_match`` and
+``list_partner_matches`` (``matches:read``) read only the application's
+own submissions (``apps.matches.partner_reads``): anything else is the
+unknown-code 404 or left out of the list.
 
 No rule reads payment status: every player may submit and confirm every
 match (hard rule 7).
@@ -1117,4 +1132,4 @@ def list_partner_matches(
         matches = matches.filter(status__in=status)
     if held is not None:
         matches = filter_held(matches, held=held)
-    return matches.order_by("-created_at", "-pk")
+    return matches

@@ -46,6 +46,7 @@ from apps.matches.submission_format import (
     submitted_match_out,
 )
 from apps.matches.workflow import held_condition
+from apps.partners.auth import partner_application
 from apps.platform_links.services import shared_platform_player_ids_by_organizer
 from apps.players.sharing import shared_with_partners
 
@@ -126,9 +127,12 @@ def partner_matches(application: "PartnerApplication") -> QuerySet[Match]:
 
 
 def own_matches(application: "PartnerApplication") -> QuerySet[Match]:
-    """The matches ``application`` submitted, in any status, newest first."""
-    return partner_matches(application).filter(
-        submitted_by_application_id=application.pk
+    """The matches ``application`` submitted, in any status, newest first
+    (``-created_at``, then ``-pk``)."""
+    return (
+        partner_matches(application)
+        .filter(submitted_by_application_id=application.pk)
+        .order_by("-created_at", "-pk")
     )
 
 
@@ -220,8 +224,7 @@ class PartnerMatchPagination(LimitOffsetPagination):
         **params: Any,
     ) -> Any:
         page = super().paginate_queryset(queryset, pagination, request, **params)
-        # The token's application, as ``partner_application`` reads it.
-        application = request.auth.application  # type: ignore[attr-defined]
+        application = partner_application(request)
         items: Iterable[Match] = page[self.items_attribute]
         page[self.items_attribute] = partner_matches_out(application, list(items))
         return page
