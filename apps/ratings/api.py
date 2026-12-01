@@ -194,7 +194,9 @@ def get_player_ratings(request: HttpRequest, code: PlayerCode) -> PlayerRatingsO
     an adult; a player who joined at 13 to 17 stays hidden, at 18 too,
     until they change it. Each rating comes with its reliability: the OPEN
     standard requires any app that shows an OPEN rating to show its
-    reliability next to it. Every rating is a demonstration rating while
+    reliability next to it. A rating that is not established is shown as
+    provisional. Confirmed self-reported matches count, but less than
+    matches from an organized event. Every rating is a demonstration rating while
     the engine is a demonstration package. Each rating also gives how many
     matches it rests on and the date of the latest one: the player always
     sees both; anyone else sees them only on the singles and doubles
@@ -235,7 +237,9 @@ def list_player_rating_history(
 
     Each change comes with its reliability: the OPEN standard requires any
     app that shows an OPEN rating to show its reliability next to it.
-    Every rating is a demonstration rating while the engine is a
+    A rating that is not established is shown as provisional. Confirmed
+    self-reported matches count, but less than matches from an organized
+    event. Every rating is a demonstration rating while the engine is a
     demonstration package. The player always sees their own history.
     Anyone else signed in sees it only when the player's rating history
     setting is signed-in players, and gets 404, as for an unknown code,
@@ -457,6 +461,8 @@ def list_rankings(request: HttpRequest, query: Query[RankingQuery]) -> RankingOu
     Ratings are provisional between replays: each entry says whether its
     rating holds live updates not yet replayed. The OPEN standard requires
     any app that shows an OPEN rating to show its reliability next to it.
+    Confirmed self-reported matches count, but less than matches from an
+    organized event, and never make a rating established on their own.
     Every rating is a demonstration rating while the engine is a
     demonstration package. Limited per Account (30 a minute and 300 a day
     by default); past that the answer is 429 with a Retry-After header.

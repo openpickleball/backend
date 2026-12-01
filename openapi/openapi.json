@@ -1712,7 +1712,7 @@
             "type": "string"
           },
           "established": {
-            "description": "True once the rating rests on enough matches to be established.",
+            "description": "True once the engine labels the rating established: its reliability has reached the engine's threshold and the player has enough matches from a tournament, a league, or verified rec play in this rating format. Confirmed self-reported matches count toward the rating, at a lower weight, but never make it established on their own. Show a rating that is not established labeled as provisional, next to its reliability.",
             "title": "Established",
             "type": "boolean"
           },
@@ -1780,7 +1780,7 @@
             "title": "Params Version"
           },
           "provisional": {
-            "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay.",
+            "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay. This is apart from established: a rating that is not established is shown as provisional too.",
             "title": "Provisional",
             "type": "boolean"
           },
@@ -1803,7 +1803,7 @@
             "type": "string"
           },
           "reliability": {
-            "description": "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.",
+            "description": "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Confirmed self-reported matches count toward the rating and its reliability, but less than matches from an organized event: a tournament, a league, or verified rec play. Show a rating that is not established labeled as provisional, next to its reliability.",
             "title": "Reliability",
             "type": "number"
           },
@@ -1869,7 +1869,7 @@
             "type": "string"
           },
           "established": {
-            "description": "True once the rating rests on enough matches to be established.",
+            "description": "True once the engine labels the rating established: its reliability has reached the engine's threshold and the player has enough matches from a tournament, a league, or verified rec play in this rating format. Confirmed self-reported matches count toward the rating, at a lower weight, but never make it established on their own. Show a rating that is not established labeled as provisional, next to its reliability.",
             "title": "Established",
             "type": "boolean"
           },
@@ -1922,7 +1922,7 @@
             "title": "Params Version"
           },
           "provisional": {
-            "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay.",
+            "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay. This is apart from established: a rating that is not established is shown as provisional too.",
             "title": "Provisional",
             "type": "boolean"
           },
@@ -1936,7 +1936,7 @@
             "type": "number"
           },
           "reliability": {
-            "description": "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.",
+            "description": "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Confirmed self-reported matches count toward the rating and its reliability, but less than matches from an organized event: a tournament, a league, or verified rec play. Show a rating that is not established labeled as provisional, next to its reliability.",
             "title": "Reliability",
             "type": "number"
           },
@@ -4997,7 +4997,7 @@
             "type": "string"
           },
           "established": {
-            "description": "True once the rating rests on enough matches to be established.",
+            "description": "True once the engine labels the rating established: its reliability has reached the engine's threshold and the player has enough matches from a tournament, a league, or verified rec play in this rating format. Confirmed self-reported matches count toward the rating, at a lower weight, but never make it established on their own. Show a rating that is not established labeled as provisional, next to its reliability.",
             "title": "Established",
             "type": "boolean"
           },
@@ -5014,7 +5014,7 @@
             "title": "Imported Reliability"
           },
           "provisional": {
-            "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay.",
+            "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay. This is apart from established: a rating that is not established is shown as provisional too.",
             "title": "Provisional",
             "type": "boolean"
           },
@@ -5029,7 +5029,7 @@
             "type": "number"
           },
           "reliability": {
-            "description": "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.",
+            "description": "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Confirmed self-reported matches count toward the rating and its reliability, but less than matches from an organized event: a tournament, a league, or verified rec play. Show a rating that is not established labeled as provisional, next to its reliability.",
             "title": "Reliability",
             "type": "number"
           }
@@ -5234,7 +5234,7 @@
             "type": "boolean"
           },
           "established": {
-            "description": "True once the rating rests on enough matches to be established.",
+            "description": "True once the engine labels the rating established: its reliability has reached the engine's threshold and the player has enough matches from a tournament, a league, or verified rec play in this rating format. Confirmed self-reported matches count toward the rating, at a lower weight, but never make it established on their own. Show a rating that is not established labeled as provisional, next to its reliability.",
             "title": "Established",
             "type": "boolean"
           },
@@ -5266,7 +5266,7 @@
             "title": "Match"
           },
           "provisional": {
-            "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay.",
+            "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay. This is apart from established: a rating that is not established is shown as provisional too.",
             "title": "Provisional",
             "type": "boolean"
           },
@@ -5285,7 +5285,7 @@
             "type": "string"
           },
           "reliability": {
-            "description": "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.",
+            "description": "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Confirmed self-reported matches count toward the rating and its reliability, but less than matches from an organized event: a tournament, a league, or verified rec play. Show a rating that is not established labeled as provisional, next to its reliability.",
             "title": "Reliability",
             "type": "number"
           },
@@ -5322,7 +5322,7 @@
             "type": "boolean"
           },
           "established": {
-            "description": "True once the rating rests on enough matches to be established.",
+            "description": "True once the engine labels the rating established: its reliability has reached the engine's threshold and the player has enough matches from a tournament, a league, or verified rec play in this rating format. Confirmed self-reported matches count toward the rating, at a lower weight, but never make it established on their own. Show a rating that is not established labeled as provisional, next to its reliability.",
             "title": "Established",
             "type": "boolean"
           },
@@ -5364,7 +5364,7 @@
             "title": "Matches Played"
           },
           "provisional": {
-            "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay.",
+            "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay. This is apart from established: a rating that is not established is shown as provisional too.",
             "title": "Provisional",
             "type": "boolean"
           },
@@ -5374,7 +5374,7 @@
             "type": "number"
           },
           "reliability": {
-            "description": "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.",
+            "description": "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Confirmed self-reported matches count toward the rating and its reliability, but less than matches from an organized event: a tournament, a league, or verified rec play. Show a rating that is not established labeled as provisional, next to its reliability.",
             "title": "Reliability",
             "type": "number"
           },
@@ -12819,7 +12819,7 @@
     },
     "/api/v1/players/search": {
       "get": {
-        "description": "Find players by the start of a word in their display name.\n\nFor picking an opponent or partner. Players whose Account is inactive\nnever appear, nor does a player whose privacy.search_visibility is\nprivate, to anyone, the player included. Every player aged 13 to 17\nstarts private. A player left out can still be named in a match by\nOPEN Code. Limited per Account to 30 searches a minute and 300 a\nday; past that the answer is 429 with a Retry-After header.\n\nEach result carries the player's city and region and current singles\nand doubles ratings only while the player's own settings show them to\nyou, exactly as their profile and rating lookup do (your own result\nalso has your doubles category ratings). A player who joined at 13 to 17\nshows neither, at 18 too, until they change those settings. Each\nrating comes with its reliability: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage.",
+        "description": "Find players by the start of a word in their display name.\n\nFor picking an opponent or partner. Players whose Account is inactive\nnever appear, nor does a player whose privacy.search_visibility is\nprivate, to anyone, the player included. Every player aged 13 to 17\nstarts private. A player left out can still be named in a match by\nOPEN Code. Limited per Account to 30 searches a minute and 300 a\nday; past that the answer is 429 with a Retry-After header.\n\nEach result carries the player's city and region and current singles\nand doubles ratings only while the player's own settings show them to\nyou, exactly as their profile and rating lookup do (your own result\nalso has your doubles category ratings). A player who joined at 13 to 17\nshows neither, at 18 too, until they change those settings. Each\nrating comes with its reliability: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. A rating\nthat is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Every\nrating is a demonstration rating while the engine is a demonstration\npackage.",
         "operationId": "search_players",
         "parameters": [
           {
@@ -13169,7 +13169,7 @@
     },
     "/api/v1/players/{code}/rating-history": {
       "get": {
-        "description": "Every change to a player's ratings, in every rating format, newest\nfirst.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. The player always sees their own history.\nAnyone else signed in sees it only when the player's rating history\nsetting is signed-in players, and gets 404, as for an unknown code,\nwhen it is private or the player's Account is inactive.\n\nA live update names the match behind it and the change it made. The\nplayer always sees the match code. Anyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nplayer's match history is shown to them and the opponent's current\nratings and rating history are both shown to them too; otherwise it\nis null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.",
+        "description": "Every change to a player's ratings, in every rating format, newest\nfirst.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nA rating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Every rating is a demonstration rating while the engine is a\ndemonstration package. The player always sees their own history.\nAnyone else signed in sees it only when the player's rating history\nsetting is signed-in players, and gets 404, as for an unknown code,\nwhen it is private or the player's Account is inactive.\n\nA live update names the match behind it and the change it made. The\nplayer always sees the match code. Anyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nplayer's match history is shown to them and the opponent's current\nratings and rating history are both shown to them too; otherwise it\nis null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.",
         "operationId": "list_player_rating_history",
         "parameters": [
           {
@@ -13303,7 +13303,7 @@
     },
     "/api/v1/players/{code}/ratings": {
       "get": {
-        "description": "A player's current Ratings, one per rating format the player has.\n\nThe player always sees their own. Anyone else signed in sees them only\nwhen the player's rating visibility is signed-in players: always for\nan adult; a player who joined at 13 to 17 stays hidden, at 18 too,\nuntil they change it. Each rating comes with its reliability: the OPEN\nstandard requires any app that shows an OPEN rating to show its\nreliability next to it. Every rating is a demonstration rating while\nthe engine is a demonstration package. Each rating also gives how many\nmatches it rests on and the date of the latest one: the player always\nsees both; anyone else sees them only on the singles and doubles\nratings, and gets null on mixed, men's, and women's doubles. An\nunknown or malformed code, a hidden player, and a player whose Account\nis inactive get the same 404.",
+        "description": "A player's current Ratings, one per rating format the player has.\n\nThe player always sees their own. Anyone else signed in sees them only\nwhen the player's rating visibility is signed-in players: always for\nan adult; a player who joined at 13 to 17 stays hidden, at 18 too,\nuntil they change it. Each rating comes with its reliability: the OPEN\nstandard requires any app that shows an OPEN rating to show its\nreliability next to it. A rating that is not established is shown as\nprovisional. Confirmed self-reported matches count, but less than\nmatches from an organized event. Every rating is a demonstration rating while\nthe engine is a demonstration package. Each rating also gives how many\nmatches it rests on and the date of the latest one: the player always\nsees both; anyone else sees them only on the singles and doubles\nratings, and gets null on mixed, men's, and women's doubles. An\nunknown or malformed code, a hidden player, and a player whose Account\nis inactive get the same 404.",
         "operationId": "get_player_ratings",
         "parameters": [
           {
@@ -13832,7 +13832,7 @@
     },
     "/api/v1/rankings": {
       "get": {
-        "description": "The established ratings in one rating format, best first.\n\nOptionally only players in one region, or one city in a region, who\nshow their city and region to signed-in players. A player appears only\nwhile their current ratings are shown to signed-in players, their\nAccount is active, they have not left rankings (privacy\nranking_visibility, and area_ranking_visibility for an area,\ndivision_ranking_visibility for men's and women's doubles), and the\nengine labels their rating established. Players aged 13 to 17 never\nappear, and turning 18 adds no one: a player appears only once they\nchoose to show their current ratings. The viewer's own entry follows\nthe same rules. Ordered by rating, then reliability, then OPEN Code;\nexactly equal ratings share a rank, and ranks count only the players\nshown. No total count. An area with too few players lists no one.\n\nRatings are provisional between replays: each entry says whether its\nrating holds live updates not yet replayed. The OPEN standard requires\nany app that shows an OPEN rating to show its reliability next to it.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. Limited per Account (30 a minute and 300 a day\nby default); past that the answer is 429 with a Retry-After header.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
+        "description": "The established ratings in one rating format, best first.\n\nOptionally only players in one region, or one city in a region, who\nshow their city and region to signed-in players. A player appears only\nwhile their current ratings are shown to signed-in players, their\nAccount is active, they have not left rankings (privacy\nranking_visibility, and area_ranking_visibility for an area,\ndivision_ranking_visibility for men's and women's doubles), and the\nengine labels their rating established. Players aged 13 to 17 never\nappear, and turning 18 adds no one: a player appears only once they\nchoose to show their current ratings. The viewer's own entry follows\nthe same rules. Ordered by rating, then reliability, then OPEN Code;\nexactly equal ratings share a rank, and ranks count only the players\nshown. No total count. An area with too few players lists no one.\n\nRatings are provisional between replays: each entry says whether its\nrating holds live updates not yet replayed. The OPEN standard requires\nany app that shows an OPEN rating to show its reliability next to it.\nConfirmed self-reported matches count, but less than matches from an\norganized event, and never make a rating established on their own.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. Limited per Account (30 a minute and 300 a day\nby default); past that the answer is 429 with a Retry-After header.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
         "operationId": "list_rankings",
         "parameters": [
           {

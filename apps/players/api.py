@@ -437,7 +437,10 @@ def search_players(
     also has your doubles category ratings). A player who joined at 13 to 17
     shows neither, at 18 too, until they change those settings. Each
     rating comes with its reliability: the OPEN standard requires any app
-    that shows an OPEN rating to show its reliability next to it. Every
+    that shows an OPEN rating to show its reliability next to it. A rating
+    that is not established is shown as provisional. Confirmed
+    self-reported matches count, but less than matches from an organized
+    event. Every
     rating is a demonstration rating while the engine is a demonstration
     package.
     """

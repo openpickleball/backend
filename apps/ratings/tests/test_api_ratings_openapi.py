@@ -258,3 +258,55 @@ def test_a_partner_and_an_opponent_are_participants(document: dict[str, Any]) ->
 
     assert partner["$ref"] == participant
     assert opponent["$ref"] == participant
+
+
+def _rating_schemas(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Every component that serves a rating: one with rating and reliability."""
+    return {
+        name: schema
+        for name, schema in document["components"]["schemas"].items()
+        if {"rating", "reliability"} <= set(schema.get("properties", {}))
+    }
+
+
+def test_every_served_rating_carries_established(document: dict[str, Any]) -> None:
+    """Issue #418: ``established`` beside every rating, with what it means."""
+    schemas = _rating_schemas(document)
+
+    assert {"RatingOut", "RatingHistoryItemOut", "RankingEntryOut"} <= set(schemas)
+    for name, schema in schemas.items():
+        established = schema["properties"].get("established")
+        assert established is not None, name
+        assert "established" in schema["required"], name
+        assert established["type"] == "boolean", name
+        text = _flat(established["description"])
+        assert "not established labeled as provisional" in text, name
+        assert "self-reported matches" in text, name
+
+
+def test_reliability_says_self_reported_matches_count_less(
+    document: dict[str, Any],
+) -> None:
+    """Issue #418: wherever reliability is described, say how matches count."""
+    for name, schema in _rating_schemas(document).items():
+        text = _flat(schema["properties"]["reliability"]["description"])
+        assert "Confirmed self-reported matches count" in text, name
+        assert "but less than matches from an organized event" in text, name
+        assert "not established labeled as provisional" in text, name
+
+
+@pytest.mark.parametrize("path", [LOOKUP, HISTORY, "/api/v1/players/search"])
+def test_rating_operations_say_how_matches_count(
+    document: dict[str, Any], path: str
+) -> None:
+    description = _flat(document["paths"][path]["get"]["description"])
+
+    assert "not established is shown as provisional" in description
+    assert "Confirmed self-reported matches count, but less than" in description
+
+
+def test_the_ranking_says_how_matches_count(document: dict[str, Any]) -> None:
+    """Only established ratings are ranked, so no provisional label here."""
+    description = _flat(document["paths"]["/api/v1/rankings"]["get"]["description"])
+
+    assert "Confirmed self-reported matches count, but less than" in description
