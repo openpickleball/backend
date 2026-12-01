@@ -8,12 +8,22 @@ is left out of all partner sharing. ``shared_with_partners`` applies the
 rule to a loaded Player, and ``shares_with_partners`` to the stored
 values, so ``apps.platform_links.services.shared_platform_player_ids``
 reads them in its own query and applies the same rule, never a copy.
+
+A partner reads a Player's ratings (#83) only when the Player is shared
+with partners and also shows them to every signed-in Account: a partner
+never sees more than a signed-in Account. ``ratings_shared_with_partners``
+adds ``rating_visibility`` at signed-in Accounts, and
+``rating_history_shared_with_partners`` adds ``rating_history_visibility``
+too (the newest history row is the current rating). A player created at
+13 to 17 starts with both private and cannot widen ``rating_visibility``
+before 18, and nothing widens it at 18, so neither answer changes on a
+birthday (ADR 0031). A Player with no privacy row shares neither.
 """
 
 from datetime import date
 
 from apps.players.age import ADULT_AGE, age_limit_date, age_on
-from apps.players.models import Player
+from apps.players.models import Player, PlayerPrivacy, Visibility
 
 
 def shares_with_partners(
@@ -45,3 +55,41 @@ def shared_with_partners(player: Player, on: date | None = None) -> bool:
         birth_month=player.birth_month,
         on=on,
     )
+
+
+def ratings_shared_with_partners(player: Player) -> bool:
+    """True when a partner may read ``player``'s current ratings.
+
+    ``shared_with_partners`` holds and the Player's ``rating_visibility``
+    is signed-in Accounts. Reads ``player.account`` and ``player.privacy``,
+    so load both with the Player: this runs no query of its own.
+    """
+    privacy = _privacy(player)
+    return (
+        privacy is not None
+        and shared_with_partners(player)
+        and privacy.rating_visibility == Visibility.SIGNED_IN
+    )
+
+
+def rating_history_shared_with_partners(player: Player) -> bool:
+    """True when a partner may read ``player``'s rating history.
+
+    ``ratings_shared_with_partners`` holds and the Player's
+    ``rating_history_visibility`` is signed-in Accounts. No query of its
+    own, like ``ratings_shared_with_partners``.
+    """
+    privacy = _privacy(player)
+    return (
+        privacy is not None
+        and ratings_shared_with_partners(player)
+        and privacy.rating_history_visibility == Visibility.SIGNED_IN
+    )
+
+
+def _privacy(player: Player) -> PlayerPrivacy | None:
+    """The Player's privacy row, or None when it has none."""
+    try:
+        return player.privacy
+    except PlayerPrivacy.DoesNotExist:
+        return None

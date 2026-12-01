@@ -32,6 +32,14 @@ matches, with no rating and no rating format. A Private player shows as
 ADR 0074): OPEN Codes, display names, and ratings with their reliability
 only, no row id, no match, and no count.
 
+``PartnerRatingsOut`` is a partner's batch rating lookup (#83): one
+``PartnerRatingResultOut`` per value the partner sent, in request order,
+each echoing that value and, when the player is found and shared with
+partners, their OPEN Code, profile link, and singles and doubles ratings
+as ``RatingOut`` (a doubles category names the gender division).
+A player not shared with partners is answered exactly like an unknown
+one. No name, birth date, gender, or payment field (hard rule 7).
+
 ``RatingStatusOut`` is the public rating status (#140, ADR 0069): times,
 an age, and versions only, never a rating or a code.
 """
@@ -214,6 +222,118 @@ def rating_out(state: RatingState, *, own: bool) -> RatingOut:
         updated_at=state.updated_at,
         matches_played=state.matches_played if shown else None,
         last_played=state.last_played if shown else None,
+    )
+
+
+# The partner batch lookup's limit and fixed refusals (#83). No message
+# repeats a submitted value.
+PARTNER_RATINGS_MAX: Final = 100
+PARTNER_RATINGS_TOO_MANY_MESSAGE: Final = (
+    f"Enter at most {PARTNER_RATINGS_MAX} players and platform player IDs in total."
+)
+PARTNER_RATINGS_NONE_MESSAGE: Final = "Enter at least one player or platform player ID."
+PARTNER_RATINGS_ORGANIZER_MISSING_MESSAGE: Final = (
+    "Name the organizer whose platform player IDs these are."
+)
+PARTNER_RATINGS_ORGANIZER_MESSAGE: Final = (
+    "Name an organizer, by its OPEN Code, that owns or granted your application."
+)
+
+
+class PartnerRatingResultOut(Schema):
+    """One value of a partner's batch rating lookup, and what it found.
+
+    A player who is unknown, and a player OPEN does not share with
+    partners, are both answered with ``found`` false and nothing else,
+    so the answer never says why. The OPEN standard requires any app that
+    shows an OPEN rating to show its reliability next to it.
+    """
+
+    player: str | None = Field(
+        description="The OPEN Code as you sent it, or null for a platform player ID."
+    )
+    platform_player_id: str | None = Field(
+        description="The platform player ID as you sent it, or null for an OPEN Code."
+    )
+    found: bool = Field(
+        description=(
+            "True when OPEN shares this player's ratings with partners. False "
+            "for an unknown player and for any player it does not share, "
+            "without saying why."
+        )
+    )
+    code: str | None = Field(
+        description="The player's OPEN Code, or null when not found."
+    )
+    profile_url: str | None = Field(
+        description="The player's public profile page, or null when not found."
+    )
+    ratings: dict[RatingFormat, RatingOut] = Field(
+        description=(
+            "The player's singles and doubles ratings keyed by rating format. "
+            "Only the formats the player has a rating in appear; empty when "
+            "none or when not found. A mixed, men's, or women's doubles "
+            "rating is never shown: it would name the player's gender "
+            "division."
+        )
+    )
+
+
+class PartnerRatingsOut(Schema):
+    """A partner's batch rating lookup: one result per value sent.
+
+    The results are in request order: every ``player`` value first, then
+    every ``platform_player_id`` value. Every rating is a demonstration
+    rating while the engine is a demonstration package.
+    """
+
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    results: list[PartnerRatingResultOut]
+
+
+class PartnerRatingHistoryItemOut(Schema):
+    """One change to a player's singles or doubles rating, for a partner.
+
+    ``kind`` says what caused it: a live update from one match, a replay of
+    the ledger, or its removal by a replay that no longer produces it (the
+    values are then the ones removed). A live update gives the change it
+    made; no item names a match. The OPEN standard requires any app that
+    shows an OPEN rating to show its reliability next to it. Every rating
+    is a demonstration rating while the engine is a demonstration package.
+    """
+
+    rating_format: RatingFormat
+    kind: RatingChangeKind
+    rating: float = Field(description="The rating after the change.")
+    reliability: float = Field(description=_RELIABILITY)
+    imported_reliability: float | None = Field(description=_IMPORTED_RELIABILITY)
+    provisional: bool = Field(description=_PROVISIONAL)
+    established: bool = Field(description=_ESTABLISHED)
+    spec_version: str = Field(description=_SPEC_VERSION)
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    recorded_at: datetime = Field(description="When the change was recorded.")
+    delta: float | None = Field(
+        description=(
+            "The change the live update made to the rating, as the engine gave "
+            "it. Null for a replay or removed row."
+        )
+    )
+
+
+def partner_rating_history_item_out(row: RatingHistory) -> PartnerRatingHistoryItemOut:
+    """``row`` as a partner's item: the stored values, and no match."""
+    return PartnerRatingHistoryItemOut(
+        rating_format=RatingFormat(row.rating_format),
+        kind=RatingChangeKind(row.kind),
+        rating=row.rating,
+        reliability=row.reliability,
+        imported_reliability=row.imported_reliability,
+        provisional=row.provisional,
+        established=row.established,
+        spec_version=row.spec_version,
+        demonstration=DEMONSTRATION_RATINGS,
+        recorded_at=row.created_at,
+        delta=row.delta,
     )
 
 
