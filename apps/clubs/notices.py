@@ -16,6 +16,9 @@ email, so a takeover of one admin's Account is seen by the rest:
 - A member removing their last two-factor method
   (``apps.accounts.mfa_views``), for each Organizer it is a member of and
   each Club it is an admin of.
+- A Partner Application registered with the Organizer as its owner, by
+  one of its admins (``apps.partners.registration``, #430): to the other
+  admins, with the Organizer's OPEN Code only.
 
 Recipients are every active admin of the Organizer (members with role
 admin) or the Club (admin Club Roles) when the change commits, except
