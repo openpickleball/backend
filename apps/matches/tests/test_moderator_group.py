@@ -53,6 +53,8 @@ EXPECTED = {
     "clubs.view_organizerrereview",
     "players.remove_underage_player",
     "players.view_player",
+    "partners.review_partnerapplication",
+    "partners.view_partnerapplication",
 }
 
 

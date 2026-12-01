@@ -4,6 +4,7 @@
 - Amended by: [ADR 0054](0054-organizer-self-service.md) (memberships gain `verification_requested`; Organizer Invites and the verification request statement are not exported)
 - Amended by: [ADR 0055](0055-club-self-service.md) (Club Invites are left out of the export)
 - Amended by: [ADR 0083](0083-interim-platform-player-links.md) (a `platform_player_links` section lists the Player's platform player links; who confirmed each is left out)
+- Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#29: each owned Partner Application also lists its purpose, security contact address, requested and held Scope Sets, sharing rules acceptance, and suspension and revocation times; a platform's pending first approval and `first_approved_by` are left out)
 - Date: 2026-11-26
 
 ## Context
@@ -30,7 +31,7 @@ This amends [ADR 0009](0009-personal-data.md) (how the export is stored, what it
   - the Account's `is_active`, `is_staff`, `is_superuser`, and the names of its groups and permissions;
   - its Club Roles (Club code and name, role) and the Matches it submitted (code and submitted time);
   - the OAuth tokens and grants issued to it, device grants included (kind, application `client_id`, scope, a grant's redirect URI, created, expires, and a refresh token's revoked time; a device grant records no created time, so it exports `created: null`; never a token, code, or secret);
-  - each owned Partner Application's settings (owning Organizer's code, redirect URIs, allowed origins, client and grant type, `is_sandbox`, `approved_at`, and timestamps);
+  - each owned Partner Application's settings (owning Organizer's code, redirect URIs, allowed origins, client and grant type, `is_sandbox`, `approved_at`, and timestamps; since #29, ADR 0064, also its purpose, security contact address, requested and held Scope Sets, sharing rules acceptance, `suspended_at`, and `revoked_at`);
   - a Submission Batch's `expected_size`, and a results file's status, `error_code`, `location`, and `game_target`;
   - each rating's stored detail and versions (`rd`, `matches_played`, `last_played`, `calculated_as_of`, the live update count, and the version fields), with its reliability and `demonstration: true`, and each rating change's Match OPEN Code, `delta`, and the same detail;
   - for each match played, its match type, `location`, `played_at` with its offset, its labels, and the match it corrects. The corrected match's OPEN Code appears only when the player also played in it: a correction can change the teams, and the match read hides the old match from anyone else. Otherwise it is null.
@@ -38,7 +39,7 @@ This amends [ADR 0009](0009-personal-data.md) (how the export is stored, what it
   Sections that add fields to a public schema subclass it (`ExportMatchOut`, `ExportRatingOut`, `ExportRatingHistoryItemOut`), so the public responses do not change.
 - **Deliberate omissions.** Each holds a secret, another person's data, or a row id, or the maintainer fixed its shape:
   - `Organizer.verified_at`: Organizer memberships keep the ADR 0050 shape (decision 5), whose `verified` says the same.
-  - `PartnerApplication.client_secret` and `hash_client_secret` (a secret), and `approved_by` (another Account).
+  - `PartnerApplication.client_secret` and `hash_client_secret` (a secret), and `approved_by` (another Account), and since #29 (ADR 0064) `first_approved_by`, `first_approved_at`, and `first_approved_scope_set` (another Account's pending review).
   - `mfa.Authenticator.data` (the TOTP secret and recovery code seed), `UserSession.session_key` and `data`, and `sessions.Session.session_data` (session secrets and allauth's internal state).
   - `User.password` (a hash).
   - `ResultsFile.content` and `report` (other players' names and cell values).
@@ -49,7 +50,7 @@ This amends [ADR 0009](0009-personal-data.md) (how the export is stored, what it
   - An OAuth record's token, code, nonce, code challenge, and claims.
   - The admin log (staff history whose `object_repr` can name others; the Account's own admin changes are its `admin.*` events).
   - Organizer Invites the Account sent (ADR 0054: short-lived, deleted on accept or expiry, and they hold another person's address; the Account's own `organizer_invite.create` events are in its audit events), Club Invites the Account sent, for the same reasons (ADR 0055), and the Verification Request statement (the Organizer's, not the player's, and shared by its admins). Since #372 the structured requests an Account submitted are exported to that Account only (ADR 0054, as amended), still without the statement.
-- **Coverage test.** A test walks every installed model with a foreign key or one-to-one link to the Account model or `players.Player` and requires each to be exported or listed in an exclusion map with a reason: the admin log (staff history, covered by the Account's own `admin.*` events), `Organizer.verified_by` and `PartnerApplication.approved_by` (covered by the events the Account performed), `OrganizerInvite.invited_by` (ADR 0054, see the omissions), `ClubInvite.invited_by` (ADR 0055, left out the same way), and `DataExport` itself.
+- **Coverage test.** A test walks every installed model with a foreign key or one-to-one link to the Account model or `players.Player` and requires each to be exported or listed in an exclusion map with a reason: the admin log (staff history, covered by the Account's own `admin.*` events), `Organizer.verified_by`, `PartnerApplication.approved_by`, and `PartnerApplication.first_approved_by` (#29, ADR 0064) (covered by the events the Account performed), `OrganizerInvite.invited_by` (ADR 0054, see the omissions), `ClubInvite.invited_by` (ADR 0055, left out the same way), and `DataExport` itself.
 - **No Player.** An Account with no Player still gets an export; the Player sections are null or empty.
 - **The key.** `secrets.token_urlsafe(32)`, made by the build task and stored only as its SHA-256 hex digest (unique). It exists only in the queued email (deleted once sent) and the player's mailbox. It is never logged, put in a task argument, or recorded in an Audit Event. A key that is empty, longer than 128 characters, not ASCII (a lone surrogate included, which cannot be hashed), unknown, expired, used, not yet built, or another Account's, and an inactive Account, get one fixed 404. These checks are the service's, not the schema's, so such a key gets the same 404, not a 422.
 - **Format.** A set of ninja Schemas (`DataExportOut` and its sections, reusing `MyPlayerOut` and `OrganizerMembershipOut`, and extending `MatchOut`, `RatingOut`, and `RatingHistoryItemOut`), so the OpenAPI document describes it, plus `docs/data-export.md`. It carries `format_version` `"1"` and `generated_at`. The download returns the stored bytes as `application/json` with `Content-Disposition: attachment; filename="open-data-export.json"` and `Cache-Control: no-store`.

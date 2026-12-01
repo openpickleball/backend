@@ -1,7 +1,8 @@
 """Factories for Partner Applications. Made-up data only."""
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from django.contrib.auth.models import Permission
 from django.utils import timezone
 from factory.declarations import LazyFunction, SubFactory
 from factory.django import DjangoModelFactory
@@ -15,6 +16,9 @@ from apps.partners.models import (
     PartnerApplication,
 )
 from apps.partners.scopes import ScopeSet
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
 
 _faker = Faker()
 
@@ -50,8 +54,9 @@ def approve(
 ) -> PartnerApplication:
     """Approve a saved application with ``scope_set``, for tests only.
 
-    It stands in for the approval service (#29), which does not exist yet.
-    It writes ``approved_at``, ``approved_by``, and ``scope_set`` through
+    A test-only shortcut that skips the approval service
+    (``apps.partners.approval``): no actor check, no approval rules. It
+    writes ``approved_at``, ``approved_by``, and ``scope_set`` through
     ``update_fields``, the only write path the model allows. It records no
     Audit Event. The default Scope Set holds every scope, so a test that
     needs fewer passes ``ScopeSet.READ_ONLY``.
@@ -69,3 +74,34 @@ def approved_application(
     """A new application, approved with ``approve``."""
     application: PartnerApplication = PartnerApplicationFactory.create(**kwargs)
     return approve(application, scope_set)
+
+
+def reviewer(**kwargs: Any) -> "_User":
+    """A new Account with TOTP and ``partners.review_partnerapplication``,
+    which may review applications through ``apps.partners.approval``."""
+    account: _User = UserFactory.create(mfa=True, **kwargs)
+    account.user_permissions.add(
+        Permission.objects.get(
+            content_type__app_label="partners", codename="review_partnerapplication"
+        )
+    )
+    return account
+
+
+def reviewable_application(
+    scope_set: ScopeSet = ScopeSet.SUBMITTER, **kwargs: Any
+) -> PartnerApplication:
+    """A new, unapproved application that meets the approval rules.
+
+    Its owner Account has TOTP, it requested ``scope_set``, its redirect
+    URI uses https, it has a security contact, and its partner accepted
+    the sharing rules. With no ``organizer`` it is a platform; pass a
+    verified Organizer for an Organizer-owned one. Made-up data only.
+    """
+    kwargs.setdefault("user", UserFactory.create(mfa=True))
+    kwargs.setdefault("requested_scope_set", scope_set)
+    kwargs.setdefault("redirect_uris", "https://partner.example.com/callback")
+    kwargs.setdefault("security_contact_email", _faker.safe_email())
+    kwargs.setdefault("sharing_rules_accepted_at", timezone.now())
+    application: PartnerApplication = PartnerApplicationFactory.create(**kwargs)
+    return application

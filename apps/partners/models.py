@@ -4,10 +4,12 @@
 (``OAUTH2_PROVIDER_APPLICATION_MODEL``, decision Q3). Approval decides
 whether an application can get production tokens (#29), so it is
 security-sensitive (CLAUDE.md, hard rule 8): ``approved_at``,
-``approved_by``, and ``scope_set`` are written only through
-``update_fields``, by the approval service #29 adds. The Scope Set names
-the scopes an approved application may hold (``apps.partners.scopes``,
-#28); an unapproved one holds none.
+``approved_by``, and ``scope_set``, with the first approval of a
+platform, suspension, and revocation (``REVIEW_FIELDS``), are written only
+through ``update_fields``, by the approval service
+(``apps.partners.approval``). The Scope Set names the scopes an approved
+application may hold (``apps.partners.scopes``, #28); an unapproved one
+holds none.
 """
 
 from collections.abc import Collection
@@ -22,10 +24,30 @@ from oauth2_provider.models import AbstractApplication
 
 from apps.audit.access import AccessChange, Actor, AuditedAccessModel
 from apps.audit.models import AuditAction
+from apps.clubs.models import _LinkMessagesModel
 from apps.partners.scopes import ScopeSet
 
 # Written only through update_fields, by the approval service (#29).
 APPROVAL_FIELDS = ("approved_at", "approved_by", "scope_set")
+# Every field the approval service writes (#29): approval, a platform's
+# pending first approval, suspension, and revocation. A full save never
+# writes them, and a new application starts with none of them set.
+REVIEW_FIELDS = (
+    *APPROVAL_FIELDS,
+    "first_approved_at",
+    "first_approved_by",
+    "first_approved_scope_set",
+    "suspended_at",
+    "revoked_at",
+)
+# Left out of a full save of an existing application: the review fields,
+# and is_sandbox, which approval sets (a stale copy must not put an
+# approved application back in the sandbox: the owner's MFA rule in
+# apps.accounts.mfa reads it).
+_NOT_IN_FULL_SAVE = (*REVIEW_FIELDS, "is_sandbox")
+# The permission to approve, reject, suspend, unsuspend, and revoke an
+# application and set its Scope Set (the Moderator group holds it).
+REVIEW_PERMISSION = "partners.review_partnerapplication"
 _ALWAYS_INSERTED = (
     "A new partner application is always inserted: it cannot be saved "
     "with force_update or update_fields."
@@ -34,6 +56,14 @@ _ALWAYS_INSERTED = (
 _BLANK_SECRET = "Enter a client secret."
 _HASH_SHAPED_SECRET = (
     "Choose a client secret that does not look like a stored password hash."
+)
+# An unknown id, or an id of the wrong type, on a link (_LinkMessagesModel).
+_ORGANIZER_MESSAGES = {"invalid": "Choose an existing organizer."}
+_ACCOUNT_MESSAGES = {"invalid": "Choose an existing account."}
+_APPLICATION_MESSAGES = {"invalid": "Choose an existing partner application."}
+_STARTS_UNAPPROVED = (
+    "A new partner application starts unapproved: approve it "
+    "through the approval service."
 )
 
 
@@ -48,15 +78,29 @@ def _is_hash_shaped(value: object) -> bool:
     return True
 
 
-class PartnerApplication(AbstractApplication):
+class PartnerApplication(_LinkMessagesModel, AbstractApplication):
     """An OAuth client registered by a partner (CONTEXT.md, Partner).
 
     A new application starts unapproved, in the sandbox, and with no
     Scope Set. Its client secret is always stored hashed: a check
     constraint refuses ``hash_client_secret=False``. Only an approved
-    application may have a Scope Set (a check constraint).
+    application may have a Scope Set (a check constraint). An
+    application with no owning Organizer is a platform, approved by two
+    different moderators (``first_approved_*`` holds the first). A
+    suspended application must be approved, and a revoked one holds no
+    approval, first approval, or suspension (check constraints).
     """
 
+    # Django-oauth-toolkit's owner link, the same, with a fixed message.
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        related_name="%(app_label)s_%(class)s",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        verbose_name="user",
+        error_messages=_ACCOUNT_MESSAGES,
+    )
     # PROTECT: an Organizer whose application exists is not deleted out
     # from under it. Null for a platform that is not an Organizer.
     organizer = models.ForeignKey(
@@ -65,6 +109,21 @@ class PartnerApplication(AbstractApplication):
         blank=True,
         on_delete=models.PROTECT,
         related_name="partner_applications",
+        error_messages=_ORGANIZER_MESSAGES,
+    )
+    # Registration data (#29, #430). The purpose is free text that may
+    # name a person, and the contact address is personal data.
+    purpose = models.TextField(blank=True, max_length=1000)
+    security_contact_email = models.EmailField(blank=True, max_length=254)
+    # When the partner accepted the sharing rules (ADR 0064). Written by
+    # registration (#430), never in the admin.
+    sharing_rules_accepted_at = models.DateTimeField(
+        null=True, blank=True, editable=False
+    )
+    # The Scope Set the partner asked for. Approval grants it or a
+    # narrower one.
+    requested_scope_set = models.CharField(
+        max_length=32, choices=ScopeSet.choices, default=ScopeSet.NONE, blank=True
     )
     approved_at = models.DateTimeField(null=True, blank=True, editable=False)
     # PROTECT, like Organizer.verified_by: an Account that has approved is
@@ -76,6 +135,7 @@ class PartnerApplication(AbstractApplication):
         on_delete=models.PROTECT,
         related_name="+",
         editable=False,
+        error_messages=_ACCOUNT_MESSAGES,
     )
     is_sandbox = models.BooleanField(default=True)
     # The scopes it may hold while approved (#28). An approval field.
@@ -86,6 +146,28 @@ class PartnerApplication(AbstractApplication):
         blank=True,
         editable=False,
     )
+    # A platform's pending first approval, by the first of its two
+    # moderators, and the Scope Set that moderator named.
+    first_approved_at = models.DateTimeField(null=True, blank=True, editable=False)
+    first_approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+        editable=False,
+        error_messages=_ACCOUNT_MESSAGES,
+    )
+    first_approved_scope_set = models.CharField(
+        max_length=32,
+        choices=ScopeSet.choices,
+        default=ScopeSet.NONE,
+        blank=True,
+        editable=False,
+    )
+    # Suspension can be undone; revocation is permanent (#29).
+    suspended_at = models.DateTimeField(null=True, blank=True, editable=False)
+    revoked_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta(AbstractApplication.Meta):
         swappable = "OAUTH2_PROVIDER_APPLICATION_MODEL"
@@ -111,7 +193,46 @@ class PartnerApplication(AbstractApplication):
                 condition=Q(approved_at__isnull=False) | Q(scope_set=""),
                 name="partners_application_scopes_need_approval",
             ),
+            models.CheckConstraint(
+                condition=Q(requested_scope_set__in=ScopeSet.values),
+                name="partners_application_requested_scope_set_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    first_approved_at__isnull=True,
+                    first_approved_by__isnull=True,
+                    first_approved_scope_set="",
+                )
+                | (
+                    Q(
+                        first_approved_at__isnull=False,
+                        first_approved_by__isnull=False,
+                        first_approved_scope_set__in=ScopeSet.values,
+                    )
+                    & ~Q(first_approved_scope_set="")
+                ),
+                name="partners_application_first_approval_whole",
+            ),
+            models.CheckConstraint(
+                condition=Q(suspended_at__isnull=True) | Q(approved_at__isnull=False),
+                name="partners_application_suspension_needs_approval",
+            ),
+            models.CheckConstraint(
+                condition=Q(revoked_at__isnull=True)
+                | Q(
+                    approved_at__isnull=True,
+                    first_approved_at__isnull=True,
+                    suspended_at__isnull=True,
+                ),
+                name="partners_application_revoked_is_clean",
+            ),
         ]
+        permissions = (
+            (
+                "review_partnerapplication",
+                "Can approve, reject, suspend, and revoke partner applications",
+            ),
+        )
 
     def __str__(self) -> str:
         # The client_id, never the name: it may name a person.
@@ -119,7 +240,16 @@ class PartnerApplication(AbstractApplication):
 
     @property
     def is_approved(self) -> bool:
-        return self.approved_at is not None
+        """True while it may act: approved, not suspended, not revoked.
+
+        Every check of whether an application may get a token or use one
+        (``PartnerAuth``, the token endpoint, ``scopes_for``) reads this.
+        """
+        return (
+            self.approved_at is not None
+            and self.suspended_at is None
+            and self.revoked_at is None
+        )
 
     @property
     def get_absolute_url(self) -> NoReturn:
@@ -130,6 +260,19 @@ class PartnerApplication(AbstractApplication):
         the admin's ``r/`` shortcut answers 404, not a 500.
         """
         raise AttributeError("A partner application has no page.")
+
+    def _has_review_value(self) -> bool:
+        """True when any review field holds something but its default."""
+        return (
+            self.approved_at is not None
+            or self.approved_by_id is not None
+            or self.scope_set != ScopeSet.NONE
+            or self.first_approved_at is not None
+            or self.first_approved_by_id is not None
+            or self.first_approved_scope_set != ScopeSet.NONE
+            or self.suspended_at is not None
+            or self.revoked_at is not None
+        )
 
     def _keeps_stored_secret(self) -> bool:
         """True when a save of this row leaves ``client_secret`` out.
@@ -179,14 +322,19 @@ class PartnerApplication(AbstractApplication):
             raise ValidationError(errors)
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        """Save, without writing approval on a full save.
+        """Save, without writing the review fields on a full save.
 
         A full save of an existing application writes every loaded field
-        except the approval fields (``approved_at``, ``approved_by``, and
-        ``scope_set``), so an instance loaded before an approval or Scope
-        Set change cannot write the old value back. A new application must
-        start unapproved with no Scope Set, so a copy of an approved one is
-        refused before any write. A new application is always inserted:
+        except the review fields (``REVIEW_FIELDS``: ``approved_at``,
+        ``approved_by``, ``scope_set``, the first approval, suspension, and
+        revocation) and ``is_sandbox``, which approval sets, so an instance
+        loaded before a review cannot write the old value back (a stale
+        copy cannot unsuspend, un-revoke, or put an approved application
+        back in the sandbox). Write ``is_sandbox`` on an existing row only
+        through ``update_fields``.
+        A new application must start unapproved, with no Scope Set and no
+        review field set, so a copy of an approved, suspended, or revoked
+        one is refused before any write. A new application is always inserted:
         ``force_insert`` is set even when ``asave()`` or a caller passes
         False, and a truthy ``force_update`` or any ``update_fields`` is
         refused before any write, so an instance built with an existing
@@ -203,14 +351,14 @@ class PartnerApplication(AbstractApplication):
         ``bulk_create``, ``bulk_update``, ``loaddata``, and raw SQL skip
         that check; the database still refuses a blank secret.
 
-        An explicit ``update_fields`` naming an approval field writes
+        An explicit ``update_fields`` naming a review field writes
         it with no actor check and no Audit Event, as does every raw write
         (``QuerySet.update``, ``bulk_create``, ``bulk_update``,
         ``loaddata``, raw SQL). ``update_or_create`` always names every
         field that overrides ``pre_save``, ``approved_at`` included, but
         writes the value it just loaded under ``select_for_update``, so it
         changes approval only when ``defaults`` sets it. Only the approval
-        service (#29) may.
+        service (``apps.partners.approval``) may.
         """
         update_fields = kwargs.get("update_fields")
         if self._state.adding and (
@@ -218,15 +366,8 @@ class PartnerApplication(AbstractApplication):
         ):
             # Either would UPDATE whatever row has this pk.
             raise ValueError(_ALWAYS_INSERTED)
-        if self._state.adding and (
-            self.approved_at is not None
-            or self.approved_by_id is not None
-            or self.scope_set != ScopeSet.NONE
-        ):
-            raise ValueError(
-                "A new partner application starts unapproved: approve it "
-                "through the approval service."
-            )
+        if self._state.adding and self._has_review_value():
+            raise ValueError(_STARTS_UNAPPROVED)
         names_secret = update_fields is not None and "client_secret" in update_fields
         writes_secret = update_fields is None or names_secret
         keep_secret = writes_secret and self._keeps_stored_secret()
@@ -254,13 +395,13 @@ class PartnerApplication(AbstractApplication):
                 for field in self._meta.concrete_fields
                 if not field.primary_key
                 and field.attname not in deferred
-                and field.name not in APPROVAL_FIELDS
+                and field.name not in _NOT_IN_FULL_SAVE
                 and not (keep_secret and field.name == "client_secret")
             ]
         super().save(*args, **kwargs)
 
 
-class OrganizerApplicationGrant(AuditedAccessModel):
+class OrganizerApplicationGrant(_LinkMessagesModel, AuditedAccessModel):
     """An Organizer's permission for one Partner Application (ADR 0021).
 
     ``apps.matches.permissions`` uses it: an approved application with a
@@ -274,9 +415,13 @@ class OrganizerApplicationGrant(AuditedAccessModel):
         "clubs.Organizer",
         on_delete=models.CASCADE,
         related_name="application_grants",
+        error_messages=_ORGANIZER_MESSAGES,
     )
     application = models.ForeignKey(
-        PartnerApplication, on_delete=models.CASCADE, related_name="organizer_grants"
+        PartnerApplication,
+        on_delete=models.CASCADE,
+        related_name="organizer_grants",
+        error_messages=_APPLICATION_MESSAGES,
     )
     created_at = models.DateTimeField(auto_now_add=True)
 

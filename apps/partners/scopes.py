@@ -71,8 +71,9 @@ SCOPE_SETS: Mapping[ScopeSet, frozenset[Scope]] = MappingProxyType(
 def scopes_for(application: "PartnerApplication | None") -> frozenset[Scope]:
     """The scopes ``application`` may hold now.
 
-    Its Scope Set's scopes while it is approved. None for no application,
-    an unapproved one, or an empty or unknown Scope Set.
+    Its Scope Set's scopes while it is approved (``is_approved``: not
+    suspended or revoked either). None for no application, an unapproved,
+    suspended, or revoked one, or an empty or unknown Scope Set.
     """
     if application is None or not application.is_approved:
         return frozenset()

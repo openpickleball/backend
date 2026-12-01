@@ -55,6 +55,10 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "A staff action on an application, shown as the Account's own "
         "events in audit_events."
     ),
+    ("partners.PartnerApplication", "first_approved_by"): (
+        "A platform's pending first approval by a moderator, shown as the "
+        "Account's own oauth_app.approve event in audit_events."
+    ),
     ("exports.DataExport", "account"): "The export itself.",
     ("platform_links.PlatformPlayerLink", "confirmed_by"): (
         "An Organizer member's confirmation of another player's link; the "

@@ -5,6 +5,7 @@
 - Amended: 2026-11-28, by the maintainer's decisions on #372 (see Organizer verification)
 - Amended: 2026-11-28, by the maintainer's decisions on #373 (see Automated checks)
 - Amended: 2026-11-29, by the maintainer's decisions on #394 (see Stale requests and re-review)
+- Amended: 2026-11-30, by the owner's decisions on #29 (see Partner Application approval)
 
 This amends [ADR 0010](0010-partner-application-model.md) (approval review rules), [ADR 0013](0013-match-confirmation-and-changes.md) and [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (a new Organizer's matches are created pending during its trial), [ADR 0041](0041-recorded-match-notices.md) (a trial match's notice asks the players to confirm it), [ADR 0049](0049-flag-unusual-submissions.md) (the trial is the hold that the `first_matches` rule does not apply), and [ADR 0054](0054-organizer-self-service.md) (the Verification Request becomes a structured form).
 
@@ -76,6 +77,16 @@ The maintainer's decisions on #394, and the details the implementation set:
 - An application is eligible for approval only with an owning verified Organizer, or as a platform acting only through grants, with HTTPS redirect URIs, scopes limited to those it declared, a security contact address, and acceptance of the partner sharing rules.
 - It must first pass a scripted sandbox check (#74): submit matches, handle a 409 and a 429, and refresh its token. A pass makes it eligible. It never approves it.
 - A platform serving many Organizers needs approval by two different moderators.
+- Amendment (#29, the owner's decisions of 2026-11-30):
+  - #29 ships approval without the sandbox check gate. #74 adds it, as a further approval rule.
+  - Approval for production sets `is_sandbox` to false. An unapproved application gets no token; sandbox tokens for unapproved applications come with #74.
+  - An application with no owning Organizer is a platform. A first moderator records a first approval, with an Audit Event. A second, different moderator, naming the same Scope Set, completes it, while the first moderator still may review it; otherwise the second approval is refused: a moderator rejects the first approval, then the review starts again. Only then are `approved_at`, `approved_by`, and `scope_set` written. An Organizer-owned application is approved by one moderator.
+  - The approver is never the application's owner Account, nor a member, in any role, of its owning Organizer. The same rule covers every review action.
+  - An application records its purpose, a security contact address, when the partner accepted the sharing rules, and the Scope Set it requested. Approval needs all of them, an owner Account that is active and has MFA, an owning Organizer that is verified (if any), and https redirect URIs. It grants only the requested Scope Set or a narrower one.
+  - On an approved application, approval only widens the Scope Set. Moving from read-only to submitter goes back to review, with two moderators for a platform, and the application keeps its current set meanwhile. A narrower set is set with "set Scope Set", which also fills the empty set of an application approved before #28. Both need a reason.
+  - Suspension can be undone; revocation is permanent. Both end every token at once (access tokens, grants, and ID tokens deleted, refresh tokens revoked) and block new ones. Unsuspending needs the approval rules for the current set, and ends every token again, so a token stored by a request that raced the suspension never works. A rejection records a reason, and the owner may ask again.
+  - Each action records one Audit Event: `oauth_app.approve` (with the stage: single, first, or final), `oauth_app.reject`, `oauth_app.suspend`, `oauth_app.unsuspend`, `oauth_app.revoke`, or `oauth_app.scope_set`.
+  - Self-serve registration, the production access request (`oauth_app.request`), the limit on applications per Account, and the approval email are #430.
 
 ## Consequences
 

@@ -9,8 +9,9 @@ django-oauth-toolkit applies them at ``/oauth/token/``:
   django-oauth-toolkit's own check, whatever grant type the application
   is registered for, and the password grant never checks an Account's
   password. #75 adds the authorization code and refresh token grants.
-- Only an approved Partner Application gets a token: an unapproved one
-  gets 400 ``unauthorized_client``.
+- Only an approved Partner Application gets a token: an unapproved,
+  suspended, or revoked one (``is_approved``, #29) gets 400
+  ``unauthorized_client``.
 - A token request must name its scopes, none of them twice, and every
   one must be in the application's Scope Set (``apps.partners.scopes.scopes_for``), or it
   gets 400 ``invalid_scope``. No scope is given by default.

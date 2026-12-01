@@ -4,8 +4,9 @@ This is a security-sensitive area (CLAUDE.md, hard rule 8): these rules
 decide who may put a match in the ledger and who may change one.
 
 An actor is an Account or a Partner Application. An Account counts only
-when it is saved and active. An application counts only when it
-is approved. Sandbox status (#74) and scopes (#28) are not checked here.
+when it is saved and active. An application counts only when it is
+approved and neither suspended nor revoked (#29). Sandbox status (#74)
+and scopes (#28) are not checked here.
 Anything else (an anonymous user, another type) is refused.
 
 A verified Organizer is the only trusted submitter (ADR 0021, amending
@@ -206,7 +207,8 @@ def _account(actor: object) -> "_User | None":
 
 
 def _application(actor: object) -> "PartnerApplication | None":
-    """The actor as an approved application, else None.
+    """The actor as an approved application that may act now, else None:
+    approved, not suspended, and not revoked (#29).
 
     Approval is read from the database, not from the instance.
     """
@@ -215,7 +217,10 @@ def _application(actor: object) -> "PartnerApplication | None":
     # The application model is PartnerApplication (CLAUDE.md ordering rules).
     application = cast("PartnerApplication", actor)
     stored = type(application).objects.filter(
-        pk=application.pk, approved_at__isnull=False
+        pk=application.pk,
+        approved_at__isnull=False,
+        suspended_at__isnull=True,
+        revoked_at__isnull=True,
     )
     return application if stored.exists() else None
 
@@ -442,6 +447,8 @@ MODERATOR_PERMISSIONS: tuple[str, ...] = (
     "clubs.view_organizerrereview",
     "players.remove_underage_player",
     "players.view_player",
+    "partners.review_partnerapplication",
+    "partners.view_partnerapplication",
 )
 
 

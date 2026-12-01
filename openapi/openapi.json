@@ -1430,7 +1430,7 @@
         "type": "object"
       },
       "ExportPartnerApplicationOut": {
-        "description": "A Partner Application the Account owns, never its secret or who\napproved it.",
+        "description": "A Partner Application the Account owns, never its secret or who\nreviewed it (#29).",
         "properties": {
           "algorithm": {
             "title": "Algorithm",
@@ -1493,13 +1493,67 @@
             "title": "Post Logout Redirect Uris",
             "type": "string"
           },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
           "redirect_uris": {
             "title": "Redirect Uris",
             "type": "string"
           },
+          "requested_scope_set": {
+            "description": "The Scope Set the application asked for, or empty.",
+            "title": "Requested Scope Set",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "scope_set": {
+            "description": "The Scope Set it holds while approved, or empty.",
+            "title": "Scope Set",
+            "type": "string"
+          },
+          "security_contact_email": {
+            "title": "Security Contact Email",
+            "type": "string"
+          },
+          "sharing_rules_accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharing Rules Accepted At"
+          },
           "skip_authorization": {
             "title": "Skip Authorization",
             "type": "boolean"
+          },
+          "suspended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suspended At"
           },
           "updated": {
             "format": "date-time",
@@ -1519,7 +1573,14 @@
           "skip_authorization",
           "algorithm",
           "is_sandbox",
+          "purpose",
+          "security_contact_email",
+          "requested_scope_set",
+          "scope_set",
+          "sharing_rules_accepted_at",
           "approved_at",
+          "suspended_at",
+          "revoked_at",
           "created",
           "updated"
         ],
