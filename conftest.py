@@ -13,7 +13,7 @@ request returns, as a commit would; tests that read allauth's emails use
 it (the accounts tests always do). `breach_service` stands in for the
 breached password service in every test, so none reaches the network.
 `verification_network` does the same for the Organizer evidence checks'
-web pages and DNS lookups (#373).
+web pages and DNS lookups (#373), and `push_service` for web push (#369).
 """
 
 from typing import TYPE_CHECKING, Any
@@ -30,6 +30,8 @@ from apps.accounts.tests.factories import UserFactory
 from apps.accounts.tests.headless import pass_mfa, run_on_commit_after_each_request
 from apps.clubs import verification_checks
 from apps.clubs.tests.network import FakeNetwork
+from apps.notifications import push, subscriptions
+from apps.notifications.tests.push_service import FakePushService
 from config.api import api
 
 if TYPE_CHECKING:
@@ -94,6 +96,22 @@ def verification_network(monkeypatch: pytest.MonkeyPatch) -> FakeNetwork:
         verification_checks, "_public_destination", network.public_destination
     )
     return network
+
+
+@pytest.fixture(autouse=True)
+def push_service(monkeypatch: pytest.MonkeyPatch) -> FakePushService:
+    """The web push services, replaced for every test (#369, ADR 0075).
+
+    No test registers against a real host's addresses or sends a push. A
+    POST is recorded and answered 201 unless a test queues other answers
+    (``push_service.answers``).
+    """
+    service = FakePushService()
+    monkeypatch.setattr(
+        subscriptions, "_public_destination", service.public_destination
+    )
+    monkeypatch.setattr(push, "_post", service.post)
+    return service
 
 
 @pytest.fixture(autouse=True)

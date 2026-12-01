@@ -44,6 +44,10 @@ Adding an app's endpoints (usually one router per app):
 
        api.add_router("<prefix>/", <app>_router)
 
+The signed-in Account's notifications and push subscriptions
+(`apps.notifications.api.me_router`, #369) are at /api/v1/me/, and the
+push config (`apps.notifications.api.push_router`) at /api/v1/push/.
+
 An app may add a second router when some of its operations belong under a
 different prefix. `apps.matches.api.me_router` does this: it holds the
 signed-in player's own match lists and is mounted at `me/`.
@@ -125,6 +129,8 @@ from apps.matches.submission_format import (
     SubmissionFailureOut,
     SubmittedMatchOut,
 )
+from apps.notifications.api import me_router as notifications_me_router
+from apps.notifications.api import push_router
 from apps.partners.auth import PartnerAuth
 from apps.platform_links.api import organizer_router as platform_links_router
 from apps.players.api import me_router as players_me_router
@@ -509,6 +515,8 @@ api.add_router("players/", ratings_router)
 api.add_router("me/", me_router)
 api.add_router("me/", players_me_router)
 api.add_router("me/", exports_me_router)
+api.add_router("me/", notifications_me_router)
+api.add_router("push/", push_router)
 api.add_router("organizer/", events_router)
 api.add_router("organizer/", matches_organizer_router)
 api.add_router("organizer/", clubs_organizer_router)

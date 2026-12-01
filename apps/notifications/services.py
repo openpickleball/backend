@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
 from kombu.exceptions import OperationalError
 
 from apps.accounts.locks import hold_active_account
@@ -91,3 +93,54 @@ def _enqueue_push(notification_ids: list[int]) -> None:
         send_push.delay(notification_ids)
     except (OperationalError, OSError) as exc:
         logger.error("Could not queue a push (%s).", type(exc).__name__)
+
+
+_HANDLE_SALT = "apps.notifications.services.public_notification_id"
+_HANDLE_LENGTH = 32
+
+
+def public_notification_id(notification: Notification) -> str:
+    """The handle the API names ``notification`` by: a keyed hash of its
+    row id, so no row id leaves OPEN."""
+    digest: str = salted_hmac(
+        _HANDLE_SALT, str(notification.pk), algorithm="sha256"
+    ).hexdigest()
+    return digest[:_HANDLE_LENGTH]
+
+
+def list_notifications(
+    account: "_User", *, limit: int, offset: int
+) -> tuple[list[Notification], int, int]:
+    """A page of the Account's notifications, newest first, with how many
+    it has and how many are unread."""
+    own = Notification.objects.filter(account_id=account.pk)
+    rows = list(
+        own.select_related("match").order_by("-created_at", "-pk")[
+            offset : offset + limit
+        ]
+    )
+    return rows, own.count(), own.filter(read_at__isnull=True).count()
+
+
+def mark_read(account: "_User", handle: str) -> bool:
+    """Mark the Account's notification with this handle read; False when it
+    has none. Marking it again changes nothing."""
+    if len(handle) != _HANDLE_LENGTH:
+        return False
+    for notification in Notification.objects.filter(account_id=account.pk).only(
+        "pk", "read_at"
+    ):
+        if constant_time_compare(public_notification_id(notification), handle):
+            if notification.read_at is None:
+                Notification.objects.filter(
+                    pk=notification.pk, read_at__isnull=True
+                ).update(read_at=timezone.now())
+            return True
+    return False
+
+
+def mark_all_read(account: "_User") -> int:
+    """Mark every unread notification of the Account read. Returns how many."""
+    return Notification.objects.filter(
+        account_id=account.pk, read_at__isnull=True
+    ).update(read_at=timezone.now())

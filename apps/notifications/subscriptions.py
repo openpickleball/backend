@@ -1,0 +1,201 @@
+"""Web push subscriptions (issue #369, ADR 0075 item 7).
+
+A browser's endpoint is a URL someone outside OPEN chose, so registration
+checks it with the outbound client (``validate_destination``, ADR 0065)
+and the fixed push service host allowlist (``PUSH_SERVICE_HOST_SUFFIXES``)
+and checks the browser's keys (RFC 8291). Any refusal is one
+``InvalidSubscription`` with fixed text: never the URL or a key.
+
+The same browser registering again (the same endpoint, found by its keyed
+hash) updates its row, and a second Account on that browser takes it
+over. An Account keeps at most ``PUSH_SUBSCRIPTIONS_PER_ACCOUNT``; one
+more deletes the least recently registered. The row is linked to the
+session that registered it: signing out of that device, or the player
+ending that session from the session list, deletes it
+(``delete_for_sessions``); a session that only times out leaves it, and
+the sweep deletes it once unused for ``PUSH_SUBSCRIPTION_UNUSED_DAYS``.
+"""
+
+import logging
+from typing import TYPE_CHECKING
+
+from allauth.usersessions.models import UserSession
+from cryptography.hazmat.primitives.asymmetric import ec
+from django.conf import settings
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+
+from apps.accounts.locks import hold_active_account
+from apps.notifications.models import PushSubscription, endpoint_hash
+from apps.notifications.vapid import b64url, b64url_decode
+from apps.outbound_http.client import (
+    Destination,
+    OutboundHTTPError,
+    validate_destination,
+)
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
+
+logger = logging.getLogger(__name__)
+
+# Longer endpoints are refused before any check.
+ENDPOINT_MAX_LENGTH = 2048
+# RFC 8291: the receiver's key is an uncompressed P-256 point, and the
+# authentication secret is 16 bytes.
+P256DH_LENGTH = 65
+AUTH_LENGTH = 16
+_KEY_TEXT_MAX_LENGTH = 128
+
+
+class InvalidSubscription(Exception):
+    """The subscription was refused. The text is fixed."""
+
+    def __init__(self) -> None:
+        super().__init__("The push subscription is not valid.")
+
+
+def _public_destination(url: str) -> Destination:
+    """The outbound client's registration check (a seam tests replace)."""
+    return validate_destination(url)
+
+
+def host_allowed(host: str) -> bool:
+    """True when ``host`` is a push service host or a subdomain of one."""
+    host = host.lower()
+    return any(
+        host == suffix or host.endswith(f".{suffix}")
+        for suffix in settings.PUSH_SERVICE_HOST_SUFFIXES
+    )
+
+
+def check_endpoint(endpoint: object) -> str:
+    """The endpoint, when the client and the allowlist allow it."""
+    if not isinstance(endpoint, str) or not 0 < len(endpoint) <= ENDPOINT_MAX_LENGTH:
+        raise InvalidSubscription
+    try:
+        destination = _public_destination(endpoint)
+    except (OutboundHTTPError, ValueError):
+        raise InvalidSubscription from None
+    if not host_allowed(destination.host):
+        raise InvalidSubscription
+    return endpoint
+
+
+def _decoded(text: object, length: int) -> bytes:
+    if not isinstance(text, str) or len(text) > _KEY_TEXT_MAX_LENGTH:
+        raise InvalidSubscription
+    try:
+        raw = b64url_decode(text)
+    except ValueError:
+        raise InvalidSubscription from None
+    if len(raw) != length:
+        raise InvalidSubscription
+    return raw
+
+
+def check_keys(p256dh: object, auth: object) -> tuple[str, str]:
+    """The browser's keys as unpadded urlsafe base64, when they are valid."""
+    point = _decoded(p256dh, P256DH_LENGTH)
+    secret = _decoded(auth, AUTH_LENGTH)
+    if point[0] != 0x04:
+        raise InvalidSubscription
+    try:
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), point)
+    except ValueError:
+        raise InvalidSubscription from None
+    return b64url(point), b64url(secret)
+
+
+def register(
+    account: "_User",
+    *,
+    endpoint: object,
+    p256dh: object,
+    auth: object,
+    session_key: str | None,
+) -> PushSubscription:
+    """Store or refresh the browser's subscription for ``account``.
+
+    ``session_key`` is the request's session; its ``UserSession`` row (the
+    Account's own) is linked so signing out of the device deletes it.
+    Raises ``InvalidSubscription`` before any write.
+    """
+    endpoint = check_endpoint(endpoint)
+    p256dh_text, auth_text = check_keys(p256dh, auth)
+    digest = endpoint_hash(endpoint)
+    now = timezone.now()
+    with transaction.atomic():
+        if not hold_active_account(account.pk):
+            raise InvalidSubscription
+        session = (
+            UserSession.objects.filter(user_id=account.pk, session_key=session_key)
+            .order_by("pk")
+            .first()
+            if session_key
+            else None
+        )
+        values = {
+            "account_id": account.pk,
+            "session": session,
+            "endpoint": endpoint,
+            "p256dh": p256dh_text,
+            "auth": auth_text,
+            "last_used_at": now,
+        }
+        row = (
+            PushSubscription.objects.select_for_update()
+            .filter(endpoint_hash=digest)
+            .first()
+        )
+        if row is None:
+            try:
+                with transaction.atomic():
+                    row = PushSubscription.objects.create(
+                        endpoint_hash=digest, created_at=now, **values
+                    )
+            except IntegrityError:
+                # The same browser registered at the same moment.
+                row = PushSubscription.objects.select_for_update().get(
+                    endpoint_hash=digest
+                )
+                _update(row, values)
+        else:
+            _update(row, values)
+        _trim(account.pk)
+    return row
+
+
+def _update(row: PushSubscription, values: dict[str, object]) -> None:
+    for name, value in values.items():
+        setattr(row, name, value)
+    row.save(
+        update_fields=[
+            "account",
+            "session",
+            "endpoint",
+            "p256dh",
+            "auth",
+            "last_used_at",
+        ]
+    )
+
+
+def _trim(account_id: int) -> None:
+    """Delete the Account's subscriptions beyond the most recently used."""
+    beyond = list(
+        PushSubscription.objects.filter(account_id=account_id)
+        .order_by("-last_used_at", "-pk")
+        .values_list("pk", flat=True)[settings.PUSH_SUBSCRIPTIONS_PER_ACCOUNT :]
+    )
+    if beyond:
+        PushSubscription.objects.filter(pk__in=beyond).delete()
+
+
+def remove(account: "_User", endpoint: object) -> None:
+    """Delete ``account``'s subscription for ``endpoint``, if it has one."""
+    if not isinstance(endpoint, str) or len(endpoint) > ENDPOINT_MAX_LENGTH:
+        return
+    PushSubscription.objects.filter(
+        account_id=account.pk, endpoint_hash=endpoint_hash(endpoint)
+    ).delete()
