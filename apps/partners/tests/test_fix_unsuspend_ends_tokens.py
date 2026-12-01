@@ -55,4 +55,5 @@ def test_a_token_made_while_suspended_fails_after_unsuspend() -> None:
     response = Client().get(READ, headers={"Authorization": f"Bearer {raw}"})
     assert response.status_code == 401
     event = AuditEvent.objects.get(action=AuditAction.OAUTH_APP_UNSUSPEND)
+    assert event.after is not None
     assert event.after["credentials_ended"] == 1
