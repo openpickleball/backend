@@ -813,6 +813,8 @@ INSTALLED_APPS = [
     # The player data export (#39, ADR 0051): one encrypted JSON file per
     # Account, downloaded once with an emailed key.
     "apps.exports",
+    # In-app notifications and web push subscriptions (#369, ADR 0075).
+    "apps.notifications",
     # The SSRF-safe client for requests to URLs partners and organizers
     # give (#120, ADR 0065). No models.
     "apps.outbound_http",
