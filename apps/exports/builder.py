@@ -535,7 +535,7 @@ def _verification_requests(account: "_User") -> list[ExportVerificationRequestOu
 
 
 def _partner_applications(account: "_User") -> list[ExportPartnerApplicationOut]:
-    # Never the client secret or who approved it.
+    # Never the client secret or who reviewed it (#29).
     # The stub types the swapped model as AbstractApplication, without
     # OPEN's fields.
     model: Any = get_application_model()
@@ -558,7 +558,14 @@ def _partner_applications(account: "_User") -> list[ExportPartnerApplicationOut]
             skip_authorization=row.skip_authorization,
             algorithm=row.algorithm,
             is_sandbox=row.is_sandbox,
+            purpose=row.purpose,
+            security_contact_email=row.security_contact_email,
+            requested_scope_set=row.requested_scope_set,
+            scope_set=row.scope_set,
+            sharing_rules_accepted_at=row.sharing_rules_accepted_at,
             approved_at=row.approved_at,
+            suspended_at=row.suspended_at,
+            revoked_at=row.revoked_at,
             created=row.created,
             updated=row.updated,
         )

@@ -204,7 +204,7 @@ class ExportVerificationRequestOut(Schema):
 
 class ExportPartnerApplicationOut(Schema):
     """A Partner Application the Account owns, never its secret or who
-    approved it."""
+    reviewed it (#29)."""
 
     client_id: str
     name: str
@@ -217,7 +217,18 @@ class ExportPartnerApplicationOut(Schema):
     skip_authorization: bool
     algorithm: str
     is_sandbox: bool
+    purpose: str
+    security_contact_email: str
+    requested_scope_set: str = Field(
+        description="The Scope Set the application asked for, or empty."
+    )
+    scope_set: str = Field(
+        description="The Scope Set it holds while approved, or empty."
+    )
+    sharing_rules_accepted_at: datetime | None
     approved_at: datetime | None
+    suspended_at: datetime | None
+    revoked_at: datetime | None
     created: datetime
     updated: datetime
 
