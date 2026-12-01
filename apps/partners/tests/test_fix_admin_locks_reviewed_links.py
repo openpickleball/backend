@@ -27,7 +27,7 @@ pytestmark = pytest.mark.django_db
 
 CHANGE = "admin:partners_partnerapplication_change"
 REASON = "Made-up review reason."
-LOCKED = {"user", "organizer", "requested_scope_set"}
+LOCKED = {"user", "organizer"}
 
 
 def _approved() -> PartnerApplication:
