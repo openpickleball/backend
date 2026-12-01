@@ -31,6 +31,7 @@ class AuditAction(models.TextChoices):
     RATING_CHANGE = "rating.change", "Rating change"
     MATCH_EDIT = "match.edit", "Manual match edit"
     MATCH_CONFIRM = "match.confirm", "Match confirmed"
+    MATCH_TRIAL_RECORD = "match.trial_record", "Trial match recorded"
     MATCH_DISPUTE = "match.dispute", "Match disputed"
     MATCH_DISPUTE_WITHDRAW = "match.dispute_withdraw", "Match dispute withdrawn"
     MATCH_VOID = "match.void", "Match voided"
