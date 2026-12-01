@@ -49,7 +49,9 @@ Account whose Player plays in the match. An application may never
 self-submit.
 
 ``can_create_match`` needs event authority and club consent for a match
-with an Event. A match with a Club and no Event is refused for every
+with an Event. ``can_submit_for_event`` is event authority alone, which
+the partner match endpoints (#32) check before they resolve a
+submission's codes. A match with a Club and no Event is refused for every
 actor, since no Organizer stands behind it and it has no Match Type. A
 match with neither needs self-submission.
 
@@ -345,6 +347,29 @@ def can_create_match(actor: Actor, submission: MatchSubmission) -> bool:
     return authorized and _clubs_consent(
         organizer_id, (stored["club_id"], club.pk if club is not None else None)
     )
+
+
+def can_submit_for_event(actor: Actor, event: Event) -> bool:
+    """True when ``actor`` has event authority over the saved ``event``.
+
+    That is an approved application that the Event's verified Organizer
+    owns or granted, or an active Account with MFA that is a member of
+    that verified Organizer (as for ``can_create_match``). Club consent
+    is not checked: ``record_match()`` checks every rule again. The
+    partner match endpoints (#32, #72) call it before they resolve any
+    Player, Club, or platform player ID, so a refused application learns
+    nothing about them. Read from the database by id.
+    """
+    if event.pk is None:
+        return False
+    organizer_id = _verified_organizer_id(event.pk)
+    if organizer_id is None:
+        return False
+    account = _account(actor)
+    if account is not None:
+        return _account_acts_for(account, organizer_id)
+    application = _application(actor)
+    return application is not None and _application_acts_for(application, organizer_id)
 
 
 def check_can_create_match(actor: Actor, submission: MatchSubmission) -> None:

@@ -1181,6 +1181,17 @@ def _held() -> Q:
     return _holding_flags(_open_flags())
 
 
+def held_condition() -> Q:
+    """The hold rule in SQL, for a Match (``OuterRef("pk")``): an open
+    possible duplicate flag holds it, its other match not voided.
+
+    The same condition ``vouchable_holds`` and ``my_matches`` use. The
+    partner match reads (#32) annotate each match's ``held`` with it, so
+    a partner sees the rule ``counted()`` applies, never a copy of it.
+    """
+    return _held()
+
+
 def vouchable_holds(account: "_User") -> QuerySet[Match]:
     """The held matches ``account`` may vouch for. Read only.
 
