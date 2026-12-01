@@ -120,7 +120,11 @@ def register(
 
     ``session_key`` is the request's session; its ``UserSession`` row (the
     Account's own) is linked so signing out of the device deletes it.
-    Raises ``InvalidSubscription`` before any write.
+    Raises ``InvalidSubscription`` before any write. A sign-out of that
+    session racing the registration never fails either: when it commits
+    first, the subscription is stored unlinked (the sweep deletes it once
+    unused); when it comes later, it waits and deletes the subscription
+    with the session.
     """
     endpoint = check_endpoint(endpoint)
     p256dh_text, auth_text = check_keys(p256dh, auth)
@@ -137,8 +141,15 @@ def register(
             .exists()
         ):
             raise InvalidSubscription
+        # The session's row FOR UPDATE, after the Account and before any
+        # subscription row, the order a sign-out takes them in
+        # (``delete_for_sessions``). A sign-out that comes first has
+        # deleted the row: the subscription is stored with no link, and
+        # the sweep deletes it once unused. One that comes later waits,
+        # then deletes this subscription with the session.
         session = (
-            UserSession.objects.filter(user_id=account.pk, session_key=session_key)
+            UserSession.objects.select_for_update()
+            .filter(user_id=account.pk, session_key=session_key)
             .order_by("pk")
             .first()
             if session_key
@@ -227,7 +238,19 @@ def delete_for_sessions(session_keys: list[str]) -> None:
     that device, or the player ending that session from the session list.
     Not called when a session only times out, which keeps them."""
     keys = [key for key in session_keys if key]
-    if keys:
+    if not keys:
+        return
+    with transaction.atomic():
+        # Lock the sessions' rows first, as ``register`` does, so a
+        # registration by one of them either finishes before this delete
+        # sees it or waits and finds the session gone. Call it in the
+        # transaction that then deletes the sessions, so the lock holds.
+        list(
+            UserSession.objects.select_for_update()
+            .filter(session_key__in=keys)
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
         PushSubscription.objects.filter(session__session_key__in=keys).delete()
 
 

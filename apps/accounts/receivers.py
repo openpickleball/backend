@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from django.db import transaction
 from django.http import HttpRequest
 
 from apps.accounts.sessions import forget_session
@@ -18,6 +19,10 @@ def forget_session_on_logout(
     session."""
     session = getattr(request, "session", None)
     session_key = getattr(session, "session_key", None)
-    if session_key:
-        delete_for_sessions([session_key])
-    forget_session(session_key)
+    # One transaction, so the session row stays locked from the
+    # subscription delete to its own delete, and no registration by the
+    # session lands in between.
+    with transaction.atomic():
+        if session_key:
+            delete_for_sessions([session_key])
+        forget_session(session_key)
