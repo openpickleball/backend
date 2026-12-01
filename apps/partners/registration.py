@@ -45,7 +45,6 @@ UPDATE``), then the application row ``FOR UPDATE``: the same order as
 Account deletion, which takes the Account, then its Organizers (ADR 0048).
 """
 
-import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
@@ -80,9 +79,9 @@ NAME_MAX_LENGTH: Final = 255
 PURPOSE_MAX_LENGTH: Final = 1000
 REDIRECT_URIS_MAX: Final = 10
 _GRANTED: Final = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
-# django-oauth-toolkit's generated client_id: ASCII letters and digits,
-# within its column's 100 characters.
-_CLIENT_ID = re.compile(r"[A-Za-z0-9]{1,100}")
+# The client_id column's length. django-oauth-toolkit generates letters
+# and digits, but staff may set any value in the admin.
+CLIENT_ID_MAX_LENGTH: Final = 255
 _REQUEST_FIELDS: Final = ["requested_scope_set", *REQUEST_FIELDS]
 # A raise's event also records a platform's pending first approval, which
 # the raise clears.
@@ -228,10 +227,15 @@ def register_application(
 
 
 def is_client_id(value: object) -> bool:
-    """Whether ``value`` could be a client_id: 1 to 100 ASCII letters and
-    digits. Anything else is unknown, refused before any query (a NUL
-    would make Postgres fail)."""
-    return isinstance(value, str) and _CLIENT_ID.fullmatch(value) is not None
+    """Whether ``value`` could be a client_id: 1 to 255 characters, as the
+    column takes, with no NUL or other control or non-printable character.
+    Anything else is unknown, refused before any query (a NUL would make
+    Postgres fail)."""
+    return (
+        isinstance(value, str)
+        and 1 <= len(value) <= CLIENT_ID_MAX_LENGTH
+        and value.isprintable()
+    )
 
 
 def request_production_access(
