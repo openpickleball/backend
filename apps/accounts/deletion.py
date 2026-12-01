@@ -6,7 +6,9 @@
 - the Account's sessions (each ``UserSession`` row and the Django session
   it names, the app client's token session included), allauth's
   ``EmailAddress`` rows, MFA authenticators, accepted agreement rows,
-  OAuth tokens and grants issued to it, its data export (ADR 0051), its
+  OAuth tokens and grants issued to it, the security contact address and
+  purpose of each Partner Application it owns (#29; the applications
+  stay), its data export (ADR 0051), its
   in-app notifications and push subscriptions (ADR 0075), the
   Organizer Reports it filed (an open one is closed first, with an Audit
   Event), the Organizer and Club Invites addressed to its addresses or
@@ -61,7 +63,8 @@ which take the acting Account and then the Players ``FOR KEY SHARE``,
 wait and then see the Account inactive), then every Organizer of its memberships and
 of its reports by id (``FOR UPDATE``, as ``unverify_organizer`` and
 ``apps.audit.access`` take an Organizer before its report or membership
-rows), then the membership and report rows.
+rows), then the membership and report rows, then the Account's Partner
+Applications by id (``FOR UPDATE``).
 """
 
 import secrets
@@ -227,6 +230,7 @@ def delete_account(
         Authenticator.objects.filter(user_id=locked.pk).delete()
         AgreementAcceptance.objects.filter(account_id=locked.pk).delete()
         _delete_oauth_rows(locked)
+        _clear_application_contacts(locked)
         # A build holds the Account FOR KEY SHARE, so it committed before
         # the Account lock above; its email is deleted with the rest.
         delete_exports_for(locked.pk)
@@ -387,6 +391,23 @@ def _delete_oauth_rows(account: "_User") -> None:
         get_device_grant_model(),
     ):
         model.objects.filter(user_id=account.pk).delete()
+
+
+def _clear_application_contacts(account: "_User") -> None:
+    """Clear the security contact address and the purpose (personal data,
+    #29) of every Partner Application the Account owns. The applications
+    stay (decision 4 on #116). Each row is locked ``FOR UPDATE`` by id,
+    after the Account, as the approval service locks an application."""
+    model: Any = get_application_model()
+    for application in (
+        model._default_manager.select_for_update()
+        .filter(user_id=account.pk)
+        .only("pk", "security_contact_email", "purpose")
+        .order_by("pk")
+    ):
+        application.security_contact_email = ""
+        application.purpose = ""
+        application.save(update_fields=["security_contact_email", "purpose"])
 
 
 def _delete_invites(account: "_User", addresses: set[str]) -> None:
