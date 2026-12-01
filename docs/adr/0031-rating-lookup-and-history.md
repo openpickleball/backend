@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Amended by: [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md) (#359: a live update's history item names its match, for another Account only for a singles match, and carries its stored delta); issue #405, as recorded in ADR 0073 (each rating carries `matches_played` and `last_played`, for another Account only on `singles` and `doubles`)
+- Amended by: [ADR 0018](0018-player-search-by-display-name.md), amendment for issue #383 (player search results also carry the current singles and doubles ratings, under `rating_visibility` and with the same labels)
 - Date: 2026-11-24
 
 ## Context

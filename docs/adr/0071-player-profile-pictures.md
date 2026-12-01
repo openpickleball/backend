@@ -40,7 +40,7 @@ Recommendation: move the build to v0.2, and accept this record now so the PWA ca
 Where it appears, once visible:
 
 - **The player's profile (`get_player`) and their own `/me/player`.** Needed.
-- **Player search results and match views.** Helpful for telling players apart, but search returns only the OPEN Code and display name by design (ADR 0018) to limit scraping, and a match view names up to four players at once.
+- **Player search results and match views.** Helpful for telling players apart, but search returned only the OPEN Code and display name by design (ADR 0018) to limit scraping (since #383 it also carries the city and region and singles and doubles ratings, each behind its own setting), and a match view names up to four players at once.
 
 Recommendation: a new `picture_visibility` privacy setting, audited like the others. `create_player()` sets it `signed_in` for an adult (they choose whether to upload) and `private` for a player aged 13 to 17, as it does every setting in `PlayerPrivacy.SETTINGS` today. Its model default is `private`, like `rating_visibility`, so a row made outside `create_player()` fails closed. A migration sets it for existing Players by the same rule. The picture appears on the profile and `/me/player` only. Search and match views stay as they are, and a later ADR can widen them. A hidden picture and no picture look the same to the viewer (null, and a 404 from the picture route), as city and region and home club do today.
 

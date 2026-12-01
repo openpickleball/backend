@@ -1,7 +1,7 @@
 """A player's profile at /api/v1/players/{code} (issue #124).
 
-Any signed-in Account sees a player's OPEN Code and display name, the
-same details player search shows (ADR 0018). City and region show only
+Any signed-in Account sees a player's OPEN Code and display name, as
+player search shows them (ADR 0018). City and region show only
 when the player's ``city_region_visibility`` lets the viewer
 (``PlayerPrivacy.visible_to``). An unknown code, a malformed code, and a
 player whose Account is inactive all get the same 404 (ADR 0008, ADR
@@ -182,9 +182,9 @@ def test_player_search_is_not_shadowed_by_the_profile(
     response = viewer.get("/api/v1/players/search", {"q": "Robin"})
 
     assert response.status_code == 200
-    assert response.json()["items"] == [
-        {"code": player.public_code, "display_name": "Robin Q."}
-    ]
+    assert [
+        (item["code"], item["display_name"]) for item in response.json()["items"]
+    ] == [(player.public_code, "Robin Q.")]
 
 
 def test_the_match_history_still_answers(player: Player) -> None:

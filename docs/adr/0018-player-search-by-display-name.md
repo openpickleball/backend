@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-18
 - Amended by: issue #323, 2026-11-30 (a "Leave me out of player search" setting for every player; players aged 13 to 17 start out of search and cannot join it before 18, by the project owner's decision; see "Amendment: leaving player search")
+- Amended by: issue #383, 2026-11-30 (each result carries the player's city, region, and current singles and doubles ratings, each behind the player's own setting for it, by the project owner's decision; see "Amendment: what search results carry")
 
 ## Context
 
@@ -13,7 +14,7 @@ ADR 0002 makes a Player's display name visible to every signed-in Account, playe
 ## Decision
 
 - `GET /api/v1/players/search` (`search_players`) takes `q` and `limit` and needs a signed-in Account (`account_auth`). Partners have no access to it.
-- It is allowed before Ratings are published. It shows only what ADR 0002 will show every signed-in Account once they are: a Player's display name and OPEN Code. Each result holds those two fields and nothing else.
+- It is allowed before Ratings are published. It shows only what ADR 0002 will show every signed-in Account once they are: a Player's display name and OPEN Code. Each result held those two fields and nothing else until the #383 amendment below added the city and region and the current ratings, each behind the player's own setting.
 - Players whose Account is inactive never appear. Neither does a player who left search (`search_visibility`, see the amendment below), nor any player aged 13 to 17, who starts out of search and cannot join it before 18.
 - `q` is stripped, then must be 3 to 64 characters, with no control characters or lone surrogates. Matching ignores case and works on word starts: the name starts with `q`, or a word in it does, where a word starts after a space or a hyphen. A fragment in the middle of a word does not match.
 - `limit` is 1 to 20, default 10. There is no count, offset, or paging.
@@ -56,14 +57,25 @@ The project owner decided issue #323 on 2026-11-30. Players asked for more say o
 
 - Another player must ask for the OPEN Code of a player who left search, of every player aged 13 to 17, and of every player who joined at 13 to 17 and has not joined search since turning 18, before adding them to a match. That is the cost the first decision weighed.
 - A player's absence from search reveals a privacy choice (or an age under 18, or an inactive Account), never a value.
-- The search throttle, query rules, and result shape do not change.
+- The search throttle, query rules, and result shape do not change. (The #383 amendment below later adds to the result shape.)
 
-### Open: what search results carry (issue #383)
+## Amendment: what search results carry (issue #383)
 
-Issue #383 asks for city, region, and current ratings in each search result. It has no owner decision yet. Its open questions are:
+The project owner decided issue #383 on 2026-11-30. The app's Players tab (openpickleball/frontend#348) shows each result's name, city and region, and current ratings. Without them in search, the app would call the profile and the rating lookup for every result: two more requests for every result, on every keystroke.
 
-- Which of city, region, and current ratings appear in a result.
-- Whether they appear to every caller of search or only to signed-in players (search already needs a signed-in Account).
-- The rule for players aged 13 to 17.
+### Decision
 
-Whatever #383 decides must honor this amendment: a player who left search never appears in any result, and players aged 13 to 17 start out of search and cannot join it before 18. #383's own acceptance criteria add that a result never shows a detail the player's profile or rating settings would hide from the same viewer.
+- **What shows.** Each result carries the player's OPEN Code and display name, as before, plus `city`, `region`, and `ratings` (the current ratings keyed by rating format, as `get_player_ratings` gives them). Another Account gets only the `singles` and `doubles` ratings; the player's own result has every format, as the rating lookup gives the player.
+- **Who sees it.** Signed-in players only. Search already needs a signed-in Account, and OPEN requires sign-in for any player information.
+- **Each field follows the player's own setting for it.** `city` and `region` follow `city_region_visibility`, null when it hides them from the viewer or the player gave none, exactly as the profile (`player_profile_out`). `ratings` follows `rating_visibility`, empty when it hides them from the viewer or the player has none, exactly as the rating lookup. Who sees each is decided through `PlayerPrivacy.visible_to`, the one rule the profile and the rating lookup use, so a result never shows a city, region, or rating that those operations would hide from the same viewer. The player's own Account always sees its own.
+- **No doubles category for another Account.** A mixed, men's, or women's doubles rating names the player's gender division (ADR 0024). The rating lookup shows it one player at a time; search lists players by name, so a category rating there would list divisions in bulk, which only the men's and women's doubles rankings do, behind `division_ranking_visibility` (ADR 0077). So search shows another Account only `singles` and `doubles`, the keys player stats already limit another Account to (`SHARED_KEYS`, ADR 0073), and the two ratings the app's result row shows. This is narrower than the rating lookup, never wider.
+- **Ratings carry their labels.** Each rating is built by the rating lookup's `rating_out`: its reliability (the OPEN standard requires any app that shows an OPEN rating to show its reliability next to it), `demonstration: true`, `provisional`, `established`, and the rule that another Account gets `matches_played` and `last_played` only on `singles` and `doubles` (ADR 0073).
+- **Players aged 13 to 17 never show them.** They never appear in search (the #323 amendment), and their city and region and ratings settings start at "Only me". Nothing widens on the 18th birthday: a player who joined at 13 to 17 shows them only after widening each setting at 18 or later. Search reads no age, so no result changes on a birthday.
+- **A player who left search never appears**, and neither does a Player whose Account is inactive, as before.
+- **A fixed number of queries.** The search query loads the account and privacy columns the settings need (and no encrypted field), and at most one more query loads the shown ratings for the whole page, whatever the number of results.
+
+### Consequences
+
+- One search request gives the app everything a result row shows.
+- Richer results make bulk collection easier: within the same limits (300 searches of 20 results a day per Account), an Account can now also collect the city, region, and singles and doubles ratings that players show to signed-in players. That is no more than the profile and the rating lookup already give the same Account, one request per player, under the Account throttle. The search limits, query rules, and minimum query length do not change.
+- A player who wants their city and region or ratings out of search changes that setting (an adult cannot hide ratings, ADR 0002), or leaves search altogether.

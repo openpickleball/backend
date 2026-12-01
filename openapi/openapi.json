@@ -4246,8 +4246,20 @@
         "type": "object"
       },
       "PlayerSearchResult": {
-        "description": "One player found: their OPEN Code and display name, nothing else.",
+        "description": "One player found, with what a result row shows.\n\nThe city and region, and the current Ratings, follow the player's own\nsettings for them exactly as the profile and the rating lookup do.",
         "properties": {
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the player's city and region setting hides it from you, or when the player gave none.",
+            "title": "City"
+          },
           "code": {
             "title": "Code",
             "type": "string"
@@ -4255,11 +4267,37 @@
           "display_name": {
             "title": "Display Name",
             "type": "string"
+          },
+          "ratings": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RatingOut"
+            },
+            "description": "The player's current singles and doubles ratings keyed by rating format, as the rating lookup gives them, each with its reliability. Your own result also has your mixed, men's, and women's doubles ratings. Empty when the player's rating setting hides them from you, or the player has none.",
+            "propertyNames": {
+              "$ref": "#/components/schemas/RatingFormat"
+            },
+            "title": "Ratings",
+            "type": "object"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the player's city and region setting hides it from you, or when the player gave none.",
+            "title": "Region"
           }
         },
         "required": [
           "code",
-          "display_name"
+          "display_name",
+          "city",
+          "region",
+          "ratings"
         ],
         "title": "PlayerSearchResult",
         "type": "object"
@@ -4385,7 +4423,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's city and region on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. At private the player is also in no ranking with a region or city."
+            "description": "Who may see the player's city and region on their profile and in player search results: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. At private the player is also in no ranking with a region or city."
           },
           "division_ranking_visibility": {
             "anyOf": [
@@ -4511,7 +4549,7 @@
           },
           "city_region_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's city and region on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. At private the player is also in no ranking with a region or city."
+            "description": "Who may see the player's city and region on their profile and in player search results: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. At private the player is also in no ranking with a region or city."
           },
           "division_ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -11959,7 +11997,7 @@
     },
     "/api/v1/players/search": {
       "get": {
-        "description": "Find players by the start of a word in their display name.\n\nFor picking an opponent or partner. Players whose Account is inactive\nnever appear, nor does a player whose privacy.search_visibility is\nprivate, to anyone, the player included. Every player aged 13 to 17\nstarts private. A player left out can still be named in a match by\nOPEN Code. Limited per Account to 30 searches a minute and 300 a\nday; past that the answer is 429 with a Retry-After header.",
+        "description": "Find players by the start of a word in their display name.\n\nFor picking an opponent or partner. Players whose Account is inactive\nnever appear, nor does a player whose privacy.search_visibility is\nprivate, to anyone, the player included. Every player aged 13 to 17\nstarts private. A player left out can still be named in a match by\nOPEN Code. Limited per Account to 30 searches a minute and 300 a\nday; past that the answer is 429 with a Retry-After header.\n\nEach result carries the player's city and region and current singles\nand doubles ratings only while the player's own settings show them to\nyou, exactly as their profile and rating lookup do (your own result\nalso has your doubles category ratings). A player who joined at 13 to 17\nshows neither, at 18 too, until they change those settings. Each\nrating comes with its reliability: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage.",
         "operationId": "search_players",
         "parameters": [
           {

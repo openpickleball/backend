@@ -107,8 +107,9 @@ _AGE_GROUP_VISIBILITY = (
 )
 
 _CITY_REGION_VISIBILITY = (
-    "Who may see the player's city and region on their profile: signed_in "
-    "for any signed-in player, private for only the player. A player who "
+    "Who may see the player's city and region on their profile and in "
+    "player search results: signed_in for any signed-in player, private for "
+    "only the player. A player who "
     "joined at 13 to 17 starts with private and keeps it at 18 until they "
     "change it. Only the player can change it, and not to signed_in while "
     "name_format_locked is true (the player is 13 to 17). Changing it to "
