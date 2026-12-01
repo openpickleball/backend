@@ -48,6 +48,7 @@ from apps.accounts.sessions import (
 )
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
+from apps.notifications.subscriptions import follow_session_key
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -145,6 +146,7 @@ class ChangePasswordView(BaseChangePasswordView):
             method = (
                 "change" if self.input.cleaned_data.get("current_password") else "set"
             )
+            old_key = request.session.session_key
             response: HttpResponse = super().post(request, *args, **kwargs)
             record_event(
                 action=AuditAction.PASSWORD_CHANGE,
@@ -152,6 +154,9 @@ class ChangePasswordView(BaseChangePasswordView):
                 target=account,
                 after={"method": method},
             )
+            # The change cycles this session's key: its push subscription
+            # follows, before the old key's row ends with the others.
+            follow_session_key(account.pk, old_key, request.session.session_key)
             end_other_sessions(request, account)
         return response
 

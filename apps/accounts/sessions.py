@@ -225,16 +225,26 @@ def end_other_sessions(request: "HttpRequest", account: "_User") -> None:
 
     Only sessions with a ``UserSession`` row: one made before user
     sessions were installed has none. A password change also ends those,
-    through Django's session auth hash.
+    through Django's session auth hash. The push subscriptions the ended
+    sessions registered are deleted (ADR 0075): only a timeout keeps one.
     """
-    allauth_sessions.end_other_sessions(request, account)
+    others = [
+        row
+        for row in UserSession.objects.filter(user_id=account.pk)
+        if not row.is_current()
+    ]
+    # Not a timeout, so the push subscriptions they registered go too
+    # (ADR 0075).
+    delete_for_sessions([row.session_key for row in others])
+    allauth_sessions.end_sessions(request, others)
 
 
 def end_all_sessions(request: "HttpRequest", account: "_User") -> None:
-    """End every session of ``account`` that has a ``UserSession`` row."""
-    allauth_sessions.end_sessions(
-        request, list(UserSession.objects.filter(user_id=account.pk))
-    )
+    """End every session of ``account`` that has a ``UserSession`` row, and
+    delete the push subscriptions they registered (ADR 0075)."""
+    rows = list(UserSession.objects.filter(user_id=account.pk))
+    delete_for_sessions([row.session_key for row in rows])
+    allauth_sessions.end_sessions(request, rows)
 
 
 def end_sessions_after_password_change(

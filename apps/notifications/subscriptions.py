@@ -208,3 +208,27 @@ def delete_for_sessions(session_keys: list[str]) -> None:
     keys = [key for key in session_keys if key]
     if keys:
         PushSubscription.objects.filter(session__session_key__in=keys).delete()
+
+
+def follow_session_key(
+    account_id: int, old_key: str | None, new_key: str | None
+) -> None:
+    """Keep the device's subscriptions linked when its session key changes.
+
+    A password change cycles the session key, and allauth makes a new
+    ``UserSession`` row for the new key; the old row is then ended with
+    the other sessions. The subscriptions the old key registered move to
+    the new row first, so signing out of the device still deletes them.
+    """
+    if not old_key or not new_key or old_key == new_key:
+        return
+    row = (
+        UserSession.objects.filter(user_id=account_id, session_key=new_key)
+        .order_by("pk")
+        .first()
+    )
+    if row is None:
+        return
+    PushSubscription.objects.filter(
+        account_id=account_id, session__session_key=old_key
+    ).update(session=row)
