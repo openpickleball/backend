@@ -6,20 +6,80 @@ model. This module runs after it (``apps.partners`` follows
 
 The client secret is shown only on the add form, as the generated value
 to copy before saving; it is stored hashed and never shown again.
-Approval and the Scope Set are read-only: #29's service changes them.
+Approval, the Scope Set, and the rest of the review state are read-only:
+six actions change them through the approval service
+(``apps.partners.approval``, #29), each with a typed reason, shown only
+to an Account with ``partners.review_partnerapplication``.
 """
 
-from django.contrib import admin
+from collections.abc import Callable
+from typing import Any
+
+from django import forms
+from django.contrib import admin, messages
+from django.db.models import QuerySet
 from django.http import HttpRequest
 from oauth2_provider.admin import ApplicationAdmin
 
 from apps.audit.admin_access import AccessAuditAdminMixin
-from apps.partners.models import OrganizerApplicationGrant, PartnerApplication
+from apps.audit.admin_actions import ReasonActionForm, action_reason, reason_problem
+from apps.audit.admin_audit import audited_by_service
+from apps.partners.approval import (
+    ApprovalOutcome,
+    ApprovalRefused,
+    NotAllowedToReview,
+    approval_problem,
+    approve_application,
+    reject_application,
+    revoke_application,
+    set_scope_set,
+    suspend_application,
+    unsuspend_application,
+)
+from apps.partners.models import (
+    REVIEW_PERMISSION,
+    OrganizerApplicationGrant,
+    PartnerApplication,
+)
+from apps.partners.scopes import ScopeSet
 
 # Every secret is hashed (a check constraint), so the choice is never shown.
 _ALWAYS_EXCLUDED: tuple[str, ...] = ("hash_client_secret",)
 
+# Fixed texts, never a submitted value or an application's name.
+BLANK_REVIEW_REASON = "Give a reason to review partner applications."
+SCOPE_SET_PROBLEM = "Choose the Scope Set: read only or submitter."
+MEETS_RULES = "Meets the approval rules (the sandbox check comes with #74)."
+_GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
+
 admin.site.unregister(PartnerApplication)
+
+
+class PartnerApplicationActionForm(ReasonActionForm):
+    """The reason, plus the Scope Set for approve and set Scope Set.
+
+    Not required or checked here (an invalid action form makes Django say
+    only "No action selected."): those two actions check it.
+    """
+
+    # A select, but a plain text field, so a posted value outside the
+    # choices reaches the action's own check (and its warning).
+    scope_set = forms.CharField(
+        required=False,
+        label="Scope Set:",
+        widget=forms.Select(
+            choices=[
+                ("", "---------"),
+                *[(value, label) for value, label in ScopeSet.choices if value],
+            ]
+        ),
+    )
+
+
+def _scope_set(request: HttpRequest) -> str | None:
+    """The posted Scope Set, or None when blank or not one of the two."""
+    raw = request.POST.get("scope_set", "")
+    return raw if isinstance(raw, str) and raw in _GRANTED else None
 
 
 @admin.register(PartnerApplication)
@@ -34,9 +94,13 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "is_sandbox",
         "approved_at",
         "scope_set",
+        "suspended_at",
+        "revoked_at",
     )
     list_filter = (
         "is_sandbox",
+        "requested_scope_set",
+        "scope_set",
         "client_type",
         "authorization_grant_type",
         "registration_source",
@@ -48,10 +112,27 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     readonly_fields = (
         "registration_source",
         "cimd_expires_at",
+        "is_sandbox",
+        "sharing_rules_accepted_at",
+        "approval_check",
         "approved_at",
         "approved_by",
         "scope_set",
+        "first_approved_at",
+        "first_approved_by",
+        "first_approved_scope_set",
+        "suspended_at",
+        "revoked_at",
     )
+    actions = (
+        "approve_selected",
+        "reject_selected",
+        "suspend_selected",
+        "unsuspend_selected",
+        "revoke_selected",
+        "set_scope_set_selected",
+    )
+    action_form = PartnerApplicationActionForm
 
     def get_exclude(
         self, request: HttpRequest, obj: PartnerApplication | None = None
@@ -60,6 +141,154 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             return _ALWAYS_EXCLUDED
         # A saved secret is a hash: never shown, and not replaced here.
         return (*_ALWAYS_EXCLUDED, "client_secret")
+
+    def has_review_permission(self, request: HttpRequest) -> bool:
+        """Django shows an action marked ``permissions=["review"]`` only
+        when this is True. The service checks the actor again."""
+        return request.user.has_perm(REVIEW_PERMISSION)
+
+    @admin.display(description="Approval check")
+    def approval_check(self, application: PartnerApplication) -> str:
+        """The approval rules for the requested Scope Set, as fixed text."""
+        if application.pk is None:
+            return "-"
+        problem = approval_problem(application, application.requested_scope_set)
+        return MEETS_RULES if problem is None else problem
+
+    @audited_by_service
+    @admin.action(
+        permissions=["review"],
+        description="Approve selected (first approval for a platform)",
+    )
+    def approve_selected(
+        self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
+    ) -> None:
+        scope_set = _scope_set(request)
+        if scope_set is None:
+            self.message_user(request, SCOPE_SET_PROBLEM, level=messages.WARNING)
+            return
+        outcomes = self._apply(
+            request,
+            queryset,
+            lambda app, actor, reason: approve_application(
+                app, actor=actor, scope_set=scope_set, reason=reason
+            ),
+        )
+        approved = outcomes.count(ApprovalOutcome.APPROVED)
+        first = outcomes.count(ApprovalOutcome.FIRST_RECORDED)
+        if first:
+            self.message_user(
+                request,
+                f"{first} first approval(s) recorded. A second moderator must approve.",
+            )
+        if approved:
+            self.message_user(request, f"{approved} application(s) approved.")
+
+    @audited_by_service
+    @admin.action(permissions=["review"], description="Reject selected")
+    def reject_selected(
+        self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
+    ) -> None:
+        self._apply_and_count(request, queryset, reject_application, "rejected")
+
+    @audited_by_service
+    @admin.action(
+        permissions=["review"], description="Suspend selected (ends their tokens)"
+    )
+    def suspend_selected(
+        self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
+    ) -> None:
+        self._apply_and_count(request, queryset, suspend_application, "suspended")
+
+    @audited_by_service
+    @admin.action(permissions=["review"], description="Unsuspend selected")
+    def unsuspend_selected(
+        self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
+    ) -> None:
+        self._apply_and_count(request, queryset, unsuspend_application, "unsuspended")
+
+    @audited_by_service
+    @admin.action(
+        permissions=["review"],
+        description="Revoke selected for good (ends their tokens)",
+    )
+    def revoke_selected(
+        self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
+    ) -> None:
+        self._apply_and_count(request, queryset, revoke_application, "revoked")
+
+    @audited_by_service
+    @admin.action(permissions=["review"], description="Set Scope Set of selected")
+    def set_scope_set_selected(
+        self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
+    ) -> None:
+        scope_set = _scope_set(request)
+        if scope_set is None:
+            self.message_user(request, SCOPE_SET_PROBLEM, level=messages.WARNING)
+            return
+        changed = self._apply(
+            request,
+            queryset,
+            lambda app, actor, reason: set_scope_set(
+                app, actor=actor, scope_set=scope_set, reason=reason
+            ),
+        )
+        count = changed.count(True)
+        if count:
+            self.message_user(request, f"Scope Set changed on {count} application(s).")
+
+    def _apply_and_count(
+        self,
+        request: HttpRequest,
+        queryset: QuerySet[PartnerApplication],
+        change: Callable[..., bool],
+        done: str,
+    ) -> None:
+        results = self._apply(
+            request,
+            queryset,
+            lambda app, actor, reason: change(app, actor=actor, reason=reason),
+        )
+        count = results.count(True)
+        if count:
+            self.message_user(request, f"{count} application(s) {done}.")
+
+    def _apply(
+        self,
+        request: HttpRequest,
+        queryset: QuerySet[PartnerApplication],
+        change: Callable[[PartnerApplication, Any, str], Any],
+    ) -> list[Any]:
+        """Run ``change`` on each selected application, in pk order, and
+        return its results. Each refusal is a warning by client id with
+        fixed text; the rest of the selection goes through."""
+        reason = action_reason(request)
+        problem = reason_problem(reason, BLANK_REVIEW_REASON)
+        if problem is not None:
+            self.message_user(request, problem, level=messages.WARNING)
+            return []
+        results: list[Any] = []
+        for application in queryset.order_by("pk"):
+            try:
+                results.append(change(application, request.user, reason))
+            except NotAllowedToReview:
+                self._warn(request, application, "you may not review it.")
+            except ApprovalRefused as refused:
+                self._warn(request, application, str(refused))
+            except PartnerApplication.DoesNotExist:
+                # Deleted after the action loaded it.
+                self._warn(request, application, "it no longer exists.")
+        return results
+
+    def _warn(
+        self, request: HttpRequest, application: PartnerApplication, why: str
+    ) -> None:
+        # The client id only: the name may name a person.
+        self.message_user(
+            request,
+            f"{application.client_id} was not changed: {why}",
+            level=messages.WARNING,
+        )
 
 
 @admin.register(OrganizerApplicationGrant)
