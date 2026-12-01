@@ -82,6 +82,9 @@ def test_privacy_fields_are_exactly_the_settings_and_name_format() -> None:
         "gender_division_visibility",
         "age_group_visibility",
         "search_visibility",
+        "ranking_visibility",
+        "area_ranking_visibility",
+        "division_ranking_visibility",
     )
 
 

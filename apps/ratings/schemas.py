@@ -24,18 +24,27 @@ records and head-to-head record (issue #56): plain counts of counted
 matches, with no rating and no rating format. A Private player shows as
 ``ParticipantOut`` with no code, as in a match (ADR 0015).
 
+``RankingQuery`` and ``RankingOut`` are a player ranking (issue #259,
+ADR 0074): OPEN Codes, display names, and ratings with their reliability
+only, no row id, no match, and no count.
+
 ``RatingStatusOut`` is the public rating status (#140, ADR 0069): times,
 an age, and versions only, never a rating or a code.
 """
 
 from datetime import date, datetime
-from typing import Final, Literal
+from typing import Annotated, Final, Literal
 
+from django.conf import settings
 from ninja import Field, Schema
+from pydantic import BeforeValidator, ValidationInfo, field_validator
+from pydantic_core import PydanticCustomError
 
 from apps.matches.models import RatingFormat
 from apps.matches.schemas import ParticipantOut
+from apps.players.models import has_refused_character
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
+from apps.ratings.rankings import Area, RankingPage
 from apps.ratings.records import HeadToHead, PartnerRecord, RecordCounts
 from apps.ratings.stats import SHARED_KEYS, FormatStats
 
@@ -428,4 +437,187 @@ class RatingStatusOut(Schema):
             "The engine config version of the last full replay. Null before "
             "the first replay."
         )
+    )
+
+
+# Player rankings (issue #259, ADR 0074; leaving them, #322, ADR 0077).
+
+_AREA_MAX_LENGTH = 100
+_RANKING_NOTE = (
+    "Ratings are provisional between replays of the ledger: each entry's "
+    "provisional says whether its rating holds live updates not yet "
+    "replayed, and a page can shift while live updates and replays land. "
+    "The OPEN standard requires any app that shows an OPEN rating to show "
+    "its reliability next to it. Every rating is a demonstration rating "
+    "while the rating engine is a demonstration package."
+)
+
+
+def _area_text(value: object) -> object:
+    """Strip a region or city, with fixed messages only (never the value)."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise PydanticCustomError("string_type", "Enter the area as text.")
+    text = value.strip()
+    # Postgres refuses a NUL in a query parameter, which would be a 500.
+    if has_refused_character(text):
+        raise PydanticCustomError(
+            "invalid_characters", "The area has a character not allowed."
+        )
+    if not text:
+        raise PydanticCustomError("blank", "Enter the area, or leave it out.")
+    if len(text) > _AREA_MAX_LENGTH:
+        raise PydanticCustomError(
+            "too_long", f"Enter at most {_AREA_MAX_LENGTH} characters."
+        )
+    return text
+
+
+AreaText = Annotated[
+    str | None,
+    BeforeValidator(_area_text),
+    Field(json_schema_extra={"minLength": 1, "maxLength": _AREA_MAX_LENGTH}),
+]
+
+
+class RankingQuery(Schema):
+    """Which ranking, which area, and which page."""
+
+    rating_format: RatingFormat = Field(
+        description="The rating format to rank. Ratings in different formats "
+        "are not compared."
+    )
+    region: AreaText = Field(
+        None,
+        description="Only players whose region is this, ignoring case and "
+        "spaces at each end, and who show their city and region to signed-in "
+        "players. Leave it out for the ranking with no area.",
+    )
+    city: AreaText = Field(
+        None,
+        description="Only players whose city is this too, matched like the "
+        "region. Needs region.",
+    )
+    limit: int | None = Field(
+        None,
+        ge=1,
+        description="How many entries to return: 1 to the page size (25 by "
+        "default), which is also what leaving it out gives.",
+    )
+    offset: int = Field(
+        0,
+        ge=0,
+        validate_default=True,
+        description="How many entries to skip. offset plus limit may not pass "
+        "the ranking's depth (100 by default): no ranking lists more.",
+    )
+
+    @field_validator("city")
+    @classmethod
+    def _city_needs_region(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is not None and info.data.get("region") is None:
+            raise PydanticCustomError("region_required", "Give a region with the city.")
+        return value
+
+    @field_validator("limit")
+    @classmethod
+    def _limit_within_page(cls, value: int | None) -> int | None:
+        if value is not None and value > settings.RANKING_PAGE_SIZE:
+            raise PydanticCustomError(
+                "too_large", "Ask for at most the page size of entries."
+            )
+        return value
+
+    @field_validator("offset")
+    @classmethod
+    def _within_depth(cls, value: int, info: ValidationInfo) -> int:
+        limit = info.data.get("limit") or settings.RANKING_PAGE_SIZE
+        if value + limit > settings.RANKING_DEPTH:
+            raise PydanticCustomError(
+                "too_deep", "offset plus limit passes the ranking's depth."
+            )
+        return value
+
+    def area(self) -> Area | None:
+        """The area filter, or None for the ranking with no area."""
+        if self.region is None:
+            return None
+        return Area(region=self.region, city=self.city)
+
+    def page_size(self) -> int:
+        """``limit``, or the page size when none is given."""
+        return self.limit or settings.RANKING_PAGE_SIZE
+
+
+class RankingEntryOut(Schema):
+    """One player's place in a ranking, with the rating and its reliability."""
+
+    rank: int = Field(
+        description="The player's place among the players this ranking may "
+        "show, not among all rated players. Exactly equal ratings share a "
+        "rank (1, 2, 2, 4)."
+    )
+    code: str = Field(description="The player's OPEN Code.")
+    display_name: str = Field(description="The player's display name.")
+    rating: float = Field(description="The rating, as the engine gave it.")
+    reliability: float = Field(description=_RELIABILITY)
+    imported_reliability: float | None = Field(description=_IMPORTED_RELIABILITY)
+    established: bool = Field(description=_ESTABLISHED)
+    provisional: bool = Field(description=_PROVISIONAL)
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+
+
+class RankingOut(Schema):
+    """One page of a ranking: the established ratings in one rating format,
+    best first, optionally in one area. There is no total count.
+    """
+
+    rating_format: RatingFormat
+    region: str | None = Field(
+        description="The region filter as given, spaces at each end removed, or null."
+    )
+    city: str | None = Field(
+        description="The city filter as given, spaces at each end removed, or null."
+    )
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    as_of: date | None = Field(
+        description="The date the latest replay of the ledger rated as of; "
+        "null before any replay. " + _RANKING_NOTE
+    )
+    area_too_small: bool = Field(
+        description="True when the area has too few players to list (fewer "
+        "than 5 by default): entries is then empty. Always false with no area."
+    )
+    has_more: bool = Field(
+        description="True when more entries follow this page within the "
+        "ranking's depth."
+    )
+    entries: list[RankingEntryOut]
+
+
+def ranking_out(query: RankingQuery, page: RankingPage) -> RankingOut:
+    """``page`` of the ranking ``query`` asked for, as the response."""
+    return RankingOut(
+        rating_format=query.rating_format,
+        region=query.region,
+        city=query.city,
+        demonstration=DEMONSTRATION_RATINGS,
+        as_of=page.as_of,
+        area_too_small=page.area_too_small,
+        has_more=page.has_more,
+        entries=[
+            RankingEntryOut(
+                rank=entry.rank,
+                code=entry.state.player.public_code,
+                display_name=entry.state.player.display_name,
+                rating=entry.state.rating,
+                reliability=entry.state.reliability,
+                imported_reliability=entry.state.imported_reliability,
+                established=entry.state.established,
+                provisional=entry.state.provisional,
+                demonstration=DEMONSTRATION_RATINGS,
+            )
+            for entry in page.entries
+        ],
     )

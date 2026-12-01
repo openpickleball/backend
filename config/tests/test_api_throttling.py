@@ -38,6 +38,7 @@ from apps.exports.api import DataExportThrottle
 from apps.partners.auth import PartnerAuth
 from apps.partners.scopes import Scope
 from apps.players.api import SearchThrottle
+from apps.ratings.api import RankingThrottle
 from config.api import OpenNinjaAPI, api
 from config.auth import account_auth
 from config.throttling import (
@@ -62,6 +63,7 @@ OWN_THROTTLE_OPERATIONS = {
     "request_data_export",
     "invite_organizer_member",
     "invite_club_admin",
+    "list_rankings",
 }
 THROTTLED = {"code": "throttled", "message": "Too many requests.", "errors": []}
 
@@ -191,6 +193,14 @@ def test_search_has_only_its_own_throttle() -> None:
 
     assert len(operation.throttle_objects) == 1
     assert isinstance(operation.throttle_objects[0], SearchThrottle)
+    assert not isinstance(operation.throttle_objects[0], AccountThrottle)
+
+
+def test_rankings_have_only_their_own_throttle() -> None:
+    operation = _by_id()["list_rankings"]
+
+    assert len(operation.throttle_objects) == 1
+    assert isinstance(operation.throttle_objects[0], RankingThrottle)
     assert not isinstance(operation.throttle_objects[0], AccountThrottle)
 
 

@@ -25,7 +25,7 @@ A band derived from a Player's birth year and month, shown in their place: `18+`
 _Avoid_: age, birthdate.
 
 **Privacy Setting**:
-A Player's choice of who sees one of their other profile details (city and region, match history, rating history, stats, home club, gender division, Age Group) or their current Ratings: every active signed-in Account, or only the player. While the player's own Account is inactive, nobody sees them. The current Ratings setting cannot be narrowed, and a player aged 13 to 17 cannot widen it (ADR 0031). One setting hides no detail: the search setting decides whether the player appears in player search at all ("only the player" leaves them out for everyone; they can still be named in a Match by OPEN Code). A player aged 13 to 17 starts out of search and cannot widen the search or the city and region setting before 18 (ADR 0018). Display Name has no Privacy Setting (ADR 0002). Backend: the `*_visibility` fields of `players.PlayerPrivacy`.
+A Player's choice of who sees one of their other profile details (city and region, match history, rating history, stats, home club, gender division, Age Group) or their current Ratings: every active signed-in Account, or only the player. While the player's own Account is inactive, nobody sees them. The current Ratings setting cannot be narrowed, and a player aged 13 to 17 cannot widen it (ADR 0031). One setting hides no detail: the search setting decides whether the player appears in player search at all ("only the player" leaves them out for everyone; they can still be named in a Match by OPEN Code). A player aged 13 to 17 starts out of search and cannot widen the search or the city and region setting before 18 (ADR 0018). Three more hide no detail either: the ranking settings decide which Rankings the player appears in (any Ranking, area Rankings, and men's and women's doubles Rankings); leaving one changes no Rating and hides no Match (ADR 0077). Display Name has no Privacy Setting (ADR 0002). Backend: the `*_visibility` fields of `players.PlayerPrivacy`.
 _Avoid_: visibility flag, opt-out.
 
 **Gender Division**:
@@ -173,6 +173,10 @@ How uncertain a Rating is. Grows with inactivity and shrinks with play. Engine: 
 
 **Reliability**:
 A 0 to 100% score shown with every Rating, earned through OPEN matches, opponent and partner variety, and recent play. It cannot be chosen or converted from another system. Engine: `reliability()`, `PlayerSummary.reliability`. Backend: `reliability` on `ratings.RatingState` and `ratings.RatingHistory`.
+
+**Ranking**:
+A list of the established current Ratings in one Rating Format, best first, optionally in one region and city, shown to signed-in Accounts with each player's OPEN Code, Display Name, and Reliability (ADR 0074). Ranks count only the players shown. A player appears only while their current Ratings are shown to signed-in players and they have not left that kind of Ranking with its Privacy Setting (ADR 0077), so a player aged 13 to 17 never appears. It sorts the engine's stored values and computes nothing. Backend: `GET /api/v1/rankings`, `apps.ratings.rankings`.
+_Avoid_: leaderboard, ladder, standings.
 
 **Seed**:
 A Player's starting Rating before any OPEN matches, either provisional or imported from an External Rating Snapshot.

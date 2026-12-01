@@ -118,9 +118,10 @@ def minor_turning_18(monkeypatch: pytest.MonkeyPatch) -> Player:
 
 
 def test_the_setting_comes_after_the_earlier_settings() -> None:
-    assert PRIVACY_SETTINGS[-1] == SEARCH_SETTING
-    assert PlayerPrivacy.SETTINGS[-1] == SEARCH_SETTING
-    assert PRIVACY_SETTINGS[:-1] == (
+    # The ranking settings (#322) come after it.
+    assert PRIVACY_SETTINGS[8] == SEARCH_SETTING
+    assert PlayerPrivacy.SETTINGS[8] == SEARCH_SETTING
+    assert PRIVACY_SETTINGS[:8] == (
         "city_region_visibility",
         "match_history_visibility",
         "rating_history_visibility",

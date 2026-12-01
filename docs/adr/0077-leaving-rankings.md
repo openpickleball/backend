@@ -6,7 +6,9 @@
 
 This record answers issue #322. It was drafted with options and a recommendation for each decision. The maintainer decided the open questions on PR #414: take the recommendations, with men's and women's doubles rankings in by default for adults (out for players aged 13 to 17, and nothing widens at 18), every existing player starting out, a player who left a ranking still seeing their own would-be position (to themselves only), and club rankings left to a later issue. Each decision below keeps its options and tradeoffs, and "Decisions on the open questions" at the end lists the answers.
 
-It builds on the recommendations of ADR 0074 (player rankings, #259), which is still Proposed. The decisions here apply once ADR 0074's ranking design is accepted. Where ADR 0074's owner decisions differ from its recommendations (who appears, which formats, area rankings, caching, "my position"), the matching parts of this record change with them. This record does not amend ADR 0074.
+It builds on ADR 0074 (player rankings, #259), which the project owner accepted on 2026-11-30 with every recommendation. Where ADR 0074's owner decisions differ from what this record assumed (who appears, which formats, area rankings, caching, "my position"), the matching parts of this record change with them. This record does not amend ADR 0074.
+
+**Amended 2026-11-30, when ADR 0074 was accepted.** ADR 0074's owner decision 1 adds no "my position" field for now. Decision 10 below already applies "only once ADR 0074 adds a 'my position' field", so under the rule above no would-be position ships: a player who left a ranking sees the list as everyone else does, without themselves. If a later decision adds a "my position" field, decision 10 applies to it as written. Every other decision here holds as written, and rankings and these settings ship together (ADR 0074 decision 2).
 
 ## Context
 
@@ -91,7 +93,7 @@ Leaving a ranking changes nothing else:
 
 - **No rating changes.** The settings are not an engine input. Replays and live updates ignore them, so the Ledger replays the same, and replay provenance is unchanged (hard rules 2, 3, and 4).
 - **No match is hidden.** Matches, match history, and other players' ratings and histories show exactly as before. The ranking just skips the player.
-- **The player still sees their own place.** A player who left a ranking can still see where they would stand in it, to themselves only (decision 10).
+- **The player still sees their own place.** A player who left a ranking can still see where they would stand in it, to themselves only (decision 10), once a "my position" field exists; none does for now (see the amendment at the top).
 - **The rating lookup is unchanged.** A player out of every ranking still has their current ratings shown to signed-in Accounts through the lookup, per `rating_visibility` (ADR 0031). A `doubles_women` rating there still shows the division. Leaving division rankings removes the bulk list, not the single lookup.
 - **The city and region are unchanged.** `area_ranking_visibility` at "Only me" keeps the player out of area lists, while `city_region_visibility` still shows the city and region on the profile. A player who hides `city_region_visibility` is already out of area rankings (ADR 0074 decision 3), whatever `area_ranking_visibility` says.
 - **Rank numbers of others shift.** Ranks are among shown players only, with no total count (ADR 0074 decision 7), so a player who leaves leaves no gap. Others move up one place, so a single list does not show where a player was. Anyone who compares two copies of a list over time can still see a name go. In an area ranking near ADR 0074's minimum size (5), one player leaving can empty the whole list.
@@ -176,7 +178,7 @@ Decision: club rankings are left to a later issue, which decides their setting b
 - The MCP tool and any later partner ranking honor them through the same function.
 - A change takes effect on the next request. A later ranking cache must be cleared on every change to an input the function reads, Account deletion and deactivation included.
 - Rankings ship with these settings or after them, never before, so no adult is ever listed without a way out.
-- A player who left a ranking still sees their own would-be position, to themselves only, once ADR 0074 adds one.
+- A player who left a ranking still sees their own would-be position, to themselves only, once ADR 0074 adds one. ADR 0074's owner decision 1 adds none for now, so none ships (see the amendment at the top).
 - Club rankings, and any setting for them, wait for a later issue.
 
 ## Cost
@@ -232,4 +234,4 @@ The maintainer decided these on PR #414.
 9. **Caching.** A change takes effect on the next request. Any later ranking cache is cleared on every change to an input the eligibility function reads, Account deletion and deactivation included, and ranking responses carry `Cache-Control: no-store`.
 10. **Partners.** The MCP tool and every later partner path honor these settings through the same function, with no partner-only setting.
 11. **Club rankings.** Left to a later issue (decision 11).
-12. **"My position."** A player who left a ranking still sees their own would-be position, to themselves only (decision 10).
+12. **"My position."** A player who left a ranking still sees their own would-be position, to themselves only (decision 10), once ADR 0074 adds a "my position" field. ADR 0074's owner decision 1 (2026-11-30) adds none for now, so none ships.

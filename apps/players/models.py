@@ -119,8 +119,12 @@ ENCRYPTED_CHECKED_FIELDS = (*BIRTH_FIELDS, *ENCRYPTED_TEXT_FIELDS)
 # ``gender_division_visibility`` and ``age_group_visibility`` the gender
 # division and age group on the profile (#404). ``search_visibility``
 # decides whether the player appears in player search at all (#323): it
-# hides no detail, but is a visibility level like the rest. Each later
-# setting is added at the end, so the earlier order is kept.
+# hides no detail, but is a visibility level like the rest. The three
+# ranking settings (#322, ADR 0077) decide which rankings the player
+# appears in: ``ranking_visibility`` is the main switch for every ranking,
+# ``area_ranking_visibility`` covers rankings with an area filter, and
+# ``division_ranking_visibility`` the men's and women's doubles rankings.
+# Each later setting is added at the end, so the earlier order is kept.
 PRIVACY_SETTINGS = (
     "city_region_visibility",
     "match_history_visibility",
@@ -131,6 +135,9 @@ PRIVACY_SETTINGS = (
     "gender_division_visibility",
     "age_group_visibility",
     "search_visibility",
+    "ranking_visibility",
+    "area_ranking_visibility",
+    "division_ranking_visibility",
 )
 # Every field ``update_privacy()`` changes: the visibility settings, and
 # how the last name is shown in the display name (issue #354, ADR 0062).
@@ -528,7 +535,9 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     ``create_player()`` fails closed; ``create_player()`` sets it for an
     adult. ``search_visibility`` (#323) decides whether the player appears
     in player search; it and ``city_region_visibility`` cannot be widened
-    while the player is 13 to 17 (``update_privacy``).
+    while the player is 13 to 17 (``update_privacy``). The three ranking
+    settings (#322, ADR 0077) are read only by
+    ``apps.ratings.rankings.ranking_candidates``.
     """
 
     SETTINGS: ClassVar[tuple[str, ...]] = PRIVACY_SETTINGS
@@ -603,6 +612,36 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     # default is private, so a row made outside ``create_player()`` fails
     # closed; ``create_player()`` sets it for an adult.
     search_visibility = models.CharField(
+        max_length=16,
+        choices=Visibility,
+        default=Visibility.PRIVATE,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    # Which rankings the player appears in (issue #322, ADR 0077). Read
+    # only by ``apps.ratings.rankings.ranking_candidates``.
+    # ``ranking_visibility`` is the main switch: at ``PRIVATE`` the player
+    # is in no ranking, whatever the other two say. ``area_ranking_visibility``
+    # covers rankings with a region or city filter, and
+    # ``division_ranking_visibility`` the ``doubles_men`` and
+    # ``doubles_women`` rankings. Ordinary settings with no lock before 18:
+    # ``rating_visibility`` already keeps a player aged 13 to 17 out of
+    # every ranking. Leaving a ranking changes no rating and hides no
+    # match. Their model default is private, so a row made outside
+    # ``create_player()`` (and every row that existed before them) starts
+    # out of every ranking; ``create_player()`` sets them for an adult.
+    ranking_visibility = models.CharField(
+        max_length=16,
+        choices=Visibility,
+        default=Visibility.PRIVATE,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    area_ranking_visibility = models.CharField(
+        max_length=16,
+        choices=Visibility,
+        default=Visibility.PRIVATE,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    division_ranking_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
         default=Visibility.PRIVATE,

@@ -171,8 +171,9 @@ def create_player(
     and ``name_format`` ``first_last_initial`` ("First L."), so out of
     player search (issue #323); an older one starts with every setting
     ``SIGNED_IN``, ``rating_visibility``, ``gender_division_visibility``,
-    ``age_group_visibility``, and ``search_visibility`` included (their
-    model default is ``PRIVATE``), and ``name_format``
+    ``age_group_visibility``, ``search_visibility``, and the three ranking
+    settings (#322) included (their model default is ``PRIVATE``), and
+    ``name_format``
     ``full`` ("First Last"). Turning 18 later changes no setting.
     ``home_club`` is optional (issue #157): without one the new Player has
     none. Records no Audit Event: creating a Player changes no privacy

@@ -5,6 +5,7 @@
 - Amended by: issue #157, 2026-11-29 (the home club, and the first and last name from ADR 0062, are identifying personal data fields)
 - Amended by: [ADR 0080](0080-profile-age-group-and-gender-division.md) (a player's profile shows signed-in Accounts an age group, from the bands `18+`, `35+`, `50+`, and `65+`, and the gender division, each behind its own privacy setting)
 - Amended by: [ADR 0018](0018-player-search-by-display-name.md), amendment for issue #323 (a player aged 13 to 17 cannot widen the city and region setting before 18, and starts out of player search)
+- Amended by: [ADR 0074](0074-player-rankings.md) and [ADR 0077](0077-leaving-rankings.md) (player rankings show signed-in Accounts the OPEN Code, display name, and established rating of players who show their current Ratings, an area ranking shows who lives in a region or city, and a men's or women's doubles ranking shows divisions in bulk; three privacy settings let a player leave them)
 - Date: 2026-11-14
 
 ## Context

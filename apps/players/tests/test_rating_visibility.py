@@ -106,6 +106,9 @@ def test_the_setting_follows_the_earlier_privacy_settings() -> None:
         "gender_division_visibility",
         "age_group_visibility",
         "search_visibility",
+        "ranking_visibility",
+        "area_ranking_visibility",
+        "division_ranking_visibility",
     )
 
 

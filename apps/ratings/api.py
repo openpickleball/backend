@@ -1,5 +1,6 @@
-"""Rating endpoints at /api/v1/players/ (issues #53, #359, #56), and the
-public rating status at /api/v1/status/ (#140).
+"""Rating endpoints at /api/v1/players/ (issues #53, #359, #56), player
+rankings at /api/v1/rankings (#259), and the public rating status at
+/api/v1/status/ (#140).
 
 Every operation on ``router`` needs sign-in (``account_auth``) and shares
 the per-Account throttle of every signed-in operation
@@ -66,6 +67,15 @@ unknown or malformed code.
 Every rating comes with its reliability and ``demonstration: true``
 (``apps.ratings.schemas``).
 
+Player rankings (``list_rankings``, on ``rankings_router``, issue #259,
+ADR 0074, and #322, ADR 0077) list the established ratings in one rating
+format, best first, optionally in one region and city. Every candidate
+comes from ``apps.ratings.rankings.ranking_candidates``, the one
+eligibility function, which reads no age. Sign-in only, no partner path,
+its own per-Account throttle (``RankingThrottle``, from settings) in place
+of the Account throttle, a page size and depth from settings, and
+``Cache-Control: no-store``.
+
 The rating status (``status_ratings``, on ``status_router``) is public: no
 sign-in, only the per client IP throttle (``ClientIPThrottle``, ADR 0030),
 and ``Cache-Control: no-store``. It returns times, an age, and versions
@@ -89,7 +99,7 @@ from django.db.models import (
 from django.db.models.expressions import Combinable
 from django.http import Http404, HttpRequest
 from django.views.decorators.cache import never_cache
-from ninja import Router
+from ninja import Query, Router
 from ninja.decorators import decorate_view
 from ninja.pagination import paginate
 
@@ -102,6 +112,7 @@ from apps.public_ids.codes import CodeType
 from apps.ratings.freshness import rating_freshness
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
 from apps.ratings.pagination import VISIBLE_MATCH, RatingHistoryPagination
+from apps.ratings.rankings import ranking_page
 from apps.ratings.records import head_to_head, partner_records
 from apps.ratings.schemas import (
     DEMONSTRATION_RATINGS,
@@ -109,17 +120,28 @@ from apps.ratings.schemas import (
     PlayerPartnerStatsOut,
     PlayerRatingsOut,
     PlayerStatsOut,
+    RankingOut,
+    RankingQuery,
     RatingHistoryItemOut,
     RatingStatusOut,
     format_stats_out,
     head_to_head_out,
     partner_record_out,
+    ranking_out,
     rating_out,
 )
 from apps.ratings.stats import player_stats, rating_shown_to
 from config.api_errors import ErrorResponse
 from config.auth import account_auth
-from config.throttling import ClientIPThrottle, account_throttle
+from config.throttling import (
+    DAY,
+    MINUTE,
+    ClientIPThrottle,
+    FixedWindowThrottle,
+    Windows,
+    account_bucket,
+    account_throttle,
+)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -127,6 +149,34 @@ if TYPE_CHECKING:
 router = Router(tags=["ratings"], auth=account_auth, throttle=account_throttle)
 # Public: no sign-in, throttled per client IP only.
 status_router = Router(tags=["status"])
+# Player rankings at /api/v1/rankings (issue #259): sign-in, and the
+# operation's own throttle in place of the router's.
+rankings_router = Router(
+    tags=["rankings"], auth=account_auth, throttle=account_throttle
+)
+
+
+class RankingThrottle(FixedWindowThrottle):
+    """Per-Account limits on rankings: a minute and a day window (ADR 0074).
+
+    The rates come from ``API_RANKING_THROTTLE_PER_MINUTE`` and
+    ``API_RANKING_THROTTLE_PER_DAY``, read on each request. Counted by the
+    Account's primary key, never its email, like every API throttle. The
+    ranking operation passes it itself, so it replaces the router's
+    Account throttle: rankings never spend the Account's budget for other
+    operations, and the Account throttle never lets a scraper past these
+    tighter limits.
+    """
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return account_bucket(request)
+
+    def limits(self) -> Windows:
+        return (
+            ("minute", settings.API_RANKING_THROTTLE_PER_MINUTE, MINUTE),
+            ("day", settings.API_RANKING_THROTTLE_PER_DAY, DAY),
+        )
+
 
 PlayerCode = Annotated[str, PublicCodePath(CodeType.PLAYER)]
 
@@ -379,6 +429,48 @@ def get_player_head_to_head(
         player_out(opponent, viewer),
         head_to_head(player, opponent),
     )
+
+
+@rankings_router.get(
+    "",
+    response={200: RankingOut, 429: ErrorResponse},
+    operation_id="list_rankings",
+    throttle=RankingThrottle("rankings"),
+)
+@decorate_view(never_cache)
+def list_rankings(request: HttpRequest, query: Query[RankingQuery]) -> RankingOut:
+    """The established ratings in one rating format, best first.
+
+    Optionally only players in one region, or one city in a region, who
+    show their city and region to signed-in players. A player appears only
+    while their current ratings are shown to signed-in players, their
+    Account is active, they have not left rankings (privacy
+    ranking_visibility, and area_ranking_visibility for an area,
+    division_ranking_visibility for men's and women's doubles), and the
+    engine labels their rating established. Players aged 13 to 17 never
+    appear, and turning 18 adds no one: a player appears only once they
+    choose to show their current ratings. The viewer's own entry follows
+    the same rules. Ordered by rating, then reliability, then OPEN Code;
+    exactly equal ratings share a rank, and ranks count only the players
+    shown. No total count. An area with too few players lists no one.
+
+    Ratings are provisional between replays: each entry says whether its
+    rating holds live updates not yet replayed. The OPEN standard requires
+    any app that shows an OPEN rating to show its reliability next to it.
+    Every rating is a demonstration rating while the engine is a
+    demonstration package. Limited per Account (30 a minute and 300 a day
+    by default); past that the answer is 429 with a Retry-After header.
+    Not stored by clients: the answer is sent with Cache-Control: no-store.
+    """
+    page = ranking_page(
+        query.rating_format,
+        query.area(),
+        offset=query.offset,
+        limit=query.page_size(),
+        depth=settings.RANKING_DEPTH,
+        minimum=settings.RANKING_AREA_MINIMUM,
+    )
+    return ranking_out(query, page)
 
 
 @status_router.get(

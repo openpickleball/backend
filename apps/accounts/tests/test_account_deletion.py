@@ -133,6 +133,10 @@ def test_a_player_in_the_ledger_is_kept_with_its_personal_data_cleared() -> None
     assert privacy.age_group_visibility == Visibility.PRIVATE
     # Out of player search (issue #323).
     assert privacy.search_visibility == Visibility.PRIVATE
+    # Out of every ranking (issue #322).
+    assert privacy.ranking_visibility == Visibility.PRIVATE
+    assert privacy.area_ranking_visibility == Visibility.PRIVATE
+    assert privacy.division_ranking_visibility == Visibility.PRIVATE
     assert privacy.name_format == NameFormat.FIRST_LAST_INITIAL
     assert MatchParticipant.objects.filter(match=match, player=kept).exists()
 

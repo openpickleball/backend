@@ -6,6 +6,7 @@
 - Amended by: [ADR 0051](0051-player-data-export.md) (a data export request has its own day throttle, `API_DATA_EXPORT_THROTTLE_PER_DAY`, counting only requests with a recent reauthentication; one without counts against the Account throttle's windows)
 - Amended by: [ADR 0054](0054-organizer-self-service.md) (inviting an Organizer member has its own day throttle, `OrganizerInviteThrottle` from `API_ORGANIZER_INVITE_THROTTLE_PER_DAY`, in place of the Account throttle)
 - Amended by: [ADR 0055](0055-club-self-service.md) (inviting a Club admin has its own day throttle, `API_CLUB_INVITE_THROTTLE_PER_DAY`, in place of the Account throttle)
+- Amended by: [ADR 0074](0074-player-rankings.md) (player rankings have their own minute and day throttle, `RankingThrottle` from `API_RANKING_THROTTLE_PER_MINUTE` and `API_RANKING_THROTTLE_PER_DAY`, in place of the Account throttle)
 - Amended by: issue #119, 2026-11-29 (partner operations share a per Partner Application throttle, `API_PARTNER_THROTTLE_PER_MINUTE` and `API_PARTNER_THROTTLE_PER_DAY`)
 - Date: 2026-11-24
 
