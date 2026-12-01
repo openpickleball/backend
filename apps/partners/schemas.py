@@ -1,0 +1,275 @@
+"""The API's request and response schemas for self-serve Partner
+Applications (#430).
+
+No schema carries a row id. An application is named by its
+``client_id``, its owning Organizer by its OPEN Code. Only the
+registration's answer holds the client secret, once; no other schema
+does, and none names who reviewed the application or a pending first
+approval. Unknown keys are refused. Validation messages are fixed text
+and never repeat the submitted value.
+"""
+
+from datetime import datetime
+from typing import Any, Final
+
+from ninja import Field, Schema
+from pydantic import ConfigDict, field_validator
+from pydantic_core import PydanticCustomError
+
+from apps.accounts.validators import EMAIL_MAX_LENGTH
+from apps.clubs.invites import InvalidInviteEmail, normalized_invite_email
+from apps.clubs.verification_requests import NOTE_ALLOWED, has_refused_characters
+from apps.partners.models import PartnerApplication
+from apps.partners.registration import (
+    NAME_MAX_LENGTH,
+    NO_SCOPE_SET,
+    ORGANIZER_UNKNOWN,
+    PURPOSE_MAX_LENGTH,
+    REDIRECT_URIS_MAX,
+    redirect_uri,
+)
+from apps.partners.scopes import ScopeSet
+from apps.public_ids.codes import CodeType, normalize
+
+_TEXT = "Enter text."
+_NAME_REQUIRED = "Enter a name."
+_NAME_TOO_LONG = f"Keep the name to {NAME_MAX_LENGTH} characters or fewer."
+_PURPOSE_REQUIRED = "Say what the application is for."
+_PURPOSE_TOO_LONG = f"Keep the purpose to {PURPOSE_MAX_LENGTH} characters or fewer."
+_CONTROL_CHARACTER = "Remove control or invalid characters."
+_REDIRECT_URIS = (
+    f"Give at most {REDIRECT_URIS_MAX} redirect URIs as a list of https links."
+)
+_BAD_REDIRECT_URI = "Give an https redirect URI with no fragment."
+_REDIRECT_TWICE = "Name each redirect URI once."
+_SHARING_RULES = "Accept the sharing rules to register an application."
+_GRANTED: Final = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
+
+
+def _scope_set(value: object) -> ScopeSet:
+    if not isinstance(value, str) or value not in _GRANTED:
+        raise PydanticCustomError("scope_set", NO_SCOPE_SET)
+    return ScopeSet(value)
+
+
+def _text(
+    value: object,
+    *,
+    required: str,
+    too_long: str,
+    max_length: int,
+    allowed: frozenset[str] = frozenset(),
+) -> str:
+    if not isinstance(value, str):
+        raise PydanticCustomError("string_type", _TEXT)
+    value = value.strip()
+    if not value:
+        raise PydanticCustomError("required", required)
+    if len(value) > max_length:
+        raise PydanticCustomError("too_long", too_long)
+    if has_refused_characters(value, allowed):
+        raise PydanticCustomError("invalid_characters", _CONTROL_CHARACTER)
+    return value
+
+
+class PartnerApplicationRegisterIn(Schema):
+    """A new Partner Application, owned by the signed-in Account.
+
+    - ``name``: 1 to 255 characters after trimming, no control characters.
+      Shown to OPEN staff and to you.
+    - ``purpose``: what the application is for, 1 to 1000 characters,
+      line breaks and tabs allowed. Moderators read it.
+    - ``requested_scope_set``: ``read_only`` or ``submitter``. Approval
+      grants it or a narrower one.
+    - ``security_contact_email``: where OPEN writes about a security
+      problem with the application.
+    - ``redirect_uris``: optional, up to 10 https links with no fragment.
+      Tokens are issued with client credentials, which need none.
+    - ``organizer``: optional, the OPEN Code of a verified Organizer you
+      are an admin of, which then owns the application. Without one the
+      application is a platform, which acts only for Organizers that
+      grant it, and needs two moderators to approve it.
+    - ``sharing_rules_accepted``: must be ``true``: you accept OPEN's
+      partner sharing rules (no players aged 13 to 17, none whose data
+      was removed).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=NAME_MAX_LENGTH)
+    purpose: str = Field(max_length=PURPOSE_MAX_LENGTH)
+    requested_scope_set: ScopeSet
+    security_contact_email: str = Field(max_length=EMAIL_MAX_LENGTH)
+    redirect_uris: list[str] = Field(default_factory=list)
+    organizer: str | None = None
+    sharing_rules_accepted: bool
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _name(cls, value: object) -> str:
+        return _text(
+            value,
+            required=_NAME_REQUIRED,
+            too_long=_NAME_TOO_LONG,
+            max_length=NAME_MAX_LENGTH,
+        )
+
+    @field_validator("purpose", mode="before")
+    @classmethod
+    def _purpose(cls, value: object) -> str:
+        return _text(
+            value,
+            required=_PURPOSE_REQUIRED,
+            too_long=_PURPOSE_TOO_LONG,
+            max_length=PURPOSE_MAX_LENGTH,
+            allowed=NOTE_ALLOWED,
+        )
+
+    @field_validator("requested_scope_set", mode="before")
+    @classmethod
+    def _requested(cls, value: object) -> ScopeSet:
+        return _scope_set(value)
+
+    @field_validator("security_contact_email", mode="before")
+    @classmethod
+    def _email(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise PydanticCustomError("string_type", _TEXT)
+        try:
+            return normalized_invite_email(value)
+        except InvalidInviteEmail:
+            raise PydanticCustomError(
+                "invalid_email", str(InvalidInviteEmail())
+            ) from None
+
+    @field_validator("redirect_uris", mode="before")
+    @classmethod
+    def _redirect_uris(cls, value: object) -> list[str]:
+        if value is None:
+            return []
+        if not isinstance(value, list) or len(value) > REDIRECT_URIS_MAX:
+            raise PydanticCustomError("redirect_uris", _REDIRECT_URIS)
+        uris = []
+        for item in value:
+            uri = redirect_uri(item)
+            if uri is None:
+                raise PydanticCustomError("invalid_link", _BAD_REDIRECT_URI)
+            uris.append(uri)
+        if len(set(uris)) != len(uris):
+            raise PydanticCustomError("duplicate", _REDIRECT_TWICE)
+        return uris
+
+    @field_validator("organizer", mode="before")
+    @classmethod
+    def _organizer(cls, value: object) -> str | None:
+        """The canonical code. A malformed one gets the same fixed text as
+        an unknown one, or one you may not manage."""
+        if value is None:
+            return None
+        code = normalize(value, CodeType.ORGANIZER) if isinstance(value, str) else None
+        if code is None:
+            raise PydanticCustomError("invalid", ORGANIZER_UNKNOWN)
+        return code
+
+    @field_validator("sharing_rules_accepted", mode="before")
+    @classmethod
+    def _sharing_rules(cls, value: object) -> bool:
+        if value is not True:
+            raise PydanticCustomError("sharing_rules", _SHARING_RULES)
+        return True
+
+
+class ProductionRequestIn(Schema):
+    """A request for production access. ``requested_scope_set`` is
+    optional: leave it out to ask for the Scope Set already requested, or
+    give ``submitter`` to raise a ``read_only`` request (which goes back
+    to review). It never narrows the request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    requested_scope_set: ScopeSet | None = None
+
+    @field_validator("requested_scope_set", mode="before")
+    @classmethod
+    def _requested(cls, value: object) -> ScopeSet | None:
+        if value is None:
+            return None
+        return _scope_set(value)
+
+
+class PartnerApplicationOut(Schema):
+    """One of your Partner Applications. Never its secret, who reviewed
+    it, or a pending first approval.
+
+    ``organizer`` is the owning Organizer's OPEN Code, or null for a
+    platform. ``scope_set`` is the Scope Set it holds while approved
+    (empty before). ``approved`` is true while it may get tokens:
+    approved, not suspended, and not revoked. ``production_requested_at``
+    is when you asked for production access, while that request is open
+    (null otherwise). Tokens are issued only once a moderator approves it.
+    """
+
+    client_id: str
+    name: str
+    organizer: str | None
+    purpose: str
+    security_contact_email: str
+    redirect_uris: list[str]
+    requested_scope_set: ScopeSet
+    scope_set: ScopeSet
+    approved: bool
+    is_sandbox: bool
+    sharing_rules_accepted_at: datetime | None
+    production_requested_at: datetime | None
+    approved_at: datetime | None
+    suspended_at: datetime | None
+    revoked_at: datetime | None
+    created: datetime
+
+
+class PartnerApplicationRegisteredOut(PartnerApplicationOut):
+    """The new application, with its client secret. The secret is shown
+    only here, once: store it now. OPEN keeps only its hash and cannot
+    show it again."""
+
+    client_secret: str
+
+
+def application_out(
+    application: PartnerApplication, organizer_code: str | None
+) -> PartnerApplicationOut:
+    """The answer for ``application``; ``organizer_code`` is its owning
+    Organizer's OPEN Code."""
+    return PartnerApplicationOut(**_fields(application, organizer_code))
+
+
+def registered_out(
+    application: PartnerApplication, organizer_code: str | None, secret: str
+) -> PartnerApplicationRegisteredOut:
+    """The registration's answer, with the raw secret shown once."""
+    return PartnerApplicationRegisteredOut(
+        **_fields(application, organizer_code), client_secret=secret
+    )
+
+
+def _fields(
+    application: PartnerApplication, organizer_code: str | None
+) -> dict[str, Any]:
+    return {
+        "client_id": application.client_id,
+        "name": application.name,
+        "organizer": organizer_code,
+        "purpose": application.purpose,
+        "security_contact_email": application.security_contact_email,
+        "redirect_uris": application.redirect_uris.split(),
+        "requested_scope_set": application.requested_scope_set,
+        "scope_set": application.scope_set,
+        "approved": application.is_approved,
+        "is_sandbox": application.is_sandbox,
+        "sharing_rules_accepted_at": application.sharing_rules_accepted_at,
+        "production_requested_at": application.production_requested_at,
+        "approved_at": application.approved_at,
+        "suspended_at": application.suspended_at,
+        "revoked_at": application.revoked_at,
+        "created": application.created,
+    }
