@@ -54,6 +54,9 @@ class AuditAction(models.TextChoices):
     OAUTH_APP_APPROVE = "oauth_app.approve", "OAuth application approval"
     OAUTH_APP_REJECT = "oauth_app.reject", "OAuth application rejection"
     OAUTH_APP_REVOKE = "oauth_app.revoke", "OAuth application revocation"
+    OAUTH_APP_SUSPEND = "oauth_app.suspend", "OAuth application suspension"
+    OAUTH_APP_UNSUSPEND = "oauth_app.unsuspend", "OAuth application unsuspension"
+    OAUTH_APP_SCOPE_SET = "oauth_app.scope_set", "OAuth application Scope Set change"
     PRIVACY_CHANGE = "privacy.change", "Privacy setting change"
     PLAYER_PROFILE_CHANGE = "player.profile_change", "Player profile change"
     PLAYER_PERSONAL_DATA_VIEW = (
