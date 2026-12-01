@@ -1,6 +1,6 @@
 # 0078. Partner records and head-to-head records
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 
 This answers issue #56.

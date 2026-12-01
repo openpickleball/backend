@@ -1,6 +1,6 @@
 # 0072. One list of a player's own matches, filtered by states from their side
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 
 This answers issue #338.

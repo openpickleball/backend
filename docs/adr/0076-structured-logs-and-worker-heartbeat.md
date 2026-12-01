@@ -1,6 +1,6 @@
 # 0076. Structured logs, request IDs, and a worker heartbeat
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-29
 
 This answers issue #66.
