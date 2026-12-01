@@ -13,8 +13,9 @@ two values computed in SQL:
   correction; else null.
 
 A Player is named by OPEN Code only when ``shared_with_partners`` allows
-it, and by the application's own platform player ID only through
-``shared_platform_player_ids`` for the Organizer of the match's Event.
+it, and by the application's own platform player ID only when that also
+holds and the Organizer of the match's Event has a confirmed link
+(``shared_platform_player_ids``).
 No rating, name, or birth date is ever shown. A page of matches runs one
 platform ID query per distinct Organizer on it, so the query count does
 not grow with the number of matches or players.
@@ -178,9 +179,12 @@ def partner_matches_out(
 
         def player_ref(participant: MatchParticipant) -> PlayerRefOut:
             player = participant.player
+            # A player whose code is hidden never gets a platform ID either:
+            # the link query leaves out only players aged 13 to 17.
+            if not shared_with_partners(player):
+                return PlayerRefOut(code=None, platform_player_id=None)
             return PlayerRefOut(
-                code=player.public_code if shared_with_partners(player) else None,
-                platform_player_id=ids.get(player.pk),
+                code=player.public_code, platform_player_id=ids.get(player.pk)
             )
 
         return submitted_match_out(
