@@ -307,8 +307,9 @@ def unsuspend_application(
     reason: str,
 ) -> bool:
     """Lift a suspension, once the application meets the approval rules for
-    its current Scope Set. One moderator, a platform too. False, recording
-    nothing, when it is not suspended."""
+    its current Scope Set. One moderator, a platform too. Ends every token
+    again first, so a token stored by a request that raced the suspension
+    never works. False, recording nothing, when it is not suspended."""
     reason = _check_reason(reason)
     account = _check_actor(actor)
     with transaction.atomic():
@@ -323,7 +324,18 @@ def unsuspend_application(
         before = snapshot(locked, _SNAPSHOT_FIELDS)
         locked.suspended_at = None
         locked.save(update_fields=["suspended_at"])
-        _record(AuditAction.OAUTH_APP_UNSUSPEND, locked, account, before, reason)
+        # A token request that loaded the application as approved before
+        # the suspension committed may have stored its token after the
+        # suspension ended every token: end it too.
+        ended = revoke_tokens(locked)
+        _record(
+            AuditAction.OAUTH_APP_UNSUSPEND,
+            locked,
+            account,
+            before,
+            reason,
+            credentials_ended=ended,
+        )
     _copy(locked, application)
     return True
 
