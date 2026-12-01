@@ -38,7 +38,7 @@ def _client() -> Client:
 
 
 def test_registration_data_is_read_only_once_given() -> None:
-    application = reviewable_application()
+    application = reviewable_application(purpose="Made-up purpose.")
 
     response = _client().get(reverse(CHANGE, args=[application.pk]))
 
