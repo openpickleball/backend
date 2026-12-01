@@ -37,6 +37,8 @@ EXPORTED: dict[tuple[str, str], str] = {
     ("oauth2_provider.IDToken", "user"): "oauth",
     ("oauth2_provider.Grant", "user"): "oauth",
     ("oauth2_provider.DeviceGrant", "user"): "oauth",
+    ("notifications.Notification", "account"): "notifications",
+    ("notifications.PushSubscription", "account"): "push_subscriptions",
 }
 
 # (model label, field name): why it is not exported.

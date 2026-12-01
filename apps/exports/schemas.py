@@ -316,6 +316,26 @@ class ExportRatingHistoryItemOut(RatingHistoryItemOut, _RatingDetail):
     delta: float | None = Field(description="The change a live update made.")
 
 
+class ExportNotificationOut(Schema):
+    """One in-app notification (ADR 0075)."""
+
+    kind: str
+    match: str | None = Field(
+        description="The Match's OPEN Code, or null for a data export notice."
+    )
+    created_at: datetime
+    read_at: datetime | None
+
+
+class ExportPushSubscriptionOut(Schema):
+    """One device's push subscription (ADR 0075): only its push service's
+    host and its times, never the endpoint or the keys."""
+
+    service_host: str
+    created_at: datetime
+    last_used_at: datetime
+
+
 class AuditActor(StrEnum):
     """Who acted, without naming another Account."""
 
@@ -375,4 +395,6 @@ class DataExportOut(Schema):
     partner_applications: list[ExportPartnerApplicationOut]
     platform_player_links: list[ExportPlatformPlayerLinkOut]
     oauth: list[ExportOAuthRecordOut]
+    notifications: list[ExportNotificationOut]
+    push_subscriptions: list[ExportPushSubscriptionOut]
     audit_events: list[ExportAuditEventOut]

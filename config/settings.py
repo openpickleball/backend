@@ -10,6 +10,8 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import base64
+import binascii
 import os
 import re
 import ssl
@@ -23,6 +25,7 @@ import environ
 from celery.schedules import crontab
 from corsheaders.defaults import default_headers
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.asymmetric import ec
 from csp.constants import NONE, SELF
 from django.core.exceptions import ImproperlyConfigured
 from kombu import Queue
@@ -532,6 +535,86 @@ def _encryption_keys(name: str, *, required: bool) -> list[str]:
     return keys
 
 
+# A VAPID private key (ADR 0075): urlsafe base64 of the raw 32-byte P-256
+# private scalar, 43 characters, with or without its one "=".
+_VAPID_KEY = re.compile(r"[A-Za-z0-9_-]{43}=?")
+# A VAPID subject's mailto: address: no query, no spaces, a dotted domain.
+_VAPID_MAILTO = re.compile(
+    r"mailto:[A-Za-z0-9.!#$%&'*+/=^_`{|}~-]{1,64}@[A-Za-z0-9-]{1,63}"
+    r"(?:\.[A-Za-z0-9-]{1,63}){1,8}"
+)
+_VAPID_PRINTABLE = re.compile(r"[!-~]+")
+_VAPID_HOST = re.compile(r"[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}")
+
+
+def _vapid_private_key(name: str, *, required: bool) -> str:
+    """Read the VAPID private key that signs web push (ADR 0075).
+
+    Empty is allowed only when not required (DEBUG on), and then push is
+    off. A value must be a P-256 private key in any mode. Errors name the
+    variable, never the value.
+    """
+    value = _raw(name).strip()
+    if not value:
+        if required:
+            raise ImproperlyConfigured(
+                f"Set the {name} environment variable when DJANGO_DEBUG is off "
+                "(see .env.example)."
+            )
+        return ""
+    valid = _VAPID_KEY.fullmatch(value) is not None
+    if valid:
+        try:
+            raw = base64.urlsafe_b64decode(value.rstrip("=") + "=")
+            ec.derive_private_key(int.from_bytes(raw, "big"), ec.SECP256R1())
+        except (binascii.Error, ValueError):
+            valid = False
+        else:
+            valid = len(raw) == 32
+    if not valid:
+        raise ImproperlyConfigured(
+            f"{name} is not a VAPID private key. It is urlsafe base64 of a raw "
+            "32-byte P-256 private key (see .env.example)."
+        )
+    return value
+
+
+def _vapid_subject(name: str, *, required: bool) -> str:
+    """Read the VAPID subject: a mailto: address or an https URL (ADR 0075).
+
+    Errors name the variable, never the value.
+    """
+    value = _raw(name).strip()
+    if not value:
+        if required:
+            raise ImproperlyConfigured(
+                f"Set the {name} environment variable when DJANGO_DEBUG is off "
+                "or VAPID_PRIVATE_KEY is set (see .env.example)."
+            )
+        return ""
+    if value.startswith("mailto:"):
+        valid = _VAPID_MAILTO.fullmatch(value) is not None
+    else:
+        try:
+            parts = urlsplit(value)
+            valid = (
+                parts.scheme == "https"
+                and _VAPID_PRINTABLE.fullmatch(value) is not None
+                and "@" not in parts.netloc
+                and parts.hostname is not None
+                and _VAPID_HOST.fullmatch(parts.hostname) is not None
+            )
+            parts.port  # noqa: B018 (urlsplit checks the port only when read)
+        except ValueError:
+            valid = False
+    if not valid:
+        raise ImproperlyConfigured(
+            f"{name} is not a VAPID subject. Use mailto: followed by an address, "
+            "or an https URL, with no spaces (see .env.example)."
+        )
+    return value
+
+
 def _celery_broker_url(url: str) -> str:
     """Return a checked REDIS_URL in the form kombu reads as one broker.
 
@@ -589,6 +672,16 @@ if not SECRET_KEY.strip():
 # reencrypt_fields has run. Required with DEBUG off. With DEBUG on it may
 # be empty, and then reading or writing an encrypted field fails.
 FIELD_ENCRYPTION_KEYS = _encryption_keys("FIELD_ENCRYPTION_KEYS", required=not DEBUG)
+
+# Web push (ADR 0075). VAPID_PRIVATE_KEY signs every push (RFC 8292); the
+# public key the app subscribes with is derived from it, never set on its
+# own. VAPID_SUBJECT is the contact the push services see. Both are
+# required with DEBUG off. With DEBUG on both may be empty, and then push
+# is off; a key without a subject stops startup.
+VAPID_PRIVATE_KEY = _vapid_private_key("VAPID_PRIVATE_KEY", required=not DEBUG)
+VAPID_SUBJECT = _vapid_subject(
+    "VAPID_SUBJECT", required=not DEBUG or bool(VAPID_PRIVATE_KEY)
+)
 
 ALLOWED_HOSTS = _list("DJANGO_ALLOWED_HOSTS")
 
@@ -720,6 +813,8 @@ INSTALLED_APPS = [
     # The player data export (#39, ADR 0051): one encrypted JSON file per
     # Account, downloaded once with an emailed key.
     "apps.exports",
+    # In-app notifications and web push subscriptions (#369, ADR 0075).
+    "apps.notifications",
     # The SSRF-safe client for requests to URLs partners and organizers
     # give (#120, ADR 0065). No models.
     "apps.outbound_http",
@@ -1004,6 +1099,9 @@ CELERY_TASK_ROUTES = {
     "apps.ratings.tasks.*": {"queue": "ratings"},
     "apps.emails.tasks.*": {"queue": "email"},
     "apps.webhooks.tasks.*": {"queue": "webhooks"},
+    # Web push goes to outside URLs that can be slow (ADR 0075).
+    "apps.notifications.tasks.send_push": {"queue": "webhooks"},
+    "apps.notifications.tasks.deliver_push": {"queue": "webhooks"},
 }
 
 # A task is acknowledged after it finishes, so a crash mid-task redelivers
@@ -1129,6 +1227,14 @@ CELERY_BEAT_SCHEDULE = {
     "review-organizer-verifications": {
         "task": "apps.clubs.tasks.review_organizer_verifications",
         "schedule": crontab(hour=4, minute=25),
+        "options": {"expire_seconds": 3600},
+    },
+    # Deletes notifications 90 days old or beyond each Account's newest
+    # 500, and push subscriptions not registered again in 60 days (#369,
+    # ADR 0075). A run missed for an hour is dropped.
+    "sweep-notifications": {
+        "task": "apps.notifications.tasks.sweep_notifications",
+        "schedule": crontab(hour=4, minute=30),
         "options": {"expire_seconds": 3600},
     },
     # Runs django-oauth-toolkit's clear_expired(), as cleartokens does
@@ -1779,6 +1885,29 @@ OUTBOUND_HTTP_MAX_RESPONSE_BYTES = 1024 * 1024
 # wait for each nameserver, then for the whole lookup.
 ORGANIZER_CHECK_DNS_TIMEOUT_SECONDS = 3
 ORGANIZER_CHECK_DNS_LIFETIME_SECONDS = 6
+
+# Web push (ADR 0075). A push subscription's endpoint is a URL the
+# player's browser chose, so on top of the outbound client's checks its
+# host must be one of these push services or a subdomain of one (a match
+# on a dot boundary). Fixed here, never read from the environment, so no
+# deployment setting can turn OPEN's worker into a sender of signed POSTs
+# to any server; adding a push service is a reviewed code change.
+PUSH_SERVICE_HOST_SUFFIXES: tuple[str, ...] = (
+    "fcm.googleapis.com",
+    "updates.push.services.mozilla.com",
+    "web.push.apple.com",
+    "notify.windows.com",
+)
+# At most this many subscriptions per Account; registering one more
+# deletes the least recently registered.
+PUSH_SUBSCRIPTIONS_PER_ACCOUNT = 10
+# The sweep deletes a subscription the app has not registered again in
+# this many days.
+PUSH_SUBSCRIPTION_UNUSED_DAYS = 60
+# In-app notifications are deleted this many days after creation, and
+# beyond the newest NOTIFICATIONS_PER_ACCOUNT of each Account.
+NOTIFICATION_RETENTION_DAYS = 90
+NOTIFICATIONS_PER_ACCOUNT = 500
 
 
 # Internationalization

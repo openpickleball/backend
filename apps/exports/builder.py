@@ -25,6 +25,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urlsplit
 
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
@@ -70,10 +71,12 @@ from apps.exports.schemas import (
     ExportEmailAddressOut,
     ExportMatchOut,
     ExportMFAMethodOut,
+    ExportNotificationOut,
     ExportOAuthRecordOut,
     ExportOrganizerReportOut,
     ExportPartnerApplicationOut,
     ExportPlatformPlayerLinkOut,
+    ExportPushSubscriptionOut,
     ExportRatingHistoryItemOut,
     ExportRatingOut,
     ExportResultsFileOut,
@@ -99,6 +102,7 @@ from apps.matches.models import (
     SubmissionBatch,
 )
 from apps.matches.schemas import match_out, with_match_details
+from apps.notifications.models import Notification, PushSubscription
 from apps.platform_links.services import links_of_player
 from apps.players.models import Player, PlayerPrivacy
 from apps.players.schemas import MyPlayerOut, my_player_out
@@ -149,6 +153,8 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         partner_applications=_partner_applications(account),
         platform_player_links=_platform_player_links(player),
         oauth=_oauth(account),
+        notifications=_notifications(account),
+        push_subscriptions=_push_subscriptions(account),
         audit_events=_audit_events(account, player),
     )
 
@@ -576,6 +582,41 @@ def _platform_player_links(
             created_at=row.created_at,
         )
         for row in links_of_player(player.pk)
+    ]
+
+
+def _notifications(account: "_User") -> list[ExportNotificationOut]:
+    rows = (
+        Notification.objects.filter(account_id=account.pk)
+        .select_related("match")
+        .order_by("created_at", "pk")
+    )
+    return [
+        ExportNotificationOut(
+            kind=row.kind,
+            match=None if row.match is None else str(row.match.public_code),
+            created_at=row.created_at,
+            read_at=row.read_at,
+        )
+        for row in rows
+    ]
+
+
+def _push_subscriptions(account: "_User") -> list[ExportPushSubscriptionOut]:
+    # The push service's host only: the endpoint identifies the device and
+    # the keys are secrets (ADR 0075, decided question 6).
+    rows = (
+        PushSubscription.objects.filter(account_id=account.pk)
+        .only("endpoint", "created_at", "last_used_at")
+        .order_by("created_at", "pk")
+    )
+    return [
+        ExportPushSubscriptionOut(
+            service_host=urlsplit(row.endpoint).hostname or "",
+            created_at=row.created_at,
+            last_used_at=row.last_used_at,
+        )
+        for row in rows
     ]
 
 

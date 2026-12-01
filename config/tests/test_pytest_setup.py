@@ -19,7 +19,7 @@ from django.contrib.auth.models import AbstractUser
 from django.db import connection
 from django.test import Client
 
-from config.test_runner import _TEST_OVERRIDES
+from config.test_runner import _TEST_OVERRIDES, generate_vapid_private_key
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -136,6 +136,9 @@ def test_debug_off_run_keeps_test_overrides() -> None:
             "ADMIN_URL": "staff-test-x7/",
             # DEBUG off needs a field encryption key. Generated here.
             "FIELD_ENCRYPTION_KEYS": Fernet.generate_key().decode(),
+            # And a VAPID key (ADR 0075). Generated here, and a made-up subject.
+            "VAPID_PRIVATE_KEY": generate_vapid_private_key(),
+            "VAPID_SUBJECT": "mailto:push@example.org",
         }
         if "HOME" in os.environ:
             env["HOME"] = os.environ["HOME"]

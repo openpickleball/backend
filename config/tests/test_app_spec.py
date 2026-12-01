@@ -113,6 +113,8 @@ MIGRATE_COMMAND = "python manage.py migrate"
 SECRETS = {
     "DJANGO_SECRET_KEY",
     "FIELD_ENCRYPTION_KEYS",
+    "VAPID_PRIVATE_KEY",
+    "VAPID_SUBJECT",
     "RESEND_API_KEY",
     "ADMIN_URL",
     "SENTRY_DSN",
@@ -389,6 +391,8 @@ def _bound_env() -> dict[str, str]:
         values[key] = BOUND.get(value, value)
     values["DJANGO_SECRET_KEY"] = TEST_SECRET_KEY
     values["FIELD_ENCRYPTION_KEYS"] = PRODUCTION_LIKE["FIELD_ENCRYPTION_KEYS"]
+    values["VAPID_PRIVATE_KEY"] = PRODUCTION_LIKE["VAPID_PRIVATE_KEY"]
+    values["VAPID_SUBJECT"] = PRODUCTION_LIKE["VAPID_SUBJECT"]
     values["RESEND_API_KEY"] = PRODUCTION_LIKE["RESEND_API_KEY"]
     values["ADMIN_URL"] = PRODUCTION_LIKE["ADMIN_URL"]
     return values

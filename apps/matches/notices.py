@@ -68,6 +68,13 @@ confirms it, so its players get the match confirmation request
 Recipients are the players ``permissions.participant_player`` allows to
 dispute the match: each participant whose Account is active.
 
+In-app notifications (#369, ADR 0075): each recipient whose email is
+queued also gets one notification per match the email lists
+(``apps.notifications.services.notify``), with the kind of the notice,
+and all the notifications one callback or batch task made go to one
+``send_push`` task. A failed email makes no notification, and a failed
+notification never stops the email.
+
 A failure while building or queuing notices is logged with the match's
 (or the batch's) row id and the error class only (Celery's soft time
 limit is raised again, so a task out of time stops), and never fails the change, which has
@@ -77,6 +84,7 @@ failed notice never drops the others.
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING
@@ -115,6 +123,8 @@ from apps.matches.permissions import (
     settles_dispute,
     vouch_level,
 )
+from apps.notifications import services as notification_services
+from apps.notifications.models import NotificationKind
 from apps.players.models import Player
 
 if TYPE_CHECKING:
@@ -202,26 +212,56 @@ def _failed(match_pk: int, exc: Exception, *, what: str = "match") -> int:
     return 0
 
 
+@dataclass(frozen=True)
+class _Notice:
+    """One recipient's email, and what their in-app notifications point at."""
+
+    message: EmailMultiAlternatives
+    account: "_User"
+    kind: str
+    matches: list[Match]
+
+
+def _notice(
+    kind: str,
+    account: "_User",
+    match: Match,
+    build: Callable[[], EmailMultiAlternatives | None],
+) -> Callable[[], _Notice | None]:
+    """Wrap a one-match email ``build`` so it also names its notification."""
+
+    def run() -> _Notice | None:
+        message = build()
+        if message is None:
+            return None
+        return _Notice(message, account, kind, [match])
+
+    return run
+
+
 def _queue_one(
     match_pk: int,
     template: str,
-    build: Callable[[], EmailMultiAlternatives | None],
+    build: Callable[[], _Notice | None],
+    made: list[int],
     *,
     what: str = "match",
 ) -> bool:
     """Build and queue one recipient's notice; True when one was queued.
 
     ``build`` returns None when the recipient gets no notice. A failure is
-    logged by ``_failed`` and does not stop the other recipients.
+    logged by ``_failed`` and does not stop the other recipients. Once
+    the email is queued, the recipient's notifications are made and their
+    row ids added to ``made``.
     """
     # The broad catch is safe: the change has committed, and one
     # recipient's notice is never worth dropping the others' over. Only
     # the class is logged, since an error's text can quote an address.
     try:
-        message = build()
-        if message is None:
+        notice = build()
+        if notice is None:
             return False
-        queue_email(message, template=template)
+        queue_email(notice.message, template=template)
     except SoftTimeLimitExceeded:
         # The task's time is up: stop, rather than log every recipient
         # left as a failure until the hard limit.
@@ -229,7 +269,27 @@ def _queue_one(
     except Exception as exc:
         _failed(match_pk, exc, what=what)
         return False
+    _notify(notice, made, match_pk, what=what)
     return True
+
+
+def _notify(notice: _Notice, made: list[int], log_pk: int, *, what: str) -> None:
+    """Make the recipient's notifications. A failure is logged by row id
+    and class only, after the email is queued, so it never stops it."""
+    # The broad catch is safe for the same reasons as in _queue_one.
+    try:
+        made += notification_services.notify(
+            notice.account, notice.kind, matches=notice.matches
+        )
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "Could not make notifications for %s %s (%s).",
+            what,
+            log_pk,
+            type(exc).__name__,
+        )
 
 
 def send_dispute_notices(match_pk: int, disputer_team: str) -> int:
@@ -241,12 +301,15 @@ def send_dispute_notices(match_pk: int, disputer_team: str) -> int:
     # The broad catch is safe: the dispute has committed, and a notice is
     # never worth failing the caller over. Only the class is logged, since
     # an error's text can quote an address.
+    made: list[int] = []
     try:
-        return _send_dispute_notices(match_pk, disputer_team)
+        return _send_dispute_notices(match_pk, disputer_team, made)
     except SoftTimeLimitExceeded:
         raise
     except Exception as exc:
         return _failed(match_pk, exc)
+    finally:
+        notification_services.queue_push(made)
 
 
 def send_hold_notices(new_match_pk: int) -> int:
@@ -255,12 +318,15 @@ def send_hold_notices(new_match_pk: int) -> int:
     many."""
     # The broad catch is safe for the same reasons as in
     # send_dispute_notices.
+    made: list[int] = []
     try:
-        return _send_hold_notices(new_match_pk)
+        return _send_hold_notices(new_match_pk, made)
     except SoftTimeLimitExceeded:
         raise
     except Exception as exc:
         return _failed(new_match_pk, exc)
+    finally:
+        notification_services.queue_push(made)
 
 
 def _organizer_members(match: Match) -> list["_User"]:
@@ -295,7 +361,7 @@ def _participants(match: Match) -> list[MatchParticipant]:
     )
 
 
-def _send_dispute_notices(match_pk: int, disputer_team: str) -> int:
+def _send_dispute_notices(match_pk: int, disputer_team: str, made: list[int]) -> int:
     # workflow imports this module, so its helpers are imported here.
     from apps.matches.workflow import dispute_started_at
 
@@ -318,13 +384,19 @@ def _send_dispute_notices(match_pk: int, disputer_team: str) -> int:
         count += _queue_one(
             match.pk,
             DISPUTE_NOTICE,
-            partial(
-                render_dispute_notice,
+            _notice(
+                NotificationKind.MATCH_DISPUTED,
                 account,
                 match,
-                team=participant.team,
-                ends_on=ends_on,
+                partial(
+                    render_dispute_notice,
+                    account,
+                    match,
+                    team=participant.team,
+                    ends_on=ends_on,
+                ),
             ),
+            made,
         )
     for member in _organizer_members(match):
         if member.pk in seen:
@@ -333,7 +405,13 @@ def _send_dispute_notices(match_pk: int, disputer_team: str) -> int:
         count += _queue_one(
             match.pk,
             DISPUTE_NOTICE,
-            partial(_organizer_dispute_notice, member, match, ends_on),
+            _notice(
+                NotificationKind.MATCH_DISPUTED,
+                member,
+                match,
+                partial(_organizer_dispute_notice, member, match, ends_on),
+            ),
+            made,
         )
     return count
 
@@ -346,7 +424,7 @@ def _organizer_dispute_notice(
     return render_dispute_notice(member, match, team=None, ends_on=ends_on)
 
 
-def _send_hold_notices(new_match_pk: int) -> int:
+def _send_hold_notices(new_match_pk: int, made: list[int]) -> int:
     flags = MatchFlag.objects.filter(
         match_id=new_match_pk,
         reason=FlagReason.POSSIBLE_DUPLICATE,
@@ -364,7 +442,7 @@ def _send_hold_notices(new_match_pk: int) -> int:
         # The broad catch is safe for the same reasons as in _queue_one:
         # one held match's failure never drops the other held matches.
         try:
-            count += _send_hold_target(target_pk, new_match_pk, flag_pks)
+            count += _send_hold_target(target_pk, new_match_pk, flag_pks, made)
         except SoftTimeLimitExceeded:
             raise
         except Exception as exc:
@@ -372,7 +450,9 @@ def _send_hold_notices(new_match_pk: int) -> int:
     return count
 
 
-def _send_hold_target(target_pk: int, new_match_pk: int, flag_pks: list[int]) -> int:
+def _send_hold_target(
+    target_pk: int, new_match_pk: int, flag_pks: list[int], made: list[int]
+) -> int:
     """The hold notices for one match a flag of this submission holds."""
     from apps.matches.workflow import _open_holds_of
 
@@ -391,10 +471,12 @@ def _send_hold_target(target_pk: int, new_match_pk: int, flag_pks: list[int]) ->
         [] if target_pk == new_match_pk else list(holds.filter(pk__lt=min(flag_pks)))
     )
     ends_on = _ends_on(max(holding), settings.MATCH_DUPLICATE_HOLD_DAYS)
-    return _send_holds_for(match, ends_on, older)
+    return _send_holds_for(match, ends_on, older, made)
 
 
-def _send_holds_for(match: Match, ends_on: date, older: list[MatchFlag]) -> int:
+def _send_holds_for(
+    match: Match, ends_on: date, older: list[MatchFlag], made: list[int]
+) -> int:
     """One hold notice to each Account that may vouch for ``match`` and
     whose side owes no vouch on an ``older`` flag."""
     teams: dict[int, str] = {}
@@ -413,9 +495,15 @@ def _send_holds_for(match: Match, ends_on: date, older: list[MatchFlag]) -> int:
         count += _queue_one(
             match.pk,
             HOLD_NOTICE,
-            partial(
-                _hold_notice, account, match, teams.get(account.pk), ends_on, older
+            _notice(
+                NotificationKind.MATCH_HELD,
+                account,
+                match,
+                partial(
+                    _hold_notice, account, match, teams.get(account.pk), ends_on, older
+                ),
             ),
+            made,
         )
     return count
 
@@ -472,13 +560,16 @@ def send_recorded_notice(match_pk: int) -> int:
     """
     # The broad catch is safe for the same reasons as in
     # send_dispute_notices.
+    made: list[int] = []
     try:
         matches = list(Match.objects.filter(pk=match_pk, status__in=_RECORDED_STATUSES))
-        return _send_recorded(matches, match_pk, what="match")
+        return _send_recorded(matches, match_pk, made, what="match")
     except SoftTimeLimitExceeded:
         raise
     except Exception as exc:
         return _failed(match_pk, exc)
+    finally:
+        notification_services.queue_push(made)
 
 
 def send_trial_notice(match_pk: int) -> int:
@@ -490,17 +581,20 @@ def send_trial_notice(match_pk: int) -> int:
     """
     # The broad catch is safe for the same reasons as in
     # send_dispute_notices.
+    made: list[int] = []
     try:
         matches = list(
             Match.objects.filter(
                 pk=match_pk, status=MatchStatus.PENDING, organizer_trial=True
             )
         )
-        return _send_trial(matches, match_pk, what="match")
+        return _send_trial(matches, match_pk, made, what="match")
     except SoftTimeLimitExceeded:
         raise
     except Exception as exc:
         return _failed(match_pk, exc)
+    finally:
+        notification_services.queue_push(made)
 
 
 def send_batch_notices(batch_id: int) -> int:
@@ -511,19 +605,22 @@ def send_batch_notices(batch_id: int) -> int:
     (#371). Returns how many."""
     # The broad catch is safe for the same reasons as in
     # send_dispute_notices.
+    made: list[int] = []
     try:
         in_batch = Match.objects.filter(submission_batch_id=batch_id).order_by(
             "sequence", "pk"
         )
         recorded = list(in_batch.filter(status__in=_RECORDED_STATUSES))
         trial = list(in_batch.filter(status=MatchStatus.PENDING, organizer_trial=True))
-        return _send_recorded(recorded, batch_id, what="submission batch") + (
-            _send_trial(trial, batch_id, what="submission batch")
+        return _send_recorded(recorded, batch_id, made, what="submission batch") + (
+            _send_trial(trial, batch_id, made, what="submission batch")
         )
     except SoftTimeLimitExceeded:
         raise
     except Exception as exc:
         return _failed(batch_id, exc, what="submission batch")
+    finally:
+        notification_services.queue_push(made)
 
 
 def send_release_notices(match_ids: list[int]) -> int:
@@ -533,41 +630,54 @@ def send_release_notices(match_ids: list[int]) -> int:
     # The broad catch is safe for the same reasons as in
     # send_dispute_notices.
     log_pk = min(match_ids, default=0)
+    made: list[int] = []
     try:
         matches = list(
             Match.objects.filter(
                 pk__in=match_ids, status__in=_RECORDED_STATUSES
             ).order_by("pk")
         )
-        return _send_recorded(matches, log_pk, what="release")
+        return _send_recorded(matches, log_pk, made, what="release")
     except SoftTimeLimitExceeded:
         raise
     except Exception as exc:
         return _failed(log_pk, exc, what="release")
+    finally:
+        notification_services.queue_push(made)
 
 
-def _send_recorded(matches: list[Match], log_pk: int, *, what: str) -> int:
+def _send_recorded(
+    matches: list[Match], log_pk: int, made: list[int], *, what: str
+) -> int:
     """One recorded notice per participating Player listing their ``matches``."""
     return _send_per_player(
-        matches, log_pk, what=what, template=RECORDED_NOTICE, build=_recorded_notice
+        matches,
+        log_pk,
+        made,
+        what=what,
+        template=RECORDED_NOTICE,
+        build=_recorded_notice,
     )
 
 
-def _send_trial(matches: list[Match], log_pk: int, *, what: str) -> int:
+def _send_trial(
+    matches: list[Match], log_pk: int, made: list[int], *, what: str
+) -> int:
     """One confirmation request per participating Player listing their
     pending trial ``matches`` (#371)."""
     return _send_per_player(
-        matches, log_pk, what=what, template=TEMPLATE_PREFIX, build=_trial_notice
+        matches, log_pk, made, what=what, template=TEMPLATE_PREFIX, build=_trial_notice
     )
 
 
 def _send_per_player(
     matches: list[Match],
     log_pk: int,
+    made: list[int],
     *,
     what: str,
     template: str,
-    build: Callable[[Player, list[Match]], EmailMultiAlternatives | None],
+    build: Callable[[Player, list[Match]], _Notice | None],
 ) -> int:
     """One notice per participating Player listing their ``matches``."""
     order = {match.pk: index for index, match in enumerate(matches)}
@@ -586,26 +696,28 @@ def _send_per_player(
             log_pk,
             template,
             partial(build, player, listed),
+            made,
             what=what,
         )
     return count
 
 
-def _recorded_notice(
-    player: Player, matches: list[Match]
-) -> EmailMultiAlternatives | None:
+def _recorded_notice(player: Player, matches: list[Match]) -> _Notice | None:
     """The player's notice, listing only the matches they may dispute."""
     if not player.account.is_active:
         return None
     mine = [match for match in matches if participant_player(player.account, match)]
     if not mine:
         return None
-    return render_recorded_notice(player, mine)
+    return _Notice(
+        render_recorded_notice(player, mine),
+        player.account,
+        NotificationKind.MATCH_RECORDED,
+        mine,
+    )
 
 
-def _trial_notice(
-    player: Player, matches: list[Match]
-) -> EmailMultiAlternatives | None:
+def _trial_notice(player: Player, matches: list[Match]) -> _Notice | None:
     """The player's confirmation request, listing only the trial matches
     they may confirm (#371)."""
     if not player.account.is_active:
@@ -613,7 +725,12 @@ def _trial_notice(
     mine = [match for match in matches if participant_player(player.account, match)]
     if not mine:
         return None
-    return render_confirmation_request(player, mine)
+    return _Notice(
+        render_confirmation_request(player, mine),
+        player.account,
+        NotificationKind.MATCH_CONFIRMATION_REQUESTED,
+        mine,
+    )
 
 
 def _ends_on(start: datetime, days: int) -> date:

@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -937,6 +937,15 @@ wheels = [
 ]
 
 [[package]]
+name = "http-ece"
+version = "1.2.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7c/af/249d1576653b69c20b9ac30e284b63bd94af6a175d72d87813235caf2482/http_ece-1.2.1.tar.gz", hash = "sha256:8c6ab23116bbf6affda894acfd5f2ca0fb8facbcbb72121c11c75c33e7ce8cff", size = 8830, upload-time = "2024-08-08T00:10:47.301Z" }
+
+[[package]]
 name = "httpcore"
 version = "1.0.9"
 source = { registry = "https://pypi.org/simple" }
@@ -1400,6 +1409,7 @@ dependencies = [
     { name = "dnspython" },
     { name = "fido2" },
     { name = "gunicorn" },
+    { name = "http-ece" },
     { name = "openpickleball-engine" },
     { name = "psycopg", extra = ["binary"] },
     { name = "redis" },
@@ -1446,6 +1456,7 @@ requires-dist = [
     { name = "dnspython", specifier = ">=2.9.2" },
     { name = "fido2", specifier = ">=2.2,<3" },
     { name = "gunicorn", specifier = ">=27.0.1" },
+    { name = "http-ece", specifier = ">=1.2.1" },
     { name = "openpickleball-engine", git = "https://github.com/openpickleball/engine?rev=v1.0.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.8" },
     { name = "redis", specifier = ">=8.1.0" },

@@ -38,6 +38,8 @@ One JSON object. Times are ISO 8601 in UTC. Dates are `YYYY-MM-DD`. Records go b
 | `partner_applications` | Each Partner Application the Account owns: `client_id`, `name`, `organizer` (code), `redirect_uris`, `post_logout_redirect_uris`, `allowed_origins`, `client_type`, `authorization_grant_type`, `skip_authorization`, `algorithm`, `is_sandbox`, `approved_at`, `created`, `updated`. Never the secret or who approved it. |
 | `platform_player_links` | Each Partner Application's own player ID for the player (#82), confirmed or not: `application` (its `client_id`), `platform_player_id`, `source`, `organizer` (the code of the Organizer that made it), `confirmed_at`, `created_at`. Never who confirmed it. |
 | `oauth` | Each OAuth token or grant issued to the Account: `kind` (`access_token`, `refresh_token`, `id_token`, `grant`, or `device_grant`), `application` (`client_id`), `scope`, `redirect_uri` (a grant's), `created` (null for a device grant, which records none), `expires`, `revoked` (a refresh token's). Never the token or code. |
+| `notifications` | The Account's in-app notifications (#369, ADR 0075), oldest first: `kind` (`match_confirmation_requested`, `match_disputed`, `match_held`, `match_recorded`, or `data_export_ready`), `match` (the Match's OPEN Code, null for `data_export_ready`), `created_at`, `read_at` (null while unread). |
+| `push_subscriptions` | Each device that turned on push notifications (ADR 0075), oldest first: `service_host` (the host of the browser's push service), `created_at`, `last_used_at` (when the app last registered it). Never the endpoint or its keys. |
 | `audit_events` | The Audit Events about the Account's own records or made by the Account, oldest first (below). |
 
 ### Audit events

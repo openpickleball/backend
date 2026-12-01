@@ -18,6 +18,8 @@ import yaml
 from cryptography.fernet import Fernet
 from django.test import SimpleTestCase
 
+from config.test_runner import generate_vapid_private_key
+
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 SETTINGS_VARS = (
@@ -29,6 +31,8 @@ SETTINGS_VARS = (
     "DJANGO_SECRET_KEY",
     "DJANGO_DEBUG",
     "FIELD_ENCRYPTION_KEYS",
+    "VAPID_PRIVATE_KEY",
+    "VAPID_SUBJECT",
     "DJANGO_ALLOWED_HOSTS",
     "DATABASE_URL",
     "DIRECT_DATABASE_URL",
@@ -85,6 +89,11 @@ DEPLOY_CHECK = "uv run python manage.py check --deploy --fail-level WARNING"
 GENERATED_KEY_PREFIX = (
     "FIELD_ENCRYPTION_KEYS=\"$(uv run python -c 'from cryptography.fernet "
     "import Fernet; print(Fernet.generate_key().decode())')\" "
+    "VAPID_PRIVATE_KEY=\"$(uv run python -c 'import base64; "
+    "from cryptography.hazmat.primitives.asymmetric import ec; "
+    "k = ec.generate_private_key(ec.SECP256R1()); "
+    "print(base64.urlsafe_b64encode(k.private_numbers().private_value.to_bytes(32, "
+    '"big")).decode().rstrip("="))\')" '
 )
 
 # Made-up values for tests only. Not a real secret.
@@ -96,6 +105,9 @@ PRODUCTION_LIKE = {
     "DJANGO_SECRET_KEY": TEST_SECRET_KEY,
     # Generated at test time: no key is ever committed (ADR 0046).
     "FIELD_ENCRYPTION_KEYS": Fernet.generate_key().decode(),
+    # Generated at test time too: no VAPID key is ever committed (ADR 0075).
+    "VAPID_PRIVATE_KEY": generate_vapid_private_key(),
+    "VAPID_SUBJECT": "mailto:push@example.org",
     "DJANGO_DEBUG": "False",
     "DJANGO_ALLOWED_HOSTS": "api.example.org,www.example.org",
     "DATABASE_URL": "postgres://open@db.example.org:5432/open",
@@ -498,12 +510,15 @@ class SecurityBlockTests(SimpleTestCase):
             for step in workflow["jobs"]["test"]["steps"]
             if str(step.get("run", "")).endswith(DEPLOY_CHECK)
         ]
-        # The step generates its field encryption key when it runs, so no
-        # key is stored in the workflow (ADR 0046). This test does the same.
+        # The step generates its field encryption key and its VAPID key
+        # when it runs, so no key is stored in the workflow (ADR 0046, ADR
+        # 0075). This test does the same.
         self.assertEqual(step["run"], GENERATED_KEY_PREFIX + DEPLOY_CHECK)
         env = {name: str(value) for name, value in step["env"].items()}
         self.assertNotIn("FIELD_ENCRYPTION_KEYS", env)
+        self.assertNotIn("VAPID_PRIVATE_KEY", env)
         env["FIELD_ENCRYPTION_KEYS"] = Fernet.generate_key().decode()
+        env["VAPID_PRIVATE_KEY"] = generate_vapid_private_key()
         self.assertEqual(env["DJANGO_DEBUG"], "false")
         self.assertTrue(set(env) <= set(SETTINGS_VARS))
         result = _check(env, "--deploy", "--fail-level", "WARNING")

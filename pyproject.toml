@@ -20,6 +20,7 @@ dependencies = [
     "dnspython>=2.9.2",
     "fido2>=2.2,<3",
     "gunicorn>=27.0.1",
+    "http-ece>=1.2.1",
     "openpickleball-engine @ git+https://github.com/openpickleball/engine@v1.0.0",
     "psycopg[binary]>=3.3.8",
     "redis>=8.1.0",
