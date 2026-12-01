@@ -40,6 +40,7 @@ from ninja.pagination import LimitOffsetPagination
 from pydantic import WithJsonSchema
 
 from apps.matches.models import Match, MatchParticipant, MatchStatus
+from apps.matches.permissions import partner_readable
 from apps.matches.submission_format import (
     ExternalId,
     PlayerRefOut,
@@ -128,11 +129,13 @@ def partner_matches(application: "PartnerApplication") -> QuerySet[Match]:
 
 
 def own_matches(application: "PartnerApplication") -> QuerySet[Match]:
-    """The matches ``application`` submitted, in any status, newest first
-    (``-created_at``, then ``-pk``)."""
+    """The matches ``application`` submitted and may still read
+    (``permissions.partner_readable``: its Event's Organizer still owns it
+    or grants it), in any status, newest first (``-created_at``, then
+    ``-pk``)."""
     return (
         partner_matches(application)
-        .filter(submitted_by_application_id=application.pk)
+        .filter(partner_readable(application))
         .order_by("-created_at", "-pk")
     )
 

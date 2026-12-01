@@ -109,8 +109,9 @@ or platform player ID is read), the players and Club
 transaction. A new match answers 201, and a confirmed pending
 self-reported match 200. ``get_partner_match`` and
 ``list_partner_matches`` (``matches:read``) read only the application's
-own submissions (``apps.matches.partner_reads``): anything else is the
-unknown-code 404 or left out of the list.
+own submissions whose Event's Organizer still owns it or grants it
+(``permissions.partner_readable``, through ``apps.matches.partner_reads``):
+anything else is the unknown-code 404 or left out of the list.
 
 No rule reads payment status: every player may submit and confirm every
 match (hard rule 7).
@@ -1068,8 +1069,10 @@ def get_partner_match(request: HttpRequest, code: MatchCode) -> SubmittedMatchOu
     `status` and `held` are read now, so a match disputed, held, or
     voided after you submitted it shows that. A voided match names its
     `correction` when your application submitted that correction too.
-    Another application's match, any other match, and an unknown code
-    all get the same 404.
+    Another application's match, any other match, a match for an Event
+    whose Organizer no longer owns or grants your application, and an
+    unknown code all get the same 404. A grant given again restores the
+    read.
     """
     application = partner_application(request)
     match = get_by_public_code(own_matches(application), code)
@@ -1119,7 +1122,8 @@ def list_partner_matches(
     duplicate holds the match. Each list filter may be repeated
     (`?status=pending&status=disputed`), and a match with any of its
     values is listed. Different filters combine: a match must pass each
-    one given. Only your application's own submissions are listed: a
+    one given. Only your application's own submissions are listed, and
+    only while the Event's Organizer owns or grants your application: a
     match your submission confirmed as a pending match the players
     reported themselves is not one.
     """

@@ -13100,7 +13100,7 @@
     },
     "/api/v1/partner/matches": {
       "get": {
-        "description": "The matches your application submitted, newest first, in any\nstatus.\n\nFilter by your external IDs, by status, and by whether a possible\nduplicate holds the match. Each list filter may be repeated\n(`?status=pending&status=disputed`), and a match with any of its\nvalues is listed. Different filters combine: a match must pass each\none given. Only your application's own submissions are listed: a\nmatch your submission confirmed as a pending match the players\nreported themselves is not one.",
+        "description": "The matches your application submitted, newest first, in any\nstatus.\n\nFilter by your external IDs, by status, and by whether a possible\nduplicate holds the match. Each list filter may be repeated\n(`?status=pending&status=disputed`), and a match with any of its\nvalues is listed. Different filters combine: a match must pass each\none given. Only your application's own submissions are listed, and\nonly while the Event's Organizer owns or grants your application: a\nmatch your submission confirmed as a pending match the players\nreported themselves is not one.",
         "operationId": "list_partner_matches",
         "parameters": [
           {
@@ -13411,7 +13411,7 @@
     },
     "/api/v1/partner/matches/{code}": {
       "get": {
-        "description": "One match your application submitted, by its OPEN Code, in any\nstatus.\n\n`status` and `held` are read now, so a match disputed, held, or\nvoided after you submitted it shows that. A voided match names its\n`correction` when your application submitted that correction too.\nAnother application's match, any other match, and an unknown code\nall get the same 404.",
+        "description": "One match your application submitted, by its OPEN Code, in any\nstatus.\n\n`status` and `held` are read now, so a match disputed, held, or\nvoided after you submitted it shows that. A voided match names its\n`correction` when your application submitted that correction too.\nAnother application's match, any other match, a match for an Event\nwhose Organizer no longer owns or grants your application, and an\nunknown code all get the same 404. A grant given again restores the\nread.",
         "operationId": "get_partner_match",
         "parameters": [
           {
