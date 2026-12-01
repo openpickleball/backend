@@ -414,9 +414,14 @@ def _clear_application_contacts(account: "_User") -> None:
         application.production_requested_at = None
         written = list(fields)
         # "Ever approved" must survive a revocation, which clears
-        # approved_at: only a completed approval sets is_sandbox to False,
-        # and nothing sets it back (a full save leaves it out, the admin
-        # shows it read-only), so either marker means it was approved.
+        # approved_at. For an application created since #29, only a
+        # completed approval sets is_sandbox to False (a new row must
+        # start in the sandbox, a full save leaves it out, and the admin
+        # shows it read-only), and nothing sets it back, so either marker
+        # means it was approved. Known limit: a row from before #29, when
+        # is_sandbox was an editable admin checkbox, can be wrong both
+        # ways (approved and still in the sandbox, or never approved and
+        # out of it).
         if application.approved_at is None and application.is_sandbox:
             application.name = ""
             written.append("name")

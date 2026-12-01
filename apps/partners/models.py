@@ -274,10 +274,14 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         raise AttributeError("A partner application has no page.")
 
     def _has_review_value(self) -> bool:
-        """True when any review field, or the production access request,
-        holds something but its default."""
+        """True when any review field, the production access request, or
+        ``is_sandbox`` holds something but its default. A new application
+        starts in the sandbox: only a completed approval takes it out, so
+        Account deletion can read ``is_sandbox`` False as "ever approved"
+        (#430)."""
         return (
-            self.approved_at is not None
+            not self.is_sandbox
+            or self.approved_at is not None
             or self.approved_by_id is not None
             or self.scope_set != ScopeSet.NONE
             or self.first_approved_at is not None
@@ -347,8 +351,9 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         copy cannot unsuspend, un-revoke, or put an approved application
         back in the sandbox). Write ``is_sandbox`` on an existing row only
         through ``update_fields``.
-        A new application must start unapproved, with no Scope Set, no
-        review field set, and no production access request open, so a copy of an approved, suspended, or revoked
+        A new application must start unapproved and in the sandbox, with
+        no Scope Set, no review field set, and no production access request
+        open, so a copy of an approved, suspended, or revoked
         one is refused before any write. A new application is always inserted:
         ``force_insert`` is set even when ``asave()`` or a caller passes
         False, and a truthy ``force_update`` or any ``update_fields`` is
