@@ -24,7 +24,7 @@ This amends ADR 0015: first-party match responses also show the match's Event, i
 - The app can offer "Report this organizer" from an Event match, say who settles a dispute (the players or the Event's Organizer, ADR 0034), and hide a player's correction on a match with an Event or a Club.
 - An Event's code and name, and its Organizer's code, now reach the match's participants and the Accounts that may read a player's match history. For an Organizer that is one person, its code points to that person, and a match history now shows which of that person's Events a player played in. Accepted: the code is what reporting needs, and the name stays with members.
 - A self-reported match that an Organizer's exact copy confirmed keeps no Event (ADR 0013, ADR 0021), so it shows no Organizer. That is its own decision, not taken here.
-- The partner API (#32) decides for itself what it shows; this record covers the first-party `MatchOut` only.
+- The partner API decides for itself what it shows (#32, ADR 0085: Event and Club by OPEN Code only); this record covers the first-party `MatchOut` only.
 
 ## Alternatives considered
 

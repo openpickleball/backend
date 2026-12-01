@@ -118,7 +118,7 @@ A submission is checked in this order, and the first failure answers:
 4. The players and the Club: unknown codes and unmapped platform player IDs are a 422.
 5. The match itself: a 403 (such as a Club that did not grant the Organizer), a 422 (such as invalid scores), or a 409 (a duplicate).
 
-A 403 never says which rule refused the match, and it never tells you whether a player code exists.
+A 403 never says which rule refused the match. A 403 at step 3 comes before any player code is looked up, so it never tells you whether one exists.
 
 ## What OPEN never asks for
 
