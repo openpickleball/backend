@@ -32,6 +32,7 @@ from apps.accounts.tests.headless import (
     csrf_header,
     login,
     post,
+    reauthenticate,
     signup,
 )
 from apps.emails.models import QueuedEmail
@@ -140,6 +141,7 @@ def test_a_verification_resend_is_queued(
 ) -> None:
     _verified_account()
     token = login(Client(), APP, EMAIL).json()["meta"]["session_token"]
+    assert reauthenticate(Client(), APP, **app_headers(token)).status_code == 200
     _, added = _held(
         django_capture_on_commit_callbacks,
         lambda: post(

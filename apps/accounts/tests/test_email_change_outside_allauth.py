@@ -27,6 +27,7 @@ from apps.accounts.tests.headless import (
     link_in_last_mail,
     login,
     post,
+    reauthenticate,
     signup,
     verify_from_last_mail,
 )
@@ -128,6 +129,7 @@ def test_allauths_change_of_address_keeps_one_verified_primary_row(
     account: Any,
 ) -> None:
     token = login(Client(), APP, OLD).json()["meta"]["session_token"]
+    assert reauthenticate(Client(), APP, **app_headers(token)).status_code == 200
     post(Client(), f"{APP}/account/email", {"email": NEW}, **app_headers(token))
     key = key_from_link(link_in_last_mail(VERIFY_PREFIX), VERIFY_PREFIX)
 
