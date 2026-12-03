@@ -11,9 +11,11 @@ The database query runs in its own transaction under `SET LOCAL
 statement_timeout` (ADR 0088). `SET LOCAL` lasts only until that
 transaction ends, so it holds behind a pool in transaction mode (ADR 0038)
 and never leaks to the next request. Postgres enforces the bound, so it
-covers a slow query on a live server. It does not cover a wait in the
-pool's queue for a server connection or a server that stopped answering:
-the connect timeout and the pool's own wait timeout bound those.
+covers a slow query on a live server. The connect timeout bounds
+connects, and the pool's `query_wait_timeout` bounds a wait in its queue
+for a server connection. Nothing here bounds a server that goes silent
+while the check holds a server connection: gunicorn's worker timeout ends
+that request.
 
 Neither takes auth. A response says only which check failed, never why:
 driver errors name hosts and ports. The log gets the exception class only.

@@ -535,8 +535,8 @@ COMPONENT_ALERTS = [
 
 
 def test_a_failed_deploy_or_domain_raises_an_app_alert() -> None:
-    # Listing app alerts replaces App Platform's defaults, so the failed
-    # domain alert a new app gets is listed too.
+    # DigitalOcean documents both as a new app's defaults. A list in the
+    # spec is expected, unchecked, to replace them, so both are listed.
     assert _spec()["alerts"] == [
         {"rule": "DEPLOYMENT_FAILED"},
         {"rule": "DOMAIN_FAILED"},
