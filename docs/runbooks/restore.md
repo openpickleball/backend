@@ -89,12 +89,12 @@ Only when production's own cluster is lost or wrong. This changes production: do
 3. In the live spec, point the `pg` database component at the restored cluster (its `cluster_name`), or set `DATABASE_URL` and `DIRECT_DATABASE_URL` to its pool and its own connection string. Keep `FIELD_ENCRYPTION_KEYS` the keys the backup was taken with.
 4. Deploy. `migrate` applies any migration newer than the backup. Check `/api/v1/health/ready` and the Operations page.
 5. Run again every Account deletion made after the restore point (above).
-6. Update the backup user's URL and the trusted sources in the backup account, and check the next scheduled backup's heartbeat.
+6. Only when the off-platform copy is on: on the backup Droplet, update `BACKUP_DATABASE_URL` in `/etc/open-backup/backup.env` to the restored cluster, and replace `/etc/open-backup/ca.pem` with the restored cluster's CA certificate (both stay root-only, mode 600). In production's team, not the backup account, add the Droplet's `ip_addr` rule to the restored cluster's trusted sources. Then check the next scheduled backup's heartbeat.
 7. Delete the old cluster only once the restored one has served for a while, and never before the next off-platform copy exists.
 
 ## 5. The drill
 
-Run both drills before the first players (#68), and again every three months, after a Postgres major upgrade, and after any change to the backup job or its grants. There is no staging environment, so each drill restores production's backup into a throwaway cluster and deletes it after.
+Run the point-in-time recovery drill before the first players (#68, after #62). Run the off-platform drill once the copy is on: after its first run, with the first real player data, before #68's launch. Then run both every three months, after a Postgres major upgrade, and after any change to the backup job or its grants. There is no staging environment, so each drill restores production's backup into a throwaway cluster and deletes it after.
 
 1. Point-in-time recovery: section 1, to a time an hour ago, then `restore_drill.py check`.
 2. The off-platform copy: section 2, with the newest copy, then the check.

@@ -91,7 +91,7 @@ Then set up the backup user, once, before the backup job's first run (with the f
 
 ## 4. Role attributes
 
-As `open`, run the queries below. `information_schema.role_table_grants` shows only grants that involve the current user's roles, so as `doadmin` the grants queries can return no rows and look like a pass.
+As `open`, run the queries below. Until the off-platform copy is on, the backup user does not exist, so leave out the `open_backup` queries and expectations: `'open_backup'::regrole` and `pg_has_role('open_backup', ...)` fail on a missing role. `information_schema.role_table_grants` shows only grants that involve the current user's roles, so as `doadmin` the grants queries can return no rows and look like a pass.
 
 ```sql
 SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolreplication, rolconnlimit, rolconfig
