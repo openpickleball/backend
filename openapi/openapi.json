@@ -14414,7 +14414,7 @@
         "operationId": "list_partner_matches",
         "parameters": [
           {
-            "description": "Your external IDs. Repeat it, up to 100 times, to list the matches with any of them, voided ones and their corrections included. The request line (path and query) must fit in 8190 bytes: that fits 100 external IDs of up to 68 characters that need no percent encoding. Longer IDs fit fewer per request.",
+            "description": "Your external IDs. Repeat it, up to 100 times, to list the matches with any of them, voided ones and their corrections included. The request line (method, path, query, and version) must fit in 8190 bytes, or the server answers 414 before OPEN reads it. That fits 100 external IDs of up to 68 characters that need no percent encoding. Longer IDs fit fewer per request: split the check into several reads.",
             "in": "query",
             "name": "external_id",
             "required": false,
@@ -14432,7 +14432,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Your external IDs. Repeat it, up to 100 times, to list the matches with any of them, voided ones and their corrections included. The request line (path and query) must fit in 8190 bytes: that fits 100 external IDs of up to 68 characters that need no percent encoding. Longer IDs fit fewer per request.",
+              "description": "Your external IDs. Repeat it, up to 100 times, to list the matches with any of them, voided ones and their corrections included. The request line (method, path, query, and version) must fit in 8190 bytes, or the server answers 414 before OPEN reads it. That fits 100 external IDs of up to 68 characters that need no percent encoding. Longer IDs fit fewer per request: split the check into several reads.",
               "title": "External Id"
             }
           },
