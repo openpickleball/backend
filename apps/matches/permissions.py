@@ -62,9 +62,13 @@ rule as event authority. An application may not.
 
 ``can_change_match`` decides who may edit one match (``edit_match``); the
 edit voids the old match as part of the correction. On its own it lets
-no one void a match (#327). A disputed Match is voided only by
-``resolve_dispute``, ``edit_match``, expiry, or the bulk void, and an
-Organizer settling it needs ``settles_dispute`` and a reason. An
+no one void a match (#327). ``can_void_match`` decides who may void one
+match that is not disputed (``workflow.void_match``, #33): an actor
+``can_change_match`` allows that has event authority over the match's
+Event now, and, for an Account, no Player in the match's correction
+chain. A disputed Match is voided only by ``resolve_dispute`` (which
+``void_match`` calls for one), ``edit_match``, expiry, or the bulk void,
+and an Organizer settling it needs ``settles_dispute`` and a reason. An
 application may change only a match it submitted, while it is approved.
 An Account may change a match whose Event's verified Organizer it is a
 member of. A Club admin, a self-submitter, a participant, and a
@@ -427,6 +431,35 @@ def can_change_match(actor: Actor, match: Match) -> bool:
         Match.objects.filter(pk=match.pk).values_list("event_id", flat=True).first()
     )
     return _account_event_authority(account, event_id)
+
+
+def can_void_match(actor: Actor, match: Match) -> bool:
+    """True when ``actor`` may void the saved ``match`` on its own
+    (``workflow.void_match``, #33).
+
+    That is an actor ``can_change_match`` allows that also has event
+    authority over the stored match's Event now: the approved application
+    that submitted the match while the Event's verified Organizer owns or
+    granted it, or a member of that verified Organizer whose Account has
+    no Player in any match of the match's correction chain (the
+    own-result rule of ``settles_dispute`` and ``moderates``). A match
+    with no Event has no Organizer, so nobody voids it this way. The
+    match's status is not checked here: a disputed match is voided only
+    through ``resolve_dispute``. Everything is read from the database by
+    ids.
+    """
+    if match.pk is None or not can_change_match(actor, match):
+        return False
+    event_id: int | None = (
+        Match.objects.filter(pk=match.pk).values_list("event_id", flat=True).first()
+    )
+    application = _application(actor)
+    if application is not None:
+        return _application_event_authority(application, event_id)
+    account = _account(actor)
+    if account is None or not _account_event_authority(account, event_id):
+        return False
+    return not _plays_in(account.pk, match.pk, ())
 
 
 def can_manage_events(actor: Actor, organizer_id: int) -> bool:
