@@ -36,6 +36,11 @@ SETTINGS_VARS = (
     "DJANGO_ALLOWED_HOSTS",
     "DATABASE_URL",
     "DIRECT_DATABASE_URL",
+    # libpq reads these from the environment; settings refuse them with
+    # DEBUG off (ADR 0087), so every case sets them, empty by default.
+    "PGHOSTADDR",
+    "PGSERVICE",
+    "PGSERVICEFILE",
     "REDIS_URL",
     "CSRF_TRUSTED_ORIGINS",
     "CORS_ALLOWED_ORIGINS",
