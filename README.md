@@ -303,6 +303,7 @@ The spec does not set these. #62 and #63 do, by hand:
 - Before the first deploy, once `open_app` exists and `open` owns the database, run `docs/runbooks/app-user-grants.sql` as `open`. No table exists yet: it sets the default privileges, so the tables the first migrate creates are granted to `open_app` and the first readiness check passes. Right after the first deploy, run it again to apply the audit table's rules (only SELECT and INSERT for `open_app`). Until then `open_app` holds UPDATE and DELETE on the audit table; the append-only trigger and the ORM still refuse them. See [Data store access](docs/runbooks/data-store-access.md), section 3.
 - Limit each cluster's trusted sources to the app, require two-factor authentication on the DigitalOcean team, and run every check in [Data store access](docs/runbooks/data-store-access.md) (#62, #103).
 - Add `gitleaks` (the `Secrets` workflow's job) to the `main` ruleset's required status checks, next to `audit`.
+- Set up the off-platform backup in its separate DigitalOcean account, and the backup user `open_backup` on production's Postgres (see [Off-platform backups](#off-platform-backups)).
 - Set the secret values: `DJANGO_SECRET_KEY`, `FIELD_ENCRYPTION_KEYS` (a newly generated Fernet key, backed up apart from the database), `VAPID_PRIVATE_KEY` (a newly generated key, see `.env.example`) and `VAPID_SUBJECT` (a `mailto:` contact), `RESEND_API_KEY`, and `ADMIN_URL` (a path only staff know, letters, digits, hyphens, and underscores ending in `/`). `SENTRY_DSN` is optional: left empty, Sentry stays off.
 - Let App Platform read the image on GHCR, `ghcr.io/openpickleball/backend`: make the package public, or set `registry_credentials` on each backend component's `image` in the live spec (a GitHub token that can read packages, which App Platform stores encrypted). The pin script keeps that key. Then create the app from the repository spec pinned to an image digest, as in [Releases and deploys](#releases-and-deploys). No `main` tag is published.
 - Create the `production` GitHub environment, with its secret, variable, reviewers, and tag rule, and the repository tag ruleset on `v*` (see [Environment variables](#environment-variables)).
@@ -375,6 +376,21 @@ The per-IP throttle reads the client IP from `do-connecting-ip` (ADR 0030). Unti
 4. Remove `GUNICORN_CMD_ARGS` and redeploy, since the line logs client IPs.
 5. Record the result on #62. If the check fails, no public operation goes live until the setting or the throttle changes.
 
+#### Off-platform backups
+
+A daily encrypted copy of production's database is kept in a separate DigitalOcean account, the backup account, so no credential production holds can delete it (ADR 0089, #67). `backup/app.yaml` (app `open-backup`) has one scheduled job, `offsite-backup`, daily at 03:17 UTC. It builds `backup/Dockerfile` from this public repository's `main` by a `git` source, so a merge never redeploys it. The job runs `scripts/offsite_backup.py`: `pg_dump` as the read-only user `open_backup` over TLS with `sslmode=verify-full`, piped into `age` with the backup public key, then one signed upload to the backup bucket. `docs/runbooks/restore.md` restores and checks it. These are owner steps, done once, and none is checked against a real account yet:
+
+- Create the backup account: a separate DigitalOcean account (not a project or team member of production's team), with two-factor authentication, kept to the people who run backups.
+- In it, create a Spaces bucket (private), and a lifecycle rule that expires every object after 29 days: `s3cmd expire --expiry-days=29 --expiry-prefix= s3://<backup-bucket>` (or the S3 `PutBucketLifecycleConfiguration` API). Leave versioning off: Spaces documents no expiry of old versions, and ADR 0009 allows 30 days. Create a per-bucket access key with Read/Write/Delete on that bucket only (Spaces has no write-only key). Check the rule with `s3cmd getlifecycle s3://<backup-bucket>`, and check after a month that the oldest copy is 29 or 30 days old.
+- Make an age key pair on a trusted machine (`age-keygen -o backup-identity.txt`). The public key (`age1...`) goes into the backup app. Keep the identity file offline, apart from both DigitalOcean accounts, in two places the owners control: without it no copy can be restored.
+- Create the user `open_backup` on production's Postgres and run its grants, then add the backup app's two addresses to Postgres's trusted sources ([Data store access](docs/runbooks/data-store-access.md), sections 1, 3, and 4).
+- Create a Sentry cron monitor for the job, on its schedule (`17 3 * * *`, UTC), with a check-in margin and an alert to the maintainers. Its success and failure check-in URLs go into the app. A missed check-in alerts too, so a run that never started is seen (App Platform has no alert for a failed job run).
+- Create the app in the backup account: `doctl apps create --spec backup/app.yaml`. Then set every secret in its console: `BACKUP_DATABASE_URL` (`postgresql://open_backup:<password>@<pg host>:25060/open?sslmode=require`), `BACKUP_DATABASE_CA_CERT` (production cluster's CA certificate, PEM), `BACKUP_AGE_RECIPIENT`, `BACKUP_S3_ENDPOINT` (`https://<region>.digitaloceanspaces.com`), `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_HEARTBEAT_URL`, and `BACKUP_HEARTBEAT_FAIL_URL`. Set the `DEPLOYMENT_FAILED` alert's destinations with doctl, as for production.
+- Check what DigitalOcean's documentation leaves open: that an app with only a scheduled job gets its two dedicated egress addresses, that production's trusted sources accept them, that `verify-full` passes with the cluster's CA certificate, and that the upload works (the job uses path-style requests and one PUT of up to 5 GiB). Run the job once by hand from the console and look for `uploaded open/...` in its logs, a `.dump.age` object in the bucket, and an ok check-in in Sentry.
+- Run both restore drills ([Restore](docs/runbooks/restore.md), section 5) and record the times on #67.
+
+Never remove `egress` from the live backup spec: DigitalOcean releases the addresses for good, and the trusted sources must change.
+
 #### Monthly cost
 
 Prices from DigitalOcean's pricing pages, checked 2026-11-27:
@@ -390,10 +406,13 @@ Prices from DigitalOcean's pricing pages, checked 2026-11-27:
 | Valkey | 1 GiB | $15.00 |
 | Total (production app) | | $45.15 |
 | sites app (`open-sites`, billed apart) | static sites only, on the free tier | $0.00 |
+| backup app (`open-backup`, in the backup account, billed apart): dedicated egress | two IPv4 addresses for the app | $25.00 |
+| backup app: Spaces | subscription, 250 GiB of storage included | $5.00 |
+| backup app: `offsite-backup` job | `apps-s-1vcpu-0.5gb`, billed per second while it runs, a few minutes a day | under $0.10 |
 
 The sites app is billed apart from the production app. It costs $0.00 while it stays within the free tier: up to 3 apps with only static sites per team, each with 1 GiB of outbound transfer a month, and $0.02 per GiB past it.
 
-There is no staging environment, so the two apps together are the whole hosting cost: $45.15 a month while the sites app stays free. Each $5 container includes 50 GiB of outbound transfer, pooled across the app, and more costs $0.02 per GiB. Running beat inside the worker (`celery worker -B`) would save $5 a month, but decision Q16 in #1 keeps beat a separate process.
+There is no staging environment, so the two apps together are the hosting cost: $45.15 a month while the sites app stays free. The off-platform backup (ADR 0089) adds about $30 a month in the backup account, most of it the dedicated egress addresses its trusted source needs. Each $5 container includes 50 GiB of outbound transfer, pooled across the app, and more costs $0.02 per GiB. Running beat inside the worker (`celery worker -B`) would save $5 a month, but decision Q16 in #1 keeps beat a separate process.
 
 #### Sites app
 

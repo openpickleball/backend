@@ -107,7 +107,7 @@ Personal data stays while the Account exists. There is no automatic deletion of 
 - An uploaded CSV results file is deleted within 30 days of processing (#71). Its results live on in the Ledger. The 30 days let the Organizer review the validation report. Because the file is gone within 30 days, Account deletion does not scrub players from stored files.
 - Copies held by outside processors, such as the email provider (#35), follow that provider's retention. #35 records it and keeps it as short as the provider allows.
 - A player found to be under 13: a moderator removes their personal data the same way (#114).
-- Backups age deleted personal data out within 30 days (#67).
+- Backups age deleted personal data out within 30 days (#67). [ADR 0089](0089-off-platform-backups-pull-model.md) sets it: managed backups are kept seven days, and the off-platform copy is deleted 29 days after it is written, with versioning off.
 - Logs (#66) and error reports (#65) hold no personal data and are kept 30 days.
 - Audit Events are kept indefinitely (they are append-only, ADR 0007). They never hold the value of an identifying personal data field.
 - Expired sessions are removed by a scheduled task (#116). Deleting an Account also deletes its sessions (#116).
@@ -119,7 +119,7 @@ Personal data stays while the Account exists. There is no automatic deletion of 
 - #114 builds the age screen, the 13-and-older refusal, the end-of-month rule, and the removal of an under-13 player's personal data. Its task "Players aged 13 to 17 start with profile visibility set to private" means the other profile details only (ADR 0002).
 - #115 encrypts legal name, birth year and month, and gender division ("gender" in #115 means the gender division). It audits staff access, and adds the check that every personal data field is in the inventory. Its task "the seed command (#41) never includes these fields" now means the seed command sets only made-up values for them, since a Player needs a birth year and month.
 - #116 deletes all personal data on Account deletion and runs the session cleanup. Its criterion "no personal data about the player remains" means all personal data except the "What stays" list and the exceptions in Retention (uploaded results files and outside processors' copies). It has no unclaimed records to age out (ADR 0002) and no inactivity deletion to run. `AuditEvent.actor_user` uses `PROTECT` (ADR 0007), so an Account that has acted is kept as a deactivated row with its identifying fields cleared. Any other Account row may be deleted. #116 decides the mechanics.
-- #67 sets backup retention so deleted personal data is gone from backups within 30 days.
+- #67 sets backup retention so deleted personal data is gone from backups within 30 days. ADR 0089 does.
 - #39's export includes every field in the inventory that belongs to the player.
 - #71 deletes each raw uploaded CSV results file within 30 days of processing, so Account deletion needs no per-player scrubbing of files.
 - Every planned personal data field goes in the inventory when it lands.
