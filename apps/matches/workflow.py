@@ -607,7 +607,10 @@ def resolve_dispute(
     ``MatchActionDenied``. ``reason`` is required (``ReasonRequired``). Records one
     ``dispute.outcome`` Audit Event. A confirmed outcome sends
     ``match_confirmed``; a voided one sends ``release`` for each match it
-    no longer holds.
+    no longer holds. The rule is checked again under the locks, in
+    ``edit_match``'s order, so a change of authority that commits before
+    the row lock refuses it with ``MatchActionDenied``. Call it in its
+    own transaction.
     """
     _saved(match)
     if not settles_dispute(actor, match):
@@ -616,8 +619,28 @@ def resolve_dispute(
         raise ValueError("Resolve a dispute as confirmed or voided.")
     if not reason.strip():
         raise ReasonRequired
+    event_id: int | None = (
+        Match.objects.filter(pk=match.pk).values_list("event_id", flat=True).get()
+    )
     with transaction.atomic():
+        # The edit_match order: the acting Account, the Event row's share
+        # lock, the lineup and row locks, then the Organizer row's share
+        # lock, under which the rule is checked again. A membership or
+        # grant removal, or an unverify, that committed after the first
+        # check refuses it (#33 review).
+        try:
+            hold_submitting_account(actor)
+        except MatchPermissionDenied:
+            raise MatchActionDenied from None
+        if event_id is not None:
+            share_lock_event(event_id)
         locked = _lock(match)
+        try:
+            hold_organizer_trial(event_id)
+        except MatchPermissionDenied:
+            raise MatchActionDenied from None
+        if not settles_dispute(actor, locked):
+            raise MatchActionDenied
         if locked.status != MatchStatus.DISPUTED:
             raise MatchStateError
         linked = _counting(_linked(locked))
