@@ -1156,10 +1156,12 @@ def update_partner_match(
     OPEN never edits a match in place. The match is voided and a
     correction is recorded with a new OPEN Code, which this answers with.
     The old match then names it as its `correction`. The correction keeps
-    the match's `external_id`, Event, and Club. Give the result whole
-    (date, format, teams, and games); a location, scoring type, game
-    target, or label left out keeps the match's value, and a missing
-    best-of is inferred from the games. The correction is checked like a
+    the match's `external_id`, Event, and Club. Give the date, format,
+    and games whole. A team left out keeps the match's players on that
+    team, including a player OPEN no longer shares with you (shown with a
+    null `code`). A location, scoring type, game target, or label left out
+    keeps the match's value, and a missing best-of is inferred from the
+    games. The correction is checked like a
     new submission: invalid scores get 422, and a correction that repeats
     another match gets 409.
 

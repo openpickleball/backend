@@ -2,7 +2,8 @@
 
 ``PartnerMatchCorrectionIn`` is the submission format's match fields
 without ``external_id``, ``event``, and ``club``, which a Correction keeps
-(ADR 0013), plus an optional ``reason``. ``PartnerMatchVoidIn`` holds only
+(ADR 0013), plus an optional ``reason``. A team left out keeps the
+stored match's team. ``PartnerMatchVoidIn`` holds only
 the optional ``reason``. ``resolve_correction`` finds the players by the
 submission's rules, for the stored match's Event.
 """
@@ -94,7 +95,18 @@ def test_left_out_optional_fields_are_none() -> None:
     assert body.reason is None
 
 
-@pytest.mark.parametrize("field", ["played_on", "format", "team_a", "team_b", "games"])
+def test_left_out_teams_are_none() -> None:
+    body = _body()
+    del body["team_a"]
+    del body["team_b"]
+
+    parsed = PartnerMatchCorrectionIn.model_validate(body)
+
+    assert parsed.team_a is None
+    assert parsed.team_b is None
+
+
+@pytest.mark.parametrize("field", ["played_on", "format", "games"])
 def test_the_result_is_required(field: str) -> None:
     body = _body()
     del body[field]

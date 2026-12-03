@@ -31,7 +31,7 @@ A partner corrects a match it submitted with ``PartnerMatchCorrectionIn``
 (``update_partner_match``, #33): the same match fields without
 ``external_id``, ``event``, and ``club``, which the Correction keeps, and
 ``resolve_correction`` finds its players by the same rules for the stored
-match's Event. ``PartnerMatchVoidIn`` is the optional body of its void
+match's Event; a team left out keeps the stored match's team. ``PartnerMatchVoidIn`` is the optional body of its void
 (``void_partner_match``). Both take a ``reason`` only for a disputed
 match.
 
@@ -283,8 +283,10 @@ class PartnerMatchCorrectionIn(Schema):
 
     The submission format's match fields without ``external_id``,
     ``event``, and ``club``: a Correction keeps the corrected match's
-    (ADR 0013). The result (``played_on``, ``format``, the teams, and the
-    games) is given whole, as in a submission. A ``location``,
+    (ADR 0013). ``played_on``, ``format``, and the games are given whole,
+    as in a submission. A team left out (or null) keeps the stored match's
+    players on that team, even one whose Account was deleted, whom the
+    partner cannot name (ADR 0048). A ``location``,
     ``scoring_type``, ``game_target``, ``event_label``, or
     ``bracket_label`` left out (or null) keeps the stored match's value; a
     missing ``best_of`` is inferred from the games. ``reason`` is only for
@@ -298,8 +300,8 @@ class PartnerMatchCorrectionIn(Schema):
     scoring_type: ScoringType | None = None
     best_of: BestOf | None = None
     game_target: GameTarget | None = None
-    team_a: PlayerRefs
-    team_b: PlayerRefs
+    team_a: PlayerRefs | None = None
+    team_b: PlayerRefs | None = None
     games: GameScores
     event_label: EventLabelText | None = None
     bracket_label: BracketLabelText | None = None
@@ -499,23 +501,39 @@ def resolve_correction(
     By ``resolve_submission``'s rules and with its fixed-text issues
     (``unknown_player``, ``unmapped_player``), with paths relative to the
     correction (``team_a.0``), for the stored match's Event: a platform
-    ID resolves through that Event's Organizer. The Event and Club are the
-    stored match's, which a correction keeps, so no issue names them.
-    Call it only after the caller's authority check for the match.
+    ID resolves through that Event's Organizer. A team left out is the
+    stored match's team, its Players in stored order, read by id, so a
+    Player whose Account is inactive stays (``edit_match`` allows the
+    corrected match's own players). The Event and Club are the stored
+    match's, which a correction keeps, so no issue names them. Call it
+    only after the caller's authority check for the match.
     """
     stored = Match.objects.select_related("event", "club").get(pk=match.pk)
     if stored.event is None:
         raise ValueError("A partner corrects only a match with an Event.")
     issues: list[MatchIssue] = []
     teams = _resolve_players(
-        correction.team_a,
-        correction.team_b,
+        correction.team_a or [],
+        correction.team_b or [],
         event=stored.event,
         resolve_platform_player=resolve_platform_player,
         issues=issues,
     )
     if issues:
         raise MatchValidationError(issues)
+    for name, given, side in (
+        ("team_a", correction.team_a, Team.A),
+        ("team_b", correction.team_b, Team.B),
+    ):
+        if given is None:
+            teams[name] = [
+                participant.player
+                for participant in MatchParticipant.objects.filter(
+                    match_id=stored.pk, team=side
+                )
+                .select_related("player")
+                .order_by("pk")
+            ]
     return ResolvedSubmission(
         event=stored.event,
         club=stored.club,
