@@ -59,7 +59,7 @@ What a failed Deploy run means depends on where it failed (README, [Releases and
 - The deployment ended `SUPERSEDED`: a newer deployment took over. Check the Activity tab for what is live.
 - The readiness check failed, or the wait timed out: the new version may be live. Check the Activity tab and the runtime logs, and roll back if needed.
 
-To roll back, run Deploy by hand from the earlier tag. It runs that tag's own workflow and rebuilds the PWA from the current frontend `main`. A run waiting for approval holds the queue: reject it first. Migrations are not undone.
+To roll back, run Deploy by hand from the earlier tag. It runs that tag's own workflow and rebuilds the PWA from the current frontend `main`. A release waiting for approval holds the deploy group and the rollback would wait behind it: reject it first. Migrations are not undone.
 
 ### Common causes
 
