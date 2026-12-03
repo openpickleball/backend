@@ -81,6 +81,7 @@ No rule reads payment status or any paid entitlement: the function takes
 no such input (CLAUDE.md, hard rule 7).
 """
 
+import dataclasses
 import hashlib
 import json
 from collections.abc import Callable, Collection, Hashable, Sequence
@@ -1297,8 +1298,8 @@ def check_external_id(draft: MatchDraft, *, replaces: Match | None = None) -> No
 
     ``replaces`` is the voided Match an edit corrects, whose external id
     the correction keeps. Call after ``lock_draft``. The bulk check (#296,
-    ADR 0092) calls it without the lock, so its answer may be stale by
-    the time the match is submitted.
+    ADR 0092) reaches it through ``check_duplicates`` without the lock,
+    so its answer may be stale by the time the match is submitted.
     """
     match = draft.match
     application = match.submitted_by_application
@@ -1315,9 +1316,9 @@ def check_external_id(draft: MatchDraft, *, replaces: Match | None = None) -> No
 def exact_duplicate(draft: MatchDraft) -> Match | None:
     """The Match that is not voided with the draft's fingerprint, if any.
 
-    Call after ``lock_draft``. The bulk check (#296, ADR 0092) calls it
-    without the lock, so its answer may be stale by the time the match is
-    submitted.
+    Call after ``lock_draft``. The bulk check (#296, ADR 0092) reaches
+    it through ``check_duplicates`` without the lock, so its answer may
+    be stale by the time the match is submitted.
     """
     return _exact_match(draft.match.fingerprint)
 
@@ -1335,14 +1336,79 @@ def duplicate_error(existing: Match, viewer: "Actor | None") -> DuplicateMatchEr
 
     It names the code when ``viewer`` (the Account or application that
     acted: the submitter, or an edit's editor) may know it, by
-    ``_visible_code``'s rules. The bulk check (#296, ADR 0092) builds its
-    errors for stored matches here too, so it names a code only when a
-    submission would.
+    ``_visible_code``'s rules. ``check_duplicates`` builds the errors for
+    stored matches here for both ``record_match`` and the bulk check
+    (#296, ADR 0092), so the check names a code only when a submission
+    would.
     """
     user = viewer if isinstance(viewer, get_user_model()) else None
     application = viewer if isinstance(viewer, get_application_model()) else None
     code = _visible_code(existing, user, application)
     return DuplicateMatchError(DuplicateKind.DUPLICATE_MATCH, code)
+
+
+@dataclass
+class UnrecordedMatches:
+    """The earlier items of one request that passed but are not recorded:
+    their stored-form external ids and fingerprints.
+
+    Only the partner bulk check (#296, ADR 0092) has them. A real
+    submission records each match before the next is looked up, so its
+    lookups find the earlier ones in the Ledger instead.
+    """
+
+    external_ids: set[str] = dataclasses.field(default_factory=set)
+    fingerprints: set[str] = dataclasses.field(default_factory=set)
+
+    def add(self, draft: MatchDraft) -> None:
+        """Count ``draft`` as an earlier item that passed."""
+        if draft.match.external_id:
+            self.external_ids.add(draft.match.external_id)
+        self.fingerprints.add(draft.match.fingerprint)
+
+
+def check_duplicates(
+    draft: MatchDraft,
+    viewer: "Actor | None",
+    *,
+    may_confirm: bool,
+    unrecorded: UnrecordedMatches | None = None,
+) -> Match | None:
+    """``record_match()``'s duplicate lookups, in its order. ``record_match``
+    and the partner bulk check (#296, ADR 0092) both call it, so the two
+    cannot drift apart.
+
+    First an external id the application already used, in any status
+    (``check_external_id``, which names the code), then one used by an
+    item in ``unrecorded``. Then the exact duplicate: with none, an
+    item in ``unrecorded`` with the same fingerprint, and None is
+    returned. An exact duplicate is returned when ``may_confirm`` (the
+    caller confirms that pending Match, see ``record_match``), else it
+    raises ``duplicate_error(existing, viewer)``, which names the code
+    only under ``_visible_code``'s rules. A repeat of an ``unrecorded``
+    item raises ``DuplicateMatchError`` with no code: that match has
+    none yet.
+
+    ``record_match`` calls it after ``lock_draft``. The bulk check calls
+    it without the locks, in a read-only transaction, so its answer may
+    be stale by the time the match is submitted. Writes nothing.
+    """
+    match = draft.match
+    check_external_id(draft)
+    if (
+        unrecorded is not None
+        and match.external_id
+        and match.external_id in unrecorded.external_ids
+    ):
+        raise DuplicateMatchError(DuplicateKind.DUPLICATE_EXTERNAL_ID, None)
+    existing = exact_duplicate(draft)
+    if existing is None:
+        if unrecorded is not None and match.fingerprint in unrecorded.fingerprints:
+            raise DuplicateMatchError(DuplicateKind.DUPLICATE_MATCH, None)
+        return None
+    if may_confirm:
+        return existing
+    raise duplicate_error(existing, viewer)
 
 
 def insert_draft(
@@ -1599,9 +1665,9 @@ def check_match_submission(
 
     ``record_match`` calls it, and the bulk check (#296, ADR 0092) calls
     it alone, through ``submission_format.check_submission``, then
-    ``check_external_id``, ``exact_duplicate``, and ``duplicate_error``
-    without the locks, so its answer may be stale by the time the match
-    is submitted.
+    ``check_duplicates``, the duplicate lookup ``record_match`` also
+    calls, without the locks, so its answer may be stale by the time the
+    match is submitted.
     """
     keys_a = _player_keys(team_a)
     keys_b = _player_keys(team_b)
@@ -1807,17 +1873,17 @@ def record_match(
         # 0064), after the Players' locks as Account deletion orders them.
         trial = trusted and hold_organizer_trial(event.pk if event else None)
         confirms = trusted and not trial
-        check_external_id(draft)
-        existing = exact_duplicate(draft)
         # A batch submission never confirms a pending match: it is reported
         # as a duplicate instead (ADR 0036). Nor does an Organizer in its
         # trial: its duplicate raises too (#371).
-        if (
-            existing is not None
-            and confirms
-            and submitter is not None
-            and submission_batch is None
-        ):
+        existing = check_duplicates(
+            draft,
+            submitter,
+            may_confirm=(
+                confirms and submitter is not None and submission_batch is None
+            ),
+        )
+        if existing is not None and submitter is not None:
             # The match may change while this call waits for its row lock
             # (a void, a confirmation). The lineup lock stops any new
             # duplicate from appearing, so one more look is enough.

@@ -721,3 +721,35 @@ def test_a_check_sends_no_celery_task(
     assert response.status_code == 200, response.content
     apply_async.assert_not_called()
     send_task.assert_not_called()
+
+
+# One duplicate lookup
+
+
+def test_the_check_and_record_match_share_one_duplicate_lookup(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.matches import services
+
+    imported = vars(partner_submissions)["check_duplicates"]
+    assert imported is services.check_duplicates
+    shared = services.check_duplicates
+    calls: list[bool] = []
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        calls.append(kwargs["may_confirm"])
+        return shared(*args, **kwargs)
+
+    monkeypatch.setattr(services, "check_duplicates", spy)
+    monkeypatch.setattr(partner_submissions, "check_duplicates", spy)
+    p = [PlayerFactory.create() for _ in range(4)]
+    items = [_singles(scene, p[0], p[1]), _singles(scene, p[2], p[3])]
+    raw = scene.token()
+
+    assert _check(scene, items, raw).status_code == 200
+    checked = list(calls)
+    assert _bulk(scene, items, raw).status_code == 200
+
+    # Two items each way; a batch never confirms, so neither may.
+    assert checked == [False, False]
+    assert calls == [False, False, False, False]

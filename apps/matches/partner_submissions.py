@@ -33,10 +33,11 @@ scheduled once at the end.
 ``check_partner_bulk`` is the bulk check (#296, ADR 0092): the same body,
 each item parsed, then steps 1 to 3, then ``record_match()``'s own
 checks in its order (``submission_format.check_submission``, built from
-the arguments ``record_submission`` passes, then ``check_external_id``,
-``exact_duplicate``, and ``duplicate_error``), with no lock and no
-write. An item that repeats the stored external ID or fingerprint of an
-earlier item that passed fails as the bulk request would fail it, but
+the arguments ``record_submission`` passes, then
+``services.check_duplicates``, the one duplicate lookup ``record_match()``
+also calls), with no lock and no write. An item that repeats the stored
+external ID or fingerprint of an earlier item that passed
+(``UnrecordedMatches``) fails as the bulk request would fail it, but
 names no code: no match exists yet. Every check runs in one read-only
 transaction that is always rolled back (``_read_only``), so a check that
 tried to write or take a row lock would fail instead. Postgres still
@@ -62,14 +63,12 @@ from apps.matches.notices import schedule_batch_notices
 from apps.matches.permissions import MatchPermissionDenied, can_submit_for_event
 from apps.matches.services import (
     BATCH_REFUSED,
-    DuplicateKind,
     DuplicateMatchError,
     MatchIssue,
     MatchValidationError,
     RecordedMatch,
-    check_external_id,
-    duplicate_error,
-    exact_duplicate,
+    UnrecordedMatches,
+    check_duplicates,
 )
 from apps.matches.submission_format import (
     UNKNOWN_EVENT_MESSAGE,
@@ -383,8 +382,7 @@ def _check_item(
     index: int,
     *,
     resolver: ResolverSource,
-    passed_external_ids: set[str],
-    passed_fingerprints: set[str],
+    unrecorded: UnrecordedMatches,
 ) -> str:
     """One bulk item checked as ``submit_partner_bulk`` records it, in its
     order, with no lock or write. Returns its external ID, or raises one
@@ -406,20 +404,11 @@ def _check_item(
         )
     except MatchValidationError as error:
         raise located(error, prefix) from None
-    match = draft.match
-    # ``record_match()``'s order: the external ID, then the exact duplicate.
-    check_external_id(draft)
-    if match.external_id in passed_external_ids:
-        raise DuplicateMatchError(DuplicateKind.DUPLICATE_EXTERNAL_ID, None)
-    existing = exact_duplicate(draft)
-    if existing is not None:
-        # A bulk request never confirms a pending match (ADR 0036), so an
-        # exact duplicate always fails, with a code only under ADR 0011.
-        raise duplicate_error(existing, application)
-    if match.fingerprint in passed_fingerprints:
-        raise DuplicateMatchError(DuplicateKind.DUPLICATE_MATCH, None)
-    passed_external_ids.add(match.external_id)
-    passed_fingerprints.add(match.fingerprint)
+    # ``record_match()``'s own lookups. A bulk request never confirms a
+    # pending match (ADR 0036), so an exact duplicate always fails, with a
+    # code only under ADR 0011.
+    check_duplicates(draft, application, may_confirm=False, unrecorded=unrecorded)
+    unrecorded.add(draft)
     return submission.external_id
 
 
@@ -449,8 +438,7 @@ def check_partner_bulk(
     """
     passed: list[BulkCheckPassedOut] = []
     failed: list[SubmissionFailureOut] = []
-    passed_external_ids: set[str] = set()
-    passed_fingerprints: set[str] = set()
+    unrecorded = UnrecordedMatches()
     with _read_only():
         for index, item in enumerate(items):
             try:
@@ -459,8 +447,7 @@ def check_partner_bulk(
                     item,
                     index,
                     resolver=resolver,
-                    passed_external_ids=passed_external_ids,
-                    passed_fingerprints=passed_fingerprints,
+                    unrecorded=unrecorded,
                 )
             except _ITEM_ERRORS as error:
                 failed.append(_failure(_readable_external_id(item), error))
