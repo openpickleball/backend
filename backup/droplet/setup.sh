@@ -29,15 +29,18 @@ repo="$(cd "$here/../.." && pwd)"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends ca-certificates docker.io ufw unattended-upgrades
+# apparmor is only recommended by docker.io, but without it docker cannot
+# start a container on a kernel with AppArmor on.
+apt-get install -y --no-install-recommends apparmor ca-certificates docker.io ufw unattended-upgrades
 
 # The timer names UTC itself; the reboot time below is in the system's
 # time zone, so keep that UTC too.
 timedatectl set-timezone UTC
 
-# Security updates every day (Debian's default origins for
-# unattended-upgrades are the security ones), with a reboot when one
-# needs it, at 06:00 UTC: never during the 03:17 run.
+# Updates every day from Debian's default origins for
+# unattended-upgrades: the security archive and the stable point
+# releases. A reboot, when one needs it, happens at 06:00 UTC: never
+# during the 03:17 run.
 cat > /etc/apt/apt.conf.d/20auto-upgrades <<'CONF'
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
