@@ -2,8 +2,11 @@ name: Publish image
 
 # Builds the production image for each commit on main that passed CI, and
 # pushes it to GHCR as ghcr.io/openpickleball/backend:<full commit SHA>
-# (#63). It deploys nothing and holds no DigitalOcean credential: the
-# Deploy workflow deploys a release tag's image by its digest.
+# (#63), with a build provenance attestation signed for this workflow on
+# main. It deploys nothing and holds no DigitalOcean credential: the
+# Deploy workflow deploys a release tag's image by its digest, and only
+# after it verifies that attestation, since a tag can be pushed by
+# anything that can write packages.
 #
 # workflow_run runs this file as it is on main, with main's permissions,
 # whatever started CI. The job's guard lets only a green CI run of a push
@@ -40,6 +43,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # Signs and stores the build provenance attestation.
+      id-token: write
+      attestations: write
     # The image the spec runs (.do/production.yaml), and the commit CI
     # tested. A test keeps IMAGE equal to the spec's registry.
     env:
@@ -57,9 +63,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
-      # Tags are never overwritten. A rerun finds the image and pushes
-      # nothing. Any error other than "not found" stops the run, so a
-      # registry problem never leads to a second push of the same tag.
+      # Tags are never overwritten. A rerun finds the image, checks that
+      # this workflow built it on main, and pushes nothing. An image that
+      # someone else pushed first under the tag fails the run: delete that
+      # package version, then rerun. While the package does not exist yet,
+      # GHCR may answer denied or 403 instead of not found, so those count
+      # as no image too: the push that follows fails visibly if writing is
+      # really refused, and Deploy never takes an image without this
+      # workflow's attestation. Any other error stops the run.
       - name: Look for an existing image
         id: existing
         run: |
@@ -72,14 +83,23 @@ jobs:
               echo "::error::The existing image has no readable digest."
               exit 1
             fi
+            if ! gh attestation verify "oci://$IMAGE@$digest" \
+                --repo openpickleball/backend \
+                --signer-workflow openpickleball/backend/.github/workflows/publish-image.yml \
+                --source-ref refs/heads/main > /dev/null; then
+              echo "::error::The image tagged with this commit was not built by this workflow on main."
+              exit 1
+            fi
             echo "Already published: $IMAGE:$COMMIT ($digest). Nothing pushed." \
               | tee -a "$GITHUB_STEP_SUMMARY"
-          elif ! grep -Eqi 'not found|manifest unknown|name unknown' "$errors"; then
+          elif ! grep -Eqi 'not found|manifest unknown|name unknown|denied|forbidden|unauthorized|403' "$errors"; then
             cat "$errors" >&2
             echo "::error::Could not check GHCR for the image."
             exit 1
           fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
       # SENTRY_RELEASE is the commit, so Sentry events name it (#65).
       - name: Build
         if: steps.existing.outputs.digest == ''
@@ -91,6 +111,7 @@ jobs:
           --tag "$IMAGE:$COMMIT"
           .
       - name: Push
+        id: push
         if: steps.existing.outputs.digest == ''
         run: |
           docker push "$IMAGE:$COMMIT"
@@ -101,6 +122,16 @@ jobs:
             exit 1
           fi
           echo "Published $IMAGE:$COMMIT ($digest)." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      # Signed with this run's identity (this workflow, on main) and stored
+      # with the image. Deploy refuses an image without it.
+      - name: Attest build provenance
+        if: steps.existing.outputs.digest == ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/openpickleball/backend
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
       - name: Log out of GHCR
         if: always()
         run: docker logout ghcr.io

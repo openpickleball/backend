@@ -1,13 +1,16 @@
 name: Deploy
 
 # Deploys a release to production (#63). Push a tag vX.Y.Z on a commit of
-# main: the image job finds the image Publish image pushed for that
-# commit, then the deploy job waits for a reviewer of the production
-# environment, pins every backend component of the live app spec to the
-# image's digest, applies it, waits for the deployment, and checks the
-# API answers. To roll back, run this workflow by hand from an earlier
-# tag (README, "Releases and deploys"). A run by hand from a branch
-# deploys nothing.
+# main that Publish image built: the image job finds that commit's image
+# and verifies its build provenance, then the deploy job waits for a
+# reviewer of the production environment, pins every backend component
+# of the live app spec to the image's digest, applies it, waits for the
+# deployment, and checks the API answers. To roll back, run this workflow
+# by hand from an earlier tag (README, "Releases and deploys"). A run by
+# hand from a branch deploys nothing.
+#
+# A tag runs this file as it is at the tagged commit, so a tag ruleset
+# on v* must restrict who creates tags and block updates and deletions.
 #
 # The token is the production environment's secret
 # DIGITALOCEAN_ACCESS_TOKEN, and the app id its variable
@@ -19,12 +22,6 @@ on:
 
 permissions:
   contents: read
-
-# One deploy at a time, and none is cancelled midway. GitHub keeps one
-# pending run: a newer one waiting replaces an older one waiting.
-concurrency:
-  group: deploy-production
-  cancel-in-progress: false
 
 # bash with pipefail, so a failed command in a pipe fails the step.
 defaults:
@@ -38,8 +35,8 @@ env:
   HEALTH_URL: https://api.openpb.org/api/v1/health/ready
 
 jobs:
-  # No secrets here: a tag that is not on main, or has no image, fails
-  # before anyone is asked to approve.
+  # No secrets here: a tag that is not on main, or has no verified image,
+  # fails before anyone is asked to approve.
   image:
     name: find the image
     if: startsWith(github.ref, 'refs/tags/v')
@@ -48,6 +45,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      attestations: read
     outputs:
       commit: ${{ steps.commit.outputs.commit }}
       digest: ${{ steps.digest.outputs.digest }}
@@ -74,16 +72,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
       # Publish image runs after CI on main, so a tag pushed right after a
-      # merge waits here for it, up to 30 minutes.
+      # merge waits here for it, up to 30 minutes. Only "not found" is
+      # waited out: any other error, such as refused access, fails at once.
       - name: Wait for the image
         id: digest
         run: |
+          errors="$RUNNER_TEMP/inspect-errors.txt"
           digest=""
           for attempt in $(seq 1 60); do
             if manifest=$(docker buildx imagetools inspect "$IMAGE:$COMMIT" \
-                --format '{{json .Manifest}}' 2>/dev/null); then
+                --format '{{json .Manifest}}' 2>"$errors"); then
               digest=$(jq -r .digest <<<"$manifest")
               break
+            fi
+            if ! grep -Eqi 'not found|manifest unknown|name unknown' "$errors"; then
+              cat "$errors" >&2
+              echo "::error::Could not read $IMAGE:$COMMIT. Check that this workflow can read the package on GHCR."
+              exit 1
             fi
             echo "Waiting for $IMAGE:$COMMIT ($attempt of 60)."
             sleep 30
@@ -96,6 +101,38 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
         env:
           COMMIT: ${{ steps.commit.outputs.commit }}
+      # The tag is only a name anything that can write packages can move.
+      # The attestation proves Publish image built this digest on main,
+      # and the revision label it set proves which commit. The workflow_run
+      # event signs main's head when the run starts, not the commit it
+      # built, so the label is checked instead of --source-digest.
+      - name: Verify the image
+        run: |
+          gh attestation verify "oci://$IMAGE@$DIGEST" \
+            --repo openpickleball/backend \
+            --signer-workflow openpickleball/backend/.github/workflows/publish-image.yml \
+            --source-ref refs/heads/main > /dev/null
+          revision=$(docker buildx imagetools inspect "$IMAGE@$DIGEST" \
+            --format '{{json .Image}}' \
+            | jq -r 'if has("config") then . else [.[]][0] end
+              | .config.Labels["org.opencontainers.image.revision"]')
+          if [[ "$revision" != "$COMMIT" ]]; then
+            echo "::error::The image's revision label does not name the tagged commit."
+            exit 1
+          fi
+          {
+            echo "## Image to deploy"
+            echo ""
+            echo "- Tag: \`$TAG\`"
+            echo "- Commit: \`$COMMIT\`"
+            echo "- Image digest: \`$DIGEST\`"
+            echo "- Build provenance: verified (Publish image, main)"
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.commit.outputs.commit }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
+          TAG: ${{ github.ref_name }}
       - name: Log out of GHCR
         if: always()
         run: docker logout ghcr.io
@@ -106,6 +143,13 @@ jobs:
     # Required reviewers approve here; its deployment rule allows only
     # v* tags (README, "Environment variables").
     environment: production
+    # One deploy at a time, and none is cancelled midway. Set here, not on
+    # the workflow, so a run that deploys nothing never takes the slot.
+    # GitHub keeps one pending job: a newer one replaces an older one
+    # waiting, so reject a run waiting for approval before a rollback.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -155,13 +199,15 @@ jobs:
         env:
           DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
           APP_ID: ${{ vars.DIGITALOCEAN_APP_ID }}
-      # A spec already pinned to this digest (a redeploy) gets a new
+      # --update-sources rebuilds the PWA from frontend main's head, as a
+      # forced redeploy does, so every deploy ships the same frontend. A
+      # spec already pinned to this digest (a redeploy) gets a new
       # deployment instead, since an unchanged update may start none.
       - name: Start the deployment
         run: |
           work="$RUNNER_TEMP/deploy"
           if [[ "$CHANGE" == changed ]]; then
-            doctl apps update "$APP_ID" --spec "$work/pinned.json" -o json > /dev/null
+            doctl apps update "$APP_ID" --spec "$work/pinned.json" --update-sources -o json > /dev/null
           else
             doctl apps create-deployment "$APP_ID" -o json > /dev/null
           fi
@@ -170,31 +216,51 @@ jobs:
           APP_ID: ${{ vars.DIGITALOCEAN_APP_ID }}
           CHANGE: ${{ steps.pin.outputs.change }}
       # Up to 45 minutes. A failed migrate job ends the deployment in
-      # ERROR, and App Platform keeps the previous version serving.
+      # ERROR. A failed list call is retried until the deadline. The last
+      # deployment seen and its phase are recorded on every way out.
       - name: Wait for the deployment
         id: wait
         run: |
           work="$RUNNER_TEMP/deploy"
           deadline=$((SECONDS + 45 * 60))
+          deployment=""
+          phase=""
+          record() {
+            echo "deployment=$deployment" >> "$GITHUB_OUTPUT"
+            echo "outcome=$phase" >> "$GITHUB_OUTPUT"
+          }
           while :; do
-            doctl apps list-deployments "$APP_ID" -o json > "$work/deployments.json"
-            status=$(python3 scripts/deploy_image.py status --digest "$DIGEST" \
-              --known "$work/before.json" "$work/deployments.json") && code=0 || code=$?
-            echo "$status"
+            if doctl apps list-deployments "$APP_ID" -o json > "$work/deployments.json"; then
+              status=$(python3 scripts/deploy_image.py status --digest "$DIGEST" \
+                --known "$work/before.json" "$work/deployments.json") && code=0 || code=$?
+              echo "$status"
+            else
+              echo "::warning::Could not list the deployments. Trying again."
+              status=""
+              code=2
+            fi
+            if [[ "$status" =~ ^[^[:space:]]+\ [A-Z_]+$ ]]; then
+              deployment=${status%% *}
+              phase=${status##* }
+            fi
             case "$code" in
-              0) echo "deployment=${status%% *}" >> "$GITHUB_OUTPUT"
-                 echo "outcome=${status##* }" >> "$GITHUB_OUTPUT"
+              0) record
                  exit 0 ;;
-              1) echo "deployment=${status%% *}" >> "$GITHUB_OUTPUT"
-                 echo "outcome=${status##* }" >> "$GITHUB_OUTPUT"
-                 echo "::error::The deployment did not go live. The previous version keeps serving."
+              1) record
+                 if [[ "$phase" == SUPERSEDED ]]; then
+                   echo "::error::A newer deployment took over before this one went live. Check the Activity tab for what is live now."
+                 else
+                   echo "::error::The deployment ended $phase. The previous version keeps serving, but the live spec now names this digest: roll back with Deploy from the previous tag, or fix forward, before anything else redeploys."
+                 fi
                  exit 1 ;;
               2) ;;
-              *) echo "::error::Could not read the deployments."
+              *) record
+                 echo "::error::Could not read the deployments."
                  exit 1 ;;
             esac
             if (( SECONDS >= deadline )); then
-              echo "::error::The deployment did not finish in 45 minutes."
+              record
+              echo "::error::The deployment did not finish in 45 minutes. The new version may go live: check the Activity tab, and roll back if needed."
               exit 1
             fi
             sleep 20
@@ -205,13 +271,20 @@ jobs:
       # The database and the cache answer through the public host.
       - name: Check the API is ready
         id: health
-        run: >-
-          curl --fail --silent --show-error --output /dev/null
-          --max-time 10 --retry 10 --retry-delay 15 --retry-all-errors
-          "$HEALTH_URL"
+        run: |
+          if ! curl --fail --silent --show-error --output /dev/null \
+              --max-time 10 --retry 10 --retry-delay 15 --retry-all-errors \
+              "$HEALTH_URL"; then
+            echo "::error::The new version is live, but the readiness check never answered 200. Check the Activity tab and the runtime logs, and roll back if needed."
+            exit 1
+          fi
       - name: Summary
         if: always()
         run: |
+          health="$HEALTH"
+          if [[ -z "$health" || "$health" == skipped ]]; then
+            health="not run"
+          fi
           {
             echo "## Deploy to production"
             echo ""
@@ -220,7 +293,7 @@ jobs:
             echo "- Image digest: \`${DIGEST:-none}\`"
             echo "- Deployment: \`${DEPLOYMENT:-none}\`"
             echo "- Deployment phase: ${OUTCOME:-not reached}"
-            echo "- Readiness check: ${HEALTH:-not run}"
+            echo "- Readiness check: $health"
             echo "- Result: $RESULT"
           } >> "$GITHUB_STEP_SUMMARY"
         env:
