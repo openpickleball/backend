@@ -114,7 +114,7 @@ Each read shows the match as it is now, so a match disputed, held, or voided aft
 
 ### Corrections
 
-The body of a correction has the fields of a submission without `external_id`, `event`, and `club`: the correction keeps the match's own. Give the result whole: `played_on`, `format`, `team_a`, `team_b`, and `games` are required. A `location`, `scoring_type`, `game_target`, `event_label`, or `bracket_label` you leave out keeps the match's value, and a missing `best_of` is inferred from the games. The correction is checked like a new submission: invalid scores are a 422, and a correction that repeats another match is a 409.
+The body of a correction has the fields of a submission without `external_id`, `event`, and `club`: the correction keeps the match's own. `played_on`, `format`, and `games` are required. A team you leave out, or send as null, keeps the match's players for that team, so you can correct a match with a player OPEN no longer shares with you (shown with a null `code`). A `location`, `scoring_type`, `game_target`, `event_label`, or `bracket_label` you leave out keeps the match's value, and a missing `best_of` is inferred from the games. The match's time of play is kept when `played_on` stays and cleared when it changes. A correction that repeats the match still gets a new OPEN Code. To move a match to another Event, void it and submit a new one with a new `external_id`: a voided match keeps its `external_id`. The correction is checked like a new submission: invalid scores are a 422, and a correction that repeats another match is a 409.
 
 ### Reasons
 
@@ -122,7 +122,7 @@ A disputed match is corrected or voided only with a `reason` in the JSON body, s
 
 ### Who may change a match
 
-Only your application, for a match it submitted, while the Event's Organizer owns or grants your application and is verified. Another application's match, any other match, a match after the Organizer removes its grant or is unverified, and an unknown code all get the same 404, before the body's players are looked up.
+Only your application, for a match it submitted, while the Event's Organizer owns or grants your application and is verified. Another application's match, any other match, a match after the Organizer removes its grant or is unverified, and an unknown code all get the same 404, before the body's players are looked up. A correction also needs the consent of each Club the match names to the Event's Organizer; without it the correction gets the same 404, after the players are looked up, though you can still read and void the match.
 
 ### Order of checks
 
@@ -135,6 +135,15 @@ A submission is checked in this order, and the first failure answers:
 5. The match itself: a 403 (such as a Club that did not grant the Organizer), a 422 (such as invalid scores), or a 409 (a duplicate).
 
 A 403 never says which rule refused the match. A 403 at step 3 comes before any player code is looked up, so it never tells you whether one exists.
+
+A correction (`PATCH`) or a void (`DELETE`) is checked in this order:
+
+1. The body: a field that does not parse is a 422. A void's body is optional.
+2. The match: a 404 when it is not a match your application may change (see "Who may change a match"), before anything in the body is looked up.
+3. A voided match, or a disputed match you cannot settle (see "Reasons"): a 409.
+4. For a correction, the players: unknown codes and unmapped platform player IDs are a 422.
+5. For a correction, the consent of each Club the match names: the same 404 as step 2 when one is missing.
+6. The reason, then the match itself: a 422 on `body.reason`, a 422 (such as invalid scores), or a 409 (a duplicate).
 
 ## What OPEN never asks for
 

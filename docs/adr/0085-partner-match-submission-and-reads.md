@@ -1,6 +1,7 @@
 # 0085. Partner match submission and reads of its own matches
 
 - Status: Accepted
+- Amended by: [ADR 0090](0090-partner-match-correction-and-void.md) (two more operations: `PATCH` and `DELETE /api/v1/partner/matches/{code}`, the correction and void of the application's own match)
 - Date: 2026-12-01
 
 This answers issue #32. The issue comments left several choices to it: how to tell a partner that its submission confirmed a pending match, the order of the checks, and what a partner's 409 shows (ADR 0011, ADR 0015).
