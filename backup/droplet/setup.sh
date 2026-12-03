@@ -7,12 +7,14 @@
 #   git clone https://github.com/openpickleball/backend.git /opt/open-backend
 #   sh /opt/open-backend/backup/droplet/setup.sh
 #
-# It installs docker, security updates with an automatic reboot away from
-# the backup's 03:17 UTC run, a host firewall, and key-only SSH. It
-# installs the wrapper and the systemd units, builds the backup image from
-# the checkout as open-backup:current, and turns on the timer. It writes
-# no setting and no secret: put backup.env and ca.pem in /etc/open-backup
-# by hand afterwards (README, "Off-platform backups").
+# It installs docker and AppArmor, daily updates from Debian's security
+# archive and stable point releases with an automatic reboot away from
+# the backup's 03:17 UTC run, a host firewall, key-only SSH, and a journal
+# kept 30 days at most. It installs the wrapper and the systemd units,
+# builds the backup image from the checkout as open-backup:current, and
+# turns on the timer. It writes no setting and no secret: put backup.env
+# and ca.pem in /etc/open-backup by hand afterwards (README, "Off-platform
+# backups").
 #
 # It is safe to run again. After a git pull, run it again to rebuild the
 # image (unattended upgrades update the Droplet, never the image).

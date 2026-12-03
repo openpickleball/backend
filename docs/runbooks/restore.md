@@ -37,7 +37,7 @@ Fork the cluster to a new one, at a time inside the last seven days (UTC), or le
 doctl databases fork open-restore-<yyyymmdd> --restore-from-cluster-id <pg-cluster-id> --restore-from-timestamp "2026-12-03 02:00:00 +0000 UTC" --wait
 ```
 
-DigitalOcean does not document whether the new cluster keeps the users (`open_app`, `open_backup`), the pool (`open-pool`), and the trusted sources. Check each with `doctl databases user list`, `doctl databases pool list`, and `doctl databases firewalls list` on the new cluster, and recreate what is missing as `docs/runbooks/data-store-access.md` describes. Add your address to the new cluster's trusted sources for the drill, and remove it after.
+DigitalOcean does not document whether the new cluster keeps the users (`open_app`, and `open_backup` once the off-platform copy is on), the pool (`open-pool`), and the trusted sources. Check each with `doctl databases user list`, `doctl databases pool list`, and `doctl databases firewalls list` on the new cluster, and recreate what is missing as `docs/runbooks/data-store-access.md` describes. Add your address to the new cluster's trusted sources for the drill, and remove it after.
 
 Then check it, from the checkout, with the new cluster's connection string as `open`, its `sslmode` changed to `verify-full` and its CA certificate added (see What a restore needs):
 
@@ -59,7 +59,7 @@ RESTORE_DATABASE_URL='postgresql://<owner>:<password>@<throwaway host>:25060/<em
 
 The script refuses a database that already has a table in schema `public`. It pipes `age --decrypt` into `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction`, so the plain dump never touches disk, then runs `manage.py check_restore` against the database. It prints how long the restore, the check, and the whole run took. A loopback target (`localhost`, `127.0.0.1`) may leave out `sslmode`.
 
-`--no-owner` makes the restoring user own every table, and `--no-privileges` restores no grants. To serve from this database, make `open` the restoring user (or `ALTER DATABASE <name> OWNER TO open` and reassign the tables), then create `open_app` and `open_backup` and run both grants files, as `docs/runbooks/data-store-access.md`, section 3, describes.
+`--no-owner` makes the restoring user own every table, and `--no-privileges` restores no grants. To serve from this database, make `open` the restoring user (or `ALTER DATABASE <name> OWNER TO open` and reassign the tables), then create `open_app` and run its grants file, and, only when the off-platform copy is on, create `open_backup` and run the backup grants file, as `docs/runbooks/data-store-access.md`, section 3, describes.
 
 ## 3. What `check_restore` checks
 
@@ -85,7 +85,7 @@ Expect it to finish and print counts. Run it only against a throwaway database, 
 Only when production's own cluster is lost or wrong. This changes production: do it with a second maintainer.
 
 1. Stop writes: scale `web`, `worker`, and `beat` to zero in the live spec (README, "Releases and deploys", says how to change the live spec).
-2. On the restored cluster: make `open` own the database and tables, recreate `open_app`, the pool `open-pool` for it, and `open_backup`, run both grants files, and set the trusted sources (`docs/runbooks/data-store-access.md`, sections 1, 3, and 4).
+2. On the restored cluster: make `open` own the database and tables, recreate `open_app` and the pool `open-pool` for it, run the app user's grants file, and set the trusted sources (`docs/runbooks/data-store-access.md`, sections 1, 3, and 4). Only when the off-platform copy is on, also recreate `open_backup` and run the backup grants file.
 3. In the live spec, point the `pg` database component at the restored cluster (its `cluster_name`), or set `DATABASE_URL` and `DIRECT_DATABASE_URL` to its pool and its own connection string. Keep `FIELD_ENCRYPTION_KEYS` the keys the backup was taken with.
 4. Deploy. `migrate` applies any migration newer than the backup. Check `/api/v1/health/ready` and the Operations page.
 5. Run again every Account deletion made after the restore point (above).
