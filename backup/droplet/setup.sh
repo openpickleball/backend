@@ -74,11 +74,17 @@ systemctl reload ssh
 systemctl enable --now docker
 
 # Logs are kept 30 days at most (ADR 0009). journald keeps them by size
-# unless told otherwise.
+# unless told otherwise. MaxRetentionSec removes only archived files, at
+# rotation, and with the job's few lines a day journald would rotate
+# monthly, so a second drop-in rotates daily.
 install -d -m 755 /etc/systemd/journald.conf.d
 cat > /etc/systemd/journald.conf.d/open-backup.conf <<'CONF'
 [Journal]
 MaxRetentionSec=30day
+CONF
+cat > /etc/systemd/journald.conf.d/open-backup-rotation.conf <<'CONF'
+[Journal]
+MaxFileSec=1day
 CONF
 systemctl restart systemd-journald
 
