@@ -98,6 +98,20 @@
         "title": "BestOf",
         "type": "integer"
       },
+      "BulkCheckPassedOut": {
+        "description": "One match a bulk check found no reason to refuse: the partner's\nidentifier. A pass is advisory: the submission's own answer counts.",
+        "properties": {
+          "external_id": {
+            "title": "External Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "external_id"
+        ],
+        "title": "BulkCheckPassedOut",
+        "type": "object"
+      },
       "BulkSucceededOut": {
         "description": "One match a bulk request recorded: the partner's identifier and\nthe new match's OPEN Code. Read it back with the match reads.",
         "properties": {
@@ -4527,6 +4541,31 @@
           "client_secret"
         ],
         "title": "PartnerApplicationRegisteredOut",
+        "type": "object"
+      },
+      "PartnerBulkCheckOut": {
+        "description": "A bulk check's result (#296): each match that would be recorded\nnow, and each one that would not, with the reason a bulk request\ngives, both in request order.",
+        "properties": {
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/SubmissionFailureOut"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "passed": {
+            "items": {
+              "$ref": "#/components/schemas/BulkCheckPassedOut"
+            },
+            "title": "Passed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "passed",
+          "failed"
+        ],
+        "title": "PartnerBulkCheckOut",
         "type": "object"
       },
       "PartnerBulkSubmissionIn": {
@@ -14819,6 +14858,111 @@
           }
         ],
         "summary": "Submit Partner Matches Bulk",
+        "tags": [
+          "partner"
+        ]
+      }
+    },
+    "/api/v1/partner/matches/bulk/check": {
+      "post": {
+        "description": "Check from 1 to 100 matches without submitting them: the body of\n`POST /api/v1/partner/matches/bulk`, answered with what that request\nwould do now.\n\nEach match runs the bulk endpoint's checks in the same order (the\nEvent, your application's authority for it before any player is\nlooked up, the players and Club, the match rules, then the\nduplicates), and nothing is recorded. The answer is 200 with a\n`passed` and a `failed` list; each failure has the bulk endpoint's\nerror body for that match. An empty list or more than 100 matches is\na 422 on `body.matches`.\n\nA match that repeats the `external_id`, or the teams, date, and\nscores, of an earlier match in this request that passed fails as it\nwould in the bulk request, but without `existing_code`: that match is\nnot recorded yet, so it has no code. A near duplicate passes, as the\nbulk request records it with a flag for review.\n\nA pass is advisory. The Ledger, the Organizer's verification and\ngrants, platform player links, Event dates, and players can change\nbetween the check and the submission, and another submission can\nland first, so the submission's own answer is the one that counts.\nThe check counts once against your application's rate limit, like a\nsubmission.",
+        "operationId": "check_partner_matches_bulk",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerBulkSubmissionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerBulkCheckOut"
+                }
+              }
+            },
+            "description": "Each match is listed in `passed` (your external ID) or in `failed` (your external ID, null when the item has none that passes the `external_id` rules, and the error body the bulk endpoint gives that match, with field paths under `body.matches.<index>`), both in request order. Nothing is recorded."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "matches:write"
+            ]
+          }
+        ],
+        "summary": "Check Partner Matches Bulk",
         "tags": [
           "partner"
         ]

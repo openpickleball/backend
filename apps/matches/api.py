@@ -135,6 +135,14 @@ work only runs after commit, through the ``match_confirmed`` receiver.
 The checks and records in ``submit_partner_match`` go through the same
 module (``submit_partner_submission``), so the two keep one order.
 
+``check_partner_matches_bulk`` (``POST /api/v1/partner/matches/bulk/check``,
+``matches:write``, #296, ADR 0092) takes the same body and answers 200
+with ``passed`` and ``failed``: what the bulk endpoint would do with each
+match now, with the same error bodies, writing nothing
+(``partner_submissions.check_partner_bulk``, in a read-only transaction
+that is always rolled back). A repeat of an earlier item that passed
+fails without ``existing_code``. A pass is advisory.
+
 No rule reads payment status: every player may submit and confirm every
 match (hard rule 7).
 """
@@ -178,6 +186,7 @@ from apps.matches.partner_reads import (
     partner_matches_out,
 )
 from apps.matches.partner_submissions import (
+    check_partner_bulk,
     shared_resolver,
     submit_partner_bulk,
     submit_partner_submission,
@@ -207,6 +216,7 @@ from apps.matches.schemas import (
 from apps.matches.services import MatchIssue, MatchValidationError, record_match
 from apps.matches.submission_format import (
     MatchSubmissionIn,
+    PartnerBulkCheckOut,
     PartnerBulkSubmissionIn,
     PartnerBulkSubmissionOut,
     PartnerMatchCorrectionIn,
@@ -1116,6 +1126,68 @@ def submit_partner_matches_bulk(
     """
     application = partner_application(request)
     result = submit_partner_bulk(
+        application,
+        payload.matches,
+        resolver=shared_resolver(lambda: platform_player_resolver(application)),
+    )
+    # With ``exclude_unset``, a failure item without an earlier match's
+    # code has no ``existing_code`` key, as in ``ErrorResponse``.
+    return result.model_dump(exclude_unset=True)
+
+
+_CHECK_DESCRIPTION_RESPONSES = {
+    200: {
+        "description": (
+            "Each match is listed in `passed` (your external ID) or in `failed` "
+            "(your external ID, null when the item has none that passes the "
+            "`external_id` rules, and the error body the bulk endpoint gives "
+            "that match, with field paths under `body.matches.<index>`), both "
+            "in request order. Nothing is recorded."
+        )
+    },
+}
+
+
+# Before ``/matches/{code}``, like the bulk submission.
+@partner_router.post(
+    "/matches/bulk/check",
+    response={200: PartnerBulkCheckOut},
+    auth=PartnerAuth(scopes=[Scope.MATCHES_WRITE]),
+    throttle=partner_throttle,
+    operation_id="check_partner_matches_bulk",
+    exclude_unset=True,
+    openapi_extra={"responses": _CHECK_DESCRIPTION_RESPONSES},
+)
+def check_partner_matches_bulk(
+    request: HttpRequest, payload: PartnerBulkSubmissionIn
+) -> dict[str, object]:
+    """Check from 1 to 100 matches without submitting them: the body of
+    `POST /api/v1/partner/matches/bulk`, answered with what that request
+    would do now.
+
+    Each match runs the bulk endpoint's checks in the same order (the
+    Event, your application's authority for it before any player is
+    looked up, the players and Club, the match rules, then the
+    duplicates), and nothing is recorded. The answer is 200 with a
+    `passed` and a `failed` list; each failure has the bulk endpoint's
+    error body for that match. An empty list or more than 100 matches is
+    a 422 on `body.matches`.
+
+    A match that repeats the `external_id`, or the teams, date, and
+    scores, of an earlier match in this request that passed fails as it
+    would in the bulk request, but without `existing_code`: that match is
+    not recorded yet, so it has no code. A near duplicate passes, as the
+    bulk request records it with a flag for review.
+
+    A pass is advisory. The Ledger, the Organizer's verification and
+    grants, platform player links, Event dates, and players can change
+    between the check and the submission, and another submission can
+    land first, so the submission's own answer is the one that counts.
+    The check counts once against your application's rate limit, like a
+    submission.
+    """
+    application = partner_application(request)
+    result = check_partner_bulk(
         application,
         payload.matches,
         resolver=shared_resolver(lambda: platform_player_resolver(application)),

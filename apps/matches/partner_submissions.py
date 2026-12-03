@@ -27,14 +27,26 @@ transaction (never all or nothing, ADR 0036), with one Submission Batch
 created when the first item reaches step 4 and the batch's notices
 scheduled once at the end.
 
+``check_partner_bulk`` is the bulk check (#296, ADR 0092): the same body,
+each item parsed, then steps 1 to 3, then ``record_match()``'s own
+checks in its order (``submission_format.check_submission``, built from
+the arguments ``record_submission`` passes, then ``check_external_id``,
+``exact_duplicate``, and ``duplicate_error``), with no lock and no
+write. An item that repeats the stored external ID or fingerprint of an
+earlier item that passed fails as the bulk request would fail it, but
+names no code: no match exists yet. Every check runs in one read-only
+transaction that is always rolled back (``_read_only``), so a check that
+tried to write would fail instead of writing.
+
 No step reads payment status (hard rule 7).
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from django.db import transaction
+from django.db import connection, transaction
 from ninja.errors import ValidationError as NinjaValidationError
 from pydantic import TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
@@ -45,20 +57,27 @@ from apps.matches.notices import schedule_batch_notices
 from apps.matches.permissions import MatchPermissionDenied, can_submit_for_event
 from apps.matches.services import (
     BATCH_REFUSED,
+    DuplicateKind,
     DuplicateMatchError,
     MatchIssue,
     MatchValidationError,
     RecordedMatch,
+    check_external_id,
+    duplicate_error,
+    exact_duplicate,
 )
 from apps.matches.submission_format import (
     UNKNOWN_EVENT_MESSAGE,
+    BulkCheckPassedOut,
     BulkSucceededOut,
     ExternalId,
     MatchSubmissionIn,
+    PartnerBulkCheckOut,
     PartnerBulkSubmissionOut,
     PlatformPlayerResolver,
     ResolvedSubmission,
     SubmissionFailureOut,
+    check_submission,
     located,
     record_submission,
     resolve_submission,
@@ -329,3 +348,112 @@ def submit_partner_bulk(
         if batch is not None:
             schedule_batch_notices(batch.pk)
     return PartnerBulkSubmissionOut(succeeded=succeeded, failed=failed)
+
+
+@contextmanager
+def _read_only() -> Iterator[None]:
+    """A block whose queries run in a read-only transaction, always
+    rolled back.
+
+    Postgres refuses any write in it, and any row lock (``FOR UPDATE``,
+    ``FOR SHARE``). The setting ends with the block's transaction or
+    savepoint. The block is also always rolled back, so even a write
+    the setting missed could never be kept. Nothing in it was written,
+    so the rollback undoes nothing.
+    """
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL transaction_read_only = on")
+        try:
+            yield
+        finally:
+            transaction.set_rollback(True)
+
+
+def _check_item(
+    application: "PartnerApplication",
+    item: object,
+    index: int,
+    *,
+    resolver: ResolverSource,
+    passed_external_ids: set[str],
+    passed_fingerprints: set[str],
+) -> str:
+    """One bulk item checked as ``submit_partner_bulk`` records it, in its
+    order, with no lock or write. Returns its external ID, or raises one
+    of ``_ITEM_ERRORS``.
+
+    An item that repeats the stored external ID, or the fingerprint, of
+    an earlier item that passed fails with the kind the bulk request
+    gives, without ``existing_code``: that match is not recorded, so
+    there is no code to name.
+    """
+    prefix = _item_prefix(index)
+    submission = _parsed(item, index)
+    resolved = check_partner_submission(
+        application, submission, resolver=resolver, prefix=prefix
+    )
+    try:
+        draft = check_submission(
+            submission, resolved, submitted_by_application=application
+        )
+    except MatchValidationError as error:
+        raise located(error, prefix) from None
+    match = draft.match
+    # ``record_match()``'s order: the external ID, then the exact duplicate.
+    check_external_id(draft)
+    if match.external_id in passed_external_ids:
+        raise DuplicateMatchError(DuplicateKind.DUPLICATE_EXTERNAL_ID, None)
+    existing = exact_duplicate(draft)
+    if existing is not None:
+        # A bulk request never confirms a pending match (ADR 0036), so an
+        # exact duplicate always fails, with a code only under ADR 0011.
+        raise duplicate_error(existing, application)
+    if match.fingerprint in passed_fingerprints:
+        raise DuplicateMatchError(DuplicateKind.DUPLICATE_MATCH, None)
+    passed_external_ids.add(match.external_id)
+    passed_fingerprints.add(match.fingerprint)
+    return submission.external_id
+
+
+def check_partner_bulk(
+    application: "PartnerApplication",
+    items: Sequence[Any],
+    *,
+    resolver: ResolverSource,
+) -> PartnerBulkCheckOut:
+    """Check each of ``items`` as ``submit_partner_bulk`` would record it
+    now, in order, and write nothing (#296, ADR 0092).
+
+    Per item: parse it, ``check_partner_submission``, then
+    ``record_match()``'s checks without its locks. A failure carries the
+    bulk request's error body, located under ``body.matches.<index>``; a
+    duplicate of a stored match names its code only when a submission
+    would (``duplicate_error``). A repeat of an earlier item that passed
+    fails without a code; a repeat of one that failed is checked on its
+    own. A pass is advisory: the Ledger, the Organizer's authority, the
+    platform links, and the players can change before the submission.
+
+    Every check runs inside ``_read_only``. Writes nothing: no row, no
+    signal, no on_commit callback, no advisory or row lock.
+    """
+    passed: list[BulkCheckPassedOut] = []
+    failed: list[SubmissionFailureOut] = []
+    passed_external_ids: set[str] = set()
+    passed_fingerprints: set[str] = set()
+    with _read_only():
+        for index, item in enumerate(items):
+            try:
+                external_id = _check_item(
+                    application,
+                    item,
+                    index,
+                    resolver=resolver,
+                    passed_external_ids=passed_external_ids,
+                    passed_fingerprints=passed_fingerprints,
+                )
+            except _ITEM_ERRORS as error:
+                failed.append(_failure(_readable_external_id(item), error))
+                continue
+            passed.append(BulkCheckPassedOut(external_id=external_id))
+    return PartnerBulkCheckOut(passed=passed, failed=failed)

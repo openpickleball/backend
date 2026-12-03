@@ -1296,7 +1296,9 @@ def check_external_id(draft: MatchDraft, *, replaces: Match | None = None) -> No
     """Refuse an external id its application already used, in any status.
 
     ``replaces`` is the voided Match an edit corrects, whose external id
-    the correction keeps. Call after ``lock_draft``.
+    the correction keeps. Call after ``lock_draft``. The bulk check (#296,
+    ADR 0092) calls it without the lock, so its answer may be stale by
+    the time the match is submitted.
     """
     match = draft.match
     application = match.submitted_by_application
@@ -1313,7 +1315,9 @@ def check_external_id(draft: MatchDraft, *, replaces: Match | None = None) -> No
 def exact_duplicate(draft: MatchDraft) -> Match | None:
     """The Match that is not voided with the draft's fingerprint, if any.
 
-    Call after ``lock_draft``.
+    Call after ``lock_draft``. The bulk check (#296, ADR 0092) calls it
+    without the lock, so its answer may be stale by the time the match is
+    submitted.
     """
     return _exact_match(draft.match.fingerprint)
 
@@ -1331,7 +1335,9 @@ def duplicate_error(existing: Match, viewer: "Actor | None") -> DuplicateMatchEr
 
     It names the code when ``viewer`` (the Account or application that
     acted: the submitter, or an edit's editor) may know it, by
-    ``_visible_code``'s rules.
+    ``_visible_code``'s rules. The bulk check (#296, ADR 0092) builds its
+    errors for stored matches here too, so it names a code only when a
+    submission would.
     """
     user = viewer if isinstance(viewer, get_user_model()) else None
     application = viewer if isinstance(viewer, get_application_model()) else None
@@ -1591,7 +1597,11 @@ def check_match_submission(
     cannot tell a duplicate (``record_match`` checks that under its
     locks), and a later ``record_match`` checks everything again.
 
-    ``record_match`` calls it, and a dry run (#296) can call it alone.
+    ``record_match`` calls it, and the bulk check (#296, ADR 0092) calls
+    it alone, through ``submission_format.check_submission``, then
+    ``check_external_id``, ``exact_duplicate``, and ``duplicate_error``
+    without the locks, so its answer may be stale by the time the match
+    is submitted.
     """
     keys_a = _player_keys(team_a)
     keys_b = _player_keys(team_b)
