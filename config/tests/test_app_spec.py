@@ -561,7 +561,7 @@ def _all_alerts(spec: dict[str, Any]) -> list[dict[str, Any]]:
 
 def test_no_alert_names_a_destination() -> None:
     # Emails and webhook URLs never go in this public file. The owner
-    # sets destinations with doctl (README, "Alerts").
+    # sets destinations with doctl (README, "After the app exists").
     alerts = _all_alerts(_spec())
 
     assert alerts
