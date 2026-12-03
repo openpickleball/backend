@@ -16,6 +16,7 @@ from django.test import Client
 
 from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.services import unverify_organizer
+from apps.clubs.tests.factories import end_trial_for_test
 from apps.matches.models import Match, MatchStatus
 from apps.matches.signals import MatchChange
 from apps.matches.tests.conftest import SignalLog
@@ -393,6 +394,23 @@ def test_a_disputed_match_of_an_organizer_in_its_trial_gets_409(
     assert voided.status_code == 409
     assert corrected.status_code == 409
     assert _status(match) == MatchStatus.DISPUTED
+
+
+def test_a_disputed_trial_match_after_the_trial_ended_gets_409() -> None:
+    trial = _scene(trial=True)
+    match = _disputed(trial)
+    assert Match.objects.get(pk=match.pk).organizer_trial
+    end_trial_for_test(trial.organizer)
+    raw = trial.token()
+    events = AuditEvent.objects.count()
+
+    voided = _delete(match.public_code, raw, body={"reason": REASON})
+    corrected = _patch(match.public_code, _correction(trial, reason=REASON), raw)
+
+    assert voided.status_code == 409
+    assert corrected.status_code == 409
+    assert _status(match) == MatchStatus.DISPUTED
+    assert AuditEvent.objects.count() == events
 
 
 # Refusals: the same 404 for every match the application may not change

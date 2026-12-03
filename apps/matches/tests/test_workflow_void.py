@@ -16,11 +16,13 @@ from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.tests.factories import verified_organizer
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
+from apps.matches import workflow
 from apps.matches.models import FlagReason, Match, MatchFlag, MatchFormat, MatchStatus
-from apps.matches.permissions import MatchActionDenied
+from apps.matches.permissions import MatchActionDenied, MatchPermissionDenied
 from apps.matches.services import record_match
 from apps.matches.signals import MatchChange
 from apps.matches.tests.conftest import SignalLog
+from apps.matches.tests.factories import raw_update
 from apps.matches.workflow import (
     MatchStateError,
     ReasonRefused,
@@ -275,3 +277,71 @@ def test_voiding_a_held_match_releases_the_other_side(
 
     assert Match.objects.counted().filter(pk=earlier.pk).exists()
     assert signals.changes(earlier) == [MatchChange.RELEASE]
+
+
+# The checks under the locks (criterion 10)
+
+
+def _nothing_written(match: Match, status: str, events: int) -> None:
+    assert _status(match) == status
+    assert AuditEvent.objects.count() == events
+
+
+def test_an_organizer_unverified_under_the_lock_refuses_the_void(
+    event: Event,
+    application: PartnerApplication,
+    players: list[Player],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    match = _record(event, players, application)
+    events = AuditEvent.objects.count()
+
+    def unverified(event_id: int | None) -> bool:
+        raise MatchPermissionDenied
+
+    monkeypatch.setattr(workflow, "hold_organizer_trial", unverified)
+
+    with pytest.raises(MatchActionDenied):
+        void_match(match, actor=application)
+
+    _nothing_written(match, MatchStatus.CONFIRMED, events)
+
+
+def test_the_rule_failing_under_the_lock_refuses_the_void(
+    event: Event,
+    application: PartnerApplication,
+    players: list[Player],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    match = _record(event, players, application)
+    events = AuditEvent.objects.count()
+    answers = iter([True, False])
+    monkeypatch.setattr(workflow, "can_void_match", lambda actor, match: next(answers))
+
+    with pytest.raises(MatchActionDenied):
+        void_match(match, actor=application)
+
+    _nothing_written(match, MatchStatus.CONFIRMED, events)
+
+
+def test_a_match_disputed_before_the_lock_is_a_state_error(
+    event: Event,
+    application: PartnerApplication,
+    players: list[Player],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    match = _record(event, players, application)
+    events = AuditEvent.objects.count()
+    original = workflow._lock
+
+    def disputed_first(locking: Match) -> Match:
+        raw_update(locking, status=MatchStatus.DISPUTED)
+        return original(locking)
+
+    monkeypatch.setattr(workflow, "_lock", disputed_first)
+
+    with pytest.raises(MatchStateError):
+        void_match(match, actor=application)
+
+    # The raw update rolled back with the refused void.
+    _nothing_written(match, MatchStatus.CONFIRMED, events)
