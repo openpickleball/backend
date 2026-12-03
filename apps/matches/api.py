@@ -1147,9 +1147,8 @@ def update_partner_match(
     team, including a player OPEN no longer shares with you (shown with a
     null `code`). A location, scoring type, game target, or label left out
     keeps the match's value, and a missing best-of is inferred from the
-    games. The correction is checked like a
-    new submission: invalid scores get 422, and a correction that repeats
-    another match gets 409.
+    games. The correction is checked like a new submission: invalid scores
+    get 422, and a correction that repeats another match gets 409.
 
     A disputed match is corrected only with a `reason`, which is kept in
     the match's audit log and cannot be erased, so do not name a player in
@@ -1167,6 +1166,13 @@ def update_partner_match(
     if match.status == MatchStatus.VOIDED:
         # Before any player is resolved: a voided match never changes.
         raise workflow.MatchStateError
+    if match.status == MatchStatus.DISPUTED and not settles_dispute(application, match):
+        # Only the Organizer level settles a dispute; during the trial the
+        # players do (ADR 0064). Checked before the players are resolved
+        # and before the reason rule, as the void does. An application
+        # has no Player, so the new teams cannot change the answer;
+        # edit_match checks again with them.
+        raise workflow.MatchStateError
     try:
         resolved = resolve_correction(
             payload,
@@ -1175,14 +1181,6 @@ def update_partner_match(
         )
     except MatchValidationError as error:
         raise located(error, "body") from None
-    new_player_ids = [p.pk for p in (*resolved.team_a, *resolved.team_b)]
-    if match.status == MatchStatus.DISPUTED and not settles_dispute(
-        application, match, new_player_ids=new_player_ids
-    ):
-        # Only the Organizer level settles a dispute; during the trial the
-        # players do (ADR 0064). Checked before the reason rule, as the
-        # void does.
-        raise workflow.MatchStateError
     same_day = payload.played_on == match.played_on
     try:
         with transaction.atomic():
