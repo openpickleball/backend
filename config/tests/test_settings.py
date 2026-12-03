@@ -36,11 +36,6 @@ SETTINGS_VARS = (
     "DJANGO_ALLOWED_HOSTS",
     "DATABASE_URL",
     "DIRECT_DATABASE_URL",
-    # libpq reads these from the environment; settings refuse them with
-    # DEBUG off (ADR 0087), so every case sets them, empty by default.
-    "PGHOSTADDR",
-    "PGSERVICE",
-    "PGSERVICEFILE",
     "REDIS_URL",
     "CSRF_TRUSTED_ORIGINS",
     "CORS_ALLOWED_ORIGINS",
@@ -106,6 +101,9 @@ GENERATED_KEY_PREFIX = (
 TEST_SECRET_KEY = "test-only-" + "k3y" * 16
 TEST_RESEND_API_KEY = "re_made_up_test_only_" + "x" * 16
 RESEND_BACKEND = "anymail.backends.resend.EmailBackend"
+
+# libpq's own variables that settings refuse with DEBUG off (ADR 0087).
+LIBPQ_VARS = ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE")
 
 PRODUCTION_LIKE = {
     "DJANGO_SECRET_KEY": TEST_SECRET_KEY,
@@ -258,6 +256,11 @@ def _env(values: dict[str, str]) -> dict[str, str]:
         env["HOME"] = os.environ["HOME"]
     for name in SETTINGS_VARS:
         env[name] = values.get(name, "")
+    # libpq reads an empty PGSERVICEFILE as a file named "", so these are
+    # passed only when a case sets them, and never from the outer shell.
+    for name in LIBPQ_VARS:
+        if values.get(name):
+            env[name] = values[name]
     return env
 
 
