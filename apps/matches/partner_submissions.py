@@ -277,44 +277,55 @@ def submit_partner_bulk(
     Event, no Club, ``expected_size`` the number of items) is created in
     the transaction of the first match that records, so a request that
     records nothing leaves none. Its notices are scheduled once,
-    after the last item, when it exists. Never call this inside an outer
+    after the last item, when it exists, also when an unexpected error
+    ends the request after some matches were recorded. Never call this inside an outer
     ``transaction.atomic()``: each item needs its own transaction.
     """
     batch: SubmissionBatch | None = None
     succeeded: list[BulkSucceededOut] = []
     failed: list[SubmissionFailureOut] = []
-    for index, item in enumerate(items):
-        prefix = _item_prefix(index)
-        external_id = _readable_external_id(item)
-        try:
-            submission = _parsed(item, index)
-            resolved = check_partner_submission(
-                application, submission, resolver=resolver, prefix=prefix
-            )
-            # The batch is created in the transaction of the first match
-            # that records, so a failure rolls it back with that match. The
-            # insert's key share on the application row is one the match's
-            # own insert takes too, so the lock order is unchanged.
-            with transaction.atomic():
-                item_batch = batch or SubmissionBatch.objects.create(
-                    submitted_by_application=application, expected_size=len(items)
+    try:
+        for index, item in enumerate(items):
+            prefix = _item_prefix(index)
+            external_id = _readable_external_id(item)
+            try:
+                submission = _parsed(item, index)
+                resolved = check_partner_submission(
+                    application, submission, resolver=resolver, prefix=prefix
                 )
-                recorded = record_partner_submission(
-                    application,
-                    submission,
-                    resolved,
-                    prefix=prefix,
-                    submission_batch=item_batch,
+                # The batch is created in the transaction of the first match
+                # that records, so a failure rolls it back with that match.
+                # Django creates Postgres foreign keys DEFERRABLE INITIALLY
+                # DEFERRED, so the insert's key share on the application row
+                # is taken at commit, with the match's own, after every lock
+                # ``record_match`` takes: the lock order is unchanged. A test
+                # pins the deferred constraints.
+                with transaction.atomic():
+                    item_batch = batch or SubmissionBatch.objects.create(
+                        submitted_by_application=application,
+                        expected_size=len(items),
+                    )
+                    recorded = record_partner_submission(
+                        application,
+                        submission,
+                        resolved,
+                        prefix=prefix,
+                        submission_batch=item_batch,
+                    )
+                batch = item_batch
+            except _ITEM_ERRORS as error:
+                failed.append(_failure(external_id, error))
+                continue
+            succeeded.append(
+                BulkSucceededOut(
+                    external_id=submission.external_id,
+                    code=recorded.match.public_code,
                 )
-            batch = item_batch
-        except _ITEM_ERRORS as error:
-            failed.append(_failure(external_id, error))
-            continue
-        succeeded.append(
-            BulkSucceededOut(
-                external_id=submission.external_id, code=recorded.match.public_code
             )
-        )
-    if batch is not None:
-        schedule_batch_notices(batch.pk)
+    finally:
+        # Also when an unexpected error ends the request: a batched match
+        # gets no notice of its own, and a retry reports it as a
+        # duplicate, so this is the only time its players are told.
+        if batch is not None:
+            schedule_batch_notices(batch.pk)
     return PartnerBulkSubmissionOut(succeeded=succeeded, failed=failed)
