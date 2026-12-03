@@ -14,9 +14,19 @@
 --   append-only, and the app user is not its owner, so it cannot disable
 --   the append-only trigger either.
 --
--- Run it as the owner, against the app's database, once the app user
--- exists, and again after a migration adds a table that needs narrower
--- grants than the defaults. Running it again is safe:
+-- Run it as the owner, against the app's database, in two steps:
+--
+-- 1. Before the first deploy, once open_app exists and open owns the
+--    database. No table exists yet, so this sets the default privileges
+--    that grant the tables the first migrate creates, and skips the audit
+--    table with a notice.
+-- 2. After the first migrate, again, to apply the audit table's rules.
+--    Until then open_app holds UPDATE and DELETE on audit_auditevent
+--    through the default privileges; the append-only trigger and the ORM
+--    still refuse those changes.
+--
+-- Run it again after a migration adds a table that needs narrower grants
+-- than the defaults. Running it again is safe:
 --
 --   psql "$DIRECT_DATABASE_URL" -v ON_ERROR_STOP=1 -f docs/runbooks/app-user-grants.sql
 --
@@ -84,10 +94,15 @@ BEGIN
         current_user, app_user
     );
 
-    -- The audit log is append-only.
-    EXECUTE format(
-        'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.audit_auditevent FROM %I',
-        app_user
-    );
+    -- The audit log is append-only. Before the first migrate the table
+    -- does not exist yet: run this file again after migrate.
+    IF to_regclass('public.audit_auditevent') IS NOT NULL THEN
+        EXECUTE format(
+            'REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.audit_auditevent FROM %I',
+            app_user
+        );
+    ELSE
+        RAISE NOTICE 'audit_auditevent does not exist yet: run this file again after migrate';
+    END IF;
 END
 $grants$;
