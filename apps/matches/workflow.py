@@ -36,6 +36,13 @@ States and transitions:
   correction is always pending, with the corrector's confirmation, and
   the corrector's Account is its submitter (the maintainer's decision on
   #267). Every other edit keeps the old match's submitter (ADR 0013).
+- ``void_match`` (#33): an actor ``can_void_match`` allows (the approved
+  application that submitted the match while the Event's verified
+  Organizer owns or granted it, or a member of that Organizer whose
+  Player is not in the match's correction chain) voids a pending or
+  confirmed match, with no reason. A disputed match goes through
+  ``resolve_dispute`` with outcome voided, under its rules. The partner
+  DELETE calls it.
 - ``expire_unconfirmed_matches``: with ``MATCH_CONFIRMATION_EXPIRY_DAYS``
   set, voids pending matches older than that.
 - ``expire_disputes_and_holds``: voids a disputed match whose first open
@@ -95,6 +102,9 @@ orders. Each takes the match's lineup lock (``record_match``'s key for its
 players and date), so whether flag-linked matches count, which decides
 hold and release signals, is read and changed one transaction at a time.
 ``edit_match`` also takes the external id lock and the new lineup's lock.
+``edit_match`` and ``void_match`` take the acting Account and the Event
+row's share lock before the advisory locks, and the Organizer row's share
+lock after the row lock.
 Expiry only tries the lineup lock and skips a match it cannot get.
 """
 
@@ -157,6 +167,7 @@ from apps.matches.permissions import (
     can_confirm_as_organizer,
     can_correct_as_player,
     can_create_match,
+    can_void_match,
     corrects_as_player,
     is_moderator,
     moderates,
@@ -180,6 +191,7 @@ from apps.matches.services import (
     lock_draft,
     near_duplicates,
     refuse_inactive_players,
+    share_lock_event,
     stored_lineup_lock_key,
     try_advisory_lock,
 )
@@ -569,6 +581,16 @@ def withdraw_dispute(match: Match, *, actor: Actor) -> Match:
 _DISPUTE_REASON_REQUIRED = "Give a reason for the dispute outcome."
 
 
+class ReasonRequired(ValueError):
+    """The Organizer settling a dispute gave no reason. Fixed text.
+
+    A ``ValueError``, as the services raised before it had its own class.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(_DISPUTE_REASON_REQUIRED)
+
+
 def resolve_dispute(
     match: Match,
     *,
@@ -582,7 +604,7 @@ def resolve_dispute(
     a member whose Player is not in the match's correction chain, or the
     approved application that submitted the match and still acts for that
     Organizer, ADR 0034); anyone else, a moderator included, gets
-    ``MatchActionDenied``. ``reason`` is required. Records one
+    ``MatchActionDenied``. ``reason`` is required (``ReasonRequired``). Records one
     ``dispute.outcome`` Audit Event. A confirmed outcome sends
     ``match_confirmed``; a voided one sends ``release`` for each match it
     no longer holds.
@@ -593,7 +615,7 @@ def resolve_dispute(
     if outcome not in _RESOLUTIONS:
         raise ValueError("Resolve a dispute as confirmed or voided.")
     if not reason.strip():
-        raise ValueError(_DISPUTE_REASON_REQUIRED)
+        raise ReasonRequired
     with transaction.atomic():
         locked = _lock(match)
         if locked.status != MatchStatus.DISPUTED:
@@ -671,6 +693,71 @@ def _void(
             earliest_date=locked.played_on,
         )
     _send_count_changes(linked)
+
+
+def void_match(match: Match, *, actor: Actor, reason: str = "") -> Match:
+    """Void one match. Returns the stored match (#33).
+
+    For an actor ``can_void_match`` allows: the approved application that
+    submitted the match while the Event's verified Organizer owns or
+    granted it, or a member of that Organizer whose Player is not in the
+    match's correction chain. Anyone else, a moderator included, gets
+    ``MatchActionDenied`` before anything about the match is read.
+
+    A disputed match is settled through ``resolve_dispute`` with outcome
+    voided (ADR 0034): ``settles_dispute`` and a required reason
+    (``ReasonRequired``), one ``dispute.outcome`` Audit Event. An actor
+    ``settles_dispute`` refuses there (an Organizer in its trial, a trial
+    match) gets ``MatchStateError``: the dispute ends by withdrawal or
+    expiry.
+
+    Any other match takes no reason (``ReasonRefused``, nothing written).
+    A pending or confirmed match is voided with one ``match.void`` Audit
+    Event, ``match_changed`` with ``change=void`` when it was counting,
+    and ``release`` for each match it no longer holds. A voided match,
+    and one that became disputed before the lock, get ``MatchStateError``.
+
+    Lock order, as ``edit_match``: the acting Account, the Event row's
+    share lock, the lineup advisory lock, the match row, then the
+    Organizer row's share lock (``hold_organizer_trial``), under which
+    the rule is checked again, so an unverify, a grant removal, or a
+    membership change that committed meanwhile refuses the void with
+    ``MatchActionDenied``. Call it in its own transaction.
+    """
+    _saved(match)
+    if not can_void_match(actor, match):
+        raise MatchActionDenied
+    status = Match.objects.filter(pk=match.pk).values_list("status", flat=True).get()
+    if status == MatchStatus.DISPUTED:
+        if not settles_dispute(actor, match):
+            raise MatchStateError
+        if not reason.strip():
+            raise ReasonRequired
+        return resolve_dispute(
+            match, actor=actor, outcome=MatchStatus.VOIDED, reason=reason
+        )
+    _check_reason(False, reason)
+    event_id: int | None = (
+        Match.objects.filter(pk=match.pk).values_list("event_id", flat=True).get()
+    )
+    with transaction.atomic():
+        try:
+            hold_submitting_account(actor)
+        except MatchPermissionDenied:
+            raise MatchActionDenied from None
+        if event_id is not None:
+            share_lock_event(event_id)
+        locked = _lock(match)
+        try:
+            hold_organizer_trial(event_id)
+        except MatchPermissionDenied:
+            raise MatchActionDenied from None
+        if not can_void_match(actor, locked):
+            raise MatchActionDenied
+        if locked.status not in (MatchStatus.PENDING, MatchStatus.CONFIRMED):
+            raise MatchStateError
+        _void(locked, action=AuditAction.MATCH_VOID, actor=actor, reason="")
+        return locked
 
 
 def _keep_deleted_players(draft: MatchDraft, locked: Match) -> None:
@@ -762,7 +849,7 @@ def edit_match(
 
     Only the settling Organizer may give a ``reason``; anyone else giving
     one gets ``ReasonRefused``. The settling Organizer
-    must give one (``ValueError``), and a match that is no longer disputed
+    must give one (``ReasonRequired``), and a match that is no longer disputed
     under the lock refuses it (``MatchStateError``).
 
     Signals: ``match_changed`` with ``change=edit`` for an old match that
@@ -829,7 +916,7 @@ def edit_match(
     )
     _check_reason(settles, reason)
     if settles and not reason.strip():
-        raise ValueError(_DISPUTE_REASON_REQUIRED)
+        raise ReasonRequired
     draft = draft_match(
         format=format,
         team_a=team_a,
