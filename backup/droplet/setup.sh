@@ -29,9 +29,10 @@ repo="$(cd "$here/../.." && pwd)"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-# apparmor is only recommended by docker.io, but without it docker cannot
-# start a container on a kernel with AppArmor on.
-apt-get install -y --no-install-recommends apparmor ca-certificates docker.io ufw unattended-upgrades
+# docker.io only recommends docker-cli (the docker command) and apparmor,
+# so both are named: without the command nothing below runs, and without
+# apparmor docker cannot start a container on a kernel with AppArmor on.
+apt-get install -y --no-install-recommends apparmor ca-certificates docker-cli docker.io ufw unattended-upgrades
 
 # The timer names UTC itself; the reboot time below is in the system's
 # time zone, so keep that UTC too.
