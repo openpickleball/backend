@@ -110,5 +110,5 @@ Owner step: add `gitleaks` to the `main` ruleset's required status checks, next 
 To scan locally the way the workflow does, with gitleaks installed from its release page and checked against the release's checksums file:
 
 ```bash
-cfg=$(mktemp) && printf '[extend]\nuseDefault = true\n' > "$cfg" && gitleaks git --redact --no-banner --ignore-gitleaks-allow --config "$cfg" --log-opts=HEAD .; rm -f "$cfg"
+cfg=$(mktemp) && printf '[extend]\nuseDefault = true\n' > "$cfg" && gitleaks git -v --redact --no-banner --ignore-gitleaks-allow --config "$cfg" --log-opts=HEAD .; rm -f "$cfg"
 ```
