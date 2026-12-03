@@ -19,8 +19,12 @@
 -- directly or through another role, of a role with any of those, of the
 -- owner, of a role that owns a table or function in public, or of
 -- pg_write_all_data, pg_execute_server_program, pg_write_server_files, or
--- pg_read_server_files. Each run starts from nothing, default privileges
--- included, so a wider grant does not survive.
+-- pg_read_server_files, and one that is a member of any other role at
+-- all, except a predefined pg_* role, since a role such as open_app would
+-- lend it its writes. It refuses to run while PUBLIC holds a privilege
+-- other than SELECT on a table, or USAGE or UPDATE on a sequence, in
+-- public. Each run starts from nothing, default privileges included, so a
+-- wider grant does not survive.
 --
 -- Run it as the owner, against the app's database, once open_backup
 -- exists, and again after any change to the backup user. Running it again
@@ -116,6 +120,37 @@ BEGIN
     IF owned IS NOT NULL THEN
         RAISE EXCEPTION 'role % owns % (or is a member of its owner): make the owner own it first',
             backup_user, owned;
+    END IF;
+    -- Any other membership: a role such as open_app would lend the backup
+    -- role its writes. Only predefined pg_* roles that the checks above
+    -- do not refuse may stay.
+    SELECT r.rolname INTO strong FROM pg_roles r
+    WHERE r.oid <> backup_role
+        AND pg_has_role(backup_role, r.oid, 'MEMBER')
+        AND r.rolname NOT LIKE 'pg\_%'
+    ORDER BY r.rolname
+    LIMIT 1;
+    IF strong IS NOT NULL THEN
+        RAISE EXCEPTION 'role % is a member of %, directly or through another role: a backup role belongs to no other role; revoke the grant that leads to it',
+            backup_user, strong;
+    END IF;
+    -- Every role holds what PUBLIC holds. PUBLIC must not write a table or
+    -- move a sequence in public.
+    SELECT c.relname INTO owned
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    CROSS JOIN LATERAL aclexplode(c.relacl) acl
+    WHERE n.nspname = 'public'
+        AND acl.grantee = 0
+        AND (
+            (c.relkind IN ('r', 'p', 'v', 'm', 'f') AND acl.privilege_type <> 'SELECT')
+            OR (c.relkind = 'S' AND acl.privilege_type IN ('USAGE', 'UPDATE'))
+        )
+    ORDER BY c.relname
+    LIMIT 1;
+    IF owned IS NOT NULL THEN
+        RAISE EXCEPTION 'PUBLIC holds a privilege other than SELECT on %: revoke it from PUBLIC first',
+            owned;
     END IF;
 
     EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), backup_user);
