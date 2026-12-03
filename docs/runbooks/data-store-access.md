@@ -48,16 +48,19 @@ Set them up once, in this order:
 1. Create the runtime user: `doctl databases user create <pg-cluster-id> open_app`.
 2. Make `open` the owner of the database: as `doadmin`, `ALTER DATABASE open OWNER TO open;`.
 3. Create the pool for `open_app`: `doctl databases pool create <pg-cluster-id> open-pool --size 10 --mode transaction --db open --user open_app`. A pool made earlier for `open` is deleted and made again: `doctl databases pool delete <pg-cluster-id> open-pool`.
-4. Deploy, so `migrate` creates the tables as `open`.
-5. As `open`, run the grants file from a checkout of the deployed commit, from a machine in the trusted sources:
+4. As `open`, run the grants file from a checkout of the commit you will deploy, from a machine in the trusted sources:
 
    ```bash
    psql "<the database's own connection string, as open>" -v ON_ERROR_STOP=1 -f docs/runbooks/app-user-grants.sql
    ```
 
-   It is safe to run again. Run it again after a migration adds a table that needs narrower grants than the defaults (then add that table to the file first).
+   No table exists yet, so it prints a notice that `audit_auditevent` does not exist and sets the default privileges: every table and sequence `open` creates later is granted to `open_app`.
+5. Deploy. The deploy job's `migrate` creates the tables as `open`, and `open_app` can already use them, so the readiness check (`/api/v1/health/ready`, which the Deploy workflow waits on) passes. That check only connects, runs `SELECT 1`, and uses Valkey: it reads no table.
+6. Run the grants file again, the same way, for the audit table's rules. It prints no notice this time.
 
-Until step 5 runs, `open_app` can reach no table and the app's requests fail. Plan the first deploy with that gap in mind.
+Between steps 5 and 6, `open_app` holds UPDATE and DELETE on `audit_auditevent` through the default privileges. The append-only trigger and the ORM still refuse those changes, but the database privileges do not; step 6 closes that gap, so run it right after the first deploy.
+
+The file is safe to run again. Run it again after a migration adds a table that needs narrower grants than the defaults (add that table to the file first).
 
 ## 4. Role attributes
 
