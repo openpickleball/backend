@@ -286,9 +286,10 @@ databases:
     production: true
     cluster_name: open-production-valkey
 
-# App-level alerts (ADR 0088). No destinations here: emails and webhook
-# URLs never go in this public file. Without destinations App Platform
-# emails the team's default address; the owner sets them with doctl
-# (README, "Alerts").
+# App-level alerts (ADR 0088). Listing them replaces App Platform's
+# defaults, so the failed domain alert is listed too. No destinations
+# here: emails and webhook URLs never go in this public file. The owner
+# sets them with doctl (README, "Alerts").
 alerts:
   - rule: DEPLOYMENT_FAILED
+  - rule: DOMAIN_FAILED

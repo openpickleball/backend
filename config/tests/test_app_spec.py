@@ -534,8 +534,13 @@ COMPONENT_ALERTS = [
 ]
 
 
-def test_a_failed_deploy_raises_an_app_alert() -> None:
-    assert _spec()["alerts"] == [{"rule": "DEPLOYMENT_FAILED"}]
+def test_a_failed_deploy_or_domain_raises_an_app_alert() -> None:
+    # Listing app alerts replaces App Platform's defaults, so the failed
+    # domain alert a new app gets is listed too.
+    assert _spec()["alerts"] == [
+        {"rule": "DEPLOYMENT_FAILED"},
+        {"rule": "DOMAIN_FAILED"},
+    ]
 
 
 def test_web_worker_and_beat_alert_on_cpu_memory_and_restarts() -> None:
@@ -567,9 +572,23 @@ def test_no_alert_names_a_destination() -> None:
         assert "://" not in value, value
 
 
-def test_the_spec_holds_no_webhook_url_and_only_the_sender_email() -> None:
+DESTINATION_KEYS = {"destinations", "emails", "slack_webhooks"}
+
+
+def _keys(node: object) -> list[str]:
+    if isinstance(node, dict):
+        return [*node, *(k for value in node.values() for k in _keys(value))]
+    if isinstance(node, list):
+        return [k for item in node for k in _keys(item)]
+    return []
+
+
+def test_the_spec_names_no_alert_destination_at_any_depth() -> None:
+    assert not DESTINATION_KEYS & set(_keys(_spec()))
+
+
+def test_the_only_email_in_the_spec_is_the_sender() -> None:
     text = SPEC_PATH.read_text()
 
-    assert "hooks.slack.com" not in text
     emails = re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", text)
     assert emails == ["noreply@mail.openpb.org"]

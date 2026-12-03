@@ -41,8 +41,10 @@ router = Router(tags=["health"])
 CheckStatus = Literal["ok", "fail"]
 
 # The bound on the readiness database query, the same as the Operations
-# page's database checks (ADR 0066). Connect plus this stays well under the
-# probe's timeout and gunicorn's worker timeout.
+# page's database checks (ADR 0066). It bounds the database check's part
+# only: connect plus this stays under the probe's timeout, but the cache
+# check runs after with its own 5 second timeouts, so a slow database and a
+# slow cache together can still outlast the probe (ADR 0088).
 READY_DATABASE_TIMEOUT_MS = 2000
 
 _READY_QUERY = "SELECT 1"

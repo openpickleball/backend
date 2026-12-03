@@ -246,7 +246,7 @@ def test_ready_503_when_database_query_outlasts_the_bound(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.setattr(health, "READY_DATABASE_TIMEOUT_MS", 100)
-    monkeypatch.setattr(health, "_READY_QUERY", "SELECT 1 FROM pg_sleep(1)")
+    monkeypatch.setattr(health, "_READY_QUERY", "SELECT 1 FROM pg_sleep(5)")
 
     with caplog.at_level(logging.WARNING, logger="config.health"):
         started = time.monotonic()
@@ -258,7 +258,7 @@ def test_ready_503_when_database_query_outlasts_the_bound(
         "status": "unavailable",
         "checks": {"database": "fail", "cache": "ok"},
     }
-    assert elapsed < 0.9
+    assert elapsed < 3
     assert "QueryCanceled" in caplog.text
     assert "canceling statement" not in caplog.text
     assert "QueryCanceled" not in response.content.decode()
