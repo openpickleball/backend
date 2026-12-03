@@ -77,6 +77,10 @@ install -m 644 -o root -g root "$here/open-backup.service" /etc/systemd/system/
 install -m 644 -o root -g root "$here/open-backup.timer" /etc/systemd/system/
 
 docker build -f "$repo/backup/Dockerfile" -t open-backup:current "$repo"
+# Remove the image this build replaced, and the build cache, so rebuilds
+# do not fill the 10 GiB disk. The cache prune never stops the script.
+docker image prune -f
+docker builder prune -f || true
 
 systemctl daemon-reload
 systemctl enable --now open-backup.timer
