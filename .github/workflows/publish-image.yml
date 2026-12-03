@@ -63,10 +63,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
-      # Tags are never overwritten. A rerun finds the image, checks that
-      # this workflow built it on main, and pushes nothing. An image that
-      # someone else pushed first under the tag fails the run: delete that
-      # package version, then rerun. While the package does not exist yet,
+      # Tags are never overwritten. A rerun finds the image, checks its
+      # attestation and revision label as Deploy does, and pushes nothing.
+      # An image someone else pushed under the tag fails, and so does one
+      # from an earlier run whose attest step failed: if it has no
+      # attestation and no release uses it (see the Deploy runs'
+      # summaries), delete that version in GHCR and rerun. Any other
+      # failure, such as an API error, means rerun later, never delete:
+      # production may run that image. While the package does not exist yet,
       # GHCR may answer denied or 403 instead of not found, so those count
       # as no image too: the push that follows fails visibly if writing is
       # really refused, and Deploy never takes an image without this
@@ -84,19 +88,34 @@ jobs:
               exit 1
             fi
             # Built by this workflow on main, for this commit (the revision
-            # label it sets), the same checks Deploy makes.
-            revision=""
-            if gh attestation verify "oci://$IMAGE@$digest" \
+            # label it sets), the same checks Deploy makes. The image may be
+            # the one production runs, so deletion is advised only when it
+            # has no attestation at all, never after an error that may pass.
+            verify="$RUNNER_TEMP/verify-output.txt"
+            if ! gh attestation verify "oci://$IMAGE@$digest" \
                 --repo openpickleball/backend \
                 --signer-workflow openpickleball/backend/.github/workflows/publish-image.yml \
-                --source-ref refs/heads/main > /dev/null; then
-              revision=$(docker buildx imagetools inspect "$IMAGE@$digest" \
+                --source-ref refs/heads/main > "$verify" 2>&1; then
+              cat "$verify" >&2
+              # gh prints "No attestations found for subject <digest>" when
+              # the digest has none (cli/cli, ErrNoAttestationsFound in
+              # pkg/cmd/attestation/verify/verify.go).
+              if grep -qi 'no attestations found' "$verify"; then
+                echo "::error::The image tagged with this commit has no attestation: someone else pushed it under the tag, or an earlier run's attest step failed. Check the Deploy runs' summaries first, and only if no release uses it, delete that package version in GHCR, then rerun Publish image."
+              else
+                echo "::error::Could not verify the existing image's attestation. This may be an API or network error: rerun Publish image later. Do not delete the image, which a release may use."
+              fi
+              exit 1
+            fi
+            if ! revision=$(docker buildx imagetools inspect "$IMAGE@$digest" \
                 --format '{{json .Image}}' \
                 | jq -r 'if has("config") then . else [.[]][0] end
-                  | .config.Labels["org.opencontainers.image.revision"]')
+                  | .config.Labels["org.opencontainers.image.revision"]'); then
+              echo "::error::Could not read the existing image's revision label. Rerun Publish image later."
+              exit 1
             fi
             if [[ "$revision" != "$COMMIT" ]]; then
-              echo "::error::The image tagged with this commit was not built by this workflow on main for this commit, or an earlier run's attest step failed. To recover, delete that package version in GHCR, then rerun Publish image."
+              echo "::error::The image tagged with this commit was built by this workflow for another commit, so the tag was moved. Do not delete it: another commit's release may use it. Find who moved the tag before rerunning."
               exit 1
             fi
             echo "Already published: $IMAGE:$COMMIT ($digest). Nothing pushed." \
