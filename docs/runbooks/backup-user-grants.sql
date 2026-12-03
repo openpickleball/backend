@@ -26,8 +26,8 @@
 -- a role such as open_app would lend it its writes, and one such as
 -- pg_signal_backend or pg_maintain would let it end sessions or lock
 -- tables. It refuses to run while PUBLIC holds CREATE on the database, a
--- privilege other than SELECT on a table, or USAGE or UPDATE on a
--- sequence, in public. Each run starts from nothing, default privileges
+-- privilege other than SELECT on a table or a column, or USAGE or UPDATE
+-- on a sequence, in public. Each run starts from nothing, default privileges
 -- included, so a wider grant does not survive. PUBLIC's default
 -- TEMPORARY on the database remains: a temporary table lasts one
 -- session and no one else sees it.
@@ -149,7 +149,7 @@ BEGIN
     ORDER BY r.rolname
     LIMIT 1;
     IF strong IS NOT NULL THEN
-        RAISE EXCEPTION 'role % is a member of %, directly or through another role: a backup role belongs to no role but pg_read_all_data, pg_read_all_stats, pg_stat_scan_tables, and pg_monitor; revoke the grant that leads to it',
+        RAISE EXCEPTION 'role % is a member of %, directly or through another role: a backup role belongs to no role but pg_read_all_data, pg_read_all_stats, pg_stat_scan_tables, pg_monitor, and pg_read_all_settings (which pg_monitor holds); revoke the grant that leads to it',
             backup_user, strong;
     END IF;
     -- PUBLIC's CREATE on the database would let the backup role create
@@ -163,7 +163,7 @@ BEGIN
             AND acl.privilege_type = 'CREATE'
     ) THEN
         RAISE EXCEPTION 'PUBLIC holds CREATE on database %: revoke it with REVOKE CREATE ON DATABASE % FROM PUBLIC',
-            current_database(), current_database();
+            quote_ident(current_database()), quote_ident(current_database());
     END IF;
     -- Every role holds what PUBLIC holds. PUBLIC must not write a table or
     -- move a sequence in public.
@@ -181,6 +181,21 @@ BEGIN
     LIMIT 1;
     IF owned IS NOT NULL THEN
         RAISE EXCEPTION 'PUBLIC holds a privilege other than SELECT on %: revoke it from PUBLIC first',
+            owned;
+    END IF;
+    -- The same for a column grant, such as UPDATE (name) TO PUBLIC.
+    SELECT format('%s.%s', c.relname, a.attname) INTO owned
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    CROSS JOIN LATERAL aclexplode(a.attacl) acl
+    WHERE n.nspname = 'public'
+        AND acl.grantee = 0
+        AND acl.privilege_type <> 'SELECT'
+    ORDER BY 1
+    LIMIT 1;
+    IF owned IS NOT NULL THEN
+        RAISE EXCEPTION 'PUBLIC holds a column privilege other than SELECT on %: revoke it from PUBLIC first',
             owned;
     END IF;
 
