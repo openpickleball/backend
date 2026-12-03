@@ -72,6 +72,15 @@ systemctl reload ssh
 
 systemctl enable --now docker
 
+# Logs are kept 30 days at most (ADR 0009). journald keeps them by size
+# unless told otherwise.
+install -d -m 755 /etc/systemd/journald.conf.d
+cat > /etc/systemd/journald.conf.d/open-backup.conf <<'CONF'
+[Journal]
+MaxRetentionSec=30day
+CONF
+systemctl restart systemd-journald
+
 # The settings directory: root only. backup.env and ca.pem go here.
 install -d -m 700 -o root -g root /etc/open-backup
 
