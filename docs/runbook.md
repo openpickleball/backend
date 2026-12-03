@@ -52,10 +52,11 @@ A check that fails shows "unavailable". The reason is in the web logs as `Operat
 App Platform alerts (`.do/production.yaml`, ADR 0088):
 
 - `DEPLOYMENT_FAILED`: a deploy did not go live. Read the deploy's logs on the Activity tab, then see [Roll back a deploy](#roll-back-a-deploy).
+- `DOMAIN_FAILED`: `api.openpb.org` or `app.openpb.org` failed its DNS or certificate check. Check the app's Settings, Domains, and the CNAME at the DNS provider (README, [Domains](../README.md#domains)).
 - `CPU_UTILIZATION` or `MEM_UTILIZATION` above 80% for five minutes on `web`, `worker`, or `beat`: check that component's Insights and runtime logs (step 2). Memory that climbs and stays high is the usual cause of a restart.
 - `RESTART_COUNT` above 0 in five minutes: the component restarted. On `web` that can be a failed liveness check. On any component it can be an out-of-memory kill. One restart after a deploy can be normal; more mean a loop.
 
-The alerts go to the destinations the owner set with doctl (README, [Before the first deploy](../README.md#before-the-first-deploy)), or to the team's default address. They do not cover stopped scheduled work: set alerts for the cron monitors in Sentry, and check the Operations page after each deploy.
+The alerts go to the destinations the owner set with doctl (README, [Before the first deploy](../README.md#before-the-first-deploy)). DigitalOcean documents that an alert with no destinations emails the team's default address; this is unchecked here, so the owner sets destinations and confirms a real alert reaches the maintainers. They do not cover stopped scheduled work: set alerts for the cron monitors in Sentry, and check the Operations page after each deploy.
 
 ### Log retention
 
