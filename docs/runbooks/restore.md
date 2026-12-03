@@ -17,7 +17,7 @@ When that database is lost, which is the off-platform copy's main case, its audi
 
 ## What a restore needs
 
-- A machine in production's trusted sources (`docs/runbooks/data-store-access.md`, section 1), with `doctl`, `psql`, `age` (for a restore from the off-platform copy), and a `pg_restore` at least as new as the backup image's `pg_dump` (18). Add your address as a trusted source for the task, and remove it after. Unset every `PG*` variable in your shell first: libpq reads them, so the drill refuses to run while one is set.
+- A machine in the trusted sources of the cluster you restore to (and of production's, to compare row counts in section 3; `docs/runbooks/data-store-access.md`, section 1), with `doctl`, `psql`, `age` (for a restore from the off-platform copy), and a `pg_restore` at least as new as the backup image's `pg_dump` (18). Add your address as a trusted source for the task, and remove it after. Unset every `PG*` variable in your shell first: libpq reads them, so the drill refuses to run while one is set.
 - The throwaway cluster's CA certificate, for `sslmode=verify-full`. The drill moves decrypted personal data, so it refuses a target off your machine without `sslmode=verify-full` and `sslrootcert`. Get it with `doctl databases get-ca <throwaway-cluster-id> -o json | jq -r .certificate | base64 --decode > ca.pem` (doctl's own help gives this form) (or the cluster's Overview page, Download CA certificate), and check that the file starts with `-----BEGIN CERTIFICATE-----`.
 - A checkout of this repository at the commit production runs, with `uv sync` done, for `check_restore`.
 - For the off-platform copy: the age identity (the private key), which the owner keeps offline, apart from both DigitalOcean accounts, and read access to the backup bucket.
@@ -31,13 +31,13 @@ List the backups:
 doctl databases backups <pg-cluster-id>
 ```
 
-Fork the cluster to a new one, at a time inside the last seven days (UTC), or leave out `--restore-from-timestamp` for the latest backup:
+Fork the cluster to a new one, at a time inside the last seven days (UTC), or leave out `--restore-from-timestamp` for the latest backup (the flags and the time format are from `doctl databases fork --help`):
 
 ```bash
 doctl databases fork open-restore-<yyyymmdd> --restore-from-cluster-id <pg-cluster-id> --restore-from-timestamp "2026-12-03 02:00:00 +0000 UTC" --wait
 ```
 
-DigitalOcean does not document whether the new cluster keeps the users (`open_app`, `open_backup`), the pool (`open-pool`), and the trusted sources. Check each with `doctl databases user list`, `doctl databases pool list`, and `doctl databases firewalls list` on the new cluster, and recreate what is missing as `docs/runbooks/data-store-access.md` describes. A restored cluster has new passwords only for users it recreates.
+DigitalOcean does not document whether the new cluster keeps the users (`open_app`, `open_backup`), the pool (`open-pool`), and the trusted sources. Check each with `doctl databases user list`, `doctl databases pool list`, and `doctl databases firewalls list` on the new cluster, and recreate what is missing as `docs/runbooks/data-store-access.md` describes. Add your address to the new cluster's trusted sources for the drill, and remove it after.
 
 Then check it, from the checkout, with the new cluster's connection string as `open`, its `sslmode` changed to `verify-full` and its CA certificate added (see What a restore needs):
 

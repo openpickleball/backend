@@ -17,7 +17,7 @@ doctl databases firewalls append <pg-cluster-id> --rule ip_addr:<backup-app-ip-1
 doctl databases firewalls append <pg-cluster-id> --rule ip_addr:<backup-app-ip-2>
 ```
 
-Read the backup app's two addresses in the backup account once `egress: type: DEDICATED_IP` is deployed. Where DigitalOcean shows them (the app's Settings page, or `doctl apps get <backup-app-id>`) is unchecked. DigitalOcean's App Platform limits page says dedicated egress addresses can be added to a database's trusted sources, in a passage about Kafka; for Postgres this is unchecked: the first backup run shows it.
+Read the backup app's two addresses in the backup account once `egress: type: DEDICATED_IP` is deployed. DigitalOcean's how-to turns them on from the app's Networking tab (Dedicated Egress IPs); where it then shows the addresses, there or in `doctl apps get <backup-app-id>`, is unchecked. DigitalOcean's App Platform limits page says dedicated egress addresses can be added to a database's trusted sources, in a passage about Kafka; for Postgres this is unchecked: the first backup run shows it.
 
 Check them:
 
@@ -87,7 +87,7 @@ Then set up the backup user, once, before the backup app's first run:
    psql "<the database's own connection string, as open>" -v ON_ERROR_STOP=1 -f docs/runbooks/backup-user-grants.sql
    ```
 
-   It grants SELECT on every table and sequence, and the same for every table and sequence `open` creates later, and nothing that writes. It is safe to run again, and it refuses the same dangerous roles as the app user's file, and the owner itself.
+   It grants SELECT on every table and sequence, and the same for every table and sequence `open` creates later, and nothing that writes. It is safe to run again. It refuses the owner and the roles the app user's file refuses, and more: a backup user with CREATEDB or REPLICATION, one that belongs to any role but the five read roles it names, and a database where PUBLIC can write (ADR 0089).
 4. Give the backup app the cluster's CA certificate (the cluster's Overview page, Download CA certificate) as `BACKUP_DATABASE_CA_CERT`. The job always connects with `sslmode=verify-full`.
 
 ## 4. Role attributes
@@ -109,7 +109,7 @@ WHERE grantee = 'open_app' AND table_name = 'audit_auditevent' ORDER BY 1;
 
 Expect:
 
-- `rolsuper` and `rolbypassrls` false for all three. Neither `open_app` nor `open_backup` has `rolcreaterole` or `rolcreatedb`, and `open_backup` has no `rolreplication`; if DigitalOcean gave any, remove it as `doadmin` (`ALTER ROLE open_app NOCREATEROLE NOCREATEDB;`, and `ALTER ROLE open_backup NOCREATEROLE NOCREATEDB NOREPLICATION;`). The backup grants file refuses `open_backup` with any of them.
+- `rolsuper` and `rolbypassrls` false for all three. Neither `open_app` nor `open_backup` has `rolcreaterole` or `rolcreatedb`, and `open_backup` has no `rolreplication`; if DigitalOcean gave any, remove it as `doadmin` (`ALTER ROLE open_app NOCREATEROLE NOCREATEDB;`, and `ALTER ROLE open_backup NOCREATEROLE NOCREATEDB NOREPLICATION;`). Whether `doadmin` may remove REPLICATION is unchecked: on Postgres 16 and later that needs a superuser or a role that holds REPLICATION itself; if it may not, ask DigitalOcean support. The backup grants file refuses `open_backup` with any of them.
 - `open_backup` has `rolconnlimit` 2 and `default_transaction_read_only=on` in `rolconfig`.
 - Both `pg_has_role` false: neither user may act as the owner.
 - Only `SELECT` for `open_backup`.
