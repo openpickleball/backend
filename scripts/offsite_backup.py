@@ -505,6 +505,13 @@ def _fail_heartbeat_url(environ: Mapping[str, str]) -> str | None:
         return None
 
 
+def utc_now() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
+
+
+Clock = Callable[[], dt.datetime]
+
+
 def run(
     config: Config,
     now: dt.datetime,
@@ -512,8 +519,14 @@ def run(
     connect: Connect,
     temp_root: Path | None,
     base_env: Mapping[str, str],
+    clock: Clock = utc_now,
 ) -> str:
-    """Take one backup. Returns the object key."""
+    """Take one backup. Returns the object key.
+
+    The key is dated with now, the job's start. The upload is signed with
+    clock() read just before the PUT: a long dump must not push the
+    signature past S3's allowed clock skew.
+    """
     key = object_key(now)
     work = Path(tempfile.mkdtemp(prefix="offsite-backup-", dir=temp_root))
     try:
@@ -522,7 +535,7 @@ def run(
         dump_and_encrypt(config, work, output, popen, base_env)
         size = output.stat().st_size
         logger.info("uploading %s (%s bytes)", key, size)
-        upload(config, output, key, now, connect)
+        upload(config, output, key, clock(), connect)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     logger.info("uploaded %s (%s bytes)", key, size)
@@ -535,12 +548,13 @@ def main(
     popen: Popen = subprocess.Popen,
     connect: Connect = https_connection,
     temp_root: Path | None = None,
+    clock: Clock = utc_now,
 ) -> int:
     env = os.environ if environ is None else environ
     fail_url = _fail_heartbeat_url(env)
     try:
         config = load_config(env)
-        run(config, now or dt.datetime.now(dt.UTC), popen, connect, temp_root, env)
+        run(config, now or clock(), popen, connect, temp_root, env, clock)
     except BackupError as error:
         logger.error("backup failed: %s", error)
         if fail_url is not None:
