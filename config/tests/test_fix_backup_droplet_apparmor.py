@@ -11,7 +11,6 @@ from config.tests.test_backup_droplet import SETUP, _code_lines
 
 def test_setup_installs_apparmor_with_docker() -> None:
     (install,) = [line for line in _code_lines(SETUP) if "apt-get install" in line]
-    packages = install.split()
+    packages = set(install.split())
 
-    assert "docker.io" in packages
-    assert "apparmor" in packages
+    assert {"docker.io", "apparmor"} <= packages
