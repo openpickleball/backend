@@ -15,8 +15,10 @@
 --
 -- It refuses to run as anyone but the database's owner. It refuses a
 -- backup user that is missing, is the owner, a superuser, bypasses row
--- security, or has CREATEROLE. It also refuses one that is a member,
--- directly or through another role, of a role with any of those, of the
+-- security, or has CREATEROLE, REPLICATION, or CREATEDB. It also
+-- refuses one that is a member, directly or through another role, of a
+-- role that is a superuser,
+-- bypasses row security, or has CREATEROLE or REPLICATION, of the
 -- owner, of a role that owns a table or function in public, or of
 -- pg_write_all_data, pg_execute_server_program, pg_write_server_files, or
 -- pg_read_server_files, and one that is a member of any other role at
@@ -72,16 +74,24 @@ BEGIN
         RAISE EXCEPTION 'role % has CREATEROLE: remove it with ALTER ROLE % NOCREATEROLE',
             backup_user, backup_user;
     END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = backup_user AND rolreplication) THEN
+        RAISE EXCEPTION 'role % has REPLICATION: remove it with ALTER ROLE % NOREPLICATION',
+            backup_user, backup_user;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = backup_user AND rolcreatedb) THEN
+        RAISE EXCEPTION 'role % has CREATEDB: remove it with ALTER ROLE % NOCREATEDB',
+            backup_user, backup_user;
+    END IF;
     -- The same attributes reached through membership: a member can SET
     -- ROLE to the stronger role.
     SELECT r.rolname INTO strong FROM pg_roles r
     WHERE r.oid <> backup_role
         AND pg_has_role(backup_role, r.oid, 'MEMBER')
-        AND (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole)
+        AND (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolreplication)
     ORDER BY r.rolname
     LIMIT 1;
     IF strong IS NOT NULL THEN
-        RAISE EXCEPTION 'role % is a member of %, directly or through another role, which is a superuser, bypasses row security, or has CREATEROLE: revoke the grant that leads to it',
+        RAISE EXCEPTION 'role % is a member of %, directly or through another role, which is a superuser, bypasses row security, or has CREATEROLE or REPLICATION: revoke the grant that leads to it',
             backup_user, strong;
     END IF;
     -- The server roles read and write the server's files and run programs

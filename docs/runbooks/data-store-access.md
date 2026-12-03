@@ -95,7 +95,7 @@ Then set up the backup user, once, before the backup app's first run:
 As `open` or `doadmin`, run:
 
 ```sql
-SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolconnlimit, rolconfig
+SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolreplication, rolconnlimit, rolconfig
 FROM pg_roles WHERE rolname IN ('open', 'open_app', 'open_backup');
 SELECT pg_has_role('open_app', 'open', 'MEMBER'), pg_has_role('open_backup', 'open', 'MEMBER');
 SELECT DISTINCT privilege_type FROM information_schema.role_table_grants
@@ -107,7 +107,7 @@ WHERE grantee = 'open_app' AND table_name = 'audit_auditevent' ORDER BY 1;
 
 Expect:
 
-- `rolsuper` and `rolbypassrls` false for all three. Neither `open_app` nor `open_backup` has `rolcreaterole` or `rolcreatedb`; if DigitalOcean gave either, remove it as `doadmin` (`ALTER ROLE open_app NOCREATEROLE NOCREATEDB;`, and the same for `open_backup`).
+- `rolsuper` and `rolbypassrls` false for all three. Neither `open_app` nor `open_backup` has `rolcreaterole` or `rolcreatedb`, and `open_backup` has no `rolreplication`; if DigitalOcean gave any, remove it as `doadmin` (`ALTER ROLE open_app NOCREATEROLE NOCREATEDB;`, and `ALTER ROLE open_backup NOCREATEROLE NOCREATEDB NOREPLICATION;`). The backup grants file refuses `open_backup` with any of them, and refuses it as a member of any role but a predefined `pg_*` one.
 - `open_backup` has `rolconnlimit` 2 and `default_transaction_read_only=on` in `rolconfig`.
 - Both `pg_has_role` false: neither user may act as the owner.
 - Only `SELECT` for `open_backup`.
