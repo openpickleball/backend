@@ -17,7 +17,10 @@ from django.db import connection
 from scripts import restore_drill as drill
 
 PASSWORD = "not-a-real-restore-pw-MARKER"
-URL = f"postgresql://open:{PASSWORD}@restore.example.org:25060/open?sslmode=require"
+URL = (
+    f"postgresql://open:{PASSWORD}@restore.example.org:25060/open"
+    "?sslmode=verify-full&sslrootcert=/made/up/ca.pem"
+)
 ENVIRON = {"RESTORE_DATABASE_URL": URL, "PATH": "/usr/bin", "HOME": "/h"}
 
 
@@ -116,7 +119,8 @@ def test_restore_decrypts_into_pg_restore_then_checks(
     assert env["PGPORT"] == "25060"
     assert env["PGUSER"] == "open"
     assert env["PGPASSWORD"] == PASSWORD
-    assert env["PGSSLMODE"] == "require"
+    assert env["PGSSLMODE"] == "verify-full"
+    assert env["PGSSLROOTCERT"] == "/made/up/ca.pem"
     assert "PGPASSWORD" not in age_kwargs["env"]
     assert check == [
         drill.PYTHON,
