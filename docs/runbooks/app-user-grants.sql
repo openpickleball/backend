@@ -14,11 +14,13 @@
 --   append-only, and the app user is not its owner, so it cannot disable
 --   the append-only trigger either.
 --
--- It refuses to run as anyone but the database's owner, and refuses an
--- app user that is missing, a superuser, bypasses row security, has
--- CREATEROLE (itself or through a role it is a member of), or is a
--- member of the owner, of a role that owns a table or
--- function in public, or of pg_write_all_data. Each run starts from
+-- It refuses to run as anyone but the database's owner. It refuses an app
+-- user that is missing, a superuser, bypasses row security, or has
+-- CREATEROLE. It also refuses one that is a member, directly or through
+-- another role, of a role with any of those, of the owner, of a role that
+-- owns a table or function in public, or of pg_write_all_data,
+-- pg_execute_server_program, pg_write_server_files, or
+-- pg_read_server_files. Each run starts from
 -- nothing, default privileges included, so a wider grant does not survive.
 --
 -- Run it as the owner, against the app's database, in two steps:
@@ -91,7 +93,20 @@ BEGIN
     ORDER BY r.rolname
     LIMIT 1;
     IF strong IS NOT NULL THEN
-        RAISE EXCEPTION 'role % is a member of %, which is a superuser, bypasses row security, or has CREATEROLE: revoke that membership',
+        RAISE EXCEPTION 'role % is a member of %, directly or through another role, which is a superuser, bypasses row security, or has CREATEROLE: revoke the grant that leads to it',
+            app_user, strong;
+    END IF;
+    -- The server roles read and write the server's files and run programs
+    -- on it. A role missing from this Postgres version is skipped.
+    SELECT r INTO strong
+    FROM unnest(ARRAY[
+        'pg_execute_server_program', 'pg_write_server_files', 'pg_read_server_files'
+    ]) AS r
+    WHERE to_regrole(r) IS NOT NULL AND pg_has_role(app_role, to_regrole(r), 'MEMBER')
+    ORDER BY r
+    LIMIT 1;
+    IF strong IS NOT NULL THEN
+        RAISE EXCEPTION 'role % is a member of %, directly or through another role: revoke the grant that leads to it',
             app_user, strong;
     END IF;
     IF pg_has_role(app_role, current_user::regrole, 'MEMBER') THEN
