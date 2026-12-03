@@ -1,0 +1,25 @@
+# The off-platform backup job (#67, ADR 0089). The timer starts it; to run
+# it by hand: systemctl start open-backup.service. Logs are in the journal:
+# journalctl -u open-backup.service.
+#
+# It holds no values. The wrapper reads the settings from root-only files
+# in /etc/open-backup.
+
+[Unit]
+Description=Off-platform backup of OPEN's database
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# A container left by a crash or a killed client would block the name
+# open-backup, so it is removed before a run and after one stops. systemd
+# never starts a second run while one is active.
+ExecStartPre=-/usr/bin/docker rm -f open-backup
+ExecStart=/usr/local/sbin/open-backup-run
+ExecStopPost=-/usr/bin/docker rm -f open-backup
+# A dump that hangs is stopped (SIGTERM reaches the job through --init in
+# the wrapper, and ExecStopPost removes the container); the cron monitor's
+# missed check-in then alerts.
+TimeoutStartSec=2h

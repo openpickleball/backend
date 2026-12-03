@@ -2,8 +2,8 @@
 
 # The off-platform backup image (issue #67, ADR 0089). It runs
 # scripts/offsite_backup.py once and exits: pg_dump piped into age, then
-# an upload to the backup account's bucket. App Platform builds it from
-# this public repository in the backup account (backup/app.yaml).
+# an upload to the backup account's bucket. The backup Droplet builds it
+# from a checkout of this repository (backup/droplet/setup.sh).
 #
 # The base image is pinned by tag and digest. Its pg_dump (18) dumps any
 # older server. Keep its major at or above production's Postgres major,
