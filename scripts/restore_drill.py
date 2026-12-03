@@ -25,7 +25,8 @@ other than localhost or a loopback address needs sslmode=verify-full and
 sslrootcert: the drill moves decrypted personal data. A repeated query
 option and a database name with = are refused. A relative sslrootcert is
 made absolute against the working directory, since check_restore runs in
-BASE_DIR, and one that names no file is refused.
+BASE_DIR, and one that names no file is refused. sslrootcert=system, the
+system CA store in libpq 16 and later, is passed through unchanged.
 It prints how long each step took and the total, never the URL.
 """
 
@@ -111,8 +112,8 @@ def target_from(environ: Mapping[str, str]) -> Target:
         raise DrillError(
             f"{URL_VARIABLE} sslmode must be require, verify-ca, or verify-full"
         )
-    if found.get("sslrootcert"):
-        # check_restore runs in BASE_DIR: a relative path must mean the
+    if found.get("sslrootcert") and found["sslrootcert"] != "system":
+        # "system" is libpq's system CA store, not a file. check_restore runs in BASE_DIR: a relative path must mean the
         # same file there as here.
         absolute = str(Path(found["sslrootcert"]).expanduser().absolute())
         if absolute != found["sslrootcert"]:
@@ -307,7 +308,7 @@ def main(
         refuse_libpq_variables(env)
         target = target_from(env)
         root = target.options.get("sslrootcert")
-        if root and not Path(root).is_file():
+        if root and root != "system" and not Path(root).is_file():
             raise DrillError(f"{URL_VARIABLE} sslrootcert names no file")
         if args.command == "restore":
             if not args.dump.is_file():
