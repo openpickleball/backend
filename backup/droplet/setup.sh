@@ -76,7 +76,9 @@ install -m 700 -o root -g root "$here/run-backup.sh" /usr/local/sbin/open-backup
 install -m 644 -o root -g root "$here/open-backup.service" /etc/systemd/system/
 install -m 644 -o root -g root "$here/open-backup.timer" /etc/systemd/system/
 
-docker build -f "$repo/backup/Dockerfile" -t open-backup:current "$repo"
+# --no-cache: a rerun installs the image's packages (age, python3,
+# ca-certificates) again, at their current versions.
+docker build --no-cache -f "$repo/backup/Dockerfile" -t open-backup:current "$repo"
 # Remove the image this build replaced, and the build cache, so rebuilds
 # do not fill the 10 GiB disk. The cache prune never stops the script.
 docker image prune -f

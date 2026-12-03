@@ -332,7 +332,8 @@ def test_setup_installs_the_wrapper_units_and_image_and_writes_no_secret() -> No
     for unit in ("service", "timer"):
         assert re.search(rf'open-backup\.{unit}"? /etc/systemd/system/', text), unit
     assert re.search(
-        r'docker build -f "?\S*backup/Dockerfile"? -t open-backup:current', text
+        r'docker build (?:--\S+ )*-f "?\S*backup/Dockerfile"? -t open-backup:current',
+        text,
     )
     assert "systemctl enable --now open-backup.timer" in code
     assert "BACKUP_" not in text
