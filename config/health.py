@@ -7,6 +7,14 @@ database and no cache, so a dependency outage never restarts the app.
 when both work and 503 when either fails, so a load balancer stops sending
 traffic until the app can serve it.
 
+The database query runs in its own transaction under `SET LOCAL
+statement_timeout` (ADR 0088). `SET LOCAL` lasts only until that
+transaction ends, so it holds behind a pool in transaction mode (ADR 0038)
+and never leaks to the next request. Postgres enforces the bound, so it
+covers a slow query on a live server. It does not cover a wait in the
+pool's queue for a server connection or a server that stopped answering:
+the connect timeout and the pool's own wait timeout bound those.
+
 Neither takes auth. A response says only which check failed, never why:
 driver errors name hosts and ports. The log gets the exception class only.
 Both responses carry `Cache-Control: no-store`, so no proxy serves a stale
@@ -19,7 +27,8 @@ from typing import Literal
 from uuid import uuid4
 
 from django.core.cache import cache
-from django.db import DEFAULT_DB_ALIAS, connections
+from django.db import DEFAULT_DB_ALIAS, connections, transaction
+from django.db import Error as DatabaseError
 from django.http import HttpRequest
 from django.views.decorators.cache import never_cache
 from ninja import Router, Schema, Status
@@ -30,6 +39,13 @@ logger = logging.getLogger(__name__)
 router = Router(tags=["health"])
 
 CheckStatus = Literal["ok", "fail"]
+
+# The bound on the readiness database query, the same as the Operations
+# page's database checks (ADR 0066). Connect plus this stays well under the
+# probe's timeout and gunicorn's worker timeout.
+READY_DATABASE_TIMEOUT_MS = 2000
+
+_READY_QUERY = "SELECT 1"
 
 
 class LiveOut(Schema):
@@ -47,8 +63,14 @@ class ReadyOut(Schema):
 
 
 def _check_database() -> bool:
-    with connections[DEFAULT_DB_ALIAS].cursor() as cursor:
-        cursor.execute("SELECT 1")
+    with (
+        transaction.atomic(using=DEFAULT_DB_ALIAS),
+        connections[DEFAULT_DB_ALIAS].cursor() as cursor,
+    ):
+        cursor.execute(
+            f"SET LOCAL statement_timeout = {int(READY_DATABASE_TIMEOUT_MS)}"
+        )
+        cursor.execute(_READY_QUERY)
         row = cursor.fetchone()
     return bool(row == (1,))
 
@@ -64,12 +86,24 @@ def _check_cache() -> bool:
     return ok
 
 
+def _error_class(exc: Exception) -> str:
+    """The exception's class name, never its text.
+
+    Django wraps a driver error in its own class (a cancelled query becomes
+    `OperationalError`), so for a database error name the driver's class,
+    such as `QueryCanceled`, which says what went wrong.
+    """
+    if isinstance(exc, DatabaseError) and exc.__cause__ is not None:
+        return type(exc.__cause__).__name__
+    return type(exc).__name__
+
+
 def _run(name: str, check: Callable[[], bool]) -> CheckStatus:
     """Run one check. Any failure means "fail", never a 500."""
     try:
         passed = check()
     except Exception as exc:  # Any failure means not ready.
-        logger.warning("Readiness check %s failed: %s", name, type(exc).__name__)
+        logger.warning("Readiness check %s failed: %s", name, _error_class(exc))
         return "fail"
     if not passed:
         logger.warning("Readiness check %s failed: unexpected result", name)
