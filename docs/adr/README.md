@@ -133,3 +133,4 @@ Add each record here when it merges.
 - [0084. A recent reauthentication before changing the login email](0084-reauthentication-before-changing-the-login-email.md) (issue #427)
 - [0085. Partner match submission and reads of its own matches](0085-partner-match-submission-and-reads.md) (issue #32)
 - [0086. Partner rating reads and the batch rating lookup](0086-partner-rating-reads.md) (issue #83)
+- [0088. A bound on the readiness query, and App Platform alerts](0088-readiness-query-bound-and-app-platform-alerts.md) (issue #66)

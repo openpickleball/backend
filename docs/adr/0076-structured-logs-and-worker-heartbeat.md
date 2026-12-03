@@ -1,6 +1,7 @@
 # 0076. Structured logs, request IDs, and a worker heartbeat
 
 - Status: Accepted
+- Amended by: [ADR 0088](0088-readiness-query-bound-and-app-platform-alerts.md) (the readiness query is bounded by a 2 second `SET LOCAL statement_timeout`, and the spec has App Platform alerts)
 - Date: 2026-11-29
 
 This answers issue #66.
