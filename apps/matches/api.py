@@ -1094,20 +1094,6 @@ def get_partner_match(request: HttpRequest, code: MatchCode) -> SubmittedMatchOu
 
 
 _REASON_FIELD = "body.reason"
-_CORRECTION_FIELDS = frozenset(PartnerMatchCorrectionIn.model_fields)
-
-
-def _in_correction_body(error: MatchValidationError) -> MatchValidationError:
-    """The error with each correction field's issue under ``body``, as
-    ``_in_body`` does for a first-party submission."""
-    return MatchValidationError(
-        [
-            MatchIssue(f"body.{issue.field}", issue.code, issue.message)
-            if issue.field.split(".", 1)[0] in _CORRECTION_FIELDS
-            else issue
-            for issue in error.issues
-        ]
-    )
 
 
 def _reason_error(error: ValueError) -> MatchValidationError:
@@ -1242,7 +1228,8 @@ def update_partner_match(
     except (workflow.ReasonRefused, workflow.ReasonRequired) as error:
         raise _reason_error(error) from None
     except MatchValidationError as error:
-        raise _in_correction_body(error) from None
+        # Every issue under body, as the submission does.
+        raise located(error, "body") from None
     loaded = partner_matches(application).get(pk=corrected.pk)
     (out,) = partner_matches_out(application, [loaded])
     return out
