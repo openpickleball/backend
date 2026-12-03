@@ -1523,6 +1523,119 @@ def check_batch(
         raise ValueError(BATCH_REFUSED)
 
 
+def _submitter_check(
+    *,
+    team_a: Sequence[Player],
+    team_b: Sequence[Player],
+    event: "Event | None",
+    club: "Club | None",
+    submitted_by_user: "_User | None",
+    submitted_by_application: "PartnerApplication | None",
+) -> Callable[[], None]:
+    """The check that each submitter given may submit the match.
+
+    ``record_match`` runs it first and again under the Event's lock
+    (``hold_event``). Every submitter given is checked, so an unsaved
+    second one cannot skip the check. Zero, or two permitted ones, fail
+    the model's one-submitter rule in ``_clean_all``, before anything is
+    written.
+    """
+    submission = MatchSubmission(
+        event=event,
+        club=club,
+        player_ids=frozenset(_player_keys(team_a) + _player_keys(team_b)),
+    )
+
+    def check_submitters() -> None:
+        if submitted_by_user is not None:
+            check_can_create_match(submitted_by_user, submission)
+        if submitted_by_application is not None:
+            check_can_create_match(submitted_by_application, submission)
+
+    return check_submitters
+
+
+def check_match_submission(
+    *,
+    format: str,
+    team_a: Sequence[Player],
+    team_b: Sequence[Player],
+    games: Sequence[tuple[int, int]],
+    played_on: date,
+    best_of: int | None = None,
+    game_target: int | None = None,
+    scoring_type: str | None = None,
+    submitted_by_user: "_User | None" = None,
+    submitted_by_application: "PartnerApplication | None" = None,
+    external_id: str = "",
+    event: "Event | None" = None,
+    club: "Club | None" = None,
+    played_at: datetime | None = None,
+    played_at_utc_offset: int | None = None,
+    location: str = "",
+    event_label: str = "",
+    bracket_label: str = "",
+    sequence: int = 0,
+    submission_batch: SubmissionBatch | None = None,
+) -> MatchDraft:
+    """Run ``record_match``'s checks that come before any lock or write.
+
+    The same keyword arguments as ``record_match``, and the same checks
+    in the same order: each submitter's permission
+    (``MatchPermissionDenied``, before any validation detail), then the
+    batch (``ValueError``, ``BATCH_REFUSED``), then a Player whose
+    Account is inactive (``MatchValidationError``, ``unknown_player``),
+    then the Event's stored dates, ``validate_match``, and the model
+    rules (``draft_match``, ``MatchValidationError``). Returns the
+    validated, unsaved draft. It writes nothing and takes no lock, so it
+    cannot tell a duplicate (``record_match`` checks that under its
+    locks), and a later ``record_match`` checks everything again.
+
+    ``record_match`` calls it, and a dry run (#296) can call it alone.
+    """
+    keys_a = _player_keys(team_a)
+    keys_b = _player_keys(team_b)
+    _submitter_check(
+        team_a=team_a,
+        team_b=team_b,
+        event=event,
+        club=club,
+        submitted_by_user=submitted_by_user,
+        submitted_by_application=submitted_by_application,
+    )()
+    if submission_batch is not None:
+        check_batch(
+            submission_batch,
+            submitted_by_user=submitted_by_user,
+            submitted_by_application=submitted_by_application,
+            event=event,
+            club=club,
+        )
+    refuse_inactive_players(keys_a, keys_b)
+    return draft_match(
+        format=format,
+        team_a=team_a,
+        team_b=team_b,
+        games=games,
+        played_on=played_on,
+        best_of=best_of,
+        game_target=game_target,
+        scoring_type=scoring_type,
+        submitted_by_user=submitted_by_user,
+        submitted_by_application=submitted_by_application,
+        external_id=external_id,
+        event=event,
+        club=club,
+        played_at=played_at,
+        played_at_utc_offset=played_at_utc_offset,
+        location=location,
+        event_label=event_label,
+        bracket_label=bracket_label,
+        sequence=sequence,
+        submission_batch=submission_batch,
+    )
+
+
 def record_match(
     *,
     format: str,
@@ -1631,30 +1744,15 @@ def record_match(
     """
     keys_a = _player_keys(team_a)
     keys_b = _player_keys(team_b)
-    # Every submitter given is checked, so an unsaved second one cannot
-    # skip the check. Zero, or two permitted ones, fail the model's
-    # one-submitter rule in _clean_all, before anything is written.
-    submission = MatchSubmission(
-        event=event, club=club, player_ids=frozenset(keys_a + keys_b)
+    check_submitters = _submitter_check(
+        team_a=team_a,
+        team_b=team_b,
+        event=event,
+        club=club,
+        submitted_by_user=submitted_by_user,
+        submitted_by_application=submitted_by_application,
     )
-
-    def check_submitters() -> None:
-        if submitted_by_user is not None:
-            check_can_create_match(submitted_by_user, submission)
-        if submitted_by_application is not None:
-            check_can_create_match(submitted_by_application, submission)
-
-    check_submitters()
-    if submission_batch is not None:
-        check_batch(
-            submission_batch,
-            submitted_by_user=submitted_by_user,
-            submitted_by_application=submitted_by_application,
-            event=event,
-            club=club,
-        )
-    refuse_inactive_players(keys_a, keys_b)
-    draft = draft_match(
+    draft = check_match_submission(
         format=format,
         team_a=team_a,
         team_b=team_b,
