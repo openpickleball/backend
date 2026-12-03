@@ -441,3 +441,23 @@ def test_the_timeout_records_the_last_deployment() -> None:
     start = run.index("if (( SECONDS >= deadline ))")
     timeout = run[start : run.index("exit 1", start)]
     assert "record" in timeout
+
+
+def test_a_rerun_advises_deletion_only_when_no_attestation_exists() -> None:
+    # The image may be the one production pins: a failed API call must
+    # never lead to deleting it.
+    run = _run(PUBLISH, "publish", "Look for an existing image")
+    assert "no attestations found" in run.lower()
+    missing = run.index("no attestations found")
+    other = run.index("rerun Publish image later")
+    advice = [i for i in range(len(run)) if run.startswith("delete that package", i)]
+    assert len(advice) == 1
+    # The deletion advice belongs to the no-attestation branch, before the
+    # branch for any other failure.
+    assert missing < advice[0] < other
+    assert "no release uses it" in run
+
+
+def test_a_rerun_reports_an_unreadable_label() -> None:
+    run = _run(PUBLISH, "publish", "Look for an existing image")
+    assert "::error::Could not read the existing image's revision label" in run
