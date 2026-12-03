@@ -8,8 +8,11 @@ the full middleware, with made-up access tokens. Made-up data only.
 
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 import pytest
+from celery import Celery
+from celery.app.task import Task
 from django.conf import settings
 from django.core.cache import cache
 from django.db import DatabaseError, connection
@@ -32,6 +35,7 @@ from apps.matches.submission_format import (
     record_submission,
     resolve_submission,
 )
+from apps.matches.tests.factories import void_for_test
 from apps.matches.tests.test_partner_api import (
     MATCHES,
     PLAYED_ON,
@@ -262,10 +266,14 @@ def comparison(scene: Scene) -> tuple[list[Any], dict[str, str]]:
     }
 
 
-def test_the_check_answers_what_the_bulk_endpoint_then_does(
-    scene: Scene, comparison: tuple[list[Any], dict[str, str]]
-) -> None:
-    items, repeats = comparison
+def _compare(
+    scene: Scene, items: list[Any], repeats: dict[str, str]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Run the check, then the bulk request, on ``items``, and assert they
+    agree item by item. ``repeats`` maps the external ID of each item that
+    repeats an earlier item of the request to that earlier item's: the
+    bulk request names the earlier match's code, the check names none.
+    Returns both answers."""
     raw = scene.token()
     before = _row_counts()
 
@@ -280,8 +288,7 @@ def test_the_check_answers_what_the_bulk_endpoint_then_does(
     assert check["passed"] == [
         {"external_id": item["external_id"]} for item in real["succeeded"]
     ]
-    assert len(check["passed"]) == 8
-    assert len(check["failed"]) == len(real["failed"]) == len(items) - 8
+    assert len(check["failed"]) == len(real["failed"])
     codes = {item["external_id"]: item["code"] for item in real["succeeded"]}
     seen_repeats: set[str] = set()
     for found, expected in zip(check["failed"], real["failed"], strict=True):
@@ -306,6 +313,105 @@ def test_the_check_answers_what_the_bulk_endpoint_then_does(
             }
         assert found == expected
     assert seen_repeats == set(repeats)
+    return check, real
+
+
+def test_the_check_answers_what_the_bulk_endpoint_then_does(
+    scene: Scene, comparison: tuple[list[Any], dict[str, str]]
+) -> None:
+    items, repeats = comparison
+
+    check, _real = _compare(scene, items, repeats)
+
+    assert len(check["passed"]) == 8
+    assert len(check["failed"]) == len(items) - 8
+
+
+def test_the_check_agrees_while_the_organizer_is_in_its_trial() -> None:
+    trial = _scene(trial=True)
+    p = [PlayerFactory.create() for _ in range(4)]
+    first = _singles(trial, p[0], p[1])
+    again = _singles(trial, p[0], p[1])
+    items = [
+        first,
+        _singles(trial, p[2], p[3]),
+        again,
+        _singles(trial, p[2], p[3], [(11, 10)]),
+    ]
+
+    check, _real = _compare(trial, items, {again["external_id"]: first["external_id"]})
+
+    assert len(check["passed"]) == 2
+    assert set(
+        Match.objects.filter(submitted_by_application=trial.application).values_list(
+            "status", flat=True
+        )
+    ) == {MatchStatus.PENDING}
+
+
+def test_an_external_id_of_the_applications_voided_match_fails_with_its_code(
+    scene: Scene,
+) -> None:
+    p = [PlayerFactory.create() for _ in range(4)]
+    stored = _singles(scene, p[0], p[1])
+    response = scene.post(stored)
+    assert response.status_code == 201
+    voided = Match.objects.get(public_code=response.json()["code"])
+    void_for_test(voided)
+    reused = _singles(scene, p[2], p[3]) | {"external_id": stored["external_id"]}
+
+    check, _real = _compare(scene, [reused], {})
+
+    (failure,) = check["failed"]
+    assert failure["errors"] == [
+        {
+            "field": "external_id",
+            "code": "duplicate_external_id",
+            "message": failure["message"],
+            "existing_code": voided.public_code,
+        }
+    ]
+
+
+def test_a_doubles_repeat_with_the_teams_swapped_agrees(scene: Scene) -> None:
+    p = [PlayerFactory.create() for _ in range(4)]
+    codes = [{"code": player.public_code} for player in p]
+    first = scene.payload(
+        format="doubles",
+        team_a=codes[:2],
+        team_b=codes[2:],
+        games=[{"team_a": 11, "team_b": 7}],
+    )
+    swapped = scene.payload(
+        format="doubles",
+        team_a=[codes[3], codes[2]],
+        team_b=[codes[1], codes[0]],
+        games=[{"team_a": 7, "team_b": 11}],
+    )
+
+    check, _real = _compare(
+        scene, [first, swapped], {swapped["external_id"]: first["external_id"]}
+    )
+
+    assert check["passed"] == [{"external_id": first["external_id"]}]
+
+
+def test_a_repeat_naming_a_player_by_platform_id_agrees(scene: Scene) -> None:
+    p = [PlayerFactory.create() for _ in range(2)]
+    scene.link(p[1], "made-up-platform-same")
+    by_code = _singles(scene, p[0], p[1])
+    by_platform_id = scene.payload(
+        team_a=[{"code": p[0].public_code}],
+        team_b=[{"platform_player_id": "made-up-platform-same"}],
+    )
+
+    check, _real = _compare(
+        scene,
+        [by_code, by_platform_id],
+        {by_platform_id["external_id"]: by_code["external_id"]},
+    )
+
+    assert check["passed"] == [{"external_id": by_code["external_id"]}]
 
 
 def test_duplicates_of_stored_matches_name_a_code_only_by_the_submission_rule(
@@ -459,7 +565,7 @@ def test_a_check_counts_once_against_the_partner_throttle(
 ) -> None:
     cache.clear()
     monkeypatch.setattr(partner_throttle, "timer", lambda: 1_000_000.0)
-    monkeypatch.setattr(settings, "API_PARTNER_THROTTLE_PER_MINUTE", 1)
+    monkeypatch.setattr(settings, "API_PARTNER_THROTTLE_PER_MINUTE", 2)
     raw = scene.token()
     players = [PlayerFactory.create() for _ in range(6)]
     items = [
@@ -468,13 +574,17 @@ def test_a_check_counts_once_against_the_partner_throttle(
         _singles(scene, players[4], players[5]),
     ]
 
+    # A check of three matches spends one of the two requests, so one
+    # bulk request still fits, and the next request is refused.
     first = _check(scene, items, raw)
-    second = _bulk(scene, [scene.payload()], raw)
+    second = _bulk(scene, [items[0]], raw)
+    third = _check(scene, [items[1]], raw)
 
     cache.clear()
     assert first.status_code == 200
-    assert second.status_code == 429
-    assert not Match.objects.exists()
+    assert second.status_code == 200
+    assert third.status_code == 429
+    assert Match.objects.filter(submitted_by_application=scene.application).count() == 1
 
 
 # Writes nothing
@@ -582,3 +692,23 @@ def test_after_a_check_the_connection_may_write_again(scene: Scene) -> None:
         cursor.execute("SHOW transaction_read_only")
         row = cursor.fetchone()
     assert row == ("off",)
+
+
+def test_a_check_sends_no_celery_task(
+    scene: Scene,
+    comparison: tuple[list[Any], dict[str, str]],
+    django_capture_on_commit_callbacks: Any,
+) -> None:
+    items, _repeats = comparison
+    raw = scene.token()
+
+    with (
+        mock.patch.object(Task, "apply_async") as apply_async,
+        mock.patch.object(Celery, "send_task") as send_task,
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        response = _check(scene, items, raw)
+
+    assert response.status_code == 200, response.content
+    apply_async.assert_not_called()
+    send_task.assert_not_called()
