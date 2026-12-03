@@ -21,19 +21,22 @@ Two subcommands:
   `doctl apps list-deployments -o json` output. BEFORE is the same output
   taken before the deploy (or a JSON list of deployment ids). Among the
   deployments not in BEFORE whose spec pins every backend component to D,
-  it takes the newest and prints its id and phase.
+  it takes the newest (by `created_at` as a time; a missing or unreadable
+  time counts as oldest) and prints its id and phase.
 
 Exit codes: 0 for `pin` done or a deployment ACTIVE; 1 for a deployment
 that ended ERROR, CANCELED, or SUPERSEDED; 2 while the deployment is
 pending or not there yet; 3 for bad input (an argument, a file, or a
 spec). Usage errors exit 3 too, so a wait loop never reads them as
-pending. No message echoes an argument's value.
+pending. Messages name files by path, but never echo a spec's contents,
+a malformed digest's value, or any environment value.
 """
 
 from __future__ import annotations
 
 import argparse
 import copy
+import datetime as dt
 import json
 import re
 import sys
@@ -127,21 +130,13 @@ def find_deployment(
     every backend component, at least one, to digest. Entries with
     missing keys are skipped, not refused.
     """
-    newest: tuple[str, str, str] | None = None
+    newest: tuple[dt.datetime, str, str] | None = None
     for entry in deployments if isinstance(deployments, list) else []:
         if not isinstance(entry, dict):
             continue
-        ident, phase, created = (
-            entry.get("id"),
-            entry.get("phase"),
-            entry.get("created_at"),
-        )
-        spec = entry.get("spec")
+        ident, phase, spec = entry.get("id"), entry.get("phase"), entry.get("spec")
         if not (
-            isinstance(ident, str)
-            and isinstance(phase, str)
-            and isinstance(created, str)
-            and isinstance(spec, dict)
+            isinstance(ident, str) and isinstance(phase, str) and isinstance(spec, dict)
         ):
             continue
         if ident in known:
@@ -157,9 +152,27 @@ def find_deployment(
             image.get("digest") != digest or "tag" in image for image in backend
         ):
             continue
+        created = _created_at(entry.get("created_at"))
         if newest is None or created > newest[0]:
             newest = (created, ident, phase)
     return None if newest is None else (newest[1], newest[2])
+
+
+# Sorts before any real time, so an undated deployment counts as oldest.
+_OLDEST = dt.datetime.min.replace(tzinfo=dt.UTC)
+
+
+def _created_at(value: object) -> dt.datetime:
+    """Read a deployment's created_at as a time, or the oldest time."""
+    if not isinstance(value, str):
+        return _OLDEST
+    try:
+        created = dt.datetime.fromisoformat(value)
+    except ValueError:
+        return _OLDEST
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=dt.UTC)
+    return created
 
 
 def exit_code(found: tuple[str, str] | None) -> int:
