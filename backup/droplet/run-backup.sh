@@ -14,6 +14,11 @@
 # run when either file is missing, not owned by the user running it, or
 # readable by group or others. OPEN_BACKUP_CONFIG_DIR changes the
 # directory for tests only.
+#
+# --init puts tini at the container's PID 1, so a SIGTERM from systemd (a
+# stop, or TimeoutStartSec) reaches the job and ends the container.
+# python3 at PID 1 would ignore it, and the container would keep running
+# with pg_dump's locks held.
 
 set -eu
 
@@ -43,7 +48,7 @@ done
 BACKUP_DATABASE_CA_CERT="$(cat "$ca_file")"
 export BACKUP_DATABASE_CA_CERT
 
-exec docker run --rm --pull never --name open-backup \
+exec docker run --rm --pull never --init --name open-backup \
     --cap-drop ALL --security-opt no-new-privileges \
     --env-file "$env_file" -e BACKUP_DATABASE_CA_CERT \
     "$image"

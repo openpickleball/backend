@@ -188,6 +188,7 @@ def test_the_wrapper_runs_the_local_image_with_no_secret_on_the_command_line(
         "--rm",
         "--pull",
         "never",
+        "--init",
         "--name",
         "open-backup",
         "--cap-drop",
