@@ -178,6 +178,17 @@ jobs:
           print("dev packages in the image:", found)
           sys.exit(1 if found else 0)
           ' $dev
+      # The off-platform backup image (backup/Dockerfile, ADR 0089), built
+      # from the same context with the planted .env.
+      - run: docker build -f backup/Dockerfile -t open-backup:ci .
+      - name: Backup image runs as a non-root user
+        run: test "$(docker run --rm --entrypoint id open-backup:ci -u)" != "0"
+      - name: Backup image holds only its script and its tools
+        run: >-
+          docker run --rm --entrypoint sh open-backup:ci -c
+          'test ! -e /.env && test ! -e /opt/offsite-backup/.env
+          && test "$(ls -A /opt/offsite-backup)" = offsite_backup.py
+          && command -v age && command -v pg_dump && command -v python3'
       - name: Passes the Django system checks
         run: >-
           docker run --rm
