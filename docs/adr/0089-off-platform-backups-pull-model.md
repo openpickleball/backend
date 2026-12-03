@@ -12,7 +12,7 @@ Production's managed Postgres has DigitalOcean's own backups. DigitalOcean's doc
 
 The issue asked for a copy outside that reach: encrypted, kept as long as the personal data rules allow, alerting when a run fails or does not run, and a restore drill for both kinds of backup. Retention is already set: deleted personal data must be gone from backups within 30 days (ADR 0009, ADR 0048 "Outside the live database").
 
-DigitalOcean's documentation also limits the choices, as the issue's comment records (not tested against a real account): a Spaces key is either Read or Read/Write/Delete, with no write-only level; Spaces has no Object Lock (from a DigitalOcean community answer, not the product documentation); and Spaces documents lifecycle rules that expire objects after a number of days, but no rule that expires noncurrent versions. So a key that can write a backup can also delete it, and with versioning on, an overwritten or deleted object's old versions would have no documented way to age out.
+DigitalOcean's documentation, and one community answer, also limit the choices, as the issue's comment records (not tested against a real account): a Spaces key is either Read or Read/Write/Delete, with no write-only level; Spaces has no Object Lock (from a DigitalOcean community answer, not the product documentation); and Spaces documents lifecycle rules that expire objects after a number of days, but no rule that expires noncurrent versions. So a key that can write a backup can also delete it, and with versioning on, an overwritten or deleted object's old versions would have no documented way to age out.
 
 ## Decision
 

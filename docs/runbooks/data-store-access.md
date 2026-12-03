@@ -17,7 +17,7 @@ doctl databases firewalls append <pg-cluster-id> --rule ip_addr:<backup-app-ip-1
 doctl databases firewalls append <pg-cluster-id> --rule ip_addr:<backup-app-ip-2>
 ```
 
-Read the backup app's two addresses in the backup account once `egress: type: DEDICATED_IP` is deployed. DigitalOcean's how-to turns them on from the app's Networking tab (Dedicated Egress IPs); where it then shows the addresses, there or in `doctl apps get <backup-app-id>`, is unchecked. DigitalOcean's App Platform limits page says dedicated egress addresses can be added to a database's trusted sources, in a passage about Kafka; for Postgres this is unchecked: the first backup run shows it.
+Read the backup app's two addresses in the backup account once `egress: type: DEDICATED_IP` is deployed. DigitalOcean's how-to turns the feature on from the app's Networking tab (Dedicated Egress IPs); this app turns it on in its spec instead. Where DigitalOcean then shows the addresses, there or in `doctl apps get <backup-app-id>`, is unchecked. DigitalOcean's App Platform limits page says dedicated egress addresses can be added to a database's trusted sources, in a passage about Kafka; for Postgres this is unchecked: the first backup run shows it.
 
 Check them:
 
@@ -92,7 +92,7 @@ Then set up the backup user, once, before the backup app's first run:
 
 ## 4. Role attributes
 
-As `open`, run (`information_schema.role_table_grants` shows only grants that involve the current user's roles, so as `doadmin` the grants query can return no rows and look like a pass):
+As `open`, run the queries below. `information_schema.role_table_grants` shows only grants that involve the current user's roles, so as `doadmin` the grants queries can return no rows and look like a pass.
 
 ```sql
 SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolreplication, rolconnlimit, rolconfig
