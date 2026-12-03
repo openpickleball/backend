@@ -103,12 +103,12 @@ The `Secrets` workflow (`.github/workflows/secrets.yml`) runs gitleaks over the 
 - A real secret: rotate it first (a new password, key, or token, set in the App Platform console), then remove it from the code. It stays in the history, so rotating is what makes it safe.
 - Not a secret (a made-up test value or a published test vector): check it by hand, then add its fingerprint (`commit:path:rule:line`, from the scan's report) to `.gitleaksignore` with a comment saying why. A fingerprint names a commit, so one for a pull request's own commit goes stale if that commit is rebased or squashed: add it once the history is final.
 
-A finding can be quieted only by a `.gitleaksignore` entry, so reviewers must check every change to that file in the diff. Inline `gitleaks:allow` comments and a repository `.gitleaks.toml` are ignored, and the scan uses only gitleaks' default rules. It scans the checked-out commit's whole history, not other branches.
+The scan uses only gitleaks' default rules. Inline `gitleaks:allow` comments and a repository `.gitleaks.toml` are ignored. Besides `.gitleaksignore` entries, gitleaks does not scan its default allowlisted paths (such as `node_modules/`, `venv/lib/`, lock files, and `.svg` or `.pdf` files) or files git treats as binary (a `.gitattributes` `-diff` line or a NUL byte makes one). So reviewers check changes to `.gitleaksignore` and `.gitattributes`, and any secret-looking content in an allowlisted path or a binary file. It scans the checked-out commit's whole history, not other branches.
 
 Owner step: add `gitleaks` to the `main` ruleset's required status checks, next to `audit`, so a pull request with a finding cannot merge.
 
 To scan locally the way the workflow does, with gitleaks installed from its release page and checked against the release's checksums file:
 
 ```bash
-printf '[extend]\nuseDefault = true\n' > /tmp/gitleaks-default.toml && gitleaks git --redact --no-banner --ignore-gitleaks-allow --config /tmp/gitleaks-default.toml --log-opts=HEAD .
+cfg=$(mktemp) && printf '[extend]\nuseDefault = true\n' > "$cfg" && gitleaks git --redact --no-banner --ignore-gitleaks-allow --config "$cfg" --log-opts=HEAD .; rm -f "$cfg"
 ```
