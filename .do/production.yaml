@@ -160,6 +160,20 @@ services:
       timeout_seconds: 3
       success_threshold: 1
       failure_threshold: 6
+    # CPU or memory above 80% for five minutes, or any restart (ADR 0088).
+    alerts:
+      - rule: CPU_UTILIZATION
+        operator: GREATER_THAN
+        value: 80
+        window: FIVE_MINUTES
+      - rule: MEM_UTILIZATION
+        operator: GREATER_THAN
+        value: 80
+        window: FIVE_MINUTES
+      - rule: RESTART_COUNT
+        operator: GREATER_THAN
+        value: 0
+        window: FIVE_MINUTES
 
 workers:
   - name: worker
@@ -171,6 +185,20 @@ workers:
     run_command: celery -A config worker -Q ratings,email,webhooks,default -l info --concurrency 2
     instance_size_slug: apps-s-1vcpu-0.5gb
     instance_count: 1
+    # CPU or memory above 80% for five minutes, or any restart (ADR 0088).
+    alerts:
+      - rule: CPU_UTILIZATION
+        operator: GREATER_THAN
+        value: 80
+        window: FIVE_MINUTES
+      - rule: MEM_UTILIZATION
+        operator: GREATER_THAN
+        value: 80
+        window: FIVE_MINUTES
+      - rule: RESTART_COUNT
+        operator: GREATER_THAN
+        value: 0
+        window: FIVE_MINUTES
   # Exactly one beat, or periodic tasks are sent twice.
   - name: beat
     image:
@@ -181,6 +209,20 @@ workers:
     run_command: celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
     instance_size_slug: apps-s-1vcpu-0.5gb
     instance_count: 1
+    # CPU or memory above 80% for five minutes, or any restart (ADR 0088).
+    alerts:
+      - rule: CPU_UTILIZATION
+        operator: GREATER_THAN
+        value: 80
+        window: FIVE_MINUTES
+      - rule: MEM_UTILIZATION
+        operator: GREATER_THAN
+        value: 80
+        window: FIVE_MINUTES
+      - rule: RESTART_COUNT
+        operator: GREATER_THAN
+        value: 0
+        window: FIVE_MINUTES
 
 jobs:
   # Runs before each deploy goes live. OPEN's migrate uses
@@ -243,3 +285,10 @@ databases:
     engine: VALKEY
     production: true
     cluster_name: open-production-valkey
+
+# App-level alerts (ADR 0088). No destinations here: emails and webhook
+# URLs never go in this public file. Without destinations App Platform
+# emails the team's default address; the owner sets them with doctl
+# (README, "Alerts").
+alerts:
+  - rule: DEPLOYMENT_FAILED
