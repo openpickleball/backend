@@ -64,9 +64,9 @@ Every variable that `config/settings.py` and `gunicorn.conf.py` read is in the t
 Where each value is set:
 
 - **Local development:** `.env` (copy `.env.example`, which lists every variable below) or your shell, which wins over the file. `PORT` and `WEB_CONCURRENCY` come from the shell only.
-- **Production:** the app-level `envs` in `.do/production.yaml`, every one `RUN_TIME`. In the Production column, `spec` means the spec holds the value, `bound` that App Platform fills it from the spec's database component, `console` that the spec declares it `type: SECRET` with no value and a maintainer sets it in the App Platform console (see [Before the first deploy](#before-the-first-deploy)), `App Platform` that the platform sets it, `default` that production leaves it unset, `image` that the production image sets it at build time (the `SENTRY_RELEASE` build argument in the `Dockerfile`; the image build in #63 is to pass the commit, and until it does, events carry no release), and `never` that settings refuse to start when it has a value.
+- **Production:** the app-level `envs` in `.do/production.yaml`, every one `RUN_TIME`. In the Production column, `spec` means the spec holds the value, `bound` that App Platform fills it from the spec's database component, `console` that the spec declares it `type: SECRET` with no value and a maintainer sets it in the App Platform console (see [Before the first deploy](#before-the-first-deploy)), `App Platform` that the platform sets it, `default` that production leaves it unset, `image` that the production image sets it at build time (the `SENTRY_RELEASE` build argument in the `Dockerfile`, which the Publish image workflow sets to the commit, so Sentry events name it; a local build without it leaves it empty), and `never` that settings refuse to start when it has a value.
 - **CI:** the `test` job in `.github/workflows/ci.yml` sets made-up production-like values for its deploy check. They are not secrets.
-- **GitHub environments:** none yet. The deploy workflow (#63) adds a `production` GitHub environment with a required reviewer, holding the DigitalOcean token the workflow uses. Settings never read it. #63 lists what it adds here.
+- **GitHub environments:** the Deploy workflow (`.github/workflows/deploy.yml`, #63) uses the `production` environment. It holds the secret `DIGITALOCEAN_ACCESS_TOKEN` (a DigitalOcean token that can read and update the app) and the variable `DIGITALOCEAN_APP_ID` (the production app's id, not a secret). The environment needs required reviewers and a deployment rule that allows only `v*` tags. No repository-level secret or variable is needed: the workflows' own `GITHUB_TOKEN` pushes and reads the image on GHCR. Settings never read any of these.
 
 No secret is committed. `.env` is ignored by git, `.env.example` holds placeholders only, the spec declares secrets without values, and the image never contains a `.env` (see [Production image](#production-image)). Every example below is a made-up placeholder; secrets show only `<angle brackets>`. In the Required column, `DEBUG off` means settings refuse to start without it when `DJANGO_DEBUG` is off.
 
@@ -285,7 +285,7 @@ DNS for `openpb.org` is not on DigitalOcean, so the spec sets no `zone`. At the 
 
 #### Before the first deploy
 
-The spec does not set these. #62 and #63 do:
+The spec does not set these. #62 and #63 do, by hand:
 
 - Create the Postgres and Valkey clusters with the cluster names above, in one region, and set the app's `region` to match. The spec leaves `region` unset.
 - Create the pool `open-pool` in transaction mode on database `open` for user `open`: `doctl databases pool create <cluster-id> open-pool --size 10 --mode transaction --db open --user open`.
@@ -293,9 +293,29 @@ The spec does not set these. #62 and #63 do:
 - Make user `open` the owner of database `open`: as `doadmin`, run `ALTER DATABASE open OWNER TO open;`. On Postgres 15 and later the `public` schema belongs to the database owner, so a user that does not own the database cannot create tables, and the first migrate fails. Today both URLs use `open`, so the runtime user owns every table, the audit table included. #103 decides separate migration and runtime users, as the Audit log rules require.
 - Limit each cluster's trusted sources to the app (#62, #103).
 - Set the secret values: `DJANGO_SECRET_KEY`, `FIELD_ENCRYPTION_KEYS` (a newly generated Fernet key, backed up apart from the database), `VAPID_PRIVATE_KEY` (a newly generated key, see `.env.example`) and `VAPID_SUBJECT` (a `mailto:` contact), `RESEND_API_KEY`, and `ADMIN_URL` (a path only staff know, letters, digits, hyphens, and underscores ending in `/`). `SENTRY_DSN` is optional: left empty, Sentry stays off.
-- Give App Platform access to the image on GHCR, and deploy by digest instead of the `main` tag (#63).
+- Let App Platform read the image on GHCR, `ghcr.io/openpickleball/backend`: make the package public, or set `registry_credentials` on each backend component's `image` in the live spec (a GitHub token that can read packages, which App Platform stores encrypted). The pin script keeps that key. Then create the app from a spec pinned to an image digest, as in [Releases and deploys](#releases-and-deploys). No `main` tag is published.
+- Create the `production` GitHub environment, with its secret, variable, reviewers, and tag rule (see [Environment variables](#environment-variables)).
 - On the first deploy, check the PWA's build. Check which Node version it uses: without `engines.node` in `app/package.json`, the buildpack uses its default (22.x at the time of writing), not the repository's `.nvmrc` (26), which sits outside `source_dir: app`. The fix for that belongs in the frontend, whose README lists its own checks. Check also that Profile, Help and about, App version on `app.openpb.org` shows the deployed commit. DigitalOcean documents bindable variables at build and run time in general (Dockerfile builds aside) and lists `${_self.COMMIT_HASH}` for static sites, but that this one is filled at build time is unchecked. If it is not, the frontend ignores the value and shows the version alone.
 - On the first deploy, confirm that `${valkey.DATABASE_URL}` is Valkey's `rediss://` connection string. DigitalOcean documents `DATABASE_URL` for every database and `REDIS_URL` only for its older Redis engine.
+
+#### Releases and deploys
+
+Two workflows ship the backend (#63). Neither applies `.do/production.yaml`: the live app spec is the one they change.
+
+- **A merge to main** runs CI. When CI passes on that push, Publish image (`.github/workflows/publish-image.yml`) builds the `Dockerfile` at that commit, with the commit as `SENTRY_RELEASE`, and pushes `ghcr.io/openpickleball/backend:<full commit SHA>`. Nothing is deployed. A tag that exists is never pushed again: a rerun reports its digest and stops.
+- **A release** is a tag `vX.Y.Z` on a commit of main: `git tag -a v0.1.0 <commit> -m "v0.1.0"`, then `git push origin v0.1.0`. Deploy (`.github/workflows/deploy.yml`) starts. Its first job holds no secret: it checks that the tagged commit is on main and waits up to 30 minutes for that commit's image, then reads the image's digest.
+- **Approval:** the deploy job runs in the `production` environment, so a required reviewer approves it in the run's page after seeing the commit and digest. Only one deploy runs at a time, and none is cancelled midway.
+- **What the run does:** it reads the live spec, sets `web`, `worker`, `beat`, and `migrate` to the image by digest (no tag), and applies it (or starts a new deployment when the spec already has that digest). It waits up to 45 minutes for the deployment to go live, then checks `https://api.openpb.org/api/v1/health/ready`, with retries. The run fails if the deployment ends `ERROR`, `CANCELED`, or `SUPERSEDED`, or the check never answers 200. The run summary names the tag, commit, digest, deployment id, and outcome.
+- **A failed migrate** ends the deployment in `ERROR`. App Platform keeps the previous version serving, and the run fails. Fix forward with a new tag. A migration that ran in part before failing stays applied: check the database before the next deploy.
+- **Roll back** by running Deploy by hand (Actions, Deploy, Run workflow) and choosing the earlier tag as its ref. Its image is still on GHCR, so nothing is rebuilt. Migrations are not undone: the old code must still work with the newer schema, so a release whose migrations an older release cannot run with needs a fix forward instead. A run by hand from a branch deploys nothing.
+- **A spec change** (a new variable, size, or route) is applied by a maintainer, by hand, with a spec pinned to the current digest, so it never falls back to the placeholder tag. Read the deployed digest from the last Deploy run's summary, then:
+
+```bash
+uv run python scripts/deploy_image.py pin --digest sha256:<digest> --output /tmp/pinned.json .do/production.yaml
+doctl apps update <app-id> --spec /tmp/pinned.json
+```
+
+Create the app the same way, with `doctl apps create --spec /tmp/pinned.json`, from the digest of the first image Publish image pushed. A spec applied this way holds no secret values and no `region`, so set them in the console, or export the live spec (`doctl apps spec get <app-id> --format json`), edit it, and pin that file instead. Applying `.do/production.yaml` unpinned fails its deploy, because no `main` tag exists, and the previous version keeps serving. Delete `/tmp/pinned.json` after.
 
 #### Pool sizing
 

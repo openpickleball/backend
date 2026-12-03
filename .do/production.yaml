@@ -129,7 +129,10 @@ ingress:
         preserve_path_prefix: true
 
 # Every service, worker, and job runs the same image. The tag is a
-# placeholder: #63 deploys by digest instead.
+# placeholder: no main tag is published, so applying this file as it is
+# fails its deploy and the previous version keeps serving. Deploys pin a
+# digest instead (#63). To apply this file, pin it first with
+# scripts/deploy_image.py (README, "Releases and deploys").
 services:
   - name: web
     image:

@@ -49,7 +49,11 @@ A check that fails shows "unavailable". The reason is in the web logs as `Operat
 
 ### 5. Alerts
 
-Alerts on App Platform metrics and failed deploys are pending (#63). Until they land, nobody is paged: check Sentry's Crons and the Operations page after each deploy, and set alerts for the cron monitors in Sentry.
+Alerts on App Platform metrics and failed deploys are pending (#66). Until they land, nobody is paged: check the Deploy workflow's run, Sentry's Crons, and the Operations page after each deploy, and set alerts for the cron monitors in Sentry.
+
+### Roll back a deploy
+
+A failed deploy needs no rollback: App Platform keeps the previous version serving. To go back to an earlier release that is live and misbehaving, run the Deploy workflow by hand from the earlier tag. Migrations are not undone. See the README, [Releases and deploys](../README.md#releases-and-deploys).
 
 ### Common causes
 
