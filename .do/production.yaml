@@ -175,9 +175,11 @@ services:
         operator: GREATER_THAN
         value: 80
         window: FIVE_MINUTES
+      # DigitalOcean treats a value of 0 as no value. Restart counts are
+      # whole numbers, so above 0.5 means at least one restart.
       - rule: RESTART_COUNT
         operator: GREATER_THAN
-        value: 0
+        value: 0.5
         window: FIVE_MINUTES
 
 workers:
@@ -202,7 +204,7 @@ workers:
         window: FIVE_MINUTES
       - rule: RESTART_COUNT
         operator: GREATER_THAN
-        value: 0
+        value: 0.5
         window: FIVE_MINUTES
   # Exactly one beat, or periodic tasks are sent twice.
   - name: beat
@@ -226,7 +228,7 @@ workers:
         window: FIVE_MINUTES
       - rule: RESTART_COUNT
         operator: GREATER_THAN
-        value: 0
+        value: 0.5
         window: FIVE_MINUTES
 
 jobs:
