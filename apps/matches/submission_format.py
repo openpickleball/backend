@@ -27,6 +27,15 @@ answers with ``submitted_match_out()`` through
 as stored: its own ``external_id``, possibly empty, its own Event,
 possibly none, and its own team order) answers 200 instead of 201.
 
+A partner corrects a match it submitted with ``PartnerMatchCorrectionIn``
+(``update_partner_match``, #33): the same match fields without
+``external_id``, ``event``, and ``club``, which the Correction keeps, and
+``resolve_correction`` finds its players by the same rules for the stored
+match's Event; a team left out keeps the stored match's team.
+``PartnerMatchVoidIn`` is the optional body of its void
+(``void_partner_match``). Both take a ``reason`` only for a disputed
+match.
+
 Hooks for later issues:
 
 - #72 mounts the bulk endpoint: the same per match, each in its own
@@ -81,6 +90,7 @@ from apps.matches.schemas import (
     MAX_TEAM_ENTRIES,
     GameOut,
     GameScores,
+    ReasonText,
     _at_most,
 )
 from apps.matches.services import (
@@ -269,6 +279,47 @@ class MatchSubmissionIn(Schema):
     bracket_label: BracketLabelText = ""
 
 
+class PartnerMatchCorrectionIn(Schema):
+    """A partner's correction of a match it submitted.
+
+    The submission format's match fields without ``external_id``,
+    ``event``, and ``club``: a Correction keeps the corrected match's
+    (ADR 0013). ``played_on``, ``format``, and the games are given whole,
+    as in a submission. A team left out (or null) keeps the stored match's
+    players on that team, even one whose Account was deleted, whom the
+    partner cannot name (ADR 0048). A ``location``,
+    ``scoring_type``, ``game_target``, ``event_label``, or
+    ``bracket_label`` left out (or null) keeps the stored match's value; a
+    missing ``best_of`` is inferred from the games. ``reason`` is only for
+    a disputed match, where it is required. It is kept in the match's
+    audit log, which cannot be erased, so it should not name a player.
+    """
+
+    played_on: date
+    location: LocationText | None = None
+    format: MatchFormat
+    scoring_type: ScoringType | None = None
+    best_of: BestOf | None = None
+    game_target: GameTarget | None = None
+    team_a: PlayerRefs | None = None
+    team_b: PlayerRefs | None = None
+    games: GameScores
+    event_label: EventLabelText | None = None
+    bracket_label: BracketLabelText | None = None
+    reason: ReasonText | None = None
+
+
+class PartnerMatchVoidIn(Schema):
+    """The optional body of a partner's void.
+
+    ``reason`` is only for a disputed match, where it is required. It is
+    kept in the match's audit log, which cannot be erased, so it should
+    not name a player.
+    """
+
+    reason: ReasonText | None = None
+
+
 # Called with the row id of the submission's Event's Organizer, and the
 # platform player ID. ``resolve_submission`` takes the Organizer from the
 # Event it found, never from the caller, so a link only ever resolves for
@@ -344,9 +395,37 @@ def resolve_submission(
         if club is None:
             issues.append(MatchIssue("club", "unknown_club", UNKNOWN_CLUB_MESSAGE))
 
+    teams = _resolve_players(
+        submission.team_a,
+        submission.team_b,
+        event=event,
+        resolve_platform_player=resolve_platform_player,
+        issues=issues,
+    )
+
+    if issues or event is None:
+        raise MatchValidationError(issues)
+    return ResolvedSubmission(
+        event=event,
+        club=club,
+        team_a=tuple(teams["team_a"]),
+        team_b=tuple(teams["team_b"]),
+    )
+
+
+def _resolve_players(
+    team_a: list[PlayerRefIn],
+    team_b: list[PlayerRefIn],
+    *,
+    event: Event | None,
+    resolve_platform_player: PlatformPlayerResolver,
+    issues: list[MatchIssue],
+) -> dict[str, list[Player]]:
+    """Each team's Players. Adds an issue to ``issues`` for each reference
+    that finds none (``resolve_submission``'s rules)."""
     refs: dict[str, list[PlayerRefIn]] = {
-        "team_a": submission.team_a,
-        "team_b": submission.team_b,
+        "team_a": team_a,
+        "team_b": team_b,
     }
     codes = {
         (team, index): normalize(ref.code, CodeType.PLAYER)
@@ -409,11 +488,56 @@ def resolve_submission(
                 else:
                     teams[team].append(player)
 
-    if issues or event is None:
+    return teams
+
+
+def resolve_correction(
+    correction: PartnerMatchCorrectionIn,
+    match: Match,
+    *,
+    resolve_platform_player: PlatformPlayerResolver = no_platform_mapping,
+) -> ResolvedSubmission:
+    """Find the Players a partner's correction of ``match`` names (#33).
+
+    By ``resolve_submission``'s rules and with its fixed-text issues
+    (``unknown_player``, ``unmapped_player``), with paths relative to the
+    correction (``team_a.0``), for the stored match's Event: a platform
+    ID resolves through that Event's Organizer. A team left out is the
+    stored match's team, its Players in stored order, read by id, so a
+    Player whose Account is inactive stays (``edit_match`` allows the
+    corrected match's own players). The Event and Club are the stored
+    match's, which a correction keeps, so no issue names them. Call it
+    only after the caller's authority check for the match.
+    """
+    stored = Match.objects.select_related("event", "club").get(pk=match.pk)
+    if stored.event is None:
+        raise ValueError("A partner corrects only a match with an Event.")
+    issues: list[MatchIssue] = []
+    teams = _resolve_players(
+        correction.team_a or [],
+        correction.team_b or [],
+        event=stored.event,
+        resolve_platform_player=resolve_platform_player,
+        issues=issues,
+    )
+    if issues:
         raise MatchValidationError(issues)
+    for name, given, side in (
+        ("team_a", correction.team_a, Team.A),
+        ("team_b", correction.team_b, Team.B),
+    ):
+        if given is None:
+            teams[name] = [
+                participant.player
+                for participant in MatchParticipant.objects.filter(
+                    match_id=stored.pk, team=side
+                )
+                .select_related("player")
+                .order_by("pk")
+            ]
     return ResolvedSubmission(
-        event=event,
-        club=club,
+        event=stored.event,
+        club=stored.club,
         team_a=tuple(teams["team_a"]),
         team_b=tuple(teams["team_b"]),
     )

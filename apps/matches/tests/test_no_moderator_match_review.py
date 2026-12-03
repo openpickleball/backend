@@ -2,8 +2,8 @@
 
 A moderator voids matches only in bulk, from the match admin. They do not
 resolve disputes, resolve flags, approve, edit, or void a single match, in
-the admin or through the services. The match admin stays read-only and
-lists every match by default.
+the admin or through the services (``void_match``, #33, refuses them). The
+match admin stays read-only and lists every match by default.
 """
 
 import inspect
@@ -37,6 +37,7 @@ from apps.matches.workflow import (
     dispute_match,
     edit_match,
     resolve_dispute,
+    void_match,
     vouch_for_match,
 )
 from apps.players.models import Player
@@ -132,13 +133,28 @@ def test_moderator_cannot_edit_a_match(moderator: User, players: list[Player]) -
     assert Match.objects.count() == 1
 
 
+@pytest.mark.parametrize("disputed", [False, True])
+def test_moderator_cannot_void_a_single_match(
+    moderator: User, players: list[Player], disputed: bool
+) -> None:
+    match = _event_match(players)
+    if disputed:
+        match = dispute_match(match, actor=players[2].account)
+    status = MatchStatus(match.status)
+    events = AuditEvent.objects.count()
+    with pytest.raises(MatchActionDenied):
+        void_match(match, actor=moderator, reason=REASON if disputed else "")
+    _unchanged(match, status, events)
+
+
 def test_workflow_has_no_moderator_review_services() -> None:
     assert not hasattr(workflow, "approve_match")
     assert not hasattr(workflow, "resolve_flags")
     assert "as_moderator" not in inspect.signature(resolve_dispute).parameters
     assert "as_moderator" not in inspect.signature(edit_match).parameters
     # #327: no service voids a single match outside a rule of its own.
-    assert not hasattr(workflow, "void_match")
+    # void_match (#33) has one, can_void_match, which no moderator passes
+    # as moderator (test_moderator_cannot_void_a_single_match).
 
 
 def test_admin_actions_are_only_the_bulk_voids_and_releases(moderator: User) -> None:
