@@ -53,7 +53,13 @@ Alerts on App Platform metrics and failed deploys are pending (#66). Until they 
 
 ### Roll back a deploy
 
-A failed deploy needs no rollback: App Platform keeps the previous version serving. To go back to an earlier release that is live and misbehaving, run the Deploy workflow by hand from the earlier tag. Migrations are not undone. See the README, [Releases and deploys](../README.md#releases-and-deploys).
+What a failed Deploy run means depends on where it failed (README, [Releases and deploys](../README.md#releases-and-deploys)):
+
+- The deployment ended `ERROR` (a failed `migrate`) or `CANCELED`: the previous version keeps serving, but the live spec names the failed image, so any later deployment would ship it without approval. Roll back with Deploy from the previous tag, or fix forward, before anything else redeploys.
+- The deployment ended `SUPERSEDED`: a newer deployment took over. Check the Activity tab for what is live.
+- The readiness check failed, or the wait timed out: the new version may be live. Check the Activity tab and the runtime logs, and roll back if needed.
+
+To roll back, run Deploy by hand from the earlier tag. It runs that tag's own workflow and rebuilds the PWA from the current frontend `main`. A run waiting for approval holds the queue: reject it first. Migrations are not undone.
 
 ### Common causes
 
