@@ -279,7 +279,7 @@ class MatchSubmissionIn(Schema):
 
 
 class PartnerMatchCorrectionIn(Schema):
-    """A partner's correction of a match it submitted (#33).
+    """A partner's correction of a match it submitted.
 
     The submission format's match fields without ``external_id``,
     ``event``, and ``club``: a Correction keeps the corrected match's
@@ -307,7 +307,7 @@ class PartnerMatchCorrectionIn(Schema):
 
 
 class PartnerMatchVoidIn(Schema):
-    """The optional body of a partner's void (#33).
+    """The optional body of a partner's void.
 
     ``reason`` is only for a disputed match, where it is required. It is
     kept in the match's audit log, which cannot be erased, so it should

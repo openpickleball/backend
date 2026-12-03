@@ -112,6 +112,14 @@ self-reported match 200. ``get_partner_match`` and
 own submissions whose Event's Organizer still owns it or grants it
 (``permissions.partner_readable``, through ``apps.matches.partner_reads``):
 anything else is the unknown-code 404 or left out of the list.
+``update_partner_match`` (PATCH) and ``void_partner_match`` (DELETE,
+``matches:write``, #33) change only such a match, and only while that
+Organizer is verified (``can_submit_for_event``): anything else is the
+same 404, checked before any body field is resolved. A correction goes
+through ``workflow.edit_match`` (the old match is voided and a new one
+references it) and a void through ``workflow.void_match``. A disputed
+match needs a reason and the Organizer level (``settles_dispute``, else
+409); any other match takes none (422 on ``body.reason``).
 
 No rule reads payment status: every player may submit and confirm every
 match (hard rule 7).
@@ -179,9 +187,12 @@ from apps.matches.services import MatchIssue, MatchValidationError, record_match
 from apps.matches.submission_format import (
     UNKNOWN_EVENT_MESSAGE,
     MatchSubmissionIn,
+    PartnerMatchCorrectionIn,
+    PartnerMatchVoidIn,
     SubmittedMatchOut,
     located,
     record_submission,
+    resolve_correction,
     resolve_submission,
 )
 from apps.partners.auth import PartnerAuth, partner_application
@@ -196,6 +207,8 @@ from config.throttling import account_throttle, partner_throttle
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
+
+    from apps.partners.models import PartnerApplication
 
 router = Router(tags=["matches"], auth=account_auth, throttle=account_throttle)
 # The signed-in Account's own matches, mounted at /api/v1/me/.
@@ -1078,6 +1091,194 @@ def get_partner_match(request: HttpRequest, code: MatchCode) -> SubmittedMatchOu
     match = get_by_public_code(own_matches(application), code)
     (out,) = partner_matches_out(application, [match])
     return out
+
+
+_REASON_FIELD = "body.reason"
+_CORRECTION_FIELDS = frozenset(PartnerMatchCorrectionIn.model_fields)
+
+
+def _in_correction_body(error: MatchValidationError) -> MatchValidationError:
+    """The error with each correction field's issue under ``body``, as
+    ``_in_body`` does for a first-party submission."""
+    return MatchValidationError(
+        [
+            MatchIssue(f"body.{issue.field}", issue.code, issue.message)
+            if issue.field.split(".", 1)[0] in _CORRECTION_FIELDS
+            else issue
+            for issue in error.issues
+        ]
+    )
+
+
+def _reason_error(error: ValueError) -> MatchValidationError:
+    """A refused or missing reason as a 422 on ``body.reason``, with the
+    workflow's fixed text."""
+    if isinstance(error, workflow.ReasonRequired):
+        code = "reason_required"
+    else:
+        code = "reason_refused"
+    return MatchValidationError([MatchIssue(_REASON_FIELD, code, str(error))])
+
+
+def _changeable_match(application: "PartnerApplication", code: str) -> Match:
+    """The application's own match it may still change, else the
+    unknown-code 404.
+
+    Only a match the application submitted, whose Event's Organizer still
+    owns or grants it (``own_matches``) and is verified
+    (``can_submit_for_event``). Checked before any body field is read.
+    """
+    match = get_by_public_code(own_matches(application), code)
+    if match.event is None or not can_submit_for_event(application, match.event):
+        raise Http404
+    return match
+
+
+_PARTNER_CHANGE_RESPONSES = {
+    200: SubmittedMatchOut,
+    404: ErrorResponse,
+    409: ErrorResponse,
+}
+
+
+@partner_router.patch(
+    "/matches/{code}",
+    response=_PARTNER_CHANGE_RESPONSES,
+    auth=PartnerAuth(scopes=[Scope.MATCHES_WRITE]),
+    throttle=partner_throttle,
+    operation_id="update_partner_match",
+)
+def update_partner_match(
+    request: HttpRequest, code: MatchCode, payload: PartnerMatchCorrectionIn
+) -> SubmittedMatchOut:
+    """Correct a match your application submitted.
+
+    OPEN never edits a match in place. The match is voided and a
+    correction is recorded with a new OPEN Code, which this answers with.
+    The old match then names it as its `correction`. The correction keeps
+    the match's `external_id`, Event, and Club. Give the result whole
+    (date, format, teams, and games); a location, scoring type, game
+    target, or label left out keeps the match's value, and a missing
+    best-of is inferred from the games. The correction is checked like a
+    new submission: invalid scores get 422, and a correction that repeats
+    another match gets 409.
+
+    A disputed match is corrected only with a `reason`, which is kept in
+    the match's audit log and cannot be erased, so do not name a player in
+    it. Its correction is confirmed. While the Event's Organizer is in its
+    trial period, or for a match recorded during it, a disputed match gets
+    409: the players settle it. Any other match takes no reason (422). A
+    voided match gets 409. Another application's match, a match for an
+    Event whose Organizer no longer owns or grants your application, or
+    is no longer verified, and an unknown code all get the same 404.
+    """
+    application = partner_application(request)
+    match = _changeable_match(application, code)
+    try:
+        resolved = resolve_correction(
+            payload,
+            match,
+            resolve_platform_player=platform_player_resolver(application),
+        )
+    except MatchValidationError as error:
+        raise located(error, "body") from None
+    new_player_ids = [p.pk for p in (*resolved.team_a, *resolved.team_b)]
+    if match.status == MatchStatus.DISPUTED and not settles_dispute(
+        application, match, new_player_ids=new_player_ids
+    ):
+        # Only the Organizer level settles a dispute; during the trial the
+        # players do (ADR 0064). Checked before the reason rule, as the
+        # void does.
+        raise workflow.MatchStateError
+    same_day = payload.played_on == match.played_on
+    try:
+        with transaction.atomic():
+            corrected = workflow.edit_match(
+                match,
+                actor=application,
+                reason=payload.reason or "",
+                format=payload.format,
+                team_a=resolved.team_a,
+                team_b=resolved.team_b,
+                games=[(game.team_a, game.team_b) for game in payload.games],
+                played_on=payload.played_on,
+                best_of=payload.best_of,
+                # A setting left out is the stored match's, not the default
+                # for a new match. best_of is inferred as usual.
+                game_target=(
+                    payload.game_target
+                    if payload.game_target is not None
+                    else match.game_target
+                ),
+                scoring_type=(
+                    payload.scoring_type
+                    if payload.scoring_type is not None
+                    else match.scoring_type
+                ),
+                played_at=match.played_at if same_day else None,
+                played_at_utc_offset=(match.played_at_utc_offset if same_day else None),
+                location=(
+                    payload.location if payload.location is not None else match.location
+                ),
+                event_label=(
+                    payload.event_label
+                    if payload.event_label is not None
+                    else match.event_label
+                ),
+                bracket_label=(
+                    payload.bracket_label
+                    if payload.bracket_label is not None
+                    else match.bracket_label
+                ),
+                sequence=match.sequence,
+            )
+    except MatchActionDenied:
+        raise Http404 from None
+    except (workflow.ReasonRefused, workflow.ReasonRequired) as error:
+        raise _reason_error(error) from None
+    except MatchValidationError as error:
+        raise _in_correction_body(error) from None
+    loaded = partner_matches(application).get(pk=corrected.pk)
+    (out,) = partner_matches_out(application, [loaded])
+    return out
+
+
+@partner_router.delete(
+    "/matches/{code}",
+    response={204: None, 404: ErrorResponse, 409: ErrorResponse},
+    auth=PartnerAuth(scopes=[Scope.MATCHES_WRITE]),
+    throttle=partner_throttle,
+    operation_id="void_partner_match",
+)
+def void_partner_match(
+    request: HttpRequest,
+    code: MatchCode,
+    payload: PartnerMatchVoidIn | None = None,
+) -> Status[None]:
+    """Void a match your application submitted. Answers 204.
+
+    The match stays in OPEN as voided, and a read of its code shows that;
+    it no longer counts. The body is optional. A disputed match is voided
+    only with a `reason` in a JSON body (`{"reason": "..."}`), which is
+    kept in the match's audit log and cannot be erased, so do not name a
+    player in it. While the Event's Organizer is in its trial period, or
+    for a match recorded during it, a disputed match gets 409: the players
+    settle it. Any other match takes no reason (422). A voided match gets
+    409. Another application's match, a match for an Event whose Organizer
+    no longer owns or grants your application, or is no longer verified,
+    and an unknown code all get the same 404.
+    """
+    application = partner_application(request)
+    match = _changeable_match(application, code)
+    reason = payload.reason if payload is not None and payload.reason else ""
+    try:
+        with transaction.atomic():
+            workflow.void_match(match, actor=application, reason=reason)
+    except MatchActionDenied:
+        raise Http404 from None
+    except (workflow.ReasonRefused, workflow.ReasonRequired) as error:
+        raise _reason_error(error) from None
+    return Status(204, None)
 
 
 # The list's filters are separate query parameters, not one schema, so a
