@@ -2,7 +2,9 @@
 
 Resolving a dispute and editing are the Event's verified Organizer's (or
 the submitting application's); a moderator does neither (#273). No
-standalone service voids a single match (#327).
+service voids a single match without a rule of its own (#327): the one
+that does, ``void_match`` (#33), checks ``can_void_match`` and is tested
+in ``test_workflow_void.py``.
 
 Every transition writes exactly one Audit Event and sends its signal
 inside the transaction. A refused or failed action writes nothing and
@@ -353,8 +355,8 @@ def test_only_a_disputed_match_is_resolved(
         )
 
 
-# Voiding. No standalone service voids a single match (#327); these use the
-# test helper to check what ``_void`` does.
+# Voiding. ``void_match`` (#33) is tested in test_workflow_void.py; these
+# use the test helper to check what ``_void`` does.
 
 
 def test_voiding_a_pending_match_sends_no_change(

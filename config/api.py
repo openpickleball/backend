@@ -28,7 +28,8 @@ public rating status (`apps.ratings.api.status_router`, #140) is at
 (`apps.ratings.api.rankings_router`, #259) are at /api/v1/rankings.
 A Partner Application's match submission and reads of its own
 submissions (`apps.matches.api.partner_router`, #32) are at
-/api/v1/partner/matches, and its rating reads
+/api/v1/partner/matches, its correction and void of one of them (#33)
+at /api/v1/partner/matches/{code}, and its rating reads
 (`apps.ratings.api.partner_router`, #83) at /api/v1/partner/ratings and
 /api/v1/partner/players/{code}/ratings and .../rating-history.
 

@@ -245,7 +245,8 @@ def void_for_test(match: Match, *, actor: Actor | None = None) -> Match:
     """Void ``match`` as the workflow services do, without a permission check.
 
     Test setup only, not a service: no workflow function voids a single
-    Match without its own rule (#327). It takes the lineup and row locks
+    Match without its own rule (#327; ``workflow.void_match``, #33, checks
+    ``can_void_match``). It takes the lineup and row locks
     as the services do (``workflow._lock``) and voids through
     ``workflow._void``, so the Match gets one ``match.void`` Audit Event
     with ``actor`` and no reason, and sends the same signals. A voided

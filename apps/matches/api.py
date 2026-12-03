@@ -1158,7 +1158,9 @@ def update_partner_match(
     409: the players settle it. Any other match takes no reason (422). A
     voided match gets 409. Another application's match, a match for an
     Event whose Organizer no longer owns or grants your application, or
-    is no longer verified, and an unknown code all get the same 404.
+    is no longer verified, and an unknown code all get the same 404. So
+    does a correction of a match whose Club, or whose Event's Club, has
+    since removed its grant to the Organizer.
     """
     application = partner_application(request)
     match = _changeable_match(application, code)
