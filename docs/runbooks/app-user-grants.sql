@@ -16,7 +16,8 @@
 --
 -- It refuses to run as anyone but the database's owner, and refuses an
 -- app user that is missing, a superuser, bypasses row security, has
--- CREATEROLE, or is a member of the owner, of a role that owns a table or
+-- CREATEROLE (itself or through a role it is a member of), or is a
+-- member of the owner, of a role that owns a table or
 -- function in public, or of pg_write_all_data. Each run starts from
 -- nothing, default privileges included, so a wider grant does not survive.
 --
@@ -46,6 +47,7 @@ DECLARE
     app_user text := 'open_app';
     app_role regrole;
     owned text;
+    strong text;
 BEGIN
     -- Run only as the database's owner (the migration user). Another role,
     -- such as doadmin, would only get warnings and would set default
@@ -79,6 +81,18 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = app_user AND rolcreaterole) THEN
         RAISE EXCEPTION 'role % has CREATEROLE: remove it with ALTER ROLE % NOCREATEROLE',
             app_user, app_user;
+    END IF;
+    -- The same attributes reached through membership: a member can SET
+    -- ROLE to the stronger role.
+    SELECT r.rolname INTO strong FROM pg_roles r
+    WHERE r.oid <> app_role
+        AND pg_has_role(app_role, r.oid, 'MEMBER')
+        AND (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole)
+    ORDER BY r.rolname
+    LIMIT 1;
+    IF strong IS NOT NULL THEN
+        RAISE EXCEPTION 'role % is a member of %, which is a superuser, bypasses row security, or has CREATEROLE: revoke that membership',
+            app_user, strong;
     END IF;
     IF pg_has_role(app_role, current_user::regrole, 'MEMBER') THEN
         RAISE EXCEPTION 'role % is a member of the owner %: revoke that membership',
