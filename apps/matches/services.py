@@ -1382,8 +1382,10 @@ def check_duplicates(
     (``check_external_id``, which names the code), then one used by an
     item in ``unrecorded``. Then the exact duplicate: with none, an
     item in ``unrecorded`` with the same fingerprint, and None is
-    returned. An exact duplicate is returned when ``may_confirm`` (the
-    caller confirms that pending Match, see ``record_match``), else it
+    returned. The exact duplicate (any status but voided) is returned
+    when ``may_confirm``: ``record_match`` then confirms it if it is
+    still pending, returns it if this submitter already confirmed it,
+    and else raises ``duplicate_error``. Without ``may_confirm`` it
     raises ``duplicate_error(existing, viewer)``, which names the code
     only under ``_visible_code``'s rules. A repeat of an ``unrecorded``
     item raises ``DuplicateMatchError`` with no code: that match has
