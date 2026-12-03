@@ -151,7 +151,9 @@ from apps.matches.models import (
 )
 from apps.matches.pagination import HoldPagination, MatchHistoryPagination
 from apps.matches.partner_reads import (
+    EXTERNAL_ID_FILTER_ID_LENGTH,
     PARTNER_EXTERNAL_ID_FILTER_MAX,
+    REQUEST_LINE_MAX,
     ExternalIdFilter,
     PartnerMatchPagination,
     PartnerMatchStatus,
@@ -1320,7 +1322,11 @@ def void_partner_match(
 _EXTERNAL_ID_DESCRIPTION = (
     "Your external IDs. Repeat it, up to "
     f"{PARTNER_EXTERNAL_ID_FILTER_MAX} times, to list the matches with any "
-    "of them, voided ones and their corrections included."
+    "of them, voided ones and their corrections included. The request line "
+    f"(path and query) must fit in {REQUEST_LINE_MAX} bytes: that fits "
+    f"{PARTNER_EXTERNAL_ID_FILTER_MAX} external IDs of up to "
+    f"{EXTERNAL_ID_FILTER_ID_LENGTH} characters that need no percent "
+    "encoding. Longer IDs fit fewer per request."
 )
 _STATUS_DESCRIPTION = (
     "A match status: pending, confirmed, disputed, or voided. Repeat it to "

@@ -2,7 +2,7 @@
 
 A partner re-checks a full bulk request with one GET of the match list,
 100 external IDs in the query string (``list_partner_matches``). gunicorn
-answers a request line over ``limit_request_line`` with its own 400
+answers a request line over ``limit_request_line`` with its own 414
 before Django runs, so Django's test client cannot see the limit. These
 tests start the real gunicorn with gunicorn.conf.py and send raw bytes.
 
@@ -132,8 +132,8 @@ def test_a_request_line_at_the_limit_reaches_django(server: int) -> None:
     assert b'"code": "unauthorized"' in body
 
 
-def test_a_request_line_over_the_limit_gets_gunicorns_400(server: int) -> None:
+def test_a_request_line_over_the_limit_gets_gunicorns_414(server: int) -> None:
     status, body = _send(server, _padded(REQUEST_LINE_MAX + 1))
 
-    assert status == 400
+    assert status == 414
     assert b"unauthorized" not in body
