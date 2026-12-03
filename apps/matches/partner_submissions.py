@@ -21,34 +21,50 @@ call the check alone. Every issue is located under the caller's
 ``prefix`` (``body`` for the single endpoint, ``body.matches.<index>``
 for a bulk item).
 
+``submit_partner_bulk`` runs a bulk request (#72, ADR 0091): each item
+parsed on its own, then the four steps, each item recorded in its own
+transaction (never all or nothing, ADR 0036), with one Submission Batch
+created when the first item reaches step 4 and the batch's notices
+scheduled once at the end.
+
 No step reads payment status (hard rule 7).
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from django.db import transaction
+from ninja.errors import ValidationError as NinjaValidationError
+from pydantic import TypeAdapter
+from pydantic import ValidationError as PydanticValidationError
 
 from apps.events.models import Event
 from apps.matches.models import SubmissionBatch
+from apps.matches.notices import schedule_batch_notices
 from apps.matches.permissions import MatchPermissionDenied, can_submit_for_event
 from apps.matches.services import (
     BATCH_REFUSED,
+    DuplicateMatchError,
     MatchIssue,
     MatchValidationError,
     RecordedMatch,
 )
 from apps.matches.submission_format import (
     UNKNOWN_EVENT_MESSAGE,
+    BulkSucceededOut,
+    ExternalId,
     MatchSubmissionIn,
+    PartnerBulkSubmissionOut,
     PlatformPlayerResolver,
     ResolvedSubmission,
+    SubmissionFailureOut,
     located,
     record_submission,
     resolve_submission,
 )
 from apps.public_ids.codes import CodeType, normalize
+from config.api_errors import error_body
 
 if TYPE_CHECKING:
     from apps.partners.models import PartnerApplication
@@ -135,7 +151,9 @@ def record_partner_submission(
     Raises what ``record_match()`` raises, with each validation issue
     under ``prefix``. A batch ``record_match()`` refuses (``BATCH_REFUSED``,
     which the bulk endpoint's batch never is) is ``MatchPermissionDenied``,
-    never a 500. Never call it inside an outer ``transaction.atomic()``.
+    never a 500. Call it in its own transaction (the bulk endpoint's
+    holds only the request's new batch row), never with other matches
+    inside one outer ``transaction.atomic()``.
     """
     try:
         with transaction.atomic():
@@ -174,3 +192,129 @@ def submit_partner_submission(
         submission_batch=submission_batch,
     )
     return SubmittedPartnerMatch(resolved=resolved, recorded=recorded)
+
+
+_EXTERNAL_ID = TypeAdapter(ExternalId)
+# The errors a bulk item reports in ``failed``. Any other exception is a
+# server error: the items before it stay recorded, and a retry of the
+# whole request reports them as duplicates by external ID.
+_ITEM_ERRORS = (
+    NinjaValidationError,
+    MatchValidationError,
+    MatchPermissionDenied,
+    DuplicateMatchError,
+)
+
+
+def _item_prefix(index: int) -> str:
+    return f"body.matches.{index}"
+
+
+def _parsed(item: object, index: int) -> MatchSubmissionIn:
+    """The item in the open submission format, or ninja's validation
+    error with each location under the item's place in the body."""
+    try:
+        return MatchSubmissionIn.model_validate(item)
+    except PydanticValidationError as error:
+        raise NinjaValidationError(
+            [
+                {
+                    "loc": ("body", "matches", index, *issue["loc"]),
+                    "type": issue["type"],
+                    "msg": issue["msg"],
+                }
+                for issue in error.errors(include_url=False)
+            ]
+        ) from None
+
+
+def _readable_external_id(item: object) -> str | None:
+    """The item's ``external_id`` when it passes the submission's own
+    rules, else None, so a refused value is never echoed back."""
+    if not isinstance(item, dict):
+        return None
+    try:
+        value: str = _EXTERNAL_ID.validate_python(item.get("external_id"))
+    except PydanticValidationError:
+        return None
+    return value
+
+
+def _failure(external_id: str | None, error: Exception) -> SubmissionFailureOut:
+    body = error_body(error)
+    if body is None:  # pragma: no cover - _ITEM_ERRORS all have a body.
+        raise TypeError(f"No error body for {type(error).__name__}.")
+    # Built from dicts without the None fields, so an item with no
+    # ``existing_code`` leaves the key out, as the single endpoint does.
+    return SubmissionFailureOut.model_validate(
+        {
+            "external_id": external_id,
+            "code": body.code,
+            "message": body.message,
+            "errors": [item.model_dump(exclude_none=True) for item in body.errors],
+        }
+    )
+
+
+def submit_partner_bulk(
+    application: "PartnerApplication",
+    items: Sequence[Any],
+    *,
+    resolver: ResolverSource,
+) -> PartnerBulkSubmissionOut:
+    """Check and record each of ``items`` (at most
+    ``submission_format.PARTNER_BULK_MAX``, which the request schema
+    enforces), in order.
+
+    Per item: parse it, then ``check_partner_submission`` and
+    ``record_partner_submission``, located under ``body.matches.<index>``.
+    A failure is reported with the single endpoint's error body and never
+    stops the items after it. ``resolver`` serves every item: wrap it in
+    ``shared_resolver`` so it is built once, after the first authority
+    check that passes.
+
+    The request's Submission Batch (the application as submitter, no
+    Event, no Club, ``expected_size`` the number of items) is created in
+    the transaction of the first match that records, so a request that
+    records nothing leaves none. Its notices are scheduled once,
+    after the last item, when it exists. Never call this inside an outer
+    ``transaction.atomic()``: each item needs its own transaction.
+    """
+    batch: SubmissionBatch | None = None
+    succeeded: list[BulkSucceededOut] = []
+    failed: list[SubmissionFailureOut] = []
+    for index, item in enumerate(items):
+        prefix = _item_prefix(index)
+        external_id = _readable_external_id(item)
+        try:
+            submission = _parsed(item, index)
+            resolved = check_partner_submission(
+                application, submission, resolver=resolver, prefix=prefix
+            )
+            # The batch is created in the transaction of the first match
+            # that records, so a failure rolls it back with that match. The
+            # insert's key share on the application row is one the match's
+            # own insert takes too, so the lock order is unchanged.
+            with transaction.atomic():
+                item_batch = batch or SubmissionBatch.objects.create(
+                    submitted_by_application=application, expected_size=len(items)
+                )
+                recorded = record_partner_submission(
+                    application,
+                    submission,
+                    resolved,
+                    prefix=prefix,
+                    submission_batch=item_batch,
+                )
+            batch = item_batch
+        except _ITEM_ERRORS as error:
+            failed.append(_failure(external_id, error))
+            continue
+        succeeded.append(
+            BulkSucceededOut(
+                external_id=submission.external_id, code=recorded.match.public_code
+            )
+        )
+    if batch is not None:
+        schedule_batch_notices(batch.pk)
+    return PartnerBulkSubmissionOut(succeeded=succeeded, failed=failed)

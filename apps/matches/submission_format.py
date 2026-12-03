@@ -65,13 +65,21 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Annotated, Self
+from typing import TYPE_CHECKING, Annotated, Any, Self
 
 from django.core.exceptions import ImproperlyConfigured
 from django.db import models
 from ninja import Schema
-from pydantic import AfterValidator, BeforeValidator, Field, model_validator
-from pydantic_core import PydanticCustomError
+from pydantic import (
+    AfterValidator,
+    BeforeValidator,
+    Field,
+    GetJsonSchemaHandler,
+    TypeAdapter,
+    model_validator,
+)
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema, PydanticCustomError
 
 from apps.clubs.models import Club
 from apps.events.models import Event
@@ -694,11 +702,68 @@ def submitted_match_out(
 
 
 class SubmissionFailureOut(Schema):
-    """One match a bulk request (#72) could not record: the partner's
-    identifier (null when the item had no readable one) and the same error
-    body the single endpoint returns."""
+    """One match a bulk request could not record: the partner's
+    identifier (null when the item had none that passes the
+    ``external_id`` rules) and the same error body the single endpoint
+    returns for that match, its field paths under
+    ``body.matches.<index>``."""
 
     external_id: str | None
     code: str
     message: str
     errors: list[FieldError]
+
+
+# A bulk request (#72) takes at most this many matches. It keeps the
+# largest valid request under the 2.5 MiB body limit (ADR 0040, ADR 0091)
+# and a full request's re-check within one read of the match list.
+PARTNER_BULK_MAX = 100
+BULK_COUNT_MESSAGE = f"Enter from 1 to {PARTNER_BULK_MAX} matches."
+
+
+def _bulk_count(value: object) -> object:
+    """Refuse a list of no matches or more than ``PARTNER_BULK_MAX``, with
+    fixed text, before any item is read."""
+    if isinstance(value, list) and not 1 <= len(value) <= PARTNER_BULK_MAX:
+        raise PydanticCustomError("match_count", BULK_COUNT_MESSAGE)
+    return value
+
+
+class _ShownAsSubmissions:
+    """Shows the bulk items in the document as a list of
+    ``MatchSubmissionIn``, while the body takes any JSON value per item."""
+
+    def __get_pydantic_json_schema__(
+        self, schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        shown = handler(TypeAdapter(list[MatchSubmissionIn]).core_schema)
+        return {**shown, "minItems": 1, "maxItems": PARTNER_BULK_MAX}
+
+
+# Each item is read on its own (``MatchSubmissionIn.model_validate``), so
+# one malformed item fails only itself: the body takes any JSON value per
+# item, and the document shows the format each item must follow.
+BulkMatches = Annotated[list[Any], BeforeValidator(_bulk_count), _ShownAsSubmissions()]
+
+
+class PartnerBulkSubmissionIn(Schema):
+    """A bulk request: from 1 to 100 matches, each in the open
+    submission format, version 1."""
+
+    matches: BulkMatches
+
+
+class BulkSucceededOut(Schema):
+    """One match a bulk request recorded: the partner's identifier and
+    the new match's OPEN Code. Read it back with the match reads."""
+
+    external_id: str
+    code: str
+
+
+class PartnerBulkSubmissionOut(Schema):
+    """A bulk request's result: each match recorded, and each one that
+    was not, both in request order."""
+
+    succeeded: list[BulkSucceededOut]
+    failed: list[SubmissionFailureOut]

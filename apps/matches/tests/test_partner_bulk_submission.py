@@ -102,14 +102,15 @@ def _valid_items(scene: Scene, count: int) -> list[dict[str, Any]]:
 
 
 def _located(body: dict[str, Any], index: int) -> dict[str, Any]:
-    """The single endpoint's error body with its field paths moved to the
-    bulk item at ``index``."""
+    """The single endpoint's error body with its body field paths moved to
+    the bulk item at ``index``. A duplicate's item names ``match`` or
+    ``external_id``, not a body path, and keeps it."""
     errors = []
     for item in body["errors"]:
         field = item["field"]
-        assert field == "body" or field.startswith("body.")
-        moved = f"body.matches.{index}" + field[len("body") :]
-        errors.append({**item, "field": moved})
+        if field == "body" or field.startswith("body."):
+            field = f"body.matches.{index}" + field[len("body") :]
+        errors.append({**item, "field": field})
     return {"code": body["code"], "message": body["message"], "errors": errors}
 
 
@@ -235,7 +236,7 @@ def test_an_item_that_does_not_parse_fails_only_itself(scene: Scene) -> None:
         bad_format["external_id"],
     ]
     assert {item["code"] for item in failed} == {"validation_error"}
-    assert failed[0]["errors"][0]["field"] == "body.matches.0"
+    assert all(e["field"].startswith("body.matches.0") for e in failed[0]["errors"])
     assert failed[1]["errors"][0]["field"] == "body.matches.1.external_id"
     assert failed[2]["errors"][0]["field"] == "body.matches.2.external_id"
     assert failed[3]["errors"][0]["field"] == "body.matches.3.format"

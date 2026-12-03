@@ -161,7 +161,11 @@ from apps.matches.partner_reads import (
     partner_matches,
     partner_matches_out,
 )
-from apps.matches.partner_submissions import submit_partner_submission
+from apps.matches.partner_submissions import (
+    shared_resolver,
+    submit_partner_bulk,
+    submit_partner_submission,
+)
 from apps.matches.permissions import (
     MatchActionDenied,
     MatchPermissionDenied,
@@ -187,6 +191,8 @@ from apps.matches.schemas import (
 from apps.matches.services import MatchIssue, MatchValidationError, record_match
 from apps.matches.submission_format import (
     MatchSubmissionIn,
+    PartnerBulkSubmissionIn,
+    PartnerBulkSubmissionOut,
     PartnerMatchCorrectionIn,
     PartnerMatchVoidIn,
     SubmittedMatchOut,
@@ -1039,6 +1045,68 @@ def submit_partner_match(
         show_correction=False,
     )
     return Status(201 if recorded.created else 200, out)
+
+
+_BULK_DESCRIPTION_RESPONSES = {
+    200: {
+        "description": (
+            "Each match is listed in `succeeded` (your external ID and the new "
+            "match's OPEN Code) or in `failed` (your external ID, null when the "
+            "item has none that passes the `external_id` rules, and the error "
+            "body the single endpoint returns for that match, with field paths "
+            "under `body.matches.<index>`), both in request order."
+        )
+    },
+}
+
+
+# Before ``/matches/{code}``: Django matches paths in order, and that path
+# would take ``bulk`` as a code and answer this POST with 405.
+@partner_router.post(
+    "/matches/bulk",
+    response={200: PartnerBulkSubmissionOut},
+    auth=PartnerAuth(scopes=[Scope.MATCHES_WRITE]),
+    throttle=partner_throttle,
+    operation_id="submit_partner_matches_bulk",
+    exclude_unset=True,
+    openapi_extra={"responses": _BULK_DESCRIPTION_RESPONSES},
+)
+def submit_partner_matches_bulk(
+    request: HttpRequest, payload: PartnerBulkSubmissionIn
+) -> dict[str, object]:
+    """Submit from 1 to 100 matches in one request, each in the open
+    submission format, version 1.
+
+    Each match is checked and recorded on its own, in request order, with
+    the single endpoint's checks in the same order (the Event, your
+    application's authority for it before any player is looked up, the
+    players and Club, then the match), and each recorded in its own
+    transaction. It is never all or nothing: one invalid match fails only
+    itself, and the others are still recorded. The answer is 200 with a
+    `succeeded` and a `failed` list. An empty list or more than 100
+    matches is a 422 on `body.matches`, and nothing is checked or
+    recorded.
+
+    A repeated `external_id`, from an earlier request or earlier in this
+    one, fails with `duplicate_match` and names the earlier match, so
+    sending the same request again records nothing new and lists every
+    match as a duplicate. A bulk request never confirms a pending match
+    the players reported themselves: that match fails as a duplicate.
+    The matches one request records form one batch, and each player gets
+    one notice for the whole batch. The request counts once against your
+    application's rate limit. Rating updates run after the request, not
+    in it. To re-check a request's matches later, list them by external
+    ID (`GET /api/v1/partner/matches`).
+    """
+    application = partner_application(request)
+    result = submit_partner_bulk(
+        application,
+        payload.matches,
+        resolver=shared_resolver(lambda: platform_player_resolver(application)),
+    )
+    # With ``exclude_unset``, a failure item without an earlier match's
+    # code has no ``existing_code`` key, as in ``ErrorResponse``.
+    return result.model_dump(exclude_unset=True)
 
 
 @partner_router.get(
