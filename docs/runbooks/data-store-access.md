@@ -92,7 +92,7 @@ Then set up the backup user, once, before the backup app's first run:
 
 ## 4. Role attributes
 
-As `open` or `doadmin`, run:
+As `open`, run (`information_schema.role_table_grants` shows only grants that involve the current user's roles, so as `doadmin` the grants query can return no rows and look like a pass):
 
 ```sql
 SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolreplication, rolconnlimit, rolconfig
