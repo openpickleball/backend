@@ -311,6 +311,16 @@ def main(
         step = time.monotonic()
         check(target, args.nonempty, popen, env)
         print(f"check: {_seconds(step)}")
+    except FileNotFoundError as error:
+        # popen could not start a program: name it, never the target.
+        program = Path(str(error.filename or "a program")).name
+        print(
+            f"restore_drill: failed: {program} was not found: install it or put "
+            "it on PATH",
+            file=sys.stderr,
+        )
+        print(f"total: {_seconds(started)}")
+        return 1
     except (DrillError, psycopg.Error, OSError) as error:
         message = (
             str(error)
