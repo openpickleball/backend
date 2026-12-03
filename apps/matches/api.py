@@ -161,6 +161,7 @@ from apps.matches.partner_reads import (
     partner_matches,
     partner_matches_out,
 )
+from apps.matches.partner_submissions import submit_partner_submission
 from apps.matches.permissions import (
     MatchActionDenied,
     MatchPermissionDenied,
@@ -185,15 +186,12 @@ from apps.matches.schemas import (
 )
 from apps.matches.services import MatchIssue, MatchValidationError, record_match
 from apps.matches.submission_format import (
-    UNKNOWN_EVENT_MESSAGE,
     MatchSubmissionIn,
     PartnerMatchCorrectionIn,
     PartnerMatchVoidIn,
     SubmittedMatchOut,
     located,
-    record_submission,
     resolve_correction,
-    resolve_submission,
 )
 from apps.partners.auth import PartnerAuth, partner_application
 from apps.partners.scopes import Scope
@@ -996,25 +994,6 @@ _PARTNER_SUBMIT_OPENAPI = {
 }
 
 
-def _submission_event(code: str) -> Event:
-    """The Event a submission names, or a 422 on ``body.event``.
-
-    A malformed code and an unknown one get the same issue. Nothing else
-    in the body is read first.
-    """
-    canonical = normalize(code, CodeType.EVENT)
-    event = (
-        Event.objects.filter(public_code=canonical).first()
-        if canonical is not None
-        else None
-    )
-    if event is None:
-        raise MatchValidationError(
-            [MatchIssue("body.event", "unknown_event", UNKNOWN_EVENT_MESSAGE)]
-        )
-    return event
-
-
 @partner_router.post(
     "/matches",
     response=_PARTNER_SUBMIT_RESPONSES,
@@ -1045,19 +1024,13 @@ def submit_partner_match(
     `external_id` is a 409 that names the earlier match.
     """
     application = partner_application(request)
-    event = _submission_event(payload.event)
-    if not can_submit_for_event(application, event):
-        raise MatchPermissionDenied
-    try:
-        resolved = resolve_submission(
-            payload, resolve_platform_player=platform_player_resolver(application)
-        )
-        with transaction.atomic():
-            recorded = record_submission(
-                payload, resolved, submitted_by_application=application
-            )
-    except MatchValidationError as error:
-        raise located(error, "body") from None
+    submitted = submit_partner_submission(
+        application,
+        payload,
+        resolver=lambda: platform_player_resolver(application),
+        prefix="body",
+    )
+    resolved, recorded = submitted.resolved, submitted.recorded
     match = partner_matches(application).get(pk=recorded.match.pk)
     (out,) = partner_matches_out(
         application,
