@@ -12,13 +12,13 @@ This is version 1 of the format. The API path version, `/api/v1/`, carries it. A
 
 ## One schema, three paths
 
-Every way a partner sends a match uses the same fields and the same rules:
+Every way a partner sends a match uses the same fields and the same rules, and the bulk check applies them without sending anything:
 
 - The single submission endpoint (#32) takes one `MatchSubmissionIn`.
 - The bulk endpoint (#72) takes a list of them and reports each one that fails as a `SubmissionFailureOut`. Its check (#296) takes the same list and reports the same failures without recording anything.
 - The CSV upload (#71) is a column layout for the same fields. See "CSV columns" below and `docs/csv-format.md`.
 
-All three record each match through the same service, so the same score checks apply everywhere. There is no second set of rules for any path.
+All three record each match through the same service, so the same score checks apply everywhere. The bulk check runs that service's checks without recording. There is no second set of rules for any path.
 
 ## Fields
 
@@ -88,7 +88,7 @@ Sometimes your match is already in OPEN as a pending match the players reported 
 Every error body is an `ErrorResponse`: `code`, `message`, and `errors`, a list of `{field, code, message}` items. A message never repeats a value you sent.
 
 - **422, `validation_error`.** One item per problem. `field` is the path in the body, such as `body.games.1` or `body.team_b.0`. Common codes: `unknown_player` (no player has this OPEN Code), `unmapped_player` (no confirmed link for this platform player ID; not checked while the event is unknown), `unknown_event`, `unknown_club`, `player_reference`, `team_size`, `too_many_games`, `no_games`, `cannot_infer`, `target_not_reached`, `future_date`, and `outside_event_dates`. A refused `external_id` or `platform_player_id` gets `blank`, `whitespace`, `invalid` (a control character), or `too_long`. A refused `location` or label gets `invalid` or `too_long`, and a list over its limit gets `too_long`.
-- **409, `duplicate_match`.** One item. Field `match` with code `duplicate_match` when the same teams, date, and scores were already recorded, or field `external_id` with code `duplicate_external_id` when your application already used that `external_id`. The item has `existing_code`, the earlier match's OPEN Code, when you may know it. A repeated `external_id` always names it.
+- **409, `duplicate_match`.** One item. Field `match` with code `duplicate_match` when the same teams, date, and scores were already recorded, or field `external_id` with code `duplicate_external_id` when your application already used that `external_id`. The item has `existing_code`, the earlier match's OPEN Code, when you may know it. A repeated `external_id` always names it, except a repeat of an earlier match within one bulk check, which names no code (see "Checking a bulk request").
 - **403, `forbidden`.** Your application may not submit this match, for example for this Event. The message never says which rule refused it. An unknown Event, Club, or player code is a 422. See "Order of checks" below.
 - **Bulk (#72).** Each match that fails is reported as a `SubmissionFailureOut`: your `external_id` (null when the item had none that passes the `external_id` rules) and the same `code`, `message`, and `errors` the single endpoint would return for that match, with each body field path under the match's place in the request (`body.matches.3.games.1` for the fourth match). A duplicate's item keeps its field, `match` or `external_id`. Each match is recorded on its own, so one failure does not stop the others. See "Bulk requests" below.
 
@@ -136,7 +136,7 @@ Each read shows the match as it is now, so a match disputed, held, or voided aft
 - **Same checks, same order.** Each item runs the bulk request's checks in the same order (see "Order of checks"): the Event, your application's authority for it before any player is looked up, the players and Club, the score and match rules, then the duplicates. An application refused for a match gets the same `forbidden` failure, with no other detail.
 - **Result.** 200 with `passed`, each `{external_id}`, and `failed`, each a `SubmissionFailureOut` with the error body the bulk request gives that match. Both lists keep the request order.
 - **Duplicates.** A match already in OPEN fails as it would in a bulk request, and names the earlier match only when a bulk request would. A near duplicate (same players and date, other scores) passes: a bulk request records it with a flag for review.
-- **Repeats within the request.** A match that repeats the `external_id`, or the players, date, and scores, of an earlier match in the same request that passed fails as `duplicate_match` with the same item code a bulk request gives, but without `existing_code`: that earlier match is not recorded yet, so it has no OPEN Code. A repeat of an earlier match that failed is checked on its own.
+- **Repeats within the request.** A match that repeats something of an earlier match in the same request that passed fails as a bulk request would fail it, but without `existing_code`: that earlier match is not recorded yet, so it has no OPEN Code. For a repeated `external_id`, the failure's `code` is `duplicate_match` and its one error item has field `external_id` and code `duplicate_external_id`. For repeated players, date, and scores, the `code` is `duplicate_match` and the item has field `match` and code `duplicate_match`. A repeat of an earlier match that failed is checked on its own.
 - **Records nothing.** A check records no match, batch, flag, or audit event, sends no notice, and queues no rating work.
 - **A pass is advisory.** Between the check and the submission, other matches can be recorded (another submission can land first), the Organizer can be unverified or remove its grant, a platform player link can be removed, an Event's dates can change, and a player can delete their Account. The bulk request's own answer is the one that counts.
 - **Rate limit.** A check counts once against your application's rate limit, like a bulk request, however many matches it holds.

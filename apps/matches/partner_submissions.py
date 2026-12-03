@@ -1,8 +1,10 @@
-"""A Partner Application's per-match submission steps (#32, #72).
+"""A Partner Application's per-match submission steps (#32, #72, #296).
 
 The single endpoint (``submit_partner_match``) and the bulk endpoint
 (``submit_partner_matches_bulk``) in ``apps/matches/api.py`` both check
-and record each match here, so they keep one order (ADR 0085):
+and record each match here, and the bulk check
+(``check_partner_matches_bulk``) checks each match here without
+recording it, so all three keep one order (ADR 0085):
 
 1. The Event by its OPEN Code. A malformed or unknown code is one
    ``unknown_event`` issue on ``<prefix>.event``, and nothing else is read.
@@ -16,8 +18,9 @@ and record each match here, so they keep one order (ADR 0085):
    ``record_match()`` rule again.
 
 ``check_partner_submission`` is steps 1 to 3 and writes nothing;
-``submit_partner_submission`` is all four. A later dry run (#296) can
-call the check alone. Every issue is located under the caller's
+``submit_partner_submission`` is all four. The bulk check
+(``check_partner_bulk``) runs steps 1 to 3, then ``record_match()``'s
+own checks without step 4. Every issue is located under the caller's
 ``prefix`` (``body`` for the single endpoint, ``body.matches.<index>``
 for a bulk item).
 
@@ -36,7 +39,9 @@ write. An item that repeats the stored external ID or fingerprint of an
 earlier item that passed fails as the bulk request would fail it, but
 names no code: no match exists yet. Every check runs in one read-only
 transaction that is always rolled back (``_read_only``), so a check that
-tried to write would fail instead of writing.
+tried to write or take a row lock would fail instead. Postgres still
+allows advisory locks there: the check takes none because it never
+calls ``lock_draft`` or ``record_match()`` (a test scans its SQL).
 
 No step reads payment status (hard rule 7).
 """
@@ -356,8 +361,9 @@ def _read_only() -> Iterator[None]:
     rolled back.
 
     Postgres refuses any write in it, and any row lock (``FOR UPDATE``,
-    ``FOR SHARE``). The setting ends with the block's transaction or
-    savepoint. The block is also always rolled back, so even a write
+    ``FOR SHARE``). It does not refuse an advisory lock
+    (``pg_advisory_xact_lock``): keep those out of the block's callers.
+    The setting ends with the block's transaction or savepoint. The block is also always rolled back, so even a write
     the setting missed could never be kept. Nothing in it was written,
     so the rollback undoes nothing.
     """
@@ -434,8 +440,11 @@ def check_partner_bulk(
     own. A pass is advisory: the Ledger, the Organizer's authority, the
     platform links, and the players can change before the submission.
 
-    Every check runs inside ``_read_only``. Writes nothing: no row, no
-    signal, no on_commit callback, no advisory or row lock.
+    Every check runs inside ``_read_only``, which refuses writes and row
+    locks. Writes nothing: no row, no signal, no on_commit callback. It
+    takes no advisory lock because it never calls ``lock_draft`` or
+    ``record_match()``; the read-only setting would not stop one, so a
+    test scans its SQL for them.
     """
     passed: list[BulkCheckPassedOut] = []
     failed: list[SubmissionFailureOut] = []
