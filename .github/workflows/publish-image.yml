@@ -1,0 +1,106 @@
+name: Publish image
+
+# Builds the production image for each commit on main that passed CI, and
+# pushes it to GHCR as ghcr.io/openpickleball/backend:<full commit SHA>
+# (#63). It deploys nothing and holds no DigitalOcean credential: the
+# Deploy workflow deploys a release tag's image by its digest.
+#
+# workflow_run runs this file as it is on main, with main's permissions,
+# whatever started CI. The job's guard lets only a green CI run of a push
+# to main in this repository through, never a pull request's run.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One run per commit. A rerun waits for the first; neither is cancelled.
+concurrency:
+  group: publish-image-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+# bash with pipefail, so a failed command in a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  publish:
+    name: publish image
+    if: >-
+      github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    # The image the spec runs (.do/production.yaml), and the commit CI
+    # tested. A test keeps IMAGE equal to the spec's registry.
+    env:
+      IMAGE: ghcr.io/openpickleball/backend
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      # This job holds a write token, so it restores no cache.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      # Values come in through env, never ${{ }} inside run (script injection).
+      - name: Log in to GHCR
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+      # Tags are never overwritten. A rerun finds the image and pushes
+      # nothing. Any error other than "not found" stops the run, so a
+      # registry problem never leads to a second push of the same tag.
+      - name: Look for an existing image
+        id: existing
+        run: |
+          errors="$RUNNER_TEMP/inspect-errors.txt"
+          digest=""
+          if manifest=$(docker buildx imagetools inspect "$IMAGE:$COMMIT" \
+              --format '{{json .Manifest}}' 2>"$errors"); then
+            digest=$(jq -r .digest <<<"$manifest")
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::The existing image has no readable digest."
+              exit 1
+            fi
+            echo "Already published: $IMAGE:$COMMIT ($digest). Nothing pushed." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          elif ! grep -Eqi 'not found|manifest unknown|name unknown' "$errors"; then
+            cat "$errors" >&2
+            echo "::error::Could not check GHCR for the image."
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      # SENTRY_RELEASE is the commit, so Sentry events name it (#65).
+      - name: Build
+        if: steps.existing.outputs.digest == ''
+        run: >-
+          docker build
+          --build-arg SENTRY_RELEASE="$COMMIT"
+          --label org.opencontainers.image.source=https://github.com/openpickleball/backend
+          --label org.opencontainers.image.revision="$COMMIT"
+          --tag "$IMAGE:$COMMIT"
+          .
+      - name: Push
+        if: steps.existing.outputs.digest == ''
+        run: |
+          docker push "$IMAGE:$COMMIT"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$COMMIT" \
+            --format '{{json .Manifest}}' | jq -r .digest)
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The pushed image has no readable digest."
+            exit 1
+          fi
+          echo "Published $IMAGE:$COMMIT ($digest)." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io

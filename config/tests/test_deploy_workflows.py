@@ -1,0 +1,271 @@
+"""The image and deploy workflows keep their shape (issue #63).
+
+`publish-image.yml` builds and pushes the image for each green CI run on
+main. `deploy.yml` deploys a `v*` tag's image to production, by digest,
+after a reviewer approves. These tests pin what keeps them safe: when
+they run, what they may write, where the token comes from, and that no
+`${{ }}` expression is ever pasted into a shell script.
+"""
+
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import pytest
+import yaml
+
+from scripts import deploy_image
+
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+WORKFLOWS = BASE_DIR / ".github" / "workflows"
+PUBLISH = WORKFLOWS / "publish-image.yml"
+DEPLOY = WORKFLOWS / "deploy.yml"
+SPEC_PATH = BASE_DIR / ".do" / "production.yaml"
+
+
+def _load(path: Path) -> dict[Any, Any]:
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+def _spec() -> dict[str, Any]:
+    data = yaml.safe_load(SPEC_PATH.read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+def _steps(workflow: dict[str, Any]) -> list[dict[str, Any]]:
+    return [step for job in workflow["jobs"].values() for step in job["steps"]]
+
+
+def _runs(workflow: dict[str, Any]) -> str:
+    return "\n".join(step["run"] for step in _steps(workflow) if "run" in step)
+
+
+def _image_name() -> str:
+    image = _spec()["services"][0]["image"]
+    assert image["registry_type"] == "GHCR"
+    return f"ghcr.io/{image['registry']}/{image['repository']}"
+
+
+# Publish -----------------------------------------------------------------
+
+
+def test_publish_runs_after_ci_on_main_only() -> None:
+    workflow = _load(PUBLISH)
+    # PyYAML reads the bare key `on` as True.
+    assert workflow[True] == {
+        "workflow_run": {
+            "workflows": ["CI"],
+            "types": ["completed"],
+            "branches": ["main"],
+        }
+    }
+    (job,) = workflow["jobs"].values()
+    guard = " ".join(job["if"].split())
+    for condition in (
+        "github.event.workflow_run.event == 'push'",
+        "github.event.workflow_run.conclusion == 'success'",
+        "github.event.workflow_run.head_branch == 'main'",
+        "github.event.workflow_run.head_repository.full_name == github.repository",
+    ):
+        assert condition in guard
+    assert "||" not in guard
+
+
+def test_publish_builds_the_ci_commit() -> None:
+    workflow = _load(PUBLISH)
+    (job,) = workflow["jobs"].values()
+    assert job["env"]["COMMIT"] == "${{ github.event.workflow_run.head_sha }}"
+    checkout = job["steps"][0]
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"]["ref"] == "${{ github.event.workflow_run.head_sha }}"
+
+
+def test_publish_may_write_packages_and_nothing_else() -> None:
+    workflow = _load(PUBLISH)
+    assert workflow["permissions"] == {"contents": "read"}
+    (job,) = workflow["jobs"].values()
+    assert job["permissions"] == {"contents": "read", "packages": "write"}
+    assert "environment" not in job
+
+
+def test_publish_holds_no_digitalocean_credential() -> None:
+    text = PUBLISH.read_text(encoding="utf-8")
+    assert "DIGITALOCEAN" not in text
+    assert "secrets." not in text
+    assert "doctl" not in text
+
+
+def test_publish_passes_the_commit_as_sentry_release() -> None:
+    runs = _runs(_load(PUBLISH))
+    assert '--build-arg SENTRY_RELEASE="$COMMIT"' in runs
+
+
+def test_publish_pushes_the_image_the_spec_runs() -> None:
+    (job,) = _load(PUBLISH)["jobs"].values()
+    assert job["env"]["IMAGE"] == _image_name()
+    assert '"$IMAGE:$COMMIT"' in _runs(_load(PUBLISH))
+
+
+def test_publish_never_overwrites_a_tag() -> None:
+    (job,) = _load(PUBLISH)["jobs"].values()
+    pushes = [step for step in job["steps"] if "docker push" in step.get("run", "")]
+    assert pushes
+    for step in pushes:
+        assert "steps.existing.outputs.digest == ''" in step["if"]
+
+
+# Deploy ------------------------------------------------------------------
+
+
+def test_deploy_runs_on_version_tags_and_by_hand() -> None:
+    workflow = _load(DEPLOY)
+    assert workflow[True]["push"] == {"tags": ["v*"]}
+    assert "workflow_dispatch" in workflow[True]
+    assert set(workflow[True]) == {"push", "workflow_dispatch"}
+    # A run by hand from a branch deploys nothing.
+    image = workflow["jobs"]["image"]
+    assert image["if"] == "startsWith(github.ref, 'refs/tags/v')"
+
+
+def test_deploy_runs_one_at_a_time_and_never_cancels() -> None:
+    concurrency = _load(DEPLOY)["concurrency"]
+    assert concurrency == {"group": "deploy-production", "cancel-in-progress": False}
+
+
+def test_deploy_jobs_and_permissions() -> None:
+    workflow = _load(DEPLOY)
+    assert workflow["permissions"] == {"contents": "read"}
+    jobs = workflow["jobs"]
+    assert set(jobs) == {"image", "deploy"}
+    assert jobs["image"]["permissions"] == {"contents": "read", "packages": "read"}
+    assert "environment" not in jobs["image"]
+    assert jobs["deploy"]["needs"] == "image"
+    assert jobs["deploy"]["environment"] == "production"
+    assert jobs["deploy"]["permissions"] == {"contents": "read"}
+
+
+def test_only_the_deploy_job_sees_the_token() -> None:
+    workflow = _load(DEPLOY)
+    image_job = yaml.safe_dump(workflow["jobs"]["image"])
+    assert "secrets." not in image_job
+    assert "vars." not in image_job
+    deploy = workflow["jobs"]["deploy"]
+    assert "DIGITALOCEAN_ACCESS_TOKEN" not in deploy.get("env", {})
+    with_token = [
+        step
+        for step in deploy["steps"]
+        if "DIGITALOCEAN_ACCESS_TOKEN" in step.get("env", {})
+    ]
+    assert with_token
+    for step in with_token:
+        assert (
+            step["env"]["DIGITALOCEAN_ACCESS_TOKEN"]
+            == "${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}"
+        )
+        assert "doctl" in step["run"]
+    # Every step that calls doctl gets the token, and no other does.
+    for step in deploy["steps"]:
+        if "doctl " in step.get("run", ""):
+            assert step in with_token
+    text = DEPLOY.read_text(encoding="utf-8")
+    assert text.count("secrets.") == len(with_token)
+
+
+def test_deploy_reads_the_app_id_from_the_environment_variable() -> None:
+    deploy = _load(DEPLOY)["jobs"]["deploy"]
+    app_ids = [
+        step["env"]["APP_ID"]
+        for step in deploy["steps"]
+        if "APP_ID" in step.get("env", {})
+    ]
+    assert app_ids
+    assert set(app_ids) == {"${{ vars.DIGITALOCEAN_APP_ID }}"}
+
+
+def test_doctl_installs_without_the_token() -> None:
+    deploy = _load(DEPLOY)["jobs"]["deploy"]
+    (install,) = [
+        step
+        for step in deploy["steps"]
+        if step.get("uses", "").startswith("digitalocean/action-doctl@")
+    ]
+    assert install["with"] == {"version": "1.146.0", "no_auth": True}
+    assert "env" not in install
+
+
+def test_deploy_pins_with_the_script_and_checks_the_status() -> None:
+    runs = _runs(_load(DEPLOY))
+    assert "python3 scripts/deploy_image.py pin" in runs
+    assert "python3 scripts/deploy_image.py status" in runs
+    assert "doctl apps update" in runs
+    assert "doctl apps create-deployment" in runs
+
+
+def test_deploy_waits_for_the_image_the_spec_runs() -> None:
+    workflow = _load(DEPLOY)
+    assert workflow["env"]["IMAGE"] == _image_name()
+
+
+def test_deploy_checks_the_primary_domain() -> None:
+    workflow = _load(DEPLOY)
+    url = urlsplit(workflow["env"]["HEALTH_URL"])
+    (primary,) = [
+        domain["domain"] for domain in _spec()["domains"] if domain["type"] == "PRIMARY"
+    ]
+    assert url.scheme == "https"
+    assert url.hostname == primary
+    assert url.path == "/api/v1/health/ready"
+
+
+def test_deploy_removes_the_live_spec() -> None:
+    deploy = _load(DEPLOY)["jobs"]["deploy"]
+    last = deploy["steps"][-1]
+    assert last["if"] == "always()"
+    assert "rm -" in last["run"]
+
+
+def test_script_exit_codes_match_the_wait_loop() -> None:
+    runs = _runs(_load(DEPLOY))
+    assert deploy_image.EXIT_PENDING == 2
+    assert deploy_image.EXIT_FAILED == 1
+    assert "2) " in runs
+    assert "0) " in runs
+
+
+# Both --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", [PUBLISH, DEPLOY], ids=lambda path: path.name)
+def test_no_expression_inside_a_run_script(path: Path) -> None:
+    # Values reach scripts through env, never pasted in (script injection).
+    for step in _steps(_load(path)):
+        assert "${{" not in step.get("run", ""), step.get("name")
+
+
+@pytest.mark.parametrize("path", [PUBLISH, DEPLOY], ids=lambda path: path.name)
+def test_every_checkout_drops_its_credentials(path: Path) -> None:
+    checkouts = [
+        step
+        for step in _steps(_load(path))
+        if step.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert checkouts
+    for step in checkouts:
+        assert step["with"]["persist-credentials"] is False
+
+
+@pytest.mark.parametrize("path", [PUBLISH, DEPLOY], ids=lambda path: path.name)
+def test_every_job_has_a_timeout(path: Path) -> None:
+    for job in _load(path)["jobs"].values():
+        assert isinstance(job["timeout-minutes"], int)
+
+
+@pytest.mark.parametrize("path", [PUBLISH, DEPLOY], ids=lambda path: path.name)
+def test_no_uv_and_no_cache(path: Path) -> None:
+    # Jobs that push images or hold the deploy token restore no cache.
+    text = path.read_text(encoding="utf-8")
+    assert "setup-uv" not in text
+    assert "actions/cache" not in text
