@@ -4,7 +4,7 @@ This page describes the one schema a partner uses to send OPEN a match (#80). A 
 
 The code is `apps/matches/submission_format.py`. This page and that module change together.
 
-The single endpoint (#32) is live at `POST /api/v1/partner/matches`, with reads, corrections, and voids of your own matches (see "Endpoints" below). The bulk endpoint (#72) is live at `POST /api/v1/partner/matches/bulk` (see "Bulk requests" below). This page moves to the partner docs site (#184) after the legal review (#81).
+The single endpoint (#32) is live at `POST /api/v1/partner/matches`, with reads, corrections, and voids of your own matches (see "Endpoints" below). The bulk endpoint (#72) is live at `POST /api/v1/partner/matches/bulk` (see "Bulk requests" below), with a check of a bulk request that records nothing at `POST /api/v1/partner/matches/bulk/check` (#296, see "Checking a bulk request" below). This page moves to the partner docs site (#184) after the legal review (#81).
 
 ## Version
 
@@ -15,7 +15,7 @@ This is version 1 of the format. The API path version, `/api/v1/`, carries it. A
 Every way a partner sends a match uses the same fields and the same rules:
 
 - The single submission endpoint (#32) takes one `MatchSubmissionIn`.
-- The bulk endpoint (#72) takes a list of them and reports each one that fails as a `SubmissionFailureOut`.
+- The bulk endpoint (#72) takes a list of them and reports each one that fails as a `SubmissionFailureOut`. Its check (#296) takes the same list and reports the same failures without recording anything.
 - The CSV upload (#71) is a column layout for the same fields. See "CSV columns" below and `docs/csv-format.md`.
 
 All three record each match through the same service, so the same score checks apply everywhere. There is no second set of rules for any path.
@@ -102,6 +102,7 @@ Each endpoint takes an access token from `/oauth/token/` in the `Authorization: 
 - `PATCH /api/v1/partner/matches/{code}` (scope `matches:write`) corrects a match your application submitted. OPEN never edits a match: the match is voided, and a correction with a new OPEN Code is recorded. The answer is the correction (200, `SubmittedMatchOut`), and a read of the old code names it as `correction`. See "Corrections" below.
 - `DELETE /api/v1/partner/matches/{code}` (scope `matches:write`) voids a match your application submitted. It answers 204. The match stays in OPEN as voided and no longer counts. The body is optional (see "Reasons" below).
 - `POST /api/v1/partner/matches/bulk` (scope `matches:write`) takes `{"matches": [...]}`, 1 to 100 `MatchSubmissionIn` items, and answers 200 with `succeeded` and `failed` lists. See "Bulk requests" below.
+- `POST /api/v1/partner/matches/bulk/check` (scope `matches:write`) takes the same body and answers 200 with `passed` and `failed` lists, recording nothing. See "Checking a bulk request" below.
 
 The list takes these filters. Repeat a filter to list matches with any of its values. Different filters combine: a match must pass each one.
 
@@ -126,6 +127,19 @@ Each read shows the match as it is now, so a match disputed, held, or voided aft
 - **Rate limit.** A bulk request counts once against your application's rate limit, however many matches it holds.
 - **Ratings.** Rating updates run after the request, not in it.
 - **Re-checking.** List the request's matches with `GET /api/v1/partner/matches?external_id=...` (up to 100 IDs, within the request line limit above) to see their status later. The list's default page size is 20, so a full re-check of 100 IDs needs `limit=100`. A voided match and its correction share an `external_id`, so 100 IDs can list more than 100 matches: follow the next page until there is none.
+
+### Checking a bulk request
+
+`POST /api/v1/partner/matches/bulk/check` answers what a bulk request with the same body would do now, and records nothing (#296). Use it to show an organizer which matches can be submitted, and why the others cannot, before they press Submit.
+
+- **Same body, same limit.** The body is the bulk request's `{"matches": [...]}`. An empty list or more than 100 is the same 422 on `body.matches`.
+- **Same checks, same order.** Each item runs the bulk request's checks in the same order (see "Order of checks"): the Event, your application's authority for it before any player is looked up, the players and Club, the score and match rules, then the duplicates. An application refused for a match gets the same `forbidden` failure, with no other detail.
+- **Result.** 200 with `passed`, each `{external_id}`, and `failed`, each a `SubmissionFailureOut` with the error body the bulk request gives that match. Both lists keep the request order.
+- **Duplicates.** A match already in OPEN fails as it would in a bulk request, and names the earlier match only when a bulk request would. A near duplicate (same players and date, other scores) passes: a bulk request records it with a flag for review.
+- **Repeats within the request.** A match that repeats the `external_id`, or the players, date, and scores, of an earlier match in the same request that passed fails as `duplicate_match` with the same item code a bulk request gives, but without `existing_code`: that earlier match is not recorded yet, so it has no OPEN Code. A repeat of an earlier match that failed is checked on its own.
+- **Records nothing.** A check records no match, batch, flag, or audit event, sends no notice, and queues no rating work.
+- **A pass is advisory.** Between the check and the submission, other matches can be recorded (another submission can land first), the Organizer can be unverified or remove its grant, a platform player link can be removed, an Event's dates can change, and a player can delete their Account. The bulk request's own answer is the one that counts.
+- **Rate limit.** A check counts once against your application's rate limit, like a bulk request, however many matches it holds.
 
 ### Corrections
 
