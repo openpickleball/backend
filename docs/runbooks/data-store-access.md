@@ -28,10 +28,20 @@ Expect one `app` rule naming the app's id on each, and nothing else. Remove any 
 
 With `DJANGO_DEBUG` off, the app does not start when `DATABASE_URL` or `DIRECT_DATABASE_URL` lacks `sslmode=require` (or `verify-ca`, `verify-full`) or a password, or when `REDIS_URL` is not `rediss://` with a password, unless the host is `localhost` or a loopback IP. The error names the variable only. DigitalOcean's bound strings (`${pg.DATABASE_URL}`, `${pg.open-pool.DATABASE_URL}`, `${valkey.DATABASE_URL}`) already meet these rules.
 
-Check from a running `web` container (App Platform console, Console tab):
+Check both legs from a running `web` container (App Platform console, Console tab). Through the pool, `pg_backend_pid()` names PgBouncer's own server connection, not the app's, so the app-to-pool leg is checked on the client side.
+
+The app to the pool (`DATABASE_URL`):
 
 ```bash
-python manage.py shell -c "from django.db import connection; c = connection.cursor(); c.execute('SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()'); print(c.fetchone())"
+python manage.py shell -c "from django.db import connection; connection.ensure_connection(); print(connection.connection.pgconn.ssl_in_use)"
+```
+
+Expect `True`.
+
+The app to the database itself (`DIRECT_DATABASE_URL`, the `direct` connection):
+
+```bash
+python manage.py shell -c "from django.db import connections; c = connections['direct'].cursor(); c.execute('SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()'); print(c.fetchone())"
 ```
 
 Expect `(True,)`. Managed Valkey accepts TLS connections only.
@@ -91,10 +101,14 @@ Anyone who can change a cluster can undo all of the above. In the DigitalOcean c
 The `Secrets` workflow (`.github/workflows/secrets.yml`) runs gitleaks over the whole git history on every pull request and push to `main`. A finding fails the check.
 
 - A real secret: rotate it first (a new password, key, or token, set in the App Platform console), then remove it from the code. It stays in the history, so rotating is what makes it safe.
-- Not a secret (a made-up test value or a published test vector): check it by hand, then add its fingerprint (`commit:path:rule:line`, from the scan's report) to `.gitleaksignore` with a comment saying why.
+- Not a secret (a made-up test value or a published test vector): check it by hand, then add its fingerprint (`commit:path:rule:line`, from the scan's report) to `.gitleaksignore` with a comment saying why. A fingerprint names a commit, so one for a pull request's own commit goes stale if that commit is rebased or squashed: add it once the history is final.
+
+A pull request cannot quiet its own finding: the scan ignores inline `gitleaks:allow` comments and any `.gitleaks.toml`, and uses only gitleaks' default rules. It scans the checked-out commit's whole history, not other branches.
+
+Owner step: add `gitleaks` to the `main` ruleset's required status checks, next to `audit`, so a pull request with a finding cannot merge.
 
 To scan locally, with gitleaks installed from its release page and checked against the release's checksums file:
 
 ```bash
-gitleaks git --redact --no-banner .
+gitleaks git --redact --no-banner --ignore-gitleaks-allow --log-opts=HEAD .
 ```

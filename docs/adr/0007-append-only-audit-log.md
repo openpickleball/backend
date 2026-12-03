@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Amended by: [ADR 0025](0025-rating-state-history-and-replay-provenance.md) (every rating change, replayed ones included, records a `rating.change` Audit Event)
+- Amended by: [ADR 0087](0087-database-users-and-data-store-tls.md) (the runtime user `open_app` owns no table and has only SELECT and INSERT on the audit table)
 - Date: 2026-11-13
 
 ## Context
@@ -20,7 +21,7 @@ Every manual rating or match change and every moderation action must be traceabl
 ## Consequences
 
 - Rows survive app bugs and admin mistakes. The database refuses raw `UPDATE`, `DELETE`, and `TRUNCATE` from the app's role.
-- The trigger does not stop the table's owner or a database superuser: either can disable it. The runtime role must therefore not own the table. This is a requirement on the database role work in #103 (a comment there asks for it).
+- The trigger does not stop the table's owner or a database superuser: either can disable it. The runtime role must therefore not own the table. This is a requirement on the database role work in #103, which ADR 0087 answers: the runtime user `open_app` owns no table.
 - An Account that has acted cannot be hard-deleted, and a content type an event points at cannot be removed. Account deletion work must plan around this.
 - `flush`, and the teardown of a transactional test, fails once the table has a row.
 - A migration that issues `UPDATE` or `DELETE` on existing rows (a data migration, or an `AlterField` that backfills a default) fails unless it handles the trigger explicitly. Inside a migration only the trigger protects the rows: historical models have neither the ORM guards nor the custom manager.
@@ -28,6 +29,6 @@ Every manual rating or match change and every moderation action must be traceabl
 ## Alternatives considered
 
 - **Model and admin checks only.** Any raw SQL, bulk operation, or bug would get around them.
-- **Revoking UPDATE and DELETE from the app role only.** Locally and in CI the app role is a database superuser (and owns the table), so a REVOKE does nothing there. It is still wanted as a second layer, and the comment on #103 asks for it.
+- **Revoking UPDATE and DELETE from the app role only.** Locally and in CI the app role is a database superuser (and owns the table), so a REVOKE does nothing there. It is still wanted as a second layer: in production ADR 0087 revokes them from the runtime user `open_app`.
 - **A trigger that always refuses TRUNCATE.** It would break `flush` for every transactional test, including ones that never touch the audit log.
 - **Storing only changed fields.** Full before and after values are simpler to read, and callers choose the fields with `snapshot()`.

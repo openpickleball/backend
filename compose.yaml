@@ -107,8 +107,10 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     # Lets --wait return only once the server accepts connections. It opens
-    # a socket rather than requesting a page, so a DEBUG-off https redirect
-    # or an ALLOWED_HOSTS value without 127.0.0.1 cannot fail it. The first
+    # a socket rather than requesting a page, so an ALLOWED_HOSTS value
+    # without 127.0.0.1 cannot fail it. This profile needs DJANGO_DEBUG on:
+    # with it off, settings refuse the plain db and cache URLs above (ADR
+    # 0087). The first
     # start installs the dependencies, so it gets a long start period.
     healthcheck:
       test:
