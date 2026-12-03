@@ -751,6 +751,10 @@ def void_match(match: Match, *, actor: Actor, reason: str = "") -> Match:
     if not can_void_match(actor, match):
         raise MatchActionDenied
     status = Match.objects.filter(pk=match.pk).values_list("status", flat=True).get()
+    if status == MatchStatus.VOIDED:
+        # A voided match never changes: its 409 comes before the reason
+        # rule (checked again under the lock).
+        raise MatchStateError
     if status == MatchStatus.DISPUTED:
         if not settles_dispute(actor, match):
             raise MatchStateError
@@ -929,6 +933,10 @@ def edit_match(
             raise MatchActionDenied
 
     check_editor()
+    if stored.status == MatchStatus.VOIDED:
+        # A voided match never changes: its 409 comes before the reason
+        # rule and validation (checked again under the lock).
+        raise MatchStateError
     # The Event's verified Organizer settling a dispute (ADR 0034) gives a
     # reason. The status read here only decides whether a reason may be
     # given; it is checked again under the lock.

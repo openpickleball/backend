@@ -1174,6 +1174,9 @@ def update_partner_match(
     """
     application = partner_application(request)
     match = _changeable_match(application, code)
+    if match.status == MatchStatus.VOIDED:
+        # Before any player is resolved: a voided match never changes.
+        raise workflow.MatchStateError
     try:
         resolved = resolve_correction(
             payload,
