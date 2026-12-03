@@ -13,11 +13,12 @@ plain number of at least 1. Run `manage.py collectstatic --noinput`
 first, so WhiteNoise has the static files to serve.
 
 The request line limit is gunicorn's non-zero maximum, 8190 bytes, so a
-partner can re-check a full bulk request (100 external IDs) with one GET
-of the match list (#72, ADR 0091). gunicorn answers a longer request line
-with its own 414, and a header past the field limits with its own 400,
-before Django runs. The header limits are gunicorn's defaults, set here
-so they are explicit.
+partner can re-check a full bulk request (100 external IDs of up to 68
+characters that need no percent encoding) with one GET of the match list
+(#72, ADR 0091); longer IDs fit fewer. gunicorn answers a longer request
+line with its own 414, and headers past the field limits with its own
+431, before Django runs. The header limits are gunicorn's defaults, set
+here so they are explicit.
 
 gunicorn's own records (boot, worker starts and exits, errors) are JSON
 lines on stdout, with the formatter the app uses (config/gunicorn_logging.py,
