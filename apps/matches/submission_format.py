@@ -31,7 +31,8 @@ A partner corrects a match it submitted with ``PartnerMatchCorrectionIn``
 (``update_partner_match``, #33): the same match fields without
 ``external_id``, ``event``, and ``club``, which the Correction keeps, and
 ``resolve_correction`` finds its players by the same rules for the stored
-match's Event; a team left out keeps the stored match's team. ``PartnerMatchVoidIn`` is the optional body of its void
+match's Event; a team left out keeps the stored match's team.
+``PartnerMatchVoidIn`` is the optional body of its void
 (``void_partner_match``). Both take a ``reason`` only for a disputed
 match.
 
