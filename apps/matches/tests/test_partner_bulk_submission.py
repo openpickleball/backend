@@ -20,6 +20,7 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
+from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.tests.factories import ClubFactory, verified_organizer
 from apps.events.tests.factories import EventFactory
 from apps.matches import api as matches_api
@@ -573,6 +574,83 @@ def test_rating_work_is_only_queued_never_run_in_the_request(
     ids = list(Match.objects.filter(public_code__in=codes).values_list("pk", flat=True))
     assert sorted(call.args[0] for call in ratings_queue.call_args_list) == sorted(ids)
     live_update.assert_not_called()
+
+
+def test_an_organizer_in_its_trial_records_pending_trial_matches(
+    batch_notices: mock.MagicMock,
+    ratings_queue: mock.MagicMock,
+    django_capture_on_commit_callbacks: Any,
+) -> None:
+    trial = _scene(trial=True)
+    items = _valid_items(trial, 3)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        response = _bulk(trial, items)
+
+    assert response.status_code == 200, response.content
+    codes = [item["code"] for item in response.json()["succeeded"]]
+    matches = list(Match.objects.filter(public_code__in=codes))
+    assert len(matches) == 3
+    batch = SubmissionBatch.objects.get()
+    for match in matches:
+        assert match.status == MatchStatus.PENDING
+        assert match.organizer_trial
+        assert match.submission_batch_id == batch.pk
+    ids = [str(match.pk) for match in matches]
+    assert not AuditEvent.objects.filter(
+        action=AuditAction.MATCH_CONFIRM, target_object_id__in=ids
+    ).exists()
+    assert (
+        AuditEvent.objects.filter(
+            action=AuditAction.MATCH_TRIAL_RECORD, target_object_id__in=ids
+        ).count()
+        == 3
+    )
+    ratings_queue.assert_not_called()
+    batch_notices.assert_called_once_with(batch.pk)
+
+
+def test_the_same_lineup_twice_in_one_request_is_a_duplicate(scene: Scene) -> None:
+    first = scene.payload(external_id="made-up-lineup-1")
+    second = scene.payload(external_id="made-up-lineup-2")
+
+    response = _bulk(scene, [first, second])
+
+    data = response.json()
+    (recorded,) = data["succeeded"]
+    assert recorded["external_id"] == "made-up-lineup-1"
+    (failure,) = data["failed"]
+    assert failure["external_id"] == "made-up-lineup-2"
+    assert failure["code"] == "duplicate_match"
+    (error,) = failure["errors"]
+    assert error["code"] == "duplicate_match"
+    assert error["existing_code"] == recorded["code"]
+    assert Match.objects.count() == 1
+
+
+def test_a_first_item_that_fails_in_record_match_leaves_no_batch_behind(
+    scene: Scene,
+) -> None:
+    duplicate = _other_submitters_duplicate(scene)
+    existing = Match.objects.get()
+    (valid,) = _valid_items(scene, 1)
+
+    response = _bulk(scene, [duplicate, valid])
+
+    data = response.json()
+    (failure,) = data["failed"]
+    assert failure["external_id"] == duplicate["external_id"]
+    assert failure["code"] == "duplicate_match"
+    (recorded,) = data["succeeded"]
+    batch = SubmissionBatch.objects.get()
+    assert batch.expected_size == 2
+    assert batch.submitted_by_application_id == scene.application.pk
+    assert list(Match.objects.filter(submission_batch=batch)) == [
+        Match.objects.get(public_code=recorded["code"])
+    ]
+    assert Match.objects.count() == 2
+    existing.refresh_from_db()
+    assert existing.submission_batch_id is None
 
 
 # Partner rules
