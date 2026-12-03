@@ -530,7 +530,7 @@ COMPONENT_ALERTS = [
     {
         "rule": "RESTART_COUNT",
         "operator": "GREATER_THAN",
-        "value": 0,
+        "value": 0.5,
         "window": "FIVE_MINUTES",
     },
 ]
@@ -572,6 +572,19 @@ def test_no_alert_names_a_destination() -> None:
     for value in _strings(alerts):
         assert "@" not in value, value
         assert "://" not in value, value
+
+
+def test_no_alert_has_a_zero_value() -> None:
+    # DigitalOcean treats a value of 0 as no value, so doctl apps spec
+    # validate rejects a threshold alert with one (issue #66).
+    alerts = _all_alerts(_spec())
+
+    assert alerts
+    for alert in alerts:
+        if "value" in alert:
+            assert alert["value"] != 0, (
+                f"{alert}: DigitalOcean treats a value of 0 as missing"
+            )
 
 
 DESTINATION_KEYS = {"destinations", "emails", "slack_webhooks"}
