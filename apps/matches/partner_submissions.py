@@ -363,9 +363,10 @@ def _read_only() -> Iterator[None]:
     Postgres refuses any write in it, and any row lock (``FOR UPDATE``,
     ``FOR SHARE``). It does not refuse an advisory lock
     (``pg_advisory_xact_lock``): keep those out of the block's callers.
-    The setting ends with the block's transaction or savepoint. The block is also always rolled back, so even a write
-    the setting missed could never be kept. Nothing in it was written,
-    so the rollback undoes nothing.
+    The setting ends with the block's transaction or savepoint. The
+    block is also always rolled back, so even a write the setting missed
+    could never be kept. Nothing in it was written, so the rollback
+    undoes nothing.
     """
     with transaction.atomic():
         with connection.cursor() as cursor:

@@ -12,7 +12,7 @@ This is version 1 of the format. The API path version, `/api/v1/`, carries it. A
 
 ## One schema, three paths
 
-Every way a partner sends a match uses the same fields and the same rules, and the bulk check applies them without sending anything:
+Every way a partner sends a match uses the same fields and the same rules, and the bulk check applies them without recording anything:
 
 - The single submission endpoint (#32) takes one `MatchSubmissionIn`.
 - The bulk endpoint (#72) takes a list of them and reports each one that fails as a `SubmissionFailureOut`. Its check (#296) takes the same list and reports the same failures without recording anything.
@@ -136,7 +136,7 @@ Each read shows the match as it is now, so a match disputed, held, or voided aft
 - **Same checks, same order.** Each item runs the bulk request's checks in the same order (see "Order of checks"): the Event, your application's authority for it before any player is looked up, the players and Club, the score and match rules, then the duplicates. An application refused for a match gets the same `forbidden` failure, with no other detail.
 - **Result.** 200 with `passed`, each `{external_id}`, and `failed`, each a `SubmissionFailureOut` with the error body the bulk request gives that match. Both lists keep the request order.
 - **Duplicates.** A match already in OPEN fails as it would in a bulk request, and names the earlier match only when a bulk request would. A near duplicate (same players and date, other scores) passes: a bulk request records it with a flag for review.
-- **Repeats within the request.** A match that repeats something of an earlier match in the same request that passed fails as a bulk request would fail it, but without `existing_code`: that earlier match is not recorded yet, so it has no OPEN Code. For a repeated `external_id`, the failure's `code` is `duplicate_match` and its one error item has field `external_id` and code `duplicate_external_id`. For repeated players, date, and scores, the `code` is `duplicate_match` and the item has field `match` and code `duplicate_match`. A repeat of an earlier match that failed is checked on its own.
+- **Repeats within the request.** A match that repeats the `external_id`, or the players, date, and scores, of an earlier match in the same request that passed fails as a bulk request would fail it, but without `existing_code`: that earlier match is not recorded yet, so it has no OPEN Code. For a repeated `external_id`, the failure's `code` is `duplicate_match` and its one error item has field `external_id` and code `duplicate_external_id`. For repeated players, date, and scores, the `code` is `duplicate_match` and the item has field `match` and code `duplicate_match`. A repeat of an earlier match that failed is checked on its own.
 - **Records nothing.** A check records no match, batch, flag, or audit event, sends no notice, and queues no rating work.
 - **A pass is advisory.** Between the check and the submission, other matches can be recorded (another submission can land first), the Organizer can be unverified or remove its grant, a platform player link can be removed, an Event's dates can change, and a player can delete their Account. The bulk request's own answer is the one that counts.
 - **Rate limit.** A check counts once against your application's rate limit, like a bulk request, however many matches it holds.

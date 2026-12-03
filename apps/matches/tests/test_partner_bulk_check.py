@@ -336,12 +336,15 @@ def test_the_check_agrees_while_the_organizer_is_in_its_trial() -> None:
         first,
         _singles(trial, p[2], p[3]),
         again,
+        # Fails score validation (not won by 2).
         _singles(trial, p[2], p[3], [(11, 10)]),
+        # A near duplicate of the second item: it passes.
+        _singles(trial, p[2], p[3], [(11, 9)]),
     ]
 
     check, _real = _compare(trial, items, {again["external_id"]: first["external_id"]})
 
-    assert len(check["passed"]) == 2
+    assert len(check["passed"]) == 3
     assert set(
         Match.objects.filter(submitted_by_application=trial.application).values_list(
             "status", flat=True
@@ -646,7 +649,13 @@ def test_a_check_writes_nothing_and_sends_nothing(
     assert callbacks == []
     assert signals_sent == []
     sql = " ".join(query["sql"] for query in queries.captured_queries).upper()
-    for forbidden in ("PG_ADVISORY", "FOR UPDATE", "FOR SHARE", "FOR KEY SHARE"):
+    for forbidden in (
+        "PG_ADVISORY",
+        "FOR UPDATE",
+        "FOR NO KEY UPDATE",
+        "FOR SHARE",
+        "FOR KEY SHARE",
+    ):
         assert forbidden not in sql
     for write in ("INSERT INTO", "UPDATE ", "DELETE FROM"):
         assert write not in sql
