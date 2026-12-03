@@ -542,3 +542,45 @@ def test_pin_does_not_change_its_input() -> None:
     deploy_image.pin_spec(spec, DIGEST)
 
     assert spec == before
+
+
+# Review fixes ------------------------------------------------------------
+
+
+def test_status_orders_by_time_not_by_text() -> None:
+    whole = _deployment("whole", "ERROR", "2026-12-03T10:00:00Z")
+    fraction = _deployment("fraction", "DEPLOYING", "2026-12-03T10:00:00.5Z")
+
+    found = deploy_image.find_deployment([fraction, whole], set(), DIGEST)
+
+    assert found == ("fraction", "DEPLOYING")
+
+
+def test_status_compares_times_across_offsets() -> None:
+    # 11:00 at +02:00 is 09:00 UTC, before 10:00 UTC.
+    offset = _deployment("offset", "ERROR", "2026-12-03T11:00:00+02:00")
+    utc = _deployment("utc", "DEPLOYING", "2026-12-03T10:00:00Z")
+
+    found = deploy_image.find_deployment([offset, utc], set(), DIGEST)
+
+    assert found == ("utc", "DEPLOYING")
+
+
+@pytest.mark.parametrize("created_at", [None, "yesterday", 7])
+def test_status_counts_a_deployment_without_a_time_as_oldest(
+    created_at: object,
+) -> None:
+    undated = _deployment("undated", "DEPLOYING", "x")
+    undated["created_at"] = created_at
+    if created_at is None:
+        del undated["created_at"]
+
+    assert deploy_image.find_deployment([undated], set(), DIGEST) == (
+        "undated",
+        "DEPLOYING",
+    )
+    dated = _deployment("dated", "ACTIVE", "2026-12-03T10:00:00Z")
+    assert deploy_image.find_deployment([undated, dated], set(), DIGEST) == (
+        "dated",
+        "ACTIVE",
+    )

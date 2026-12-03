@@ -87,7 +87,13 @@ def test_publish_may_write_packages_and_nothing_else() -> None:
     workflow = _load(PUBLISH)
     assert workflow["permissions"] == {"contents": "read"}
     (job,) = workflow["jobs"].values()
-    assert job["permissions"] == {"contents": "read", "packages": "write"}
+    # id-token and attestations: the build provenance attestation (#63).
+    assert job["permissions"] == {
+        "contents": "read",
+        "packages": "write",
+        "id-token": "write",
+        "attestations": "write",
+    }
     assert "environment" not in job
 
 
@@ -131,7 +137,12 @@ def test_deploy_runs_on_version_tags_and_by_hand() -> None:
 
 
 def test_deploy_runs_one_at_a_time_and_never_cancels() -> None:
-    concurrency = _load(DEPLOY)["concurrency"]
+    workflow = _load(DEPLOY)
+    # On the deploy job only: a run that deploys nothing (a dispatch from a
+    # branch) never becomes the pending run that replaces a queued release.
+    assert "concurrency" not in workflow
+    assert "concurrency" not in workflow["jobs"]["image"]
+    concurrency = workflow["jobs"]["deploy"]["concurrency"]
     assert concurrency == {"group": "deploy-production", "cancel-in-progress": False}
 
 
@@ -140,7 +151,11 @@ def test_deploy_jobs_and_permissions() -> None:
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
     assert set(jobs) == {"image", "deploy"}
-    assert jobs["image"]["permissions"] == {"contents": "read", "packages": "read"}
+    assert jobs["image"]["permissions"] == {
+        "contents": "read",
+        "packages": "read",
+        "attestations": "read",
+    }
     assert "environment" not in jobs["image"]
     assert jobs["deploy"]["needs"] == "image"
     assert jobs["deploy"]["environment"] == "production"
@@ -269,3 +284,116 @@ def test_no_uv_and_no_cache(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     assert "setup-uv" not in text
     assert "actions/cache" not in text
+
+
+# Review fixes ------------------------------------------------------------
+
+VERIFY_FLAGS = (
+    "--repo openpickleball/backend",
+    "--signer-workflow openpickleball/backend/.github/workflows/publish-image.yml",
+    "--source-ref refs/heads/main",
+)
+
+
+def _step(workflow: dict[str, Any], job: str, name: str) -> dict[str, Any]:
+    steps: list[dict[str, Any]] = [
+        step for step in workflow["jobs"][job]["steps"] if step.get("name") == name
+    ]
+    (step,) = steps
+    return step
+
+
+def _verify_commands(run: str) -> list[str]:
+    """Return each gh attestation verify command, its continuation lines joined."""
+    joined = run.replace("\\\n", " ")
+    return [
+        " ".join(line.split())
+        for line in joined.splitlines()
+        if "gh attestation verify" in line
+    ]
+
+
+def test_publish_attests_the_pushed_image() -> None:
+    (job,) = _load(PUBLISH)["jobs"].values()
+    (attest,) = [
+        step
+        for step in job["steps"]
+        if step.get("uses", "").startswith("actions/attest-build-provenance@")
+    ]
+    assert attest["uses"] == (
+        "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8"
+    )
+    assert attest["if"] == "steps.existing.outputs.digest == ''"
+    assert attest["with"] == {
+        "subject-name": _image_name(),
+        "subject-digest": "${{ steps.push.outputs.digest }}",
+        "push-to-registry": True,
+    }
+
+
+def test_publish_verifies_an_existing_image() -> None:
+    # A foreign image pushed first under the commit's tag never passes.
+    existing = _step(_load(PUBLISH), "publish", "Look for an existing image")
+    (command,) = _verify_commands(existing["run"])
+    assert "oci://$IMAGE@$digest" in command
+    for flag in VERIFY_FLAGS:
+        assert flag in command
+    assert existing["env"]["GH_TOKEN"] == "${{ github.token }}"
+
+
+def test_deploy_verifies_the_image_before_approval() -> None:
+    workflow = _load(DEPLOY)
+    verify = _step(workflow, "image", "Verify the image")
+    (command,) = _verify_commands(verify["run"])
+    assert "oci://$IMAGE@$DIGEST" in command
+    for flag in VERIFY_FLAGS:
+        assert flag in command
+    assert verify["env"]["GH_TOKEN"] == "${{ github.token }}"
+    # The image names the tagged commit (the label Publish image sets).
+    assert "org.opencontainers.image.revision" in verify["run"]
+    steps = [step.get("name") for step in workflow["jobs"]["image"]["steps"]]
+    assert steps.index("Verify the image") > steps.index("Wait for the image")
+
+
+def test_publish_treats_refused_access_as_no_image_yet() -> None:
+    existing = _step(_load(PUBLISH), "publish", "Look for an existing image")
+    for word in ("not found", "denied", "forbidden", "unauthorized", "403"):
+        assert word in existing["run"]
+
+
+def test_deploy_waits_only_while_the_image_is_not_found() -> None:
+    wait = _step(_load(DEPLOY), "image", "Wait for the image")
+    assert "2>/dev/null" not in wait["run"]
+    assert "not found|manifest unknown|name unknown" in wait["run"]
+    assert "denied" not in wait["run"]
+
+
+def test_a_failed_deployments_list_is_not_fatal() -> None:
+    wait = _step(_load(DEPLOY), "deploy", "Wait for the deployment")
+    lines = [line for line in wait["run"].splitlines() if "list-deployments" in line]
+    assert lines
+    for line in lines:
+        assert line.lstrip().startswith("if ") or "||" in line
+
+
+def test_the_wait_records_the_last_deployment_on_every_path() -> None:
+    run = _step(_load(DEPLOY), "deploy", "Wait for the deployment")["run"]
+    # Written before the exit code is read, so a timeout keeps them too.
+    assert run.index('>> "$GITHUB_OUTPUT"') < run.index('case "$code"')
+
+
+def test_the_summary_shows_a_skipped_readiness_check() -> None:
+    summary = _step(_load(DEPLOY), "deploy", "Summary")
+    assert summary["env"]["HEALTH"] == "${{ steps.health.outcome }}"
+    assert "skipped" in summary["run"]
+
+
+def test_a_superseded_deployment_has_its_own_message() -> None:
+    run = _step(_load(DEPLOY), "deploy", "Wait for the deployment")["run"]
+    assert "SUPERSEDED" in run
+
+
+def test_a_pinning_deploy_updates_the_sources() -> None:
+    run = _step(_load(DEPLOY), "deploy", "Start the deployment")["run"]
+    (update,) = [line for line in run.splitlines() if "doctl apps update" in line]
+    assert "--update-sources" in update
