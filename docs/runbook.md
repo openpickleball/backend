@@ -64,7 +64,13 @@ ADR 0009 says logs are kept 30 days. DigitalOcean's docs say App Platform keeps 
 
 ### Data store access
 
-Who may reach the Postgres and Valkey clusters, TLS, the two database users and their grants, two-factor authentication on the DigitalOcean team, and the secret scan are in [Data store access](runbooks/data-store-access.md), with a check for each. Repeat those checks after any change to a cluster or the app.
+Who may reach the Postgres and Valkey clusters, TLS, the three database users (`open`, `open_app`, and the backup user `open_backup`) and their grants, two-factor authentication on the DigitalOcean team, and the secret scan are in [Data store access](runbooks/data-store-access.md), with a check for each. Repeat those checks after any change to a cluster or the app.
+
+### Backups and restore
+
+Managed backups (seven days, point-in-time recovery) and the daily encrypted off-platform copy in the separate backup account (ADR 0089), how to restore either into a new cluster, the checks a restore must pass (`manage.py check_restore`), and the drill are in [Restore](runbooks/restore.md). Never restore over the live database.
+
+When the backup cron monitor in Sentry alerts, the off-platform backup failed or did not run. Read the `offsite-backup` job's runtime logs in the backup account: they name the step that failed, never a value. The usual causes are a changed password or CA certificate for `open_backup`, a trusted source that lost the backup app's addresses, `permission denied` for a table `open` did not create, or a refused upload (a bucket key that changed).
 
 ### Roll back a deploy
 

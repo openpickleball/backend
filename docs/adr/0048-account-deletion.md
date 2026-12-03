@@ -80,7 +80,7 @@ The scheduled retention task is the session sweep from ADR 0047 (`sweep_sessions
 ### Outside the live database
 
 - allauth's rate limit cache keys hold the client IP and a SHA-256 of an address for at most an hour, and age out on their own. The new device marker (ADR 0047) lives only in the browser or app.
-- Backups age deleted personal data out within 30 days (ADR 0009, #67): a backup taken before a deletion still holds the data until it expires, and is never restored to bring a deleted Account back. #67 sets the retention.
+- Backups age deleted personal data out within 30 days (ADR 0009, #67): a backup taken before a deletion still holds the data until it expires, and is never restored to bring a deleted Account back. [ADR 0089](0089-off-platform-backups-pull-model.md) sets the retention (seven days for managed backups, 29 days for the off-platform copy), and the restore runbook (`docs/runbooks/restore.md`) says a restore to a point before a deletion runs that deletion again.
 - Copies held by the email provider follow #35.
 
 ## Consequences

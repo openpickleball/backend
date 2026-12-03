@@ -104,8 +104,12 @@ def test_dependabot_covers_each_ecosystem_weekly_and_grouped() -> None:
     config = _load(GITHUB_DIR / "dependabot.yml")
     updates = {update["package-ecosystem"]: update for update in config["updates"]}
     assert set(updates) == {"uv", "github-actions", "docker", "pre-commit"}
-    for update in updates.values():
-        assert update["directory"] == "/"
+    for ecosystem, update in updates.items():
+        if ecosystem == "docker":
+            # The production image and the backup image (#67, ADR 0089).
+            assert update["directories"] == ["/", "/backup"]
+        else:
+            assert update["directory"] == "/"
         assert update["schedule"]["interval"] == "weekly"
         assert update["groups"]
     for ecosystem in ("uv", "github-actions", "pre-commit"):
@@ -114,11 +118,16 @@ def test_dependabot_covers_each_ecosystem_weekly_and_grouped() -> None:
     # The engine is upgraded by hand (docs/engine.md).
     assert updates["uv"]["ignore"] == [{"dependency-name": audit.ENGINE_PACKAGE}]
     # The Python minor stays the one .python-version names.
-    (ignore,) = updates["docker"]["ignore"]
+    ignore, postgres = updates["docker"]["ignore"]
     assert ignore["dependency-name"] == "python"
     assert set(ignore["update-types"]) == {
         "version-update:semver-major",
         "version-update:semver-minor",
+    }
+    # The backup image's pg_dump major moves with production's Postgres.
+    assert postgres == {
+        "dependency-name": "postgres",
+        "update-types": ["version-update:semver-major"],
     }
 
 

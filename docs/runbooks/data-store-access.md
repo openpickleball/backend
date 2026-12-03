@@ -1,19 +1,23 @@
 # Data store access
 
-How production's Postgres and Valkey are locked down, and how to check it (issue #103, ADR 0087). Do every check below before the first deploy (#68), and again after any change to a cluster, its users or pool, or the app. Settings check TLS at startup; the rest lives in DigitalOcean and is set by hand.
+How production's Postgres and Valkey are locked down, and how to check it (issue #103, ADR 0087; the backup user and its trusted sources, #67, ADR 0089). Do every check below before the first deploy (#68), and again after any change to a cluster, its users or pool, or the app. Settings check TLS at startup; the rest lives in DigitalOcean and is set by hand.
 
 Never paste a password, a connection string, or a query result that holds personal data into an issue, a pull request, or a chat. Use made-up values in examples.
 
 ## 1. Trusted sources
 
-Each cluster accepts connections only from the app, plus a maintainer's own IP address for the time a task needs it.
+Each cluster accepts connections only from the app, plus a maintainer's own IP address for the time a task needs it. Postgres also accepts the off-platform backup app's two dedicated egress addresses (ADR 0089). Valkey does not.
 
 Set them:
 
 ```bash
 doctl databases firewalls append <pg-cluster-id> --rule app:<app-id>
 doctl databases firewalls append <valkey-cluster-id> --rule app:<app-id>
+doctl databases firewalls append <pg-cluster-id> --rule ip_addr:<backup-app-ip-1>
+doctl databases firewalls append <pg-cluster-id> --rule ip_addr:<backup-app-ip-2>
 ```
+
+Read the backup app's two addresses in the backup account once `egress: type: DEDICATED_IP` is deployed. DigitalOcean's how-to turns the feature on from the app's Networking tab (Dedicated Egress IPs); this app turns it on in its spec instead. Where DigitalOcean then shows the addresses, there or in `doctl apps get <backup-app-id>`, is unchecked. DigitalOcean's App Platform limits page says dedicated egress addresses can be added to a database's trusted sources, in a passage about Kafka; for Postgres this is unchecked: the first backup run shows it.
 
 Check them:
 
@@ -22,7 +26,7 @@ doctl databases firewalls list <pg-cluster-id>
 doctl databases firewalls list <valkey-cluster-id>
 ```
 
-Expect one `app` rule naming the app's id on each, and nothing else. Remove any `ip_addr` rule left from a past task with `doctl databases firewalls remove <cluster-id> --uuid <rule-uuid>`.
+Expect one `app` rule naming the app's id on each. On Postgres, expect also two `ip_addr` rules, one for each of the backup app's addresses; on Valkey, nothing else. Remove any other `ip_addr` rule left from a past task with `doctl databases firewalls remove <cluster-id> --uuid <rule-uuid>`.
 
 ## 2. TLS
 
@@ -48,10 +52,11 @@ Expect `(True,)`. Managed Valkey accepts TLS connections only.
 
 ## 3. Users and grants
 
-Two database users, neither a superuser:
+Three database users, none a superuser:
 
 - `open` owns database `open` and every table. Migrations run as it (`DIRECT_DATABASE_URL`, `${pg.DATABASE_URL}`, the spec's `db_user`).
 - `open_app` is the runtime user. The pool `open-pool` is created for it, so `DATABASE_URL` (`${pg.open-pool.DATABASE_URL}`) connects as `open_app`.
+- `open_backup` is the off-platform backup job's read-only user (ADR 0089). Only the backup account's job connects as it, straight to the database, never through the pool.
 
 Set them up once, in this order:
 
@@ -72,14 +77,31 @@ Between steps 5 and 6, `open_app` holds UPDATE and DELETE on `audit_auditevent` 
 
 The file is safe to run again. Run it again after a migration adds a table that needs narrower grants than the defaults (add that table to the file first).
 
+Then set up the backup user, once, before the backup app's first run:
+
+1. Create it: `doctl databases user create <pg-cluster-id> open_backup`. Keep its password only in the backup app's `BACKUP_DATABASE_URL` secret.
+2. As `doadmin`, make it read-only by default and limit its connections: `ALTER ROLE open_backup SET default_transaction_read_only = on;` and `ALTER ROLE open_backup CONNECTION LIMIT 2;`. Whether `doadmin` may alter a user `doctl` created is unchecked; if it may not, ask DigitalOcean support, since the grants below still keep the user from writing.
+3. As `open`, run the backup grants file the same way as step 4 above:
+
+   ```bash
+   psql "<the database's own connection string, as open>" -v ON_ERROR_STOP=1 -f docs/runbooks/backup-user-grants.sql
+   ```
+
+   It grants SELECT on every table and sequence, and the same for every table and sequence `open` creates later, and nothing that writes. It is safe to run again. It refuses the owner and the roles the app user's file refuses, and more: a backup user with CREATEDB or REPLICATION, one that belongs to any role but the five read roles it names, and a database where PUBLIC can write (ADR 0089).
+4. Give the backup app the cluster's CA certificate (the cluster's Overview page, Download CA certificate) as `BACKUP_DATABASE_CA_CERT`. The job always connects with `sslmode=verify-full`.
+
 ## 4. Role attributes
 
-As `open` or `doadmin`, run:
+As `open`, run the queries below. `information_schema.role_table_grants` shows only grants that involve the current user's roles, so as `doadmin` the grants queries can return no rows and look like a pass.
 
 ```sql
-SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls
-FROM pg_roles WHERE rolname IN ('open', 'open_app');
-SELECT pg_has_role('open_app', 'open', 'MEMBER');
+SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolreplication, rolconnlimit, rolconfig
+FROM pg_roles WHERE rolname IN ('open', 'open_app', 'open_backup');
+SELECT pg_has_role('open_app', 'open', 'MEMBER'), pg_has_role('open_backup', 'open', 'MEMBER');
+SELECT DISTINCT privilege_type FROM information_schema.role_table_grants
+WHERE grantee = 'open_backup';
+SELECT r.rolname FROM pg_roles r
+WHERE r.oid <> 'open_backup'::regrole AND pg_has_role('open_backup', r.oid, 'MEMBER');
 SELECT tableowner, count(*) FROM pg_tables WHERE schemaname = 'public' GROUP BY tableowner;
 SELECT privilege_type FROM information_schema.role_table_grants
 WHERE grantee = 'open_app' AND table_name = 'audit_auditevent' ORDER BY 1;
@@ -87,8 +109,11 @@ WHERE grantee = 'open_app' AND table_name = 'audit_auditevent' ORDER BY 1;
 
 Expect:
 
-- `rolsuper` and `rolbypassrls` false for both. `open_app` has neither `rolcreaterole` nor `rolcreatedb`; if DigitalOcean gave it either, remove it as `doadmin` (`ALTER ROLE open_app NOCREATEROLE NOCREATEDB;`).
-- `pg_has_role` false: `open_app` must not be able to act as the owner.
+- `rolsuper` and `rolbypassrls` false for all three. Neither `open_app` nor `open_backup` has `rolcreaterole` or `rolcreatedb`, and `open_backup` has no `rolreplication`; if DigitalOcean gave any, remove it as `doadmin` (`ALTER ROLE open_app NOCREATEROLE NOCREATEDB;`, and `ALTER ROLE open_backup NOCREATEROLE NOCREATEDB NOREPLICATION;`). Whether `doadmin` may remove REPLICATION is unchecked: on Postgres 16 and later that needs a superuser or a role that holds REPLICATION itself; if it may not, ask DigitalOcean support. The backup grants file refuses `open_backup` with any of them.
+- `open_backup` has `rolconnlimit` 2 and `default_transaction_read_only=on` in `rolconfig`.
+- Both `pg_has_role` false: neither user may act as the owner.
+- Only `SELECT` for `open_backup`.
+- No rows from the membership query, or only `pg_read_all_data`, `pg_read_all_stats`, `pg_stat_scan_tables`, `pg_monitor`, and `pg_read_all_settings`. The backup grants file refuses any other membership, such as `open_app`, `pg_signal_backend`, or `pg_maintain`: revoke it as `doadmin`.
 - Every table owned by `open`.
 - Only `INSERT` and `SELECT` on `audit_auditevent`.
 

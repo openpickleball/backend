@@ -9,6 +9,10 @@
 !uv.lock
 !.python-version
 !LICENSE
+# The off-platform backup image's only file (backup/Dockerfile). The
+# production image's COPY . . copies it too; it holds no secret, and
+# nothing runs it there (ADR 0089).
+!scripts/offsite_backup.py
 
 # Never send these, even inside an allowed directory. Secrets and local
 # data follow .gitignore (a test checks it).

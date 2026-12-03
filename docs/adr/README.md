@@ -135,3 +135,4 @@ Add each record here when it merges.
 - [0086. Partner rating reads and the batch rating lookup](0086-partner-rating-reads.md) (issue #83)
 - [0087. Database users and TLS to the data stores](0087-database-users-and-data-store-tls.md) (issue #103)
 - [0088. A bound on the readiness query, and App Platform alerts](0088-readiness-query-bound-and-app-platform-alerts.md) (issue #66)
+- [0089. Off-platform backups by a pull model, and the restore drill](0089-off-platform-backups-pull-model.md) (issue #67)

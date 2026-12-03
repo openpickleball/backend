@@ -25,9 +25,10 @@ updates:
       actions-minor-and-patch:
         update-types: [minor, patch]
 
-  # The base images in the Dockerfile, pinned by tag and digest.
+  # The base images in the Dockerfile and backup/Dockerfile, pinned by
+  # tag and digest.
   - package-ecosystem: docker
-    directory: /
+    directories: ["/", "/backup"]
     schedule:
       interval: weekly
     groups:
@@ -39,6 +40,10 @@ updates:
       # of the current tag is updated. Change the minor by hand.
       - dependency-name: python
         update-types: [version-update:semver-major, version-update:semver-minor]
+      # The backup image's pg_dump major changes by hand, with production's
+      # Postgres (backup/Dockerfile).
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
 
   # The hooks in .pre-commit-config.yaml: pre-commit-hooks and the
   # organization's commit-message hook, pinned to a release commit SHA.
