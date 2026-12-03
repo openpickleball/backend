@@ -15,8 +15,11 @@ from config.tests.test_settings import LOCAL_DEBUG, PRODUCTION_LIKE, _check, _ru
 # A made-up password that must never appear in any output.
 DB_MARKER = "not-a-real-db-pw-MARKER"
 
-POOL_URL = f"postgres://open:{DB_MARKER}@pool.example.org:25061/open-pool"
-DIRECT_URL = f"postgres://open:{DB_MARKER}@db.example.org:25060/open"
+# With DEBUG off, both need TLS and a password (ADR 0087).
+POOL_URL = (
+    f"postgres://open:{DB_MARKER}@pool.example.org:25061/open-pool?sslmode=require"
+)
+DIRECT_URL = f"postgres://open:{DB_MARKER}@db.example.org:25060/open?sslmode=require"
 
 POOLED = {
     **PRODUCTION_LIKE,
@@ -90,7 +93,7 @@ def test_pooled_mode_adds_the_direct_alias() -> None:
 
 
 def test_pooled_default_closes_connections_and_uses_no_server_cursors() -> None:
-    url = f"{POOL_URL}?conn_max_age=600&sslmode=require"
+    url = f"{POOL_URL}&conn_max_age=600"
     default = _databases({**POOLED, "DATABASE_URL": url})["default"]
     assert default["CONN_MAX_AGE"] == 0
     assert default["DISABLE_SERVER_SIDE_CURSORS"] is True
@@ -105,7 +108,7 @@ def test_pooled_default_never_prepares_statements() -> None:
 
 
 def test_direct_closes_connections_and_mirrors_default_in_tests() -> None:
-    url = f"{DIRECT_URL}?conn_max_age=600"
+    url = f"{DIRECT_URL}&conn_max_age=600"
     direct = _databases({**POOLED, "DIRECT_DATABASE_URL": url})["direct"]
     assert direct["CONN_MAX_AGE"] == 0
     assert direct["TEST_MIRROR"] == "default"
@@ -128,7 +131,7 @@ def _assert_refused(values: dict[str, str], *names: str) -> None:
 
 @pytest.mark.parametrize("option", ["prepare_threshold", "assume_role", "pool"])
 def test_session_options_in_the_pool_url_are_refused(option: str) -> None:
-    url = f"{POOL_URL}?sslmode=require&{option}=1"
+    url = f"{POOL_URL}&{option}=1"
     _assert_refused({**POOLED, "DATABASE_URL": url}, "DATABASE_URL", option)
 
 

@@ -14,8 +14,14 @@ DB_MARKER = "not-a-real-direct-pw-MARKER"
 
 POOLED = {
     **PRODUCTION_LIKE,
-    "DATABASE_URL": "postgres://open@pool.example.org:25061/open-pool",
-    "DIRECT_DATABASE_URL": f"postgres://open:{DB_MARKER}@db.example.org:25060/open",
+    # With DEBUG off, both need TLS and a password (ADR 0087).
+    "DATABASE_URL": (
+        "postgres://open:made-up-pool-pw@pool.example.org:25061/open-pool"
+        "?sslmode=require"
+    ),
+    "DIRECT_DATABASE_URL": (
+        f"postgres://open:{DB_MARKER}@db.example.org:25060/open?sslmode=require"
+    ),
 }
 
 # DATABASES holds the password by design, as for DATABASE_URL; Django's

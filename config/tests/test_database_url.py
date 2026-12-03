@@ -44,7 +44,10 @@ class ValidDatabaseUrlTests(SimpleTestCase):
 
     def test_full_url_with_password_loads(self) -> None:
         values = _settings(
-            {**PRODUCTION_LIKE, "DATABASE_URL": "postgres://user:pass@host:5432/db"}
+            {
+                **PRODUCTION_LIKE,
+                "DATABASE_URL": "postgres://user:pass@host:5432/db?sslmode=require",
+            }
         )
         self.assertEqual(values["DB_ENGINE"], "django.db.backends.postgresql")
         self.assertEqual(values["DB_NAME"], "db")

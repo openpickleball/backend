@@ -46,7 +46,7 @@ class DollarValuesStayLiteralTests(SimpleTestCase):
         self.assertIn("REDIS_URL", result.stderr)
 
     def test_dollar_in_redis_password_stays_literal(self) -> None:
-        url = "redis://u:$HOME@cache.example.org:6379/0"
+        url = "rediss://u:$HOME@cache.example.org:6379/0"
         values = _settings({**PRODUCTION_LIKE, "REDIS_URL": url})
         self.assertEqual(values["REDIS_URL"], url)
 
