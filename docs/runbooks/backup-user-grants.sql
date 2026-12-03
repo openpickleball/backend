@@ -17,16 +17,20 @@
 -- backup user that is missing, is the owner, a superuser, bypasses row
 -- security, or has CREATEROLE, REPLICATION, or CREATEDB. It also
 -- refuses one that is a member, directly or through another role, of a
--- role that is a superuser,
--- bypasses row security, or has CREATEROLE or REPLICATION, of the
--- owner, of a role that owns a table or function in public, or of
--- pg_write_all_data, pg_execute_server_program, pg_write_server_files, or
--- pg_read_server_files, and one that is a member of any other role at
--- all, except a predefined pg_* role, since a role such as open_app would
--- lend it its writes. It refuses to run while PUBLIC holds a privilege
--- other than SELECT on a table, or USAGE or UPDATE on a sequence, in
--- public. Each run starts from nothing, default privileges included, so a
--- wider grant does not survive.
+-- role that is a superuser, bypasses row security, or has CREATEROLE or
+-- REPLICATION, of the owner, of a role that owns a table or function in
+-- public, or of pg_write_all_data or the server file and program roles.
+-- It refuses one that is a member of any other role at all, except the
+-- read roles pg_read_all_data, pg_read_all_stats, pg_stat_scan_tables,
+-- and pg_monitor (with pg_read_all_settings, which pg_monitor holds):
+-- a role such as open_app would lend it its writes, and one such as
+-- pg_signal_backend or pg_maintain would let it end sessions or lock
+-- tables. It refuses to run while PUBLIC holds CREATE on the database, a
+-- privilege other than SELECT on a table, or USAGE or UPDATE on a
+-- sequence, in public. Each run starts from nothing, default privileges
+-- included, so a wider grant does not survive. PUBLIC's default
+-- TEMPORARY on the database remains: a temporary table lasts one
+-- session and no one else sees it.
 --
 -- Run it as the owner, against the app's database, once open_backup
 -- exists, and again after any change to the backup user. Running it again
@@ -132,17 +136,34 @@ BEGIN
             backup_user, owned;
     END IF;
     -- Any other membership: a role such as open_app would lend the backup
-    -- role its writes. Only predefined pg_* roles that the checks above
-    -- do not refuse may stay.
+    -- role its writes, and predefined roles such as pg_signal_backend or
+    -- pg_maintain end sessions or lock tables. Only these read roles may
+    -- stay; pg_monitor brings in pg_read_all_settings too.
     SELECT r.rolname INTO strong FROM pg_roles r
     WHERE r.oid <> backup_role
         AND pg_has_role(backup_role, r.oid, 'MEMBER')
-        AND r.rolname NOT LIKE 'pg\_%'
+        AND r.rolname NOT IN (
+            'pg_read_all_data', 'pg_read_all_stats', 'pg_stat_scan_tables',
+            'pg_monitor', 'pg_read_all_settings'
+        )
     ORDER BY r.rolname
     LIMIT 1;
     IF strong IS NOT NULL THEN
-        RAISE EXCEPTION 'role % is a member of %, directly or through another role: a backup role belongs to no other role; revoke the grant that leads to it',
+        RAISE EXCEPTION 'role % is a member of %, directly or through another role: a backup role belongs to no role but pg_read_all_data, pg_read_all_stats, pg_stat_scan_tables, and pg_monitor; revoke the grant that leads to it',
             backup_user, strong;
+    END IF;
+    -- PUBLIC's CREATE on the database would let the backup role create
+    -- schemas. Its TEMPORARY stays: temporary tables last one session and
+    -- no one else sees them.
+    IF EXISTS (
+        SELECT 1 FROM pg_database d
+        CROSS JOIN LATERAL aclexplode(d.datacl) acl
+        WHERE d.datname = current_database()
+            AND acl.grantee = 0
+            AND acl.privilege_type = 'CREATE'
+    ) THEN
+        RAISE EXCEPTION 'PUBLIC holds CREATE on database %: revoke it with REVOKE CREATE ON DATABASE % FROM PUBLIC',
+            current_database(), current_database();
     END IF;
     -- Every role holds what PUBLIC holds. PUBLIC must not write a table or
     -- move a sequence in public.
@@ -164,7 +185,8 @@ BEGIN
     END IF;
 
     -- Start from nothing, so running this again removes any wider grant,
-    -- on the database itself too (CREATE, TEMPORARY).
+    -- on the database itself too (CREATE, TEMPORARY granted to the role).
+    -- TEMPORARY that PUBLIC holds by default remains, which is harmless.
     EXECUTE format('REVOKE ALL ON DATABASE %I FROM %I', current_database(), backup_user);
     EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), backup_user);
     EXECUTE format('REVOKE ALL ON SCHEMA public FROM %I', backup_user);

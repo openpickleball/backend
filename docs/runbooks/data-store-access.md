@@ -100,6 +100,8 @@ FROM pg_roles WHERE rolname IN ('open', 'open_app', 'open_backup');
 SELECT pg_has_role('open_app', 'open', 'MEMBER'), pg_has_role('open_backup', 'open', 'MEMBER');
 SELECT DISTINCT privilege_type FROM information_schema.role_table_grants
 WHERE grantee = 'open_backup';
+SELECT r.rolname FROM pg_roles r
+WHERE r.oid <> 'open_backup'::regrole AND pg_has_role('open_backup', r.oid, 'MEMBER');
 SELECT tableowner, count(*) FROM pg_tables WHERE schemaname = 'public' GROUP BY tableowner;
 SELECT privilege_type FROM information_schema.role_table_grants
 WHERE grantee = 'open_app' AND table_name = 'audit_auditevent' ORDER BY 1;
@@ -107,10 +109,11 @@ WHERE grantee = 'open_app' AND table_name = 'audit_auditevent' ORDER BY 1;
 
 Expect:
 
-- `rolsuper` and `rolbypassrls` false for all three. Neither `open_app` nor `open_backup` has `rolcreaterole` or `rolcreatedb`, and `open_backup` has no `rolreplication`; if DigitalOcean gave any, remove it as `doadmin` (`ALTER ROLE open_app NOCREATEROLE NOCREATEDB;`, and `ALTER ROLE open_backup NOCREATEROLE NOCREATEDB NOREPLICATION;`). The backup grants file refuses `open_backup` with any of them, and refuses it as a member of any role but a predefined `pg_*` one.
+- `rolsuper` and `rolbypassrls` false for all three. Neither `open_app` nor `open_backup` has `rolcreaterole` or `rolcreatedb`, and `open_backup` has no `rolreplication`; if DigitalOcean gave any, remove it as `doadmin` (`ALTER ROLE open_app NOCREATEROLE NOCREATEDB;`, and `ALTER ROLE open_backup NOCREATEROLE NOCREATEDB NOREPLICATION;`). The backup grants file refuses `open_backup` with any of them.
 - `open_backup` has `rolconnlimit` 2 and `default_transaction_read_only=on` in `rolconfig`.
 - Both `pg_has_role` false: neither user may act as the owner.
 - Only `SELECT` for `open_backup`.
+- No rows from the membership query, or only `pg_read_all_data`, `pg_read_all_stats`, `pg_stat_scan_tables`, `pg_monitor`, and `pg_read_all_settings`. The backup grants file refuses any other membership, such as `open_app`, `pg_signal_backend`, or `pg_maintain`: revoke it as `doadmin`.
 - Every table owned by `open`.
 - Only `INSERT` and `SELECT` on `audit_auditevent`.
 
