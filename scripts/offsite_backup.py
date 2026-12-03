@@ -39,8 +39,9 @@ Settings:
 - BACKUP_HEARTBEAT_URL, BACKUP_HEARTBEAT_FAIL_URL: optional check-in URLs,
   such as a Sentry cron monitor's.
 
-Logs name the steps, the object key, and the size, never a setting's
-value or a URL.
+Logs name the steps, the object key, and the size. They never hold a
+password, a key, or a URL with credentials. pg_dump's own errors, which
+reach the log, can name the database's host, port, user, and database.
 """
 
 from __future__ import annotations

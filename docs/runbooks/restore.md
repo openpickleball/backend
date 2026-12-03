@@ -7,25 +7,28 @@ How to get production's database back, and how to drill it (issue #67, ADR 0089)
 
 Never restore over the live database. Every restore below goes to a new cluster or a new, empty database, and the drill script refuses a database that already has tables.
 
-Never paste a password, a connection string, the age identity, or any row of data into an issue, a pull request, or a chat. Restored data is production's personal data: keep it in the throwaway cluster, and delete that cluster when the drill or the recovery is done.
+Never paste a password, a connection string, the age identity, or any row of data into an issue, a pull request, or a chat. That includes `pg_restore`'s own errors: a failed `COPY` prints a `CONTEXT` line that can quote a row. Summarize an error in your own words instead. Restored data is production's personal data: keep it in the throwaway cluster, and delete that cluster when the drill or the recovery is done.
 
 ## Deleted Accounts
 
-A backup is never restored to bring a deleted Account back (ADR 0048). A restore to a point before an Account deletion brings that Account's personal data back, so after any restore that becomes production, run every deletion made after the restore point again. The audit log of the database that is being replaced lists them (`account.delete` events). A backup taken before a deletion still holds the data until it ages out: seven days for managed backups, 29 days for the off-platform copy (ADR 0009).
+A backup is never restored to bring a deleted Account back (ADR 0048). A restore to a point before an Account deletion brings that Account's personal data back, so after any restore that becomes production, run every deletion made after the restore point again. The audit log of the database that is being replaced lists them (`account.delete` events).
+
+When that database is lost, which is the off-platform copy's main case, its audit log is lost with it, and the deletions made after the copy cannot be listed from the restored data. This is an accepted limit (ADR 0089): up to one day of deletions, the time since the last daily copy, may come back unnoticed. Try first to get the list some other way: if production's team still exists, fork the lost cluster's own managed backups or point-in-time recovery to a new cluster (section 1) and read its `account.delete` events since the copy's time. A backup taken before a deletion still holds the data until it ages out: seven days for managed backups, 29 days for the off-platform copy (ADR 0009).
 
 ## What a restore needs
 
-- A machine in production's trusted sources (`docs/runbooks/data-store-access.md`, section 1), with `doctl`, `psql`, and a `pg_restore` at least as new as the backup image's `pg_dump` (18). Add your address as a trusted source for the task, and remove it after.
+- A machine in production's trusted sources (`docs/runbooks/data-store-access.md`, section 1), with `doctl`, `psql`, and a `pg_restore` at least as new as the backup image's `pg_dump` (18). Add your address as a trusted source for the task, and remove it after. Unset every `PG*` variable in your shell first: libpq reads them, so the drill refuses to run while one is set.
+- The throwaway cluster's CA certificate, for `sslmode=verify-full`. The drill moves decrypted personal data, so it refuses a target off your machine without `sslmode=verify-full` and `sslrootcert`. Get it with `doctl databases get-ca <throwaway-cluster-id> --format Certificate --no-header | base64 -d > ca.pem` (or the cluster's Overview page, Download CA certificate), and check that the file starts with `-----BEGIN CERTIFICATE-----`. That doctl prints it base64-encoded is unchecked.
 - A checkout of this repository at the commit production runs, with `uv sync` done, for `check_restore`.
 - For the off-platform copy: the age identity (the private key), which the owner keeps offline, apart from both DigitalOcean accounts, and read access to the backup bucket.
-- To serve from the restored database: the `FIELD_ENCRYPTION_KEYS` in use when the backup was taken (ADR 0046). Encrypted fields stay encrypted in every backup.
+- The `FIELD_ENCRYPTION_KEYS` in use when the backup was taken (ADR 0046). Encrypted fields stay encrypted in every backup, and without those keys a restore cannot read them. So after a key rotation, keep each retired key offline, apart from both DigitalOcean accounts, until the last backup that needs it has expired, 30 days after the key left `FIELD_ENCRYPTION_KEYS`, then destroy it (ADR 0089).
 
 ## 1. Point-in-time recovery or the latest managed backup
 
 List the backups:
 
 ```bash
-doctl databases backups list <pg-cluster-id>
+doctl databases backups <pg-cluster-id>
 ```
 
 Fork the cluster to a new one, at a time inside the last seven days (UTC), or leave out `--restore-from-timestamp` for the latest backup:
@@ -36,11 +39,13 @@ doctl databases fork open-restore-<yyyymmdd> --restore-from-cluster-id <pg-clust
 
 DigitalOcean does not document whether the new cluster keeps the users (`open_app`, `open_backup`), the pool (`open-pool`), and the trusted sources. Check each with `doctl databases user list`, `doctl databases pool list`, and `doctl databases firewalls list` on the new cluster, and recreate what is missing as `docs/runbooks/data-store-access.md` describes. A restored cluster has new passwords only for users it recreates.
 
-Then check it, from the checkout, with the new cluster's connection string as `open`:
+Then check it, from the checkout, with the new cluster's connection string as `open`, its `sslmode` changed to `verify-full` and its CA certificate added (see What a restore needs):
 
 ```bash
-RESTORE_DATABASE_URL='<the new cluster's connection string, as open>' uv run python scripts/restore_drill.py check --nonempty accounts_user --nonempty audit_auditevent
+RESTORE_DATABASE_URL='postgresql://open:<password>@<new cluster host>:25060/open?sslmode=verify-full&sslrootcert=<path to ca.pem>' uv run python scripts/restore_drill.py check --nonempty accounts_user --nonempty audit_auditevent
 ```
+
+Drop a `--nonempty` for a table that is empty in production too: before the first players, `accounts_user` and `audit_auditevent` may have no rows, and the check would fail.
 
 ## 2. The off-platform copy
 
@@ -49,10 +54,10 @@ Download a copy from the backup bucket with any S3 client, for example `s3cmd ge
 Create a new, empty cluster (a size that fits the dump), or a new database on a throwaway cluster, and add your address as its trusted source. Then restore and check:
 
 ```bash
-RESTORE_DATABASE_URL='<the empty database's connection string, as its owner>' uv run python scripts/restore_drill.py restore --identity <age identity file> --nonempty accounts_user --nonempty audit_auditevent open-20261203T031700Z.dump.age
+RESTORE_DATABASE_URL='postgresql://<owner>:<password>@<throwaway host>:25060/<empty database>?sslmode=verify-full&sslrootcert=<path to ca.pem>' uv run python scripts/restore_drill.py restore --identity <age identity file> --nonempty accounts_user --nonempty audit_auditevent open-20261203T031700Z.dump.age
 ```
 
-The script refuses a database that already has a table in schema `public`. It pipes `age --decrypt` into `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction`, so the plain dump never touches disk, then runs `manage.py check_restore` against the database. It prints how long the restore, the check, and the whole run took.
+The script refuses a database that already has a table in schema `public`. It pipes `age --decrypt` into `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction`, so the plain dump never touches disk, then runs `manage.py check_restore` against the database. It prints how long the restore, the check, and the whole run took. A loopback target (`localhost`, `127.0.0.1`) may leave out `sslmode`.
 
 `--no-owner` makes the restoring user own every table, and `--no-privileges` restores no grants. To serve from this database, make `open` the restoring user (or `ALTER DATABASE <name> OWNER TO open` and reassign the tables), then create `open_app` and `open_backup` and run both grants files, as `docs/runbooks/data-store-access.md`, section 3, describes.
 
@@ -66,6 +71,14 @@ The script refuses a database that already has a table in schema `public`. It pi
 - **nonempty TABLE**: each table named with `--nonempty` has a row.
 
 It prints each table's row count, never a row. Compare the counts with the same command run against production as `open`, to see that nothing is missing.
+
+`check_restore` does not decrypt anything, so it cannot tell whether the encrypted fields can be read. To check that, run `reencrypt_fields` against the restored database with the keys of the backup's time (ADR 0046). It decrypts every encrypted value and writes it back with the newest key, which is fine on a throwaway database, and it stops, naming the model and row id, at a value no key decrypts:
+
+```bash
+DATABASE_URL='<the same URL as RESTORE_DATABASE_URL>' DIRECT_DATABASE_URL= FIELD_ENCRYPTION_KEYS='<the keys of the backup's time, newest first>' uv run python manage.py reencrypt_fields
+```
+
+Expect it to finish and print counts. Run it only against a throwaway database, never production.
 
 ## 4. Point the app at a restored cluster
 
@@ -85,7 +98,8 @@ Run both drills before the first players (#68), and again every three months, af
 
 1. Point-in-time recovery: section 1, to a time an hour ago, then `restore_drill.py check`.
 2. The off-platform copy: section 2, with the newest copy, then the check.
-3. Delete each throwaway cluster, remove your trusted source, and delete the downloaded file.
-4. Record on #67, as a comment: the date, which drill, the backup's date, the cluster size, the times the script printed, and whether every check passed. Record no data, no counts that could identify a player, and no connection string.
+3. On one of the two restored databases, run `reencrypt_fields` with the keys of the backup's time (section 3), and expect it to finish.
+4. Delete each throwaway cluster, remove your trusted source, and delete the downloaded file.
+5. Record on #67, as a comment: the date, which drill, the backup's date, the cluster size, the times the script printed, and whether every check passed. Record no data, no counts that could identify a player, and no connection string.
 
 Recovery times measured: none yet. The first drill records them here.

@@ -64,7 +64,7 @@ ADR 0009 says logs are kept 30 days. DigitalOcean's docs say App Platform keeps 
 
 ### Data store access
 
-Who may reach the Postgres and Valkey clusters, TLS, the two database users and their grants, two-factor authentication on the DigitalOcean team, and the secret scan are in [Data store access](runbooks/data-store-access.md), with a check for each. Repeat those checks after any change to a cluster or the app.
+Who may reach the Postgres and Valkey clusters, TLS, the three database users (`open`, `open_app`, and the backup user `open_backup`) and their grants, two-factor authentication on the DigitalOcean team, and the secret scan are in [Data store access](runbooks/data-store-access.md), with a check for each. Repeat those checks after any change to a cluster or the app.
 
 ### Backups and restore
 

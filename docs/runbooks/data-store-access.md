@@ -17,7 +17,7 @@ doctl databases firewalls append <pg-cluster-id> --rule ip_addr:<backup-app-ip-1
 doctl databases firewalls append <pg-cluster-id> --rule ip_addr:<backup-app-ip-2>
 ```
 
-The backup app's addresses are on its Settings page in the backup account, or in `doctl apps get <backup-app-id>` run there, once `egress: type: DEDICATED_IP` is deployed. That a trusted source accepts them is documented by DigitalOcean but unchecked here: the first backup run shows it.
+Read the backup app's two addresses in the backup account once `egress: type: DEDICATED_IP` is deployed. Where DigitalOcean shows them (the app's Settings page, or `doctl apps get <backup-app-id>`) is unchecked. DigitalOcean's App Platform limits page says dedicated egress addresses can be added to a database's trusted sources, in a passage about Kafka; for Postgres this is unchecked: the first backup run shows it.
 
 Check them:
 
