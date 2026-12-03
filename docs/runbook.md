@@ -49,7 +49,18 @@ A check that fails shows "unavailable". The reason is in the web logs as `Operat
 
 ### 5. Alerts
 
-Alerts on App Platform metrics and failed deploys are pending (#66). Until they land, nobody is paged: check the Deploy workflow's run, Sentry's Crons, and the Operations page after each deploy, and set alerts for the cron monitors in Sentry.
+App Platform alerts (`.do/production.yaml`, ADR 0088):
+
+- `DEPLOYMENT_FAILED`: a deploy did not go live. Read the deploy's logs on the Activity tab, then see [Roll back a deploy](#roll-back-a-deploy).
+- `DOMAIN_FAILED`: `api.openpb.org` or `app.openpb.org` failed its DNS or certificate check. Check the app's Settings, Domains, and the CNAME at the DNS provider (README, [Domains](../README.md#domains)).
+- `CPU_UTILIZATION` or `MEM_UTILIZATION` above 80% for five minutes on `web`, `worker`, or `beat`: check that component's Insights and runtime logs (step 2). Memory that climbs and stays high is the usual cause of a restart.
+- `RESTART_COUNT` above 0 in five minutes: the component restarted. On `web` that can be a failed liveness check. On any component it can be an out-of-memory kill. Repeated restarts mean a loop.
+
+The alerts go to the destinations the owner set with doctl (README, [After the app exists](../README.md#after-the-app-exists)). DigitalOcean documents that an alert with no destinations emails the team's default address; this is unchecked here, so the owner sets destinations. Each email must belong to a DigitalOcean team member with access to the app. `doctl apps list-alerts <app-id> --format ID,Spec.Rule,ComponentName,Emails,SlackWebhooks` shows each alert's destinations. That shows the setting, not delivery: the first real alert confirms delivery, and until one arrives treat delivery as unconfirmed. Run it again after any spec update: whether an update keeps the destinations is unchecked. The alerts do not cover stopped scheduled work: set alerts for the cron monitors in Sentry, and check the Operations page after each deploy.
+
+### Log retention
+
+ADR 0009 says logs are kept 30 days. DigitalOcean's docs say App Platform keeps runtime logs only when they are forwarded to an external provider, and keeps build and deploy logs 90 days. Check what the app keeps in the console. If runtime logs are not kept 30 days, forward them to a provider that keeps them 30 days and no longer, or change ADR 0009. Logs are meant to hold no personal data either way (ADR 0009, step 2).
 
 ### Roll back a deploy
 
@@ -64,6 +75,7 @@ To roll back, run Deploy by hand from the earlier tag. It runs that tag's own wo
 ### Common causes
 
 - Readiness fails on `database`: the managed Postgres cluster or its pool (`open-pool`) is down or full. Check the cluster in the DigitalOcean console.
+- Readiness fails on `database` with `QueryCanceled` in the log: the check's query ran past its 2 second bound (ADR 0088), so Postgres is up but slow. Check the cluster's CPU, connections, and long-running queries.
 - Readiness fails on `cache`: the managed Valkey cluster is down. The broker is the same Valkey, so tasks stop too.
 - The heartbeat is late but the web is fine: the `worker` or `beat` component stopped or is restarting. Check its Insights and runtime logs.
 - Tasks wait in a queue with "no worker": the worker runs without that queue in its `-Q` list, or is not running.

@@ -207,6 +207,7 @@ def test_spec_has_exactly_the_components() -> None:
         "databases",
         "domains",
         "ingress",
+        "alerts",
     }
 
 
@@ -507,3 +508,87 @@ def test_allowed_hosts_are_the_two_hosts_and_no_origin_is_trusted() -> None:
     # Same-origin requests need no trusted origin, and a listed host
     # would pass the origin check on the other host (ADR 0063).
     assert "CSRF_TRUSTED_ORIGINS" not in envs
+
+
+# Alerts (issue #66, ADR 0088)
+
+COMPONENT_ALERTS = [
+    {
+        "rule": "CPU_UTILIZATION",
+        "operator": "GREATER_THAN",
+        "value": 80,
+        "window": "FIVE_MINUTES",
+    },
+    {
+        "rule": "MEM_UTILIZATION",
+        "operator": "GREATER_THAN",
+        "value": 80,
+        "window": "FIVE_MINUTES",
+    },
+    {
+        "rule": "RESTART_COUNT",
+        "operator": "GREATER_THAN",
+        "value": 0,
+        "window": "FIVE_MINUTES",
+    },
+]
+
+
+def test_a_failed_deploy_or_domain_raises_an_app_alert() -> None:
+    # DigitalOcean documents both as a new app's defaults. A list in the
+    # spec is expected, unchecked, to replace them, so both are listed.
+    assert _spec()["alerts"] == [
+        {"rule": "DEPLOYMENT_FAILED"},
+        {"rule": "DOMAIN_FAILED"},
+    ]
+
+
+def test_web_worker_and_beat_alert_on_cpu_memory_and_restarts() -> None:
+    spec = _spec()
+
+    for name in ("web", "worker", "beat"):
+        component = _one(_components(spec), name)
+        assert component["alerts"] == COMPONENT_ALERTS, name
+    assert "alerts" not in _one(spec["jobs"], "migrate")
+
+
+def _all_alerts(spec: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        *spec.get("alerts", []),
+        *(alert for c in _components(spec) for alert in c.get("alerts", [])),
+    ]
+
+
+def test_no_alert_names_a_destination() -> None:
+    # Emails and webhook URLs never go in this public file. The owner
+    # sets destinations with doctl (README, "After the app exists").
+    alerts = _all_alerts(_spec())
+
+    assert alerts
+    for alert in alerts:
+        assert "destinations" not in alert, alert
+    for value in _strings(alerts):
+        assert "@" not in value, value
+        assert "://" not in value, value
+
+
+DESTINATION_KEYS = {"destinations", "emails", "slack_webhooks"}
+
+
+def _keys(node: object) -> list[str]:
+    if isinstance(node, dict):
+        return [*node, *(k for value in node.values() for k in _keys(value))]
+    if isinstance(node, list):
+        return [k for item in node for k in _keys(item)]
+    return []
+
+
+def test_the_spec_names_no_alert_destination_at_any_depth() -> None:
+    assert not DESTINATION_KEYS & set(_keys(_spec()))
+
+
+def test_the_only_email_in_the_spec_is_the_sender() -> None:
+    text = SPEC_PATH.read_text()
+
+    emails = re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", text)
+    assert emails == ["noreply@mail.openpb.org"]

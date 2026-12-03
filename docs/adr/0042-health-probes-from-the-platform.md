@@ -1,6 +1,7 @@
 # 0042. Health probes from the platform
 
 - Status: Proposed
+- Amended by: [ADR 0088](0088-readiness-query-bound-and-app-platform-alerts.md) (the readiness query runs under a 2 second `SET LOCAL statement_timeout`; a wait in the pool's queue is still bounded only by the pool)
 - Date: 2026-11-25
 
 ## Context

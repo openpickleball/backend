@@ -235,6 +235,24 @@ def test_main_pin_reads_the_repository_yaml_spec(
     assert all(image == PINNED for image in _images(written).values())
 
 
+def test_main_pin_keeps_the_repository_alerts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = tmp_path / "pinned.json"
+
+    code, _, _ = _run(
+        ["pin", "--digest", DIGEST, "--output", str(output), str(SPEC_PATH)], capsys
+    )
+
+    assert code == 0
+    written = json.loads(output.read_text(encoding="utf-8"))
+    repo = yaml.safe_load(SPEC_PATH.read_text(encoding="utf-8"))
+    assert written["alerts"] == repo["alerts"]
+    for kind in ("services", "workers"):
+        for pinned, original in zip(written[kind], repo[kind], strict=True):
+            assert pinned["alerts"] == original["alerts"], original["name"]
+
+
 @pytest.mark.parametrize(
     ("content", "suffix"),
     [("{not json", ".json"), ("[1, 2]", ".json"), (": : :", ".yaml")],
