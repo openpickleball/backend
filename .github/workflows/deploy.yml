@@ -87,7 +87,7 @@ jobs:
             fi
             if ! grep -Eqi 'not found|manifest unknown|name unknown' "$errors"; then
               cat "$errors" >&2
-              echo "::error::Could not read $IMAGE:$COMMIT. Check that this workflow can read the package on GHCR."
+              echo "::error::Could not read $IMAGE:$COMMIT. On the first release this is expected until the first Publish image run finishes: rerun Deploy once it has. Otherwise check that this workflow can read the package on GHCR."
               exit 1
             fi
             echo "Waiting for $IMAGE:$COMMIT ($attempt of 60)."
@@ -145,8 +145,9 @@ jobs:
     environment: production
     # One deploy at a time, and none is cancelled midway. Set here, not on
     # the workflow, so a run that deploys nothing never takes the slot.
-    # GitHub keeps one pending job: a newer one replaces an older one
-    # waiting, so reject a run waiting for approval before a rollback.
+    # A job waiting for approval holds the group, and only one more job
+    # waits behind it: a newer waiting job cancels an older waiting one,
+    # never the one waiting for approval or running.
     concurrency:
       group: deploy-production
       cancel-in-progress: false

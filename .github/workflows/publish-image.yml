@@ -83,11 +83,20 @@ jobs:
               echo "::error::The existing image has no readable digest."
               exit 1
             fi
-            if ! gh attestation verify "oci://$IMAGE@$digest" \
+            # Built by this workflow on main, for this commit (the revision
+            # label it sets), the same checks Deploy makes.
+            revision=""
+            if gh attestation verify "oci://$IMAGE@$digest" \
                 --repo openpickleball/backend \
                 --signer-workflow openpickleball/backend/.github/workflows/publish-image.yml \
                 --source-ref refs/heads/main > /dev/null; then
-              echo "::error::The image tagged with this commit was not built by this workflow on main."
+              revision=$(docker buildx imagetools inspect "$IMAGE@$digest" \
+                --format '{{json .Image}}' \
+                | jq -r 'if has("config") then . else [.[]][0] end
+                  | .config.Labels["org.opencontainers.image.revision"]')
+            fi
+            if [[ "$revision" != "$COMMIT" ]]; then
+              echo "::error::The image tagged with this commit was not built by this workflow on main for this commit, or an earlier run's attest step failed. To recover, delete that package version in GHCR, then rerun Publish image."
               exit 1
             fi
             echo "Already published: $IMAGE:$COMMIT ($digest). Nothing pushed." \
@@ -115,8 +124,11 @@ jobs:
         if: steps.existing.outputs.digest == ''
         run: |
           docker push "$IMAGE:$COMMIT"
-          digest=$(docker buildx imagetools inspect "$IMAGE:$COMMIT" \
-            --format '{{json .Manifest}}' | jq -r .digest)
+          # The digest of the image this job pushed, from the local image.
+          # The tag is never read back from GHCR here: anything that can
+          # write packages could move it before the attest step.
+          digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
+            "$IMAGE:$COMMIT" | awk -F@ -v image="$IMAGE" '$1 == image && !found { print $2; found = 1 }')
           if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
             echo "::error::The pushed image has no readable digest."
             exit 1
