@@ -17,9 +17,12 @@ from django.db import connection
 from scripts import restore_drill as drill
 
 PASSWORD = "not-a-real-restore-pw-MARKER"
+# Any existing file: the drill checks that sslrootcert exists, and the
+# fakes never read it.
+CA_FILE = str(Path(__file__).resolve())
 URL = (
     f"postgresql://open:{PASSWORD}@restore.example.org:25060/open"
-    "?sslmode=verify-full&sslrootcert=/made/up/ca.pem"
+    f"?sslmode=verify-full&sslrootcert={CA_FILE}"
 )
 ENVIRON = {"RESTORE_DATABASE_URL": URL, "PATH": "/usr/bin", "HOME": "/h"}
 
@@ -120,7 +123,7 @@ def test_restore_decrypts_into_pg_restore_then_checks(
     assert env["PGUSER"] == "open"
     assert env["PGPASSWORD"] == PASSWORD
     assert env["PGSSLMODE"] == "verify-full"
-    assert env["PGSSLROOTCERT"] == "/made/up/ca.pem"
+    assert env["PGSSLROOTCERT"] == CA_FILE
     assert "PGPASSWORD" not in age_kwargs["env"]
     assert check == [
         drill.PYTHON,
