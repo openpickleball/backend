@@ -19,8 +19,11 @@ live database. `check` runs only the checks, for a cluster restored by
 point-in-time recovery.
 
 The target's URL comes from RESTORE_DATABASE_URL, never the command line,
-and reaches pg_restore through PG* variables. A host other than localhost
-or a loopback address needs sslmode require, verify-ca, or verify-full.
+and reaches pg_restore through PG* variables. The drill refuses to run
+while any PG* variable is already set, since libpq would read it. A host
+other than localhost or a loopback address needs sslmode=verify-full and
+sslrootcert: the drill moves decrypted personal data. A repeated query
+option and a database name with = are refused.
 It prints how long each step took and the total, never the URL.
 """
 
@@ -91,17 +94,29 @@ def target_from(environ: Mapping[str, str]) -> Target:
     name = urllib.parse.unquote(parts.path.removeprefix("/"))
     if not name or "/" in name:
         raise DrillError(f"{URL_VARIABLE} must name exactly one database")
+    if "=" in name:
+        # pg_restore --dbname reads a name with = as a connection string.
+        raise DrillError(f"{URL_VARIABLE} database name must not contain =")
     found: dict[str, str] = {}
     for key, value in options:
         if key not in ALLOWED_OPTIONS:
             raise DrillError(f"{URL_VARIABLE} may set only sslmode and sslrootcert")
+        if key in found:
+            # Django keeps the first of a repeated option; refuse instead.
+            raise DrillError(f"{URL_VARIABLE} sets {key} more than once")
         found[key] = value
     if "sslmode" in found and found["sslmode"] not in TLS_MODES:
         raise DrillError(
             f"{URL_VARIABLE} sslmode must be require, verify-ca, or verify-full"
         )
-    if not _is_loopback(parts.hostname) and "sslmode" not in found:
-        raise DrillError(f"{URL_VARIABLE} needs sslmode for a host off this machine")
+    if not _is_loopback(parts.hostname) and (
+        found.get("sslmode") != "verify-full" or not found.get("sslrootcert")
+    ):
+        # The drill moves decrypted personal data: verify the server.
+        raise DrillError(
+            f"{URL_VARIABLE} needs sslmode=verify-full and sslrootcert for a host "
+            "off this machine"
+        )
     return Target(
         host=parts.hostname,
         port=port,
@@ -218,9 +233,28 @@ def restore(
         )
 
 
-def check(target: Target, nonempty: list[str], popen: Popen) -> None:
+def refuse_libpq_variables(environ: Mapping[str, str]) -> None:
+    """Refuse to run while a PG* variable is set: libpq would read it.
+
+    PGHOSTADDR, PGSERVICE, PGOPTIONS, and the rest can send a connection
+    to another server than the URL names. The error names the variable,
+    never its value.
+    """
+    names = sorted(
+        name for name, value in environ.items() if name.startswith("PG") and value
+    )
+    if names:
+        raise DrillError(
+            f"unset {', '.join(names)}: libpq reads it, and the target must come "
+            f"from {URL_VARIABLE} alone"
+        )
+
+
+def check(
+    target: Target, nonempty: list[str], popen: Popen, base: Mapping[str, str]
+) -> None:
     env = {
-        **os.environ,
+        **base,
         "DATABASE_URL": target.url,
         # No pooled mode: the checks read the target directly.
         "DIRECT_DATABASE_URL": "",
@@ -259,6 +293,7 @@ def main(
     env = os.environ if environ is None else environ
     started = time.monotonic()
     try:
+        refuse_libpq_variables(env)
         target = target_from(env)
         if args.command == "restore":
             if not args.dump.is_file():
@@ -274,7 +309,7 @@ def main(
             restore(target, args.dump, args.identity, popen, env)
             print(f"decrypt and restore: {_seconds(step)}")
         step = time.monotonic()
-        check(target, args.nonempty, popen)
+        check(target, args.nonempty, popen, env)
         print(f"check: {_seconds(step)}")
     except (DrillError, psycopg.Error, OSError) as error:
         message = (
