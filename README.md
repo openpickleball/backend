@@ -84,6 +84,9 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `DATABASE_URL` | Postgres, or its connection pool in transaction mode (ADR 0038). With `DJANGO_DEBUG` off and a host other than `localhost` or a loopback IP, needs a password and `sslmode=require` (ADR 0087). | yes | yes | `postgres://open_app:<password>@<host>:25061/open-pool?sslmode=require` | bound |
 | `DIRECT_DATABASE_URL` | The database itself when `DATABASE_URL` is a pool; `migrate` uses it. Empty means no pool. Same TLS and password rule as `DATABASE_URL`. | no | yes | `postgres://open:<password>@<host>:25060/open?sslmode=require` | bound |
 | `REDIS_URL` | Valkey: the cache and the Celery broker (ADR 0006). `rediss://` for TLS. With `DJANGO_DEBUG` off and a host other than `localhost` or a loopback IP, needs `rediss://` and a password (ADR 0087). | yes | yes | `rediss://default:<password>@<host>:6379/0` | bound |
+| `PGHOSTADDR` | libpq's own; must stay unset with `DJANGO_DEBUG` off, since it reroutes `DATABASE_URL` (ADR 0087). | no | no | (unset) | never |
+| `PGSERVICE` | libpq's own; must stay unset with `DJANGO_DEBUG` off, since it reroutes `DATABASE_URL` (ADR 0087). | no | no | (unset) | never |
+| `PGSERVICEFILE` | libpq's own; must stay unset with `DJANGO_DEBUG` off, since it reroutes `DATABASE_URL` (ADR 0087). | no | no | (unset) | never |
 | `CELERY_BROKER_URL` | Must stay unset: Celery uses `REDIS_URL`. | no | no | (unset) | never |
 | `CELERY_BROKER_READ_URL` | Must stay unset: Celery uses `REDIS_URL`. | no | no | (unset) | never |
 | `CELERY_BROKER_WRITE_URL` | Must stay unset: Celery uses `REDIS_URL`. | no | no | (unset) | never |

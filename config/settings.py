@@ -19,7 +19,7 @@ import ssl
 import warnings
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import django_stubs_ext
 import environ
@@ -360,6 +360,11 @@ _DATABASE_HOST_OPTIONS = ("host", "hostaddr", "service")
 # them case-sensitively.
 _DATABASE_TLS_MODES = ("require", "verify-ca", "verify-full")
 
+# A libpq option name: lowercase letters and underscores. django-environ
+# keeps a padded name ("sslmode ") apart from the plain one, so a padded
+# name could slip past the checks below while libpq still reads it.
+_DATABASE_OPTION_NAME = re.compile(r"[a-z_]+")
+
 
 def _require_database_tls(config: dict[str, object], name: str) -> None:
     """With DEBUG off, refuse a database URL without TLS or a password.
@@ -372,6 +377,14 @@ def _require_database_tls(config: dict[str, object], name: str) -> None:
     options = config.get("OPTIONS")
     if not isinstance(options, dict):
         options = {}
+    if not all(
+        isinstance(key, str) and _DATABASE_OPTION_NAME.fullmatch(key) for key in options
+    ):
+        raise ImproperlyConfigured(
+            f"{name} has a query option whose name is not a plain lowercase "
+            "option name (letters and underscores, no spaces). Fix the query "
+            f"in {name} (see ADR 0087)."
+        )
     for option in _DATABASE_HOST_OPTIONS:
         if option in options:
             raise ImproperlyConfigured(
@@ -380,7 +393,7 @@ def _require_database_tls(config: dict[str, object], name: str) -> None:
             )
     if _is_loopback(str(config.get("HOST") or "")):
         return
-    if not config.get("PASSWORD"):
+    if not str(config.get("PASSWORD") or "").strip():
         raise ImproperlyConfigured(
             f"{name} has no password. With DEBUG off, a database that is not "
             "on localhost needs one (see ADR 0087)."
@@ -407,7 +420,7 @@ def _require_redis_tls(url: str) -> None:
             "REDIS_URL does not use TLS. With DEBUG off, a Valkey that is not "
             "on localhost needs a rediss:// URL (see ADR 0087)."
         )
-    if not parts.password:
+    if not unquote(parts.password or "").strip():
         raise ImproperlyConfigured(
             "REDIS_URL has no password. With DEBUG off, a Valkey that is not "
             "on localhost needs one (see ADR 0087)."
@@ -727,6 +740,19 @@ for _name in (
 # SECURITY WARNING: don't run with debug turned on in production!
 # Off unless DJANGO_DEBUG is a true value.
 DEBUG = environ.Env.parse_value(_raw("DJANGO_DEBUG"), bool)
+
+# libpq reads these from the environment, and each can send a connection
+# somewhere other than the URL's host, past the TLS check below (ADR
+# 0087). With DEBUG off they are refused. The error names the variable,
+# never its value.
+if not DEBUG:
+    for _name in ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE"):
+        if _raw(_name):
+            raise ImproperlyConfigured(
+                f"Unset the {_name} environment variable. With DEBUG off, the "
+                "database is named only by DATABASE_URL and DIRECT_DATABASE_URL "
+                "(see ADR 0087)."
+            )
 
 # SECURITY WARNING: keep the secret key used in production secret!
 # With DEBUG on and no key, a fixed development-only key is used. With
@@ -1114,8 +1140,14 @@ _POOLED_REFUSED_OPTIONS = ("prepare_threshold", "assume_role", "pool")
 
 if _direct_url:
     _pool_options = DATABASES["default"].get("OPTIONS")
+    # Compare stripped names: django-environ keeps a padded name apart.
+    _pool_option_names = (
+        {str(key).strip() for key in _pool_options}
+        if isinstance(_pool_options, dict)
+        else set()
+    )
     for _option in _POOLED_REFUSED_OPTIONS:
-        if isinstance(_pool_options, dict) and _option in _pool_options:
+        if _option in _pool_option_names:
             raise ImproperlyConfigured(
                 f"DATABASE_URL sets {_option}, which a pool in transaction "
                 "mode cannot serve. Remove it from DATABASE_URL (see ADR 0038)."
