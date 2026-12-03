@@ -115,6 +115,9 @@ def test_the_service_runs_the_wrapper_once_with_no_values() -> None:
         assert key not in service, key
     assert "docker.service" in unit["Unit"]["Requires"].split()
     assert "docker.service" in unit["Unit"]["After"].split()
+    assert "network-online.target" in unit["Unit"]["Wants"].split()
+    assert "network-online.target" in unit["Unit"]["After"].split()
+    assert service["TimeoutStartSec"] == "2h"
     assert "Install" not in unit
 
 
@@ -315,6 +318,9 @@ def test_setup_installs_security_updates_with_a_reboot_away_from_the_backup() ->
     assert "unattended-upgrades" in text
     assert 'APT::Periodic::Unattended-Upgrade "1";' in text
     assert 'Unattended-Upgrade::Automatic-Reboot "true";' in text
+    # The reboot time is in the system's time zone, so it means UTC only
+    # while setup.sh sets that.
+    assert "timedatectl set-timezone UTC" in _code_lines(SETUP)
     (time,) = re.findall(r'Automatic-Reboot-Time "(\d\d):(\d\d)";', text)
     assert int(time[0]) not in (2, 3, 4)
 
