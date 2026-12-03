@@ -14,6 +14,12 @@
 --   append-only, and the app user is not its owner, so it cannot disable
 --   the append-only trigger either.
 --
+-- It refuses to run as anyone but the database's owner, and refuses an
+-- app user that is missing, a superuser, bypasses row security, has
+-- CREATEROLE, or is a member of the owner, of a role that owns a table or
+-- function in public, or of pg_write_all_data. Each run starts from
+-- nothing, default privileges included, so a wider grant does not survive.
+--
 -- Run it as the owner, against the app's database, in two steps:
 --
 -- 1. Before the first deploy, once open_app exists and open owns the
@@ -41,8 +47,22 @@ DECLARE
     app_role regrole;
     owned text;
 BEGIN
-    -- Stop on a missing role, a role that can bypass every check, or a
-    -- role that owns something here (an owner skips grants and triggers).
+    -- Run only as the database's owner (the migration user). Another role,
+    -- such as doadmin, would only get warnings and would set default
+    -- privileges for itself, not for the role that runs migrate.
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_database
+        WHERE datname = current_database() AND datdba = current_user::regrole
+    ) THEN
+        RAISE EXCEPTION 'run this as the owner of database %: % does not own it',
+            current_database(), current_user;
+    END IF;
+
+    -- Stop on a missing role, or one that could get past the grants: a
+    -- superuser, a role that bypasses row security or creates roles, a
+    -- member of the owner, of a role that owns something in public (an
+    -- owner skips grants and can disable triggers), or of
+    -- pg_write_all_data.
     SELECT oid::regrole INTO app_role FROM pg_roles WHERE rolname = app_user;
     IF app_role IS NULL THEN
         RAISE EXCEPTION 'role % does not exist: create it first', app_user;
@@ -56,12 +76,33 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'role % is a superuser or bypasses row security', app_user;
     END IF;
-    SELECT c.relname INTO owned
-    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = 'public' AND c.relowner = app_role
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = app_user AND rolcreaterole) THEN
+        RAISE EXCEPTION 'role % has CREATEROLE: remove it with ALTER ROLE % NOCREATEROLE',
+            app_user, app_user;
+    END IF;
+    IF pg_has_role(app_role, current_user::regrole, 'MEMBER') THEN
+        RAISE EXCEPTION 'role % is a member of the owner %: revoke that membership',
+            app_user, current_user;
+    END IF;
+    IF to_regrole('pg_write_all_data') IS NOT NULL
+        AND pg_has_role(app_role, to_regrole('pg_write_all_data'), 'MEMBER') THEN
+        RAISE EXCEPTION 'role % is a member of pg_write_all_data: revoke that membership',
+            app_user;
+    END IF;
+    SELECT owned_name INTO owned FROM (
+        SELECT c.relname::text AS owned_name, c.relowner AS owner
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+        UNION ALL
+        SELECT p.proname::text, p.proowner
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+    ) objects
+    WHERE pg_has_role(app_role, objects.owner, 'MEMBER')
     LIMIT 1;
     IF owned IS NOT NULL THEN
-        RAISE EXCEPTION 'role % owns %: make the owner own it first', app_user, owned;
+        RAISE EXCEPTION 'role % owns % (or is a member of its owner): make the owner own it first',
+            app_user, owned;
     END IF;
 
     EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), app_user);
@@ -70,6 +111,22 @@ BEGIN
     EXECUTE format('REVOKE ALL ON SCHEMA public FROM %I', app_user);
     EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %I', app_user);
     EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', app_user);
+    EXECUTE format(
+        'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON TABLES FROM %I',
+        current_user, app_user
+    );
+    EXECUTE format(
+        'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %I',
+        current_user, app_user
+    );
+    EXECUTE format(
+        'ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON TABLES FROM %I',
+        current_user, app_user
+    );
+    EXECUTE format(
+        'ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE ALL ON SEQUENCES FROM %I',
+        current_user, app_user
+    );
     -- Postgres 15 and later already keep CREATE on public from PUBLIC.
     REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 
