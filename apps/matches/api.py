@@ -121,6 +121,20 @@ references it) and a void through ``workflow.void_match``. A disputed
 match needs a reason and the Organizer level (``settles_dispute``, else
 409); any other match takes none (422 on ``body.reason``).
 
+``submit_partner_matches_bulk`` (``POST /api/v1/partner/matches/bulk``,
+``matches:write``, #72, ADR 0091) takes 1 to 100 matches (a 422 on
+``body.matches`` otherwise, before anything is read) and runs the
+single endpoint's steps for each, in request order, through
+``apps.matches.partner_submissions``: each item parsed on its own, each
+match recorded in its own transaction, never all or nothing, with one
+Submission Batch created with the first match that records and its
+notices scheduled once. It answers 200 with ``succeeded`` and ``failed``;
+each failure carries the single endpoint's error body
+(``config.api_errors.error_body``) under ``body.matches.<index>``. Rating
+work only runs after commit, through the ``match_confirmed`` receiver.
+The checks and records in ``submit_partner_match`` go through the same
+module (``submit_partner_submission``), so the two keep one order.
+
 No rule reads payment status: every player may submit and confirm every
 match (hard rule 7).
 """

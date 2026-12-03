@@ -665,10 +665,11 @@ def lookup_partner_ratings(
     also in a request with OPEN Codes only. These refusals never depend
     on the players.
 
-    Long platform player IDs may not fit in a GET request line, which
-    servers and proxies limit to about 4,000 bytes. Send them with
-    `POST /api/v1/partner/ratings/lookup` instead: the same lookup, with
-    the values in a JSON body.
+    The request line (method, path, query, and version) must fit in
+    8190 bytes, OPEN's server limit, or the server answers 414 before
+    the lookup runs. Long platform player IDs may not fit. Send them
+    with `POST /api/v1/partner/ratings/lookup` instead: the same lookup,
+    with the values in a JSON body.
     """
     return _lookup(
         request,

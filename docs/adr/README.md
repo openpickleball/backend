@@ -137,3 +137,4 @@ Add each record here when it merges.
 - [0088. A bound on the readiness query, and App Platform alerts](0088-readiness-query-bound-and-app-platform-alerts.md) (issue #66)
 - [0089. Off-platform backups by a pull model, and the restore drill](0089-off-platform-backups-pull-model.md) (issue #67)
 - [0090. Partner correction and void of its own matches](0090-partner-match-correction-and-void.md) (issue #33)
+- [0091. Partner bulk match submission](0091-partner-bulk-match-submission.md) (issue #72)

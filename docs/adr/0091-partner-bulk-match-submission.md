@@ -1,0 +1,43 @@
+# 0091. Partner bulk match submission
+
+- Status: Proposed
+- Date: 2026-12-03
+
+This answers issue #72. It amends ADR 0086 (the request line limit in front of the app).
+
+## Context
+
+Platforms that already send results in bulk to a standard external rating system want to send OPEN many matches in one request, with a list of the matches recorded and a list of those that failed (decisions F3 in #1). The single partner endpoint (#32, ADR 0085) fixes the per-match check order: the Event, the application's authority for it before any player is looked up, the players and Club, then `record_match()` in its own transaction. Several rules constrain a bulk path:
+
+- `record_match()` takes advisory locks that last until the outermost transaction ends, so a path that records several matches must record each in its own transaction (ADR 0011). An all-or-nothing mode is deferred (ADR 0036).
+- A batch path creates one Submission Batch and passes it for every match, so a moderator can void the request in one action (ADR 0032). A batch never confirms a pending match (ADR 0036). A large batch is flagged, not held (ADR 0049).
+- Every request body is limited to 2.5 MiB before Django reads it (ADR 0040).
+- A partner re-checks a request's matches with one GET of the match list by external ID, up to 100 values (ADR 0085). gunicorn's default request line limit, 4094 bytes, fits about 70 UUID-length IDs, and gunicorn answers a longer line with its own error before Django runs (noted on #72 and in ADR 0086).
+
+## Decision
+
+- **One operation.** `POST /api/v1/partner/matches/bulk` (`submit_partner_matches_bulk`), with `PartnerAuth` for `matches:write` and `partner_throttle` only: a bulk request counts once against the application's budget, like any other request.
+- **1 to 100 matches.** The body is `{"matches": [...]}`. An empty list or more than 100 is refused as a whole with a fixed-text 422 on `body.matches`, before any item, Event, or Player is read. The issue asked for 400; every other validation error, and the sibling caps of 100 on the match list's `external_id` filter and the rating lookup, are 422 (CLAUDE.md, API), so this one is too.
+- **Per match, never all or nothing.** Each item is parsed on its own (`MatchSubmissionIn.model_validate`), so a malformed item fails only itself, then checked in the single endpoint's order and recorded in its own transaction. Both endpoints share these steps in `apps.matches.partner_submissions` (`check_partner_submission`, `submit_partner_submission`), and `record_match()`'s own pre-write checks are one public function, `apps.matches.services.check_match_submission`, so the coming dry run (#296) can reuse both.
+- **One answer shape.** 200 with `succeeded` (`external_id` and the new match's OPEN Code) and `failed` (`SubmissionFailureOut`: the `external_id` when it passes the format's `external_id` rules, else null, and the error body the single endpoint returns for that match), both in request order. Body field paths are under `body.matches.<index>`; a duplicate's item keeps its `match` or `external_id` field. The bodies come from one pure function, `config.api_errors.error_body`, which the exception handlers use too, so the two endpoints cannot drift. The answer names no player.
+- **Duplicates.** A repeated `external_id`, from an earlier request or earlier in the same one, fails as `duplicate_match` and names the earlier match. Sending the same request again records nothing new and lists every match as a duplicate, so a partner retries a request that failed partway by sending it again. A batch never confirms a pending match (ADR 0036): an exact duplicate of a player's pending report fails, with `existing_code` only under ADR 0011's rule.
+- **One batch per request, created lazily.** The Submission Batch (the application as submitter, no Event and no Club, so a request may span Events, and `expected_size` the number of items) is created in the transaction of the first match that records. A request that records nothing leaves no batch. The batch's recorded match notices are scheduled once, after the last item (`schedule_batch_notices`), so each player gets one notice for the request.
+- **Ratings after commit.** Matches recorded in bulk queue their rating update through the existing `match_confirmed` receiver after each commit. No rating work runs in the request.
+- **The request line.** `gunicorn.conf.py` sets `limit_request_line` to 8190, gunicorn's non-zero maximum, with `limit_request_fields` (100) and `limit_request_field_size` (8190) set explicitly at their defaults. That fits a GET of the match list with 100 external IDs of up to 68 characters that need no percent encoding. The list's and the rating lookup's descriptions say so; a longer line gets gunicorn's 414.
+
+## Consequences
+
+- A request of 100 matches runs 100 recordings one after another in one web request. In the tests that takes a few seconds, well inside gunicorn's 30-second worker timeout, but a slow database could push a full request close to it. A request cut off partway keeps the matches it recorded; a retry reports them as duplicates and records the rest.
+- An unexpected server error on one item ends the request with a 500, and the items before it stay recorded. The same retry recovers.
+- The largest valid request (100 doubles matches with every text field at its limit in characters whose JSON escapes are longest) is about 1.5 MB, under the 2.5 MiB body limit. A body of 100 items with 10 players a team and the longest platform IDs can pass the limit, but no such item can be recorded.
+- An application's partner throttle counts requests, not matches, so one request may record 100 matches. The unusual submission rules (ADR 0049) flag large batches and daily volume.
+- A player aged 13 to 17, or one whose birth year and month were removed, is recorded as in a single submission; the bulk answer names only external IDs and match codes, and the reads follow `shared_with_partners`.
+- App Platform's proxy in front of gunicorn may have its own request line limit. That limit is not OPEN's to set (ADR 0086); the 8190 here is OPEN's server limit.
+
+## Alternatives considered
+
+- **A typed list body (`list[MatchSubmissionIn]`).** Rejected: one malformed item would refuse the whole request with a 422.
+- **All or nothing.** Deferred by ADR 0036. Each match still needs its own transaction (ADR 0011).
+- **Create the batch before the first item.** Rejected: a request where every item fails would leave an empty batch.
+- **A POST variant of the match list for long external IDs.** Not needed for IDs up to 68 characters; left open.
+- **400 for over 100 matches**, as the issue wrote. Rejected for 422, the API's status for every validation error.

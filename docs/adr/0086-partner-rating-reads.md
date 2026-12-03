@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-01
+- Amended by: [ADR 0091](0091-partner-bulk-match-submission.md) (gunicorn's request line limit is now 8190 bytes, its non-zero maximum, not the default 4094; the POST variant stays for longer values)
 
 This answers issue #83, with the project owner's decisions on it (2026-12-01). It amends ADR 0031 (a partner read of ratings) and ADR 0083 (a lookup by platform player ID for an Organizer the caller names).
 
