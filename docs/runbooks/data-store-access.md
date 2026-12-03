@@ -6,18 +6,17 @@ Never paste a password, a connection string, or a query result that holds person
 
 ## 1. Trusted sources
 
-Each cluster accepts connections only from the app, plus a maintainer's own IP address for the time a task needs it. Postgres also accepts the off-platform backup app's two dedicated egress addresses (ADR 0089). Valkey does not.
+Each cluster accepts connections only from the app, plus a maintainer's own IP address for the time a task needs it. Once the off-platform backup is on (ADR 0089, deferred until real player data exists), Postgres also accepts the backup Droplet's public IPv4 address. Valkey does not.
 
 Set them:
 
 ```bash
 doctl databases firewalls append <pg-cluster-id> --rule app:<app-id>
 doctl databases firewalls append <valkey-cluster-id> --rule app:<app-id>
-doctl databases firewalls append <pg-cluster-id> --rule ip_addr:<backup-app-ip-1>
-doctl databases firewalls append <pg-cluster-id> --rule ip_addr:<backup-app-ip-2>
+doctl databases firewalls append <pg-cluster-id> --rule ip_addr:<droplet-ip>
 ```
 
-Read the backup app's two addresses in the backup account once `egress: type: DEDICATED_IP` is deployed. DigitalOcean's how-to turns the feature on from the app's Networking tab (Dedicated Egress IPs); this app turns it on in its spec instead. Where DigitalOcean then shows the addresses, there or in `doctl apps get <backup-app-id>`, is unchecked. DigitalOcean's App Platform limits page says dedicated egress addresses can be added to a database's trusted sources, in a passage about Kafka; for Postgres this is unchecked: the first backup run shows it.
+Add the last rule only when the off-platform backup starts. Read the Droplet's public IPv4 address in the backup account (the Droplet's page, or `doctl compute droplet get <droplet-id> --format PublicIPv4`). A Droplet keeps that address until it is destroyed. DigitalOcean's documentation does not say outright that the Droplet's outbound traffic leaves from it, so this is unchecked: the first backup run shows it.
 
 Check them:
 
@@ -26,7 +25,7 @@ doctl databases firewalls list <pg-cluster-id>
 doctl databases firewalls list <valkey-cluster-id>
 ```
 
-Expect one `app` rule naming the app's id on each. On Postgres, expect also two `ip_addr` rules, one for each of the backup app's addresses; on Valkey, nothing else. Remove any other `ip_addr` rule left from a past task with `doctl databases firewalls remove <cluster-id> --uuid <rule-uuid>`.
+Expect one `app` rule naming the app's id on each. On Postgres, once the off-platform backup is on, expect also one `ip_addr` rule, the backup Droplet's address; on Valkey, nothing else. Remove any other `ip_addr` rule left from a past task with `doctl databases firewalls remove <cluster-id> --uuid <rule-uuid>`.
 
 ## 2. TLS
 
@@ -77,9 +76,9 @@ Between steps 5 and 6, `open_app` holds UPDATE and DELETE on `audit_auditevent` 
 
 The file is safe to run again. Run it again after a migration adds a table that needs narrower grants than the defaults (add that table to the file first).
 
-Then set up the backup user, once, before the backup app's first run:
+Then set up the backup user, once, before the backup job's first run (with the first real player data, ADR 0089):
 
-1. Create it: `doctl databases user create <pg-cluster-id> open_backup`. Keep its password only in the backup app's `BACKUP_DATABASE_URL` secret.
+1. Create it: `doctl databases user create <pg-cluster-id> open_backup`. Keep its password only in `BACKUP_DATABASE_URL`, in the backup Droplet's root-only `/etc/open-backup/backup.env`.
 2. As `doadmin`, make it read-only by default and limit its connections: `ALTER ROLE open_backup SET default_transaction_read_only = on;` and `ALTER ROLE open_backup CONNECTION LIMIT 2;`. Whether `doadmin` may alter a user `doctl` created is unchecked; if it may not, ask DigitalOcean support, since the grants below still keep the user from writing.
 3. As `open`, run the backup grants file the same way as step 4 above:
 
@@ -88,7 +87,7 @@ Then set up the backup user, once, before the backup app's first run:
    ```
 
    It grants SELECT on every table and sequence, and the same for every table and sequence `open` creates later, and nothing that writes. It is safe to run again. It refuses the owner and the roles the app user's file refuses, and more: a backup user with CREATEDB or REPLICATION, one that belongs to any role but the five read roles it names, and a database where PUBLIC can write (ADR 0089).
-4. Give the backup app the cluster's CA certificate (the cluster's Overview page, Download CA certificate) as `BACKUP_DATABASE_CA_CERT`. The job always connects with `sslmode=verify-full`.
+4. Put the cluster's CA certificate (the cluster's Overview page, Download CA certificate) on the backup Droplet as `/etc/open-backup/ca.pem`, root-only, mode 600. The wrapper passes it to the job as `BACKUP_DATABASE_CA_CERT`. The job always connects with `sslmode=verify-full`.
 
 ## 4. Role attributes
 

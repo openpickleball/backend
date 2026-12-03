@@ -1,0 +1,17 @@
+# The off-platform backup's schedule (#67, ADR 0089): daily at 03:17 UTC.
+# Installed by setup.sh as /etc/systemd/system/open-backup.timer.
+#
+# Persistent=false: a run missed while the Droplet was off is not made up
+# at boot, where it could meet a deploy. The cron monitor's missed
+# check-in alerts instead.
+
+[Unit]
+Description=Daily off-platform backup of OPEN's database
+
+[Timer]
+OnCalendar=*-*-* 03:17:00 UTC
+Persistent=false
+Unit=open-backup.service
+
+[Install]
+WantedBy=timers.target

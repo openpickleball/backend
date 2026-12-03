@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-03
 - Amends: [ADR 0007](0007-append-only-audit-log.md) (the runtime role that must not own the audit table)
-- Amended by: [ADR 0089](0089-off-platform-backups-pull-model.md) (a third database user, the read-only `open_backup`, and the backup app's two addresses in Postgres's trusted sources)
+- Amended by: [ADR 0089](0089-off-platform-backups-pull-model.md) (a third database user, the read-only `open_backup`, and the backup Droplet's address in Postgres's trusted sources)
 
 This answers issue #103 (restrict and encrypt access to the managed Postgres and Valkey, and audit committed secrets).
 

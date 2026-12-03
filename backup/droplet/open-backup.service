@@ -1,0 +1,18 @@
+# The off-platform backup job (#67, ADR 0089). The timer starts it; to run
+# it by hand: systemctl start open-backup.service. Logs are in the journal:
+# journalctl -u open-backup.service.
+#
+# It holds no values. The wrapper reads the settings from root-only files
+# in /etc/open-backup.
+
+[Unit]
+Description=Off-platform backup of OPEN's database
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/open-backup-run
+# A dump that hangs is stopped; the cron monitor then alerts.
+TimeoutStartSec=2h

@@ -1,0 +1,84 @@
+#!/bin/sh
+# Set up the off-platform backup Droplet (#67, ADR 0089). Run it as root
+# on a fresh Debian 13 Droplet in the backup account, from a checkout of
+# this repository:
+#
+#   apt-get update && apt-get install -y git
+#   git clone https://github.com/openpickleball/backend.git /opt/open-backend
+#   sh /opt/open-backend/backup/droplet/setup.sh
+#
+# It installs docker, security updates with an automatic reboot away from
+# the backup's 03:17 UTC run, a host firewall, and key-only SSH. It
+# installs the wrapper and the systemd units, builds the backup image from
+# the checkout as open-backup:current, and turns on the timer. It writes
+# no setting and no secret: put backup.env and ca.pem in /etc/open-backup
+# by hand afterwards (README, "Off-platform backups").
+#
+# It is safe to run again. After a git pull, run it again to rebuild the
+# image (unattended upgrades update the Droplet, never the image).
+
+set -eu
+
+if [ "$(id -u)" != "0" ]; then
+    echo "setup.sh: run as root" >&2
+    exit 1
+fi
+
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates docker.io ufw unattended-upgrades
+
+# The timer names UTC itself; the reboot time below is in the system's
+# time zone, so keep that UTC too.
+timedatectl set-timezone UTC
+
+# Security updates every day (Debian's default origins for
+# unattended-upgrades are the security ones), with a reboot when one
+# needs it, at 06:00 UTC: never during the 03:17 run.
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'CONF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+CONF
+cat > /etc/apt/apt.conf.d/52open-backup-reboot <<'CONF'
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "06:00";
+CONF
+
+# The host firewall: nothing comes in but SSH. The cloud firewall in front
+# of the Droplet has no inbound rule at all, and opens SSH from one
+# maintainer's address only for the time a task needs it. Docker publishes
+# no port here, so its own iptables rules open nothing.
+ufw default deny incoming
+ufw default allow outgoing
+ufw allow 22/tcp
+ufw --force enable
+
+# SSH by key only. sshd keeps the first value it reads, and this file is
+# read before cloud-init's 50-cloud-init.conf.
+cat > /etc/ssh/sshd_config.d/10-open-backup.conf <<'CONF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+CONF
+sshd -t
+systemctl reload ssh
+
+systemctl enable --now docker
+
+# The settings directory: root only. backup.env and ca.pem go here.
+install -d -m 700 -o root -g root /etc/open-backup
+
+install -m 700 -o root -g root "$here/run-backup.sh" /usr/local/sbin/open-backup-run
+install -m 644 -o root -g root "$here/open-backup.service" /etc/systemd/system/
+install -m 644 -o root -g root "$here/open-backup.timer" /etc/systemd/system/
+
+docker build -f "$repo/backup/Dockerfile" -t open-backup:current "$repo"
+
+systemctl daemon-reload
+systemctl enable --now open-backup.timer
+
+echo "setup.sh: done. Put backup.env and ca.pem in /etc/open-backup (mode 600), then run: systemctl start open-backup.service"

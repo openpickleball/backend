@@ -3,7 +3,7 @@
 How to get production's database back, and how to drill it (issue #67, ADR 0089). There are two kinds of backup:
 
 - **Managed backups and point-in-time recovery**, kept by DigitalOcean in production's own team. DigitalOcean's documentation says backups are taken daily and kept seven days, and that point-in-time recovery reaches any moment in that window. A restore always creates a new cluster. It never writes over the live one.
-- **The off-platform copy**, taken daily at 03:17 UTC by the `offsite-backup` job in the separate backup account (`backup/app.yaml`). Each copy is a `pg_dump` custom-format dump, encrypted with age, at `open/YYYY/MM/DD/open-YYYYMMDDTHHMMSSZ.dump.age` in the backup bucket, and is deleted 29 days after it was written. Use it when the managed backups are gone or out of reach (a lost team, a deleted cluster), or for a point older than seven days.
+- **The off-platform copy**, taken daily at 03:17 UTC by the backup job on a Droplet in the separate backup account (`backup/droplet/`). It is deferred until real player data exists (ADR 0089): until then only the managed backups exist, and the off-platform sections below apply once it is on. Each copy is a `pg_dump` custom-format dump, encrypted with age, at `open/YYYY/MM/DD/open-YYYYMMDDTHHMMSSZ.dump.age` in the backup bucket, and is deleted 29 days after it was written. Use it when the managed backups are gone or out of reach (a lost team, a deleted cluster), or for a point older than seven days.
 
 Never restore over the live database. Every restore below goes to a new cluster or a new, empty database, and the drill script refuses a database that already has tables.
 
