@@ -121,6 +121,20 @@ references it) and a void through ``workflow.void_match``. A disputed
 match needs a reason and the Organizer level (``settles_dispute``, else
 409); any other match takes none (422 on ``body.reason``).
 
+``submit_partner_matches_bulk`` (``POST /api/v1/partner/matches/bulk``,
+``matches:write``, #72, ADR 0091) takes 1 to 100 matches (a 422 on
+``body.matches`` otherwise, before anything is read) and runs the
+single endpoint's steps for each, in request order, through
+``apps.matches.partner_submissions``: each item parsed on its own, each
+match recorded in its own transaction, never all or nothing, with one
+Submission Batch created with the first match that records and its
+notices scheduled once. It answers 200 with ``succeeded`` and ``failed``;
+each failure carries the single endpoint's error body
+(``config.api_errors.error_body``) under ``body.matches.<index>``. Rating
+work only runs after commit, through the ``match_confirmed`` receiver.
+The checks and records in ``submit_partner_match`` go through the same
+module (``submit_partner_submission``), so the two keep one order.
+
 No rule reads payment status: every player may submit and confirm every
 match (hard rule 7).
 """
@@ -151,7 +165,9 @@ from apps.matches.models import (
 )
 from apps.matches.pagination import HoldPagination, MatchHistoryPagination
 from apps.matches.partner_reads import (
+    EXTERNAL_ID_FILTER_ID_LENGTH,
     PARTNER_EXTERNAL_ID_FILTER_MAX,
+    REQUEST_LINE_MAX,
     ExternalIdFilter,
     PartnerMatchPagination,
     PartnerMatchStatus,
@@ -160,6 +176,11 @@ from apps.matches.partner_reads import (
     own_matches,
     partner_matches,
     partner_matches_out,
+)
+from apps.matches.partner_submissions import (
+    shared_resolver,
+    submit_partner_bulk,
+    submit_partner_submission,
 )
 from apps.matches.permissions import (
     MatchActionDenied,
@@ -185,15 +206,14 @@ from apps.matches.schemas import (
 )
 from apps.matches.services import MatchIssue, MatchValidationError, record_match
 from apps.matches.submission_format import (
-    UNKNOWN_EVENT_MESSAGE,
     MatchSubmissionIn,
+    PartnerBulkSubmissionIn,
+    PartnerBulkSubmissionOut,
     PartnerMatchCorrectionIn,
     PartnerMatchVoidIn,
     SubmittedMatchOut,
     located,
-    record_submission,
     resolve_correction,
-    resolve_submission,
 )
 from apps.partners.auth import PartnerAuth, partner_application
 from apps.partners.scopes import Scope
@@ -996,25 +1016,6 @@ _PARTNER_SUBMIT_OPENAPI = {
 }
 
 
-def _submission_event(code: str) -> Event:
-    """The Event a submission names, or a 422 on ``body.event``.
-
-    A malformed code and an unknown one get the same issue. Nothing else
-    in the body is read first.
-    """
-    canonical = normalize(code, CodeType.EVENT)
-    event = (
-        Event.objects.filter(public_code=canonical).first()
-        if canonical is not None
-        else None
-    )
-    if event is None:
-        raise MatchValidationError(
-            [MatchIssue("body.event", "unknown_event", UNKNOWN_EVENT_MESSAGE)]
-        )
-    return event
-
-
 @partner_router.post(
     "/matches",
     response=_PARTNER_SUBMIT_RESPONSES,
@@ -1045,19 +1046,13 @@ def submit_partner_match(
     `external_id` is a 409 that names the earlier match.
     """
     application = partner_application(request)
-    event = _submission_event(payload.event)
-    if not can_submit_for_event(application, event):
-        raise MatchPermissionDenied
-    try:
-        resolved = resolve_submission(
-            payload, resolve_platform_player=platform_player_resolver(application)
-        )
-        with transaction.atomic():
-            recorded = record_submission(
-                payload, resolved, submitted_by_application=application
-            )
-    except MatchValidationError as error:
-        raise located(error, "body") from None
+    submitted = submit_partner_submission(
+        application,
+        payload,
+        resolver=lambda: platform_player_resolver(application),
+        prefix="body",
+    )
+    resolved, recorded = submitted.resolved, submitted.recorded
     match = partner_matches(application).get(pk=recorded.match.pk)
     (out,) = partner_matches_out(
         application,
@@ -1066,6 +1061,68 @@ def submit_partner_match(
         show_correction=False,
     )
     return Status(201 if recorded.created else 200, out)
+
+
+_BULK_DESCRIPTION_RESPONSES = {
+    200: {
+        "description": (
+            "Each match is listed in `succeeded` (your external ID and the new "
+            "match's OPEN Code) or in `failed` (your external ID, null when the "
+            "item has none that passes the `external_id` rules, and the error "
+            "body the single endpoint returns for that match, with field paths "
+            "under `body.matches.<index>`), both in request order."
+        )
+    },
+}
+
+
+# Before ``/matches/{code}``: Django matches paths in order, and that path
+# would take ``bulk`` as a code and answer this POST with 405.
+@partner_router.post(
+    "/matches/bulk",
+    response={200: PartnerBulkSubmissionOut},
+    auth=PartnerAuth(scopes=[Scope.MATCHES_WRITE]),
+    throttle=partner_throttle,
+    operation_id="submit_partner_matches_bulk",
+    exclude_unset=True,
+    openapi_extra={"responses": _BULK_DESCRIPTION_RESPONSES},
+)
+def submit_partner_matches_bulk(
+    request: HttpRequest, payload: PartnerBulkSubmissionIn
+) -> dict[str, object]:
+    """Submit from 1 to 100 matches in one request, each in the open
+    submission format, version 1.
+
+    Each match is checked and recorded on its own, in request order, with
+    the single endpoint's checks in the same order (the Event, your
+    application's authority for it before any player is looked up, the
+    players and Club, then the match), and each recorded in its own
+    transaction. It is never all or nothing: one invalid match fails only
+    itself, and the others are still recorded. The answer is 200 with a
+    `succeeded` and a `failed` list. An empty list or more than 100
+    matches is a 422 on `body.matches`, and nothing is checked or
+    recorded.
+
+    A repeated `external_id`, from an earlier request or earlier in this
+    one, fails with `duplicate_match` and names the earlier match, so
+    sending the same request again records nothing new and lists every
+    match as a duplicate. A bulk request never confirms a pending match
+    the players reported themselves: that match fails as a duplicate.
+    The matches one request records form one batch, and each player gets
+    one notice for the whole batch. The request counts once against your
+    application's rate limit. Rating updates run after the request, not
+    in it. To re-check a request's matches later, list them by external
+    ID (`GET /api/v1/partner/matches`).
+    """
+    application = partner_application(request)
+    result = submit_partner_bulk(
+        application,
+        payload.matches,
+        resolver=shared_resolver(lambda: platform_player_resolver(application)),
+    )
+    # With ``exclude_unset``, a failure item without an earlier match's
+    # code has no ``existing_code`` key, as in ``ErrorResponse``.
+    return result.model_dump(exclude_unset=True)
 
 
 @partner_router.get(
@@ -1279,7 +1336,13 @@ def void_partner_match(
 _EXTERNAL_ID_DESCRIPTION = (
     "Your external IDs. Repeat it, up to "
     f"{PARTNER_EXTERNAL_ID_FILTER_MAX} times, to list the matches with any "
-    "of them, voided ones and their corrections included."
+    "of them, voided ones and their corrections included. The request line "
+    f"(method, path, query, and version) must fit in {REQUEST_LINE_MAX} "
+    "bytes, or the server answers 414 before OPEN reads it. That fits "
+    f"{PARTNER_EXTERNAL_ID_FILTER_MAX} external IDs of up to "
+    f"{EXTERNAL_ID_FILTER_ID_LENGTH} characters that need no percent "
+    "encoding. Longer IDs fit fewer per request: split the check into "
+    "several reads."
 )
 _STATUS_DESCRIPTION = (
     "A match status: pending, confirmed, disputed, or voided. Repeat it to "

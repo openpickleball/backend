@@ -80,12 +80,17 @@ it from the exception's wait.
 
 These handlers do not see a wrong method on a known path (ninja answers with
 a plain-text 405) or a path that matches no operation (Django's 404 page).
+The bodies for the errors a match submission raises are built by
+`error_body()`, a pure function the handlers share with the partner bulk
+endpoint (#72), which reports each failed item with the same body the
+single endpoint returns.
+
 Unexpected exceptions keep ninja's default handler, which re-raises when
 DEBUG is off so Django's own 500 handling applies.
 """
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from django.core.exceptions import NON_FIELD_ERRORS
@@ -216,6 +221,64 @@ def model_validation_error(
     return ValidationError(items)
 
 
+def validation_error_body(errors: Iterable[Mapping[str, Any]]) -> ErrorResponse:
+    """The 422 body for ninja's (or pydantic's) validation error items."""
+    return ErrorResponse(
+        code="validation_error",
+        message=VALIDATION_ERROR_MESSAGE,
+        errors=[item for error in errors for item in _field_errors(error)],
+    )
+
+
+def error_body(exc: Exception) -> ErrorResponse | None:
+    """The ``ErrorResponse`` for ``exc``, or None for an exception this
+    module does not turn into one here.
+
+    Covers the errors a match submission raises: ninja's
+    ``ValidationError``, ``MatchValidationError``, ``MatchPermissionDenied``,
+    and ``DuplicateMatchError``. The handlers below and the partner bulk
+    endpoint (#72) both build their bodies here, so a bulk item's failure
+    is exactly the single endpoint's body. Pure: it reads nothing else.
+    """
+    if isinstance(exc, ValidationError):
+        return validation_error_body(exc.errors)
+    if isinstance(exc, MatchValidationError):
+        # Each issue's message is fixed text: never a submitted value.
+        return ErrorResponse(
+            code="validation_error",
+            message=VALIDATION_ERROR_MESSAGE,
+            errors=[
+                FieldError(field=issue.field, code=issue.code, message=issue.message)
+                for issue in exc.issues
+            ],
+        )
+    if isinstance(exc, MatchPermissionDenied):
+        # Fixed text only: never which rule failed.
+        return ErrorResponse(code="forbidden", message=exc.message, errors=[])
+    if isinstance(exc, DuplicateMatchError):
+        # Fixed text, plus the earlier match's code when the caller may know it.
+        return ErrorResponse(
+            code="duplicate_match",
+            message=exc.message,
+            errors=[
+                FieldError(
+                    field=_DUPLICATE_FIELDS[exc.kind],
+                    code=exc.kind.value,
+                    message=exc.message,
+                    existing_code=exc.existing_code,
+                )
+            ],
+        )
+    return None
+
+
+def _body(exc: Exception) -> ErrorResponse:
+    body = error_body(exc)
+    if body is None:
+        raise TypeError(f"No error body for {type(exc).__name__}.")
+    return body
+
+
 def _respond(
     api: NinjaAPI, request: HttpRequest, status: int, body: ErrorResponse
 ) -> HttpResponse:
@@ -231,12 +294,7 @@ def install_error_handlers(api: NinjaAPI) -> None:
 
     @api.exception_handler(ValidationError)
     def on_validation_error(request: HttpRequest, exc: ValidationError) -> HttpResponse:
-        body = ErrorResponse(
-            code="validation_error",
-            message=VALIDATION_ERROR_MESSAGE,
-            errors=[item for error in exc.errors for item in _field_errors(error)],
-        )
-        return _respond(api, request, VALIDATION_ERROR_STATUS, body)
+        return _respond(api, request, VALIDATION_ERROR_STATUS, _body(exc))
 
     @api.exception_handler(HttpError)
     def on_http_error(request: HttpRequest, exc: HttpError) -> HttpResponse:
@@ -309,43 +367,19 @@ def install_error_handlers(api: NinjaAPI) -> None:
     def on_duplicate_match(
         request: HttpRequest, exc: DuplicateMatchError
     ) -> HttpResponse:
-        # Fixed text, plus the earlier match's code when the caller may know it.
-        body = ErrorResponse(
-            code="duplicate_match",
-            message=exc.message,
-            errors=[
-                FieldError(
-                    field=_DUPLICATE_FIELDS[exc.kind],
-                    code=exc.kind.value,
-                    message=exc.message,
-                    existing_code=exc.existing_code,
-                )
-            ],
-        )
-        return _respond(api, request, DUPLICATE_MATCH_STATUS, body)
+        return _respond(api, request, DUPLICATE_MATCH_STATUS, _body(exc))
 
     @api.exception_handler(MatchPermissionDenied)
     def on_match_permission_denied(
         request: HttpRequest, exc: MatchPermissionDenied
     ) -> HttpResponse:
-        # Fixed text only: never which rule failed.
-        body = ErrorResponse(code="forbidden", message=exc.message, errors=[])
-        return _respond(api, request, FORBIDDEN_STATUS, body)
+        return _respond(api, request, FORBIDDEN_STATUS, _body(exc))
 
     @api.exception_handler(MatchValidationError)
     def on_match_validation_error(
         request: HttpRequest, exc: MatchValidationError
     ) -> HttpResponse:
-        # Each issue's message is fixed text: never a submitted value.
-        body = ErrorResponse(
-            code="validation_error",
-            message=VALIDATION_ERROR_MESSAGE,
-            errors=[
-                FieldError(field=issue.field, code=issue.code, message=issue.message)
-                for issue in exc.issues
-            ],
-        )
-        return _respond(api, request, VALIDATION_ERROR_STATUS, body)
+        return _respond(api, request, VALIDATION_ERROR_STATUS, _body(exc))
 
     @api.exception_handler(MatchActionDenied)
     def on_match_action_denied(

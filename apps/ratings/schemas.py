@@ -239,6 +239,11 @@ PARTNER_RATINGS_MAX: Final = 100
 PARTNER_RATINGS_TOO_MANY_MESSAGE: Final = (
     f"Enter at most {PARTNER_RATINGS_MAX} players and platform player IDs in total."
 )
+# The longest platform player ID, in ASCII characters that need no percent
+# encoding, of which 100 still fit gunicorn's request line limit
+# (``REQUEST_LINE_MAX``, 8190 bytes) in a GET of the lookup with
+# ``organizer`` given. 100 OPEN Codes always fit. A test pins it.
+PARTNER_RATINGS_GET_ID_LENGTH: Final = 61
 PARTNER_RATINGS_NONE_MESSAGE: Final = "Enter at least one player or platform player ID."
 PARTNER_RATINGS_ORGANIZER_MISSING_MESSAGE: Final = (
     "Name the organizer whose platform player IDs these are."

@@ -8,6 +8,7 @@
 - Amended by: [ADR 0055](0055-club-self-service.md) (inviting a Club admin has its own day throttle, `API_CLUB_INVITE_THROTTLE_PER_DAY`, in place of the Account throttle)
 - Amended by: [ADR 0074](0074-player-rankings.md) (player rankings have their own minute and day throttle, `RankingThrottle` from `API_RANKING_THROTTLE_PER_MINUTE` and `API_RANKING_THROTTLE_PER_DAY`, in place of the Account throttle)
 - Amended by: issue #119, 2026-11-29 (partner operations share a per Partner Application throttle, `API_PARTNER_THROTTLE_PER_MINUTE` and `API_PARTNER_THROTTLE_PER_DAY`)
+- Amended by: [ADR 0091](0091-partner-bulk-match-submission.md) (a bulk match request counts once against the partner throttle, whatever its number of matches; no per-match budgeting)
 - Date: 2026-11-24
 
 ## Context
@@ -41,7 +42,7 @@ Whether App Platform replaces or strips a `do-connecting-ip` header that the cli
 - The counters live in Valkey. If Valkey is down, every throttled operation fails, which is every first-party operation that needs sign-in, not only search. The health checks still answer. Clearing the cache resets the counters.
 - The client IP, with IPv6 cut to its /64, is held in cache keys. A key expires 60 seconds after its window ends (personal data inventory). Every key gets an expiry, even when Valkey evicts it between the existence check and the increment.
 - A client that holds more than one /64 (a /56 or /48 delegation, or a 6to4 address) gets one bucket per /64. Revisit the prefix length, or add a coarser window, before a public operation goes live (ADR 0031).
-- One budget covers all of a Partner Application's partner requests, across all its tokens. Bulk submission tuning is #72. Edge or CDN rate limits are out of scope.
+- One budget covers all of a Partner Application's partner requests, across all its tokens. Bulk submission tuning is #72: a bulk request counts once (ADR 0091). Edge or CDN rate limits are out of scope.
 
 ## Alternatives considered
 

@@ -1505,7 +1505,7 @@ API_CLIENT_IP_THROTTLE_PER_MINUTE = _rate("API_CLIENT_IP_THROTTLE_PER_MINUTE", 6
 API_CLIENT_IP_THROTTLE_PER_DAY = _rate("API_CLIENT_IP_THROTTLE_PER_DAY", 3_000)
 # Requests per Partner Application to every partner operation (#119),
 # across all of the application's tokens. The same defaults as the
-# Account throttle; bulk submission tuning is #72.
+# Account throttle. A bulk submission counts once (#72, ADR 0091).
 API_PARTNER_THROTTLE_PER_MINUTE = _rate("API_PARTNER_THROTTLE_PER_MINUTE", 120)
 API_PARTNER_THROTTLE_PER_DAY = _rate("API_PARTNER_THROTTLE_PER_DAY", 10_000)
 # Reports per Account per day of Organizers to moderators (#271), the

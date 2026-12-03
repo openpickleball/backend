@@ -12,6 +12,14 @@ error. This file refuses the integers gunicorn accepts that are not a
 plain number of at least 1. Run `manage.py collectstatic --noinput`
 first, so WhiteNoise has the static files to serve.
 
+The request line limit is gunicorn's non-zero maximum, 8190 bytes, so a
+partner can re-check a full bulk request (100 external IDs of up to 68
+characters that need no percent encoding) with one GET of the match list
+(#72, ADR 0091); longer IDs fit fewer. gunicorn answers a longer request
+line with its own 414, and headers past the field limits with its own
+431, before Django runs. The header limits are gunicorn's defaults, set
+here so they are explicit.
+
 gunicorn's own records (boot, worker starts and exits, errors) are JSON
 lines on stdout, with the formatter the app uses (config/gunicorn_logging.py,
 #66, ADR 0076). There is no access log: its lines would carry query
@@ -43,6 +51,12 @@ workers = _whole_number("WEB_CONCURRENCY", 2, 1, None, blank_is_unset=False)
 # gunicorn 27 opens a Unix control socket by default that accepts reload,
 # shutdown, and worker commands. Nothing uses it, so it stays off.
 control_socket_disable = True
+
+# The request line (method, path, query, and version), at gunicorn's
+# non-zero maximum, and the header limits at its defaults (ADR 0091).
+limit_request_line = 8190
+limit_request_fields = 100
+limit_request_field_size = 8190
 
 # gunicorn's own records as JSON lines on stdout.
 logger_class = "config.gunicorn_logging.JsonErrorLogger"

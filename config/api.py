@@ -95,13 +95,14 @@ its scopes in its security requirement, documents the `WWW-Authenticate`
 header on its 401 and 403, and describes the 403 `insufficient_scope`
 instead of `mfa_required` unless the operation also takes an Account.
 
-Some component schemas are published ahead of the operations that will
-use them (`PUBLISHED_SCHEMAS`): the open submission format (#80,
-`apps.matches.submission_format`, `docs/partners/match-payload.md`). They
-are added after ninja builds the document, with the same clash rule as
-`ErrorResponse`: a component of the same name must be identical. When an
-operation (#32, #72) takes or returns one, ninja generates the same
-definition and the rule accepts it.
+Some component schemas are published by name (`PUBLISHED_SCHEMAS`): the
+open submission format (#80, `apps.matches.submission_format`,
+`docs/partners/match-payload.md`). They are added after ninja builds the
+document, with the same clash rule as `ErrorResponse`: a component of the
+same name must be identical. The partner match operations (#32, #72)
+take or return each of them, so ninja generates the same definition and
+the rule accepts it; the list keeps them in the document whatever an
+operation's schema names.
 
 Throttles (ADR 0030): a router whose operations need sign-in passes
 `throttle=config.throttling.account_throttle` next to its `auth`, so they
@@ -168,8 +169,8 @@ from config.health import router as health_router
 
 _SCHEMA_REF = "#/components/schemas/{model}"
 
-# Component schemas the document shows before an operation uses them: the
-# open submission format (#80), for the partner endpoints #32 and #72.
+# Component schemas the document always shows: the open submission format
+# (#80). The partner endpoints #32 and #72 use each of them too.
 PUBLISHED_SCHEMAS: tuple[type[Schema], ...] = (
     MatchSubmissionIn,
     SubmittedMatchOut,

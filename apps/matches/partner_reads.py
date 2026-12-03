@@ -42,6 +42,7 @@ from pydantic import WithJsonSchema
 from apps.matches.models import Match, MatchParticipant, MatchStatus
 from apps.matches.permissions import partner_readable
 from apps.matches.submission_format import (
+    PARTNER_BULK_MAX,
     ExternalId,
     PlayerRefOut,
     SubmittedMatchOut,
@@ -61,7 +62,16 @@ PARTNER_MAX_PAGE_SIZE = 100
 PARTNER_MAX_OFFSET = 2**63 - 1
 # The bulk endpoint's limit (#72): a platform re-checks one bulk request's
 # matches with one read.
-PARTNER_EXTERNAL_ID_FILTER_MAX = 100
+PARTNER_EXTERNAL_ID_FILTER_MAX = PARTNER_BULK_MAX
+# gunicorn's request line limit (``limit_request_line`` in gunicorn.conf.py,
+# its non-zero maximum, ADR 0091). gunicorn answers a longer request line
+# (method, path, query, and version) with its own 414 before Django runs.
+REQUEST_LINE_MAX = 8190
+# The longest external ID, in ASCII characters that need no percent
+# encoding, of which 100 still fit that request line in a GET of the match
+# list. Longer IDs fit fewer per request. A test pins it against the real
+# gunicorn.
+EXTERNAL_ID_FILTER_ID_LENGTH = 68
 EXTERNAL_ID_FILTER_MESSAGE = (
     f"Enter at most {PARTNER_EXTERNAL_ID_FILTER_MAX} external IDs."
 )

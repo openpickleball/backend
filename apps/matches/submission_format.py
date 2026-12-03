@@ -15,17 +15,32 @@ Every path records through ``record_match()``, so through
 references (``resolve_submission``), and passes its fields on
 (``record_submission``). It holds no score rule of its own.
 
+The partner endpoints check and record each match through
+``apps.matches.partner_submissions`` (ADR 0085's order): the Event by
+code, the application's authority for it
+(``permissions.can_submit_for_event``) before ``resolve_submission`` (with
+``apps.platform_links.services.platform_player_resolver(application)``,
+#82, ADR 0083), then ``record_submission`` in its own transaction, with
+issues located by ``located()``. Resolution runs before
+``record_match()``'s permission check, so on its own it would tell any
+caller whether a Player, Event, or Club code exists and whether a
+Player's Account is active, players aged 13 to 17 included.
+
 The single endpoint (#32) is ``submit_partner_match`` in
-``apps/matches/api.py``: it parses ``MatchSubmissionIn``, finds the
-Event, checks the application's authority for it
-(``permissions.can_submit_for_event``) before calling
-``resolve_submission``, then calls ``record_submission`` in its own
-transaction, locates issues under ``body`` with ``located()``, and
-answers with ``submitted_match_out()`` through
-``apps.matches.partner_reads``. A ``RecordedMatch`` with
-``created=False`` (the submission confirmed an existing pending match,
-as stored: its own ``external_id``, possibly empty, its own Event,
-possibly none, and its own team order) answers 200 instead of 201.
+``apps/matches/api.py``: it locates issues under ``body`` and answers
+with ``submitted_match_out()`` through ``apps.matches.partner_reads``. A
+``RecordedMatch`` with ``created=False`` (the submission confirmed an
+existing pending match, as stored: its own ``external_id``, possibly
+empty, its own Event, possibly none, and its own team order) answers 200
+instead of 201.
+
+The bulk endpoint (#72, ADR 0091) is ``submit_partner_matches_bulk``: it
+takes ``PartnerBulkSubmissionIn`` (1 to ``PARTNER_BULK_MAX`` items, each
+parsed on its own as ``MatchSubmissionIn``), records each match in its
+own transaction with one ``SubmissionBatch`` for the request, and
+answers ``PartnerBulkSubmissionOut``: ``BulkSucceededOut`` for each match
+recorded, and ``SubmissionFailureOut`` for each that was not, with issues
+under ``body.matches.<index>``. A batch never confirms a pending match.
 
 A partner corrects a match it submitted with ``PartnerMatchCorrectionIn``
 (``update_partner_match``, #33): the same match fields without
@@ -36,25 +51,9 @@ match's Event; a team left out keeps the stored match's team.
 (``void_partner_match``). Both take a ``reason`` only for a disputed
 match.
 
-Hooks for later issues:
-
-- #72 mounts the bulk endpoint: the same per match, each in its own
-  transaction with one ``SubmissionBatch``, reporting a failure as
-  ``SubmissionFailureOut``. It checks the application's authority for
-  each Event before calling ``resolve_submission``: resolution runs
-  before ``record_match()``'s permission check, so on its own it tells
-  any caller whether a Player, Event, or Club code exists and whether a
-  Player's Account is active, players aged 13 to 17 included, who are
-  left out of partner sharing.
-- #72 passes ``apps.platform_links.services.platform_player_resolver(
-  application)`` (#82, interim, ADR 0083), after the authority check, as
-  #32 does. ``resolve_submission`` calls it with the resolved Event's
-  Organizer, so it resolves only the application's confirmed links made
-  by the Organizer that runs the Event, whatever the caller. Its default
-  here, ``no_platform_mapping``, resolves none. ``player_ref`` shows each
-  player's ``platform_player_id`` only through
-  ``shared_platform_player_ids``, which leaves out players aged 13 to 17
-  and players whose birth year and month were removed.
+``player_ref`` shows each player's ``platform_player_id`` only through
+``shared_platform_player_ids``, which leaves out players aged 13 to 17
+and players whose birth year and month were removed.
 
 No field carries a row id, a player's name, a birthdate, payment status,
 or an entitlement. Unknown keys are ignored, so a platform can send the
@@ -65,13 +64,21 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Annotated, Self
+from typing import TYPE_CHECKING, Annotated, Any, Self
 
 from django.core.exceptions import ImproperlyConfigured
 from django.db import models
 from ninja import Schema
-from pydantic import AfterValidator, BeforeValidator, Field, model_validator
-from pydantic_core import PydanticCustomError
+from pydantic import (
+    AfterValidator,
+    BeforeValidator,
+    Field,
+    GetJsonSchemaHandler,
+    TypeAdapter,
+    model_validator,
+)
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema, PydanticCustomError
 
 from apps.clubs.models import Club
 from apps.events.models import Event
@@ -329,9 +336,8 @@ PlatformPlayerResolver = Callable[[int, str], Player | None]
 
 def no_platform_mapping(organizer_id: int, platform_player_id: str) -> Player | None:
     """The default: no platform ID resolves, so each fails its match with
-    ``unmapped_player``. The partner endpoints (#32, and #72 once it
-    lands) pass ``apps.platform_links.services.platform_player_resolver``
-    instead."""
+    ``unmapped_player``. The partner endpoints (#32, #72) pass
+    ``apps.platform_links.services.platform_player_resolver`` instead."""
     return None
 
 
@@ -572,9 +578,9 @@ def record_submission(
     batch). That match is returned as stored, with its own
     ``external_id`` (possibly empty), its own Event (possibly none), and
     its own team order; nothing from the submission is stored. The caller
-    must tell the partner: the single endpoint answers 200 (#32), and
-    #72 decides for bulk. Call it in
-    its own transaction, never several times inside one outer
+    must tell the partner: the single endpoint answers 200 (#32). The bulk
+    endpoint (#72) passes a batch, so it never sees this. Call it in its
+    own transaction, never several times inside one outer
     ``transaction.atomic()`` (CLAUDE.md, Matches).
     """
     return record_match(
@@ -694,11 +700,68 @@ def submitted_match_out(
 
 
 class SubmissionFailureOut(Schema):
-    """One match a bulk request (#72) could not record: the partner's
-    identifier (null when the item had no readable one) and the same error
-    body the single endpoint returns."""
+    """One match a bulk request could not record: the partner's
+    identifier (null when the item had none that passes the
+    ``external_id`` rules) and the same error body the single endpoint
+    returns for that match, its field paths under
+    ``body.matches.<index>``."""
 
     external_id: str | None
     code: str
     message: str
     errors: list[FieldError]
+
+
+# A bulk request (#72) takes at most this many matches. It keeps the
+# largest valid request under the 2.5 MiB body limit (ADR 0040, ADR 0091)
+# and a full request's re-check within one read of the match list.
+PARTNER_BULK_MAX = 100
+BULK_COUNT_MESSAGE = f"Enter from 1 to {PARTNER_BULK_MAX} matches."
+
+
+def _bulk_count(value: object) -> object:
+    """Refuse a list of no matches or more than ``PARTNER_BULK_MAX``, with
+    fixed text, before any item is read."""
+    if isinstance(value, list) and not 1 <= len(value) <= PARTNER_BULK_MAX:
+        raise PydanticCustomError("match_count", BULK_COUNT_MESSAGE)
+    return value
+
+
+class _ShownAsSubmissions:
+    """Shows the bulk items in the document as a list of
+    ``MatchSubmissionIn``, while the body takes any JSON value per item."""
+
+    def __get_pydantic_json_schema__(
+        self, schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        shown = handler(TypeAdapter(list[MatchSubmissionIn]).core_schema)
+        return {**shown, "minItems": 1, "maxItems": PARTNER_BULK_MAX}
+
+
+# Each item is read on its own (``MatchSubmissionIn.model_validate``), so
+# one malformed item fails only itself: the body takes any JSON value per
+# item, and the document shows the format each item must follow.
+BulkMatches = Annotated[list[Any], BeforeValidator(_bulk_count), _ShownAsSubmissions()]
+
+
+class PartnerBulkSubmissionIn(Schema):
+    """A bulk request: from 1 to 100 matches, each in the open
+    submission format, version 1."""
+
+    matches: BulkMatches
+
+
+class BulkSucceededOut(Schema):
+    """One match a bulk request recorded: the partner's identifier and
+    the new match's OPEN Code. Read it back with the match reads."""
+
+    external_id: str
+    code: str
+
+
+class PartnerBulkSubmissionOut(Schema):
+    """A bulk request's result: each match recorded, and each one that
+    was not, both in request order."""
+
+    succeeded: list[BulkSucceededOut]
+    failed: list[SubmissionFailureOut]

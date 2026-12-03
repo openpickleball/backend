@@ -4,7 +4,7 @@ This page describes the one schema a partner uses to send OPEN a match (#80). A 
 
 The code is `apps/matches/submission_format.py`. This page and that module change together.
 
-The single endpoint (#32) is live at `POST /api/v1/partner/matches`, with reads, corrections, and voids of your own matches (see "Endpoints" below). The bulk endpoint (#72) is not live yet. This page moves to the partner docs site (#184) after the legal review (#81).
+The single endpoint (#32) is live at `POST /api/v1/partner/matches`, with reads, corrections, and voids of your own matches (see "Endpoints" below). The bulk endpoint (#72) is live at `POST /api/v1/partner/matches/bulk` (see "Bulk requests" below). This page moves to the partner docs site (#184) after the legal review (#81).
 
 ## Version
 
@@ -90,7 +90,7 @@ Every error body is an `ErrorResponse`: `code`, `message`, and `errors`, a list 
 - **422, `validation_error`.** One item per problem. `field` is the path in the body, such as `body.games.1` or `body.team_b.0`. Common codes: `unknown_player` (no player has this OPEN Code), `unmapped_player` (no confirmed link for this platform player ID; not checked while the event is unknown), `unknown_event`, `unknown_club`, `player_reference`, `team_size`, `too_many_games`, `no_games`, `cannot_infer`, `target_not_reached`, `future_date`, and `outside_event_dates`. A refused `external_id` or `platform_player_id` gets `blank`, `whitespace`, `invalid` (a control character), or `too_long`. A refused `location` or label gets `invalid` or `too_long`, and a list over its limit gets `too_long`.
 - **409, `duplicate_match`.** One item. Field `match` with code `duplicate_match` when the same teams, date, and scores were already recorded, or field `external_id` with code `duplicate_external_id` when your application already used that `external_id`. The item has `existing_code`, the earlier match's OPEN Code, when you may know it. A repeated `external_id` always names it.
 - **403, `forbidden`.** Your application may not submit this match, for example for this Event. The message never says which rule refused it. An unknown Event, Club, or player code is a 422. See "Order of checks" below.
-- **Bulk (#72).** Each match that fails is reported as a `SubmissionFailureOut`: your `external_id` (null when the item had none OPEN could read) and the same `code`, `message`, and `errors` the single endpoint would return. Each match is recorded on its own, so one failure does not stop the others. The field paths in a bulk failure are set by the bulk endpoint (#72), not by this format.
+- **Bulk (#72).** Each match that fails is reported as a `SubmissionFailureOut`: your `external_id` (null when the item had none that passes the `external_id` rules) and the same `code`, `message`, and `errors` the single endpoint would return for that match, with each body field path under the match's place in the request (`body.matches.3.games.1` for the fourth match). A duplicate's item keeps its field, `match` or `external_id`. Each match is recorded on its own, so one failure does not stop the others. See "Bulk requests" below.
 
 ## Endpoints
 
@@ -101,16 +101,31 @@ Each endpoint takes an access token from `/oauth/token/` in the `Authorization: 
 - `GET /api/v1/partner/matches` (scope `matches:read`) lists the matches your application submitted, newest first, voided ones included. It is paged with `limit` (default 20, at most 100) and `offset`, and answers `items` and `count`.
 - `PATCH /api/v1/partner/matches/{code}` (scope `matches:write`) corrects a match your application submitted. OPEN never edits a match: the match is voided, and a correction with a new OPEN Code is recorded. The answer is the correction (200, `SubmittedMatchOut`), and a read of the old code names it as `correction`. See "Corrections" below.
 - `DELETE /api/v1/partner/matches/{code}` (scope `matches:write`) voids a match your application submitted. It answers 204. The match stays in OPEN as voided and no longer counts. The body is optional (see "Reasons" below).
+- `POST /api/v1/partner/matches/bulk` (scope `matches:write`) takes `{"matches": [...]}`, 1 to 100 `MatchSubmissionIn` items, and answers 200 with `succeeded` and `failed` lists. See "Bulk requests" below.
 
 The list takes these filters. Repeat a filter to list matches with any of its values. Different filters combine: a match must pass each one.
 
-- `external_id`: your external IDs, at most 100 (the bulk limit). More is a 422. A voided match and its correction keep the same `external_id`, so both are listed.
+- `external_id`: your external IDs, at most 100 (the bulk limit). More is a 422. A voided match and its correction keep the same `external_id`, so both are listed. The request line (method, path, query, and version) must fit in 8190 bytes, or the server answers 414 before OPEN reads it. That fits 100 external IDs of up to 68 characters that need no percent encoding, such as UUIDs. Longer IDs, or IDs with characters that must be percent encoded, fit fewer per request: split the check into several reads.
 - `status`: `pending`, `confirmed`, `disputed`, or `voided`.
 - `held`: `true` for matches a possible duplicate holds from counting, `false` for the others.
 
 The reads show a match only while your application still acts for its Event's Organizer: the Organizer owns your application or grants it. After the Organizer removes its grant, its matches answer 404 and leave the list; if it grants your application again, they come back.
 
 Each read shows the match as it is now, so a match disputed, held, or voided after you submitted it shows that status. No response names the other match of a possible duplicate, and no response shows a rating.
+
+### Bulk requests
+
+`POST /api/v1/partner/matches/bulk` sends many matches in one request (#72). The body is `{"matches": [...]}`, each item a match in this format.
+
+- **Limit.** 1 to 100 matches. An empty list or more than 100 is a 422 on `body.matches`, and nothing is checked or recorded. The largest valid request of 100 matches fits the 2.5 MiB body limit; a larger body gets a 413.
+- **Each match on its own.** Each item is read and checked on its own, in request order, with the single endpoint's checks in the same order (see "Order of checks"), and each is recorded in its own transaction. It is never all or nothing: an item that does not parse, or fails any check, fails only itself, and the others are still recorded.
+- **Result.** 200 with `succeeded`, each `{external_id, code}` (your ID and the new match's OPEN Code), and `failed`, each a `SubmissionFailureOut` (see "Errors"). Both lists keep the request order. The result names no player: read a match to see how OPEN shows its players.
+- **Idempotency.** A repeated `external_id`, from an earlier request or earlier in the same one, fails as `duplicate_match` with `duplicate_external_id` and names the earlier match. So when a request fails partway (a timeout, a server error), send it again: the matches already recorded come back as duplicates, and the rest are recorded. A request never counts a match twice. When a request fails with a server error, the players in the matches it already recorded are still told about them. A request cut off by the server's timeout can lose those notices: the matches still count, but OPEN does not send their notices later.
+- **No confirmations.** A bulk request never confirms a pending match the players reported themselves: that item fails as `duplicate_match`, without `existing_code` unless you may know the match. Send that match on its own to confirm it.
+- **One batch.** The matches one request records form one submission batch, so OPEN can review or void them together. Each player gets one notice for the whole batch, not one per match.
+- **Rate limit.** A bulk request counts once against your application's rate limit, however many matches it holds.
+- **Ratings.** Rating updates run after the request, not in it.
+- **Re-checking.** List the request's matches with `GET /api/v1/partner/matches?external_id=...` (up to 100 IDs, within the request line limit above) to see their status later. The list's default page size is 20, so a full re-check of 100 IDs needs `limit=100`. A voided match and its correction share an `external_id`, so 100 IDs can list more than 100 matches: follow the next page until there is none.
 
 ### Corrections
 

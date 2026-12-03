@@ -98,6 +98,25 @@
         "title": "BestOf",
         "type": "integer"
       },
+      "BulkSucceededOut": {
+        "description": "One match a bulk request recorded: the partner's identifier and\nthe new match's OPEN Code. Read it back with the match reads.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "external_id": {
+            "title": "External Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "external_id",
+          "code"
+        ],
+        "title": "BulkSucceededOut",
+        "type": "object"
+      },
       "CheckState": {
         "description": "Where an automated check on a Verification Request stands (#373).",
         "enum": [
@@ -4510,6 +4529,50 @@
         "title": "PartnerApplicationRegisteredOut",
         "type": "object"
       },
+      "PartnerBulkSubmissionIn": {
+        "description": "A bulk request: from 1 to 100 matches, each in the open\nsubmission format, version 1.",
+        "properties": {
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/MatchSubmissionIn"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Matches",
+            "type": "array"
+          }
+        },
+        "required": [
+          "matches"
+        ],
+        "title": "PartnerBulkSubmissionIn",
+        "type": "object"
+      },
+      "PartnerBulkSubmissionOut": {
+        "description": "A bulk request's result: each match recorded, and each one that\nwas not, both in request order.",
+        "properties": {
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/SubmissionFailureOut"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "succeeded": {
+            "items": {
+              "$ref": "#/components/schemas/BulkSucceededOut"
+            },
+            "title": "Succeeded",
+            "type": "array"
+          }
+        },
+        "required": [
+          "succeeded",
+          "failed"
+        ],
+        "title": "PartnerBulkSubmissionOut",
+        "type": "object"
+      },
       "PartnerMatchCorrectionIn": {
         "description": "A partner's correction of a match it submitted.\n\nThe submission format's match fields without ``external_id``,\n``event``, and ``club``: a Correction keeps the corrected match's\n(ADR 0013). ``played_on``, ``format``, and the games are given whole,\nas in a submission. A team left out (or null) keeps the stored match's\nplayers on that team, even one whose Account was deleted, whom the\npartner cannot name (ADR 0048). A ``location``,\n``scoring_type``, ``game_target``, ``event_label``, or\n``bracket_label`` left out (or null) keeps the stored match's value; a\nmissing ``best_of`` is inferred from the games. ``reason`` is only for\na disputed match, where it is required. It is kept in the match's\naudit log, which cannot be erased, so it should not name a player.",
         "properties": {
@@ -6657,7 +6720,7 @@
         "type": "string"
       },
       "SubmissionFailureOut": {
-        "description": "One match a bulk request (#72) could not record: the partner's\nidentifier (null when the item had no readable one) and the same error\nbody the single endpoint returns.",
+        "description": "One match a bulk request could not record: the partner's\nidentifier (null when the item had none that passes the\n``external_id`` rules) and the same error body the single endpoint\nreturns for that match, its field paths under\n``body.matches.<index>``.",
         "properties": {
           "code": {
             "title": "Code",
@@ -14351,7 +14414,7 @@
         "operationId": "list_partner_matches",
         "parameters": [
           {
-            "description": "Your external IDs. Repeat it, up to 100 times, to list the matches with any of them, voided ones and their corrections included.",
+            "description": "Your external IDs. Repeat it, up to 100 times, to list the matches with any of them, voided ones and their corrections included. The request line (method, path, query, and version) must fit in 8190 bytes, or the server answers 414 before OPEN reads it. That fits 100 external IDs of up to 68 characters that need no percent encoding. Longer IDs fit fewer per request: split the check into several reads.",
             "in": "query",
             "name": "external_id",
             "required": false,
@@ -14369,7 +14432,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Your external IDs. Repeat it, up to 100 times, to list the matches with any of them, voided ones and their corrections included.",
+              "description": "Your external IDs. Repeat it, up to 100 times, to list the matches with any of them, voided ones and their corrections included. The request line (method, path, query, and version) must fit in 8190 bytes, or the server answers 414 before OPEN reads it. That fits 100 external IDs of up to 68 characters that need no percent encoding. Longer IDs fit fewer per request: split the check into several reads.",
               "title": "External Id"
             }
           },
@@ -14651,6 +14714,111 @@
           }
         ],
         "summary": "Submit Partner Match",
+        "tags": [
+          "partner"
+        ]
+      }
+    },
+    "/api/v1/partner/matches/bulk": {
+      "post": {
+        "description": "Submit from 1 to 100 matches in one request, each in the open\nsubmission format, version 1.\n\nEach match is checked and recorded on its own, in request order, with\nthe single endpoint's checks in the same order (the Event, your\napplication's authority for it before any player is looked up, the\nplayers and Club, then the match), and each recorded in its own\ntransaction. It is never all or nothing: one invalid match fails only\nitself, and the others are still recorded. The answer is 200 with a\n`succeeded` and a `failed` list. An empty list or more than 100\nmatches is a 422 on `body.matches`, and nothing is checked or\nrecorded.\n\nA repeated `external_id`, from an earlier request or earlier in this\none, fails with `duplicate_match` and names the earlier match, so\nsending the same request again records nothing new and lists every\nmatch as a duplicate. A bulk request never confirms a pending match\nthe players reported themselves: that match fails as a duplicate.\nThe matches one request records form one batch, and each player gets\none notice for the whole batch. The request counts once against your\napplication's rate limit. Rating updates run after the request, not\nin it. To re-check a request's matches later, list them by external\nID (`GET /api/v1/partner/matches`).",
+        "operationId": "submit_partner_matches_bulk",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerBulkSubmissionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerBulkSubmissionOut"
+                }
+              }
+            },
+            "description": "Each match is listed in `succeeded` (your external ID and the new match's OPEN Code) or in `failed` (your external ID, null when the item has none that passes the `external_id` rules, and the error body the single endpoint returns for that match, with field paths under `body.matches.<index>`), both in request order."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "matches:write"
+            ]
+          }
+        ],
+        "summary": "Submit Partner Matches Bulk",
         "tags": [
           "partner"
         ]
@@ -15343,7 +15511,7 @@
     },
     "/api/v1/partner/ratings": {
       "get": {
-        "description": "Current OPEN ratings for up to 100 players in one request.\n\nName players by OPEN Code (`player`), by your own platform player IDs\n(`platform_player_id`, with the `organizer` whose links they use), or\nboth, up to 100 values in total, repeats counted. The answer has one\nresult per value, in the order sent: every `player` first, then every\n`platform_player_id`. A player OPEN does not share with partners is\nlisted as not found, exactly like an unknown player, without saying\nwhy. Each rating comes with its reliability: the OPEN standard\nrequires any app that shows an OPEN rating to show its reliability\nnext to it. A rating that is not established is shown as provisional.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. Only the singles and doubles ratings are\nshown: a mixed, men's, or women's doubles rating would name the\nplayer's gender division.\n\nA 422 refuses no values, more than 100, platform player IDs without\nan organizer, and an organizer that is unknown or does not own or\ngrant your application. The organizer is checked whenever it is sent,\nalso in a request with OPEN Codes only. These refusals never depend\non the players.\n\nLong platform player IDs may not fit in a GET request line, which\nservers and proxies limit to about 4,000 bytes. Send them with\n`POST /api/v1/partner/ratings/lookup` instead: the same lookup, with\nthe values in a JSON body.",
+        "description": "Current OPEN ratings for up to 100 players in one request.\n\nName players by OPEN Code (`player`), by your own platform player IDs\n(`platform_player_id`, with the `organizer` whose links they use), or\nboth, up to 100 values in total, repeats counted. The answer has one\nresult per value, in the order sent: every `player` first, then every\n`platform_player_id`. A player OPEN does not share with partners is\nlisted as not found, exactly like an unknown player, without saying\nwhy. Each rating comes with its reliability: the OPEN standard\nrequires any app that shows an OPEN rating to show its reliability\nnext to it. A rating that is not established is shown as provisional.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. Only the singles and doubles ratings are\nshown: a mixed, men's, or women's doubles rating would name the\nplayer's gender division.\n\nA 422 refuses no values, more than 100, platform player IDs without\nan organizer, and an organizer that is unknown or does not own or\ngrant your application. The organizer is checked whenever it is sent,\nalso in a request with OPEN Codes only. These refusals never depend\non the players.\n\nThe request line (method, path, query, and version) must fit in\n8190 bytes, OPEN's server limit, or the server answers 414 before\nthe lookup runs. That fits 100 OPEN Codes, or, with `organizer`, 100\nplatform player IDs of up to 61 characters that need no percent\nencoding. Longer IDs, or IDs with characters that must be percent\nencoded, fit fewer. Send them with\n`POST /api/v1/partner/ratings/lookup` instead: the same lookup, with\nthe values in a JSON body.",
         "operationId": "lookup_partner_ratings",
         "parameters": [
           {
