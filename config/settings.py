@@ -12,13 +12,14 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 import base64
 import binascii
+import ipaddress
 import os
 import re
 import ssl
 import warnings
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import django_stubs_ext
 import environ
@@ -336,6 +337,96 @@ def _database(url: str, name: str = "DATABASE_URL") -> dict[str, object]:
     return config
 
 
+def _is_loopback(host: str) -> bool:
+    """Return whether host is literally localhost or a loopback IP address.
+
+    Only these are exempt from the TLS and password rules (ADR 0087). A
+    name that merely starts like one (localhost.example.org), an empty host
+    (a Unix socket), and a list of hosts are not.
+    """
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+# libpq options that replace the URL's host, so they could dodge the
+# loopback exemption or point a checked URL somewhere else.
+_DATABASE_HOST_OPTIONS = ("host", "hostaddr", "service")
+
+# The sslmode values that refuse a connection without TLS. libpq matches
+# them case-sensitively.
+_DATABASE_TLS_MODES = ("require", "verify-ca", "verify-full")
+
+# A libpq option name: lowercase letters and underscores. django-environ
+# keeps a padded name ("sslmode ") apart from the plain one, so a padded
+# name could slip past the checks below while libpq still reads it.
+_DATABASE_OPTION_NAME = re.compile(r"[a-z_]+")
+
+
+def _require_database_tls(config: dict[str, object], name: str) -> None:
+    """With DEBUG off, refuse a database URL without TLS or a password.
+
+    A host other than localhost or a loopback IP needs a password and an
+    sslmode of require, verify-ca, or verify-full in the URL's query
+    (django-environ keeps the first of a repeated option, and that is what
+    psycopg gets). The errors name the variable, never its value.
+    """
+    options = config.get("OPTIONS")
+    if not isinstance(options, dict):
+        options = {}
+    if not all(
+        isinstance(key, str) and _DATABASE_OPTION_NAME.fullmatch(key) for key in options
+    ):
+        raise ImproperlyConfigured(
+            f"{name} has a query option whose name is not a plain lowercase "
+            "option name (letters and underscores, no spaces). Fix the query "
+            f"in {name} (see ADR 0087)."
+        )
+    for option in _DATABASE_HOST_OPTIONS:
+        if option in options:
+            raise ImproperlyConfigured(
+                f"{name} sets {option}, which replaces the URL's host. Remove "
+                f"it from {name} and put the host in the URL (see ADR 0087)."
+            )
+    if _is_loopback(str(config.get("HOST") or "")):
+        return
+    if not str(config.get("PASSWORD") or "").strip():
+        raise ImproperlyConfigured(
+            f"{name} has no password. With DEBUG off, a database that is not "
+            "on localhost needs one (see ADR 0087)."
+        )
+    if options.get("sslmode") not in _DATABASE_TLS_MODES:
+        raise ImproperlyConfigured(
+            f"{name} does not require TLS. With DEBUG off, a database that is "
+            "not on localhost needs sslmode=require, verify-ca, or verify-full "
+            "in the URL's query (see ADR 0087)."
+        )
+
+
+def _require_redis_tls(url: str) -> None:
+    """With DEBUG off, refuse a REDIS_URL without TLS or a password.
+
+    A host other than localhost or a loopback IP needs rediss:// and a
+    password. The errors name the variable, never its value.
+    """
+    parts = urlsplit(url)
+    if _is_loopback(parts.hostname or ""):
+        return
+    if parts.scheme != "rediss":
+        raise ImproperlyConfigured(
+            "REDIS_URL does not use TLS. With DEBUG off, a Valkey that is not "
+            "on localhost needs a rediss:// URL (see ADR 0087)."
+        )
+    if not unquote(parts.password or "").strip():
+        raise ImproperlyConfigured(
+            "REDIS_URL has no password. With DEBUG off, a Valkey that is not "
+            "on localhost needs one (see ADR 0087)."
+        )
+
+
 def _is_redis_url(url: str) -> bool:
     """Return whether url is a REDIS_URL that redis-py reads as written."""
     # redis-py matches the scheme case-sensitively.
@@ -650,6 +741,19 @@ for _name in (
 # Off unless DJANGO_DEBUG is a true value.
 DEBUG = environ.Env.parse_value(_raw("DJANGO_DEBUG"), bool)
 
+# libpq reads these from the environment, and each can send a connection
+# somewhere other than the URL's host, past the TLS check below (ADR
+# 0087). With DEBUG off they are refused. The error names the variable,
+# never its value.
+if not DEBUG:
+    for _name in ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE"):
+        if _raw(_name):
+            raise ImproperlyConfigured(
+                f"Unset the {_name} environment variable. With DEBUG off, the "
+                "database is named only by DATABASE_URL and DIRECT_DATABASE_URL "
+                "(see ADR 0087)."
+            )
+
 # SECURITY WARNING: keep the secret key used in production secret!
 # With DEBUG on and no key, a fixed development-only key is used. With
 # DEBUG off, a missing or blank key stops startup. A non-blank key is used
@@ -746,6 +850,8 @@ CORS_EXPOSE_HEADERS = ["Retry-After", "X-Device-Token"]
 # Valkey URL (redis:// or rediss://). The cache and Celery (issue #9)
 # read it from here.
 REDIS_URL = _redis_url(_required("REDIS_URL"))
+if not DEBUG:
+    _require_redis_tls(REDIS_URL)
 
 
 # Application definition
@@ -1011,6 +1117,10 @@ TEST_RUNNER = "config.test_runner.HttpTestRunner"
 DATABASES = {
     "default": _database(_required("DATABASE_URL")),
 }
+# With DEBUG off, a database off localhost needs TLS and a password
+# (ADR 0087). DIRECT_DATABASE_URL is checked the same way below.
+if not DEBUG:
+    _require_database_tls(DATABASES["default"], "DATABASE_URL")
 
 # Pooled mode (ADR 0038). When DIRECT_DATABASE_URL is set, DATABASE_URL
 # names a PgBouncer pool in transaction mode, such as a DigitalOcean
@@ -1030,8 +1140,14 @@ _POOLED_REFUSED_OPTIONS = ("prepare_threshold", "assume_role", "pool")
 
 if _direct_url:
     _pool_options = DATABASES["default"].get("OPTIONS")
+    # Compare stripped names: django-environ keeps a padded name apart.
+    _pool_option_names = (
+        {str(key).strip() for key in _pool_options}
+        if isinstance(_pool_options, dict)
+        else set()
+    )
     for _option in _POOLED_REFUSED_OPTIONS:
-        if isinstance(_pool_options, dict) and _option in _pool_options:
+        if _option in _pool_option_names:
             raise ImproperlyConfigured(
                 f"DATABASE_URL sets {_option}, which a pool in transaction "
                 "mode cannot serve. Remove it from DATABASE_URL (see ADR 0038)."
@@ -1039,6 +1155,8 @@ if _direct_url:
     DATABASES["default"]["CONN_MAX_AGE"] = 0
     DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
     _direct = _database(_direct_url, "DIRECT_DATABASE_URL")
+    if not DEBUG:
+        _require_database_tls(_direct, "DIRECT_DATABASE_URL")
     _direct["CONN_MAX_AGE"] = 0
     # Tests use one test database, reached through default.
     _direct["TEST"] = {"MIRROR": "default"}

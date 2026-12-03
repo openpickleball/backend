@@ -34,14 +34,19 @@ envs:
   - key: DJANGO_ALLOWED_HOSTS
     value: api.openpb.org,app.openpb.org
     scope: RUN_TIME
-  # The pool open-pool, in transaction mode, which #68 creates.
+  # The pool open-pool, in transaction mode, which #68 creates for the
+  # runtime user open_app: requests and tasks connect as open_app, whose
+  # grants come from docs/runbooks/app-user-grants.sql (ADR 0087). The
+  # bound string carries sslmode=require, which settings need.
   - key: DATABASE_URL
     value: ${pg.open-pool.DATABASE_URL}
     scope: RUN_TIME
-  # The database itself, for migrate (ADR 0038).
+  # The database itself, for migrate (ADR 0038), as db_user open, the
+  # owner of every table (ADR 0087).
   - key: DIRECT_DATABASE_URL
     value: ${pg.DATABASE_URL}
     scope: RUN_TIME
+  # A rediss:// string with a password, which settings need (ADR 0087).
   - key: REDIS_URL
     value: ${valkey.DATABASE_URL}
     scope: RUN_TIME

@@ -1,0 +1,18 @@
+# gitleaks findings in history that are not secrets. Each entry is one
+# fingerprint (commit:file:rule:line), so a new match anywhere still fails.
+
+# Public test vector from RFC 8291, Appendix A (the "watermelon" example),
+# used to check web push encryption against the standard. Not a key OPEN uses.
+04f2f5aab9fb533b6b34fe572ea29cc8a91953e2:apps/notifications/tests/test_push.py:generic-api-key:128
+
+# Made-up Account passwords for tests ("correct-horse-battery-staple-42" and
+# "other-horse-battery-staple-77"). They exist only in the test database.
+78e07549d0ba3e9fafa2ecb4f106ac2be9db95fd:apps/accounts/tests/test_admin.py:generic-api-key:6
+78e07549d0ba3e9fafa2ecb4f106ac2be9db95fd:apps/accounts/tests/test_createsuperuser.py:generic-api-key:8
+78e07549d0ba3e9fafa2ecb4f106ac2be9db95fd:apps/accounts/tests/test_review_fixes_4.py:generic-api-key:20
+78e07549d0ba3e9fafa2ecb4f106ac2be9db95fd:apps/accounts/tests/test_models.py:generic-api-key:10
+78e07549d0ba3e9fafa2ecb4f106ac2be9db95fd:apps/accounts/tests/test_review_fixes_3.py:generic-api-key:18
+78e07549d0ba3e9fafa2ecb4f106ac2be9db95fd:apps/accounts/tests/test_review_fixes_2.py:generic-api-key:9
+78e07549d0ba3e9fafa2ecb4f106ac2be9db95fd:apps/accounts/tests/test_ascii_policy.py:generic-api-key:18
+78e07549d0ba3e9fafa2ecb4f106ac2be9db95fd:apps/accounts/tests/test_review_fixes.py:generic-api-key:15
+78e07549d0ba3e9fafa2ecb4f106ac2be9db95fd:apps/accounts/tests/test_review_fixes.py:generic-api-key:16

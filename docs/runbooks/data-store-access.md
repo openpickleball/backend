@@ -1,0 +1,114 @@
+# Data store access
+
+How production's Postgres and Valkey are locked down, and how to check it (issue #103, ADR 0087). Do every check below before the first deploy (#68), and again after any change to a cluster, its users or pool, or the app. Settings check TLS at startup; the rest lives in DigitalOcean and is set by hand.
+
+Never paste a password, a connection string, or a query result that holds personal data into an issue, a pull request, or a chat. Use made-up values in examples.
+
+## 1. Trusted sources
+
+Each cluster accepts connections only from the app, plus a maintainer's own IP address for the time a task needs it.
+
+Set them:
+
+```bash
+doctl databases firewalls append <pg-cluster-id> --rule app:<app-id>
+doctl databases firewalls append <valkey-cluster-id> --rule app:<app-id>
+```
+
+Check them:
+
+```bash
+doctl databases firewalls list <pg-cluster-id>
+doctl databases firewalls list <valkey-cluster-id>
+```
+
+Expect one `app` rule naming the app's id on each, and nothing else. Remove any `ip_addr` rule left from a past task with `doctl databases firewalls remove <cluster-id> --uuid <rule-uuid>`.
+
+## 2. TLS
+
+With `DJANGO_DEBUG` off, the app does not start when `DATABASE_URL` or `DIRECT_DATABASE_URL` lacks `sslmode=require` (or `verify-ca`, `verify-full`) or a password, or when `REDIS_URL` is not `rediss://` with a password, unless the host is `localhost` or a loopback IP. The error names the variable only. DigitalOcean's bound strings (`${pg.DATABASE_URL}`, `${pg.open-pool.DATABASE_URL}`, `${valkey.DATABASE_URL}`) already meet these rules.
+
+Check both legs from a running `web` container (App Platform console, Console tab). Through the pool, `pg_backend_pid()` names PgBouncer's own server connection, not the app's, so the app-to-pool leg is checked on the client side.
+
+The app to the pool (`DATABASE_URL`):
+
+```bash
+python manage.py shell -c "from django.db import connection; connection.ensure_connection(); print(connection.connection.pgconn.ssl_in_use)"
+```
+
+Expect `True`.
+
+The app to the database itself (`DIRECT_DATABASE_URL`, the `direct` connection):
+
+```bash
+python manage.py shell -c "from django.db import connections; c = connections['direct'].cursor(); c.execute('SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()'); print(c.fetchone())"
+```
+
+Expect `(True,)`. Managed Valkey accepts TLS connections only.
+
+## 3. Users and grants
+
+Two database users, neither a superuser:
+
+- `open` owns database `open` and every table. Migrations run as it (`DIRECT_DATABASE_URL`, `${pg.DATABASE_URL}`, the spec's `db_user`).
+- `open_app` is the runtime user. The pool `open-pool` is created for it, so `DATABASE_URL` (`${pg.open-pool.DATABASE_URL}`) connects as `open_app`.
+
+Set them up once, in this order:
+
+1. Create the runtime user: `doctl databases user create <pg-cluster-id> open_app`.
+2. Make `open` the owner of the database: as `doadmin`, `ALTER DATABASE open OWNER TO open;`.
+3. Create the pool for `open_app`: `doctl databases pool create <pg-cluster-id> open-pool --size 10 --mode transaction --db open --user open_app`. A pool made earlier for `open` is deleted and made again: `doctl databases pool delete <pg-cluster-id> open-pool`.
+4. As `open`, run the grants file from a checkout of the commit you will deploy, from a machine in the trusted sources:
+
+   ```bash
+   psql "<the database's own connection string, as open>" -v ON_ERROR_STOP=1 -f docs/runbooks/app-user-grants.sql
+   ```
+
+   No table exists yet, so it prints a notice that `audit_auditevent` does not exist and sets the default privileges: every table and sequence `open` creates later is granted to `open_app`.
+5. Deploy. The deploy job's `migrate` creates the tables as `open`, and `open_app` can already use them, so the readiness check (`/api/v1/health/ready`, which the Deploy workflow waits on) passes. That check only connects, runs `SELECT 1`, and uses Valkey: it reads no table.
+6. Run the grants file again, the same way, for the audit table's rules. It prints no notice this time.
+
+Between steps 5 and 6, `open_app` holds UPDATE and DELETE on `audit_auditevent` through the default privileges. The append-only trigger and the ORM still refuse those changes, but the database privileges do not; step 6 closes that gap, so run it right after the first deploy.
+
+The file is safe to run again. Run it again after a migration adds a table that needs narrower grants than the defaults (add that table to the file first).
+
+## 4. Role attributes
+
+As `open` or `doadmin`, run:
+
+```sql
+SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls
+FROM pg_roles WHERE rolname IN ('open', 'open_app');
+SELECT pg_has_role('open_app', 'open', 'MEMBER');
+SELECT tableowner, count(*) FROM pg_tables WHERE schemaname = 'public' GROUP BY tableowner;
+SELECT privilege_type FROM information_schema.role_table_grants
+WHERE grantee = 'open_app' AND table_name = 'audit_auditevent' ORDER BY 1;
+```
+
+Expect:
+
+- `rolsuper` and `rolbypassrls` false for both. `open_app` has neither `rolcreaterole` nor `rolcreatedb`; if DigitalOcean gave it either, remove it as `doadmin` (`ALTER ROLE open_app NOCREATEROLE NOCREATEDB;`).
+- `pg_has_role` false: `open_app` must not be able to act as the owner.
+- Every table owned by `open`.
+- Only `INSERT` and `SELECT` on `audit_auditevent`.
+
+## 5. Two-factor authentication on the DigitalOcean team
+
+Anyone who can change a cluster can undo all of the above. In the DigitalOcean control panel, Settings, Team, require two-factor authentication for every team member, and check that each member's row shows it as on. Keep the team to the people who run production.
+
+## 6. Secret scan
+
+The `Secrets` workflow (`.github/workflows/secrets.yml`) runs gitleaks over the whole git history on every pull request and push to `main`. A finding fails the check.
+
+- A real secret: rotate it first (a new password, key, or token, set in the App Platform console), then remove it from the code. It stays in the history, so rotating is what makes it safe.
+- Not a secret (a made-up test value or a published test vector): check it by hand, then add its fingerprint (`commit:path:rule:line`, from the scan's report) to `.gitleaksignore` with a comment saying why. A fingerprint names a commit, so one for a pull request's own commit goes stale if that commit is rebased or squashed: add it once the history is final.
+
+The scan uses only gitleaks' default rules. Inline `gitleaks:allow` comments and a repository `.gitleaks.toml` are ignored. Besides `.gitleaksignore` entries, gitleaks does not scan its default allowlisted paths (such as `node_modules/`, `venv/lib/`, lock files, and `.svg` or `.pdf` files) or files git treats as binary (a `.gitattributes` `-diff` line or a NUL byte makes one). So reviewers check changes to `.gitleaksignore` and `.gitattributes`, and any secret-looking content in an allowlisted path or a binary file. It scans the checked-out commit's whole history, not other branches.
+
+Owner step: add `gitleaks` to the `main` ruleset's required status checks, next to `audit`, so a pull request with a finding cannot merge.
+
+To scan locally the way the workflow does, with gitleaks installed from its release page and checked against the release's checksums file:
+
+```bash
+cfg=$(mktemp) && printf '[extend]\nuseDefault = true\n' > "$cfg" && gitleaks git -v --redact --no-banner --ignore-gitleaks-allow --config "$cfg" --log-opts=HEAD .; rm -f "$cfg"
+```

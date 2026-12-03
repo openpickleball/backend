@@ -41,8 +41,8 @@ DOT_ENV = """\
 DJANGO_SECRET_KEY=
 DJANGO_DEBUG=True
 DJANGO_ALLOWED_HOSTS=dotenv.example
-DATABASE_URL=postgres://open@dotenv-db.example:5432/open
-REDIS_URL=redis://dotenv-cache.example:6379/0
+DATABASE_URL=postgres://open:made-up-pw@dotenv-db.example:5432/open?sslmode=require
+REDIS_URL=rediss://default:made-up-pw@dotenv-cache.example:6379/0
 CSRF_TRUSTED_ORIGINS=
 FRONTEND_URL=https://dotenv-app.example
 EMAIL_BACKEND=anymail.backends.resend.EmailBackend
@@ -108,7 +108,10 @@ class EnvFileTests(SimpleTestCase):
         self.assertIs(values["DEBUG"], True)
         self.assertEqual(values["ALLOWED_HOSTS"], ["dotenv.example"])
         self.assertEqual(values["DB_HOST"], "dotenv-db.example")
-        self.assertEqual(values["REDIS_URL"], "redis://dotenv-cache.example:6379/0")
+        self.assertEqual(
+            values["REDIS_URL"],
+            "rediss://default:made-up-pw@dotenv-cache.example:6379/0",
+        )
 
     def test_process_env_wins_over_env_file(self) -> None:
         self._write_env(DOT_ENV)
@@ -155,12 +158,12 @@ class EnvFileTests(SimpleTestCase):
     def test_dollar_values_in_env_file_stay_literal(self) -> None:
         key = "$" + TEST_SECRET_KEY
         # A valid Redis URL, so settings load, with a $ in the password.
-        redis_url = "redis://u:$HOME@dotenv-cache.example:6379/0"
+        redis_url = "rediss://u:$HOME@dotenv-cache.example:6379/0"
         self._write_env(
             DOT_ENV.replace("DJANGO_SECRET_KEY=\n", f"DJANGO_SECRET_KEY={key}\n")
             .replace("DJANGO_DEBUG=True", "DJANGO_DEBUG=False")
             .replace(
-                "REDIS_URL=redis://dotenv-cache.example:6379/0",
+                "REDIS_URL=rediss://default:made-up-pw@dotenv-cache.example:6379/0",
                 f"REDIS_URL={redis_url}",
             )
         )

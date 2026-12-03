@@ -102,6 +102,9 @@ TEST_SECRET_KEY = "test-only-" + "k3y" * 16
 TEST_RESEND_API_KEY = "re_made_up_test_only_" + "x" * 16
 RESEND_BACKEND = "anymail.backends.resend.EmailBackend"
 
+# libpq's own variables that settings refuse with DEBUG off (ADR 0087).
+LIBPQ_VARS = ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE")
+
 PRODUCTION_LIKE = {
     "DJANGO_SECRET_KEY": TEST_SECRET_KEY,
     # Generated at test time: no key is ever committed (ADR 0046).
@@ -111,8 +114,12 @@ PRODUCTION_LIKE = {
     "VAPID_SUBJECT": "mailto:push@example.org",
     "DJANGO_DEBUG": "False",
     "DJANGO_ALLOWED_HOSTS": "api.example.org,www.example.org",
-    "DATABASE_URL": "postgres://open@db.example.org:5432/open",
-    "REDIS_URL": "rediss://cache.example.org:6379/0",
+    # Made-up passwords. With DEBUG off, a database or Valkey off localhost
+    # needs TLS and a password (ADR 0087).
+    "DATABASE_URL": (
+        "postgres://open:made-up-db-pw@db.example.org:5432/open?sslmode=require"
+    ),
+    "REDIS_URL": "rediss://default:made-up-cache-pw@cache.example.org:6379/0",
     "CSRF_TRUSTED_ORIGINS": "https://api.example.org",
     "CORS_ALLOWED_ORIGINS": "https://app.example.org",
     "FRONTEND_URL": "https://app.example.org",
@@ -249,6 +256,11 @@ def _env(values: dict[str, str]) -> dict[str, str]:
         env["HOME"] = os.environ["HOME"]
     for name in SETTINGS_VARS:
         env[name] = values.get(name, "")
+    # libpq reads an empty PGSERVICEFILE as a file named "", so these are
+    # passed only when a case sets them, and never from the outer shell.
+    for name in LIBPQ_VARS:
+        if values.get(name):
+            env[name] = values[name]
     return env
 
 
@@ -355,7 +367,7 @@ class ServiceUrlTests(SimpleTestCase):
 
     def test_redis_url_is_stored(self) -> None:
         values = _settings(PRODUCTION_LIKE)
-        self.assertEqual(values["REDIS_URL"], "rediss://cache.example.org:6379/0")
+        self.assertEqual(values["REDIS_URL"], PRODUCTION_LIKE["REDIS_URL"])
 
 
 class CacheTests(SimpleTestCase):
@@ -377,7 +389,7 @@ class CacheTests(SimpleTestCase):
 
     def test_rediss_scheme_uses_tls_with_verification(self) -> None:
         values = _cache_pool(
-            {**PRODUCTION_LIKE, "REDIS_URL": "rediss://cache.example.org:25061/0"}
+            {**PRODUCTION_LIKE, "REDIS_URL": "rediss://u:p@cache.example.org:25061/0"}
         )
         self.assertEqual(values["CONNECTION_CLASS"], "SSLConnection")
         self.assertEqual(values["CERT_REQS"], int(ssl.CERT_REQUIRED))

@@ -28,7 +28,9 @@ VALKEY_HOST = "open-production-valkey-do-user-1-0.f.db.ondigitalocean.example.or
 # The shapes DigitalOcean binds: the cluster's own connection string, the
 # pool's (the pool name in place of the database), and Valkey's (TLS).
 DO_DIRECT_URL = f"postgresql://open:{DO_MARKER}@{PG_HOST}:25060/open?sslmode=require"
-DO_POOL_URL = f"postgresql://open:{DO_MARKER}@{PG_HOST}:25061/open-pool?sslmode=require"
+DO_POOL_URL = (
+    f"postgresql://open_app:{DO_MARKER}@{PG_HOST}:25061/open-pool?sslmode=require"
+)
 DO_VALKEY_URL = f"rediss://default:{DO_MARKER}@{VALKEY_HOST}:25061"
 
 PRINT_DEPLOYED = """

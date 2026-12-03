@@ -12,8 +12,11 @@ import json
 
 from config.tests.test_settings import PRODUCTION_LIKE, _run
 
-POOL_URL = "postgresql://open@pool.example.org:25061/open-pool?sslmode=require"
-DIRECT_URL = "postgresql://open@db.example.org:25060/open?sslmode=require"
+# Made-up passwords: with DEBUG off, a database URL needs one (ADR 0087).
+POOL_URL = (
+    "postgresql://open:made-up-pw@pool.example.org:25061/open-pool?sslmode=require"
+)
+DIRECT_URL = "postgresql://open:made-up-pw@db.example.org:25060/open?sslmode=require"
 
 PRINT_TIMEOUTS = """
 import json
