@@ -45,8 +45,8 @@ FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
-# The commit or tag the image is built from, as Sentry's release (#65).
-# The image build passes it: --build-arg SENTRY_RELEASE=<commit>. Empty
+# The full commit SHA the image is built from, as Sentry's release (#65).
+# Publish image passes it: --build-arg SENTRY_RELEASE=<commit>. Empty
 # means events carry no release. Not a secret.
 ARG SENTRY_RELEASE=""
 ENV SENTRY_RELEASE=${SENTRY_RELEASE}

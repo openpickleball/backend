@@ -1,0 +1,168 @@
+name: Publish image
+
+# Builds the production image for each commit on main that passed CI, and
+# pushes it to GHCR as ghcr.io/openpickleball/backend:<full commit SHA>
+# (#63), with a build provenance attestation signed for this workflow on
+# main. It deploys nothing and holds no DigitalOcean credential: the
+# Deploy workflow deploys a release tag's image by its digest, and only
+# after it verifies that attestation, since a tag can be pushed by
+# anything that can write packages.
+#
+# workflow_run runs this file as it is on main, with main's permissions,
+# whatever started CI. The job's guard lets only a green CI run of a push
+# to main in this repository through, never a pull request's run.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One run per commit. A rerun waits for the first; neither is cancelled.
+concurrency:
+  group: publish-image-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+# bash with pipefail, so a failed command in a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  publish:
+    name: publish image
+    if: >-
+      github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      # Signs and stores the build provenance attestation.
+      id-token: write
+      attestations: write
+    # The image the spec runs (.do/production.yaml), and the commit CI
+    # tested. A test keeps IMAGE equal to the spec's registry.
+    env:
+      IMAGE: ghcr.io/openpickleball/backend
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      # This job holds a write token, so it restores no cache.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      # Values come in through env, never ${{ }} inside run (script injection).
+      - name: Log in to GHCR
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+      # Tags are never overwritten. A rerun finds the image, checks its
+      # attestation and revision label as Deploy does, and pushes nothing.
+      # An image someone else pushed under the tag fails, and so does one
+      # from an earlier run whose attest step failed: if it has no
+      # attestation and no release uses it (see the Deploy runs'
+      # summaries), delete that version in GHCR and rerun. Any other
+      # failure, such as an API error, means rerun later, never delete:
+      # production may run that image. While the package does not exist yet,
+      # GHCR may answer denied or 403 instead of not found, so those count
+      # as no image too: the push that follows fails visibly if writing is
+      # really refused, and Deploy never takes an image without this
+      # workflow's attestation. Any other error stops the run.
+      - name: Look for an existing image
+        id: existing
+        run: |
+          errors="$RUNNER_TEMP/inspect-errors.txt"
+          digest=""
+          if manifest=$(docker buildx imagetools inspect "$IMAGE:$COMMIT" \
+              --format '{{json .Manifest}}' 2>"$errors"); then
+            digest=$(jq -r .digest <<<"$manifest")
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::The existing image has no readable digest."
+              exit 1
+            fi
+            # Built by this workflow on main, for this commit (the revision
+            # label it sets), the same checks Deploy makes. The image may be
+            # the one production runs, so deletion is advised only when it
+            # has no attestation at all, never after an error that may pass.
+            verify="$RUNNER_TEMP/verify-output.txt"
+            if ! gh attestation verify "oci://$IMAGE@$digest" \
+                --repo openpickleball/backend \
+                --signer-workflow openpickleball/backend/.github/workflows/publish-image.yml \
+                --source-ref refs/heads/main > "$verify" 2>&1; then
+              cat "$verify" >&2
+              # gh prints "No attestations found for subject <digest>" when
+              # the digest has none (cli/cli, ErrNoAttestationsFound in
+              # pkg/cmd/attestation/verify/verify.go).
+              if grep -qi 'no attestations found' "$verify"; then
+                echo "::error::The image tagged with this commit has no attestation: someone else pushed it under the tag, or an earlier run's attest step failed. Check the Deploy runs' summaries first, and only if no release uses it, delete that package version in GHCR, then rerun Publish image."
+              else
+                echo "::error::Could not verify the existing image's attestation. This may be an API or network error: rerun Publish image later. Do not delete the image, which a release may use."
+              fi
+              exit 1
+            fi
+            if ! revision=$(docker buildx imagetools inspect "$IMAGE@$digest" \
+                --format '{{json .Image}}' \
+                | jq -r 'if has("config") then . else [.[]][0] end
+                  | .config.Labels["org.opencontainers.image.revision"]'); then
+              echo "::error::Could not read the existing image's revision label. Rerun Publish image later."
+              exit 1
+            fi
+            if [[ "$revision" != "$COMMIT" ]]; then
+              echo "::error::The image tagged with this commit was built by this workflow for another commit, so the tag was moved. Do not delete it: another commit's release may use it. Find who moved the tag before rerunning."
+              exit 1
+            fi
+            echo "Already published: $IMAGE:$COMMIT ($digest). Nothing pushed." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          elif ! grep -Eqi 'not found|manifest unknown|name unknown|denied|forbidden|unauthorized|403' "$errors"; then
+            cat "$errors" >&2
+            echo "::error::Could not check GHCR for the image."
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # SENTRY_RELEASE is the commit, so Sentry events name it (#65).
+      - name: Build
+        if: steps.existing.outputs.digest == ''
+        run: >-
+          docker build
+          --build-arg SENTRY_RELEASE="$COMMIT"
+          --label org.opencontainers.image.source=https://github.com/openpickleball/backend
+          --label org.opencontainers.image.revision="$COMMIT"
+          --tag "$IMAGE:$COMMIT"
+          .
+      - name: Push
+        id: push
+        if: steps.existing.outputs.digest == ''
+        run: |
+          docker push "$IMAGE:$COMMIT"
+          # The digest of the image this job pushed, from the local image.
+          # The tag is never read back from GHCR here: anything that can
+          # write packages could move it before the attest step.
+          digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
+            "$IMAGE:$COMMIT" | awk -F@ -v image="$IMAGE" '$1 == image && !found { print $2; found = 1 }')
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The pushed image has no readable digest."
+            exit 1
+          fi
+          echo "Published $IMAGE:$COMMIT ($digest)." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      # Signed with this run's identity (this workflow, on main) and stored
+      # with the image. Deploy refuses an image without it.
+      - name: Attest build provenance
+        if: steps.existing.outputs.digest == ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/openpickleball/backend
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io

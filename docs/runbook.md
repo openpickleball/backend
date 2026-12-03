@@ -49,7 +49,17 @@ A check that fails shows "unavailable". The reason is in the web logs as `Operat
 
 ### 5. Alerts
 
-Alerts on App Platform metrics and failed deploys are pending (#63). Until they land, nobody is paged: check Sentry's Crons and the Operations page after each deploy, and set alerts for the cron monitors in Sentry.
+Alerts on App Platform metrics and failed deploys are pending (#66). Until they land, nobody is paged: check the Deploy workflow's run, Sentry's Crons, and the Operations page after each deploy, and set alerts for the cron monitors in Sentry.
+
+### Roll back a deploy
+
+What a failed Deploy run means depends on where it failed (README, [Releases and deploys](../README.md#releases-and-deploys)):
+
+- The deployment ended `ERROR` (a failed `migrate`) or `CANCELED`: the previous version keeps serving, but the live spec names the failed image, so any later deployment would ship it without approval. Roll back with Deploy from the previous tag, or fix forward, before anything else redeploys.
+- The deployment ended `SUPERSEDED`: a newer deployment took over. Check the Activity tab for what is live.
+- The readiness check failed, or the wait timed out: the new version may be live. Check the Activity tab and the runtime logs, and roll back if needed.
+
+To roll back, run Deploy by hand from the earlier tag. It runs that tag's own workflow and rebuilds the PWA from the current frontend `main`. A release waiting for approval holds the deploy group and the rollback would wait behind it: reject it first. Migrations are not undone.
 
 ### Common causes
 
