@@ -153,9 +153,10 @@ BEGIN
             owned;
     END IF;
 
+    -- Start from nothing, so running this again removes any wider grant,
+    -- on the database itself too (CREATE, TEMPORARY).
+    EXECUTE format('REVOKE ALL ON DATABASE %I FROM %I', current_database(), backup_user);
     EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), backup_user);
-
-    -- Start from nothing, so running this again removes any wider grant.
     EXECUTE format('REVOKE ALL ON SCHEMA public FROM %I', backup_user);
     EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %I', backup_user);
     EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', backup_user);
