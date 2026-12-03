@@ -1,0 +1,97 @@
+# Data store access
+
+How production's Postgres and Valkey are locked down, and how to check it (issue #103, ADR 0087). Do every check below before the first deploy (#68), and again after any change to a cluster, its users or pool, or the app. Settings check TLS at startup; the rest lives in DigitalOcean and is set by hand.
+
+Never paste a password, a connection string, or a query result that holds personal data into an issue, a pull request, or a chat. Use made-up values in examples.
+
+## 1. Trusted sources
+
+Each cluster accepts connections only from the app, plus a maintainer's own IP address for the time a task needs it.
+
+Set them:
+
+```bash
+doctl databases firewalls append <pg-cluster-id> --rule app:<app-id>
+doctl databases firewalls append <valkey-cluster-id> --rule app:<app-id>
+```
+
+Check them:
+
+```bash
+doctl databases firewalls list <pg-cluster-id>
+doctl databases firewalls list <valkey-cluster-id>
+```
+
+Expect one `app` rule naming the app's id on each, and nothing else. Remove any `ip_addr` rule left from a past task with `doctl databases firewalls remove <cluster-id> --uuid <rule-uuid>`.
+
+## 2. TLS
+
+With `DJANGO_DEBUG` off, the app does not start when `DATABASE_URL` or `DIRECT_DATABASE_URL` lacks `sslmode=require` (or `verify-ca`, `verify-full`) or a password, or when `REDIS_URL` is not `rediss://` with a password, unless the host is `localhost` or a loopback IP. The error names the variable only. DigitalOcean's bound strings (`${pg.DATABASE_URL}`, `${pg.open-pool.DATABASE_URL}`, `${valkey.DATABASE_URL}`) already meet these rules.
+
+Check from a running `web` container (App Platform console, Console tab):
+
+```bash
+python manage.py shell -c "from django.db import connection; c = connection.cursor(); c.execute('SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()'); print(c.fetchone())"
+```
+
+Expect `(True,)`. Managed Valkey accepts TLS connections only.
+
+## 3. Users and grants
+
+Two database users, neither a superuser:
+
+- `open` owns database `open` and every table. Migrations run as it (`DIRECT_DATABASE_URL`, `${pg.DATABASE_URL}`, the spec's `db_user`).
+- `open_app` is the runtime user. The pool `open-pool` is created for it, so `DATABASE_URL` (`${pg.open-pool.DATABASE_URL}`) connects as `open_app`.
+
+Set them up once, in this order:
+
+1. Create the runtime user: `doctl databases user create <pg-cluster-id> open_app`.
+2. Make `open` the owner of the database: as `doadmin`, `ALTER DATABASE open OWNER TO open;`.
+3. Create the pool for `open_app`: `doctl databases pool create <pg-cluster-id> open-pool --size 10 --mode transaction --db open --user open_app`. A pool made earlier for `open` is deleted and made again: `doctl databases pool delete <pg-cluster-id> open-pool`.
+4. Deploy, so `migrate` creates the tables as `open`.
+5. As `open`, run the grants file from a checkout of the deployed commit, from a machine in the trusted sources:
+
+   ```bash
+   psql "<the database's own connection string, as open>" -v ON_ERROR_STOP=1 -f docs/runbooks/app-user-grants.sql
+   ```
+
+   It is safe to run again. Run it again after a migration adds a table that needs narrower grants than the defaults (then add that table to the file first).
+
+Until step 5 runs, `open_app` can reach no table and the app's requests fail. Plan the first deploy with that gap in mind.
+
+## 4. Role attributes
+
+As `open` or `doadmin`, run:
+
+```sql
+SELECT rolname, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls
+FROM pg_roles WHERE rolname IN ('open', 'open_app');
+SELECT pg_has_role('open_app', 'open', 'MEMBER');
+SELECT tableowner, count(*) FROM pg_tables WHERE schemaname = 'public' GROUP BY tableowner;
+SELECT privilege_type FROM information_schema.role_table_grants
+WHERE grantee = 'open_app' AND table_name = 'audit_auditevent' ORDER BY 1;
+```
+
+Expect:
+
+- `rolsuper` and `rolbypassrls` false for both. `open_app` has neither `rolcreaterole` nor `rolcreatedb`; if DigitalOcean gave it either, remove it as `doadmin` (`ALTER ROLE open_app NOCREATEROLE NOCREATEDB;`).
+- `pg_has_role` false: `open_app` must not be able to act as the owner.
+- Every table owned by `open`.
+- Only `INSERT` and `SELECT` on `audit_auditevent`.
+
+## 5. Two-factor authentication on the DigitalOcean team
+
+Anyone who can change a cluster can undo all of the above. In the DigitalOcean control panel, Settings, Team, require two-factor authentication for every team member, and check that each member's row shows it as on. Keep the team to the people who run production.
+
+## 6. Secret scan
+
+The `Secrets` workflow (`.github/workflows/secrets.yml`) runs gitleaks over the whole git history on every pull request and push to `main`. A finding fails the check.
+
+- A real secret: rotate it first (a new password, key, or token, set in the App Platform console), then remove it from the code. It stays in the history, so rotating is what makes it safe.
+- Not a secret (a made-up test value or a published test vector): check it by hand, then add its fingerprint (`commit:path:rule:line`, from the scan's report) to `.gitleaksignore` with a comment saying why.
+
+To scan locally, with gitleaks installed from its release page and checked against the release's checksums file:
+
+```bash
+gitleaks git --redact --no-banner .
+```

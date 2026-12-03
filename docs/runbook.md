@@ -62,6 +62,10 @@ The alerts go to the destinations the owner set with doctl (README, [After the a
 
 ADR 0009 says logs are kept 30 days. DigitalOcean's docs say App Platform keeps runtime logs only when they are forwarded to an external provider, and keeps build and deploy logs 90 days. Check what the app keeps in the console. If runtime logs are not kept 30 days, forward them to a provider that keeps them 30 days and no longer, or change ADR 0009. Logs are meant to hold no personal data either way (ADR 0009, step 2).
 
+### Data store access
+
+Who may reach the Postgres and Valkey clusters, TLS, the two database users and their grants, two-factor authentication on the DigitalOcean team, and the secret scan are in [Data store access](runbooks/data-store-access.md), with a check for each. Repeat those checks after any change to a cluster or the app.
+
 ### Roll back a deploy
 
 What a failed Deploy run means depends on where it failed (README, [Releases and deploys](../README.md#releases-and-deploys)):
@@ -76,6 +80,8 @@ To roll back, run Deploy by hand from the earlier tag. It runs that tag's own wo
 
 - Readiness fails on `database`: the managed Postgres cluster or its pool (`open-pool`) is down or full. Check the cluster in the DigitalOcean console.
 - Readiness fails on `database` with `QueryCanceled` in the log: the check's query ran past its 2 second bound (ADR 0088), so Postgres is up but slow. Check the cluster's CPU, connections, and long-running queries.
+- The app does not start, and the log names `DATABASE_URL`, `DIRECT_DATABASE_URL`, or `REDIS_URL` with "does not require TLS", "does not use TLS", or "has no password": the URL lost its `sslmode=require`, its `rediss://`, or its password (ADR 0087). Check the variable in the App Platform console; the bound values meet the rules.
+- Requests fail with `permission denied for table`: the grants file has not run since a table was added, or the pool connects as the wrong user. See [Data store access](runbooks/data-store-access.md), section 3.
 - Readiness fails on `cache`: the managed Valkey cluster is down. The broker is the same Valkey, so tasks stop too.
 - The heartbeat is late but the web is fine: the `worker` or `beat` component stopped or is restarting. Check its Insights and runtime logs.
 - Tasks wait in a queue with "no worker": the worker runs without that queue in its `-Q` list, or is not running.
