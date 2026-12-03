@@ -1,8 +1,10 @@
-"""A Partner Application's per-match submission steps (#32, #72).
+"""A Partner Application's per-match submission steps (#32, #72, #296).
 
 The single endpoint (``submit_partner_match``) and the bulk endpoint
 (``submit_partner_matches_bulk``) in ``apps/matches/api.py`` both check
-and record each match here, so they keep one order (ADR 0085):
+and record each match here, and the bulk check
+(``check_partner_matches_bulk``) checks each match here without
+recording it, so all three keep one order (ADR 0085):
 
 1. The Event by its OPEN Code. A malformed or unknown code is one
    ``unknown_event`` issue on ``<prefix>.event``, and nothing else is read.
@@ -16,8 +18,9 @@ and record each match here, so they keep one order (ADR 0085):
    ``record_match()`` rule again.
 
 ``check_partner_submission`` is steps 1 to 3 and writes nothing;
-``submit_partner_submission`` is all four. A later dry run (#296) can
-call the check alone. Every issue is located under the caller's
+``submit_partner_submission`` is all four. The bulk check
+(``check_partner_bulk``) runs steps 1 to 3, then ``record_match()``'s
+own checks without step 4. Every issue is located under the caller's
 ``prefix`` (``body`` for the single endpoint, ``body.matches.<index>``
 for a bulk item).
 
@@ -27,14 +30,29 @@ transaction (never all or nothing, ADR 0036), with one Submission Batch
 created when the first item reaches step 4 and the batch's notices
 scheduled once at the end.
 
+``check_partner_bulk`` is the bulk check (#296, ADR 0092): the same body,
+each item parsed, then steps 1 to 3, then ``record_match()``'s own
+checks in its order (``submission_format.check_submission``, built from
+the arguments ``record_submission`` passes, then
+``services.check_duplicates``, the one duplicate lookup ``record_match()``
+also calls), with no lock and no write. An item that repeats the stored
+external ID or fingerprint of an earlier item that passed
+(``UnrecordedMatches``) fails as the bulk request would fail it, but
+names no code: no match exists yet. Every check runs in one read-only
+transaction that is always rolled back (``_read_only``), so a check that
+tried to write or take a row lock would fail instead. Postgres still
+allows advisory locks there: the check takes none because it never
+calls ``lock_draft`` or ``record_match()`` (a test scans its SQL).
+
 No step reads payment status (hard rule 7).
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from django.db import transaction
+from django.db import connection, transaction
 from ninja.errors import ValidationError as NinjaValidationError
 from pydantic import TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
@@ -49,16 +67,21 @@ from apps.matches.services import (
     MatchIssue,
     MatchValidationError,
     RecordedMatch,
+    UnrecordedMatches,
+    check_duplicates,
 )
 from apps.matches.submission_format import (
     UNKNOWN_EVENT_MESSAGE,
+    BulkCheckPassedOut,
     BulkSucceededOut,
     ExternalId,
     MatchSubmissionIn,
+    PartnerBulkCheckOut,
     PartnerBulkSubmissionOut,
     PlatformPlayerResolver,
     ResolvedSubmission,
     SubmissionFailureOut,
+    check_submission,
     located,
     record_submission,
     resolve_submission,
@@ -329,3 +352,105 @@ def submit_partner_bulk(
         if batch is not None:
             schedule_batch_notices(batch.pk)
     return PartnerBulkSubmissionOut(succeeded=succeeded, failed=failed)
+
+
+@contextmanager
+def _read_only() -> Iterator[None]:
+    """A block whose queries run in a read-only transaction, always
+    rolled back.
+
+    Postgres refuses any write in it, and any row lock (``FOR UPDATE``,
+    ``FOR SHARE``). It does not refuse an advisory lock
+    (``pg_advisory_xact_lock``): keep those out of the block's callers.
+    The setting ends with the block's transaction or savepoint. The
+    block is also always rolled back, so even a write the setting missed
+    could never be kept. Nothing in it was written, so the rollback
+    undoes nothing.
+    """
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL transaction_read_only = on")
+        try:
+            yield
+        finally:
+            transaction.set_rollback(True)
+
+
+def _check_item(
+    application: "PartnerApplication",
+    item: object,
+    index: int,
+    *,
+    resolver: ResolverSource,
+    unrecorded: UnrecordedMatches,
+) -> str:
+    """One bulk item checked as ``submit_partner_bulk`` records it, in its
+    order, with no lock or write. Returns its external ID, or raises one
+    of ``_ITEM_ERRORS``.
+
+    An item that repeats the stored external ID, or the fingerprint, of
+    an earlier item that passed fails with the kind the bulk request
+    gives, without ``existing_code``: that match is not recorded, so
+    there is no code to name.
+    """
+    prefix = _item_prefix(index)
+    submission = _parsed(item, index)
+    resolved = check_partner_submission(
+        application, submission, resolver=resolver, prefix=prefix
+    )
+    try:
+        draft = check_submission(
+            submission, resolved, submitted_by_application=application
+        )
+    except MatchValidationError as error:
+        raise located(error, prefix) from None
+    # ``record_match()``'s own lookups. A bulk request never confirms a
+    # pending match (ADR 0036), so an exact duplicate always fails, with a
+    # code only under ADR 0011.
+    check_duplicates(draft, application, may_confirm=False, unrecorded=unrecorded)
+    unrecorded.add(draft)
+    return submission.external_id
+
+
+def check_partner_bulk(
+    application: "PartnerApplication",
+    items: Sequence[Any],
+    *,
+    resolver: ResolverSource,
+) -> PartnerBulkCheckOut:
+    """Check each of ``items`` as ``submit_partner_bulk`` would record it
+    now, in order, and write nothing (#296, ADR 0092).
+
+    Per item: parse it, ``check_partner_submission``, then
+    ``record_match()``'s checks without its locks. A failure carries the
+    bulk request's error body, located under ``body.matches.<index>``; a
+    duplicate of a stored match names its code only when a submission
+    would (``duplicate_error``). A repeat of an earlier item that passed
+    fails without a code; a repeat of one that failed is checked on its
+    own. A pass is advisory: the Ledger, the Organizer's authority, the
+    platform links, and the players can change before the submission.
+
+    Every check runs inside ``_read_only``, which refuses writes and row
+    locks. Writes nothing: no row, no signal, no on_commit callback. It
+    takes no advisory lock because it never calls ``lock_draft`` or
+    ``record_match()``; the read-only setting would not stop one, so a
+    test scans its SQL for them.
+    """
+    passed: list[BulkCheckPassedOut] = []
+    failed: list[SubmissionFailureOut] = []
+    unrecorded = UnrecordedMatches()
+    with _read_only():
+        for index, item in enumerate(items):
+            try:
+                external_id = _check_item(
+                    application,
+                    item,
+                    index,
+                    resolver=resolver,
+                    unrecorded=unrecorded,
+                )
+            except _ITEM_ERRORS as error:
+                failed.append(_failure(_readable_external_id(item), error))
+                continue
+            passed.append(BulkCheckPassedOut(external_id=external_id))
+    return PartnerBulkCheckOut(passed=passed, failed=failed)

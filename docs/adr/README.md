@@ -138,3 +138,4 @@ Add each record here when it merges.
 - [0089. Off-platform backups by a pull model, and the restore drill](0089-off-platform-backups-pull-model.md) (issue #67)
 - [0090. Partner correction and void of its own matches](0090-partner-match-correction-and-void.md) (issue #33)
 - [0091. Partner bulk match submission](0091-partner-bulk-match-submission.md) (issue #72)
+- [0092. Checking a partner bulk request without recording it](0092-partner-bulk-check.md) (issue #296)

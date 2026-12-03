@@ -42,6 +42,14 @@ answers ``PartnerBulkSubmissionOut``: ``BulkSucceededOut`` for each match
 recorded, and ``SubmissionFailureOut`` for each that was not, with issues
 under ``body.matches.<index>``. A batch never confirms a pending match.
 
+The bulk check (#296, ADR 0092) is ``check_partner_matches_bulk``: the
+same body, each item run through ``check_submission`` (the arguments
+``record_submission`` passes, built by one function, ``_match_kwargs``)
+and the duplicate lookups, writing nothing. It answers
+``PartnerBulkCheckOut``: ``BulkCheckPassedOut`` for each match that
+would be recorded now, and ``SubmissionFailureOut`` for each that would
+not.
+
 A partner corrects a match it submitted with ``PartnerMatchCorrectionIn``
 (``update_partner_match``, #33): the same match fields without
 ``external_id``, ``event``, and ``club``, which the Correction keeps, and
@@ -101,9 +109,11 @@ from apps.matches.schemas import (
     _at_most,
 )
 from apps.matches.services import (
+    MatchDraft,
     MatchIssue,
     MatchValidationError,
     RecordedMatch,
+    check_match_submission,
     record_match,
 )
 from apps.players.models import Player
@@ -560,6 +570,31 @@ def located(error: MatchValidationError, prefix: str) -> MatchValidationError:
     )
 
 
+def _match_kwargs(
+    submission: MatchSubmissionIn, resolved: ResolvedSubmission
+) -> dict[str, Any]:
+    """Every payload field as ``record_match()``'s keyword arguments, but
+    the submitter and the batch. ``record_submission`` and
+    ``check_submission`` both build them here, so the dry run (#296) and
+    a real submission cannot pass different values."""
+    return {
+        "format": submission.format,
+        "team_a": resolved.team_a,
+        "team_b": resolved.team_b,
+        "games": [(game.team_a, game.team_b) for game in submission.games],
+        "played_on": submission.played_on,
+        "best_of": submission.best_of,
+        "game_target": submission.game_target,
+        "scoring_type": submission.scoring_type,
+        "external_id": submission.external_id,
+        "event": resolved.event,
+        "club": resolved.club,
+        "location": submission.location,
+        "event_label": submission.event_label,
+        "bracket_label": submission.bracket_label,
+    }
+
+
 def record_submission(
     submission: MatchSubmissionIn,
     resolved: ResolvedSubmission,
@@ -584,22 +619,31 @@ def record_submission(
     ``transaction.atomic()`` (CLAUDE.md, Matches).
     """
     return record_match(
-        format=submission.format,
-        team_a=resolved.team_a,
-        team_b=resolved.team_b,
-        games=[(game.team_a, game.team_b) for game in submission.games],
-        played_on=submission.played_on,
-        best_of=submission.best_of,
-        game_target=submission.game_target,
-        scoring_type=submission.scoring_type,
+        **_match_kwargs(submission, resolved),
         submitted_by_application=submitted_by_application,
-        external_id=submission.external_id,
-        event=resolved.event,
-        club=resolved.club,
-        location=submission.location,
-        event_label=submission.event_label,
-        bracket_label=submission.bracket_label,
         submission_batch=submission_batch,
+    )
+
+
+def check_submission(
+    submission: MatchSubmissionIn,
+    resolved: ResolvedSubmission,
+    *,
+    submitted_by_application: "PartnerApplication",
+) -> MatchDraft:
+    """``record_match()``'s pre-write checks for ``submission``
+    (``check_match_submission``), with the arguments ``record_submission``
+    passes, and no batch.
+
+    Raises ``MatchPermissionDenied`` first, then ``MatchValidationError``.
+    Returns the validated, unsaved draft, whose ``external_id`` and
+    ``fingerprint`` are in their stored form. It writes nothing and takes
+    no lock, so it does not look for duplicates: the bulk check (#296,
+    ADR 0092) does that after it.
+    """
+    return check_match_submission(
+        **_match_kwargs(submission, resolved),
+        submitted_by_application=submitted_by_application,
     )
 
 
@@ -764,4 +808,20 @@ class PartnerBulkSubmissionOut(Schema):
     was not, both in request order."""
 
     succeeded: list[BulkSucceededOut]
+    failed: list[SubmissionFailureOut]
+
+
+class BulkCheckPassedOut(Schema):
+    """One match a bulk check found no reason to refuse: the partner's
+    identifier. A pass is advisory: the submission's own answer counts."""
+
+    external_id: str
+
+
+class PartnerBulkCheckOut(Schema):
+    """A bulk check's result (#296): each match that would be recorded
+    now, and each one that would not, with the reason a bulk request
+    gives, both in request order."""
+
+    passed: list[BulkCheckPassedOut]
     failed: list[SubmissionFailureOut]

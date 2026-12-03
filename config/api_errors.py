@@ -29,7 +29,9 @@ field `external_id` and code `duplicate_external_id` for a repeated
 external id. The message is fixed text, never a submitted value. It
 names the earlier match's OPEN code only when `existing_code` is set: the
 submitter sent that match, or the submitting Account's Player played in
-it. A repeated external id always names it. When the message names the
+it. A repeated external id always names it, except a repeat of an
+earlier item within one partner bulk check (#296, ADR 0092), which names
+no code: that match is not recorded. When the message names the
 code, the item also carries it as `existing_code`, so a client need not
 parse the message. When it does not, the item has no `existing_code` key.
 
