@@ -8,6 +8,7 @@ they run, what they may write, where the token comes from, and that no
 """
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -514,9 +515,13 @@ def test_the_start_keeps_doctls_output_private() -> None:
 
 
 def _start(
-    tmp_path: Path, change: str, stdout: str, code: int
+    tmp_path: Path, change: str, stdout: str, code: int, umask: int = 0o022
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    """Run the step's script as GitHub runs it, against a stub doctl."""
+    """Run the step's script as GitHub runs it, against a stub doctl.
+
+    The script starts with umask (a runner's default, 022, unless given),
+    whatever the test process's own umask is.
+    """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     doctl = bin_dir / "doctl"
@@ -548,6 +553,7 @@ def _start(
         text=True,
         check=False,
         timeout=60,
+        preexec_fn=lambda: os.umask(umask),
     )
     return result, args.read_text(encoding="utf-8").splitlines()
 
@@ -590,9 +596,11 @@ def test_a_started_deployment_prints_nothing(tmp_path: Path, change: str) -> Non
     assert argv[:3] == EXPECTED_CALL[change]
 
 
+@pytest.mark.parametrize("change", ["changed", "unchanged"])
 @pytest.mark.parametrize("code", [0, 1])
-def test_doctls_output_file_is_private(tmp_path: Path, code: int) -> None:
-    _start(tmp_path, "changed", json.dumps(DOCTL_ERROR), code)
+def test_doctls_output_file_is_private(tmp_path: Path, change: str, code: int) -> None:
+    # Started with an open umask, so only the step's own umask keeps it private.
+    _start(tmp_path, change, json.dumps(DOCTL_ERROR), code, umask=0o000)
 
     files = list((tmp_path / "runner" / "deploy").iterdir())
     written = [path for path in files if path.name != "pinned.json"]
