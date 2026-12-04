@@ -1,8 +1,8 @@
-"""migrate runs on the direct connection in pooled mode (ADR 0038).
+"""migrate runs on the direct connection when DIRECT_DATABASE_URL is set (ADR 0038).
 
-With --database not given, the command points the default connection at
-the direct database for its own process, then migrates default. An
-explicit --database is honored as given.
+With a direct alias and --database not given, the command points the
+default connection at the direct database for its own process, then
+migrates default. An explicit --database is honored as given.
 """
 
 from argparse import Namespace
