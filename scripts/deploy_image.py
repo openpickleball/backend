@@ -35,8 +35,9 @@ Exit codes: 0 for `pin` done, any `error`, or a deployment ACTIVE; 1
 for a deployment that ended ERROR, CANCELED, or SUPERSEDED; 2 while the
 deployment is pending or not there yet; 3 for bad input (an argument, a
 file, or a spec; `error` reads a bad file as no message). Usage errors
-exit 3 too, so a wait loop never reads them as pending. Messages name files by path, but never echo a spec's contents,
-a malformed digest's value, or any environment value.
+exit 3 too, so a wait loop never reads them as pending. Messages name
+files by path, but never echo a spec's contents, a malformed digest's
+value, or any environment value.
 """
 
 from __future__ import annotations
@@ -250,10 +251,14 @@ def _read(path: Path) -> str:
 
 
 def load_json(path: Path) -> object:
-    """Read a JSON file. The error never quotes its content."""
+    """Read a JSON file. The error never quotes its content.
+
+    JSON nested deeper than the recursion limit raises RecursionError,
+    not ValueError, and counts as not valid too.
+    """
     try:
         return json.loads(_read(path))
-    except ValueError:
+    except (ValueError, RecursionError):
         raise DeployError(f"{path} is not valid JSON") from None
 
 
