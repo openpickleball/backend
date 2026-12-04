@@ -86,8 +86,11 @@ def _run(databases: dict[str, Any], *argv: str) -> tuple[list[str], int]:
     def fake_execute(self: BaseCommand, *args: Any, **options: Any) -> None:
         calls.append(options["database"])
 
+    # Pooled mode matches the databases given, never the outer test run's
+    # environment, so a pooled .env cannot turn on migrate's refusal.
+    pooled = "direct" in databases
     with (
-        override_settings(DATABASES=databases),
+        override_settings(DATABASES=databases, DATABASE_POOLED=pooled),
         mock.patch.object(BaseCommand, "execute", fake_execute),
         mock.patch(
             "apps.database.management.commands.migrate.point_default_at_direct"
