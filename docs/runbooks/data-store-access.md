@@ -29,7 +29,7 @@ Expect one `app` rule naming the app's id on each. On Postgres, once the off-pla
 
 ## 2. TLS
 
-With `DJANGO_DEBUG` off, the app does not start when `DATABASE_URL` or `DIRECT_DATABASE_URL` lacks `sslmode=require` (or `verify-ca`, `verify-full`) or a password, or when `REDIS_URL` is not `rediss://` with a password, unless the host is `localhost` or a loopback IP. The error names the variable only. DigitalOcean's bound strings (`${pg.DATABASE_URL}`, `${pg.open-pool.DATABASE_URL}`, `${valkey.DATABASE_URL}`) already meet these rules.
+With `DJANGO_DEBUG` off, the app does not start when `DATABASE_URL` or `DIRECT_DATABASE_URL` lacks `sslmode=require` (or `verify-ca`, `verify-full`) or a password, or when `REDIS_URL` is not `rediss://` with a password, unless the host is `localhost` or a loopback IP. The error names the variable only. DigitalOcean's bound strings (`${pg.DATABASE_URL}`, `${valkey.DATABASE_URL}`) and the pool's own connection string, which `DATABASE_URL` holds as a secret, already meet these rules.
 
 Check both legs from a running `web` container (App Platform console, Console tab). Through the pool, `pg_backend_pid()` names PgBouncer's own server connection, not the app's, so the app-to-pool leg is checked on the client side.
 
@@ -54,12 +54,12 @@ Expect `(True,)`. Managed Valkey accepts TLS connections only.
 Three database users, none a superuser:
 
 - `open` owns database `open` and every table. Migrations run as it (`DIRECT_DATABASE_URL`, `${pg.DATABASE_URL}`, the spec's `db_user`).
-- `open_app` is the runtime user. The pool `open-pool` is created for it, so `DATABASE_URL` (`${pg.open-pool.DATABASE_URL}`) connects as `open_app`.
+- `open_app` is the runtime user. The pool `open-pool` is created for it, so `DATABASE_URL` (a secret holding the pool's own connection string, README, "Before the first deploy") connects as `open_app`.
 - `open_backup` is the off-platform backup job's read-only user (ADR 0089). Only the backup account's job connects as it, straight to the database, never through the pool.
 
 Set them up once, in this order:
 
-1. Create the runtime user: `doctl databases user create <pg-cluster-id> open_app`.
+1. Create the database `open` and the users `open` and `open_app`, since a new cluster has none of them: `doctl databases db create <pg-cluster-id> open`, `doctl databases user create <pg-cluster-id> open`, and `doctl databases user create <pg-cluster-id> open_app`.
 2. Make `open` the owner of the database: as `doadmin`, `ALTER DATABASE open OWNER TO open;`.
 3. Create the pool for `open_app`: `doctl databases pool create <pg-cluster-id> open-pool --size 10 --mode transaction --db open --user open_app`. A pool made earlier for `open` is deleted and made again: `doctl databases pool delete <pg-cluster-id> open-pool`.
 4. As `open`, run the grants file from a checkout of the commit you will deploy, from a machine in the trusted sources:

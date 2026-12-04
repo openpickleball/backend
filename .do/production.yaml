@@ -1,8 +1,9 @@
 # DigitalOcean App Platform spec for OPEN's production backend (issue #61).
 # README.md, "App Platform", explains how to deploy it and what is still
-# set by hand. This file holds no secret values: DJANGO_SECRET_KEY,
-# FIELD_ENCRYPTION_KEYS, VAPID_PRIVATE_KEY, VAPID_SUBJECT, RESEND_API_KEY,
-# ADMIN_URL, and SENTRY_DSN are set in the App Platform console.
+# set by hand. This file holds no secret values: DATABASE_URL,
+# DJANGO_SECRET_KEY, FIELD_ENCRYPTION_KEYS, VAPID_PRIVATE_KEY,
+# VAPID_SUBJECT, RESEND_API_KEY, ADMIN_URL, and SENTRY_DSN are set in the
+# App Platform console.
 name: open-backend-production
 
 # Set once here, so every component gets them (ADR 0038). Every one is
@@ -34,12 +35,14 @@ envs:
   - key: DJANGO_ALLOWED_HOSTS
     value: api.openpb.org,app.openpb.org
     scope: RUN_TIME
-  # The pool open-pool, in transaction mode, which #68 creates for the
-  # runtime user open_app: requests and tasks connect as open_app, whose
-  # grants come from docs/runbooks/app-user-grants.sql (ADR 0087). The
-  # bound string carries sslmode=require, which settings need.
+  # The pool open-pool, in transaction mode, made for the runtime user
+  # open_app: requests and tasks connect as open_app, whose grants come
+  # from docs/runbooks/app-user-grants.sql (ADR 0087). A secret holding
+  # the pool's own connection string (doctl databases pool get), which
+  # carries sslmode=require: the binding ${pg.open-pool.DATABASE_URL}
+  # did not resolve to a connection string on production (#62).
   - key: DATABASE_URL
-    value: ${pg.open-pool.DATABASE_URL}
+    type: SECRET
     scope: RUN_TIME
   # The database itself, for migrate (ADR 0038), as db_user open, the
   # owner of every table (ADR 0087).
