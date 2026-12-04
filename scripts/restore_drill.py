@@ -270,6 +270,7 @@ def check(
         "DATABASE_URL": target.url,
         # No pooled mode: the checks read the target directly.
         "DIRECT_DATABASE_URL": "",
+        "DATABASE_POOLED": "",
     }
     code = popen(check_command(nonempty), env=env, cwd=BASE_DIR).wait()
     if code != 0:

@@ -7,7 +7,8 @@
 name: open-backend-production
 
 # Set once here, so every component gets them (ADR 0038). Every one is
-# RUN_TIME, so none reaches the PWA's static build.
+# RUN_TIME, so none reaches the PWA's static build. The one exception is
+# DIRECT_DATABASE_URL, set on the migrate job alone (ADR 0087).
 envs:
   - key: DJANGO_DEBUG
     value: "false"
@@ -44,10 +45,12 @@ envs:
   - key: DATABASE_URL
     type: SECRET
     scope: RUN_TIME
-  # The database itself, for migrate (ADR 0038), as db_user open, the
-  # owner of every table (ADR 0087).
-  - key: DIRECT_DATABASE_URL
-    value: ${pg.DATABASE_URL}
+  # DATABASE_URL is a pool in transaction mode, so settings close each
+  # connection and open no server-side cursor (ADR 0038). The flag, not
+  # DIRECT_DATABASE_URL, turns this on here: only the migrate job holds
+  # the owner's URL (#103, ADR 0087).
+  - key: DATABASE_POOLED
+    value: "true"
     scope: RUN_TIME
   # A rediss:// string with a password, which settings need (ADR 0087).
   - key: REDIS_URL
@@ -247,6 +250,13 @@ jobs:
     run_command: python manage.py migrate
     instance_size_slug: apps-s-1vcpu-0.5gb
     instance_count: 1
+    # The database itself, as db_user open, the owner of every table. Set
+    # on this job alone, so web, worker, and beat never hold the owner's
+    # credentials (ADR 0087). Added to the app-level variables.
+    envs:
+      - key: DIRECT_DATABASE_URL
+        value: ${pg.DATABASE_URL}
+        scope: RUN_TIME
 
 # The PWA (openpickleball/frontend, app/), built to static files (#304).
 # A git source, not github: the repository is public, so App Platform
