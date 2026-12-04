@@ -31,7 +31,7 @@ Expect one `app` rule naming the app's id on each. On Postgres, once the off-pla
 
 With `DJANGO_DEBUG` off, the app does not start when `DATABASE_URL` or `DIRECT_DATABASE_URL` lacks `sslmode=require` (or `verify-ca`, `verify-full`) or a password, or when `REDIS_URL` is not `rediss://` with a password, unless the host is `localhost` or a loopback IP. The error names the variable only. DigitalOcean's bound strings (`${pg.DATABASE_URL}`, `${valkey.DATABASE_URL}`) and the pool's own connection string, which `DATABASE_URL` holds as a secret, already meet these rules.
 
-Check both legs from a running `web` container (App Platform console, Console tab). Through the pool, `pg_backend_pid()` names PgBouncer's own server connection, not the app's, so the app-to-pool leg is checked on the client side.
+Check the pool leg from a running `web` container (App Platform console, Console tab). Through the pool, `pg_backend_pid()` names PgBouncer's own server connection, not the app's, so the app-to-pool leg is checked on the client side.
 
 The app to the pool (`DATABASE_URL`):
 
@@ -41,19 +41,19 @@ python manage.py shell -c "from django.db import connection; connection.ensure_c
 
 Expect `True`.
 
-The app to the database itself (`DIRECT_DATABASE_URL`, the `direct` connection):
+The database itself (`DIRECT_DATABASE_URL`) is set on the `migrate` job alone (ADR 0087), so `web` has no `direct` connection to check. Its TLS is enforced at the migrate job's startup: with `DJANGO_DEBUG` off, the job does not start without `sslmode` and a password. Check instead that `web` holds no owner URL:
 
 ```bash
-python manage.py shell -c "from django.db import connections; c = connections['direct'].cursor(); c.execute('SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()'); print(c.fetchone())"
+python manage.py shell -c "from django.conf import settings; import os; print(sorted(settings.DATABASES), 'DIRECT_DATABASE_URL' in os.environ)"
 ```
 
-Expect `(True,)`. Managed Valkey accepts TLS connections only.
+Expect `['default'] False`. Managed Valkey accepts TLS connections only.
 
 ## 3. Users and grants
 
 Three database users, none a superuser:
 
-- `open` owns database `open` and every table. Migrations run as it (`DIRECT_DATABASE_URL`, `${pg.DATABASE_URL}`, the spec's `db_user`).
+- `open` owns database `open` and every table. Migrations run as it (`DIRECT_DATABASE_URL`, `${pg.DATABASE_URL}`, the spec's `db_user`), set on the `migrate` job alone, so web, worker, and beat never hold its credentials.
 - `open_app` is the runtime user. The pool `open-pool` is created for it, so `DATABASE_URL` (a secret holding the pool's own connection string, README, "Before the first deploy") connects as `open_app`.
 - `open_backup` is the off-platform backup job's read-only user (ADR 0089). Only the backup account's job connects as it, straight to the database, never through the pool.
 

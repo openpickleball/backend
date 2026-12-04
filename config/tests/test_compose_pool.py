@@ -33,3 +33,11 @@ def test_services_that_read_env_pin_the_direct_url_empty() -> None:
     for name, service in _services_reading_env().items():
         environment = service.get("environment", {})
         assert environment.get("DIRECT_DATABASE_URL") == "", name
+
+
+def test_services_that_read_env_pin_the_pooled_flag_empty() -> None:
+    # A .env with DATABASE_POOLED=true would put the containers, which
+    # reach db directly, in pooled mode (#103).
+    for name, service in _services_reading_env().items():
+        environment = service.get("environment", {})
+        assert environment.get("DATABASE_POOLED") == "", name

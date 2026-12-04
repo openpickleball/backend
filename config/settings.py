@@ -926,8 +926,10 @@ INSTALLED_APPS = [
     "apps.outbound_http",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
-    # Its migrate command runs on the direct connection when DATABASE_URL
-    # is a pool (ADR 0038). App commands win over Django's own. No models.
+    # Its migrate command runs on the direct connection when
+    # DIRECT_DATABASE_URL is set, and from the command line refuses pooled
+    # mode without it (ADR 0038). App commands win over Django's own. No
+    # models.
     "apps.database",
 ]
 
@@ -1122,23 +1124,37 @@ DATABASES = {
 if not DEBUG:
     _require_database_tls(DATABASES["default"], "DATABASE_URL")
 
-# Pooled mode (ADR 0038). When DIRECT_DATABASE_URL is set, DATABASE_URL
-# names a PgBouncer pool in transaction mode, such as a DigitalOcean
-# connection pool, and DIRECT_DATABASE_URL names the database itself.
-# Requests and tasks use the pool. migrate uses the direct connection
-# (apps/database). A pool in transaction mode hands each transaction a
-# possibly different server connection, so nothing may keep session state:
-# Django closes each connection after its request or task, and never opens
-# a server-side cursor (a named cursor lives on one server connection).
+# Pooled mode (ADR 0038). DATABASE_POOLED says DATABASE_URL names a
+# PgBouncer pool in transaction mode, such as a DigitalOcean connection
+# pool. A non-blank DIRECT_DATABASE_URL names the database itself, for
+# migrate (apps/database), and implies pooled mode. Production gives web,
+# worker, and beat only the flag, and the migrate job alone the direct
+# URL, so only migrate holds the owner's credentials (ADR 0087). A pool in
+# transaction mode hands each transaction a possibly different server
+# connection, so nothing may keep session state: Django closes each
+# connection after its request or task, and never opens a server-side
+# cursor (a named cursor lives on one server connection).
 # A private name: an uppercase one would make the raw URL, password
 # included, a Django setting, shown by diffsettings and the DEBUG error page.
 _direct_url = _raw("DIRECT_DATABASE_URL").strip()
+_pooled_flag_set = bool(_raw("DATABASE_POOLED").strip())
+_pooled = _flag("DATABASE_POOLED", False)
+if _direct_url and _pooled_flag_set and not _pooled:
+    raise ImproperlyConfigured(
+        "DATABASE_POOLED is false but DIRECT_DATABASE_URL is set, which "
+        "implies pooled mode. Set DATABASE_POOLED to true or leave it empty, "
+        "or empty DIRECT_DATABASE_URL (see ADR 0038)."
+    )
+_pooled = _pooled or bool(_direct_url)
+# A plain boolean, no URL in it: migrate reads it to refuse running
+# through the pool when there is no direct alias.
+DATABASE_POOLED = _pooled
 
 # URL options that keep state on one server connection, or that put a
 # second pool in front of PgBouncer. Pooled mode refuses them.
 _POOLED_REFUSED_OPTIONS = ("prepare_threshold", "assume_role", "pool")
 
-if _direct_url:
+if _pooled:
     _pool_options = DATABASES["default"].get("OPTIONS")
     # Compare stripped names: django-environ keeps a padded name apart.
     _pool_option_names = (
@@ -1154,6 +1170,8 @@ if _direct_url:
             )
     DATABASES["default"]["CONN_MAX_AGE"] = 0
     DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
+
+if _direct_url:
     _direct = _database(_direct_url, "DIRECT_DATABASE_URL")
     if not DEBUG:
         _require_database_tls(_direct, "DIRECT_DATABASE_URL")

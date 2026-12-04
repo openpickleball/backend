@@ -96,12 +96,14 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
       # The settings read the mounted .env with the same parser as on the
-      # host. These three win over it because they are in the process
+      # host. These win over it because they are in the process
       # environment. The URLs point at the services inside the network, and
-      # an empty DIRECT_DATABASE_URL keeps the app out of pooled mode even
-      # when .env holds the pgbouncer profile's lines (ADR 0038).
+      # an empty DIRECT_DATABASE_URL and DATABASE_POOLED keep the app out of
+      # pooled mode even when .env holds the pgbouncer profile's lines (ADR
+      # 0038).
       DATABASE_URL: postgres://open@db:5432/open
       DIRECT_DATABASE_URL: ""
+      DATABASE_POOLED: ""
       REDIS_URL: redis://cache:6379/0
     command: ["sh", "-c", "uv sync --locked && uv run python manage.py runserver 0.0.0.0:8000"]
     ports:
@@ -144,6 +146,7 @@ services:
       PYTHONUNBUFFERED: "1"
       DATABASE_URL: postgres://open@db:5432/open
       DIRECT_DATABASE_URL: ""
+      DATABASE_POOLED: ""
       REDIS_URL: redis://cache:6379/0
     command: uv run --no-sync celery -A config worker -Q ratings,email,webhooks,default -l info
     depends_on:
@@ -168,6 +171,7 @@ services:
       PYTHONUNBUFFERED: "1"
       DATABASE_URL: postgres://open@db:5432/open
       DIRECT_DATABASE_URL: ""
+      DATABASE_POOLED: ""
       REDIS_URL: redis://cache:6379/0
     command:
       - sh

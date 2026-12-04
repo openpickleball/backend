@@ -46,6 +46,7 @@ def test_a_private_admin_url_in_the_environment_does_not_reach_tests() -> None:
             "DJANGO_ALLOWED_HOSTS": "",
             "DATABASE_URL": os.environ["DATABASE_URL"],
             "DIRECT_DATABASE_URL": "",
+            "DATABASE_POOLED": "",
             # Nothing listens here. The cache must not be used.
             "REDIS_URL": "redis://127.0.0.1:1/0",
             "CSRF_TRUSTED_ORIGINS": "",

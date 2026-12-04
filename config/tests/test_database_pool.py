@@ -154,3 +154,77 @@ def test_malformed_pool_url_still_names_database_url() -> None:
     assert "DATABASE_URL is not a database URL" in result.stderr
     assert "DIRECT_DATABASE_URL" not in result.stderr
     assert DB_MARKER not in result.stderr
+
+
+# DATABASE_POOLED (#103, ADR 0087): pooled mode without the direct URL, so
+# web, worker, and beat never hold the owner's credentials.
+
+FLAG_POOLED = {
+    **PRODUCTION_LIKE,
+    "DATABASE_URL": POOL_URL,
+    "DATABASE_POOLED": "true",
+}
+
+
+def test_pooled_flag_alone_protects_default_without_direct_alias() -> None:
+    url = f"{POOL_URL}&conn_max_age=600"
+    databases = _databases({**FLAG_POOLED, "DATABASE_URL": url})
+    assert list(databases) == ["default"]
+    default = databases["default"]
+    assert default["CONN_MAX_AGE"] == 0
+    assert default["DISABLE_SERVER_SIDE_CURSORS"] is True
+    assert default["HAS_PREPARE_THRESHOLD"] is True
+    assert default["PREPARE_THRESHOLD"] is None
+
+
+@pytest.mark.parametrize("value", ["true", "yes", "on", "1", " TRUE "])
+def test_each_true_spelling_turns_pooled_mode_on(value: str) -> None:
+    url = "postgres://open@localhost:5432/open?conn_max_age=60"
+    databases = _databases(
+        {**LOCAL_DEBUG, "DATABASE_URL": url, "DATABASE_POOLED": value}
+    )
+    assert list(databases) == ["default"]
+    assert databases["default"]["CONN_MAX_AGE"] == 0
+    assert databases["default"]["DISABLE_SERVER_SIDE_CURSORS"] is True
+
+
+@pytest.mark.parametrize("value", ["false", "no", "off", "0", ""])
+def test_a_false_or_empty_flag_without_direct_url_is_unpooled(value: str) -> None:
+    url = "postgres://open@localhost:5432/open?conn_max_age=60"
+    databases = _databases(
+        {**LOCAL_DEBUG, "DATABASE_URL": url, "DATABASE_POOLED": value}
+    )
+    assert list(databases) == ["default"]
+    assert databases["default"]["CONN_MAX_AGE"] == 60
+    assert databases["default"]["DISABLE_SERVER_SIDE_CURSORS"] is False
+
+
+@pytest.mark.parametrize("option", ["prepare_threshold", "assume_role", "pool"])
+def test_pooled_flag_alone_refuses_session_options(option: str) -> None:
+    url = f"{POOL_URL}&{option}=1"
+    _assert_refused({**FLAG_POOLED, "DATABASE_URL": url}, "DATABASE_URL", option)
+
+
+def test_pooled_flag_with_direct_url_adds_the_direct_alias() -> None:
+    databases = _databases({**POOLED, "DATABASE_POOLED": "true"})
+    assert sorted(databases) == ["default", "direct"]
+    assert databases["default"]["CONN_MAX_AGE"] == 0
+    assert databases["direct"]["HOST"] == "db.example.org"
+    assert databases["direct"]["TEST_MIRROR"] == "default"
+
+
+@pytest.mark.parametrize("value", ["false", "0", "no", "off"])
+def test_pooled_flag_false_with_direct_url_is_refused(value: str) -> None:
+    _assert_refused(
+        {**POOLED, "DATABASE_POOLED": value}, "DATABASE_POOLED", "DIRECT_DATABASE_URL"
+    )
+
+
+def test_pooled_flag_with_a_bad_value_is_refused() -> None:
+    _assert_refused({**FLAG_POOLED, "DATABASE_POOLED": "maybe"}, "DATABASE_POOLED")
+
+
+def test_pooled_flag_production_settings_pass_deploy_check() -> None:
+    result = _check(FLAG_POOLED, "--deploy", "--fail-level", "WARNING")
+    assert result.returncode == 0, result.stderr
+    assert DB_MARKER not in result.stdout + result.stderr
