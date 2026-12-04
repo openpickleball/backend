@@ -113,6 +113,9 @@ BEAT_COMMAND = (
 MIGRATE_COMMAND = "python manage.py migrate"
 
 SECRETS = {
+    # The pool's own connection string: the pool binding did not resolve
+    # on production (#62).
+    "DATABASE_URL",
     "DJANGO_SECRET_KEY",
     "FIELD_ENCRYPTION_KEYS",
     "VAPID_PRIVATE_KEY",
@@ -122,7 +125,6 @@ SECRETS = {
     "SENTRY_DSN",
 }
 BINDINGS = {
-    "DATABASE_URL": "${pg.open-pool.DATABASE_URL}",
     "DIRECT_DATABASE_URL": "${pg.DATABASE_URL}",
     "REDIS_URL": "${valkey.DATABASE_URL}",
 }
@@ -161,7 +163,6 @@ PWA_BUILD_ENVS = {
 
 # Made-up values for the bindable variables, as App Platform fills them.
 BOUND = {
-    "${pg.open-pool.DATABASE_URL}": DO_POOL_URL,
     "${pg.DATABASE_URL}": DO_DIRECT_URL,
     "${valkey.DATABASE_URL}": DO_VALKEY_URL,
 }
@@ -392,6 +393,8 @@ def _bound_env() -> dict[str, str]:
         if value is None:
             continue
         values[key] = BOUND.get(value, value)
+    # Set in the console from doctl databases pool get (#62).
+    values["DATABASE_URL"] = DO_POOL_URL
     values["DJANGO_SECRET_KEY"] = TEST_SECRET_KEY
     values["FIELD_ENCRYPTION_KEYS"] = PRODUCTION_LIKE["FIELD_ENCRYPTION_KEYS"]
     values["VAPID_PRIVATE_KEY"] = PRODUCTION_LIKE["VAPID_PRIVATE_KEY"]
@@ -408,8 +411,8 @@ def test_settings_start_from_the_spec_values() -> None:
     assert result.returncode == 0, result.stderr
     assert "System check identified no issues (0 silenced)." in output
     assert DO_MARKER not in output
-    for key in ("DATABASE_URL", "REDIS_URL"):
-        assert BOUND[BINDINGS[key]] not in output
+    assert DO_POOL_URL not in output
+    assert BOUND[BINDINGS["REDIS_URL"]] not in output
 
 
 # Hosts and routes (#183, ADR 0063) ---------------------------------------
