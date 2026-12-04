@@ -59,24 +59,51 @@ def _deployed(values: dict[str, str]) -> dict[str, Any]:
     return out
 
 
-DO_VALUES = {
+# What web, worker, and beat get: the pool, pooled mode, and no direct
+# URL, so they never hold the owner's credentials (#103, ADR 0087).
+DO_RUNTIME_VALUES = {
     **PRODUCTION_LIKE,
     "DATABASE_URL": DO_POOL_URL,
-    "DIRECT_DATABASE_URL": DO_DIRECT_URL,
+    "DATABASE_POOLED": "true",
     "REDIS_URL": DO_VALKEY_URL,
 }
+# What the migrate job gets: the same, plus the database itself.
+DO_VALUES = {
+    **DO_RUNTIME_VALUES,
+    "DIRECT_DATABASE_URL": DO_DIRECT_URL,
+}
+
+POOLED_DEFAULT = {
+    "NAME": "open-pool",
+    "PORT": "25061",
+    "SSLMODE": "require",
+    "CONN_MAX_AGE": 0,
+}
+
+
+def test_runtime_settings_are_pooled_without_the_direct_alias() -> None:
+    out = _deployed(DO_RUNTIME_VALUES)
+
+    assert out["REDIS_URL_OK"] is True
+    assert out["default"] == POOLED_DEFAULT
+    assert "direct" not in out
+
+
+def test_runtime_settings_pass_the_deploy_check() -> None:
+    result = _run(
+        ["manage.py", "check", "--deploy", "--fail-level", "WARNING"],
+        DO_RUNTIME_VALUES,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert DO_MARKER not in result.stdout + result.stderr
 
 
 def test_settings_accept_digitalocean_connection_strings() -> None:
     out = _deployed(DO_VALUES)
 
     assert out["REDIS_URL_OK"] is True
-    assert out["default"] == {
-        "NAME": "open-pool",
-        "PORT": "25061",
-        "SSLMODE": "require",
-        "CONN_MAX_AGE": 0,
-    }
+    assert out["default"] == POOLED_DEFAULT
     assert out["direct"] == {
         "NAME": "open",
         "PORT": "25060",
@@ -125,11 +152,16 @@ SECRETS = {
     "SENTRY_DSN",
 }
 BINDINGS = {
-    "DIRECT_DATABASE_URL": "${pg.DATABASE_URL}",
     "REDIS_URL": "${valkey.DATABASE_URL}",
 }
+# Only the migrate job holds the owner's URL (#103, ADR 0087).
+MIGRATE_ENVS = [
+    {"key": "DIRECT_DATABASE_URL", "value": "${pg.DATABASE_URL}", "scope": "RUN_TIME"},
+]
 LITERALS = {
     "DJANGO_DEBUG": "false",
+    # Pooled mode without the direct URL (#103, ADR 0038).
+    "DATABASE_POOLED": "true",
     "EMAIL_BACKEND": "anymail.backends.resend.EmailBackend",
     "DEFAULT_FROM_EMAIL": "OPEN <noreply@mail.openpb.org>",
     # The two hosts (#183, ADR 0063), never ${APP_DOMAIN}.
@@ -277,8 +309,21 @@ def test_every_component_uses_the_smallest_slug_and_one_image() -> None:
     for component in _components(_spec()):
         assert component["instance_size_slug"] == SLUG, component["name"]
         assert component["image"] == IMAGE, component["name"]
-        # Shared values are set once, at app level.
-        assert "envs" not in component, component["name"]
+        # Shared values are set once, at app level. Only migrate has its
+        # own, the owner's URL (#103, ADR 0087).
+        if component["name"] != "migrate":
+            assert "envs" not in component, component["name"]
+
+
+def test_only_the_migrate_job_holds_the_direct_url() -> None:
+    spec = _spec()
+    migrate = _one(spec["jobs"], "migrate")
+
+    assert migrate["envs"] == MIGRATE_ENVS
+    assert "DIRECT_DATABASE_URL" not in _envs(spec)
+    for component in _components(spec):
+        if component["name"] != "migrate":
+            assert "envs" not in component, component["name"]
 
 
 def test_connection_strings_are_bound_at_app_level() -> None:
@@ -378,15 +423,20 @@ def test_the_spec_binds_only_the_planned_variables() -> None:
         for found in re.findall(r"\$\{[^}]*\}", value)
     }
 
-    assert bound == {*BINDINGS.values(), PWA_BUILD_ENVS["APP_COMMIT"]}
+    assert bound == {
+        *BINDINGS.values(),
+        *(env["value"] for env in MIGRATE_ENVS),
+        PWA_BUILD_ENVS["APP_COMMIT"],
+    }
 
 
 def test_no_region_is_set() -> None:
     assert "region" not in _spec()
 
 
-def _bound_env() -> dict[str, str]:
-    envs = _envs(_spec())
+def _bound_env(envs: dict[str, dict[str, Any]] | None = None) -> dict[str, str]:
+    if envs is None:
+        envs = _envs(_spec())
     values: dict[str, str] = {}
     for key, env in envs.items():
         value = env.get("value")
@@ -413,6 +463,24 @@ def test_settings_start_from_the_spec_values() -> None:
     assert DO_MARKER not in output
     assert DO_POOL_URL not in output
     assert BOUND[BINDINGS["REDIS_URL"]] not in output
+
+
+def test_runtime_components_start_pooled_without_the_direct_alias() -> None:
+    out = _deployed(_bound_env())
+
+    assert out["default"] == POOLED_DEFAULT
+    assert "direct" not in out
+
+
+def test_the_migrate_job_gets_the_direct_alias() -> None:
+    spec = _spec()
+    # Component variables are added to the app-level ones.
+    envs = {**_envs(spec), **_envs(_one(spec["jobs"], "migrate"))}
+    out = _deployed(_bound_env(envs))
+
+    assert out["default"] == POOLED_DEFAULT
+    assert out["direct"]["NAME"] == "open"
+    assert out["direct"]["PORT"] == "25060"
 
 
 # Hosts and routes (#183, ADR 0063) ---------------------------------------

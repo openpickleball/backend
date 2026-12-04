@@ -134,6 +134,7 @@ def test_restore_decrypts_into_pg_restore_then_checks(
     ]
     assert check_kwargs["env"]["DATABASE_URL"] == URL
     assert check_kwargs["env"]["DIRECT_DATABASE_URL"] == ""
+    assert check_kwargs["env"]["DATABASE_POOLED"] == ""
     for command, _ in popen.calls:
         assert all(PASSWORD not in part for part in command)
     assert "total" in out
