@@ -926,8 +926,10 @@ INSTALLED_APPS = [
     "apps.outbound_http",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
-    # Its migrate command runs on the direct connection when DATABASE_URL
-    # is a pool (ADR 0038). App commands win over Django's own. No models.
+    # Its migrate command runs on the direct connection when
+    # DIRECT_DATABASE_URL is set, and from the command line refuses pooled
+    # mode without it (ADR 0038). App commands win over Django's own. No
+    # models.
     "apps.database",
 ]
 
@@ -1144,6 +1146,9 @@ if _direct_url and _pooled_flag_set and not _pooled:
         "or empty DIRECT_DATABASE_URL (see ADR 0038)."
     )
 _pooled = _pooled or bool(_direct_url)
+# A plain boolean, no URL in it: migrate reads it to refuse running
+# through the pool when there is no direct alias.
+DATABASE_POOLED = _pooled
 
 # URL options that keep state on one server connection, or that put a
 # second pool in front of PgBouncer. Pooled mode refuses them.

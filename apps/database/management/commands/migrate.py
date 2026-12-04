@@ -1,7 +1,7 @@
-"""migrate, on the direct connection when DATABASE_URL is a pool (ADR 0038).
+"""migrate, on the direct connection when DIRECT_DATABASE_URL is set (ADR 0038).
 
-In pooled mode (DIRECT_DATABASE_URL set) settings add a ``direct``
-database alias. A schema change should not go through a pool in
+When DIRECT_DATABASE_URL is set, settings add a ``direct`` database
+alias. A schema change should not go through a pool in
 transaction mode. So ``manage.py migrate`` from the command line (the
 deploy job), with ``--database`` not given, points the ``default``
 connection at the direct database for its own process, then migrates
@@ -13,15 +13,18 @@ An in-process ``call_command("migrate")`` never rebinds: in a test run's
 parallel workers the direct alias is not mirrored, and the rebind is
 never undone. It migrates ``default``, or the ``--database`` it names.
 An explicit ``--database`` is honored as given too: ``--database
-default`` by hand goes through the pool. Without a pool there is no
-``direct`` alias and nothing changes.
+default`` by hand goes through the pool. In pooled mode
+(``settings.DATABASE_POOLED``) with no ``direct`` alias, ``manage.py
+migrate`` with ``--database`` not given refuses to run: it would go
+through the pool as the runtime user (#103, ADR 0087). Without a pool
+there is no ``direct`` alias and nothing changes.
 """
 
 import copy
 from typing import Any
 
 from django.conf import settings
-from django.core.management.base import CommandParser
+from django.core.management.base import CommandError, CommandParser
 from django.core.management.commands import migrate
 from django.db import DEFAULT_DB_ALIAS, connections
 from django.db.utils import ConnectionHandler
@@ -32,6 +35,15 @@ DIRECT_ALIAS = "direct"
 def rebinds_default(database: str | None) -> bool:
     """Whether migrate points default at the direct database first."""
     return database is None and DIRECT_ALIAS in settings.DATABASES
+
+
+def refuses_pool(database: str | None) -> bool:
+    """Whether migrate would run through the pool with no direct alias."""
+    return (
+        database is None
+        and bool(getattr(settings, "DATABASE_POOLED", False))
+        and DIRECT_ALIAS not in settings.DATABASES
+    )
 
 
 def point_default_at_direct(handler: ConnectionHandler = connections) -> None:
@@ -52,7 +64,9 @@ class Command(migrate.Command):
     help = (
         f"{migrate.Command.help} When DIRECT_DATABASE_URL is set and "
         "--database is not given, the default database is reached through "
-        "DIRECT_DATABASE_URL instead of the pool."
+        "DIRECT_DATABASE_URL instead of the pool. In pooled mode without "
+        "DIRECT_DATABASE_URL it refuses to run unless --database is given; "
+        "--database default goes through the pool on purpose."
     )
 
     def add_arguments(self, parser: CommandParser) -> None:
@@ -69,6 +83,13 @@ class Command(migrate.Command):
 
     def execute(self, *args: Any, **options: Any) -> str | None:
         # Before execute's system checks, which connect to the database.
+        if self.from_command_line and refuses_pool(options["database"]):
+            raise CommandError(
+                "DATABASE_POOLED is on but DIRECT_DATABASE_URL is empty, so "
+                "migrate would run through the pool. Set DIRECT_DATABASE_URL "
+                "to the database itself, or pass --database default to go "
+                "through the pool on purpose (see ADR 0038)."
+            )
         if self.from_command_line and rebinds_default(options["database"]):
             point_default_at_direct()
         if options["database"] is None:
