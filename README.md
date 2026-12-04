@@ -345,7 +345,7 @@ doctl apps update <app-id> --spec "$work/pinned.json" --update-sources
 rm -rf "$work"
 ```
 
-- **Creating the app** (#62) is the one time the repository spec is applied, pinned to the digest of the first image Publish image pushed. After the commands below, set the secret values and `region` (see [Before the first deploy](#before-the-first-deploy)). The deployment the create starts fails until they are set, and setting them starts a new one. Applying `.do/production.yaml` unpinned fails its deploy, because no `main` tag exists.
+- **Creating the app** (#62) is the one time the repository spec is applied, pinned to the digest of the first image Publish image pushed. After the commands below, set the secret values and `region` (see [Before the first deploy](#before-the-first-deploy)). The deployment the create starts fails until the secret values are set, and setting them starts a new one. Applying `.do/production.yaml` unpinned fails its deploy, because no `main` tag exists.
 
 ```bash
 work=$(mktemp -d)
