@@ -744,3 +744,61 @@ def test_error_messages_keeps_usable_details_only() -> None:
     data = {"errors": [{"detail": 7}, {"detail": "a made-up error"}]}
 
     assert deploy_image.error_messages(data) == ["a made-up error"]
+
+
+# Deeply nested JSON (#471 review) ----------------------------------------
+
+DEEP = "[" * 200000
+
+
+def test_error_with_json_nested_too_deep(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, err = _error(tmp_path, DEEP, capsys)
+
+    assert code == 0
+    assert out == NO_MESSAGE + "\n"
+    assert err == ""
+
+
+def test_load_json_refuses_json_nested_too_deep(tmp_path: Path) -> None:
+    path = tmp_path / "deep.json"
+    path.write_text(DEEP, encoding="utf-8")
+
+    with pytest.raises(deploy_image.DeployError):
+        deploy_image.load_json(path)
+
+
+def test_main_status_refuses_json_nested_too_deep(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    known = tmp_path / "before.json"
+    known.write_text("[]", encoding="utf-8")
+    deployments = tmp_path / "deployments.json"
+    deployments.write_text(DEEP, encoding="utf-8")
+
+    code, out, err = _run(
+        ["status", "--digest", DIGEST, "--known", str(known), str(deployments)],
+        capsys,
+    )
+
+    assert code == deploy_image.EXIT_INPUT
+    assert out == ""
+    assert "[[" not in err
+
+
+def test_main_pin_refuses_json_nested_too_deep(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "live.json"
+    source.write_text(DEEP, encoding="utf-8")
+    output = tmp_path / "pinned.json"
+
+    code, out, err = _run(
+        ["pin", "--digest", DIGEST, "--output", str(output), str(source)], capsys
+    )
+
+    assert code == deploy_image.EXIT_INPUT
+    assert out == ""
+    assert "[[" not in err
+    assert not output.exists()
