@@ -301,6 +301,20 @@ def home_club_out(player: Player) -> HomeClubOut | None:
     return HomeClubOut(code=club.public_code, name=club.name)
 
 
+class SignupDetailsOut(Schema):
+    """The details given at signup that wait for the player to confirm or
+    replace them (#476, ADR 0093). An empty ``POST /api/v1/me/player``
+    confirms them; a body with profile fields replaces them."""
+
+    first_name: str
+    last_name: str
+    birth_year: int
+    birth_month: int
+    gender_division: str = Field(description="``mens`` or ``womens``.")
+    city: str
+    region: str
+
+
 class MyPlayerOut(Schema):
     """The signed-in Account's own Player, with every profile field.
 

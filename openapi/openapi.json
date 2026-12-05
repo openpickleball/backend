@@ -6820,6 +6820,51 @@
         "title": "ScoringType",
         "type": "string"
       },
+      "SignupDetailsOut": {
+        "description": "The details given at signup that wait for the player to confirm or\nreplace them (#476, ADR 0093). An empty ``POST /api/v1/me/player``\nconfirms them; a body with profile fields replaces them.",
+        "properties": {
+          "birth_month": {
+            "title": "Birth Month",
+            "type": "integer"
+          },
+          "birth_year": {
+            "title": "Birth Year",
+            "type": "integer"
+          },
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "first_name": {
+            "title": "First Name",
+            "type": "string"
+          },
+          "gender_division": {
+            "description": "``mens`` or ``womens``.",
+            "title": "Gender Division",
+            "type": "string"
+          },
+          "last_name": {
+            "title": "Last Name",
+            "type": "string"
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          }
+        },
+        "required": [
+          "first_name",
+          "last_name",
+          "birth_year",
+          "birth_month",
+          "gender_division",
+          "city",
+          "region"
+        ],
+        "title": "SignupDetailsOut",
+        "type": "object"
+      },
       "SubmissionFailureOut": {
         "description": "One match a bulk request could not record: the partner's\nidentifier (null when the item had none that passes the\n``external_id`` rules) and the same error body the single endpoint\nreturns for that match, its field paths under\n``body.matches.<index>``.",
         "properties": {
@@ -11606,6 +11651,86 @@
         "summary": "Register Push Subscription",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/v1/me/signup-details": {
+      "get": {
+        "description": "The details the signed-in Account gave at signup, while they wait.\n\nThey wait when verifying the login address made no Player: the\npassword changed after signup, so the details may not be the\nplayer's own (ADR 0093). The app shows them for the player to confirm\n(an empty ``POST /api/v1/me/player``) or replace (a create body with\nprofile fields). 404, with one fixed message, when the Account's\nlogin address is not verified or no details wait.",
+        "operationId": "get_my_signup_details",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupDetailsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Signup Details",
+        "tags": [
+          "players"
         ]
       }
     },

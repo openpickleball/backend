@@ -43,6 +43,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, transaction
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare
 
 from apps.encryption.keys import DecryptionError
 from apps.players.models import GenderDivision, Player, SignupHold
@@ -232,6 +233,7 @@ def store_signup_hold(
     """Store a signup's details for its new Account (#476)."""
     return SignupHold.objects.create(
         account_id=account.pk,
+        password_marker=account.get_session_auth_hash(),
         first_name=details.first_name,
         last_name=details.last_name,
         birth_year=details.birth_year,
@@ -258,6 +260,23 @@ def stored_signup_details(account: "AbstractBaseUser") -> SignupDetails | None:
     )
 
 
+def signup_password_stands(account: "AbstractBaseUser") -> bool:
+    """Whether ``account``'s password is still the one set at signup.
+
+    Compares the row's marker with the Account's current
+    ``get_session_auth_hash()``. A reset or change of the password, a new
+    ``SECRET_KEY``, or a rehash all give False. False without a row.
+    """
+    stored = (
+        SignupHold.objects.filter(account_id=account.pk)
+        .values_list("password_marker", flat=True)
+        .first()
+    )
+    if not stored:
+        return False
+    return constant_time_compare(stored, account.get_session_auth_hash())
+
+
 def delete_signup_hold(account: "AbstractBaseUser") -> bool:
     """Delete the row stored for ``account``. True when one was deleted."""
     deleted, _ = SignupHold.objects.filter(account_id=account.pk).delete()
@@ -270,7 +289,9 @@ def create_player_from_hold(email_address: "EmailAddress") -> Player | None:
     Called when an address is verified, inside that transaction (#476,
     ADR 0093). Only a verified address that is the Account's login
     (``User.email``) counts. An Account that already has a Player gets no
-    second one, and its row is deleted. Without a row, nothing happens.
+    second one, and its row is deleted. Without a row, or when the
+    password is no longer the one set at signup
+    (``signup_password_stands``), nothing happens.
     The row's read, the Player, and the row's delete share a savepoint:
     when ``create_player`` refuses (``ValidationError``), no key decrypts
     the row (``DecryptionError``), or the database fails
@@ -286,6 +307,10 @@ def create_player_from_hold(email_address: "EmailAddress") -> Player | None:
         return None
     if Player.objects.filter(account_id=account.pk).exists():
         delete_signup_hold(account)
+        return None
+    if not signup_password_stands(account):
+        # The password changed since signup, so the details may be a
+        # stranger's: the player confirms or replaces them (ADR 0093).
         return None
     try:
         with transaction.atomic():

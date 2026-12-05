@@ -31,6 +31,7 @@ from apps.accounts.tests.headless import (
     VERIFY_PREFIX,
     HeadlessSession,
     app_headers,
+    csrf_header,
     key_from_link,
     link_in_last_mail,
 )
@@ -162,7 +163,7 @@ def test_verifying_in_another_session_creates_the_player(base: str) -> None:
 
 
 @pytest.mark.parametrize("base", [APP, BROWSER])
-def test_verifying_after_a_password_reset_creates_the_player(base: str) -> None:
+def test_after_a_password_reset_an_empty_create_makes_the_player(base: str) -> None:
     HeadlessSession(base).signup()
     verify_key = _verify_key()
     resetting = HeadlessSession(base)
@@ -175,8 +176,16 @@ def test_verifying_after_a_password_reset_creates_the_player(base: str) -> None:
 
     HeadlessSession(base).post("auth/email/verify", {"key": verify_key})
 
+    # The password changed since signup: verification makes nothing, and
+    # the player confirms the stored details (ADR 0093).
+    assert not Player.objects.exists()
     fresh = HeadlessSession(base)
     assert fresh.login(SESSION_EMAIL, NEW_PASSWORD).status_code == 200
+    headers = csrf_header(fresh.client) if base == BROWSER else app_headers(fresh.token)
+    created = fresh.client.post(
+        "/api/v1/me/player", {}, content_type="application/json", headers=headers
+    )
+    assert created.status_code == 201, created.content
     _assert_signup_player(fresh)
     assert not SignupHold.objects.exists()
 

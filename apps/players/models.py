@@ -705,7 +705,8 @@ class SignupHold(_LinkMessagesModel, models.Model):
 
     Signup writes one row for the new Account, in the transaction that
     creates it, so the Player can be made on any device: when the login
-    address is verified, or by the Player create endpoint. The row is
+    address is verified while the signup password stands, or by the
+    Player create endpoint. The row is
     deleted once the Player exists, by Account deletion, and by a daily
     sweep ``SIGNUP_HOLD_DAYS`` after signup. No admin and no API shows it.
     """
@@ -726,6 +727,12 @@ class SignupHold(_LinkMessagesModel, models.Model):
     # Plain, as on Player.
     city = models.CharField(max_length=100, blank=True)
     region = models.CharField(max_length=100, blank=True)
+    # The Account's ``get_session_auth_hash()`` at signup: an HMAC of the
+    # password hash, never the password. Verification makes the Player
+    # only while it still matches, so details a stranger gave for someone
+    # else's address are never applied after the owner resets the
+    # password (ADR 0093). Not personal data.
+    password_marker = models.CharField(max_length=128)
     # The sweep deletes rows by this time.
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 

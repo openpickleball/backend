@@ -1,7 +1,8 @@
 """The Player create endpoint reads the stored signup hold first (#476).
 
-``POST /api/v1/me/player`` takes its values from the ``SignupHold`` row,
-then the session hold, then the body, and deletes the row once the
+``POST /api/v1/me/player`` takes its values from the ``SignupHold`` row
+when the body sends no profile field (a body with one replaces the row),
+else from the session hold, then the body, and deletes the row once the
 Player exists or the Account already has one. Made-up data only.
 """
 
@@ -99,7 +100,7 @@ def test_a_fresh_session_creates_the_player_from_the_row(
 
 
 @pytest.mark.parametrize("base", [APP, BROWSER])
-def test_the_row_wins_over_the_session_hold_and_the_body(
+def test_the_row_wins_over_the_session_hold(
     base: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = _signup_with_failed_create(base, monkeypatch)
@@ -108,12 +109,11 @@ def test_the_row_wins_over_the_session_hold_and_the_body(
     hold.save()
     assert session.login(SESSION_EMAIL).status_code == 200
 
-    response = _create(session, BODY)
+    response = _create(session, {})
 
     assert response.status_code == 201, response.json()
     player = Player.objects.get()
     assert player.first_name == "Rowname"
-    assert player.gender_division != BODY["gender_division"]
     assert not SignupHold.objects.exists()
 
 

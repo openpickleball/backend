@@ -98,6 +98,7 @@ from apps.players.schemas import (
     PlayerCreateIn,
     PlayerProfileOut,
     PlayerUpdateIn,
+    SignupDetailsOut,
     my_player_out,
     player_profile_out,
 )
@@ -152,6 +153,19 @@ SEARCH_DAY_LIMIT = 300
 # Fixed text, never a submitted value.
 EMAIL_NOT_VERIFIED_MESSAGE = "Verify your email address before creating your player."
 ALREADY_HAS_PLAYER_MESSAGE = "This account already has a player."
+# One answer for no stored details and an unverified login address
+# (#476, ADR 0093).
+SIGNUP_DETAILS_NOT_FOUND_MESSAGE = "No signup details are waiting for this account."
+# The create body's fields that replace the stored signup details.
+_PROFILE_FIELDS = (
+    "first_name",
+    "last_name",
+    "birth_year",
+    "birth_month",
+    "gender_division",
+    "city",
+    "region",
+)
 _MISSING_DETAIL_MESSAGES = {
     "first_name": "Enter your first name.",
     "last_name": "Enter your last name.",
@@ -688,9 +702,15 @@ def create_my_player(
     if is_signup_refused(session):
         # Never reads the body's age: the answer depends on nothing sent.
         raise _refuse(request, session)
-    # The stored row first (#476, ADR 0093), then the session hold of a
-    # signup from before it, then the body.
-    held = stored_signup_details(account) or peek_signup_details(session, account)
+    # The stored row first (#476, ADR 0093): an empty body (no profile
+    # field) confirms it, a body with profile fields replaces it. Without
+    # a row, the session hold of a signup from before it, then the body.
+    held = stored_signup_details(account)
+    if held is not None:
+        if _sends_profile(payload):
+            held = None
+    else:
+        held = peek_signup_details(session, account)
     if held:
         profile = profile_from_details(held)
     else:
@@ -723,6 +743,43 @@ def create_my_player(
         raise model_validation_error(error) from None
     _take_hold(request, session, account)
     return Status(201, my_player_out(player, player.privacy))
+
+
+def _sends_profile(payload: PlayerCreateIn) -> bool:
+    """Whether the create body sends any profile field (null is unsent)."""
+    return any(getattr(payload, name) is not None for name in _PROFILE_FIELDS)
+
+
+@me_router.get(
+    "/signup-details",
+    response={200: SignupDetailsOut, 404: ErrorResponse},
+    operation_id="get_my_signup_details",
+)
+def get_my_signup_details(request: HttpRequest) -> SignupDetailsOut:
+    """The details the signed-in Account gave at signup, while they wait.
+
+    They wait when verifying the login address made no Player: the
+    password changed after signup, so the details may not be the
+    player's own (ADR 0093). The app shows them for the player to confirm
+    (an empty ``POST /api/v1/me/player``) or replace (a create body with
+    profile fields). 404, with one fixed message, when the Account's
+    login address is not verified or no details wait.
+    """
+    account = request_account(request)
+    details = (
+        stored_signup_details(account) if has_verified_login_address(account) else None
+    )
+    if details is None:
+        raise HttpError(404, SIGNUP_DETAILS_NOT_FOUND_MESSAGE)
+    return SignupDetailsOut(
+        first_name=details.first_name,
+        last_name=details.last_name,
+        birth_year=details.birth_year,
+        birth_month=details.birth_month,
+        gender_division=details.gender_division,
+        city=details.city,
+        region=details.region,
+    )
 
 
 def _own_player(account: "_User") -> Player:
