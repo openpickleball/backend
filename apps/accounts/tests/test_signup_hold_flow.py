@@ -17,6 +17,7 @@ from django.contrib.sessions.backends.base import SessionBase
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 
 from apps.accounts.tests.headless import (
     APP,
@@ -36,7 +37,13 @@ from apps.accounts.tests.headless import (
     link_in_last_mail,
 )
 from apps.players import signup as signup_module
-from apps.players.models import Player, SignupHold
+from apps.players.models import (
+    NameFormat,
+    Player,
+    PlayerPrivacy,
+    SignupHold,
+    Visibility,
+)
 from apps.players.signup import (
     SIGNUP_DETAILS_SESSION_KEY,
     create_player_from_hold,
@@ -214,6 +221,49 @@ def test_a_failed_create_keeps_the_row_and_verification_succeeds(
     assert str(account.pk) in message
     for value in ("Zyqworth", SIGNUP_NAMES["first_name"], SESSION_EMAIL, "1990"):
         assert value not in message
+    # The row stays for the create endpoint: an empty body makes the Player.
+    monkeypatch.undo()
+    session = HeadlessSession(APP)
+    assert session.login(SESSION_EMAIL).status_code == 200
+    created = session.client.post(
+        "/api/v1/me/player",
+        {},
+        content_type="application/json",
+        headers=app_headers(session.token),
+    )
+    assert created.status_code == 201, created.content
+    _assert_signup_player(session)
+    assert not SignupHold.objects.exists()
+
+
+@pytest.mark.parametrize("base", [APP, BROWSER])
+def test_a_logout_before_verifying_still_makes_the_player(base: str) -> None:
+    session = HeadlessSession(base)
+    session.signup()
+    key = _verify_key()
+    session.logout()
+
+    session.post("auth/email/verify", {"key": key})
+
+    assert Player.objects.count() == 1
+    fresh = HeadlessSession(base)
+    assert fresh.login(SESSION_EMAIL).status_code == 200
+    _assert_signup_player(fresh)
+
+
+def test_a_player_aged_13_to_17_starts_private_with_first_l() -> None:
+    year = timezone.now().year - 15
+    HeadlessSession(APP).signup(birth_year=year, birth_month=1)
+
+    HeadlessSession(APP).post("auth/email/verify", {"key": _verify_key()})
+
+    player = Player.objects.get()
+    first, last = SIGNUP_NAMES["first_name"], SIGNUP_NAMES["last_name"]
+    assert player.display_name == f"{first} {last[0]}."
+    privacy = player.privacy
+    assert privacy.name_format == NameFormat.FIRST_LAST_INITIAL
+    for setting in PlayerPrivacy.SETTINGS:
+        assert getattr(privacy, setting) == Visibility.PRIVATE
 
 
 def test_verifying_the_same_key_again_creates_no_second_player() -> None:
@@ -223,7 +273,8 @@ def test_verifying_the_same_key_again_creates_no_second_player() -> None:
     HeadlessSession(APP).post("auth/email/verify", {"key": key})
     again = HeadlessSession(APP).post("auth/email/verify", {"key": key})
 
-    assert again.status_code in (200, 400, 401, 409)
+    # allauth refuses a used key: invalid_or_expired_key.
+    assert again.status_code == 400
     assert Player.objects.count() == 1
 
 
