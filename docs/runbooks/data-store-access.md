@@ -1,6 +1,6 @@
 # Data store access
 
-How production's Postgres and Valkey are locked down, and how to check it (issue #103, ADR 0087; the backup user and its trusted sources, #67, ADR 0089). Do every check below once the app exists and before production opens to players (#68), and again after any change to a cluster, its users or pool, or the app. Settings check TLS at startup; the rest lives in DigitalOcean and is set by hand.
+How production's Postgres and Valkey are locked down, and how to check it (issue #103, ADR 0087; the backup user and its trusted sources, #67, ADR 0089), plus Valkey's idle timeout setting (#468). Do every check below once the app exists and before production opens to players (#68), and again after any change to a cluster, its users or pool, or the app. Settings check TLS at startup; the rest lives in DigitalOcean and is set by hand.
 
 Never paste a password, a connection string, or a query result that holds personal data into an issue, a pull request, or a chat. Use made-up values in examples.
 
@@ -139,7 +139,7 @@ cfg=$(mktemp) && printf '[extend]\nuseDefault = true\n' > "$cfg" && gitleaks git
 
 ## 7. Valkey idle timeout
 
-Valkey's `valkey_timeout` must be 0, so the server never closes an idle client connection. A new cluster starts at 300 seconds. Set it:
+Set Valkey's `valkey_timeout` to 0, so the server never closes an idle client connection. A new cluster starts at 300 seconds. Set it:
 
 ```bash
 doctl databases configuration update <valkey-cluster-id> --engine valkey --config-json '{"valkey_timeout":0}'
@@ -151,4 +151,4 @@ Check it:
 doctl databases configuration get <valkey-cluster-id> --engine valkey
 ```
 
-Expect `valkey_timeout` to be 0. At 300, Valkey closes the connections that the heartbeat and beat leave idle for 5 minutes. Settings check an idle connection before use and reconnect (#468), so this is not an outage, but the setting lives only in DigitalOcean and a rebuilt cluster loses it.
+Expect `valkey_timeout` to be 0. At 300, Valkey closes connections that the worker and beat leave idle between the 5-minute heartbeats. The app recovers (the cache checks an idle connection and reconnects, and a task publish retries, #468), so the default is not an outage and this check does not block opening to players. The setting lives only in DigitalOcean, and a rebuilt cluster starts at 300 again.
