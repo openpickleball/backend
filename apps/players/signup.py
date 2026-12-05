@@ -35,11 +35,14 @@ The accounts app imports this module, so it never imports that app back.
 
 import logging
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import TYPE_CHECKING, TypedDict
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 
 from apps.players.models import GenderDivision, Player, SignupHold
 from apps.players.services import create_player
@@ -296,3 +299,15 @@ def create_player_from_hold(email_address: "EmailAddress") -> Player | None:
         )
         return None
     return player
+
+
+def sweep_signup_holds() -> int:
+    """Delete the rows stored more than ``SIGNUP_HOLD_DAYS`` ago.
+
+    An Account that never verified keeps its details that long, no longer
+    (#476, ADR 0093). Logs and returns the count only.
+    """
+    cutoff = timezone.now() - timedelta(days=settings.SIGNUP_HOLD_DAYS)
+    deleted, _ = SignupHold.objects.filter(created_at__lt=cutoff).delete()
+    logger.info("Deleted %s old signup holds.", deleted)
+    return deleted
