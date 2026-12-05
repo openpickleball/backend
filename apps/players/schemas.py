@@ -39,8 +39,8 @@ _HOME_CLUB_IN = (
     "unknown or malformed code is refused with a 422 on home_club."
 )
 _HOME_CLUB_VISIBILITY = (
-    "Who may see the player's home club. It covers the home club only: a "
-    "match history the player shows still names each match's Club."
+    "Who may see the player's home club. It covers the home club only: the "
+    "player's match history still names each match's Club."
 )
 
 
@@ -86,23 +86,14 @@ class PlayerCreateIn(Schema):
     home_club: str | None = Field(None, description=_HOME_CLUB_IN)
 
 
-_RATING_VISIBILITY = (
-    "Who may see the player's current ratings. A player who joined at 13 to "
-    "17 starts with private and keeps it at 18 until they change it; only "
-    "the player can change it to signed_in, and only from age 18. An adult's "
-    "is always signed_in: current ratings cannot be hidden. Sending the "
-    "stored value is always accepted."
-)
-
-
 _GENDER_DIVISION_VISIBILITY = (
     "Who may see the player's gender division on their profile: signed_in "
     "for any signed-in player, private for only the player. A player who "
     "joined at 13 to 17 starts with private and keeps it at 18 until they "
     "change it; the player may change it at any age. Private hides only this "
-    "profile field. While the player's ratings are shown to signed-in "
-    "players, a current rating in doubles_men or doubles_women still shows "
-    "the division, and so do the men's and women's doubles rankings, which "
+    "profile field. Current ratings are shown to every signed-in player, "
+    "so a current rating in doubles_men or doubles_women still shows the "
+    "division, and so do the men's and women's doubles rankings, which "
     "division_ranking_visibility leaves."
 )
 _AGE_GROUP_VISIBILITY = (
@@ -136,17 +127,20 @@ _SEARCH_VISIBILITY = (
 )
 _RANKING_NOTE = (
     " Leaving a ranking changes no rating and hides no match: the ranking "
-    "just skips the player, and the rating lookup still follows "
-    "rating_visibility. An adult starts with signed_in, a player aged 13 to "
-    "17 with private, kept at 18 until they change it. Only the player can "
-    "change it, at any age; a player aged 13 to 17 appears in no ranking "
-    "anyway, since rating_visibility keeps their current ratings private."
+    "just skips the player, and the player's current ratings are still "
+    "shown to signed-in players. An adult starts with signed_in, a player "
+    "aged 13 to 17 with private, kept at 18 until they change it. Only the "
+    "player can change it."
 )
 _RANKING_VISIBILITY = (
     "Whether the player appears in any ranking (GET /api/v1/rankings): "
     "signed_in to be listed for signed-in players when their rating "
     "qualifies, private to be left out of every ranking, whatever "
-    "area_ranking_visibility and division_ranking_visibility say." + _RANKING_NOTE
+    "area_ranking_visibility and division_ranking_visibility say."
+    + _RANKING_NOTE
+    + " Not to signed_in while name_format_locked is true (the player is 13 "
+    "to 17), so a player aged 13 to 17 is in no ranking. Changing it to "
+    "private and sending the stored value are always accepted."
 )
 _AREA_RANKING_VISIBILITY = (
     "Whether the player appears in rankings filtered by region or city: "
@@ -183,13 +177,10 @@ class PrivacyIn(Schema):
     city_region_visibility: Visibility | None = Field(
         None, description=_CITY_REGION_VISIBILITY
     )
-    match_history_visibility: Visibility | None = None
-    rating_history_visibility: Visibility | None = None
     stats_visibility: Visibility | None = None
     home_club_visibility: Visibility | None = Field(
         None, description=_HOME_CLUB_VISIBILITY
     )
-    rating_visibility: Visibility | None = Field(None, description=_RATING_VISIBILITY)
     gender_division_visibility: Visibility | None = Field(
         None, description=_GENDER_DIVISION_VISIBILITY
     )
@@ -267,11 +258,8 @@ class PrivacyOut(Schema):
     """Who may see each of the player's other profile details."""
 
     city_region_visibility: Visibility = Field(description=_CITY_REGION_VISIBILITY)
-    match_history_visibility: Visibility
-    rating_history_visibility: Visibility
     stats_visibility: Visibility
     home_club_visibility: Visibility = Field(description=_HOME_CLUB_VISIBILITY)
-    rating_visibility: Visibility = Field(description=_RATING_VISIBILITY)
     gender_division_visibility: Visibility = Field(
         description=_GENDER_DIVISION_VISIBILITY
     )
@@ -287,8 +275,8 @@ class PrivacyOut(Schema):
 
 _NAME_FORMAT_LOCKED = (
     "True while the player is 13 to 17: privacy.name_format cannot be changed "
-    "to full, and privacy.city_region_visibility and privacy.search_visibility "
-    "cannot be changed to signed_in. Judged at the time of the request, so "
+    "to full, and privacy.city_region_visibility, privacy.search_visibility, "
+    "and privacy.ranking_visibility cannot be changed to signed_in. Judged at the time of the request, so "
     "the app never works out an age."
 )
 
@@ -393,7 +381,7 @@ class PlayerProfileOut(Schema):
         description=(
             "The Club the player says they play at, while their privacy "
             "settings let the viewer see it; null otherwise and when they "
-            "have none. A match history the player shows still names each "
+            "have none. The player's match history still names each "
             "match's Club."
         )
     )

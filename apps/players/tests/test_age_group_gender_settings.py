@@ -44,8 +44,9 @@ def _privacy_events() -> list[AuditEvent]:
 
 def test_both_settings_are_privacy_settings() -> None:
     # search_visibility (#323) comes after them.
-    assert PlayerPrivacy.SETTINGS[6:8] == NEW_SETTINGS
-    assert PlayerPrivacy.FIELDS[6:8] == NEW_SETTINGS
+    # ADR 0097 retired three earlier settings, which left the tuple.
+    assert PlayerPrivacy.SETTINGS[3:5] == NEW_SETTINGS
+    assert PlayerPrivacy.FIELDS[3:5] == NEW_SETTINGS
     assert PlayerPrivacy.FIELDS[-1] == "name_format"
 
 

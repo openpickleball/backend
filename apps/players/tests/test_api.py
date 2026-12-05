@@ -1,9 +1,9 @@
 """A player's match history at /api/v1/players/{code}/matches (issue #31).
 
 The player's own Account sees every match they played, in every status.
-Another signed-in Account sees only confirmed matches, and only while the
-player's ``match_history_visibility`` lets them (``PlayerPrivacy.visible_to``).
-Made-up data only.
+Another signed-in Account sees only confirmed matches, while the player's
+Account is active, with no setting (``PlayerPrivacy.shown_to_signed_in``,
+ADR 0097). Made-up data only.
 """
 
 from datetime import date, timedelta
@@ -143,20 +143,21 @@ def test_account_without_a_player_sees_confirmed_matches(
     assert _codes(response) == [every_status["confirmed"].public_code]
 
 
-def test_private_history_is_404_to_others(
+def test_the_deprecated_column_no_longer_hides_the_history(
     players: list[Player], every_status: dict[str, Match]
 ) -> None:
+    # ADR 0097: confirmed matches are shown to every signed-in Account.
     PlayerPrivacy.objects.filter(player=players[0]).update(
         match_history_visibility=Visibility.PRIVATE
     )
 
-    response = history(signed_in(players[1].account), players[0].public_code)
+    response = history(signed_in(UserFactory.create()), players[0].public_code)
 
-    assert response.status_code == 404
-    assert response.json() == NOT_FOUND
+    assert response.status_code == 200
+    assert _codes(response) == [every_status["confirmed"].public_code]
 
 
-def test_private_history_is_still_shown_to_the_player(
+def test_the_deprecated_column_changes_nothing_for_the_player(
     players: list[Player], every_status: dict[str, Match]
 ) -> None:
     PlayerPrivacy.objects.filter(player=players[0]).update(
@@ -292,19 +293,12 @@ def _well_formed_unknown_code() -> str:
     return code
 
 
-@pytest.mark.parametrize("hidden_by", ["private", "inactive"])
 @pytest.mark.parametrize("unknown", ["well_formed", "malformed"])
 def test_hidden_history_matches_any_unknown_code_404(
-    players: list[Player], every_status: dict[str, Match], hidden_by: str, unknown: str
+    players: list[Player], every_status: dict[str, Match], unknown: str
 ) -> None:
-    if hidden_by == "private":
-        PlayerPrivacy.objects.filter(player=players[0]).update(
-            match_history_visibility=Visibility.PRIVATE
-        )
-    else:
-        get_user_model().objects.filter(pk=players[0].account_id).update(
-            is_active=False
-        )
+    # Only an inactive Account hides the history now (ADR 0097).
+    get_user_model().objects.filter(pk=players[0].account_id).update(is_active=False)
     code = _well_formed_unknown_code() if unknown == "well_formed" else "not-a-code"
     client = signed_in(players[1].account)
 

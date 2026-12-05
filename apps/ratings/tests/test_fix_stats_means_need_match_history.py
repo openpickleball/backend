@@ -3,7 +3,10 @@
 With one partner, the partner mean is that partner's exact rating, which
 identifies the partner. So another Account gets partner and opponent
 means only while it may see the player's match history, which names the
-partners anyway. The player always gets them. Made-up data only.
+partners anyway. Since ADR 0097 every signed-in Account sees the match
+history while the player's Account is active, so the deprecated
+``match_history_visibility`` column hides no mean. The player always
+gets them. Made-up data only.
 """
 
 from collections.abc import Iterator
@@ -15,8 +18,7 @@ from django.test import Client
 
 from apps.accounts.tests.factories import UserFactory
 from apps.matches.models import RatingFormat, Team
-from apps.players.models import Player, Visibility
-from apps.players.services import update_privacy
+from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.tests.builders import saved_match
 from apps.ratings.tests.factories import make_state
@@ -56,13 +58,9 @@ def player() -> Player:
     return subject
 
 
-def test_another_account_gets_no_means_while_match_history_is_private(
-    player: Player,
-) -> None:
-    update_privacy(
-        player=player,
-        actor=player.account,
-        changes={"match_history_visibility": Visibility.PRIVATE},
+def test_the_deprecated_column_hides_no_means(player: Player) -> None:
+    PlayerPrivacy.objects.filter(player=player).update(
+        match_history_visibility=Visibility.PRIVATE
     )
 
     other = doubles(UserFactory.create(), player.public_code)
@@ -70,7 +68,7 @@ def test_another_account_gets_no_means_while_match_history_is_private(
 
     assert other["matches_played"] == 1
     for mean in MEANS:
-        assert other[mean] is None
+        assert other[mean] == own[mean]
     assert own["average_partner_rating"] == pytest.approx(3.25)
     assert own["average_opponent_rating"] == pytest.approx(4.25)
 

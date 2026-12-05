@@ -13,20 +13,19 @@ plain mean of other players' stored current ratings. Nothing here is
 rating math (hard rule 2), and no rating is computed or rounded.
 
 A partner's or opponent's rating goes into a mean only when the viewer may
-see that player's current ratings (``rating_visibility``, as
-``PlayerPrivacy.visible_to`` decides it, in SQL): the viewer's own Player,
-or a Player shown to signed-in players whose Account is active. So a mean
-never reveals a rating the viewer could not look up.
-``rating_shown_to()`` is that rule; the rating history uses it too, with
-the opponent's rating history setting, to hide a match code next to an
-opponent's hidden rating.
+see that player's current ratings (``PlayerPrivacy.shown_to_signed_in``,
+in SQL, ADR 0097): the viewer's own Player, or a Player whose Account is
+active. So a mean never reveals a rating the viewer could not look up.
+``rating_shown_to()`` is that rule; the rating history uses it too, to
+hide a match code next to the rating of an opponent whose Account is
+inactive.
 
 Another Account gets those means only while it may see the player's
-match history (``match_history_visibility``), which names the partners
-and opponents anyway; a mean over one partner is that partner's exact
-rating. The player always gets them. Each rating mean comes with the
-plain mean of the same players' stored reliability, null exactly when
-the rating mean is null: the OPEN standard requires a rating's
+match history (``PlayerPrivacy.shown_to_signed_in``), which names the
+partners and opponents anyway; a mean over one partner is that partner's
+exact rating. The player always gets them. Each rating mean comes with
+the plain mean of the same players' stored reliability, null exactly
+when the rating mean is null: the OPEN standard requires a rating's
 reliability next to it.
 
 ``player_stats()`` takes two queries, however many matches the player
@@ -48,7 +47,7 @@ from apps.matches.models import (
     RatingFormat,
     Team,
 )
-from apps.players.models import Player, Visibility
+from apps.players.models import Player
 from apps.ratings.models import RatingState
 
 if TYPE_CHECKING:
@@ -158,16 +157,14 @@ def stats_keys(rating_format: str) -> list[RatingFormat]:
 
 
 def rating_shown_to(viewer: "_User") -> Q:
-    """Match Participants whose current ratings ``viewer`` may see.
+    """Match Participants whose current ratings and rating history
+    ``viewer`` may see.
 
-    ``PlayerPrivacy.visible_to("rating_visibility", viewer)`` in SQL, for a
-    signed-in, active viewer: the viewer's own Player, or a Player whose
-    Account is active and whose ratings are shown to signed-in players.
+    ``PlayerPrivacy.shown_to_signed_in(viewer)`` in SQL, for a signed-in,
+    active viewer: the viewer's own Player, or a Player whose Account is
+    active (ADR 0097).
     """
-    return Q(player__account_id=viewer.pk) | Q(
-        player__account__is_active=True,
-        player__privacy__rating_visibility=Visibility.SIGNED_IN,
-    )
+    return Q(player__account_id=viewer.pk) | Q(player__account__is_active=True)
 
 
 def _mean(values: list[float]) -> float | None:
@@ -212,9 +209,7 @@ def player_stats(player: Player, viewer: "_User") -> dict[RatingFormat, FormatSt
     are null, and the second query is not run.
     """
     is_own = viewer.pk == player.account_id
-    means_shown = is_own or player.privacy.visible_to(
-        "match_history_visibility", viewer
-    )
+    means_shown = is_own or player.privacy.shown_to_signed_in(viewer)
     counted = Match.objects.counted()
     totals: dict[RatingFormat, _Totals] = defaultdict(_Totals)
     # One row per participation: the games join cannot repeat a match.

@@ -276,7 +276,30 @@ def _private() -> Player:
     return player
 
 
-UNAVAILABLE = [_minor_shown_to_signed_in, _birth_removed, _inactive, _private]
+def _minor() -> Player:
+    # A player aged 13 to 17 as created: signed-in Accounts see their
+    # ratings and history (ADR 0097), partners still do not.
+    return PlayerFactory.create(minor=True)
+
+
+def _created_as_minor_now_adult() -> Player:
+    # Created at 13 to 17, now 18 or older: the stored rating columns keep
+    # the values written at creation, so no partner answer changes on the
+    # 18th birthday (ADR 0086, ADR 0097).
+    player = PlayerFactory.create(minor=True)
+    player.birth_year = 1990
+    player.save(update_fields=["birth_year"])
+    return player
+
+
+UNAVAILABLE = [
+    _minor,
+    _minor_shown_to_signed_in,
+    _created_as_minor_now_adult,
+    _birth_removed,
+    _inactive,
+    _private,
+]
 
 
 # GET /api/v1/partner/ratings by OPEN Code
