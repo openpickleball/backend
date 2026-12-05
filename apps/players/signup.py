@@ -41,9 +41,10 @@ from typing import TYPE_CHECKING, TypedDict
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.utils import timezone
 
+from apps.encryption.keys import DecryptionError
 from apps.players.models import GenderDivision, Player, SignupHold
 from apps.players.services import create_player
 
@@ -270,9 +271,11 @@ def create_player_from_hold(email_address: "EmailAddress") -> Player | None:
     ADR 0093). Only a verified address that is the Account's login
     (``User.email``) counts. An Account that already has a Player gets no
     second one, and its row is deleted. Without a row, nothing happens.
-    The Player and the row's delete share a savepoint: when
-    ``create_player`` refuses (``ValidationError``), both roll back, the
-    row stays for the Player create endpoint, and one warning names only
+    The row's read, the Player, and the row's delete share a savepoint:
+    when ``create_player`` refuses (``ValidationError``), no key decrypts
+    the row (``DecryptionError``), or the database fails
+    (``DatabaseError``), all roll back, the row stays for the Player
+    create endpoint, and one warning names only
     the Account's row id and the error class, never a value. Returns the
     new Player, or None.
     """
@@ -284,14 +287,16 @@ def create_player_from_hold(email_address: "EmailAddress") -> Player | None:
     if Player.objects.filter(account_id=account.pk).exists():
         delete_signup_hold(account)
         return None
-    details = stored_signup_details(account)
-    if details is None:
-        return None
     try:
         with transaction.atomic():
+            # Read inside the savepoint too: a row no key decrypts, or a
+            # database error, must not fail the verification.
+            details = stored_signup_details(account)
+            if details is None:
+                return None
             player = create_player(account=account, **profile_from_details(details))
             delete_signup_hold(account)
-    except ValidationError as error:
+    except (ValidationError, DecryptionError, DatabaseError) as error:
         logger.warning(
             "Could not create the Player of Account %s from its signup hold (%s).",
             account.pk,
