@@ -8,6 +8,7 @@
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#430: each owned Partner Application also lists `production_requested_at`, when its open production access request was made, or null)
 - Amended by: [ADR 0094](0094-keep-signup-details-until-the-player-exists.md) (a `signup_hold` section holds the signup details still waiting for the Player, null otherwise)
 - Date: 2026-11-26
+- Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: `format_version` is `"2"`; `profile.privacy` no longer holds `match_history_visibility`, `rating_history_visibility`, or `rating_visibility`)
 
 ## Context
 
