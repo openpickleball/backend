@@ -1,6 +1,6 @@
 # Data store access
 
-How production's Postgres and Valkey are locked down, and how to check it (issue #103, ADR 0087; the backup user and its trusted sources, #67, ADR 0089), plus Valkey's idle timeout setting (#468). Do every check below once the app exists and before production opens to players (#68), and again after any change to a cluster, its users or pool, or the app. Settings check TLS at startup; the rest lives in DigitalOcean and is set by hand.
+How production's Postgres and Valkey are locked down, and how to check it (issue #103, ADR 0087; the backup user and its trusted sources, #67, ADR 0089), plus Valkey's idle timeout setting (#468). Do every check in sections 1 to 6 once the app exists and before production opens to players (#68), and again after any change to a cluster, its users or pool, or the app. Section 7 is a recommended setting, not a check that blocks opening. Settings check TLS at startup; the rest lives in DigitalOcean and is set by hand.
 
 Never paste a password, a connection string, or a query result that holds personal data into an issue, a pull request, or a chat. Use made-up values in examples.
 
