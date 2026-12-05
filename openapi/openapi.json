@@ -563,6 +563,17 @@
             "title": "Sessions",
             "type": "array"
           },
+          "signup_hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportSignupHoldOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The details given at signup while the Account has no Player made from them yet; null otherwise."
+          },
           "submission_batches": {
             "items": {
               "$ref": "#/components/schemas/ExportSubmissionBatchOut"
@@ -594,6 +605,7 @@
           "mfa_methods",
           "agreements",
           "profile",
+          "signup_hold",
           "matches",
           "confirmations",
           "vouches",
@@ -2186,6 +2198,56 @@
           "last_seen_at"
         ],
         "title": "ExportSessionOut",
+        "type": "object"
+      },
+      "ExportSignupHoldOut": {
+        "description": "The details given at signup, kept until the Player exists (#476,\nADR 0093).",
+        "properties": {
+          "birth_month": {
+            "title": "Birth Month",
+            "type": "integer"
+          },
+          "birth_year": {
+            "title": "Birth Year",
+            "type": "integer"
+          },
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "first_name": {
+            "title": "First Name",
+            "type": "string"
+          },
+          "gender_division": {
+            "title": "Gender Division",
+            "type": "string"
+          },
+          "last_name": {
+            "title": "Last Name",
+            "type": "string"
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          }
+        },
+        "required": [
+          "first_name",
+          "last_name",
+          "birth_year",
+          "birth_month",
+          "gender_division",
+          "city",
+          "region",
+          "created_at"
+        ],
+        "title": "ExportSignupHoldOut",
         "type": "object"
       },
       "ExportSubmissionBatchOut": {

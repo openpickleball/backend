@@ -108,6 +108,20 @@ class ExportAgreementOut(Schema):
     accepted_at: datetime
 
 
+class ExportSignupHoldOut(Schema):
+    """The details given at signup, kept until the Player exists (#476,
+    ADR 0093)."""
+
+    first_name: str
+    last_name: str
+    birth_year: int
+    birth_month: int
+    gender_division: str
+    city: str
+    region: str
+    created_at: datetime
+
+
 class ExportConfirmationOut(Schema):
     """One confirm, dispute, or withdrawal the Player made on a match."""
 
@@ -396,6 +410,12 @@ class DataExportOut(Schema):
     mfa_methods: list[ExportMFAMethodOut]
     agreements: list[ExportAgreementOut]
     profile: MyPlayerOut | None
+    signup_hold: ExportSignupHoldOut | None = Field(
+        description=(
+            "The details given at signup while the Account has no Player "
+            "made from them yet; null otherwise."
+        )
+    )
     matches: list[ExportMatchOut]
     confirmations: list[ExportConfirmationOut]
     vouches: list[ExportVouchOut]
