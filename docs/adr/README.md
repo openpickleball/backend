@@ -142,3 +142,4 @@ Add each record here when it merges.
 - [0093. One retry on the broker's sync pool, none on its waiting connection](0093-broker-sync-pool-retry.md) (issue #468)
 - [0094. Keep signup details until the Player exists](0094-keep-signup-details-until-the-player-exists.md) (issue #476)
 - [0095. Install the engine from PyPI](0095-install-the-engine-from-pypi.md) (issue #480)
+- [0096. The engine version in the rating status](0096-engine-version-in-the-rating-status.md) (issue #482)

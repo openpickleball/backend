@@ -1,6 +1,7 @@
 # 0069. A public rating status for the status page
 
 - Status: Accepted
+- Amended by: [ADR 0096](0096-engine-version-in-the-rating-status.md) (also returns `engine_version`, the installed engine's version)
 - Date: 2026-11-29
 
 ## Context

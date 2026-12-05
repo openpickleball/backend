@@ -544,7 +544,8 @@ def status_ratings(request: HttpRequest) -> RatingStatusOut:
     match or ledger change not yet in ratings has waited longer than the
     threshold. A quiet period with nothing waiting is ``ok``. Holds times,
     an age, and versions only: no rating and no player, match, club, or
-    event code.
+    event code. The versions are the rating spec version and the version
+    of the installed rating engine.
     """
     freshness = rating_freshness()
     return RatingStatusOut(
@@ -552,6 +553,7 @@ def status_ratings(request: HttpRequest) -> RatingStatusOut:
         last_rating_update_at=freshness.last_rating_update_at,
         oldest_pending_age_seconds=freshness.oldest_pending_age_seconds,
         spec_version=freshness.spec_version,
+        engine_version=freshness.engine_version,
         last_replay_as_of=freshness.last_replay_as_of,
         last_replay_config_version=freshness.last_replay_config_version,
     )

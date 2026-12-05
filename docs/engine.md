@@ -73,6 +73,9 @@ version, such as `1.0.0`:
 uv run python manage.py shell -c "from apps.ratings.engine_adapter import engine_version; print(engine_version())"
 ```
 
+The public rating status (`GET /api/v1/status/ratings`, ADR 0069) reports it
+as `engine_version` (ADR 0096).
+
 The tests in `apps/ratings/tests/test_engine_adapter.py` check that the
 version in `pyproject.toml` (an exact `==` pin), the version in `uv.lock` (from
 PyPI, with hashes), and the installed version agree. A
