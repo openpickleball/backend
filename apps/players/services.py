@@ -234,14 +234,20 @@ CITY_REGION_FROM_18_MESSAGE = (
     "Your city and region can be shown to other players only from age 18."
 )
 RANKINGS_FROM_18_MESSAGE = "You can appear in rankings only from age 18."
+GENDER_DIVISION_FROM_18_MESSAGE = (
+    "Your gender division can be shown to other players only from age 18."
+)
 # The settings a player aged 13 to 17 cannot widen to ``SIGNED_IN``
 # (issue #323), each with its fixed refusal. ``ranking_visibility`` is the
 # main ranking switch, so its lock keeps every player aged 13 to 17 out of
-# every ranking (ADR 0097).
+# every ranking (ADR 0097). ``gender_division_visibility`` also decides who
+# sees the player's doubles category ratings, which name the division, so
+# a player aged 13 to 17 keeps both hidden from other players.
 _WIDEN_FROM_18_MESSAGES = {
     "search_visibility": SEARCH_FROM_18_MESSAGE,
     "city_region_visibility": CITY_REGION_FROM_18_MESSAGE,
     "ranking_visibility": RANKINGS_FROM_18_MESSAGE,
+    "gender_division_visibility": GENDER_DIVISION_FROM_18_MESSAGE,
 }
 
 

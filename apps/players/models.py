@@ -549,8 +549,9 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     deprecated columns (``DEPRECATED_PRIVACY_SETTINGS``), outside
     ``SETTINGS`` and ``FIELDS``. ``search_visibility`` (#323) decides
     whether the player appears in player search; it,
-    ``city_region_visibility``, and ``ranking_visibility`` cannot be
-    widened while the player is 13 to 17 (``update_privacy``). The three
+    ``city_region_visibility``, ``ranking_visibility``, and
+    ``gender_division_visibility`` cannot be widened while the player is
+    13 to 17 (``update_privacy``). The three
     ranking settings (#322, ADR 0077) are read only by
     ``apps.ratings.rankings.ranking_candidates``.
     """
@@ -617,9 +618,12 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         error_messages=_CHOICE_MESSAGES,
     )
     # The gender division and the age group on the profile (issue #404).
-    # Ordinary settings: the player changes them at any age. Their model
-    # default is private, so a row made outside ``create_player()`` fails
-    # closed; ``create_player()`` sets them for an adult.
+    # The gender division setting also covers the doubles category ratings
+    # another Account sees (ADR 0097), so a player aged 13 to 17 cannot
+    # widen it (``update_privacy``, PR #487); the age group is an ordinary
+    # setting. Their model default is private, so a row made outside
+    # ``create_player()`` fails closed; ``create_player()`` sets them for an
+    # adult.
     gender_division_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
