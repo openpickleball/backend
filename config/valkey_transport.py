@@ -10,20 +10,21 @@ kombu's redis channel keeps two pools, both built by
 ``Channel._connparams(asynchronous)``:
 
 - ``pool`` (``asynchronous=False``) carries publishes (broadcasts
-  included) and the worker's acks and unacked writes (``QoS.append``, ``ack``, ``reject``, and the
-  restores). Here a connection idle since the last task gets a reset, and
-  without a retry the worker loses the task it just popped: it is in
-  neither the queue nor the unacked hash. This transport gives this pool
-  ``connection_retry()``. A publish (LPUSH) whose reply was lost may then
-  be sent twice, and tasks are already safe to run twice; the unacked and
-  ack pipelines are safe to replay. (kombu would also stop batching
-  publishes in one pipeline, ``_batch_publish_retry_safe``, but Celery
-  never batches them.)
+  included) and the worker's acks and unacked writes (``QoS.append``,
+  ``ack``, ``reject``, and the restores). Here a connection idle since the
+  last task gets a reset, and without a retry the worker loses the task it
+  just popped: it is in neither the queue nor the unacked hash. This
+  transport gives this pool ``connection_retry()``. A publish (LPUSH) whose
+  reply was lost may then be sent twice, and tasks are already safe to run
+  twice; the unacked and ack pipelines are safe to replay. (kombu would
+  also stop batching publishes in one pipeline,
+  ``_batch_publish_retry_safe``, but Celery never batches them.)
 - ``async_pool`` (``asynchronous=True``) carries the worker's BRPOP, the
-  subscriptions for broadcasts, and the channel's opening PING. kombu tracks that socket in its event loop, so a
-  reconnect inside redis-py, which kombu cannot see, sends a second BRPOP
-  and loses a popped task. This pool keeps no retry. kombu's own checks
-  drop and reopen a stale BRPOP connection instead.
+  subscriptions for broadcasts, and the channel's opening PING. kombu
+  tracks that socket in its event loop, so a reconnect inside redis-py,
+  which kombu cannot see, sends a second BRPOP and loses a popped task.
+  This pool keeps no retry. kombu's own checks drop and reopen a stale
+  BRPOP connection instead.
 
 Only a connection error is retried, never a timeout, so connecting still
 fails after one connect timeout. ``basic_get`` (RPOP on the sync pool)

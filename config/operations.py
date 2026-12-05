@@ -13,9 +13,10 @@ does. Database checks run each in their own transaction with a
 ``SET LOCAL statement_timeout``, so a slow query fails only its check.
 The broker calls use short socket timeouts and no kombu connection
 retries. The broker transport (``config/valkey_transport.py``) retries a
-reset once, at once, on the commands that read queue lengths and publish
-the inspection broadcast. The channel's opening PING and the reply reads
-are never retried, and no timeout is. The worker inspection waits at most
+reset once, at once, on the commands on the channel's sync pool: the queue
+lengths, and the inspection's broadcast publish and the setup and cleanup
+of its reply queue. The channel's opening PING and the reply reads are
+never retried, and no timeout is. The worker inspection waits at most
 ``INSPECT_TIMEOUT_SECONDS``.
 The worker heartbeat (#66) is read from the cache, where the
 ``config.heartbeat`` task stores it every 5 minutes.
@@ -300,9 +301,11 @@ def _queue_names() -> tuple[str, ...]:
 def _broker_connection() -> Connection:
     """A broker connection that gives up fast: short socket timeouts and no
     kombu connection retries. The settings' transport and its options still
-    apply: the transport retries a reset once, at once, on the commands that
-    read queue lengths and publish the inspection broadcast. The channel's
-    opening PING and the reply reads are never retried, and no timeout is."""
+    apply: the transport retries a reset once, at once, on the commands on
+    the channel's sync pool: the queue lengths, and the inspection's
+    broadcast publish and the setup and cleanup of its reply queue. The
+    channel's opening PING and the reply reads are never retried, and no
+    timeout is."""
     conn: Connection = celery_app.connection_for_read(
         connect_timeout=BROKER_TIMEOUT_SECONDS,
         transport_options={
@@ -348,7 +351,8 @@ def _consuming_queues() -> frozenset[str]:
     """The queues at least one worker consumes; empty when no worker replies.
 
     The inspection broadcasts Celery's ``active_queues`` control message
-    and waits ``INSPECT_TIMEOUT_SECONDS`` for replies. It changes no data.
+    and waits ``INSPECT_TIMEOUT_SECONDS`` for replies. It changes no
+    application data: it only creates and deletes its reply queue's binding.
 
     It publishes and reads only on the bounded connection. Celery's
     ``inspect(connection=...)`` reads replies there but publishes through
