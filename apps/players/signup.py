@@ -230,7 +230,7 @@ def store_signup_hold(
 ) -> SignupHold:
     """Store a signup's details for its new Account (#476)."""
     return SignupHold.objects.create(
-        account=account,
+        account_id=account.pk,
         first_name=details.first_name,
         last_name=details.last_name,
         birth_year=details.birth_year,

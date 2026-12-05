@@ -63,7 +63,7 @@ def _session(session: HeadlessSession) -> SessionBase:
     return session.client.session
 
 
-def _account() -> object:
+def _account() -> Any:
     return get_user_model().objects.get_by_natural_key(SESSION_EMAIL)
 
 
@@ -73,7 +73,7 @@ def test_signup_stores_one_row_with_the_signup_details(base: str) -> None:
 
     account = _account()
     assert SignupHold.objects.count() == 1
-    details = stored_signup_details(account)  # type: ignore[arg-type]
+    details = stored_signup_details(account)
     assert details is not None
     assert (details.first_name, details.last_name) == (
         SIGNUP_NAMES["first_name"],
@@ -202,7 +202,7 @@ def test_a_failed_create_keeps_the_row_and_verification_succeeds(
     assert len(records) == 1
     message = records[0].getMessage()
     assert "ValidationError" in message
-    assert str(account.pk) in message  # type: ignore[attr-defined]
+    assert str(account.pk) in message
     for value in ("Zyqworth", SIGNUP_NAMES["first_name"], SESSION_EMAIL, "1990"):
         assert value not in message
 
@@ -245,7 +245,7 @@ def test_a_change_of_address_on_an_account_with_a_player_creates_nothing() -> No
 
     account = _account_by(new_address)
     assert list(Player.objects.values_list("pk", flat=True)) == [player.pk]
-    assert Player.objects.get().account_id == account.pk  # type: ignore[attr-defined]
+    assert Player.objects.get().account_id == account.pk
     assert not SignupHold.objects.exists()
 
 
@@ -269,5 +269,5 @@ def test_verifying_an_added_address_that_is_not_the_login_leaves_the_row(
     assert SignupHold.objects.filter(account=account).exists()
 
 
-def _account_by(email: str) -> object:
+def _account_by(email: str) -> Any:
     return get_user_model().objects.get_by_natural_key(email)
