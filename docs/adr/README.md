@@ -140,3 +140,4 @@ Add each record here when it merges.
 - [0091. Partner bulk match submission](0091-partner-bulk-match-submission.md) (issue #72)
 - [0092. Checking a partner bulk request without recording it](0092-partner-bulk-check.md) (issue #296)
 - [0093. One retry on the broker's sync pool, none on its waiting connection](0093-broker-sync-pool-retry.md) (issue #468)
+- [0094. Keep signup details until the Player exists](0094-keep-signup-details-until-the-player-exists.md) (issue #476)

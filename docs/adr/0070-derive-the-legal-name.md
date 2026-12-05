@@ -1,6 +1,7 @@
 # 0070. The legal name is derived from the first and last name
 
 - Status: Accepted
+- Amended by: [ADR 0094](0094-keep-signup-details-until-the-player-exists.md) (a create for an Account that already has a Player answers 200 with it, not 409, and the stored signup hold is removed with the session hold)
 - Date: 2026-11-29
 
 This amends [ADR 0062](0062-display-name-from-signup-names.md), [ADR 0046](0046-encrypt-personal-data-fields.md), [ADR 0022](0022-name-and-place-at-signup.md) (the signup hold), and [ADR 0048](0048-account-deletion.md) (Account deletion), and answers issue #389.
@@ -17,7 +18,7 @@ A second copy of the same personal data has a cost. Nothing in the database chec
 - **The API does not change.** `MyPlayerOut.legal_name` stays, read from the property, so the fields in `openapi/openapi.json` and the frontend do not change (only `MyPlayerOut`'s description now says the field is derived). `PATCH /api/v1/me/player` still refuses `legal_name` with the fixed `set_once` 422 ("Your legal name can't be changed."). `legal_name` is no longer a profile field, so `update_profile()` refuses it as an unknown key (`ValueError`), before any write.
 - **The admin reveal.** It shows "Legal name" built from the two names. Its `player.personal_data_view` Audit Event keeps the field name `legal_name` in `fields`, so the event reads as before. The list and detail pages still defer every encrypted field (the birth year and month, the gender division, and the first and last name), so they never decrypt one.
 - **The data export.** `profile.legal_name` comes from the property.
-- **The signup hold.** It keeps the first and last name, not the legal name and the first name. A hold in the old shape (a `legal_name` and a `first_name`, no `last_name`) is refused like a malformed hold, so the Player create endpoint takes every value from its body. The hold is still removed once the Player exists, and on a 409: `drop_signup_details` removes any hold bound to the Account, parsed or not, so its plain-text values never outlive the Player.
+- **The signup hold.** It keeps the first and last name, not the legal name and the first name. A hold in the old shape (a `legal_name` and a `first_name`, no `last_name`) is refused like a malformed hold, so the Player create endpoint takes every value from its body. The hold is still removed once the Player exists, and on a 409 (ADR 0094: now a 200 with the existing Player): `drop_signup_details` removes any hold bound to the Account, parsed or not, so its plain-text values never outlive the Player.
 - **Account deletion and the under-13 removal.** They no longer clear a legal name: they set both names to NULL, as before, so the property is `""`. The under-13 removal's `player.underage_remove` event lists the cleared columns in `fields`, so `legal_name` is no longer in it.
 
 ## Consequences

@@ -33,7 +33,11 @@ from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.tests.builders import saved_match
 
-pytestmark = pytest.mark.django_db
+pytestmark = [
+    pytest.mark.django_db,
+    # Sign-up as before #476: these tests create the Player themselves.
+    pytest.mark.usefixtures("session_hold_only"),
+]
 
 ME = "/api/v1/accounts/me"
 ME_PLAYER = "/api/v1/me/player"

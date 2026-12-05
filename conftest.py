@@ -69,6 +69,19 @@ def commit_after_each_request(monkeypatch: pytest.MonkeyPatch) -> None:
     run_on_commit_after_each_request(monkeypatch)
 
 
+@pytest.fixture
+def session_hold_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sign up as before #476: the details held in the session only.
+
+    Sign-up then stores no ``SignupHold`` row, so verifying creates no
+    Player and the Player create endpoint reads the session hold, as for a
+    sign-up that started before the row existed (ADR 0094).
+    """
+    from apps.accounts import headless_views
+
+    monkeypatch.setattr(headless_views, "store_signup_hold", lambda *args: None)
+
+
 @pytest.fixture(autouse=True)
 def breach_service(monkeypatch: pytest.MonkeyPatch) -> FakeBreachService:
     """The breached password service, replaced for every test (#100).

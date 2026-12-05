@@ -19,7 +19,9 @@ allauth's URLconf (`config/urls.py`).
   gets the same refusal. Thirteen and older signs up as before, and the
   details are held in the session, bound to the new
   Account (or to none, for a taken address, so both answers stay alike),
-  for the Player create endpoint (#124). The accepted legal agreements
+  for the Player create endpoint (#124). A new Account also gets them in a
+  ``players.SignupHold`` row, from which verifying the login address makes
+  the Player (#476, ADR 0094); a taken address writes none. The accepted legal agreements
   (#222, ADR 0026) are checked with them, held with them, and recorded
   for a new Account.
 - Sign-up age check (issue #223, ADR 0020): the birth year and month
@@ -119,6 +121,7 @@ from apps.players.signup import (
     hold_signup_details,
     is_signup_refused,
     refuse_signup,
+    store_signup_hold,
 )
 
 if TYPE_CHECKING:
@@ -251,13 +254,28 @@ class SignupInput(BaseSignupInput):
 
         The accepted version of each legal agreement is held with the
         details, and recorded for a new Account in the transaction that
-        creates it (#222, ADR 0026). A taken address records nothing.
+        creates it (#222, ADR 0026). The details are also stored in a
+        ``SignupHold`` row for the new Account in that transaction (#476,
+        ADR 0094). A taken address records nothing and stores no row.
         """
         versions = current_versions()
+        cleaned = self.cleaned_data
+        details = SignupDetails(
+            birth_year=cleaned["birth_year"],
+            birth_month=cleaned["birth_month"],
+            gender_division=cleaned["gender_division"],
+            first_name=cleaned["first_name"],
+            last_name=cleaned["last_name"],
+            city=cleaned["city"],
+            region=cleaned["region"],
+        )
         with transaction.atomic():
             user, response = super().try_save(request)
             if user is not None:
                 record_acceptance(user, versions, timezone.now())
+                # Kept with the new Account until its Player exists (#476,
+                # ADR 0094). A taken address writes no row.
+                store_signup_hold(user, details)
         session = request.session
         held = session.get(SIGNUP_DETAILS_SESSION_KEY)
         if user is None and _is_held_for_login(held, self.cleaned_data.get("email")):
@@ -265,16 +283,6 @@ class SignupInput(BaseSignupInput):
             # other paths.
             session[SIGNUP_DETAILS_SESSION_KEY] = held
         else:
-            cleaned = self.cleaned_data
-            details = SignupDetails(
-                birth_year=cleaned["birth_year"],
-                birth_month=cleaned["birth_month"],
-                gender_division=cleaned["gender_division"],
-                first_name=cleaned["first_name"],
-                last_name=cleaned["last_name"],
-                city=cleaned["city"],
-                region=cleaned["region"],
-            )
             hold_signup_details(session, user, details, versions)
         return user, response
 

@@ -937,6 +937,11 @@ INSTALLED_APPS = [
 # The OPEN Account login model, keyed on email (apps/accounts).
 AUTH_USER_MODEL = "accounts.User"
 
+# Days a new Account's signup details are kept, verified or not
+# (players.SignupHold, #476, ADR 0094). The daily sweep deletes older rows.
+# Fixed, never read from the environment.
+SIGNUP_HOLD_DAYS = 30
+
 # django-oauth-toolkit's Application, swapped for the OPEN one (decision
 # Q3). Fixed once migrations exist, like AUTH_USER_MODEL.
 OAUTH2_PROVIDER_APPLICATION_MODEL = "partners.PartnerApplication"
@@ -1409,6 +1414,14 @@ CELERY_BEAT_SCHEDULE = {
     "sweep-notifications": {
         "task": "apps.notifications.tasks.sweep_notifications",
         "schedule": crontab(hour=4, minute=30),
+        "options": {"expire_seconds": 3600},
+    },
+    # Deletes signup holds stored more than SIGNUP_HOLD_DAYS ago, whether
+    # or not the Account verified (#476, ADR 0094). A run
+    # missed for an hour is dropped.
+    "sweep-signup-holds": {
+        "task": "apps.players.tasks.sweep_signup_holds",
+        "schedule": crontab(hour=4, minute=35),
         "options": {"expire_seconds": 3600},
     },
     # Runs django-oauth-toolkit's clear_expired(), as cleartokens does

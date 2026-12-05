@@ -4,7 +4,9 @@ ADR 0046).
 
 The legal name, birth year and month, and gender division are returned
 only by ``create_my_player``, ``get_my_player``, and ``update_my_player``,
-and in the Account's own data export (``download_data_export``, #39).
+the Account's own waiting signup details (``get_my_signup_details``,
+#476), and in the Account's own data export (``download_data_export``,
+#39).
 The age group, derived from the birth year and month, is guarded the
 same way. The one exception is a player's profile (``get_player``),
 which shows the gender division and the age group, and nothing else of
@@ -44,7 +46,14 @@ PERSONAL = frozenset(
     }
 )
 OWN_PLAYER_OPERATIONS = frozenset(
-    {"create_my_player", "get_my_player", "update_my_player", "download_data_export"}
+    {
+        "create_my_player",
+        "get_my_player",
+        "update_my_player",
+        "download_data_export",
+        # The Account's own signup details, before its Player (#476).
+        "get_my_signup_details",
+    }
 )
 # A player's profile may show the gender division and the age group only
 # (issue #404).

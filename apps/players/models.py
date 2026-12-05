@@ -697,3 +697,48 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         if not self.player.account.is_active:
             return False
         return bool(getattr(self, setting) == Visibility.SIGNED_IN)
+
+
+class SignupHold(_LinkMessagesModel, models.Model):
+    """The details a new Account gave at signup, until its Player exists
+    (issue #476, ADR 0094).
+
+    Signup writes one row for the new Account, in the transaction that
+    creates it, so the Player can be made on any device: when the login
+    address is verified while the signup password stands, or by the
+    Player create endpoint. The row is
+    deleted once the Player exists, by Account deletion, and by a daily
+    sweep ``SIGNUP_HOLD_DAYS`` after signup, whether or not the Account
+    verified. No admin shows it. ``GET /api/v1/me/signup-details`` returns
+    its details, never the password marker, to its own Account once the
+    login address is verified.
+    """
+
+    account = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="signup_hold",
+        error_messages={"invalid": "Choose an existing account."},
+    )
+    # Encrypted as on Player (ADR 0046). Signup already checked them.
+    first_name = EncryptedCharField(max_length=DISPLAY_NAME_MAX_LENGTH)
+    last_name = EncryptedCharField(max_length=DISPLAY_NAME_MAX_LENGTH)
+    birth_year = EncryptedPositiveSmallIntegerField()
+    # Never the day (ADR 0009).
+    birth_month = EncryptedPositiveSmallIntegerField()
+    gender_division = EncryptedCharField(max_length=8, choices=GenderDivision)
+    # Plain, as on Player.
+    city = models.CharField(max_length=100, blank=True)
+    region = models.CharField(max_length=100, blank=True)
+    # The Account's ``get_session_auth_hash()`` at signup: an HMAC of the
+    # password hash, never the password. Verification makes the Player
+    # only while it still matches, so details a stranger gave for someone
+    # else's address are never applied after the owner resets the
+    # password (ADR 0094). Not personal data.
+    password_marker = models.CharField(max_length=128)
+    # The sweep deletes rows by this time.
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    def __str__(self) -> str:
+        # The row id only, never a value (ADR 0009).
+        return f"Signup hold {self.pk}"

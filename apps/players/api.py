@@ -41,16 +41,20 @@ from the birth year and month, never the age, and none before 19) while
 month or gender division were removed shows neither.
 
 The signed-in Account's own Player is at /api/v1/me/player (``me_router``,
-issue #124). POST creates it, once per Account, only for an Account whose
-own login address is verified. The birth year and month, the gender
-division, the name, and the city and region come from the details the
-signup held in the session (ADR 0017, ADR 0019, ADR 0022, ``auth_session``
-for either headless client): the held first and last name make the legal
-name ("First Last") and the display name, "First Last" for an adult and
-"First L." for a player aged 13 to 17 (ADR 0062). The body is read only
-when the session holds none, where the first and last name, birth year
-and month, and gender division are required, and the names get signup's
-checks.
+issue #124). Verifying the login address usually makes it from the
+details stored at signup (ADR 0094). POST creates it, once per Account,
+only for an Account whose own login address is verified, and answers 200
+with the existing Player when there is one (only a sent ``home_club``
+changes). The birth year and month, the gender division, the name, and
+the city and region come from the stored details when the body sends no
+profile field (``GET /api/v1/me/signup-details`` shows them), from the
+body when it sends one, and, without stored details, from the details
+the signup held in the session (ADR 0017, ADR 0019, ADR 0022,
+``auth_session`` for either headless client), then the body. The first
+and last name make the legal name ("First Last") and the display name,
+"First Last" for an adult and "First L." for a player aged 13 to 17 (ADR
+0062). Read from the body, the first and last name, birth year and month,
+and gender division are required, and the names get signup's checks.
 An under-13 or future age refuses the session as signup does (issues
 #220 and #225): the create sets the signup refusal flag, and every later
 create in that session gets the same fixed 422, whatever its body. PATCH
@@ -62,7 +66,7 @@ and the player chooses only ``privacy.name_format`` (ADR 0062).
 
 import contextlib
 import unicodedata
-from typing import TYPE_CHECKING, Annotated, ClassVar, TypedDict
+from typing import TYPE_CHECKING, Annotated, ClassVar
 
 from django.contrib.sessions.backends.base import SessionBase, UpdateError
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -98,6 +102,7 @@ from apps.players.schemas import (
     PlayerCreateIn,
     PlayerProfileOut,
     PlayerUpdateIn,
+    SignupDetailsOut,
     my_player_out,
     player_profile_out,
 )
@@ -109,10 +114,14 @@ from apps.players.services import (
     update_profile,
 )
 from apps.players.signup import (
-    SignupDetails,
+    NewProfile,
+    delete_signup_hold,
     drop_signup_details,
+    has_signup_hold,
     is_signup_refused,
     peek_signup_details,
+    profile_from_details,
+    readable_signup_details,
     refuse_signup,
 )
 from apps.public_ids.api import PublicCodePath, get_by_public_code
@@ -148,7 +157,19 @@ SEARCH_MINUTE_LIMIT = 30
 SEARCH_DAY_LIMIT = 300
 # Fixed text, never a submitted value.
 EMAIL_NOT_VERIFIED_MESSAGE = "Verify your email address before creating your player."
-ALREADY_HAS_PLAYER_MESSAGE = "This account already has a player."
+# One answer for no stored details and an unverified login address
+# (#476, ADR 0094).
+SIGNUP_DETAILS_NOT_FOUND_MESSAGE = "No signup details are waiting for this account."
+# The create body's fields that replace the stored signup details.
+_PROFILE_FIELDS = (
+    "first_name",
+    "last_name",
+    "birth_year",
+    "birth_month",
+    "gender_division",
+    "city",
+    "region",
+)
 _MISSING_DETAIL_MESSAGES = {
     "first_name": "Enter your first name.",
     "last_name": "Enter your last name.",
@@ -516,36 +537,6 @@ def _is_duplicate_player(error: DjangoValidationError) -> bool:
     return any(item.code == "unique" for item in found)
 
 
-class _NewProfile(TypedDict):
-    """``create_player``'s values besides the Account."""
-
-    first_name: str
-    last_name: str
-    birth_year: int
-    birth_month: int
-    gender_division: str
-    city: str | None
-    region: str | None
-
-
-def _profile_from_hold(details: SignupDetails) -> _NewProfile:
-    """``create_player``'s values from the details held at signup.
-
-    ``create_player`` builds the display name from the held first and last
-    name (the legal name is derived from them, ADR 0070): "First Last" for an adult,
-    "First L." for a player aged 13 to 17 (ADR 0062).
-    """
-    return {
-        "first_name": details.first_name,
-        "last_name": details.last_name,
-        "birth_year": details.birth_year,
-        "birth_month": details.birth_month,
-        "gender_division": details.gender_division,
-        "city": details.city,
-        "region": details.region,
-    }
-
-
 class _BodyNameError(Exception):
     """The body's names failed signup's checks: ``validation_error`` is the
     422 to raise unless the age refuses the session first."""
@@ -592,7 +583,7 @@ def _body_names(payload: PlayerCreateIn) -> tuple[str, str]:
     return form.cleaned_data["first_name"], form.cleaned_data["last_name"]
 
 
-def _profile_from_body(payload: PlayerCreateIn) -> _NewProfile:
+def _profile_from_body(payload: PlayerCreateIn) -> NewProfile:
     """``create_player``'s values from the body, when nothing is held.
 
     A 422 names each required value missing (left out or null), then each
@@ -635,11 +626,13 @@ def _save_token_session(request: HttpRequest, session: SessionBase) -> None:
 
 
 def _take_hold(request: HttpRequest, session: SessionBase, account: "_User") -> None:
-    """Remove the signup details held for ``account`` from ``session``.
+    """Remove the signup details kept for ``account``: its stored row
+    (#476, ADR 0094) and its hold in ``session``.
 
     A hold the create could not use (the old shape, ADR 0070, or
     malformed) is removed too, so no plain-text value outlives the Player.
     """
+    delete_signup_hold(account)
     if drop_signup_details(session, account):
         _save_token_session(request, session)
 
@@ -679,29 +672,45 @@ def _refuse(request: HttpRequest, session: SessionBase) -> NinjaValidationError:
 
 @me_router.post(
     "/player",
-    response={201: MyPlayerOut, 403: ErrorResponse, 409: ErrorResponse},
+    response={
+        200: MyPlayerOut,
+        201: MyPlayerOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+    },
     operation_id="create_my_player",
 )
 def create_my_player(
-    request: HttpRequest, payload: PlayerCreateIn
+    request: HttpRequest, payload: PlayerCreateIn | None = None
 ) -> Status[MyPlayerOut]:
-    """Create the signed-in Account's Player.
+    """Create the signed-in Account's Player, or return the one it has.
 
-    The Account's own email address must be verified (403 otherwise), and
-    an Account has one Player (409 for a second). Every value comes from
-    the details held at signup in this session (ADR 0017, ADR 0019, ADR
-    0022); the body is used only when the session holds none, and its
-    first and last name, birth year and month, and gender division are
-    then required, the names with signup's checks. ``home_club``, an
-    optional Club OPEN Code, is read from the body either way. The legal name is
-    "First Last", and the display name is built from the names: "First
-    Last" for an adult, "First L." for a player aged 13 to 17 (ADR 0062). The held details are
-    removed once the Player exists (on a 409 too), so a create refused for
-    any other reason can be retried. A player under 13, or a birth year
-    and month in the future, is refused with a fixed 422, and the refusal
-    holds for the session, as at signup: every later create in it gets the
-    same 422, and so does a signup after logout (ADR 0017).
+    The Account's own email address must be verified (403 otherwise). 201
+    with the new Player. An Account has one Player: when it already has
+    one, the answer is 200 with that Player, and only ``home_club``, when
+    sent, changes, as PATCH changes it (a bad code is PATCH's 422, and an
+    Account deactivated meanwhile gets 404); every other value in the body
+    is never applied, though the body still gets the schema's checks
+    first, so a malformed field is a 422 (ADR 0094). Verifying the login address usually makes the
+    Player already. Otherwise the values come from the details stored at
+    signup (``GET /api/v1/me/signup-details``) when the body sends no
+    profile field (``{}``, or no body at all), which confirms them; a body with profile fields
+    replaces them. Without stored details, they come from the details
+    held at signup in this session, then the body (ADR 0017, ADR 0019,
+    ADR 0022). Read from the body, the first and last name, birth year
+    and month, and gender division are required, the names with signup's
+    checks. ``home_club``, an optional Club OPEN Code, is read from the
+    body either way. The legal name is "First Last", and the display name
+    is built from the names: "First Last" for an adult, "First L." for a
+    player aged 13 to 17 (ADR 0062). The stored and held details are
+    removed once the Player exists (on a 200 too), so a create refused
+    for any other reason can be retried. A player under 13, or a birth
+    year and month in the future, is refused with a fixed 422, and the
+    refusal holds for the session, as at signup: every later create in it
+    gets the same 422, and so does a signup after logout (ADR 0017).
     """
+    # No body at all is the same as ``{}``: it confirms stored details.
+    payload = payload or PlayerCreateIn(home_club=None)
     account = request_account(request)
     if not has_verified_login_address(account):
         raise HttpError(403, EMAIL_NOT_VERIFIED_MESSAGE)
@@ -709,13 +718,21 @@ def create_my_player(
     if _has_player(account):
         # The hold lives only until the Player exists (ADR 0017).
         _take_hold(request, session, account)
-        raise HttpError(409, ALREADY_HAS_PLAYER_MESSAGE)
+        return _existing_player(account, payload)
     if is_signup_refused(session):
         # Never reads the body's age: the answer depends on nothing sent.
         raise _refuse(request, session)
-    held = peek_signup_details(session, account)
+    # The stored row first (#476, ADR 0094): an empty body (no profile
+    # field) confirms it, a body with profile fields replaces it. Without
+    # a row, the session hold of a signup from before it, then the body.
+    # An undecryptable row counts as absent; it is still deleted once the
+    # Player exists.
+    if _sends_profile(payload) and has_signup_hold(account):
+        held = None
+    else:
+        held = readable_signup_details(account) or peek_signup_details(session, account)
     if held:
-        profile = _profile_from_hold(held)
+        profile = profile_from_details(held)
     else:
         try:
             profile = _profile_from_body(payload)
@@ -740,12 +757,76 @@ def create_my_player(
         # lands here.
         if _is_duplicate_player(error):
             _take_hold(request, session, account)
-            raise HttpError(409, ALREADY_HAS_PLAYER_MESSAGE) from None
+            return _existing_player(account, payload)
         if _is_refused_age(error):
             raise _refuse(request, session) from None
         raise model_validation_error(error) from None
     _take_hold(request, session, account)
     return Status(201, my_player_out(player, player.privacy))
+
+
+def _existing_player(account: "_User", payload: PlayerCreateIn) -> Status[MyPlayerOut]:
+    """200 with the Account's existing Player (#476, ADR 0094).
+
+    Only ``home_club``, when sent, changes, through ``update_profile`` as
+    PATCH changes it (an unknown or malformed code is the same 422). The
+    set-once fields and every other value in the body are ignored.
+    """
+    if payload.home_club is not None:
+        club = _home_club(payload.home_club)
+        try:
+            with transaction.atomic():
+                update_profile(
+                    player=_own_player(account),
+                    actor=account,
+                    changes={"home_club": club},
+                )
+        except DjangoValidationError as error:
+            raise model_validation_error(error) from None
+        except NotOwnPlayer:
+            # The Account was deactivated meanwhile: as if it had no Player.
+            raise Http404 from None
+    player = _own_player(account)
+    return Status(200, my_player_out(player, player.privacy))
+
+
+def _sends_profile(payload: PlayerCreateIn) -> bool:
+    """Whether the create body sends any profile field (null is unsent)."""
+    return any(getattr(payload, name) is not None for name in _PROFILE_FIELDS)
+
+
+@me_router.get(
+    "/signup-details",
+    response={200: SignupDetailsOut, 404: ErrorResponse},
+    operation_id="get_my_signup_details",
+)
+def get_my_signup_details(request: HttpRequest) -> SignupDetailsOut:
+    """The details the signed-in Account gave at signup, while they wait.
+
+    They wait when verifying the login address made no Player: the
+    password changed after signup, so the details may not be the
+    player's own (ADR 0094). The app shows them for the player to confirm
+    (an empty ``POST /api/v1/me/player``) or replace (a create body with
+    profile fields). 404, with one fixed message, when the Account's
+    login address is not verified or no details wait.
+    """
+    account = request_account(request)
+    details = (
+        readable_signup_details(account)
+        if has_verified_login_address(account)
+        else None
+    )
+    if details is None:
+        raise HttpError(404, SIGNUP_DETAILS_NOT_FOUND_MESSAGE)
+    return SignupDetailsOut(
+        first_name=details.first_name,
+        last_name=details.last_name,
+        birth_year=details.birth_year,
+        birth_month=details.birth_month,
+        gender_division=details.gender_division,
+        city=details.city,
+        region=details.region,
+    )
 
 
 def _own_player(account: "_User") -> Player:

@@ -441,6 +441,8 @@ def _verify_then_log_in(session: Session) -> Any:
     return logged_in
 
 
+# A signup from before #476: the session hold, no stored row.
+@pytest.mark.usefixtures("session_hold_only")
 @pytest.mark.parametrize("base", CLIENTS)
 def test_the_details_are_taken_once_after_verify_and_login(base: str) -> None:
     session = Session(base)
@@ -484,6 +486,8 @@ def test_a_login_to_another_account_never_gets_the_age(base: str) -> None:
     assert take_signup_details(session.store(), other) is None
 
 
+# A signup from before #476: the session hold, no stored row.
+@pytest.mark.usefixtures("session_hold_only")
 @pytest.mark.parametrize("base", CLIENTS)
 def test_logout_removes_the_held_details(base: str) -> None:
     session = Session(base)

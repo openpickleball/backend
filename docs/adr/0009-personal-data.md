@@ -7,6 +7,7 @@
 - Amended by: [ADR 0018](0018-player-search-by-display-name.md), amendment for issue #323 (a player aged 13 to 17 cannot widen the city and region setting before 18, and starts out of player search)
 - Amended by: [ADR 0074](0074-player-rankings.md) and [ADR 0077](0077-leaving-rankings.md) (player rankings show signed-in Accounts the OPEN Code, display name, and established rating of players who show their current Ratings, an area ranking shows who lives in a region or city, and a men's or women's doubles ranking shows divisions in bulk; three privacy settings let a player leave them)
 - Amended by: [ADR 0018](0018-player-search-by-display-name.md), amendment for issue #383 (player search results show signed-in Accounts the city and region and the current singles and doubles ratings, each behind the player's own setting for it)
+- Amended by: [ADR 0094](0094-keep-signup-details-until-the-player-exists.md) (a new Account's signup details are kept, encrypted, in a `players.SignupHold` row until the Player exists, at most 30 days)
 - Date: 2026-11-14
 
 ## Context
@@ -44,7 +45,7 @@ Only the player sets these, on their own Player. No Organizer, Partner, CSV uplo
 ### Players must be 13 or older
 
 - Every path that creates a Player applies the 13-and-older rule by the end-of-month rule. It refuses anyone under 13 and keeps nothing from the attempt (#114).
-- Signup asks for birth year and month first, on a neutral screen that does not hint at the limit. The age the signup screen collects is the one stored on the Player. Until the Player exists, the signup age may be held only in the signup session, on the server. It is deleted when the Player is created or the session ends. #114 decides the mechanics.
+- Signup asks for birth year and month first, on a neutral screen that does not hint at the limit. The age the signup screen collects is the one stored on the Player. Until the Player exists, the signup age may be held only in the signup session, on the server. It is deleted when the Player is created or the session ends. #114 decides the mechanics. (ADR 0094: the details are also kept, encrypted, in a `players.SignupHold` row for the new Account, at most 30 days.)
 - Under-13 players are out of scope. US COPPA would require verifiable parental consent, separate consent for partner sharing, parent review and deletion rights, and legal review. The email-only consent method does not apply, since OPEN shows ratings to every signed-in Account and shares them with Partners.
 - Parent-managed child profiles may come in a later milestone, with legal counsel, through a new ADR.
 - Organizer CSV uploads carry the Organizer's confirmation that every player is 13 or older (#71).

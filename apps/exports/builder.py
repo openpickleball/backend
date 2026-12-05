@@ -81,6 +81,7 @@ from apps.exports.schemas import (
     ExportRatingOut,
     ExportResultsFileOut,
     ExportSessionOut,
+    ExportSignupHoldOut,
     ExportSubmissionBatchOut,
     ExportSubmittedMatchOut,
     ExportVerificationRequestOut,
@@ -104,7 +105,7 @@ from apps.matches.models import (
 from apps.matches.schemas import match_out, with_match_details
 from apps.notifications.models import Notification, PushSubscription
 from apps.platform_links.services import links_of_player
-from apps.players.models import Player, PlayerPrivacy
+from apps.players.models import Player, PlayerPrivacy, SignupHold
 from apps.players.schemas import MyPlayerOut, my_player_out
 from apps.public_ids.models import PublicCodeModel
 from apps.ratings.models import RatingHistory, RatingState
@@ -139,6 +140,7 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         mfa_methods=_mfa_methods(account),
         agreements=_agreements(account),
         profile=_profile(player),
+        signup_hold=_signup_hold(account),
         matches=_matches(player, account),
         confirmations=_confirmations(player),
         vouches=_vouches(account),
@@ -236,6 +238,22 @@ def _agreements(account: "_User") -> list[ExportAgreementOut]:
         )
         for row in rows
     ]
+
+
+def _signup_hold(account: "_User") -> ExportSignupHoldOut | None:
+    hold = SignupHold.objects.filter(account_id=account.pk).first()
+    if hold is None:
+        return None
+    return ExportSignupHoldOut(
+        first_name=hold.first_name,
+        last_name=hold.last_name,
+        birth_year=hold.birth_year,
+        birth_month=hold.birth_month,
+        gender_division=hold.gender_division,
+        city=hold.city,
+        region=hold.region,
+        created_at=hold.created_at,
+    )
 
 
 def _profile(player: Player | None) -> MyPlayerOut | None:
