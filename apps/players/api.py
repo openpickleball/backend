@@ -677,7 +677,6 @@ def _refuse(request: HttpRequest, session: SessionBase) -> NinjaValidationError:
         201: MyPlayerOut,
         403: ErrorResponse,
         404: ErrorResponse,
-        422: ErrorResponse,
     },
     operation_id="create_my_player",
 )

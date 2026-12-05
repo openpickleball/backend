@@ -53,9 +53,11 @@ class PlayerCreateIn(Schema):
 
     The body is optional: none at all is read as ``{}``. With details
     stored at signup (ADR 0093), a body with no profile field
-    confirms them and a body with any profile field replaces them. Without
-    them, the body is read only when the session holds no details from
-    signup (ADR 0017, ADR 0019, ADR 0022). Read from the body,
+    confirms them and a body with any profile field replaces them, even
+    when no key decrypts them. Without them, or with a body that sends no
+    profile field and stored details no key decrypts, the body is read
+    only when the session holds no details from signup (ADR 0017, ADR
+    0019, ADR 0022). Read from the body,
     ``first_name``, ``last_name``, ``birth_year``, ``birth_month``, and
     ``gender_division`` are required, and the names get the same checks
     as at signup. Otherwise the stored or held details are used instead of

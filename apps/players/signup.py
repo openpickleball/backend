@@ -5,8 +5,8 @@ and last name, and optionally the city and region, before an Account
 exists (ADR 0017, ADR 0019, ADR 0022). The signup view holds them in the session,
 bound to the new Account (``hold_signup_details``), and the Player create
 endpoint (#124) reads them (``peek_signup_details``) and removes the hold
-bound to the Account once the Player exists, or on a 409
-(``drop_signup_details``), whether or not it parsed.
+bound to the Account once the Player exists, or when the Account
+already has one (``drop_signup_details``), whether or not it parsed.
 ``take_signup_details`` reads and removes in one call. The session never holds a
 day of birth or a raw gender (ADR 0009). The names are held as the first
 and last name, so the Player create endpoint can start a player aged 13

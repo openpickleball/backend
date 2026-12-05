@@ -5217,7 +5217,7 @@
       },
       "PlayerCreateIn": {
         "additionalProperties": false,
-        "description": "A new Player for the signed-in Account.\n\n``birth_year`` and ``birth_month`` take JSON integers only: a boolean,\na numeric string, or a float is refused, as ``Player.clean_fields``\nrefuses them.\n\nThe body is optional: none at all is read as ``{}``. With details\nstored at signup (ADR 0093), a body with no profile field\nconfirms them and a body with any profile field replaces them. Without\nthem, the body is read only when the session holds no details from\nsignup (ADR 0017, ADR 0019, ADR 0022). Read from the body,\n``first_name``, ``last_name``, ``birth_year``, ``birth_month``, and\n``gender_division`` are required, and the names get the same checks\nas at signup. Otherwise the stored or held details are used instead of\nevery field here. When the Account already has a Player, only\n``home_club`` is read. Either way the legal name is\n\"First Last\", and the display name is built from the names: \"First\nLast\" for an adult, \"First L.\" for a player aged 13 to 17 (ADR 0062).\n``gender_division`` is ``mens`` or ``womens``. Optional text fields\nleft out or null are empty. Unknown keys are refused, ``display_name``\nand ``legal_name`` included.\n\n``home_club`` is not a signup detail, so it is read from the body\nwhether or not the session holds details (issue #157). Left out or\nnull, the new Player has no home club.",
+        "description": "A new Player for the signed-in Account.\n\n``birth_year`` and ``birth_month`` take JSON integers only: a boolean,\na numeric string, or a float is refused, as ``Player.clean_fields``\nrefuses them.\n\nThe body is optional: none at all is read as ``{}``. With details\nstored at signup (ADR 0093), a body with no profile field\nconfirms them and a body with any profile field replaces them, even\nwhen no key decrypts them. Without them, or with a body that sends no\nprofile field and stored details no key decrypts, the body is read\nonly when the session holds no details from signup (ADR 0017, ADR\n0019, ADR 0022). Read from the body,\n``first_name``, ``last_name``, ``birth_year``, ``birth_month``, and\n``gender_division`` are required, and the names get the same checks\nas at signup. Otherwise the stored or held details are used instead of\nevery field here. When the Account already has a Player, only\n``home_club`` is read. Either way the legal name is\n\"First Last\", and the display name is built from the names: \"First\nLast\" for an adult, \"First L.\" for a player aged 13 to 17 (ADR 0062).\n``gender_division`` is ``mens`` or ``womens``. Optional text fields\nleft out or null are empty. Unknown keys are refused, ``display_name``\nand ``legal_name`` included.\n\n``home_club`` is not a signup detail, so it is read from the body\nwhether or not the session holds details (issue #157). Left out or\nnull, the new Player has no home club.",
         "properties": {
           "birth_month": {
             "anyOf": [
@@ -11451,7 +11451,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "The request is not valid."
           },
           "429": {
             "content": {
