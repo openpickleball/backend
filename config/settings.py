@@ -1196,8 +1196,8 @@ if _direct_url:
 # and the broker PING a connection idle longer than this many seconds
 # before reusing it. 25 seconds is well below DigitalOcean's default
 # valkey_timeout of 300 and the 5-minute heartbeat, and equal to kombu's
-# default, so the worker's BRPOP overdue check (brpop_timeout + 2 *
-# interval, about 51 seconds) is unchanged.
+# default, so a worker stuck on a stale BRPOP connection still recovers
+# within about 51 seconds (brpop_timeout + 2 * interval), as before.
 VALKEY_HEALTH_CHECK_INTERVAL = 25
 CACHES = {
     "default": {
@@ -1283,10 +1283,11 @@ CELERY_TASK_TIME_LIMIT = 360
 # redis transport reads the connect timeout only from these options. The
 # health check is kombu's default, set here so it stays equal to the
 # cache's (see VALKEY_HEALTH_CHECK_INTERVAL). Unlike the cache, the broker
-# gets no redis-py retry (never set retry_on_timeout, retry, or
-# retry_on_error): redis-py would reconnect under a worker's BRPOP without
-# kombu knowing, and a popped task message would be lost. A publish on a
-# dropped connection recovers through kombu's own publish retry instead.
+# gets no redis-py retry. Never set retry_on_timeout here, the only retry
+# option kombu passes to redis-py: redis-py would reconnect under a
+# worker's BRPOP without kombu knowing, and a popped task message would be
+# lost. A publish on a dropped connection recovers through kombu's own
+# publish retry instead.
 CELERY_BROKER_TRANSPORT_OPTIONS = {
     "visibility_timeout": 3600,
     "socket_connect_timeout": 5,
