@@ -81,7 +81,8 @@ class FakeConnection(redis.Connection):
             return
         sock = FakeSocket(dead=not FakeConnection.sockets)
         FakeConnection.sockets.append(sock)
-        self._sock = sock
+        # redis-py's stubs type the socket as None; the fake stands in.
+        self._sock = sock  # type: ignore[assignment]
 
     def read_response(self, *args: Any, **kwargs: Any) -> object:
         assert isinstance(self._sock, FakeSocket)
@@ -97,7 +98,8 @@ def channel() -> Iterator[Any]:
         transport_options=settings.CELERY_BROKER_TRANSPORT_OPTIONS,
     )
     with mock.patch.object(redis.Redis, "ping", return_value=True):
-        channel = conn.default_channel
+        # kombu's stubs type it as StdChannel, which lacks the pools.
+        channel: Any = conn.default_channel
     channel.pool.connection_class = FakeConnection
     channel.async_pool.connection_class = FakeConnection
     yield channel

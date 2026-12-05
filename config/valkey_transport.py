@@ -57,7 +57,10 @@ class Channel(kombu_redis.Channel):
     """kombu's redis channel with ``connection_retry()`` on its sync pool."""
 
     def _connparams(self, asynchronous: bool = False) -> dict[str, Any]:
-        connparams: dict[str, Any] = super()._connparams(asynchronous=asynchronous)
+        # kombu's stubs leave out this private method.
+        connparams: dict[str, Any] = super()._connparams(  # type: ignore[misc]
+            asynchronous=asynchronous
+        )
         if not asynchronous:
             connparams["retry"] = connection_retry()
         return connparams
