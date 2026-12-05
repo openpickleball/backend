@@ -119,6 +119,7 @@ from apps.players.signup import (
     hold_signup_details,
     is_signup_refused,
     refuse_signup,
+    store_signup_hold,
 )
 
 if TYPE_CHECKING:
@@ -251,13 +252,28 @@ class SignupInput(BaseSignupInput):
 
         The accepted version of each legal agreement is held with the
         details, and recorded for a new Account in the transaction that
-        creates it (#222, ADR 0026). A taken address records nothing.
+        creates it (#222, ADR 0026). The details are also stored in a
+        ``SignupHold`` row for the new Account in that transaction (#476,
+        ADR 0093). A taken address records nothing and stores no row.
         """
         versions = current_versions()
+        cleaned = self.cleaned_data
+        details = SignupDetails(
+            birth_year=cleaned["birth_year"],
+            birth_month=cleaned["birth_month"],
+            gender_division=cleaned["gender_division"],
+            first_name=cleaned["first_name"],
+            last_name=cleaned["last_name"],
+            city=cleaned["city"],
+            region=cleaned["region"],
+        )
         with transaction.atomic():
             user, response = super().try_save(request)
             if user is not None:
                 record_acceptance(user, versions, timezone.now())
+                # Kept with the new Account until its Player exists (#476,
+                # ADR 0093). A taken address writes no row.
+                store_signup_hold(user, details)
         session = request.session
         held = session.get(SIGNUP_DETAILS_SESSION_KEY)
         if user is None and _is_held_for_login(held, self.cleaned_data.get("email")):
@@ -265,16 +281,6 @@ class SignupInput(BaseSignupInput):
             # other paths.
             session[SIGNUP_DETAILS_SESSION_KEY] = held
         else:
-            cleaned = self.cleaned_data
-            details = SignupDetails(
-                birth_year=cleaned["birth_year"],
-                birth_month=cleaned["birth_month"],
-                gender_division=cleaned["gender_division"],
-                first_name=cleaned["first_name"],
-                last_name=cleaned["last_name"],
-                city=cleaned["city"],
-                region=cleaned["region"],
-            )
             hold_signup_details(session, user, details, versions)
         return user, response
 
