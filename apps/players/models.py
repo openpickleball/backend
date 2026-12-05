@@ -148,7 +148,10 @@ PRIVACY_FIELDS = (*PRIVACY_SETTINGS, "name_format")
 # partner sharing (``apps.players.sharing``), as values frozen since the
 # Player was created, never by a first-party read, rankings, search, or
 # stats. ``create_player()`` still writes all three as before, so code
-# running during the deploy behaves as it did. A later migration drops them.
+# running during the deploy behaves as it did. A follow-up migration drops
+# ``match_history_visibility`` only. ``rating_visibility`` and
+# ``rating_history_visibility`` stay until partner sharing gets its own
+# decision, since they still close it.
 DEPRECATED_PRIVACY_SETTINGS = (
     "match_history_visibility",
     "rating_history_visibility",
@@ -572,7 +575,7 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     )
     # Deprecated (ADR 0097): read by nothing, no longer in the API or
     # ``SETTINGS``. ``create_player()`` still writes it for code running
-    # during the deploy. A later migration drops it.
+    # during the deploy. A follow-up migration drops it.
     match_history_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
@@ -581,8 +584,8 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     )
     # Deprecated (ADR 0097): no longer in the API or ``SETTINGS``. Read only
     # by partner sharing (``apps.players.sharing``), as the value
-    # ``create_player()`` wrote (or a change made before ADR 0097). A later
-    # migration drops it.
+    # ``create_player()`` wrote (or a change made before ADR 0097). It stays
+    # until partner sharing gets its own decision.
     rating_history_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
@@ -606,7 +609,7 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     # ``create_player()`` wrote (or a change made before ADR 0097): private
     # for a player created at 13 to 17, signed-in for an adult. Its model
     # default is private, so a row made outside ``create_player()`` fails
-    # closed there. A later migration drops it.
+    # closed there. It stays until partner sharing gets its own decision.
     rating_visibility = models.CharField(
         max_length=16,
         choices=Visibility,

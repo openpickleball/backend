@@ -219,6 +219,35 @@ def test_patch_refuses_a_deprecated_setting(
 
 
 @pytest.mark.parametrize("setting", DEPRECATED)
+def test_a_deprecated_setting_beside_a_valid_one_writes_nothing(
+    opponent: Player, setting: str
+) -> None:
+    before = _privacy(opponent).stats_visibility
+
+    response = signed_in(opponent.account).patch(
+        ME_PLAYER,
+        {"privacy": {setting: "private", "stats_visibility": "private"}},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 422
+    fields = {error["field"] for error in response.json()["errors"]}
+    assert fields == {f"body.privacy.{setting}"}
+    assert before == Visibility.SIGNED_IN
+    assert _privacy(opponent).stats_visibility == before
+    assert AuditEvent.objects.count() == 0
+
+
+def test_another_account_sees_a_minors_profile_as_first_last_initial(
+    minor: Player, opponent: Player
+) -> None:
+    response = signed_in(opponent.account).get(f"/api/v1/players/{minor.public_code}")
+
+    assert response.status_code == 200
+    assert response.json()["display_name"] == "Robin Q."
+
+
+@pytest.mark.parametrize("setting", DEPRECATED)
 def test_update_privacy_refuses_a_deprecated_setting(
     opponent: Player, setting: str
 ) -> None:
