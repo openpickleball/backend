@@ -33,16 +33,25 @@ the session alike for a new and a taken address (enumeration).
 The accounts app imports this module, so it never imports that app back.
 """
 
+import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
-from apps.players.models import GenderDivision, SignupHold
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.db import transaction
+
+from apps.players.models import GenderDivision, Player, SignupHold
+from apps.players.services import create_player
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from allauth.account.models import EmailAddress
     from django.contrib.auth.base_user import AbstractBaseUser
     from django.contrib.sessions.backends.base import SessionBase
+
+logger = logging.getLogger(__name__)
 
 # The details a signup gave, until the Player create endpoint takes them.
 SIGNUP_DETAILS_SESSION_KEY = "open_signup_details"
@@ -77,6 +86,36 @@ class SignupDetails:
     last_name: str
     city: str
     region: str
+
+
+class NewProfile(TypedDict):
+    """``create_player``'s values besides the Account."""
+
+    first_name: str
+    last_name: str
+    birth_year: int
+    birth_month: int
+    gender_division: str
+    city: str | None
+    region: str | None
+
+
+def profile_from_details(details: SignupDetails) -> NewProfile:
+    """``create_player``'s values from the details given at signup.
+
+    ``create_player`` builds the display name from the first and last
+    name (the legal name is derived from them, ADR 0070): "First Last"
+    for an adult, "First L." for a player aged 13 to 17 (ADR 0062).
+    """
+    return {
+        "first_name": details.first_name,
+        "last_name": details.last_name,
+        "birth_year": details.birth_year,
+        "birth_month": details.birth_month,
+        "gender_division": details.gender_division,
+        "city": details.city,
+        "region": details.region,
+    }
 
 
 def hold_signup_details(
@@ -219,3 +258,41 @@ def delete_signup_hold(account: "AbstractBaseUser") -> bool:
     """Delete the row stored for ``account``. True when one was deleted."""
     deleted, _ = SignupHold.objects.filter(account_id=account.pk).delete()
     return deleted > 0
+
+
+def create_player_from_hold(email_address: "EmailAddress") -> Player | None:
+    """Create the Account's Player from its stored signup details.
+
+    Called when an address is verified, inside that transaction (#476,
+    ADR 0093). Only a verified address that is the Account's login
+    (``User.email``) counts. An Account that already has a Player gets no
+    second one, and its row is deleted. Without a row, nothing happens.
+    The Player and the row's delete share a savepoint: when
+    ``create_player`` refuses (``ValidationError``), both roll back, the
+    row stays for the Player create endpoint, and one warning names only
+    the Account's row id and the error class, never a value. Returns the
+    new Player, or None.
+    """
+    if not email_address.verified:
+        return None
+    account = get_user_model()._default_manager.filter(pk=email_address.user_id).first()
+    if account is None or email_address.email.lower() != account.email.lower():
+        return None
+    if Player.objects.filter(account_id=account.pk).exists():
+        delete_signup_hold(account)
+        return None
+    details = stored_signup_details(account)
+    if details is None:
+        return None
+    try:
+        with transaction.atomic():
+            player = create_player(account=account, **profile_from_details(details))
+            delete_signup_hold(account)
+    except ValidationError as error:
+        logger.warning(
+            "Could not create the Player of Account %s from its signup hold (%s).",
+            account.pk,
+            type(error).__name__,
+        )
+        return None
+    return player

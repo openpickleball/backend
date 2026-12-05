@@ -31,7 +31,8 @@ from apps.public_ids.codes import CodeType, generate
 # Queued account email is sent when each request returns (ADR 0016).
 pytestmark = [
     pytest.mark.django_db,
-    pytest.mark.usefixtures("commit_after_each_request"),
+    # Sign-up as before #476: these tests drive the session hold.
+    pytest.mark.usefixtures("commit_after_each_request", "session_hold_only"),
 ]
 
 MATCHES = "/api/v1/matches/"

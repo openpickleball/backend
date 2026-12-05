@@ -39,7 +39,8 @@ from apps.players.tests.factories import PlayerFactory
 
 pytestmark = [
     pytest.mark.django_db,
-    pytest.mark.usefixtures("commit_after_each_request"),
+    # Sign-up as before #476: these tests drive the session hold.
+    pytest.mark.usefixtures("commit_after_each_request", "session_hold_only"),
 ]
 
 ME_PLAYER = "/api/v1/me/player"

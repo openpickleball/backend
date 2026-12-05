@@ -22,7 +22,11 @@ from apps.accounts.validators import (
     normalized_email_errors,
 )
 from apps.emails.services import queue_email
-from apps.players.signup import is_signup_refused, refuse_signup
+from apps.players.signup import (
+    create_player_from_hold,
+    is_signup_refused,
+    refuse_signup,
+)
 from config.throttling import client_ip
 
 # The client IP allauth stores and counts when the request carries none:
@@ -194,7 +198,22 @@ class AccountAdapter(DefaultAccountAdapter):
         then removes the other addresses. If any write fails (the database
         refuses a User.email that another Account took meanwhile), all of
         them roll back, so User.email and the EmailAddress rows never split.
+
+        Verifying the login address also creates the Account's Player from
+        the details stored at signup, in the same transaction (#476, ADR
+        0093). A create that fails keeps the details and never fails the
+        verification.
         """
         with transaction.atomic():
+            # The Account first, as Account deletion and create_player lock
+            # it, so the address rows never wait ahead of it.
+            list(
+                get_user_model()
+                ._default_manager.select_for_update()
+                .filter(pk=email_address.user_id)
+                .values_list("pk", flat=True)
+            )
             confirmed: bool = super().confirm_email(request, email_address)
+            if confirmed:
+                create_player_from_hold(email_address)
         return confirmed
