@@ -62,7 +62,7 @@ and the player chooses only ``privacy.name_format`` (ADR 0062).
 
 import contextlib
 import unicodedata
-from typing import TYPE_CHECKING, Annotated, ClassVar, TypedDict
+from typing import TYPE_CHECKING, Annotated, ClassVar
 
 from django.contrib.sessions.backends.base import SessionBase, UpdateError
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -109,11 +109,14 @@ from apps.players.services import (
     update_profile,
 )
 from apps.players.signup import (
-    SignupDetails,
+    NewProfile,
+    delete_signup_hold,
     drop_signup_details,
     is_signup_refused,
     peek_signup_details,
+    profile_from_details,
     refuse_signup,
+    stored_signup_details,
 )
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType, normalize
@@ -516,36 +519,6 @@ def _is_duplicate_player(error: DjangoValidationError) -> bool:
     return any(item.code == "unique" for item in found)
 
 
-class _NewProfile(TypedDict):
-    """``create_player``'s values besides the Account."""
-
-    first_name: str
-    last_name: str
-    birth_year: int
-    birth_month: int
-    gender_division: str
-    city: str | None
-    region: str | None
-
-
-def _profile_from_hold(details: SignupDetails) -> _NewProfile:
-    """``create_player``'s values from the details held at signup.
-
-    ``create_player`` builds the display name from the held first and last
-    name (the legal name is derived from them, ADR 0070): "First Last" for an adult,
-    "First L." for a player aged 13 to 17 (ADR 0062).
-    """
-    return {
-        "first_name": details.first_name,
-        "last_name": details.last_name,
-        "birth_year": details.birth_year,
-        "birth_month": details.birth_month,
-        "gender_division": details.gender_division,
-        "city": details.city,
-        "region": details.region,
-    }
-
-
 class _BodyNameError(Exception):
     """The body's names failed signup's checks: ``validation_error`` is the
     422 to raise unless the age refuses the session first."""
@@ -592,7 +565,7 @@ def _body_names(payload: PlayerCreateIn) -> tuple[str, str]:
     return form.cleaned_data["first_name"], form.cleaned_data["last_name"]
 
 
-def _profile_from_body(payload: PlayerCreateIn) -> _NewProfile:
+def _profile_from_body(payload: PlayerCreateIn) -> NewProfile:
     """``create_player``'s values from the body, when nothing is held.
 
     A 422 names each required value missing (left out or null), then each
@@ -635,11 +608,13 @@ def _save_token_session(request: HttpRequest, session: SessionBase) -> None:
 
 
 def _take_hold(request: HttpRequest, session: SessionBase, account: "_User") -> None:
-    """Remove the signup details held for ``account`` from ``session``.
+    """Remove the signup details kept for ``account``: its stored row
+    (#476, ADR 0093) and its hold in ``session``.
 
     A hold the create could not use (the old shape, ADR 0070, or
     malformed) is removed too, so no plain-text value outlives the Player.
     """
+    delete_signup_hold(account)
     if drop_signup_details(session, account):
         _save_token_session(request, session)
 
@@ -713,9 +688,11 @@ def create_my_player(
     if is_signup_refused(session):
         # Never reads the body's age: the answer depends on nothing sent.
         raise _refuse(request, session)
-    held = peek_signup_details(session, account)
+    # The stored row first (#476, ADR 0093), then the session hold of a
+    # signup from before it, then the body.
+    held = stored_signup_details(account) or peek_signup_details(session, account)
     if held:
-        profile = _profile_from_hold(held)
+        profile = profile_from_details(held)
     else:
         try:
             profile = _profile_from_body(payload)
