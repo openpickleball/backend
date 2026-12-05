@@ -1,6 +1,6 @@
 # Data store access
 
-How production's Postgres and Valkey are locked down, and how to check it (issue #103, ADR 0087; the backup user and its trusted sources, #67, ADR 0089). Do every check below once the app exists and before production opens to players (#68), and again after any change to a cluster, its users or pool, or the app. Settings check TLS at startup; the rest lives in DigitalOcean and is set by hand.
+How production's Postgres and Valkey are locked down, and how to check it (issue #103, ADR 0087; the backup user and its trusted sources, #67, ADR 0089), plus Valkey's idle timeout setting (#468). Do every check in sections 1 to 6 once the app exists and before production opens to players (#68), and again after any change to a cluster, its users or pool, or the app. Section 7 is a recommended setting, not a check that blocks opening. Settings check TLS at startup; the rest lives in DigitalOcean and is set by hand.
 
 Never paste a password, a connection string, or a query result that holds personal data into an issue, a pull request, or a chat. Use made-up values in examples.
 
@@ -136,3 +136,19 @@ To scan locally the way the workflow does, with gitleaks installed from its rele
 ```bash
 cfg=$(mktemp) && printf '[extend]\nuseDefault = true\n' > "$cfg" && gitleaks git -v --redact --no-banner --ignore-gitleaks-allow --config "$cfg" --log-opts=HEAD .; rm -f "$cfg"
 ```
+
+## 7. Valkey idle timeout
+
+Set Valkey's `valkey_timeout` to 0, so the server never closes an idle client connection. A new cluster starts at 300 seconds. Set it:
+
+```bash
+doctl databases configuration update <valkey-cluster-id> --engine valkey --config-json '{"valkey_timeout":0}'
+```
+
+Check it:
+
+```bash
+doctl databases configuration get <valkey-cluster-id> --engine valkey -o json
+```
+
+Expect `valkey_timeout` to be 0. At 300, Valkey can close connections that the worker and beat leave idle between the 5-minute heartbeats. The app recovers (the cache, task publishes, and the worker's acks and unacked writes retry once on a new connection, and the worker reopens its waiting connection itself, #468), so the default is not an outage and this check does not block opening to players. The setting lives only in DigitalOcean, and a rebuilt cluster starts at 300 again.
