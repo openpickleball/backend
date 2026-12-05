@@ -3,8 +3,8 @@
 This is the only application module that imports ``open_engine``, tests
 aside (a test checks it). The backend never computes a rating itself (hard
 rule 2): it converts its records to the engine's types, calls the engine,
-and converts the engine's results to plain data. The engine is pinned to a
-git tag in ``pyproject.toml`` and ``uv.lock`` (see ``docs/engine.md``).
+and converts the engine's results to plain data. The engine is pinned to
+one PyPI version in ``pyproject.toml`` and ``uv.lock`` (see ``docs/engine.md``).
 
 Converting a Match (``to_engine_match``):
 

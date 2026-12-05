@@ -25,6 +25,7 @@ ENGINE_GIT = (
     "https://github.com/openpickleball/engine?rev=v1.0.0"
     "#be2a0ff59065f7273b5dc13e395e5ec25ee01d3c"
 )
+TEST_PYPI_SOURCE = '{ registry = "https://test.pypi.org/simple" }'
 PINNED_ACTION = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}")
 
 
@@ -230,36 +231,30 @@ def _lock(*packages: tuple[str, str]) -> str:
 PYPI_SOURCE = '{ registry = "https://pypi.org/simple" }'
 
 
-def test_lock_with_pypi_and_pinned_engine_passes() -> None:
+def test_lock_with_everything_from_pypi_passes() -> None:
     audit.check_lock_sources(
-        _lock(
-            ("django", PYPI_SOURCE),
-            (audit.ENGINE_PACKAGE, f'{{ git = "{ENGINE_GIT}" }}'),
-        )
+        _lock(("django", PYPI_SOURCE), (audit.ENGINE_PACKAGE, PYPI_SOURCE))
     )
 
 
 @pytest.mark.parametrize(
-    "git",
+    "source",
     [
-        # A branch, not a version tag.
-        "https://github.com/openpickleball/engine?rev=main#be2a0ff59065f7273b5dc13e395e5ec25ee01d3c",
-        # No commit.
-        "https://github.com/openpickleball/engine?rev=v1.0.0",
-        # A short commit.
-        "https://github.com/openpickleball/engine?rev=v1.0.0#be2a0ff",
-        # Another repository.
-        "https://github.com/someone/engine?rev=v1.0.0#be2a0ff59065f7273b5dc13e395e5ec25ee01d3c",
+        # The engine's git tag, as it was installed before ADR 0095.
+        f'{{ git = "{ENGINE_GIT}" }}',
+        # TestPyPI is never a source.
+        TEST_PYPI_SOURCE,
+        '{ url = "https://example.org/openpickleball_engine-1.0.0.whl" }',
+        '{ path = "../OPEN-engine" }',
+        '{ editable = "../OPEN-engine" }',
     ],
 )
-def test_engine_not_pinned_to_a_tag_and_commit_fails(git: str) -> None:
-    with pytest.raises(audit.AuditConfigError, match="version tag"):
-        audit.check_lock_sources(_lock((audit.ENGINE_PACKAGE, f'{{ git = "{git}" }}')))
-
-
-def test_engine_from_pypi_fails() -> None:
-    with pytest.raises(audit.AuditConfigError, match="version tag"):
-        audit.check_lock_sources(_lock((audit.ENGINE_PACKAGE, PYPI_SOURCE)))
+def test_engine_not_from_pypi_fails(source: str) -> None:
+    with pytest.raises(
+        audit.AuditConfigError,
+        match=f"{audit.ENGINE_PACKAGE} is not installed from PyPI",
+    ):
+        audit.check_lock_sources(_lock((audit.ENGINE_PACKAGE, source)))
 
 
 def test_missing_engine_fails() -> None:
@@ -272,18 +267,62 @@ def test_missing_engine_fails() -> None:
     [
         '{ git = "https://github.com/example/package?rev=v1#be2a0ff59065f7273b5dc13e395e5ec25ee01d3c" }',
         '{ registry = "https://example.org/simple" }',
+        TEST_PYPI_SOURCE,
         '{ url = "https://example.org/package.whl" }',
         '{ path = "vendor/package" }',
     ],
 )
 def test_other_package_not_from_pypi_fails(source: str) -> None:
-    lock = _lock(
-        ("other", source), (audit.ENGINE_PACKAGE, f'{{ git = "{ENGINE_GIT}" }}')
-    )
+    lock = _lock(("other", source), (audit.ENGINE_PACKAGE, PYPI_SOURCE))
     with pytest.raises(
         audit.AuditConfigError, match="other is not installed from PyPI"
     ):
         audit.check_lock_sources(lock)
+
+
+PYPI_FILE = (
+    "https://files.pythonhosted.org/packages/10/96/a5/example-1.0-py3-none-any.whl"
+)
+
+
+def _lock_with_files(sdist: str | None, wheels: list[str]) -> str:
+    lines = [
+        'version = 1\n\n[[package]]\nname = "open-backend"\nsource = { virtual = "." }\n',
+        f'[[package]]\nname = "{audit.ENGINE_PACKAGE}"\nsource = {PYPI_SOURCE}',
+    ]
+    if sdist is not None:
+        lines.append(f'sdist = {{ url = "{sdist}", hash = "sha256:00" }}')
+    wheel_tables = ", ".join(
+        f'{{ url = "{url}", hash = "sha256:00" }}' for url in wheels
+    )
+    lines.append(f"wheels = [{wheel_tables}]")
+    return "\n".join(lines) + "\n"
+
+
+def test_files_served_by_pypi_pass() -> None:
+    audit.check_lock_sources(_lock_with_files(PYPI_FILE, [PYPI_FILE]))
+    # A package may have wheels only, or an sdist only.
+    audit.check_lock_sources(_lock_with_files(None, [PYPI_FILE]))
+    audit.check_lock_sources(_lock_with_files(PYPI_FILE, []))
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8765/openpickleball_engine-1.0.0-py3-none-any.whl",
+        "https://test-files.pythonhosted.org/packages/10/example.whl",
+        "http://files.pythonhosted.org/packages/10/example.whl",
+        "https://files.pythonhosted.org.example.org/packages/10/example.whl",
+    ],
+)
+def test_file_not_served_by_pypi_fails(url: str) -> None:
+    # The source names PyPI, but uv downloads each file from its own URL.
+    for lock in (
+        _lock_with_files(url, [PYPI_FILE]),
+        _lock_with_files(PYPI_FILE, [PYPI_FILE, url]),
+    ):
+        with pytest.raises(audit.AuditConfigError, match="PyPI does not serve"):
+            audit.check_lock_sources(lock)
 
 
 def test_pip_audit_command_writes_a_json_report() -> None:
@@ -351,12 +390,20 @@ def test_exception_for_a_package_not_in_the_lock_fails() -> None:
         audit.check_exception_packages(stale, lock)
 
 
-def test_exception_for_the_engine_or_the_project_fails() -> None:
-    lock = _lock((audit.ENGINE_PACKAGE, f'{{ git = "{ENGINE_GIT}" }}'))
-    for package in (audit.ENGINE_PACKAGE, "open-backend"):
-        accepted = audit.load_exceptions(_exception(package=f'"{package}"'), TODAY)
-        with pytest.raises(audit.AuditConfigError, match="not a package"):
-            audit.check_exception_packages(accepted, lock)
+def test_exception_for_the_project_fails() -> None:
+    lock = _lock((audit.ENGINE_PACKAGE, PYPI_SOURCE))
+    accepted = audit.load_exceptions(_exception(package='"open-backend"'), TODAY)
+    with pytest.raises(audit.AuditConfigError, match="not a package"):
+        audit.check_exception_packages(accepted, lock)
+
+
+def test_exception_for_the_engine_is_checked_like_any_package() -> None:
+    # The engine comes from PyPI, so pip-audit checks it (ADR 0095).
+    lock = _lock((audit.ENGINE_PACKAGE, PYPI_SOURCE))
+    accepted = audit.load_exceptions(
+        _exception(package=f'"{audit.ENGINE_PACKAGE}"'), TODAY
+    )
+    audit.check_exception_packages(accepted, lock)
 
 
 def test_one_advisory_may_cover_two_packages() -> None:
@@ -373,8 +420,10 @@ class _Run:
         self.audit_exit = audit_exit
         self.report = report
         self.uv_exit = uv_exit
+        self.commands: list[list[str]] = []
 
     def __call__(self, command: list[str], **kwargs: object) -> Any:
+        self.commands.append(command)
         if command[0] == "uv":
             return subprocess.CompletedProcess(command, self.uv_exit)
         if self.report is not None:
@@ -391,7 +440,7 @@ def audit_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         _lock(
             ("django", PYPI_SOURCE),
             ("celery", PYPI_SOURCE),
-            (audit.ENGINE_PACKAGE, f'{{ git = "{ENGINE_GIT}" }}'),
+            (audit.ENGINE_PACKAGE, PYPI_SOURCE),
         ),
         encoding="utf-8",
     )
@@ -455,3 +504,16 @@ def test_main_stops_when_uv_export_fails(
     audit_files.write_text("", encoding="utf-8")
     monkeypatch.setattr(subprocess, "run", _Run(0, {"dependencies": []}, uv_exit=2))
     assert audit.main() == 2
+
+
+def test_main_audits_every_locked_package_the_engine_included(
+    monkeypatch: pytest.MonkeyPatch, audit_files: Path
+) -> None:
+    audit_files.write_text("", encoding="utf-8")
+    run = _Run(0, {"dependencies": []})
+    monkeypatch.setattr(subprocess, "run", run)
+    assert audit.main() == 0
+    export = run.commands[0]
+    assert export[:2] == ["uv", "export"]
+    assert "--no-emit-package" not in export
+    assert "--locked" in export

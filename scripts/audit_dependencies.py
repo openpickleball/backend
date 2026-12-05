@@ -9,15 +9,12 @@ It checks three things and exits non-zero when any fails:
 
 1. Every accepted exception in `.github/pip-audit-exceptions.toml` has an
    id, a package, a reason, and an expiry date that has not passed.
-2. `uv.lock` installs every package from PyPI, except the engine, which
-   must be pinned to a version tag and a full commit SHA.
+2. `uv.lock` installs every package from PyPI, the engine included
+   (ADR 0095): each comes from the PyPI index, each of its files from
+   PyPI's file host, and the engine is there.
 3. pip-audit finds no known vulnerability in the locked dependencies,
    every group included, apart from the accepted exceptions. An exception
    covers its advisory in its own package only.
-
-The engine is left out of pip-audit: it is installed from git, so the
-lock file holds its commit but no artifact hash, and no vulnerability
-database tracks it. Its pin is checked instead (see docs/engine.md).
 """
 
 from __future__ import annotations
@@ -37,12 +34,9 @@ EXCEPTIONS_FILE = BASE_DIR / ".github" / "pip-audit-exceptions.toml"
 LOCK_FILE = BASE_DIR / "uv.lock"
 
 ENGINE_PACKAGE = "openpickleball-engine"
-# A version tag (v1.0.0, v1.1.0rc1) and the full commit it resolved to.
-ENGINE_SOURCE = re.compile(
-    r"https://github\.com/openpickleball/engine\?rev=v\d+\.\d+\.\d+[a-z0-9.]*"
-    r"#[0-9a-f]{40}"
-)
 PYPI = "https://pypi.org/simple"
+# Where PyPI serves every file it lists.
+PYPI_FILES = "https://files.pythonhosted.org/packages/"
 # An advisory id has no spaces, such as GHSA-xxxx-xxxx-xxxx or PYSEC-2024-1.
 ADVISORY_ID = re.compile(r"[A-Z][A-Z0-9]*-[A-Za-z0-9-]+")
 
@@ -126,8 +120,11 @@ def load_exceptions(text: str, today: dt.date) -> list[AcceptedException]:
 def check_lock_sources(text: str) -> None:
     """Refuse any package in uv.lock that does not come from PyPI.
 
-    The project itself (a virtual source) and the engine, pinned to a
-    version tag and a full commit SHA, are the only exceptions.
+    A package must name the PyPI index as its source, and each of its
+    files (sdist and wheels) must be served by PyPI's file host, since uv
+    downloads from the file's own URL. The project itself (a virtual
+    source) is the only exception. The engine must be there, from PyPI like
+    every other package.
     """
     data = tomllib.loads(text)
     engine_found = False
@@ -137,19 +134,22 @@ def check_lock_sources(text: str) -> None:
         if source == {"virtual": "."}:
             continue
         if name == ENGINE_PACKAGE:
-            git = source.get("git")
-            if not isinstance(git, str) or not ENGINE_SOURCE.fullmatch(git):
-                raise AuditConfigError(
-                    f"{ENGINE_PACKAGE} must be installed from a version tag of "
-                    "github.com/openpickleball/engine pinned to a full commit SHA"
-                )
             engine_found = True
-            continue
         if source != {"registry": PYPI}:
             raise AuditConfigError(
                 f"{name} is not installed from PyPI, so pip-audit cannot "
                 "check it by its hashes"
             )
+        files = [package.get("sdist"), *package.get("wheels", [])]
+        for file in files:
+            if file is None:
+                continue
+            url = file.get("url") if isinstance(file, dict) else None
+            if not isinstance(url, str) or not url.startswith(PYPI_FILES):
+                raise AuditConfigError(
+                    f"{name} has a file that PyPI does not serve: every sdist "
+                    f"and wheel URL must start with {PYPI_FILES}"
+                )
     if not engine_found:
         raise AuditConfigError(f"{ENGINE_PACKAGE} is missing from uv.lock")
 
@@ -157,13 +157,12 @@ def check_lock_sources(text: str) -> None:
 def check_exception_packages(accepted: list[AcceptedException], lock: str) -> None:
     """Refuse an exception for a package the audit does not check.
 
-    That is a package uv.lock no longer has, the engine, or the project.
+    That is a package uv.lock no longer has, or the project.
     """
     locked = {
         normalize(package["name"])
         for package in tomllib.loads(lock)["package"]
-        if package["name"] != ENGINE_PACKAGE
-        and package.get("source") != {"virtual": "."}
+        if package.get("source") != {"virtual": "."}
     }
     for exception in accepted:
         if normalize(exception.package) not in locked:
@@ -260,8 +259,6 @@ def main() -> int:
                 "--locked",
                 "--all-groups",
                 "--no-emit-project",
-                "--no-emit-package",
-                ENGINE_PACKAGE,
                 "--format",
                 "requirements-txt",
                 "--no-header",

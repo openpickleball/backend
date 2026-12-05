@@ -1457,7 +1457,7 @@ requires-dist = [
     { name = "fido2", specifier = ">=2.2,<3" },
     { name = "gunicorn", specifier = ">=27.0.1" },
     { name = "http-ece", specifier = ">=1.2.1" },
-    { name = "openpickleball-engine", git = "https://github.com/openpickleball/engine?rev=v1.0.0" },
+    { name = "openpickleball-engine", specifier = "==1.0.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.8" },
     { name = "redis", specifier = ">=8.1.0" },
     { name = "sentry-sdk", specifier = ">=3.0.1,<4" },
@@ -1522,7 +1522,11 @@ wheels = [
 [[package]]
 name = "openpickleball-engine"
 version = "1.0.0"
-source = { git = "https://github.com/openpickleball/engine?rev=v1.0.0#be2a0ff59065f7273b5dc13e395e5ec25ee01d3c" }
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/82/7d/6983dac3ec96850e1f5572ed02ae2e1c3d2e96a72f28215fe753d29fe764/openpickleball_engine-1.0.0.tar.gz", hash = "sha256:8261b8eefb00b2ea08bde8bcde965d06b149c5bfce9f686f713939daf6dccc70", size = 429300, upload-time = "2026-11-24T00:15:55.376Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/10/96/a5d0f79734b0786ce236c099cff411369947114a3d112c9531fdafd90172/openpickleball_engine-1.0.0-py3-none-any.whl", hash = "sha256:403201b8d2e543726e322adef2d96dadeb58d067fd703bb7f02f71766133c9c3", size = 119328, upload-time = "2026-11-24T00:15:53.877Z" },
+]
 
 [[package]]
 name = "packageurl-python"
