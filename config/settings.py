@@ -1750,7 +1750,7 @@ ACCOUNT_SIGNUP_FORM_CLASS = "apps.accounts.forms.SignupAgeForm"
 # API (403 agreements_required, ADR 0082) until it accepts, so move it in
 # the same release as the published page.
 TERMS_OF_SERVICE_VERSION = _version("TERMS_OF_SERVICE_VERSION", 3)
-PRIVACY_POLICY_VERSION = _version("PRIVACY_POLICY_VERSION", 7)
+PRIVACY_POLICY_VERSION = _version("PRIVACY_POLICY_VERSION", 8)
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 ACCOUNT_UNIQUE_EMAIL = True
 # Changing the address replaces it instead of adding a second one.
