@@ -670,8 +670,9 @@ class RatingStatusOut(Schema):
     spec_version: str = Field(description="The OPEN rating spec version in use.")
     engine_version: str = Field(
         description=(
-            "The version of the rating engine that computes ratings, from the "
-            "installed engine package."
+            "The version of the rating engine installed now, which computes new "
+            "rating changes. Ratings computed before an engine upgrade keep their "
+            "own engine version until the next recompute."
         )
     )
     last_replay_as_of: date | None = Field(
