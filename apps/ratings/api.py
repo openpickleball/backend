@@ -29,13 +29,14 @@ same way as the rating lookup and match history
 (``PlayerPrivacy.shown_to_signed_in``, ADR 0097), with the same 404 for a
 player whose Account is inactive. Only a live update's item names its
 Match (issue #359), and only when the viewer could find that Match in the
-player's match history (``list_player_matches``): always for the player
-(except in a preview with ``view_as``, below); for another Account only when the Match is confirmed now, it is a singles
-Match (a doubles Match's rating format names its players' gender
-divisions, ADR 0024), and every other player's current ratings and rating
-history are shown to the viewer (``apps.ratings.stats.rating_shown_to``:
-their Account is active; the delta, the scores, and the public engine
-config would let it solve for their rating at the match date). Otherwise
+player's match history (``list_player_matches``): for the player, except
+in a preview with ``view_as`` (below); for another Account only when the
+Match is confirmed now, it is a singles Match (a doubles Match's rating
+format names its players' gender divisions, ADR 0024), and every other
+player's current ratings and rating history are shown to the viewer
+(``apps.ratings.stats.rating_shown_to``: their Account is active; the
+delta, the scores, and the public engine config would let it solve for
+their rating at the match date). Otherwise
 ``match`` is null; the stored ``delta`` is still shown.
 
 A player's stats (``get_player_stats``, issue #359) follow the player's
@@ -49,11 +50,11 @@ A player's partner records (``list_player_partner_stats``, issue #56,
 ADR 0078) list each partner of the player's counted doubles matches with
 the matches played, won, and lost together, never by doubles category.
 The player's own Account sees them, unless it asks for a preview with
-``view_as`` (below). Another Account sees them only
-while the player's ``stats_visibility`` allows it (ADR 0097: the match
-history, which names every partner too, no longer has a setting). A
-partner whose Account is inactive is a Private player, and all of them
-are merged into one item, last (``apps.ratings.records``).
+``view_as`` (below). Another Account sees them only while the player's
+``stats_visibility`` allows it (ADR 0097: the match history, which names
+every partner too, no longer has a setting). A partner whose Account is
+inactive is a Private player, and all of them are merged into one item,
+last (``apps.ratings.records``).
 
 A head-to-head record (``get_player_head_to_head``) counts the counted
 matches where two players were on opposite teams, from the first
@@ -258,9 +259,10 @@ def get_player_ratings(
     provisional. Confirmed self-reported matches count, but less than
     matches from an organized event. Every rating is a demonstration rating while
     the engine is a demonstration package. Each rating also gives how many
-    matches it rests on and the date of the latest one: the player always
-    sees both; anyone else sees them only on the singles and doubles
-    ratings, and gets null on mixed, men's, and women's doubles. An
+    matches it rests on and the date of the latest one: the player sees
+    both, except in a preview with view_as; anyone else sees them only on
+    the singles and doubles ratings, and gets null on mixed, men's, and
+    women's doubles. An
     unknown or malformed code and a player whose Account is inactive get
     the same 404. With ``view_as=signed_in``, the player sees their own
     ratings as another signed-in player sees them.

@@ -2,10 +2,10 @@
 
 A player's match history: the player's own Account sees every match they
 played, in every status, unless it asks for a preview with ``view_as``
-(below). Another signed-in, active Account sees only
-confirmed matches, with no setting, players aged 13 to 17 included, and
-only while the player's Account is active
-(``PlayerPrivacy.shown_to_signed_in``, ADR 0097). A player whose Account
+(below). Another signed-in, active Account sees only confirmed matches,
+with no setting, players aged 13 to 17 included, and only while the
+player's Account is active (``PlayerPrivacy.shown_to_signed_in``, ADR
+0097). A player whose Account
 is inactive gets the same 404 as an unknown or malformed code, so the
 response never reveals that the player exists (ADR 0008). The status
 filter is in the query, so the page's ``count`` never counts a match the
