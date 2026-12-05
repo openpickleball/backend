@@ -41,7 +41,8 @@ A player not shared with partners is answered exactly like an unknown
 one. No name, birth date, gender, or payment field (hard rule 7).
 
 ``RatingStatusOut`` is the public rating status (#140, ADR 0069): times,
-an age, and versions only, never a rating or a code.
+an age, and versions only, never a rating or a code. ``engine_version``
+is the installed engine's version (#482, ADR 0096).
 """
 
 from datetime import date, datetime
