@@ -136,3 +136,19 @@ To scan locally the way the workflow does, with gitleaks installed from its rele
 ```bash
 cfg=$(mktemp) && printf '[extend]\nuseDefault = true\n' > "$cfg" && gitleaks git -v --redact --no-banner --ignore-gitleaks-allow --config "$cfg" --log-opts=HEAD .; rm -f "$cfg"
 ```
+
+## 7. Valkey idle timeout
+
+Valkey's `valkey_timeout` must be 0, so the server never closes an idle client connection. A new cluster starts at 300 seconds. Set it:
+
+```bash
+doctl databases configuration update <valkey-cluster-id> --engine valkey --config-json '{"valkey_timeout":0}'
+```
+
+Check it:
+
+```bash
+doctl databases configuration get <valkey-cluster-id> --engine valkey
+```
+
+Expect `valkey_timeout` to be 0. At 300, Valkey closes the connections that the heartbeat and beat leave idle for 5 minutes. Settings check an idle connection before use and reconnect (#468), so this is not an outage, but the setting lives only in DigitalOcean and a rebuilt cluster loses it.
