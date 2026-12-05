@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Amended by: [ADR 0023](0023-birth-and-division-set-once.md) (the player cannot change the gender division once the Player exists), [ADR 0046](0046-encrypt-personal-data-fields.md) (the gender division is encrypted, so the database no longer checks it; `Player.save()` allows an empty value)
+- Amended by: [ADR 0093](0093-keep-signup-details-until-the-player-exists.md) (the gender division given at signup is also kept in a `players.SignupHold` row until the Player exists)
 - Date: 2026-11-23
 
 ## Context
