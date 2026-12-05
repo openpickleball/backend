@@ -1,4 +1,4 @@
-"""The signup details held in the session (issues #114, #215, #221, #222).
+"""The signup details held for a new Account (issues #114, #215, #221, #222, #476).
 
 Signup asks for the birth year and month, the gender division, the first
 and last name, and optionally the city and region, before an Account
@@ -22,13 +22,21 @@ Player create endpoint, refuses the session (``refuse_signup``): it drops
 any held details and sets a flag. All three honor the flag
 (``is_signup_refused``), and logout keeps it.
 
+Signup also stores the details in a ``SignupHold`` row for the new
+Account (#476, ADR 0093), in the transaction that creates it. The row is
+the source of truth: verifying the login address creates the Player from
+it (``create_player_from_hold``), on any device, and the Player create
+endpoint reads it before the session hold. The session hold stays for
+signups that started before the row existed, and because signup writes
+the session alike for a new and a taken address (enumeration).
+
 The accounts app imports this module, so it never imports that app back.
 """
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from apps.players.models import GenderDivision
+from apps.players.models import GenderDivision, SignupHold
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -173,3 +181,41 @@ def drop_signup_details(session: "SessionBase", account: "AbstractBaseUser") -> 
         return False
     del session[SIGNUP_DETAILS_SESSION_KEY]
     return True
+
+
+def store_signup_hold(
+    account: "AbstractBaseUser", details: SignupDetails
+) -> SignupHold:
+    """Store a signup's details for its new Account (#476)."""
+    return SignupHold.objects.create(
+        account=account,
+        first_name=details.first_name,
+        last_name=details.last_name,
+        birth_year=details.birth_year,
+        birth_month=details.birth_month,
+        gender_division=details.gender_division,
+        city=details.city,
+        region=details.region,
+    )
+
+
+def stored_signup_details(account: "AbstractBaseUser") -> SignupDetails | None:
+    """The details stored for ``account``, or None when there is no row."""
+    hold = SignupHold.objects.filter(account_id=account.pk).first()
+    if hold is None:
+        return None
+    return SignupDetails(
+        birth_year=hold.birth_year,
+        birth_month=hold.birth_month,
+        gender_division=hold.gender_division,
+        first_name=hold.first_name,
+        last_name=hold.last_name,
+        city=hold.city,
+        region=hold.region,
+    )
+
+
+def delete_signup_hold(account: "AbstractBaseUser") -> bool:
+    """Delete the row stored for ``account``. True when one was deleted."""
+    deleted, _ = SignupHold.objects.filter(account_id=account.pk).delete()
+    return deleted > 0
