@@ -5,6 +5,7 @@
 - Amended by: [ADR 0053](0053-match-shows-event-organizer-and-club.md) (#302: every match response shows the match's Event, its Organizer's OPEN Code but never its name, and its Club)
 - Date: 2026-11-17
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: another signed-in Account sees a player's confirmed matches whenever the player's Account is active; `match_history_visibility` is retired)
+- Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: `view_as=signed_in` on a player's match history shows a player their own as another signed-in Account sees it)
 
 ## Context
 
