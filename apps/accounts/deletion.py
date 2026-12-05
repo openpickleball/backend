@@ -6,7 +6,7 @@
 - the Account's sessions (each ``UserSession`` row and the Django session
   it names, the app client's token session included), allauth's
   ``EmailAddress`` rows, MFA authenticators, accepted agreement rows,
-  OAuth tokens and grants issued to it, the security contact address and
+  its stored signup details (``SignupHold``, #476), OAuth tokens and grants issued to it, the security contact address and
   purpose of each Partner Application it owns (#29; the applications
   stay), its data export (ADR 0051), its
   in-app notifications and push subscriptions (ADR 0075), the
@@ -115,7 +115,13 @@ from apps.notifications.services import (
     delete_for_account as delete_notifications_for,
 )
 from apps.platform_links.services import delete_links_for_player
-from apps.players.models import NameFormat, Player, PlayerPrivacy, Visibility
+from apps.players.models import (
+    NameFormat,
+    Player,
+    PlayerPrivacy,
+    SignupHold,
+    Visibility,
+)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
@@ -229,6 +235,9 @@ def delete_account(
         EmailAddress.objects.filter(user_id=locked.pk).delete()
         Authenticator.objects.filter(user_id=locked.pk).delete()
         AgreementAcceptance.objects.filter(account_id=locked.pk).delete()
+        # The details kept from signup until the Player exists (#476,
+        # ADR 0093), on the kept-Account path too.
+        SignupHold.objects.filter(account_id=locked.pk).delete()
         _delete_oauth_rows(locked)
         _clear_application_contacts(locked)
         # A build holds the Account FOR KEY SHARE, so it committed before
