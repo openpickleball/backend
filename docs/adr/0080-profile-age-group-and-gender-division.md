@@ -5,6 +5,7 @@
 - Amends: [ADR 0009](0009-personal-data.md)
 - Amended by: issue #404, 2026-11-29 (the first band is `18+`, so an 18-year-old shows one, by the maintainer's decision)
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: another Account gets a player's doubles category ratings, and their history rows, only while `gender_division_visibility` shows it the division, and a player aged 13 to 17 cannot widen `gender_division_visibility`)
+- Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: `view_as=signed_in` on the profile shows a player their own profile as another signed-in Account sees it)
 
 This answers issue #404.
 

@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-05
+- Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: a player may read their own profile, ratings, rating history, stats, partner and head-to-head records, and match history with `view_as=signed_in`, through the same code path, as another signed-in Account sees them)
 
 This answers issue #459. It amends [ADR 0002](0002-player-identity.md), [ADR 0009](0009-personal-data.md), [ADR 0015](0015-first-party-match-endpoints.md), [ADR 0018](0018-player-search-by-display-name.md), [ADR 0031](0031-rating-lookup-and-history.md), [ADR 0051](0051-player-data-export.md), [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md), [ADR 0074](0074-player-rankings.md), [ADR 0077](0077-leaving-rankings.md), [ADR 0078](0078-partner-records-and-head-to-head.md), [ADR 0080](0080-profile-age-group-and-gender-division.md), and [ADR 0086](0086-partner-rating-reads.md), and touches [ADR 0053](0053-match-shows-event-organizer-and-club.md) and [ADR 0092](0092-partner-bulk-check.md) where they name a match history setting, and the defaults #114 set for players aged 13 to 17.
 

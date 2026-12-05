@@ -25,13 +25,29 @@ HISTORY_PAGE_SIZE = 20
 HISTORY_MAX_PAGE_SIZE = 100
 # Postgres takes a bigint OFFSET: a larger one would fail in the database.
 HISTORY_MAX_OFFSET = 2**63 - 1
+# The request attribute that holds the Account a match history page is
+# shown as, when the view sets one: a player's preview of their own match
+# history (``apps.players.preview``) sets the stand-in Account it reads
+# as. Otherwise the page is shown as the signed-in Account.
+READ_VIEWER_ATTRIBUTE = "open_read_viewer"
+
+
+def _page_viewer(request: HttpRequest) -> "_User":
+    """The Account a page's matches are shown as."""
+    viewer = getattr(request, READ_VIEWER_ATTRIBUTE, None)
+    if viewer is not None:
+        return cast("_User", viewer)
+    # The signed-in Account, as ``apps.matches.api.request_account`` reads
+    # it. Not imported from there, since that module imports this one.
+    return cast("_User", request.auth)  # type: ignore[attr-defined]
 
 
 class MatchHistoryPagination(LimitOffsetPagination):
     """Limit and offset paging of a match history, newest first.
 
     Each page's matches become ``MatchOut`` as the signed-in Account sees
-    them (the Private player rule depends on the viewer).
+    them (the Private player rule depends on the viewer), or as the
+    Account the view set in ``READ_VIEWER_ATTRIBUTE`` sees them.
     """
 
     class Input(Schema):
@@ -49,10 +65,7 @@ class MatchHistoryPagination(LimitOffsetPagination):
         **params: Any,
     ) -> Any:
         page = super().paginate_queryset(queryset, pagination, request, **params)
-        # The signed-in Account, as ``apps.matches.api.request_account``
-        # reads it. Not imported from there, since that module imports
-        # this one.
-        viewer = cast("_User", request.auth)  # type: ignore[attr-defined]
+        viewer = _page_viewer(request)
         page[self.items_attribute] = [
             match_out(match, viewer) for match in page[self.items_attribute]
         ]
