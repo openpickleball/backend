@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-01
 - Amended by: [ADR 0091](0091-partner-bulk-match-submission.md) (gunicorn's request line limit is now 8190 bytes, its non-zero maximum, not the default 4094; the POST variant stays for longer values)
+- Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: `rating_visibility` and `rating_history_visibility` are no longer offered or changed, so partner rating reads follow their stored values, frozen until a partner sharing decision)
 
 This answers issue #83, with the project owner's decisions on it (2026-12-01). It amends ADR 0031 (a partner read of ratings) and ADR 0083 (a lookup by platform player ID for an Organizer the caller names).
 

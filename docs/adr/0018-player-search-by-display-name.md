@@ -4,6 +4,7 @@
 - Date: 2026-11-18
 - Amended by: issue #323, 2026-11-30 (a "Leave me out of player search" setting for every player; players aged 13 to 17 start out of search and cannot join it before 18, by the project owner's decision; see "Amendment: leaving player search")
 - Amended by: issue #383, 2026-11-30 (each result carries the player's city, region, and current singles and doubles ratings, each behind the player's own setting for it, by the project owner's decision; see "Amendment: what search results carry")
+- Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: a search result carries the current singles and doubles ratings to another Account with no setting; `rating_visibility` is retired)
 
 ## Context
 

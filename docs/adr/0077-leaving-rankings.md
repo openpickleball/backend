@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-29
 - See also: [ADR 0080](0080-profile-age-group-and-gender-division.md) adds `age_group_visibility` and `gender_division_visibility` for the profile only. They are not ranking settings, so this record's "no age group setting" means none for rankings.
+- Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: `ranking_visibility` cannot be widened before 18, and a migration set it to only the player wherever `rating_visibility` was only the player)
 
 This record answers issue #322. It was drafted with options and a recommendation for each decision. The maintainer decided the open questions on PR #414: take the recommendations, with men's and women's doubles rankings in by default for adults (out for players aged 13 to 17, and nothing widens at 18), every existing player starting out, a player who left a ranking still seeing their own would-be position (to themselves only), and club rankings left to a later issue. Each decision below keeps its options and tradeoffs, and "Decisions on the open questions" at the end lists the answers.
 
