@@ -5762,7 +5762,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Private also hides the player's mixed, men's, and women's doubles ratings and their rating history from other players (ADR 0097). The men's and women's doubles rankings follow division_ranking_visibility instead."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Private also hides the player's mixed, men's, and women's doubles ratings, and their rows in the rating history, from other players (ADR 0097). The men's and women's doubles rankings follow division_ranking_visibility instead."
           },
           "home_club_visibility": {
             "anyOf": [
@@ -5843,7 +5843,7 @@
           },
           "gender_division_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Private also hides the player's mixed, men's, and women's doubles ratings and their rating history from other players (ADR 0097). The men's and women's doubles rankings follow division_ranking_visibility instead."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Private also hides the player's mixed, men's, and women's doubles ratings, and their rows in the rating history, from other players (ADR 0097). The men's and women's doubles rankings follow division_ranking_visibility instead."
           },
           "home_club_visibility": {
             "$ref": "#/components/schemas/Visibility",
