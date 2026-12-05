@@ -27,7 +27,7 @@ def test_a_create_with_no_body_confirms_the_row() -> None:
     client = Client()
     client.force_login(account)
 
-    response = client.post("/api/v1/me/player")
+    response = client.post("/api/v1/me/player", b"", content_type="application/json")
 
     assert response.status_code == 201, response.content
     assert Player.objects.get().legal_name == "Made Upnorth"
