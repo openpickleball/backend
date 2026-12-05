@@ -32,7 +32,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from apps.matches.models import Match
-from apps.ratings.engine_adapter import live_config
+from apps.ratings.engine_adapter import engine_version, live_config
 from apps.ratings.models import EngineSnapshot, RatingReplay, RatingReplayRequest
 
 FreshnessStatus = Literal["ok", "delayed"]
@@ -46,6 +46,7 @@ class RatingFreshness:
     last_rating_update_at: datetime | None
     oldest_pending_age_seconds: int | None
     spec_version: str
+    engine_version: str
     last_replay_as_of: date | None
     last_replay_config_version: str | None
 
@@ -93,6 +94,7 @@ def rating_freshness() -> RatingFreshness:
         last_rating_update_at=snapshot_updated_at,
         oldest_pending_age_seconds=age,
         spec_version=settings.OPEN_RATING_SPEC_VERSION,
+        engine_version=engine_version(),
         last_replay_as_of=None if replay is None else replay["as_of"],
         last_replay_config_version=(
             None if replay is None else replay["config_version"]

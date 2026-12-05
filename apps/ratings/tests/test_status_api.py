@@ -6,6 +6,7 @@ confirmed match or ledger change not yet in ratings has waited longer
 than ``OPEN_RATING_DELAY_THRESHOLD_SECONDS``. Made-up data only.
 """
 
+import importlib.metadata
 import json
 import re
 from collections.abc import Iterator
@@ -30,7 +31,7 @@ from apps.matches.models import (
     Team,
 )
 from apps.matches.tests.factories import raw_update
-from apps.ratings.engine_adapter import live_config
+from apps.ratings.engine_adapter import engine_version, live_config
 from apps.ratings.freshness import rating_freshness
 from apps.ratings.models import (
     EngineSnapshot,
@@ -55,6 +56,7 @@ KEYS = {
     "last_rating_update_at",
     "oldest_pending_age_seconds",
     "spec_version",
+    "engine_version",
     "last_replay_as_of",
     "last_replay_config_version",
 }
@@ -112,6 +114,7 @@ def test_no_data_yet_is_ok_with_nulls(settings: Any) -> None:
         "last_rating_update_at": None,
         "oldest_pending_age_seconds": None,
         "spec_version": settings.OPEN_RATING_SPEC_VERSION,
+        "engine_version": engine_version(),
         "last_replay_as_of": None,
         "last_replay_config_version": None,
     }
@@ -303,6 +306,16 @@ def test_the_last_replay_gives_its_as_of_and_config_version() -> None:
     assert body["oldest_pending_age_seconds"] is None
     assert body["last_replay_as_of"] == timezone.now().date().isoformat()
     assert body["last_replay_config_version"] == live_config().config_version
+
+
+# Engine version
+
+
+def test_it_reports_the_installed_engine_version() -> None:
+    sent = _body()["engine_version"]
+
+    assert sent == engine_version()
+    assert sent == importlib.metadata.version("openpickleball-engine")
 
 
 # What the response holds

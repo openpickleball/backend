@@ -668,6 +668,12 @@ class RatingStatusOut(Schema):
         )
     )
     spec_version: str = Field(description="The OPEN rating spec version in use.")
+    engine_version: str = Field(
+        description=(
+            "The version of the rating engine that computes ratings, from the "
+            "installed engine package."
+        )
+    )
     last_replay_as_of: date | None = Field(
         description=(
             "The as-of date of the last full replay of the ledger. Null before "

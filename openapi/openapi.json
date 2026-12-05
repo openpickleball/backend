@@ -6466,6 +6466,11 @@
       "RatingStatusOut": {
         "description": "Whether ratings are keeping up with confirmed matches.\n\nTimes, an age, and versions only: no rating, no player, match, club, or\nevent code. For the public status page.",
         "properties": {
+          "engine_version": {
+            "description": "The version of the rating engine that computes ratings, from the installed engine package.",
+            "title": "Engine Version",
+            "type": "string"
+          },
           "last_rating_update_at": {
             "anyOf": [
               {
@@ -6536,6 +6541,7 @@
           "last_rating_update_at",
           "oldest_pending_age_seconds",
           "spec_version",
+          "engine_version",
           "last_replay_as_of",
           "last_replay_config_version"
         ],
@@ -17313,7 +17319,7 @@
     },
     "/api/v1/status/ratings": {
       "get": {
-        "description": "Whether ratings are keeping up with confirmed matches.\n\nPublic, for the status page. ``delayed`` means the oldest confirmed\nmatch or ledger change not yet in ratings has waited longer than the\nthreshold. A quiet period with nothing waiting is ``ok``. Holds times,\nan age, and versions only: no rating and no player, match, club, or\nevent code.",
+        "description": "Whether ratings are keeping up with confirmed matches.\n\nPublic, for the status page. ``delayed`` means the oldest confirmed\nmatch or ledger change not yet in ratings has waited longer than the\nthreshold. A quiet period with nothing waiting is ``ok``. Holds times,\nan age, and versions only: no rating and no player, match, club, or\nevent code. The versions are the rating spec version and the version\nof the installed rating engine.",
         "operationId": "status_ratings",
         "parameters": [],
         "responses": {
