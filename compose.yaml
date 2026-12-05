@@ -80,11 +80,11 @@ services:
   # Celery worker and beat services below. The container runs as root and
   # mounts the repository, so files it writes (a generated migration, for
   # example) are owned by root on the host. All three services use the
-  # non-slim uv image, because uv needs git to install the engine from its
-  # git tag.
+  # same slim uv image: every package, the engine included, comes from PyPI
+  # (ADR 0095), so they need no git.
   web:
     profiles: [web]
-    image: ghcr.io/astral-sh/uv:python3.13-bookworm
+    image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
     working_dir: /app
     volumes:
       - .:/app
@@ -135,7 +135,7 @@ services:
   # `uv sync --locked` has finished and --no-sync never races it.
   worker:
     profiles: [web]
-    image: ghcr.io/astral-sh/uv:python3.13-bookworm
+    image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
     working_dir: /app
     volumes:
       - .:/app
@@ -160,7 +160,7 @@ services:
   # tasks are sent twice.
   beat:
     profiles: [web]
-    image: ghcr.io/astral-sh/uv:python3.13-bookworm
+    image: ghcr.io/astral-sh/uv:python3.13-bookworm-slim
     working_dir: /app
     volumes:
       - .:/app

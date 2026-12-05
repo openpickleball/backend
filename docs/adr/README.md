@@ -42,7 +42,7 @@ Each option we rejected, and why.
 
 ## Planned records
 
-Many decisions are already made in GitHub issue #1 (the backend plan). Records turn them into permanent documents. Choices from issue #1 that may deserve a record later: how the append-only Ledger is enforced, incremental updates versus replay (Q6), and engine pinning (Q4). The partner Application model (Q3) is recorded in ADR 0010.
+Many decisions are already made in GitHub issue #1 (the backend plan). Records turn them into permanent documents. Choices from issue #1 that may deserve a record later: how the append-only Ledger is enforced, and incremental updates versus replay (Q6). Engine pinning (Q4) is recorded in ADR 0095. The partner Application model (Q3) is recorded in ADR 0010.
 
 ## Index
 
@@ -141,3 +141,4 @@ Add each record here when it merges.
 - [0092. Checking a partner bulk request without recording it](0092-partner-bulk-check.md) (issue #296)
 - [0093. One retry on the broker's sync pool, none on its waiting connection](0093-broker-sync-pool-retry.md) (issue #468)
 - [0094. Keep signup details until the Player exists](0094-keep-signup-details-until-the-player-exists.md) (issue #476)
+- [0095. Install the engine from PyPI](0095-install-the-engine-from-pypi.md) (issue #480)

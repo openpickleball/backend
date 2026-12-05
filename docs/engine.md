@@ -7,25 +7,19 @@ the math (hard rule 2 in `CLAUDE.md`).
 
 ## The pin
 
-The engine is a git dependency pinned to a release tag (decision Q4 in
-issue #1). `pyproject.toml` names the tag:
+The engine is installed from PyPI
+([openpickleball-engine](https://pypi.org/project/openpickleball-engine/)),
+pinned to one exact version from the default index (ADR 0095, which replaces
+decision Q4's git pin in issue #1). Never install it from a git tag or from
+TestPyPI. `pyproject.toml` names the version:
 
 ```toml
-"openpickleball-engine @ git+https://github.com/openpickleball/engine@v1.0.0",
+"openpickleball-engine==1.0.0",
 ```
 
-`uv.lock` records the same tag and the full commit it pointed to when it was
-locked:
-
-```toml
-source = { git = "https://github.com/openpickleball/engine?rev=v1.0.0#be2a0ff59065f7273b5dc13e395e5ec25ee01d3c" }
-```
-
-`uv sync` installs that commit, even if someone later moves the tag. The
+`uv.lock` records the PyPI source and the sha256 hash of each artifact, the
+wheel and the sdist, so `uv sync` refuses a file that does not match. The
 distribution is `openpickleball-engine`. The import name is `open_engine`.
-
-Installing the engine from its git tag needs git wherever `uv sync` runs: the
-host, the compose containers, and any deploy build.
 
 `apps/ratings/engine_adapter.py` is the only application module that imports
 `open_engine` (tests aside, and a test checks it). Other code goes through that
@@ -79,42 +73,57 @@ version, such as `1.0.0`:
 uv run python manage.py shell -c "from apps.ratings.engine_adapter import engine_version; print(engine_version())"
 ```
 
-The tests in `apps/ratings/tests/test_engine_adapter.py` check that the tag in
-`pyproject.toml`, the tag in `uv.lock`, and the installed version agree. A
+The tests in `apps/ratings/tests/test_engine_adapter.py` check that the
+version in `pyproject.toml` (an exact `==` pin), the version in `uv.lock` (from
+PyPI, with hashes), and the installed version agree. A
 stale lock is caught earlier: CI's `uv sync --locked` fails when `uv.lock` does
 not match `pyproject.toml`, and so does `uv lock --check`.
 
 The dependency audit (`scripts/audit_dependencies.py`, see CONTRIBUTING.md)
-leaves the engine out of pip-audit, since no vulnerability database tracks it,
-and fails instead unless `uv.lock` pins it to a version tag and a full commit
-SHA. Dependabot is set to leave it alone (`.github/dependabot.yml`): follow the
-steps below.
+fails unless every package in `uv.lock`, the engine included, comes from PyPI
+(the PyPI index as its source, and every file on PyPI's file host), and
+pip-audit checks the engine like any other package. Dependabot is set to
+leave it alone (`.github/dependabot.yml`): follow the steps below.
 
 ## Upgrading the engine
 
-1. Read the engine's `CHANGELOG.md` for every version between the current tag
-   and the new one. Note each breaking change, each changed default, and each
-   new or changed parameter set. If the release publishes a new set,
+1. Read the engine's `CHANGELOG.md` for every version between the current
+   version and the new one. Note each breaking change, each changed default,
+   and each new or changed parameter set. If the release publishes a new set,
    decide whether `OPEN_ENGINE_PARAMETER_SET` moves to it (a full replay follows).
    A new set can change `replay_interval_days`, and with it how often the
    scheduled replay for reliability decay runs (ADR 0060).
-2. Bump the tag with uv. Never edit `pyproject.toml` or `uv.lock` by hand:
+2. Check that the PyPI release is the engine's tagged release before you
+   install it. Each artifact on PyPI carries a publish attestation from the
+   engine's release workflow; verify both against the engine repository:
 
    ```bash
-   uv add --raw "openpickleball-engine @ git+https://github.com/openpickleball/engine@vX.Y.Z"
+   uvx pypi-attestations verify pypi --repository https://github.com/openpickleball/engine pypi:openpickleball_engine-X.Y.Z-py3-none-any.whl
+   uvx pypi-attestations verify pypi --repository https://github.com/openpickleball/engine pypi:openpickleball_engine-X.Y.Z.tar.gz
    ```
 
-   `--raw` keeps the git URL in `pyproject.toml`, where the tests look for it.
-   Check that `uv.lock` names the new tag and a new commit.
-3. Run the full test suite (`uv run pytest -n auto`) and fix what the new
+   Then check that the attestation's commit (the signing certificate's source
+   repository digest) is the commit the `vX.Y.Z` tag names. Comparing the
+   wheel's `open_engine/` with the tag's `src/open_engine/` is a further check.
+3. Bump the pin with uv. Never edit `pyproject.toml` or `uv.lock` by hand:
+
+   ```bash
+   uv add "openpickleball-engine==X.Y.Z"
+   ```
+
+   Keep the exact `==` pin, so each new release is a deliberate upgrade. Check
+   that `uv.lock` names the new version, from `https://pypi.org/simple`, with
+   the hashes PyPI lists, and update `EXPECTED_ENGINE_VERSION` in
+   `apps/ratings/tests/test_engine_adapter.py`.
+4. Run the full test suite (`uv run pytest -n auto`) and fix what the new
    version breaks in the adapter, never by copying engine code.
-4. Run the backtest once under each version, each in its own environment.
+5. Run the backtest once under each version, each in its own environment.
    Score the same ledger matches with the engine's evaluation (`evaluate`),
    then compare the two reports. A change that makes predictions worse needs
    a reason before it ships. The backend has no backtest command yet.
-5. Open one pull request with the bump, the changelog notes from step 1, and
-   the backtest result.
-6. Once it is merged and deployed, run the recompute (below), so every
+6. Open one pull request with the bump, the changelog notes from step 1, what
+   you checked in step 2, and the backtest result.
+7. Once it is merged and deployed, run the recompute (below), so every
    published rating comes from it (hard rule 3).
 
 ## The recompute
