@@ -148,7 +148,7 @@ doctl databases configuration update <valkey-cluster-id> --engine valkey --confi
 Check it:
 
 ```bash
-doctl databases configuration get <valkey-cluster-id> --engine valkey
+doctl databases configuration get <valkey-cluster-id> --engine valkey -o json
 ```
 
-Expect `valkey_timeout` to be 0. At 300, Valkey closes connections that the worker and beat leave idle between the 5-minute heartbeats. The app recovers (the cache checks an idle connection and reconnects, and a task publish retries, #468), so the default is not an outage and this check does not block opening to players. The setting lives only in DigitalOcean, and a rebuilt cluster starts at 300 again.
+Expect `valkey_timeout` to be 0. At 300, Valkey can close connections that the worker and beat leave idle between the 5-minute heartbeats. The app recovers (the cache checks an idle connection and reconnects, and a task publish retries, #468), so the default is not an outage and this check does not block opening to players. The setting lives only in DigitalOcean, and a rebuilt cluster starts at 300 again.
