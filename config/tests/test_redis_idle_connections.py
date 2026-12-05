@@ -2,9 +2,11 @@
 
 A connection left idle can be dropped by the server or the network without
 the client seeing it. The next command then fails with a reset. The cache
-and the broker check a connection with a PING before reusing it after an
-idle spell, and retry once on a connection error, so the first call after
-the idle spell reconnects instead of failing.
+checks a connection with a PING before reusing it after an idle spell, and
+retries once on a connection error, so the first call after the idle spell
+reconnects instead of failing. The broker gets the same health check but no
+redis-py retry: a reconnect hidden from kombu under a worker's BRPOP loses
+task messages. Publishes recover through kombu's own publish retry.
 
 Settings are read once at import, and the test run replaces the cache and
 the broker, so each case loads the production settings in a fresh process.
@@ -59,8 +61,28 @@ kwargs = channel.pool.connection_kwargs
 connection = channel.pool.make_connection()
 print(json.dumps({
     'HEALTH_CHECK_INTERVAL': kwargs.get('health_check_interval'),
-    'RETRY_ON_TIMEOUT': kwargs.get('retry_on_timeout'),
+    'RETRY_ON_TIMEOUT': bool(kwargs.get('retry_on_timeout')),
+    'RETRY_SET': kwargs.get('retry') is not None,
     'CONNECTION_HEALTH_CHECK_INTERVAL': connection.health_check_interval,
+    'CONNECTION_RETRIES': connection.retry.get_retries(),
+}))
+"""
+
+# The Operations page's bounded broker connection (ADR 0066: no retries).
+PRINT_OPERATIONS_CHANNEL = """
+import json
+from unittest import mock
+import django
+import redis
+django.setup()
+from config.operations import _broker_connection
+with mock.patch.object(redis.Redis, 'ping', return_value=True):
+    conn = _broker_connection()
+    channel = conn.default_channel
+kwargs = channel.pool.connection_kwargs
+connection = channel.pool.make_connection()
+print(json.dumps({
+    'RETRY_ON_TIMEOUT': bool(kwargs.get('retry_on_timeout')),
     'CONNECTION_RETRIES': connection.retry.get_retries(),
 }))
 """
@@ -92,12 +114,21 @@ def test_cache_connection_checks_health_and_retries_once(case: str) -> None:
 
 
 @pytest.mark.parametrize("case", CASES)
-def test_broker_channel_checks_health_and_retries_once(case: str) -> None:
+def test_broker_channel_checks_health_without_a_redis_retry(case: str) -> None:
     values = _print(PRINT_BROKER_CHANNEL, CASES[case])
     assert values["HEALTH_CHECK_INTERVAL"] == HEALTH_CHECK_INTERVAL
-    assert values["RETRY_ON_TIMEOUT"] is True
     assert values["CONNECTION_HEALTH_CHECK_INTERVAL"] == HEALTH_CHECK_INTERVAL
-    assert values["CONNECTION_RETRIES"] == 1
+    # A retry reconnects under kombu's BRPOP and loses task messages.
+    assert values["RETRY_ON_TIMEOUT"] is False
+    assert values["RETRY_SET"] is False
+    assert values["CONNECTION_RETRIES"] == 0
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_operations_broker_connection_has_no_redis_retry(case: str) -> None:
+    values = _print(PRINT_OPERATIONS_CHANNEL, CASES[case])
+    assert values["RETRY_ON_TIMEOUT"] is False
+    assert values["CONNECTION_RETRIES"] == 0
 
 
 def test_broker_transport_options() -> None:
@@ -105,9 +136,8 @@ def test_broker_transport_options() -> None:
         "visibility_timeout": 3600,
         "socket_connect_timeout": 5,
         "health_check_interval": HEALTH_CHECK_INTERVAL,
-        "retry_on_timeout": True,
     }
     options = celery_app.conf.broker_transport_options
     assert options["health_check_interval"] == HEALTH_CHECK_INTERVAL
-    assert options["retry_on_timeout"] is True
+    assert "retry_on_timeout" not in options
     assert "socket_timeout" not in options
