@@ -117,7 +117,8 @@ def test_unacked_write_survives_a_dropped_connection(channel: Any) -> None:
 
 
 def test_sync_pool_command_survives_a_dropped_connection(channel: Any) -> None:
-    assert channel.client.llen("default") == 0
+    with channel.conn_or_acquire() as client:
+        assert client.llen("default") == 0
     assert [sock.dead for sock in FakeConnection.sockets] == [True, False]
 
 
