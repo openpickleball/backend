@@ -51,7 +51,8 @@ class PlayerCreateIn(Schema):
     a numeric string, or a float is refused, as ``Player.clean_fields``
     refuses them.
 
-    With details stored at signup (ADR 0093), a body with no profile field
+    The body is optional: none at all is read as ``{}``. With details
+    stored at signup (ADR 0093), a body with no profile field
     confirms them and a body with any profile field replaces them. Without
     them, the body is read only when the session holds no details from
     signup (ADR 0017, ADR 0019, ADR 0022). Read from the body,

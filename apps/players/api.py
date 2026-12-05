@@ -682,7 +682,7 @@ def _refuse(request: HttpRequest, session: SessionBase) -> NinjaValidationError:
     operation_id="create_my_player",
 )
 def create_my_player(
-    request: HttpRequest, payload: PlayerCreateIn
+    request: HttpRequest, payload: PlayerCreateIn | None = None
 ) -> Status[MyPlayerOut]:
     """Create the signed-in Account's Player, or return the one it has.
 
@@ -695,7 +695,7 @@ def create_my_player(
     first, so a malformed field is a 422 (ADR 0093). Verifying the login address usually makes the
     Player already. Otherwise the values come from the details stored at
     signup (``GET /api/v1/me/signup-details``) when the body sends no
-    profile field, which confirms them; a body with profile fields
+    profile field (``{}``, or no body at all), which confirms them; a body with profile fields
     replaces them. Without stored details, they come from the details
     held at signup in this session, then the body (ADR 0017, ADR 0019,
     ADR 0022). Read from the body, the first and last name, birth year
@@ -710,6 +710,8 @@ def create_my_player(
     refusal holds for the session, as at signup: every later create in it
     gets the same 422, and so does a signup after logout (ADR 0017).
     """
+    # No body at all is the same as ``{}``: it confirms stored details.
+    payload = payload or PlayerCreateIn()
     account = request_account(request)
     if not has_verified_login_address(account):
         raise HttpError(403, EMAIL_NOT_VERIFIED_MESSAGE)
