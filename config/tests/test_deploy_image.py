@@ -602,3 +602,203 @@ def test_status_counts_a_deployment_without_a_time_as_oldest(
         "dated",
         "ACTIVE",
     )
+
+
+# error (#471) ------------------------------------------------------------
+
+NO_MESSAGE = "doctl gave no error message"
+WITHHELD = "an error message was withheld: it may hold an encrypted value"
+# The shape doctl 1.146.0 writes to stdout when a call fails, made-up ids.
+UPDATE_ERROR = {
+    "errors": [
+        {
+            "detail": (
+                "PUT https://api.digitalocean.com/v2/apps/"
+                "00000000-0000-0000-0000-000000000000: 401 "
+                '(request "made-up-request") Unable to authenticate you'
+            )
+        }
+    ]
+}
+
+
+def _error(
+    tmp_path: Path, content: str, capsys: pytest.CaptureFixture[str]
+) -> tuple[int, str, str]:
+    output = tmp_path / "start.json"
+    output.write_text(content, encoding="utf-8")
+    return _run(["error", str(output)], capsys)
+
+
+def test_error_prints_the_detail_of_doctls_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, err = _error(tmp_path, json.dumps(UPDATE_ERROR), capsys)
+
+    assert code == 0
+    assert out == UPDATE_ERROR["errors"][0]["detail"] + "\n"
+    assert err == ""
+
+
+def test_error_prints_each_detail_in_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = {"errors": [{"detail": "first made-up error"}, {"detail": "second"}]}
+
+    code, out, _ = _error(tmp_path, json.dumps(data), capsys)
+
+    assert code == 0
+    assert out.splitlines() == ["first made-up error", "second"]
+
+
+def test_error_never_prints_a_spec(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A successful update prints the app, live spec and secrets included.
+    app = {
+        "id": "made-up-app",
+        "spec": {
+            "name": "SPEC-MARKER",
+            "envs": [{"key": "K", "type": "SECRET", "value": "EV[1:made-up:secret]"}],
+        },
+        "errors": None,
+    }
+    for data in (app, [app], None):
+        code, out, err = _error(tmp_path, json.dumps(data), capsys)
+
+        assert code == 0
+        assert out == NO_MESSAGE + "\n"
+        assert "SPEC-MARKER" not in out + err
+        assert "EV[" not in out + err
+
+
+def test_error_withholds_a_detail_with_an_encrypted_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = {
+        "errors": [
+            {"detail": "bad env value EV[1:made-up:secret] in spec"},
+            {"detail": "another made-up error"},
+        ]
+    }
+
+    _, out, err = _error(tmp_path, json.dumps(data), capsys)
+
+    assert out.splitlines() == [WITHHELD, "another made-up error"]
+    assert "made-up:secret" not in out + err
+
+
+def test_error_puts_each_detail_on_one_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    detail = "one\ntwo\r\n::error::three\tfour\x1b[31m\x85five  six  "
+    data = {"errors": [{"detail": detail}]}
+
+    _, out, _ = _error(tmp_path, json.dumps(data), capsys)
+
+    assert out == "one two ::error::three four [31m five six\n"
+
+
+@pytest.mark.parametrize("content", ["", "not json SPEC-MARKER", "{", "\n"])
+def test_error_with_output_that_is_not_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], content: str
+) -> None:
+    code, out, err = _error(tmp_path, content, capsys)
+
+    assert code == 0
+    assert out == NO_MESSAGE + "\n"
+    assert "SPEC-MARKER" not in out + err
+
+
+def test_error_with_a_missing_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, _ = _run(["error", str(tmp_path / "missing.json")], capsys)
+
+    assert code == 0
+    assert out == NO_MESSAGE + "\n"
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"errors": "SPEC-MARKER"},
+        {"errors": {"detail": "SPEC-MARKER"}},
+        {"errors": []},
+        {"errors": [{"detail": 7}, {"title": "SPEC-MARKER"}, "SPEC-MARKER"]},
+        {"errors": [{"detail": ""}, {"detail": " \n\t "}]},
+        {"errors": [{"detail": ["SPEC-MARKER"]}]},
+    ],
+)
+def test_error_skips_entries_without_a_string_detail(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], data: object
+) -> None:
+    code, out, err = _error(tmp_path, json.dumps(data), capsys)
+
+    assert code == 0
+    assert out == NO_MESSAGE + "\n"
+    assert "SPEC-MARKER" not in out + err
+
+
+def test_error_messages_keeps_usable_details_only() -> None:
+    data = {"errors": [{"detail": 7}, {"detail": "a made-up error"}]}
+
+    assert deploy_image.error_messages(data) == ["a made-up error"]
+
+
+# Deeply nested JSON (#471 review) ----------------------------------------
+
+DEEP = "[" * 200000
+
+
+def test_error_with_json_nested_too_deep(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, err = _error(tmp_path, DEEP, capsys)
+
+    assert code == 0
+    assert out == NO_MESSAGE + "\n"
+    assert err == ""
+
+
+def test_load_json_refuses_json_nested_too_deep(tmp_path: Path) -> None:
+    path = tmp_path / "deep.json"
+    path.write_text(DEEP, encoding="utf-8")
+
+    with pytest.raises(deploy_image.DeployError):
+        deploy_image.load_json(path)
+
+
+def test_main_status_refuses_json_nested_too_deep(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    known = tmp_path / "before.json"
+    known.write_text("[]", encoding="utf-8")
+    deployments = tmp_path / "deployments.json"
+    deployments.write_text(DEEP, encoding="utf-8")
+
+    code, out, err = _run(
+        ["status", "--digest", DIGEST, "--known", str(known), str(deployments)],
+        capsys,
+    )
+
+    assert code == deploy_image.EXIT_INPUT
+    assert out == ""
+    assert "[[" not in err
+
+
+def test_main_pin_refuses_json_nested_too_deep(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "live.json"
+    source.write_text(DEEP, encoding="utf-8")
+    output = tmp_path / "pinned.json"
+
+    code, out, err = _run(
+        ["pin", "--digest", DIGEST, "--output", str(output), str(source)], capsys
+    )
+
+    assert code == deploy_image.EXIT_INPUT
+    assert out == ""
+    assert "[[" not in err
+    assert not output.exists()

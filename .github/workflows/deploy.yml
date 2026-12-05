@@ -204,13 +204,22 @@ jobs:
       # forced redeploy does, so every deploy ships the same frontend. A
       # spec already pinned to this digest (a redeploy) gets a new
       # deployment instead, since an unchanged update may start none.
+      # doctl writes its error as JSON to stdout, and a success there holds
+      # the live spec, so stdout goes to a private file and, on a failure,
+      # only the error's detail is printed, never the rest (#471).
       - name: Start the deployment
         run: |
+          umask 077
           work="$RUNNER_TEMP/deploy"
+          out="$work/start.json"
           if [[ "$CHANGE" == changed ]]; then
-            doctl apps update "$APP_ID" --spec "$work/pinned.json" --update-sources -o json > /dev/null
+            doctl apps update "$APP_ID" --spec "$work/pinned.json" --update-sources -o json > "$out" && code=0 || code=$?
           else
-            doctl apps create-deployment "$APP_ID" -o json > /dev/null
+            doctl apps create-deployment "$APP_ID" -o json > "$out" && code=0 || code=$?
+          fi
+          if (( code != 0 )); then
+            python3 scripts/deploy_image.py error "$out" | sed 's/^/::error::doctl: /'
+            exit "$code"
           fi
         env:
           DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}

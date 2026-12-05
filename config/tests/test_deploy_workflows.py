@@ -7,6 +7,10 @@ they run, what they may write, where the token comes from, and that no
 `${{ }}` expression is ever pasted into a shell script.
 """
 
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -461,3 +465,144 @@ def test_a_rerun_advises_deletion_only_when_no_attestation_exists() -> None:
 def test_a_rerun_reports_an_unreadable_label() -> None:
     run = _run(PUBLISH, "publish", "Look for an existing image")
     assert "::error::Could not read the existing image's revision label" in run
+
+
+# A failed start shows doctl's error, and only that (#471) ----------------
+
+START = "Start the deployment"
+# The shape doctl 1.146.0 writes to stdout when a call fails, made-up ids.
+DOCTL_ERROR = {
+    "errors": [
+        {
+            "detail": (
+                "PUT https://api.digitalocean.com/v2/apps/"
+                "00000000-0000-0000-0000-000000000000: 401 "
+                '(request "made-up-request") Unable to authenticate you'
+            )
+        }
+    ]
+}
+# What a successful update prints: the app, live spec and secrets included.
+DOCTL_APP = [
+    {
+        "id": "made-up-app",
+        "spec": {
+            "name": "SPEC-MARKER",
+            "envs": [{"key": "K", "type": "SECRET", "value": "EV[1:made-up:value]"}],
+        },
+    }
+]
+MARKERS = ("SPEC-MARKER", "EV[")
+STUB_DOCTL = """#!/bin/bash
+printf '%s\\n' "$@" > "$STUB_ARGS"
+cat "$STUB_STDOUT"
+exit "$STUB_CODE"
+"""
+
+
+def test_the_start_keeps_doctls_output_private() -> None:
+    run = _run(DEPLOY, "deploy", START)
+    assert run.lstrip().startswith("umask 077")
+    assert "/dev/null" not in run
+    assert 'out="$work/' in run
+    assert "python3 scripts/deploy_image.py error" in run
+    calls = [line for line in run.splitlines() if "doctl apps" in line]
+    assert len(calls) == 2
+    for line in calls:
+        assert "-o json" in line
+        assert '> "$out"' in line
+        assert "code=$?" in line
+
+
+def _start(
+    tmp_path: Path, change: str, stdout: str, code: int, umask: int = 0o022
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """Run the step's script as GitHub runs it, against a stub doctl.
+
+    The script starts with umask (a runner's default, 022, unless given),
+    whatever the test process's own umask is.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    doctl = bin_dir / "doctl"
+    doctl.write_text(STUB_DOCTL, encoding="utf-8")
+    doctl.chmod(0o755)
+    (bin_dir / "python3").symlink_to(sys.executable)
+    runner_temp = tmp_path / "runner"
+    (runner_temp / "deploy").mkdir(parents=True)
+    (runner_temp / "deploy" / "pinned.json").write_text("{}", encoding="utf-8")
+    script = tmp_path / "step.sh"
+    script.write_text(_run(DEPLOY, "deploy", START), encoding="utf-8")
+    canned = tmp_path / "stdout.txt"
+    canned.write_text(stdout, encoding="utf-8")
+    args = tmp_path / "args.txt"
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)],
+        cwd=BASE_DIR,
+        env={
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "RUNNER_TEMP": str(runner_temp),
+            "APP_ID": "00000000-0000-0000-0000-000000000000",
+            "CHANGE": change,
+            "STUB_STDOUT": str(canned),
+            "STUB_CODE": str(code),
+            "STUB_ARGS": str(args),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+        preexec_fn=lambda: os.umask(umask),
+    )
+    return result, args.read_text(encoding="utf-8").splitlines()
+
+
+EXPECTED_CALL = {
+    "changed": ["apps", "update", "00000000-0000-0000-0000-000000000000"],
+    "unchanged": ["apps", "create-deployment", "00000000-0000-0000-0000-000000000000"],
+}
+
+
+@pytest.mark.parametrize("change", ["changed", "unchanged"])
+def test_a_failed_start_shows_doctls_error(tmp_path: Path, change: str) -> None:
+    result, argv = _start(tmp_path, change, json.dumps(DOCTL_ERROR) + "\n", 1)
+
+    assert result.returncode == 1
+    detail = DOCTL_ERROR["errors"][0]["detail"]
+    assert result.stdout == f"::error::doctl: {detail}\n"
+    assert argv[:3] == EXPECTED_CALL[change]
+    assert ("--update-sources" in argv) is (change == "changed")
+    assert argv[-2:] == ["-o", "json"]
+
+
+@pytest.mark.parametrize("change", ["changed", "unchanged"])
+def test_a_failed_start_never_prints_other_output(tmp_path: Path, change: str) -> None:
+    result, _ = _start(tmp_path, change, json.dumps(DOCTL_APP) + "\n", 2)
+
+    assert result.returncode == 2
+    assert result.stdout == "::error::doctl: doctl gave no error message\n"
+    for marker in MARKERS:
+        assert marker not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("change", ["changed", "unchanged"])
+def test_a_started_deployment_prints_nothing(tmp_path: Path, change: str) -> None:
+    result, argv = _start(tmp_path, change, json.dumps(DOCTL_APP) + "\n", 0)
+
+    assert result.returncode == 0
+    assert result.stdout == ""
+    assert result.stderr == ""
+    assert argv[:3] == EXPECTED_CALL[change]
+
+
+@pytest.mark.parametrize("change", ["changed", "unchanged"])
+@pytest.mark.parametrize("code", [0, 1])
+def test_doctls_output_file_is_private(tmp_path: Path, change: str, code: int) -> None:
+    # Started with an open umask, so only the step's own umask keeps it private.
+    _start(tmp_path, change, json.dumps(DOCTL_ERROR), code, umask=0o000)
+
+    files = list((tmp_path / "runner" / "deploy").iterdir())
+    written = [path for path in files if path.name != "pinned.json"]
+    assert len(written) == 1
+    assert written[0].stat().st_mode & 0o077 == 0

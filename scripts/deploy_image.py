@@ -8,7 +8,7 @@ run it with:
     uv run python scripts/deploy_image.py pin --digest sha256:<64 hex> \\
         --output pinned.json .do/production.yaml
 
-Two subcommands:
+Three subcommands:
 
 - `pin --digest D --output OUT SPEC`: reads an app spec (JSON, or YAML
   for a `.yaml` or `.yml` path, which needs PyYAML) and sets every
@@ -23,13 +23,21 @@ Two subcommands:
   deployments not in BEFORE whose spec pins every backend component to D,
   it takes the newest (by `created_at` as a time; a missing or unreadable
   time counts as oldest) and prints its id and phase.
+- `error OUTPUT`: reads what a failed `doctl ... -o json` wrote to
+  stdout and prints each `errors[].detail` on its own line (#471), each
+  made one line, and a detail holding an encrypted value (`EV[`)
+  withheld. Anything else in the file is never printed: output that is
+  not doctl's error shape (a successful update prints the live spec)
+  prints only `doctl gave no error message`. It always exits 0; the
+  workflow step decides the exit.
 
-Exit codes: 0 for `pin` done or a deployment ACTIVE; 1 for a deployment
-that ended ERROR, CANCELED, or SUPERSEDED; 2 while the deployment is
-pending or not there yet; 3 for bad input (an argument, a file, or a
-spec). Usage errors exit 3 too, so a wait loop never reads them as
-pending. Messages name files by path, but never echo a spec's contents,
-a malformed digest's value, or any environment value.
+Exit codes: 0 for `pin` done, any `error`, or a deployment ACTIVE; 1
+for a deployment that ended ERROR, CANCELED, or SUPERSEDED; 2 while the
+deployment is pending or not there yet; 3 for bad input (an argument, a
+file, or a spec; `error` reads a bad file as no message). Usage errors
+exit 3 too, so a wait loop never reads them as pending. Messages name
+files by path, but never echo a spec's contents, a malformed digest's
+value, or any environment value.
 """
 
 from __future__ import annotations
@@ -58,6 +66,10 @@ EXIT_FAILED = 1
 EXIT_PENDING = 2
 EXIT_INPUT = 3
 FAILED_PHASES = frozenset({"ERROR", "CANCELED", "SUPERSEDED"})
+NO_ERROR_MESSAGE = "doctl gave no error message"
+WITHHELD_MESSAGE = "an error message was withheld: it may hold an encrypted value"
+# App Platform's mark on an encrypted value in a spec.
+ENCRYPTED_MARK = "EV["
 
 
 class DeployError(Exception):
@@ -202,6 +214,35 @@ def known_ids(data: object) -> set[str]:
     return ids
 
 
+def _one_line(text: str) -> str:
+    """Collapse every run of whitespace and unprintable characters to one space.
+
+    So a detail can never start a new line, or a workflow command.
+    """
+    printable = "".join(ch if ch.isprintable() else " " for ch in text)
+    return " ".join(printable.split())
+
+
+def error_messages(data: object) -> list[str]:
+    """Return the messages to print for doctl's error output.
+
+    Only each `errors[].detail` string is used, made one line; a detail
+    holding an encrypted value is replaced by a fixed message. With no
+    usable detail, the one message is that doctl gave none.
+    """
+    messages: list[str] = []
+    errors = data.get("errors") if isinstance(data, dict) else None
+    for entry in errors if isinstance(errors, list) else []:
+        detail = entry.get("detail") if isinstance(entry, dict) else None
+        if not isinstance(detail, str):
+            continue
+        line = _one_line(detail)
+        if not line:
+            continue
+        messages.append(WITHHELD_MESSAGE if ENCRYPTED_MARK in line else line)
+    return messages or [NO_ERROR_MESSAGE]
+
+
 def _read(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8")
@@ -210,10 +251,14 @@ def _read(path: Path) -> str:
 
 
 def load_json(path: Path) -> object:
-    """Read a JSON file. The error never quotes its content."""
+    """Read a JSON file. The error never quotes its content.
+
+    JSON nested deeper than the recursion limit raises RecursionError,
+    not ValueError, and counts as not valid too.
+    """
     try:
         return json.loads(_read(path))
-    except ValueError:
+    except (ValueError, RecursionError):
         raise DeployError(f"{path} is not valid JSON") from None
 
 
@@ -256,6 +301,8 @@ def _parser() -> argparse.ArgumentParser:
     status.add_argument("--digest", required=True)
     status.add_argument("--known", required=True, type=Path)
     status.add_argument("deployments", type=Path)
+    error = commands.add_parser("error", help="print a failed doctl call's error")
+    error.add_argument("output", type=Path)
     return parser
 
 
@@ -281,6 +328,16 @@ def _status(args: argparse.Namespace) -> int:
     return exit_code(found)
 
 
+def _error(args: argparse.Namespace) -> int:
+    try:
+        data = load_json(args.output)
+    except DeployError:
+        data = None
+    for message in error_messages(data):
+        print(message)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         args = _parser().parse_args(argv)
@@ -289,6 +346,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "pin":
             return _pin(args)
+        if args.command == "error":
+            return _error(args)
         return _status(args)
     except DeployError as error:
         print(f"deploy_image: {error}", file=sys.stderr)
