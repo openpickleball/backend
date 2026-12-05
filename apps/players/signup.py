@@ -260,6 +260,28 @@ def stored_signup_details(account: "AbstractBaseUser") -> SignupDetails | None:
     )
 
 
+def readable_signup_details(account: "AbstractBaseUser") -> SignupDetails | None:
+    """The stored details, or None when there is no row or no key decrypts it.
+
+    An undecryptable row counts as absent; one warning names only the
+    Account's row id and the error class (#476 review).
+    """
+    try:
+        return stored_signup_details(account)
+    except DecryptionError as error:
+        logger.warning(
+            "Could not read the signup hold of Account %s (%s).",
+            account.pk,
+            type(error).__name__,
+        )
+        return None
+
+
+def has_signup_hold(account: "AbstractBaseUser") -> bool:
+    """Whether a row is stored for ``account``, without decrypting it."""
+    return SignupHold.objects.filter(account_id=account.pk).exists()
+
+
 def signup_password_stands(account: "AbstractBaseUser") -> bool:
     """Whether ``account``'s password is still the one set at signup.
 

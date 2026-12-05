@@ -117,11 +117,12 @@ from apps.players.signup import (
     NewProfile,
     delete_signup_hold,
     drop_signup_details,
+    has_signup_hold,
     is_signup_refused,
     peek_signup_details,
     profile_from_details,
+    readable_signup_details,
     refuse_signup,
-    stored_signup_details,
 )
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType, normalize
@@ -671,7 +672,13 @@ def _refuse(request: HttpRequest, session: SessionBase) -> NinjaValidationError:
 
 @me_router.post(
     "/player",
-    response={200: MyPlayerOut, 201: MyPlayerOut, 403: ErrorResponse},
+    response={
+        200: MyPlayerOut,
+        201: MyPlayerOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        422: ErrorResponse,
+    },
     operation_id="create_my_player",
 )
 def create_my_player(
@@ -682,8 +689,10 @@ def create_my_player(
     The Account's own email address must be verified (403 otherwise). 201
     with the new Player. An Account has one Player: when it already has
     one, the answer is 200 with that Player, and only ``home_club``, when
-    sent, changes, as PATCH changes it; every other value in the body is
-    ignored (ADR 0093). Verifying the login address usually makes the
+    sent, changes, as PATCH changes it (a bad code is PATCH's 422, and an
+    Account deactivated meanwhile gets 404); every other value in the body
+    is never applied, though the body still gets the schema's checks
+    first, so a malformed field is a 422 (ADR 0093). Verifying the login address usually makes the
     Player already. Otherwise the values come from the details stored at
     signup (``GET /api/v1/me/signup-details``) when the body sends no
     profile field, which confirms them; a body with profile fields
@@ -715,12 +724,12 @@ def create_my_player(
     # The stored row first (#476, ADR 0093): an empty body (no profile
     # field) confirms it, a body with profile fields replaces it. Without
     # a row, the session hold of a signup from before it, then the body.
-    held = stored_signup_details(account)
-    if held is not None:
-        if _sends_profile(payload):
-            held = None
+    # An undecryptable row counts as absent; it is still deleted once the
+    # Player exists.
+    if _sends_profile(payload) and has_signup_hold(account):
+        held = None
     else:
-        held = peek_signup_details(session, account)
+        held = readable_signup_details(account) or peek_signup_details(session, account)
     if held:
         profile = profile_from_details(held)
     else:
@@ -802,7 +811,9 @@ def get_my_signup_details(request: HttpRequest) -> SignupDetailsOut:
     """
     account = request_account(request)
     details = (
-        stored_signup_details(account) if has_verified_login_address(account) else None
+        readable_signup_details(account)
+        if has_verified_login_address(account)
+        else None
     )
     if details is None:
         raise HttpError(404, SIGNUP_DETAILS_NOT_FOUND_MESSAGE)
