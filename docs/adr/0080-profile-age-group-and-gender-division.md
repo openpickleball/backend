@@ -4,6 +4,7 @@
 - Date: 2026-11-29
 - Amends: [ADR 0009](0009-personal-data.md)
 - Amended by: issue #404, 2026-11-29 (the first band is `18+`, so an 18-year-old shows one, by the maintainer's decision)
+- Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: another Account gets a player's doubles category ratings, and their history rows, only while `gender_division_visibility` shows it the division)
 
 This answers issue #404.
 

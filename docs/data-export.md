@@ -16,7 +16,7 @@ One JSON object. Times are ISO 8601 in UTC. Dates are `YYYY-MM-DD`. Records go b
 
 | Key | What it holds |
 | --- | --- |
-| `format_version` | `"1"`. A change that is not backward compatible gets a new version. |
+| `format_version` | `"2"` (`"1"` before ADR 0097 removed three keys from `profile.privacy`). A change that is not backward compatible gets a new version. |
 | `generated_at` | When the file was built. |
 | `account` | `email`, `date_joined`, `last_login`, `is_active`, `is_staff`, `is_superuser`, `groups` (names), `permissions` (`app_label.codename`). |
 | `email_addresses` | Each address on the Account: `email`, `verified`, `primary`. |
