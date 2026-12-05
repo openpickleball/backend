@@ -65,6 +65,11 @@ refusal the same 404 as an unknown or malformed code.
 Every rating comes with its reliability and ``demonstration: true``
 (``apps.ratings.schemas``).
 
+Each of these five reads, like the profile and the match history, takes
+``view_as=signed_in``: with the caller's own Player's code, it answers as
+it answers another signed-in Account that played none of the matches,
+through the same code (``apps.players.preview``, #440).
+
 Player rankings (``list_rankings``, on ``rankings_router``, issue #259,
 ADR 0074, and #322, ADR 0077) list the established ratings in one rating
 format, best first, optionally in one region and city. Every candidate
@@ -132,6 +137,7 @@ from apps.matches.submission_format import PlatformPlayerId
 from apps.partners.auth import PartnerAuth, partner_application
 from apps.partners.scopes import Scope
 from apps.players.models import Player
+from apps.players.preview import VIEW_AS_DESCRIPTION, ViewAs, read_viewer
 from apps.players.sharing import (
     rating_history_shared_with_partners,
     ratings_shared_with_partners,
@@ -227,6 +233,8 @@ class RankingThrottle(FixedWindowThrottle):
 
 
 PlayerCode = Annotated[str, PublicCodePath(CodeType.PLAYER)]
+# A player read's preview option (``apps.players.preview``).
+_VIEW_AS_QUERY = QueryParam(None, description=VIEW_AS_DESCRIPTION)
 
 
 @router.get(
@@ -234,7 +242,9 @@ PlayerCode = Annotated[str, PublicCodePath(CodeType.PLAYER)]
     response={200: PlayerRatingsOut, 404: ErrorResponse},
     operation_id="get_player_ratings",
 )
-def get_player_ratings(request: HttpRequest, code: PlayerCode) -> PlayerRatingsOut:
+def get_player_ratings(
+    request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
+) -> PlayerRatingsOut:
     """A player's current Ratings, one per rating format the player has.
 
     Every signed-in player sees them, players aged 13 to 17 included.
@@ -251,9 +261,10 @@ def get_player_ratings(request: HttpRequest, code: PlayerCode) -> PlayerRatingsO
     sees both; anyone else sees them only on the singles and doubles
     ratings, and gets null on mixed, men's, and women's doubles. An
     unknown or malformed code and a player whose Account is inactive get
-    the same 404.
+    the same 404. With ``view_as=signed_in``, the player sees their own
+    ratings as another signed-in player sees them.
     """
-    viewer = request_account(request)
+    viewer = read_viewer(request_account(request), code, view_as)
     player = get_by_public_code(
         Player.objects.select_related("account", "privacy"), code
     )
@@ -281,7 +292,7 @@ def get_player_ratings(request: HttpRequest, code: PlayerCode) -> PlayerRatingsO
 )
 @paginate(RatingHistoryPagination)
 def list_player_rating_history(
-    request: HttpRequest, code: PlayerCode
+    request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
 ) -> QuerySet[RatingHistory]:
     """Every change to a player's ratings you may see, newest first: every
     format for the player, and for anyone else singles and doubles, plus
@@ -305,8 +316,11 @@ def list_player_rating_history(
     opponent's Account is active; otherwise it is null. A doubles match's
     code is never shown to anyone else, since its rating format names the
     players' gender divisions. A replay or removed row names neither.
+
+    With ``view_as=signed_in``, the player sees their own history as
+    another signed-in player sees it.
     """
-    viewer = request_account(request)
+    viewer = read_viewer(request_account(request), code, view_as)
     player = get_by_public_code(
         Player.objects.select_related("account", "privacy"), code
     )
@@ -381,7 +395,9 @@ def _visible_match(player: Player, viewer: "_User") -> Combinable:
     response={200: PlayerStatsOut, 404: ErrorResponse},
     operation_id="get_player_stats",
 )
-def get_player_stats(request: HttpRequest, code: PlayerCode) -> PlayerStatsOut:
+def get_player_stats(
+    request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
+) -> PlayerStatsOut:
     """A player's stats in each rating format, from counted matches only.
 
     Matches, wins, losses, games, and points, with points per game and the
@@ -398,9 +414,10 @@ def get_player_stats(request: HttpRequest, code: PlayerCode) -> PlayerStatsOut:
     is signed-in players, and gets 404, as for an unknown code, when it is
     private or the player's Account is inactive. They get singles and
     overall doubles only, since mixed, men's, and women's doubles name the
-    players' gender divisions.
+    players' gender divisions. With ``view_as=signed_in``, the player sees
+    their own stats as another signed-in player sees them.
     """
-    viewer = request_account(request)
+    viewer = read_viewer(request_account(request), code, view_as)
     player = get_by_public_code(
         Player.objects.select_related("account", "privacy"), code
     )
@@ -432,7 +449,7 @@ def _records_shown(player: Player, viewer: "_User") -> bool:
     operation_id="list_player_partner_stats",
 )
 def list_player_partner_stats(
-    request: HttpRequest, code: PlayerCode
+    request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
 ) -> PlayerPartnerStatsOut:
     """A player's record with each partner, from counted doubles matches.
 
@@ -444,9 +461,10 @@ def list_player_partner_stats(
     The player always sees their own. Anyone else signed in sees them only
     when the player's stats setting is signed-in players, and gets 404, as
     for an unknown code, otherwise or when the player's Account is
-    inactive.
+    inactive. With ``view_as=signed_in``, the player sees their own as
+    another signed-in player sees them.
     """
-    viewer = request_account(request)
+    viewer = read_viewer(request_account(request), code, view_as)
     player = get_by_public_code(
         Player.objects.select_related("account", "privacy"), code
     )
@@ -466,7 +484,10 @@ def list_player_partner_stats(
     operation_id="get_player_head_to_head",
 )
 def get_player_head_to_head(
-    request: HttpRequest, code: PlayerCode, opponent_code: PlayerCode
+    request: HttpRequest,
+    code: PlayerCode,
+    opponent_code: PlayerCode,
+    view_as: ViewAs | None = _VIEW_AS_QUERY,
 ) -> HeadToHeadOut:
     """A player's record against one opponent, from the player's side.
 
@@ -477,8 +498,11 @@ def get_player_head_to_head(
     other one's Account is active. Anyone else signed in sees it only when
     both players' stats settings are signed-in players. Every other case,
     and an unknown or malformed code, gets the same 404.
+
+    With ``view_as=signed_in`` and ``code`` the caller's own player, the
+    caller sees the record as another signed-in player sees it.
     """
-    viewer = request_account(request)
+    viewer = read_viewer(request_account(request), code, view_as)
     players = Player.objects.select_related("account", "privacy")
     player = get_by_public_code(players, code)
     opponent = get_by_public_code(players, opponent_code)

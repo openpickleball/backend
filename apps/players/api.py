@@ -64,6 +64,11 @@ refuses the birth year and month and the gender division: they are set
 once, when the Player is created (ADR 0023). It refuses the display name
 and the legal name too: they are built from the names given at signup,
 and the player chooses only ``privacy.name_format`` (ADR 0062).
+
+The profile and the match history take ``view_as=signed_in``: with the
+caller's own Player's code, each answers as it answers another signed-in
+Account that played none of the matches, through the same code
+(``apps.players.preview``, #440).
 """
 
 import contextlib
@@ -80,6 +85,7 @@ from ninja import Field, Query, Router, Schema, Status
 from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
 from ninja.pagination import paginate
+from ninja.params.functions import Query as QueryParam
 from pydantic import BeforeValidator
 from pydantic_core import PydanticCustomError
 
@@ -89,6 +95,7 @@ from apps.clubs.models import Club
 from apps.matches.api import request_account
 from apps.matches.models import Match, MatchStatus, RatingFormat
 from apps.matches.pagination import (
+    READ_VIEWER_ATTRIBUTE,
     MatchHistoryPagination,
 )
 from apps.matches.schemas import MatchOut, with_match_details
@@ -99,6 +106,7 @@ from apps.players.models import (
     Player,
     Visibility,
 )
+from apps.players.preview import VIEW_AS_DESCRIPTION, ViewAs, read_viewer
 from apps.players.schemas import (
     MyPlayerOut,
     PlayerCreateIn,
@@ -150,6 +158,8 @@ router = Router(tags=["players"], auth=account_auth, throttle=account_throttle)
 me_router = Router(tags=["players"], auth=account_auth, throttle=account_throttle)
 
 PlayerCode = Annotated[str, PublicCodePath(CodeType.PLAYER)]
+# A player read's preview option (``apps.players.preview``).
+_VIEW_AS_QUERY = QueryParam(None, description=VIEW_AS_DESCRIPTION)
 
 SEARCH_MIN_LENGTH = 3
 SEARCH_MAX_LENGTH = 64
@@ -190,14 +200,19 @@ _REFUSED_CATEGORIES = frozenset({"Cc", "Cs"})
     operation_id="list_player_matches",
 )
 @paginate(MatchHistoryPagination)
-def list_player_matches(request: HttpRequest, code: PlayerCode) -> QuerySet[Match]:
+def list_player_matches(
+    request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
+) -> QuerySet[Match]:
     """The matches a player played, newest first.
 
     The player sees every status. Anyone else signed in sees confirmed
     matches only, and gets 404, as for an unknown code, when the player's
-    Account is inactive.
+    Account is inactive. With ``view_as=signed_in``, the player sees their
+    own list as another signed-in player sees it.
     """
-    viewer = request_account(request)
+    viewer = read_viewer(request_account(request), code, view_as)
+    # The page's matches are shown as this viewer too.
+    setattr(request, READ_VIEWER_ATTRIBUTE, viewer)
     player = get_by_public_code(
         Player.objects.select_related("account", "privacy"), code
     )
@@ -482,16 +497,19 @@ def search_players(
     response={200: PlayerProfileOut, 404: ErrorResponse},
     operation_id="get_player",
 )
-def get_player(request: HttpRequest, code: PlayerCode) -> PlayerProfileOut:
+def get_player(
+    request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
+) -> PlayerProfileOut:
     """A player's OPEN Code and display name, and their city and region,
     home club, gender division, and age group when the player's privacy
     settings let the viewer see them. The age group is never shown before
     19, and the age never is.
 
     A player whose Account is inactive gets the same 404 as an unknown or
-    malformed code.
+    malformed code. With ``view_as=signed_in``, the player sees their own
+    profile as another signed-in player sees it.
     """
-    viewer = request_account(request)
+    viewer = read_viewer(request_account(request), code, view_as)
     player = get_by_public_code(
         Player.objects.select_related("account", "privacy", "home_club"), code
     )

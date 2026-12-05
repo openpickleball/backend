@@ -7043,6 +7043,14 @@
         "title": "VerificationRequestStatus",
         "type": "string"
       },
+      "ViewAs": {
+        "description": "Whom a read answers as, in place of the caller.",
+        "enum": [
+          "signed_in"
+        ],
+        "title": "ViewAs",
+        "type": "string"
+      },
       "Visibility": {
         "description": "Who may see a profile detail. ``PRIVATE`` is the most restrictive.",
         "enum": [
@@ -16197,7 +16205,7 @@
     },
     "/api/v1/players/{code}": {
       "get": {
-        "description": "A player's OPEN Code and display name, and their city and region,\nhome club, gender division, and age group when the player's privacy\nsettings let the viewer see them. The age group is never shown before\n19, and the age never is.\n\nA player whose Account is inactive gets the same 404 as an unknown or\nmalformed code.",
+        "description": "A player's OPEN Code and display name, and their city and region,\nhome club, gender division, and age group when the player's privacy\nsettings let the viewer see them. The age group is never shown before\n19, and the age never is.\n\nA player whose Account is inactive gets the same 404 as an unknown or\nmalformed code. With ``view_as=signed_in``, the player sees their own\nprofile as another signed-in player sees it.",
         "operationId": "get_player",
         "parameters": [
           {
@@ -16217,6 +16225,23 @@
               ],
               "title": "Code",
               "type": "string"
+            }
+          },
+          {
+            "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as.",
+            "in": "query",
+            "name": "view_as",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ViewAs"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as."
             }
           }
         ],
@@ -16307,7 +16332,7 @@
     },
     "/api/v1/players/{code}/matches": {
       "get": {
-        "description": "The matches a player played, newest first.\n\nThe player sees every status. Anyone else signed in sees confirmed\nmatches only, and gets 404, as for an unknown code, when the player's\nAccount is inactive.",
+        "description": "The matches a player played, newest first.\n\nThe player sees every status. Anyone else signed in sees confirmed\nmatches only, and gets 404, as for an unknown code, when the player's\nAccount is inactive. With ``view_as=signed_in``, the player sees their\nown list as another signed-in player sees it.",
         "operationId": "list_player_matches",
         "parameters": [
           {
@@ -16327,6 +16352,23 @@
               ],
               "title": "Code",
               "type": "string"
+            }
+          },
+          {
+            "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as.",
+            "in": "query",
+            "name": "view_as",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ViewAs"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as."
             }
           },
           {
@@ -16441,7 +16483,7 @@
     },
     "/api/v1/players/{code}/rating-history": {
       "get": {
-        "description": "Every change to a player's ratings you may see, newest first: every\nformat for the player, and for anyone else singles and doubles, plus\nthe doubles categories while the gender division is shown to them.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nA rating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Every rating is a demonstration rating while the engine is a\ndemonstration package. Every signed-in player sees it, players aged 13\nto 17 included; a player whose Account is inactive gets 404, as for an\nunknown code. Anyone else gets the changes in mixed, men's, and women's\ndoubles only while the player's gender division setting shows them the\ndivision, since those formats name it; otherwise only singles and\ndoubles, and the count leaves the others out.\n\nA live update names the match behind it and the change it made. The\nplayer always sees the match code. Anyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nopponent's Account is active; otherwise it is null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.",
+        "description": "Every change to a player's ratings you may see, newest first: every\nformat for the player, and for anyone else singles and doubles, plus\nthe doubles categories while the gender division is shown to them.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nA rating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Every rating is a demonstration rating while the engine is a\ndemonstration package. Every signed-in player sees it, players aged 13\nto 17 included; a player whose Account is inactive gets 404, as for an\nunknown code. Anyone else gets the changes in mixed, men's, and women's\ndoubles only while the player's gender division setting shows them the\ndivision, since those formats name it; otherwise only singles and\ndoubles, and the count leaves the others out.\n\nA live update names the match behind it and the change it made. The\nplayer always sees the match code. Anyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nopponent's Account is active; otherwise it is null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.\n\nWith ``view_as=signed_in``, the player sees their own history as\nanother signed-in player sees it.",
         "operationId": "list_player_rating_history",
         "parameters": [
           {
@@ -16461,6 +16503,23 @@
               ],
               "title": "Code",
               "type": "string"
+            }
+          },
+          {
+            "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as.",
+            "in": "query",
+            "name": "view_as",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ViewAs"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as."
             }
           },
           {
@@ -16575,7 +16634,7 @@
     },
     "/api/v1/players/{code}/ratings": {
       "get": {
-        "description": "A player's current Ratings, one per rating format the player has.\n\nEvery signed-in player sees them, players aged 13 to 17 included.\nAnyone else gets the mixed, men's, and women's doubles ratings only\nwhile the player's gender division setting shows them the division,\nsince those formats name it; otherwise only singles and doubles.\nEach rating comes with its reliability: the OPEN\nstandard requires any app that shows an OPEN rating to show its\nreliability next to it. A rating that is not established is shown as\nprovisional. Confirmed self-reported matches count, but less than\nmatches from an organized event. Every rating is a demonstration rating while\nthe engine is a demonstration package. Each rating also gives how many\nmatches it rests on and the date of the latest one: the player always\nsees both; anyone else sees them only on the singles and doubles\nratings, and gets null on mixed, men's, and women's doubles. An\nunknown or malformed code and a player whose Account is inactive get\nthe same 404.",
+        "description": "A player's current Ratings, one per rating format the player has.\n\nEvery signed-in player sees them, players aged 13 to 17 included.\nAnyone else gets the mixed, men's, and women's doubles ratings only\nwhile the player's gender division setting shows them the division,\nsince those formats name it; otherwise only singles and doubles.\nEach rating comes with its reliability: the OPEN\nstandard requires any app that shows an OPEN rating to show its\nreliability next to it. A rating that is not established is shown as\nprovisional. Confirmed self-reported matches count, but less than\nmatches from an organized event. Every rating is a demonstration rating while\nthe engine is a demonstration package. Each rating also gives how many\nmatches it rests on and the date of the latest one: the player always\nsees both; anyone else sees them only on the singles and doubles\nratings, and gets null on mixed, men's, and women's doubles. An\nunknown or malformed code and a player whose Account is inactive get\nthe same 404. With ``view_as=signed_in``, the player sees their own\nratings as another signed-in player sees them.",
         "operationId": "get_player_ratings",
         "parameters": [
           {
@@ -16595,6 +16654,23 @@
               ],
               "title": "Code",
               "type": "string"
+            }
+          },
+          {
+            "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as.",
+            "in": "query",
+            "name": "view_as",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ViewAs"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as."
             }
           }
         ],
@@ -16685,7 +16761,7 @@
     },
     "/api/v1/players/{code}/stats": {
       "get": {
-        "description": "A player's stats in each rating format, from counted matches only.\n\nMatches, wins, losses, games, and points, with points per game and the\nshare of points won, plus the mean current rating of the player's\npartners and opponents in doubles formats, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. A doubles match counts under its own rating format and under\noverall doubles. Only ratings the viewer may see go into a mean.\n\nThe player always sees their own stats, in every rating format.\nAnyone else signed in sees them only when the player's stats setting\nis signed-in players, and gets 404, as for an unknown code, when it is\nprivate or the player's Account is inactive. They get singles and\noverall doubles only, since mixed, men's, and women's doubles name the\nplayers' gender divisions.",
+        "description": "A player's stats in each rating format, from counted matches only.\n\nMatches, wins, losses, games, and points, with points per game and the\nshare of points won, plus the mean current rating of the player's\npartners and opponents in doubles formats, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. A doubles match counts under its own rating format and under\noverall doubles. Only ratings the viewer may see go into a mean.\n\nThe player always sees their own stats, in every rating format.\nAnyone else signed in sees them only when the player's stats setting\nis signed-in players, and gets 404, as for an unknown code, when it is\nprivate or the player's Account is inactive. They get singles and\noverall doubles only, since mixed, men's, and women's doubles name the\nplayers' gender divisions. With ``view_as=signed_in``, the player sees\ntheir own stats as another signed-in player sees them.",
         "operationId": "get_player_stats",
         "parameters": [
           {
@@ -16705,6 +16781,23 @@
               ],
               "title": "Code",
               "type": "string"
+            }
+          },
+          {
+            "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as.",
+            "in": "query",
+            "name": "view_as",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ViewAs"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as."
             }
           }
         ],
@@ -16795,7 +16888,7 @@
     },
     "/api/v1/players/{code}/stats/head-to-head/{opponent_code}": {
       "get": {
-        "description": "A player's record against one opponent, from the player's side.\n\nCounted matches where the two were on opposite teams: overall, in\nsingles, and in doubles, whatever each doubles match's rating format.\n\nEither of the two players sees it whatever their settings, while the\nother one's Account is active. Anyone else signed in sees it only when\nboth players' stats settings are signed-in players. Every other case,\nand an unknown or malformed code, gets the same 404.",
+        "description": "A player's record against one opponent, from the player's side.\n\nCounted matches where the two were on opposite teams: overall, in\nsingles, and in doubles, whatever each doubles match's rating format.\n\nEither of the two players sees it whatever their settings, while the\nother one's Account is active. Anyone else signed in sees it only when\nboth players' stats settings are signed-in players. Every other case,\nand an unknown or malformed code, gets the same 404.\n\nWith ``view_as=signed_in`` and ``code`` the caller's own player, the\ncaller sees the record as another signed-in player sees it.",
         "operationId": "get_player_head_to_head",
         "parameters": [
           {
@@ -16834,6 +16927,23 @@
               ],
               "title": "Opponent Code",
               "type": "string"
+            }
+          },
+          {
+            "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as.",
+            "in": "query",
+            "name": "view_as",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ViewAs"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as."
             }
           }
         ],
@@ -16924,7 +17034,7 @@
     },
     "/api/v1/players/{code}/stats/partners": {
       "get": {
-        "description": "A player's record with each partner, from counted doubles matches.\n\nMatches played, won, and lost together, with every doubles match\ncounted whatever its rating format. Most matches first, then most\nwins, then by the partner's OPEN Code. Every partner whose Account is\ninactive is merged into one Private player item with no code, last.\n\nThe player always sees their own. Anyone else signed in sees them only\nwhen the player's stats setting is signed-in players, and gets 404, as\nfor an unknown code, otherwise or when the player's Account is\ninactive.",
+        "description": "A player's record with each partner, from counted doubles matches.\n\nMatches played, won, and lost together, with every doubles match\ncounted whatever its rating format. Most matches first, then most\nwins, then by the partner's OPEN Code. Every partner whose Account is\ninactive is merged into one Private player item with no code, last.\n\nThe player always sees their own. Anyone else signed in sees them only\nwhen the player's stats setting is signed-in players, and gets 404, as\nfor an unknown code, otherwise or when the player's Account is\ninactive. With ``view_as=signed_in``, the player sees their own as\nanother signed-in player sees them.",
         "operationId": "list_player_partner_stats",
         "parameters": [
           {
@@ -16944,6 +17054,23 @@
               ],
               "title": "Code",
               "type": "string"
+            }
+          },
+          {
+            "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as.",
+            "in": "query",
+            "name": "view_as",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ViewAs"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Preview your own player as other players see it. With signed_in, the answer is what another signed-in player who played none of your matches gets. Only for your own player's code: any other code gets 422 on view_as."
             }
           }
         ],
