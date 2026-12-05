@@ -11,8 +11,10 @@ gets the check's name and the exception class only, never its text
 (driver and broker errors name hosts and ports), as ``config/health.py``
 does. Database checks run each in their own transaction with a
 ``SET LOCAL statement_timeout``, so a slow query fails only its check.
-The broker calls use short socket timeouts and no connection retries,
-and the worker inspection waits at most ``INSPECT_TIMEOUT_SECONDS``.
+The broker calls use short socket timeouts and no kombu connection
+retries; a refused or reset connection is retried once at once (the broker
+transport's retry, ``config/valkey_transport.py``), a timeout never. The
+worker inspection waits at most ``INSPECT_TIMEOUT_SECONDS``.
 The worker heartbeat (#66) is read from the cache, where the
 ``config.heartbeat`` task stores it every 5 minutes.
 """
@@ -295,7 +297,10 @@ def _queue_names() -> tuple[str, ...]:
 
 def _broker_connection() -> Connection:
     """A broker connection that gives up fast: short socket timeouts and no
-    connection retries. The settings' transport options still apply."""
+    kombu connection retries. The settings' transport and its options still
+    apply, so a refused or reset connection is retried once at once (on the
+    sync pool) and a timeout never is: each call still gives up within
+    about ``BROKER_TIMEOUT_SECONDS``."""
     conn: Connection = celery_app.connection_for_read(
         connect_timeout=BROKER_TIMEOUT_SECONDS,
         transport_options={

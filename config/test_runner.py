@@ -59,6 +59,7 @@ _TEST_OVERRIDES: dict[str, Any] = {
     "CELERY_TASK_ALWAYS_EAGER": True,
     "CELERY_TASK_EAGER_PROPAGATES": True,
     "CELERY_BROKER_URL": "memory://",
+    "CELERY_BROKER_TRANSPORT": "memory",
     "STORAGES": {
         "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
         "staticfiles": {

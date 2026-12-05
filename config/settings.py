@@ -30,11 +30,9 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from csp.constants import NONE, SELF
 from django.core.exceptions import ImproperlyConfigured
 from kombu import Queue
-from redis.backoff import NoBackoff
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.retry import Retry
 
 from apps.partners.scopes import SCOPE_DESCRIPTIONS
+from config.valkey_transport import connection_retry
 
 # Let generic Django classes, such as UserAdmin[User], be subscripted at
 # runtime, as the type stubs expect.
@@ -1213,13 +1211,14 @@ CACHES = {
             "socket_timeout": 5,
             # See VALKEY_HEALTH_CHECK_INTERVAL. A failed PING raises unless
             # the connection has a retry, so the check alone does not help.
-            # The retry is once, at once, on a connection error only. A
+            # The retry is once, at once, on a connection error only, the
+            # same as the broker's sync pool (config/valkey_transport.py). A
             # timeout is not retried, so a hung Valkey still fails after one
             # socket timeout. A command whose reply was lost may be sent
             # again: an INCR in a throttle can count twice, which fails
             # closed.
             "health_check_interval": VALKEY_HEALTH_CHECK_INTERVAL,
-            "retry": Retry(NoBackoff(), 1, supported_errors=(RedisConnectionError,)),
+            "retry": connection_retry(),
         },
     },
 }
@@ -1282,17 +1281,24 @@ CELERY_TASK_TIME_LIMIT = 360
 # like the cache, so a .delay() cannot hang on an unreachable broker. The
 # redis transport reads the connect timeout only from these options. The
 # health check is kombu's default, set here so it stays equal to the
-# cache's (see VALKEY_HEALTH_CHECK_INTERVAL). Unlike the cache, the broker
-# gets no redis-py retry. Never set retry_on_timeout here, the only retry
-# option kombu passes to redis-py: redis-py would reconnect under a
-# worker's BRPOP without kombu knowing, and a popped task message would be
-# lost. A publish on a dropped connection recovers through kombu's own
-# publish retry instead.
+# cache's (see VALKEY_HEALTH_CHECK_INTERVAL). Never set retry_on_timeout
+# here, the only retry option kombu passes to redis-py: it would apply to
+# every connection, and on a worker's BRPOP connection redis-py would
+# reconnect without kombu knowing and lose a popped task.
 CELERY_BROKER_TRANSPORT_OPTIONS = {
     "visibility_timeout": 3600,
     "socket_connect_timeout": 5,
     "health_check_interval": VALKEY_HEALTH_CHECK_INTERVAL,
 }
+# kombu's Valkey transport with the retry split by pool (#468, see the
+# module): publishes, acks, and the worker's unacked writes retry once on a
+# connection error, like the cache, so a worker does not lose the task it
+# popped after an idle spell; BRPOP and pub/sub never retry. A timeout is
+# not retried, so connecting still fails after 5 seconds. A publish whose
+# reply was lost may be sent twice, and kombu no longer batches publishes;
+# tasks are already safe to run twice. TLS still comes from
+# CELERY_BROKER_USE_SSL. The test settings use the in-memory transport.
+CELERY_BROKER_TRANSPORT = "config.valkey_transport:Transport"
 # A worker that starts before the broker is reachable keeps retrying.
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 # Tasks go through the broker. The test settings run them eagerly instead.

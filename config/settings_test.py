@@ -34,6 +34,9 @@ CELERY_TASK_EAGER_PROPAGATES = True
 # And the broker is in memory, so even a test that turns eager mode off
 # never reaches the Valkey in a developer's .env (#373).
 CELERY_BROKER_URL = _test_runner._TEST_OVERRIDES["CELERY_BROKER_URL"]
+# Settings name OPEN's Valkey transport, which kombu would take over the
+# URL's scheme, so the test run names the in-memory one too.
+CELERY_BROKER_TRANSPORT = _test_runner._TEST_OVERRIDES["CELERY_BROKER_TRANSPORT"]
 
 # Settings store static files with hashed names from a manifest that
 # collectstatic writes. Tests use the plain storage, so no collectstatic.
