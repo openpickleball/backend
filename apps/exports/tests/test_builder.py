@@ -83,7 +83,7 @@ def test_an_account_with_no_player_still_builds() -> None:
 
     data = _json(build_export(account))
 
-    assert data["format_version"] == "1"
+    assert data["format_version"] == "2"
     assert data["account"]["email"] == account.email
     assert data["profile"] is None
     assert data["matches"] == []

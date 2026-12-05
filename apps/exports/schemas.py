@@ -30,7 +30,7 @@ from apps.matches.schemas import MatchOut
 from apps.players.schemas import MyPlayerOut
 from apps.ratings.schemas import RatingHistoryItemOut, RatingOut
 
-FORMAT_VERSION: Final = "1"
+FORMAT_VERSION: Final = "2"
 EXPORT_FILENAME: Final = "open-data-export.json"
 
 
@@ -402,7 +402,7 @@ class DataExportOut(Schema):
     its reliability and ``demonstration: true``.
     """
 
-    format_version: Literal["1"]
+    format_version: Literal["2"]
     generated_at: datetime
     account: ExportAccountOut
     email_addresses: list[ExportEmailAddressOut]
