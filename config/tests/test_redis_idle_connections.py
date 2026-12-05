@@ -161,8 +161,9 @@ def test_broker_pools_split_the_retry(case: str) -> None:
 
 @pytest.mark.parametrize("case", CASES)
 def test_operations_broker_connection_gives_up_fast(case: str) -> None:
-    # As its docstring says: 2 second socket timeouts, and only a refused
-    # or reset connection is retried, once, at once. A timeout never is.
+    # As its docstring says: 2 second socket timeouts, and a reset is
+    # retried once, at once, only on the sync pool's commands. The opening
+    # PING and reply reads (the async pool) never are, and no timeout is.
     values = _print(PRINT_BROKER_CHANNELS, CASES[case], "operations")
     channel = values["OPERATIONS"]
     assert isinstance(channel, dict)

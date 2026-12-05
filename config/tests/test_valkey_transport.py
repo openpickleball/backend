@@ -105,7 +105,8 @@ def channel() -> Iterator[Any]:
     channel.async_pool.connection_class = FakeConnection
     yield channel
     # Closing the channel restores delivered messages to the queue, on a new
-    # pool with redis-py's real connection. Nothing was delivered.
+    # pool with redis-py's real connection. Nothing real was delivered: the
+    # only tag is a made-up one, so it is dropped first.
     channel.qos._delivered.clear()
     conn.release()
 
