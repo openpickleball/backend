@@ -3,7 +3,7 @@ too (#124 review).
 
 The details held at signup live only until the Account's Player exists
 (ADR 0009, ADR 0017). When the Account already has one, a create
-answers 200 with it (#476, ADR 0093; before, a 409), and the hold for
+answers 200 with it (#476, ADR 0094; before, a 409), and the hold for
 that Account is removed then too, on both paths and on both headless
 clients. Made-up data only.
 """

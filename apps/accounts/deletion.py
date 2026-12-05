@@ -236,7 +236,7 @@ def delete_account(
         Authenticator.objects.filter(user_id=locked.pk).delete()
         AgreementAcceptance.objects.filter(account_id=locked.pk).delete()
         # The details kept from signup until the Player exists (#476,
-        # ADR 0093), on the kept-Account path too.
+        # ADR 0094), on the kept-Account path too.
         SignupHold.objects.filter(account_id=locked.pk).delete()
         _delete_oauth_rows(locked)
         _clear_application_contacts(locked)

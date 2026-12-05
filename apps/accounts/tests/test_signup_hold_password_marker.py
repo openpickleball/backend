@@ -1,5 +1,5 @@
 """Verification makes the Player only while the sign-up password stands
-(#476, ADR 0093).
+(#476, ADR 0094).
 
 Anyone can sign up with an address they do not own. The stored row keeps
 a marker of the Account's password at sign-up; a password reset or

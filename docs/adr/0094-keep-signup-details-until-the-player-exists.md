@@ -1,4 +1,4 @@
-# 0093. Keep signup details until the Player exists
+# 0094. Keep signup details until the Player exists
 
 - Status: Proposed
 - Date: 2026-12-05

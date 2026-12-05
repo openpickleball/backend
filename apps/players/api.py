@@ -42,7 +42,7 @@ month or gender division were removed shows neither.
 
 The signed-in Account's own Player is at /api/v1/me/player (``me_router``,
 issue #124). Verifying the login address usually makes it from the
-details stored at signup (ADR 0093). POST creates it, once per Account,
+details stored at signup (ADR 0094). POST creates it, once per Account,
 only for an Account whose own login address is verified, and answers 200
 with the existing Player when there is one (only a sent ``home_club``
 changes). The birth year and month, the gender division, the name, and
@@ -158,7 +158,7 @@ SEARCH_DAY_LIMIT = 300
 # Fixed text, never a submitted value.
 EMAIL_NOT_VERIFIED_MESSAGE = "Verify your email address before creating your player."
 # One answer for no stored details and an unverified login address
-# (#476, ADR 0093).
+# (#476, ADR 0094).
 SIGNUP_DETAILS_NOT_FOUND_MESSAGE = "No signup details are waiting for this account."
 # The create body's fields that replace the stored signup details.
 _PROFILE_FIELDS = (
@@ -627,7 +627,7 @@ def _save_token_session(request: HttpRequest, session: SessionBase) -> None:
 
 def _take_hold(request: HttpRequest, session: SessionBase, account: "_User") -> None:
     """Remove the signup details kept for ``account``: its stored row
-    (#476, ADR 0093) and its hold in ``session``.
+    (#476, ADR 0094) and its hold in ``session``.
 
     A hold the create could not use (the old shape, ADR 0070, or
     malformed) is removed too, so no plain-text value outlives the Player.
@@ -691,7 +691,7 @@ def create_my_player(
     sent, changes, as PATCH changes it (a bad code is PATCH's 422, and an
     Account deactivated meanwhile gets 404); every other value in the body
     is never applied, though the body still gets the schema's checks
-    first, so a malformed field is a 422 (ADR 0093). Verifying the login address usually makes the
+    first, so a malformed field is a 422 (ADR 0094). Verifying the login address usually makes the
     Player already. Otherwise the values come from the details stored at
     signup (``GET /api/v1/me/signup-details``) when the body sends no
     profile field (``{}``, or no body at all), which confirms them; a body with profile fields
@@ -722,7 +722,7 @@ def create_my_player(
     if is_signup_refused(session):
         # Never reads the body's age: the answer depends on nothing sent.
         raise _refuse(request, session)
-    # The stored row first (#476, ADR 0093): an empty body (no profile
+    # The stored row first (#476, ADR 0094): an empty body (no profile
     # field) confirms it, a body with profile fields replaces it. Without
     # a row, the session hold of a signup from before it, then the body.
     # An undecryptable row counts as absent; it is still deleted once the
@@ -766,7 +766,7 @@ def create_my_player(
 
 
 def _existing_player(account: "_User", payload: PlayerCreateIn) -> Status[MyPlayerOut]:
-    """200 with the Account's existing Player (#476, ADR 0093).
+    """200 with the Account's existing Player (#476, ADR 0094).
 
     Only ``home_club``, when sent, changes, through ``update_profile`` as
     PATCH changes it (an unknown or malformed code is the same 422). The
@@ -805,7 +805,7 @@ def get_my_signup_details(request: HttpRequest) -> SignupDetailsOut:
 
     They wait when verifying the login address made no Player: the
     password changed after signup, so the details may not be the
-    player's own (ADR 0093). The app shows them for the player to confirm
+    player's own (ADR 0094). The app shows them for the player to confirm
     (an empty ``POST /api/v1/me/player``) or replace (a create body with
     profile fields). 404, with one fixed message, when the Account's
     login address is not verified or no details wait.

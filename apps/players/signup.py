@@ -23,7 +23,7 @@ any held details and sets a flag. All three honor the flag
 (``is_signup_refused``), and logout keeps it.
 
 Signup also stores the details in a ``SignupHold`` row for the new
-Account (#476, ADR 0093), in the transaction that creates it. The row is
+Account (#476, ADR 0094), in the transaction that creates it. The row is
 the source of truth: verifying the login address creates the Player from
 it (``create_player_from_hold``), on any device, and the Player create
 endpoint reads it before the session hold. The session hold stays for
@@ -309,7 +309,7 @@ def create_player_from_hold(email_address: "EmailAddress") -> Player | None:
     """Create the Account's Player from its stored signup details.
 
     Called when an address is verified, inside that transaction (#476,
-    ADR 0093). Only a verified address that is the Account's login
+    ADR 0094). Only a verified address that is the Account's login
     (``User.email``) counts. An Account that already has a Player gets no
     second one, and its row is deleted. Without a row, or when the
     password is no longer the one set at signup
@@ -332,7 +332,7 @@ def create_player_from_hold(email_address: "EmailAddress") -> Player | None:
         return None
     if not signup_password_stands(account):
         # The password changed since signup, so the details may be a
-        # stranger's: the player confirms or replaces them (ADR 0093).
+        # stranger's: the player confirms or replaces them (ADR 0094).
         return None
     try:
         with transaction.atomic():
@@ -356,8 +356,9 @@ def create_player_from_hold(email_address: "EmailAddress") -> Player | None:
 def sweep_signup_holds() -> int:
     """Delete the rows stored more than ``SIGNUP_HOLD_DAYS`` ago.
 
-    An Account that never verified keeps its details that long, no longer
-    (#476, ADR 0093). Logs and returns the count only.
+    Every row goes 30 days after signup, whether or not the Account
+    verified, so no details are kept longer (#476, ADR 0094). Logs and
+    returns the count only.
     """
     cutoff = timezone.now() - timedelta(days=settings.SIGNUP_HOLD_DAYS)
     deleted, _ = SignupHold.objects.filter(created_at__lt=cutoff).delete()

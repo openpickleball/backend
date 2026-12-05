@@ -1,4 +1,4 @@
-"""The signup hold stored with a new Account (issue #476, ADR 0093).
+"""The signup hold stored with a new Account (issue #476, ADR 0094).
 
 Sign-up keeps its details in a ``players.SignupHold`` row until the Player
 exists, so a player never enters them twice. Made-up data only.

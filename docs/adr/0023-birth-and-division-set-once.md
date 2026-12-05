@@ -1,7 +1,7 @@
 # 0023. Birth year and month and gender division are set once
 
 - Status: Proposed
-- Amended by: [ADR 0093](0093-keep-signup-details-until-the-player-exists.md) (the set-once values may come from a `players.SignupHold` row when the login address is verified, and an existing Player's create answers 200 without changing them)
+- Amended by: [ADR 0094](0094-keep-signup-details-until-the-player-exists.md) (the set-once values may come from a `players.SignupHold` row when the login address is verified, and an existing Player's create answers 200 without changing them)
 - Date: 2026-11-23
 
 ## Context

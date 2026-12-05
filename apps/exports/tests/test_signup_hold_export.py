@@ -1,5 +1,5 @@
 """The data export holds the stored signup details while they exist (#476,
-ADR 0093). Made-up data only."""
+ADR 0094). Made-up data only."""
 
 import pytest
 

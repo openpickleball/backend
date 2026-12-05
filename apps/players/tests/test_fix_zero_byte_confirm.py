@@ -1,6 +1,6 @@
 """A create with no body at all confirms the stored details (#476 review).
 
-ADR 0093: a create with no profile field confirms the stored row. A
+ADR 0094: a create with no profile field confirms the stored row. A
 request that sends no body bytes is such a create, on both clients'
 transport (a signed-in Django session here). Made-up data only.
 """

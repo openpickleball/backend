@@ -701,14 +701,17 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
 
 class SignupHold(_LinkMessagesModel, models.Model):
     """The details a new Account gave at signup, until its Player exists
-    (issue #476, ADR 0093).
+    (issue #476, ADR 0094).
 
     Signup writes one row for the new Account, in the transaction that
     creates it, so the Player can be made on any device: when the login
     address is verified while the signup password stands, or by the
     Player create endpoint. The row is
     deleted once the Player exists, by Account deletion, and by a daily
-    sweep ``SIGNUP_HOLD_DAYS`` after signup. No admin and no API shows it.
+    sweep ``SIGNUP_HOLD_DAYS`` after signup, whether or not the Account
+    verified. No admin shows it. ``GET /api/v1/me/signup-details`` returns
+    its details, never the password marker, to its own Account once the
+    login address is verified.
     """
 
     account = models.OneToOneField(
@@ -731,7 +734,7 @@ class SignupHold(_LinkMessagesModel, models.Model):
     # password hash, never the password. Verification makes the Player
     # only while it still matches, so details a stranger gave for someone
     # else's address are never applied after the owner resets the
-    # password (ADR 0093). Not personal data.
+    # password (ADR 0094). Not personal data.
     password_marker = models.CharField(max_length=128)
     # The sweep deletes rows by this time.
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)

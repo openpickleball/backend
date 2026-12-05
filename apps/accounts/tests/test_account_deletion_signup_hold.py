@@ -1,4 +1,4 @@
-"""Account deletion deletes the stored signup hold (#476, ADR 0093).
+"""Account deletion deletes the stored signup hold (#476, ADR 0094).
 
 The row is deleted in the deletion's transaction, whether the Account is
 hard-deleted or kept, cleared. Made-up data only.

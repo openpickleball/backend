@@ -52,7 +52,7 @@ class PlayerCreateIn(Schema):
     refuses them.
 
     The body is optional: none at all is read as ``{}``. With details
-    stored at signup (ADR 0093), a body with no profile field
+    stored at signup (ADR 0094), a body with no profile field
     confirms them and a body with any profile field replaces them, even
     when no key decrypts them. Without them, or with a body that sends no
     profile field and stored details no key decrypts, the body is read
@@ -310,7 +310,7 @@ def home_club_out(player: Player) -> HomeClubOut | None:
 
 class SignupDetailsOut(Schema):
     """The details given at signup that wait for the player to confirm or
-    replace them (#476, ADR 0093). An empty ``POST /api/v1/me/player``
+    replace them (#476, ADR 0094). An empty ``POST /api/v1/me/player``
     confirms them; a body with profile fields replaces them."""
 
     first_name: str

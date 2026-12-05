@@ -511,7 +511,7 @@ def test_a_second_create_returns_the_player_and_creates_nothing() -> None:
 
     response = post(client, {**data, "first_name": "Another"})
 
-    # The existing Player, unchanged (#476, ADR 0093).
+    # The existing Player, unchanged (#476, ADR 0094).
     assert response.status_code == 200
     assert response.json()["display_name"] == "Robin Quill"
     assert Player.objects.get().display_name == "Robin Quill"

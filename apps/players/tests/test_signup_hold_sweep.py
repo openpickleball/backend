@@ -1,4 +1,4 @@
-"""The daily sweep of old signup holds (#476, ADR 0093). Made-up data only."""
+"""The daily sweep of old signup holds (#476, ADR 0094). Made-up data only."""
 
 from datetime import timedelta
 

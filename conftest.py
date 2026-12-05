@@ -75,7 +75,7 @@ def session_hold_only(monkeypatch: pytest.MonkeyPatch) -> None:
 
     Sign-up then stores no ``SignupHold`` row, so verifying creates no
     Player and the Player create endpoint reads the session hold, as for a
-    sign-up that started before the row existed (ADR 0093).
+    sign-up that started before the row existed (ADR 0094).
     """
     from apps.accounts import headless_views
 

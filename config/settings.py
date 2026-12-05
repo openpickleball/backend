@@ -937,8 +937,8 @@ INSTALLED_APPS = [
 # The OPEN Account login model, keyed on email (apps/accounts).
 AUTH_USER_MODEL = "accounts.User"
 
-# Days the signup details of an Account that never verified are kept
-# (players.SignupHold, #476, ADR 0093). The daily sweep deletes older rows.
+# Days a new Account's signup details are kept, verified or not
+# (players.SignupHold, #476, ADR 0094). The daily sweep deletes older rows.
 # Fixed, never read from the environment.
 SIGNUP_HOLD_DAYS = 30
 
@@ -1416,8 +1416,8 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=30),
         "options": {"expire_seconds": 3600},
     },
-    # Deletes signup holds stored more than SIGNUP_HOLD_DAYS ago, the
-    # details of an Account that never verified (#476, ADR 0093). A run
+    # Deletes signup holds stored more than SIGNUP_HOLD_DAYS ago, whether
+    # or not the Account verified (#476, ADR 0094). A run
     # missed for an hour is dropped.
     "sweep-signup-holds": {
         "task": "apps.players.tasks.sweep_signup_holds",

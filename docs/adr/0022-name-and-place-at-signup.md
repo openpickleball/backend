@@ -3,7 +3,7 @@
 - Status: Proposed
 - Amended by: [ADR 0026](0026-legal-agreements-at-signup.md) (signup also requires accepting the legal agreements, whose versions are held with the other details), [ADR 0062](0062-display-name-from-signup-names.md) (the first and last name are stored too; the display name is built from them and a `name_format` setting, and neither the player nor anyone else can change it or the legal name; the create body takes `first_name` and `last_name`)
 - Amended by: [ADR 0070](0070-derive-the-legal-name.md) (the signup hold keeps the first and last name, not the legal name and the first name; a hold in the old shape is refused and removed)
-- Amended by: [ADR 0093](0093-keep-signup-details-until-the-player-exists.md) (the name and place are also kept in a `players.SignupHold` row, and the Player is made from it when the login address is verified)
+- Amended by: [ADR 0094](0094-keep-signup-details-until-the-player-exists.md) (the name and place are also kept in a `players.SignupHold` row, and the Player is made from it when the login address is verified)
 - Date: 2026-11-23
 
 ## Context

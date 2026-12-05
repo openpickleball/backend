@@ -202,7 +202,7 @@ class AccountAdapter(DefaultAccountAdapter):
 
         Verifying the login address also creates the Account's Player from
         the details stored at signup, in the same transaction (#476, ADR
-        0093). A create that fails keeps the details and never fails the
+        0094). A create that fails keeps the details and never fails the
         verification.
         """
         with transaction.atomic():

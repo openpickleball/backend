@@ -1,4 +1,4 @@
-"""Sign-up details are kept until the Player exists (issue #476, ADR 0093).
+"""Sign-up details are kept until the Player exists (issue #476, ADR 0094).
 
 Sign-up stores its details in a ``players.SignupHold`` row for the new
 Account. Verifying the login address creates the Player from that row, in
@@ -184,7 +184,7 @@ def test_after_a_password_reset_an_empty_create_makes_the_player(base: str) -> N
     HeadlessSession(base).post("auth/email/verify", {"key": verify_key})
 
     # The password changed since signup: verification makes nothing, and
-    # the player confirms the stored details (ADR 0093).
+    # the player confirms the stored details (ADR 0094).
     assert not Player.objects.exists()
     fresh = HeadlessSession(base)
     assert fresh.login(SESSION_EMAIL, NEW_PASSWORD).status_code == 200

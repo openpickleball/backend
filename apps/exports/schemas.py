@@ -110,7 +110,7 @@ class ExportAgreementOut(Schema):
 
 class ExportSignupHoldOut(Schema):
     """The details given at signup, kept until the Player exists (#476,
-    ADR 0093)."""
+    ADR 0094)."""
 
     first_name: str
     last_name: str

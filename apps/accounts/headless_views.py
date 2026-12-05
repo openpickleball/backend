@@ -21,7 +21,7 @@ allauth's URLconf (`config/urls.py`).
   Account (or to none, for a taken address, so both answers stay alike),
   for the Player create endpoint (#124). A new Account also gets them in a
   ``players.SignupHold`` row, from which verifying the login address makes
-  the Player (#476, ADR 0093); a taken address writes none. The accepted legal agreements
+  the Player (#476, ADR 0094); a taken address writes none. The accepted legal agreements
   (#222, ADR 0026) are checked with them, held with them, and recorded
   for a new Account.
 - Sign-up age check (issue #223, ADR 0020): the birth year and month
@@ -256,7 +256,7 @@ class SignupInput(BaseSignupInput):
         details, and recorded for a new Account in the transaction that
         creates it (#222, ADR 0026). The details are also stored in a
         ``SignupHold`` row for the new Account in that transaction (#476,
-        ADR 0093). A taken address records nothing and stores no row.
+        ADR 0094). A taken address records nothing and stores no row.
         """
         versions = current_versions()
         cleaned = self.cleaned_data
@@ -274,7 +274,7 @@ class SignupInput(BaseSignupInput):
             if user is not None:
                 record_acceptance(user, versions, timezone.now())
                 # Kept with the new Account until its Player exists (#476,
-                # ADR 0093). A taken address writes no row.
+                # ADR 0094). A taken address writes no row.
                 store_signup_hold(user, details)
         session = request.session
         held = session.get(SIGNUP_DETAILS_SESSION_KEY)
