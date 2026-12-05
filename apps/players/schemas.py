@@ -90,11 +90,10 @@ _GENDER_DIVISION_VISIBILITY = (
     "Who may see the player's gender division on their profile: signed_in "
     "for any signed-in player, private for only the player. A player who "
     "joined at 13 to 17 starts with private and keeps it at 18 until they "
-    "change it; the player may change it at any age. Private hides only this "
-    "profile field. Current ratings are shown to every signed-in player, "
-    "so a current rating in doubles_men or doubles_women still shows the "
-    "division, and so do the men's and women's doubles rankings, which "
-    "division_ranking_visibility leaves."
+    "change it; the player may change it at any age. Private also hides the "
+    "player's mixed, men's, and women's doubles ratings and their rating "
+    "history from other players (ADR 0097). The men's and women's doubles "
+    "rankings follow division_ranking_visibility instead."
 )
 _AGE_GROUP_VISIBILITY = (
     "Who may see the player's age group on their profile: signed_in for any "

@@ -5762,7 +5762,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Private hides only this profile field. Current ratings are shown to every signed-in player, so a current rating in doubles_men or doubles_women still shows the division, and so do the men's and women's doubles rankings, which division_ranking_visibility leaves."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Private also hides the player's mixed, men's, and women's doubles ratings and their rating history from other players (ADR 0097). The men's and women's doubles rankings follow division_ranking_visibility instead."
           },
           "home_club_visibility": {
             "anyOf": [
@@ -5843,7 +5843,7 @@
           },
           "gender_division_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Private hides only this profile field. Current ratings are shown to every signed-in player, so a current rating in doubles_men or doubles_women still shows the division, and so do the men's and women's doubles rankings, which division_ranking_visibility leaves."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Private also hides the player's mixed, men's, and women's doubles ratings and their rating history from other players (ADR 0097). The men's and women's doubles rankings follow division_ranking_visibility instead."
           },
           "home_club_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -16441,7 +16441,7 @@
     },
     "/api/v1/players/{code}/rating-history": {
       "get": {
-        "description": "Every change to a player's ratings, in every rating format, newest\nfirst.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nA rating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Every rating is a demonstration rating while the engine is a\ndemonstration package. Every signed-in player sees it, players aged 13\nto 17 included; a player whose Account is inactive gets 404, as for an\nunknown code. Anyone else gets the changes in mixed, men's, and women's\ndoubles only while the player's gender division setting shows them the\ndivision, since those formats name it; otherwise only singles and\ndoubles, and the count leaves the others out.\n\nA live update names the match behind it and the change it made. The\nplayer always sees the match code. Anyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nopponent's Account is active; otherwise it is null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.",
+        "description": "Every change to a player's ratings you may see, newest first: every\nformat for the player, and for anyone else singles and doubles, plus\nthe doubles categories while the gender division is shown to them.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nA rating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Every rating is a demonstration rating while the engine is a\ndemonstration package. Every signed-in player sees it, players aged 13\nto 17 included; a player whose Account is inactive gets 404, as for an\nunknown code. Anyone else gets the changes in mixed, men's, and women's\ndoubles only while the player's gender division setting shows them the\ndivision, since those formats name it; otherwise only singles and\ndoubles, and the count leaves the others out.\n\nA live update names the match behind it and the change it made. The\nplayer always sees the match code. Anyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nopponent's Account is active; otherwise it is null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.",
         "operationId": "list_player_rating_history",
         "parameters": [
           {

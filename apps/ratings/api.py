@@ -283,8 +283,9 @@ def get_player_ratings(request: HttpRequest, code: PlayerCode) -> PlayerRatingsO
 def list_player_rating_history(
     request: HttpRequest, code: PlayerCode
 ) -> QuerySet[RatingHistory]:
-    """Every change to a player's ratings, in every rating format, newest
-    first.
+    """Every change to a player's ratings you may see, newest first: every
+    format for the player, and for anyone else singles and doubles, plus
+    the doubles categories while the gender division is shown to them.
 
     Each change comes with its reliability: the OPEN standard requires any
     app that shows an OPEN rating to show its reliability next to it.
