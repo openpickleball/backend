@@ -711,7 +711,7 @@ def create_my_player(
     gets the same 422, and so does a signup after logout (ADR 0017).
     """
     # No body at all is the same as ``{}``: it confirms stored details.
-    payload = payload or PlayerCreateIn()
+    payload = payload or PlayerCreateIn(home_club=None)
     account = request_account(request)
     if not has_verified_login_address(account):
         raise HttpError(403, EMAIL_NOT_VERIFIED_MESSAGE)
