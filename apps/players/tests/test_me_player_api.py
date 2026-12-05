@@ -63,11 +63,6 @@ FORBIDDEN = {
     "message": "Verify your email address before creating your player.",
     "errors": [],
 }
-CONFLICT = {
-    "code": "conflict",
-    "message": "This account already has a player.",
-    "errors": [],
-}
 
 
 @pytest.fixture(autouse=True)
@@ -502,7 +497,7 @@ def test_an_unknown_key_gets_422() -> None:
 # POST: one Player per Account, verified address only
 
 
-def test_a_second_create_gets_409_and_creates_nothing() -> None:
+def test_a_second_create_returns_the_player_and_creates_nothing() -> None:
     account = verified_account()
     client = signed_in(account)
     data = {
@@ -516,12 +511,13 @@ def test_a_second_create_gets_409_and_creates_nothing() -> None:
 
     response = post(client, {**data, "first_name": "Another"})
 
-    assert response.status_code == 409
-    assert response.json() == CONFLICT
+    # The existing Player, unchanged (#476, ADR 0093).
+    assert response.status_code == 200
+    assert response.json()["display_name"] == "Robin Quill"
     assert Player.objects.get().display_name == "Robin Quill"
 
 
-def test_a_second_create_gets_409_even_with_no_age() -> None:
+def test_a_second_create_returns_the_player_even_with_no_age() -> None:
     client = signed_in(verified_account())
     post(
         client,
@@ -536,11 +532,11 @@ def test_a_second_create_gets_409_even_with_no_age() -> None:
 
     response = post(client, {"first_name": "Robin", "last_name": "Quill"})
 
-    assert response.status_code == 409
-    assert response.json() == CONFLICT
+    assert response.status_code == 200
+    assert response.json()["display_name"] == "Robin Quill"
 
 
-def test_a_create_that_loses_a_race_gets_409(
+def test_a_create_that_loses_a_race_returns_the_player(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Two concurrent creates both pass the first check; create_player's
@@ -560,8 +556,8 @@ def test_a_create_that_loses_a_race_gets_409(
         },
     )
 
-    assert response.status_code == 409
-    assert response.json() == CONFLICT
+    assert response.status_code == 200
+    assert response.json()["display_name"] == "Robin Quill"
     assert Player.objects.get().display_name == "Robin Quill"
 
 

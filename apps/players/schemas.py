@@ -51,11 +51,15 @@ class PlayerCreateIn(Schema):
     a numeric string, or a float is refused, as ``Player.clean_fields``
     refuses them.
 
-    The body is read only when the session holds no details from signup
-    (ADR 0017, ADR 0019, ADR 0022): ``first_name``, ``last_name``,
-    ``birth_year``, ``birth_month``, and ``gender_division`` are then
-    required, and the names get the same checks as at signup. Held details
-    are used instead of every field here. Either way the legal name is
+    With details stored at signup (ADR 0093), a body with no profile field
+    confirms them and a body with any profile field replaces them. Without
+    them, the body is read only when the session holds no details from
+    signup (ADR 0017, ADR 0019, ADR 0022). Read from the body,
+    ``first_name``, ``last_name``, ``birth_year``, ``birth_month``, and
+    ``gender_division`` are required, and the names get the same checks
+    as at signup. Otherwise the stored or held details are used instead of
+    every field here. When the Account already has a Player, only
+    ``home_club`` is read. Either way the legal name is
     "First Last", and the display name is built from the names: "First
     Last" for an adult, "First L." for a player aged 13 to 17 (ADR 0062).
     ``gender_division`` is ``mens`` or ``womens``. Optional text fields

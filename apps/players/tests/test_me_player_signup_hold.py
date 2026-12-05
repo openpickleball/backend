@@ -123,7 +123,7 @@ def _verify(account: Any) -> None:
     )
 
 
-def test_a_409_deletes_the_row() -> None:
+def test_a_create_for_an_existing_player_deletes_the_row() -> None:
     player = PlayerFactory.create()
     account = player.account
     _verify(account)
@@ -144,7 +144,7 @@ def test_a_409_deletes_the_row() -> None:
 
     response = client.post(ME_PLAYER, {}, content_type="application/json")
 
-    assert response.status_code == 409
+    assert response.status_code == 200
     assert not SignupHold.objects.filter(account=account).exists()
 
 

@@ -5217,7 +5217,7 @@
       },
       "PlayerCreateIn": {
         "additionalProperties": false,
-        "description": "A new Player for the signed-in Account.\n\n``birth_year`` and ``birth_month`` take JSON integers only: a boolean,\na numeric string, or a float is refused, as ``Player.clean_fields``\nrefuses them.\n\nThe body is read only when the session holds no details from signup\n(ADR 0017, ADR 0019, ADR 0022): ``first_name``, ``last_name``,\n``birth_year``, ``birth_month``, and ``gender_division`` are then\nrequired, and the names get the same checks as at signup. Held details\nare used instead of every field here. Either way the legal name is\n\"First Last\", and the display name is built from the names: \"First\nLast\" for an adult, \"First L.\" for a player aged 13 to 17 (ADR 0062).\n``gender_division`` is ``mens`` or ``womens``. Optional text fields\nleft out or null are empty. Unknown keys are refused, ``display_name``\nand ``legal_name`` included.\n\n``home_club`` is not a signup detail, so it is read from the body\nwhether or not the session holds details (issue #157). Left out or\nnull, the new Player has no home club.",
+        "description": "A new Player for the signed-in Account.\n\n``birth_year`` and ``birth_month`` take JSON integers only: a boolean,\na numeric string, or a float is refused, as ``Player.clean_fields``\nrefuses them.\n\nWith details stored at signup (ADR 0093), a body with no profile field\nconfirms them and a body with any profile field replaces them. Without\nthem, the body is read only when the session holds no details from\nsignup (ADR 0017, ADR 0019, ADR 0022). Read from the body,\n``first_name``, ``last_name``, ``birth_year``, ``birth_month``, and\n``gender_division`` are required, and the names get the same checks\nas at signup. Otherwise the stored or held details are used instead of\nevery field here. When the Account already has a Player, only\n``home_club`` is read. Either way the legal name is\n\"First Last\", and the display name is built from the names: \"First\nLast\" for an adult, \"First L.\" for a player aged 13 to 17 (ADR 0062).\n``gender_division`` is ``mens`` or ``womens``. Optional text fields\nleft out or null are empty. Unknown keys are refused, ``display_name``\nand ``legal_name`` included.\n\n``home_club`` is not a signup detail, so it is read from the body\nwhether or not the session holds details (issue #157). Left out or\nnull, the new Player has no home club.",
         "properties": {
           "birth_month": {
             "anyOf": [
@@ -11372,7 +11372,7 @@
         ]
       },
       "post": {
-        "description": "Create the signed-in Account's Player.\n\nThe Account's own email address must be verified (403 otherwise), and\nan Account has one Player (409 for a second). Every value comes from\nthe details held at signup in this session (ADR 0017, ADR 0019, ADR\n0022); the body is used only when the session holds none, and its\nfirst and last name, birth year and month, and gender division are\nthen required, the names with signup's checks. ``home_club``, an\noptional Club OPEN Code, is read from the body either way. The legal name is\n\"First Last\", and the display name is built from the names: \"First\nLast\" for an adult, \"First L.\" for a player aged 13 to 17 (ADR 0062). The held details are\nremoved once the Player exists (on a 409 too), so a create refused for\nany other reason can be retried. A player under 13, or a birth year\nand month in the future, is refused with a fixed 422, and the refusal\nholds for the session, as at signup: every later create in it gets the\nsame 422, and so does a signup after logout (ADR 0017).",
+        "description": "Create the signed-in Account's Player, or return the one it has.\n\nThe Account's own email address must be verified (403 otherwise). 201\nwith the new Player. An Account has one Player: when it already has\none, the answer is 200 with that Player, and only ``home_club``, when\nsent, changes, as PATCH changes it; every other value in the body is\nignored (ADR 0093). Verifying the login address usually makes the\nPlayer already. Otherwise the values come from the details stored at\nsignup (``GET /api/v1/me/signup-details``) when the body sends no\nprofile field, which confirms them; a body with profile fields\nreplaces them. Without stored details, they come from the details\nheld at signup in this session, then the body (ADR 0017, ADR 0019,\nADR 0022). Read from the body, the first and last name, birth year\nand month, and gender division are required, the names with signup's\nchecks. ``home_club``, an optional Club OPEN Code, is read from the\nbody either way. The legal name is \"First Last\", and the display name\nis built from the names: \"First Last\" for an adult, \"First L.\" for a\nplayer aged 13 to 17 (ADR 0062). The stored and held details are\nremoved once the Player exists (on a 200 too), so a create refused\nfor any other reason can be retried. A player under 13, or a birth\nyear and month in the future, is refused with a fixed 422, and the\nrefusal holds for the session, as at signup: every later create in it\ngets the same 422, and so does a signup after logout (ADR 0017).",
         "operationId": "create_my_player",
         "parameters": [],
         "requestBody": {
@@ -11386,6 +11386,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyPlayerOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
           "201": {
             "content": {
               "application/json": {
@@ -11415,16 +11425,6 @@
               }
             },
             "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
           },
           "422": {
             "content": {

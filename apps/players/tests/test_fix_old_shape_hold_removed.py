@@ -108,11 +108,11 @@ def test_a_create_from_the_body_removes_an_old_shape_hold(base: str) -> None:
 
 
 @pytest.mark.parametrize("base", [APP, BROWSER])
-def test_a_409_removes_an_old_shape_hold(base: str) -> None:
+def test_a_create_for_an_existing_player_removes_an_old_shape_hold(base: str) -> None:
     session = _old_shape_session(base)
     PlayerFactory.create(account=_own_account())
 
     response = _create(session, BODY)
 
-    assert response.status_code == 409
+    assert response.status_code == 200
     assert SIGNUP_DETAILS_SESSION_KEY not in session.store()

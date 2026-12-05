@@ -1,9 +1,11 @@
-"""A 409 create takes the held signup details too (#124 review).
+"""A create for an Account with a Player takes the held signup details
+too (#124 review).
 
 The details held at signup live only until the Account's Player exists
-(ADR 0009, ADR 0017). When the Account already has one, a create gets
-409, and the hold for that Account is removed then too, on both 409
-paths and on both headless clients. Made-up data only.
+(ADR 0009, ADR 0017). When the Account already has one, a create
+answers 200 with it (#476, ADR 0093; before, a 409), and the hold for
+that Account is removed then too, on both paths and on both headless
+clients. Made-up data only.
 """
 
 from collections.abc import Iterator
@@ -81,14 +83,14 @@ def own_account() -> Any:
 
 
 @pytest.mark.parametrize("base", [APP, BROWSER])
-def test_a_409_create_removes_the_hold(base: str) -> None:
+def test_a_create_for_an_existing_player_removes_the_hold(base: str) -> None:
     session = signed_in_session(base)
     PlayerFactory.create(account=own_account(), display_name="Robin Q.")
     assert SIGNUP_DETAILS_SESSION_KEY in session.store()
 
     response = create(session)
 
-    assert response.status_code == 409
+    assert response.status_code == 200
     assert SIGNUP_DETAILS_SESSION_KEY not in session.store()
 
 
@@ -102,12 +104,12 @@ def test_a_create_that_loses_the_race_removes_the_hold(
 
     response = create(session)
 
-    assert response.status_code == 409
+    assert response.status_code == 200
     assert SIGNUP_DETAILS_SESSION_KEY not in session.store()
     assert Player.objects.get().display_name == "Robin Q."
 
 
-def test_a_409_keeps_an_age_held_for_another_account() -> None:
+def test_a_create_for_an_existing_player_keeps_another_accounts_hold() -> None:
     account = UserFactory.create()
     EmailAddress.objects.create(
         user=account, email=account.email, verified=True, primary=True
@@ -130,11 +132,11 @@ def test_a_409_keeps_an_age_held_for_another_account() -> None:
         content_type="application/json",
     )
 
-    assert response.status_code == 409
+    assert response.status_code == 200
     assert client.session[SIGNUP_DETAILS_SESSION_KEY]["account"] == other.pk
 
 
-def test_a_409_whose_app_session_was_deleted_still_answers_409(
+def test_a_create_whose_app_session_was_deleted_still_answers_200(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     session = signed_in_session(APP)
@@ -149,5 +151,5 @@ def test_a_409_whose_app_session_was_deleted_still_answers_409(
 
     response = create(session)
 
-    assert response.status_code == 409
-    assert response.json()["code"] == "conflict"
+    assert response.status_code == 200
+    assert response.json()["code"].startswith("P-")

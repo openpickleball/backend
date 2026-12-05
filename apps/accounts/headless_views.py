@@ -19,7 +19,9 @@ allauth's URLconf (`config/urls.py`).
   gets the same refusal. Thirteen and older signs up as before, and the
   details are held in the session, bound to the new
   Account (or to none, for a taken address, so both answers stay alike),
-  for the Player create endpoint (#124). The accepted legal agreements
+  for the Player create endpoint (#124). A new Account also gets them in a
+  ``players.SignupHold`` row, from which verifying the login address makes
+  the Player (#476, ADR 0093); a taken address writes none. The accepted legal agreements
   (#222, ADR 0026) are checked with them, held with them, and recorded
   for a new Account.
 - Sign-up age check (issue #223, ADR 0020): the birth year and month
