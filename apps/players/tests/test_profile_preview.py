@@ -25,7 +25,8 @@ from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditEvent
 from apps.clubs.tests.factories import ClubFactory
 from apps.matches.models import MatchFormat, MatchStatus, RatingFormat, Team
-from apps.players.models import Player, PlayerPrivacy, Visibility
+from apps.players.models import NameFormat, Player, PlayerPrivacy, Visibility
+from apps.players.services import update_privacy
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
 from apps.ratings.models import RatingChangeKind
@@ -265,7 +266,69 @@ def test_without_view_as_the_owner_still_gets_their_own_view(read: str) -> None:
     assert plain != _stranger(world, read)
 
 
+@pytest.mark.parametrize("name_format", list(NameFormat))
+@pytest.mark.parametrize(
+    "read", ["get_player", "get_player_head_to_head", "list_player_matches"]
+)
+def test_the_preview_shows_the_name_others_see(read: str, name_format: str) -> None:
+    world = _world("all_signed_in")
+    update_privacy(
+        player=world.owner,
+        actor=world.owner.account,
+        changes={"name_format": name_format},
+    )
+
+    assert _preview(world, read) == _stranger(world, read)
+
+
+@pytest.mark.parametrize("read", list(READS))
+def test_the_own_code_in_any_form_previews(read: str) -> None:
+    world = _world("all_signed_in")
+    loose = world.owner.public_code.replace("-", "").lower()
+
+    preview = _answer(
+        signed_in(world.owner.account), f"{_path(world, read, loose)}?{PREVIEW}"
+    )
+
+    assert preview[0] == 200
+    assert preview == _stranger(world, read)
+
+
+def test_head_to_head_with_the_own_code_twice_is_what_a_stranger_gets() -> None:
+    world = _world("all_signed_in")
+    code = world.owner.public_code
+    path = f"/api/v1/players/{code}/stats/head-to-head/{code}"
+
+    preview = _answer(signed_in(world.owner.account), f"{path}?{PREVIEW}")
+
+    assert preview == _answer(signed_in(world.stranger), path)
+
+
 # Refusals
+
+
+@pytest.mark.parametrize("read", list(READS))
+def test_a_malformed_code_is_the_same_404_with_view_as(read: str) -> None:
+    world = _world("all_signed_in")
+    client = signed_in(world.owner.account)
+    path = _path(world, read, "xyz")
+
+    plain = _answer(client, path)
+
+    assert plain[0] == 404
+    assert _answer(client, f"{path}?{PREVIEW}") == plain
+
+
+@pytest.mark.parametrize("read", list(READS))
+def test_an_empty_view_as_is_a_422_on_view_as(read: str) -> None:
+    world = _world("all_signed_in")
+
+    status, body = _answer(
+        signed_in(world.owner.account), f"{_path(world, read)}?view_as="
+    )
+
+    assert status == 422
+    assert [error["field"] for error in body["errors"]] == ["query.view_as"]
 
 
 def _well_formed_unknown_code() -> str:

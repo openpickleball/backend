@@ -114,10 +114,11 @@ _DEMONSTRATION = (
     "engine is a demonstration package."
 )
 _PLAY_DETAIL_SHOWN = (
-    "The player always sees it. Anyone else sees it only on the singles and "
-    "doubles ratings, and gets null on mixed, men's, and women's doubles, "
-    "whose counts and dates could be tied to matches and name the other "
-    "players' gender divisions."
+    "The player sees it on their own ratings, except in a preview with "
+    "view_as, which answers as anyone else. Anyone else sees it only on the "
+    "singles and doubles ratings, and gets null on mixed, men's, and women's "
+    "doubles, whose counts and dates could be tied to matches and name the "
+    "other players' gender divisions."
 )
 _MATCHES_PLAYED = (
     "How many matches the rating rests on: the confirmed matches the engine "
@@ -197,10 +198,12 @@ class RatingHistoryItemOut(Schema):
     match: str | None = Field(
         description=(
             "The OPEN Code of the match behind a live update. Null for a "
-            "replay or removed row. The player always sees it. Anyone else "
-            "sees it only for a live update from a singles match that is "
-            "confirmed now, while the opponent's Account is active; otherwise "
-            "it is null. A doubles match's code is never shown to anyone else."
+            "replay or removed row. The player sees it on their own history, "
+            "except in a preview with view_as, which answers as anyone else. "
+            "Anyone else sees it only for a live update from a singles match "
+            "that is confirmed now, while the opponent's Account is active; "
+            "otherwise it is null. A doubles match's code is never shown to "
+            "anyone else."
         )
     )
     delta: float | None = Field(

@@ -29,8 +29,8 @@ same way as the rating lookup and match history
 (``PlayerPrivacy.shown_to_signed_in``, ADR 0097), with the same 404 for a
 player whose Account is inactive. Only a live update's item names its
 Match (issue #359), and only when the viewer could find that Match in the
-player's match history (``list_player_matches``): always for the player;
-for another Account only when the Match is confirmed now, it is a singles
+player's match history (``list_player_matches``): always for the player
+(except in a preview with ``view_as``, below); for another Account only when the Match is confirmed now, it is a singles
 Match (a doubles Match's rating format names its players' gender
 divisions, ADR 0024), and every other player's current ratings and rating
 history are shown to the viewer (``apps.ratings.stats.rating_shown_to``:
@@ -48,7 +48,8 @@ category names gender divisions, ADR 0024).
 A player's partner records (``list_player_partner_stats``, issue #56,
 ADR 0078) list each partner of the player's counted doubles matches with
 the matches played, won, and lost together, never by doubles category.
-The player's own Account always sees them. Another Account sees them only
+The player's own Account sees them, unless it asks for a preview with
+``view_as`` (below). Another Account sees them only
 while the player's ``stats_visibility`` allows it (ADR 0097: the match
 history, which names every partner too, no longer has a setting). A
 partner whose Account is inactive is a Private player, and all of them
@@ -311,7 +312,8 @@ def list_player_rating_history(
     doubles, and the count leaves the others out.
 
     A live update names the match behind it and the change it made. The
-    player always sees the match code. Anyone else sees it only for a
+    player sees the match code, except in a preview with ``view_as``.
+    Anyone else sees it only for a
     live update from a singles match that is confirmed now, while the
     opponent's Account is active; otherwise it is null. A doubles match's
     code is never shown to anyone else, since its rating format names the
@@ -409,7 +411,8 @@ def get_player_stats(
     package. A doubles match counts under its own rating format and under
     overall doubles. Only ratings the viewer may see go into a mean.
 
-    The player always sees their own stats, in every rating format.
+    The player sees their own stats, in every rating format, unless they
+    ask for a preview with ``view_as``.
     Anyone else signed in sees them only when the player's stats setting
     is signed-in players, and gets 404, as for an unknown code, when it is
     private or the player's Account is inactive. They get singles and
@@ -458,7 +461,8 @@ def list_player_partner_stats(
     wins, then by the partner's OPEN Code. Every partner whose Account is
     inactive is merged into one Private player item with no code, last.
 
-    The player always sees their own. Anyone else signed in sees them only
+    The player sees their own, unless they ask for a preview with
+    ``view_as``. Anyone else signed in sees them only
     when the player's stats setting is signed-in players, and gets 404, as
     for an unknown code, otherwise or when the player's Account is
     inactive. With ``view_as=signed_in``, the player sees their own as

@@ -1,7 +1,8 @@
 """Player endpoints at /api/v1/players/ (issue #31).
 
 A player's match history: the player's own Account sees every match they
-played, in every status. Another signed-in, active Account sees only
+played, in every status, unless it asks for a preview with ``view_as``
+(below). Another signed-in, active Account sees only
 confirmed matches, with no setting, players aged 13 to 17 included, and
 only while the player's Account is active
 (``PlayerPrivacy.shown_to_signed_in``, ADR 0097). A player whose Account
