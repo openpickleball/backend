@@ -7,6 +7,7 @@
 - Amended by: [ADR 0018](0018-player-search-by-display-name.md), amendment for issue #323 (a player aged 13 to 17 cannot widen the city and region setting before 18, and starts out of player search)
 - Amended by: [ADR 0074](0074-player-rankings.md) and [ADR 0077](0077-leaving-rankings.md) (player rankings show signed-in Accounts the OPEN Code, display name, and established rating of players who show their current Ratings, an area ranking shows who lives in a region or city, and a men's or women's doubles ranking shows divisions in bulk; three privacy settings let a player leave them)
 - Amended by: [ADR 0018](0018-player-search-by-display-name.md), amendment for issue #383 (player search results show signed-in Accounts the city and region and the current singles and doubles ratings, each behind the player's own setting for it)
+- Amended by: [ADR 0093](0093-keep-signup-details-until-the-player-exists.md) (a new Account's signup details are kept, encrypted, in a `players.SignupHold` row until the Player exists, at most 30 days)
 - Date: 2026-11-14
 
 ## Context
