@@ -164,7 +164,9 @@ class PlayerRatingsOut(Schema):
     ratings: dict[RatingFormat, RatingOut] = Field(
         description=(
             "The player's ratings keyed by rating format. Only the formats "
-            "the player has a rating in appear; empty when none."
+            "the player has a rating in appear; empty when none. Anyone but "
+            "the player gets mixed, men's, and women's doubles only while the "
+            "player's gender division setting shows them the division."
         )
     )
 

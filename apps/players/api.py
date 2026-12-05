@@ -6,8 +6,9 @@ confirmed matches, with no setting, players aged 13 to 17 included, and
 only while the player's Account is active
 (``PlayerPrivacy.shown_to_signed_in``, ADR 0097). A player whose Account
 is inactive gets the same 404 as an unknown or malformed code, so the
-response never reveals that the player exists (ADR 0008). The status filter is in the query, so the
-page's ``count`` never counts a match the viewer may not see.
+response never reveals that the player exists (ADR 0008). The status
+filter is in the query, so the page's ``count`` never counts a match the
+viewer may not see.
 
 Player search (issue #191): a signed-in Account finds players to pick as
 opponents or partners by the start of a word in their display name (the
@@ -297,9 +298,9 @@ class PlayerSearchQuery(Schema):
 class PlayerSearchResult(Schema):
     """One player found, with what a result row shows.
 
-    The city and region follow the player's own setting for them, and the
-    current Ratings are shown as the rating lookup shows them, exactly as
-    the profile and the rating lookup do.
+    The city and region follow the player's own setting for them, as on
+    the profile. The current singles and doubles Ratings are shown as the
+    rating lookup shows them.
     """
 
     code: str
@@ -457,13 +458,12 @@ def search_players(
     and their current singles and doubles ratings, exactly as the rating
     lookup does (your own result also has your doubles category ratings).
     A player who joined at 13 to 17 shows no city or region, at 18 too,
-    until they change that setting. Each rating comes with its reliability: the OPEN standard requires any app
-    that shows an OPEN rating to show its reliability next to it. A rating
-    that is not established is shown as provisional. Confirmed
-    self-reported matches count, but less than matches from an organized
-    event. Every
-    rating is a demonstration rating while the engine is a demonstration
-    package.
+    until they change that setting. Each rating comes with its
+    reliability: the OPEN standard requires any app that shows an OPEN
+    rating to show its reliability next to it. A rating that is not
+    established is shown as provisional. Confirmed self-reported matches
+    count, but less than matches from an organized event. Every rating is
+    a demonstration rating while the engine is a demonstration package.
     """
     viewer = request_account(request)
     players = search_players_by_name(query.q, query.limit)

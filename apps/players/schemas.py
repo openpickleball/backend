@@ -276,8 +276,8 @@ class PrivacyOut(Schema):
 _NAME_FORMAT_LOCKED = (
     "True while the player is 13 to 17: privacy.name_format cannot be changed "
     "to full, and privacy.city_region_visibility, privacy.search_visibility, "
-    "and privacy.ranking_visibility cannot be changed to signed_in. Judged at the time of the request, so "
-    "the app never works out an age."
+    "and privacy.ranking_visibility cannot be changed to signed_in. Judged "
+    "at the time of the request, so the app never works out an age."
 )
 
 

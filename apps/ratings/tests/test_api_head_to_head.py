@@ -4,8 +4,9 @@
 Sign-in is required. When the viewer is one of the two players, they see
 the record whatever either player's settings, as long as the other
 player's Account is active. Anyone else sees it only while both players'
-``stats_visibility`` shows them both players (ADR 0097: the match
-history has no setting). Every refusal gets the same 404 as an unknown or malformed code.
+``stats_visibility`` allows it (ADR 0097: the match history has no
+setting). Every refusal gets the same 404 as an unknown or malformed
+code.
 
 The record counts counted matches where the two played on opposite
 teams, from ``{code}``'s side, overall and in singles and doubles, never
