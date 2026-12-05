@@ -1293,10 +1293,10 @@ CELERY_BROKER_TRANSPORT_OPTIONS = {
 # kombu's Valkey transport with the retry split by pool (#468, see the
 # module): publishes, acks, and the worker's unacked writes retry once on a
 # connection error, like the cache, so a worker does not lose the task it
-# popped after an idle spell; BRPOP and pub/sub never retry. A timeout is
-# not retried, so connecting still fails after 5 seconds. A publish whose
-# reply was lost may be sent twice, and kombu no longer batches publishes;
-# tasks are already safe to run twice. TLS still comes from
+# popped after an idle spell; BRPOP and the subscriptions never retry. A
+# timeout is not retried, so connecting still fails after 5 seconds. A
+# publish whose reply was lost may be sent twice; tasks are already safe to
+# run twice. TLS still comes from
 # CELERY_BROKER_USE_SSL. The test settings use the in-memory transport.
 CELERY_BROKER_TRANSPORT = "config.valkey_transport:Transport"
 # A worker that starts before the broker is reachable keeps retrying.

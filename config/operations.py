@@ -12,9 +12,11 @@ gets the check's name and the exception class only, never its text
 does. Database checks run each in their own transaction with a
 ``SET LOCAL statement_timeout``, so a slow query fails only its check.
 The broker calls use short socket timeouts and no kombu connection
-retries; a refused or reset connection is retried once at once (the broker
-transport's retry, ``config/valkey_transport.py``), a timeout never. The
-worker inspection waits at most ``INSPECT_TIMEOUT_SECONDS``.
+retries. The broker transport (``config/valkey_transport.py``) retries a
+reset once, at once, on the commands that read queue lengths and publish
+the inspection broadcast. The channel's opening PING and the reply reads
+are never retried, and no timeout is. The worker inspection waits at most
+``INSPECT_TIMEOUT_SECONDS``.
 The worker heartbeat (#66) is read from the cache, where the
 ``config.heartbeat`` task stores it every 5 minutes.
 """
@@ -298,9 +300,9 @@ def _queue_names() -> tuple[str, ...]:
 def _broker_connection() -> Connection:
     """A broker connection that gives up fast: short socket timeouts and no
     kombu connection retries. The settings' transport and its options still
-    apply, so a refused or reset connection is retried once at once (on the
-    sync pool) and a timeout never is: each call still gives up within
-    about ``BROKER_TIMEOUT_SECONDS``."""
+    apply: the transport retries a reset once, at once, on the commands that
+    read queue lengths and publish the inspection broadcast. The channel's
+    opening PING and the reply reads are never retried, and no timeout is."""
     conn: Connection = celery_app.connection_for_read(
         connect_timeout=BROKER_TIMEOUT_SECONDS,
         transport_options={
