@@ -92,8 +92,9 @@ class FakeConnection(redis.Connection):
 @pytest.fixture
 def channel() -> Iterator[Any]:
     FakeConnection.sockets = []
+    # Nothing listens here, so no command can reach a developer's Valkey.
     conn = Connection(
-        "redis://localhost:6379/0",
+        "redis://127.0.0.1:9/0",
         transport=Transport,
         transport_options=settings.CELERY_BROKER_TRANSPORT_OPTIONS,
     )
@@ -103,6 +104,9 @@ def channel() -> Iterator[Any]:
     channel.pool.connection_class = FakeConnection
     channel.async_pool.connection_class = FakeConnection
     yield channel
+    # Closing the channel restores delivered messages to the queue, on a new
+    # pool with redis-py's real connection. Nothing was delivered.
+    channel.qos._delivered.clear()
     conn.release()
 
 
