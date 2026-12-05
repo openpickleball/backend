@@ -24,6 +24,7 @@ from apps.accounts.validators import (
 from apps.emails.services import queue_email
 from apps.players.signup import (
     create_player_from_hold,
+    drop_signup_details,
     is_signup_refused,
     refuse_signup,
 )
@@ -215,5 +216,9 @@ class AccountAdapter(DefaultAccountAdapter):
             )
             confirmed: bool = super().confirm_email(request, email_address)
             if confirmed:
-                create_player_from_hold(email_address)
+                player = create_player_from_hold(email_address)
+                if player is not None:
+                    # The session's plain-text copy must not outlive the
+                    # Player (ADR 0017).
+                    drop_signup_details(request.session, player.account)
         return confirmed
