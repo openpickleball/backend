@@ -31,13 +31,13 @@ def _versions(values: dict[str, str]) -> object:
 
 @pytest.mark.parametrize("value", ["", "  "])
 def test_unset_means_the_published_versions(value: str) -> None:
-    # Terms of Service "Version 3", Privacy Policy "Version 8" (#478).
-    assert _versions({TERMS: value, PRIVACY: value}) == [3, 8]
+    # Terms of Service "Version 3", Privacy Policy "Version 9" (#489).
+    assert _versions({TERMS: value, PRIVACY: value}) == [3, 9]
 
 
 @pytest.mark.parametrize(("value", "version"), [("1", 1), (" 4 ", 4), ("12", 12)])
 def test_a_whole_number_sets_each_version(value: str, version: int) -> None:
-    assert _versions({TERMS: value}) == [version, 8]
+    assert _versions({TERMS: value}) == [version, 9]
     assert _versions({PRIVACY: value}) == [3, version]
 
 
