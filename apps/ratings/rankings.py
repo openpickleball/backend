@@ -10,10 +10,12 @@ query, this one and any later one (the MCP tool, #262, or a partner
 ranking, which needs its own ADR first), builds its candidates through it,
 so a setting that keeps a player out of a ranking is read in one place
 only. It never reads an age: a player aged 13 to 17 is kept out by
-``rating_visibility``, which they cannot widen before 18, so no ranking
-changes on an 18th birthday (ADR 0031). The viewer's own entry follows
-the same rules as everyone else's, and no "my position" is offered (ADR
-0074 decision 1).
+``ranking_visibility``, which starts private for them and which they
+cannot widen before 18 (ADR 0097), so no ranking changes on an 18th
+birthday (ADR 0031). It reads no current ratings setting: every
+signed-in Account sees current ratings (ADR 0097). The viewer's own entry
+follows the same rules as everyone else's, and no "my position" is
+offered (ADR 0074 decision 1).
 """
 
 from dataclasses import dataclass
@@ -58,8 +60,7 @@ def ranking_candidates(
       the encrypted columns without decrypting them), so a Player whose
       were removed never appears, even if a removal path forgot a step;
     - its Player's Account is active;
-    - its Player's ``rating_visibility`` and ``ranking_visibility`` are
-      ``SIGNED_IN``;
+    - its Player's ``ranking_visibility`` is ``SIGNED_IN``;
     - for ``doubles_men`` and ``doubles_women``, its Player's
       ``division_ranking_visibility`` is ``SIGNED_IN``;
     - with an area, its Player's ``city_region_visibility`` and
@@ -75,7 +76,6 @@ def ranking_candidates(
         player__birth_year__isnull=False,
         player__birth_month__isnull=False,
         player__account__is_active=True,
-        player__privacy__rating_visibility=shown,
         player__privacy__ranking_visibility=shown,
     )
     if rating_format in DIVISION_FORMATS:

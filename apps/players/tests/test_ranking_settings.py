@@ -3,9 +3,11 @@
 ``ranking_visibility``, ``area_ranking_visibility``, and
 ``division_ranking_visibility`` are ordinary visibility settings: an
 adult starts signed-in, a player created at 13 to 17 starts private,
-nothing widens at 18, and the player may change any of them at any age
-(no lock before 18), with the usual ``privacy.change`` Audit Event that
-records the old and new levels. Their model default is private, so a row
+nothing widens at 18, and the player may change any of them at any age,
+except that ``ranking_visibility``, the main switch, cannot be widened
+before 18 (ADR 0097, tested with the other locked settings in
+``test_search_visibility``), with the usual ``privacy.change`` Audit
+Event that records the old and new levels. Their model default is private, so a row
 made outside ``create_player()`` fails closed, and the migration that
 adds them leaves every existing row private: every existing player starts
 out of every ranking. Made-up data only.
@@ -121,8 +123,12 @@ def test_nothing_widens_at_18(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _levels(player) == dict.fromkeys(NEW_SETTINGS, Visibility.PRIVATE)
 
 
-@pytest.mark.parametrize("setting", NEW_SETTINGS)
-def test_a_minor_may_turn_any_on(setting: str) -> None:
+# The two that have no effect while ranking_visibility is private.
+UNLOCKED = ("area_ranking_visibility", "division_ranking_visibility")
+
+
+@pytest.mark.parametrize("setting", UNLOCKED)
+def test_a_minor_may_turn_the_unlocked_ones_on(setting: str) -> None:
     minor = PlayerFactory.create(minor=True)
 
     update_privacy(

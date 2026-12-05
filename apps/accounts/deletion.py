@@ -116,6 +116,7 @@ from apps.notifications.services import (
 )
 from apps.platform_links.services import delete_links_for_player
 from apps.players.models import (
+    DEPRECATED_PRIVACY_SETTINGS,
     NameFormat,
     Player,
     PlayerPrivacy,
@@ -510,8 +511,10 @@ def _clear_player(player: Player) -> None:
     for name, value in _CLEARED_PLAYER_FIELDS.items():
         setattr(player, name, value)
     player.save(update_fields=list(_CLEARED_PLAYER_FIELDS))
+    # The deprecated columns too (ADR 0097), as before they left SETTINGS.
+    private = (*PlayerPrivacy.SETTINGS, *DEPRECATED_PRIVACY_SETTINGS)
     PlayerPrivacy.objects.filter(player=player).update(
-        **dict.fromkeys(PlayerPrivacy.SETTINGS, Visibility.PRIVATE),
+        **dict.fromkeys(private, Visibility.PRIVATE),
         name_format=NameFormat.FIRST_LAST_INITIAL,
     )
 

@@ -15,8 +15,8 @@ A rating history item names the Match behind a live update by its OPEN
 Code, only when the viewer may see that Match (issue #359): the caller
 passes the code it may show, or None (``apps.ratings.api``: never for a
 replay or removed row; for another Account only for a live update from a
-singles Match confirmed now, while the player's match history and the
-opponent's current ratings and rating history are shown to it).
+singles Match confirmed now, while the opponent's Account is active, so
+their current ratings and rating history are shown to it, ADR 0097).
 
 ``PlayerStatsOut`` is a player's stats per rating format (issue #359):
 plain counts, sums, and means of stored game scores and stored ratings,
@@ -164,7 +164,9 @@ class PlayerRatingsOut(Schema):
     ratings: dict[RatingFormat, RatingOut] = Field(
         description=(
             "The player's ratings keyed by rating format. Only the formats "
-            "the player has a rating in appear; empty when none."
+            "the player has a rating in appear; empty when none. Anyone but "
+            "the player gets mixed, men's, and women's doubles only while the "
+            "player's gender division setting shows them the division."
         )
     )
 
@@ -197,10 +199,8 @@ class RatingHistoryItemOut(Schema):
             "The OPEN Code of the match behind a live update. Null for a "
             "replay or removed row. The player always sees it. Anyone else "
             "sees it only for a live update from a singles match that is "
-            "confirmed now, while the player's match history is shown to "
-            "them and the opponent's current ratings and rating history are "
-            "both shown to them too; otherwise it is null. A doubles match's code is never shown to "
-            "anyone else."
+            "confirmed now, while the opponent's Account is active; otherwise "
+            "it is null. A doubles match's code is never shown to anyone else."
         )
     )
     delta: float | None = Field(
@@ -457,9 +457,8 @@ def rating_history_item_out(
 _AVERAGE_RATING = (
     "The plain mean of the current ratings, in this rating format, of the "
     "{who} in the player's counted matches, one value per match and player. "
-    "Only ratings the viewer may see count. Another player gets it only "
-    "when the player's match history is shown to them. Null when none "
-    "counts, and always null for singles."
+    "Only ratings the viewer may see count. Null when none counts, and "
+    "always null for singles."
 )
 _AVERAGE_RELIABILITY = (
     "The plain mean of the OPEN-earned reliability, 0 to 100, of the same "

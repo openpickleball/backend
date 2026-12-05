@@ -4,8 +4,9 @@
 Sign-in is required. When the viewer is one of the two players, they see
 the record whatever either player's settings, as long as the other
 player's Account is active. Anyone else sees it only while both players'
-``stats_visibility`` and ``match_history_visibility`` show them both
-players. Every refusal gets the same 404 as an unknown or malformed code.
+``stats_visibility`` allows it (ADR 0097: the match history has no
+setting). Every refusal gets the same 404 as an unknown or malformed
+code.
 
 The record counts counted matches where the two played on opposite
 teams, from ``{code}``'s side, overall and in singles and doubles, never
@@ -31,7 +32,7 @@ from apps.matches.models import (
     RatingFormat,
     Team,
 )
-from apps.players.models import Player, Visibility
+from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.services import update_privacy
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
@@ -44,7 +45,7 @@ NOT_FOUND = {"code": "not_found", "message": "Not found.", "errors": []}
 WON = ((11, 5), (11, 7))
 LOST = ((5, 11), (7, 11))
 TIED = ((11, 5), (5, 11))
-SETTINGS = ("stats_visibility", "match_history_visibility")
+SETTINGS = ("stats_visibility",)
 ZERO = {"matches_played": 0, "wins": 0, "losses": 0}
 
 
@@ -71,6 +72,10 @@ def make_private(player: Player, *settings: str) -> None:
         player=player,
         actor=player.account,
         changes=dict.fromkeys(settings or SETTINGS, Visibility.PRIVATE),
+    )
+    # The deprecated column too (ADR 0097), which nothing here reads.
+    PlayerPrivacy.objects.filter(player=player).update(
+        match_history_visibility=Visibility.PRIVATE
     )
 
 

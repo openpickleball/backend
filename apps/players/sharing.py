@@ -10,14 +10,17 @@ values, so ``apps.platform_links.services.shared_platform_player_ids``
 reads them in its own query and applies the same rule, never a copy.
 
 A partner reads a Player's ratings (#83) only when the Player is shared
-with partners and also shows them to every signed-in Account: a partner
-never sees more than a signed-in Account. ``ratings_shared_with_partners``
-adds ``rating_visibility`` at signed-in Accounts, and
-``rating_history_shared_with_partners`` adds ``rating_history_visibility``
-too (the newest history row is the current rating). A player created at
-13 to 17 starts with both private and cannot widen ``rating_visibility``
-before 18, and nothing widens it at 18, so neither answer changes on a
-birthday (ADR 0031). A Player with no privacy row shares neither.
+with partners and the stored ``rating_visibility`` is signed-in Accounts
+(``ratings_shared_with_partners``); a history read also needs the stored
+``rating_history_visibility`` (``rating_history_shared_with_partners``,
+the newest history row is the current rating). ADR 0097 retired both
+settings: first-party reads no longer read them, the API no longer offers
+them, and nobody changes them. So these two functions read the values
+stored when the Player was created (or last changed before ADR 0097),
+frozen until a separate partner sharing decision: private for a player
+created at 13 to 17, signed-in for one created as an adult. Nothing
+widens them at 18, so neither answer changes on a birthday (ADR 0031, ADR
+0086). A Player with no privacy row shares neither.
 """
 
 from datetime import date
@@ -60,9 +63,10 @@ def shared_with_partners(player: Player, on: date | None = None) -> bool:
 def ratings_shared_with_partners(player: Player) -> bool:
     """True when a partner may read ``player``'s current ratings.
 
-    ``shared_with_partners`` holds and the Player's ``rating_visibility``
-    is signed-in Accounts. Reads ``player.account`` and ``player.privacy``,
-    so load both with the Player: this runs no query of its own.
+    ``shared_with_partners`` holds and the Player's stored, deprecated
+    ``rating_visibility`` (frozen since ADR 0097) is signed-in Accounts.
+    Reads ``player.account`` and ``player.privacy``, so load both with the
+    Player: this runs no query of its own.
     """
     privacy = _privacy(player)
     return (
@@ -75,9 +79,10 @@ def ratings_shared_with_partners(player: Player) -> bool:
 def rating_history_shared_with_partners(player: Player) -> bool:
     """True when a partner may read ``player``'s rating history.
 
-    ``ratings_shared_with_partners`` holds and the Player's
-    ``rating_history_visibility`` is signed-in Accounts. No query of its
-    own, like ``ratings_shared_with_partners``.
+    ``ratings_shared_with_partners`` holds and the Player's stored,
+    deprecated ``rating_history_visibility`` (frozen since ADR 0097) is
+    signed-in Accounts. No query of its own, like
+    ``ratings_shared_with_partners``.
     """
     privacy = _privacy(player)
     return (

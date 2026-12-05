@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-26
+- Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: a player's confirmed matches, and so their Event and Club, are shown to every signed-in Account while the player's Account is active)
 
 ## Context
 

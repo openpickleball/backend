@@ -44,7 +44,7 @@ from apps.matches.schemas import PRIVATE_PLAYER_NAME
 from apps.matches.services import record_match
 from apps.matches.workflow import confirm_match
 from apps.partners.tests.factories import PartnerApplicationFactory
-from apps.players.models import Player
+from apps.players.models import DEPRECATED_PRIVACY_SETTINGS, Player
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.models import RatingChangeKind
 from apps.ratings.tests.factories import make_history, make_state
@@ -83,7 +83,7 @@ def test_an_account_with_no_player_still_builds() -> None:
 
     data = _json(build_export(account))
 
-    assert data["format_version"] == "1"
+    assert data["format_version"] == "2"
     assert data["account"]["email"] == account.email
     assert data["profile"] is None
     assert data["matches"] == []
@@ -142,7 +142,9 @@ def test_the_profile_has_the_players_own_decrypted_fields() -> None:
     assert profile["birth_year"] == player.birth_year
     assert profile["birth_month"] == 4
     assert profile["gender_division"] == player.gender_division
-    assert profile["privacy"]["rating_visibility"] == "signed_in"
+    # The settings ADR 0097 retired are not in the export.
+    for retired in DEPRECATED_PRIVACY_SETTINGS:
+        assert retired not in profile["privacy"]
     # The age group and gender division settings (issue #404).
     assert profile["privacy"]["gender_division_visibility"] == "signed_in"
     assert profile["privacy"]["age_group_visibility"] == "signed_in"

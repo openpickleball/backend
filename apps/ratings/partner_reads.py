@@ -5,9 +5,10 @@ for one Organizer that owns or granted the application (owner's decision
 on #83). A player is shown only when
 ``apps.players.sharing.ratings_shared_with_partners`` allows it: the
 partner sharing rule (an active Account, a birth year and month, 18 or
-older) and ``rating_visibility`` at signed-in Accounts, so a partner
-never sees more than a signed-in Account. Any other player is answered
-exactly like an unknown one.
+older) and the stored, deprecated ``rating_visibility`` at signed-in
+Accounts (frozen since ADR 0097), so a partner never sees more than a
+signed-in Account. Any other player is answered exactly like an unknown
+one.
 
 The batch runs at most one query for the codes, one for the platform
 player IDs, and one for the ratings, whatever the number of values and

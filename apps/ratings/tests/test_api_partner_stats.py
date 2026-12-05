@@ -2,9 +2,9 @@
 (issue #56).
 
 Sign-in is required. The player's own Account always sees them. Another
-Account sees them only while both the player's ``stats_visibility`` and
-``match_history_visibility`` show it the player (the list names every
-partner, as the match history does). A viewer they are hidden from gets
+Account sees them only while the player's ``stats_visibility`` shows it
+the player (the list names every partner, as the match history does,
+which has no setting, ADR 0097). A viewer they are hidden from gets
 the same 404 as an unknown or malformed code.
 
 Only counted doubles matches count, with no split by rating format. A
@@ -32,7 +32,7 @@ from apps.matches.models import (
     Team,
 )
 from apps.matches.schemas import PRIVATE_PLAYER_NAME
-from apps.players.models import Player, Visibility
+from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.services import update_privacy
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
@@ -124,14 +124,13 @@ def test_a_signed_out_request_gets_401(player: Player) -> None:
     assert response.json()["code"] == "unauthorized"
 
 
-def test_the_player_sees_their_own_with_both_settings_private(
+def test_the_player_sees_their_own_with_stats_private(
     player: Player, partner: Player
 ) -> None:
     doubles(player, partner)
-    set_privacy(
-        player,
-        stats_visibility=Visibility.PRIVATE,
-        match_history_visibility=Visibility.PRIVATE,
+    set_privacy(player, stats_visibility=Visibility.PRIVATE)
+    PlayerPrivacy.objects.filter(player=player).update(
+        match_history_visibility=Visibility.PRIVATE
     )
 
     response = partners(signed_in(player.account), player.public_code)
@@ -143,7 +142,7 @@ def test_the_player_sees_their_own_with_both_settings_private(
     }
 
 
-def test_another_account_sees_them_with_both_settings_signed_in(
+def test_another_account_sees_them_with_stats_signed_in(
     player: Player, partner: Player
 ) -> None:
     doubles(player, partner)
@@ -155,18 +154,11 @@ def test_another_account_sees_them_with_both_settings_signed_in(
     assert other.json() == own
 
 
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"stats_visibility": Visibility.PRIVATE},
-        {"match_history_visibility": Visibility.PRIVATE},
-    ],
-)
-def test_either_setting_private_hides_them_with_the_same_404(
-    player: Player, partner: Player, changes: dict[str, str]
+def test_private_stats_hide_them_with_the_same_404(
+    player: Player, partner: Player
 ) -> None:
     doubles(player, partner)
-    set_privacy(player, **changes)
+    set_privacy(player, stats_visibility=Visibility.PRIVATE)
     viewer = signed_in(UserFactory.create())
 
     response = partners(viewer, player.public_code)

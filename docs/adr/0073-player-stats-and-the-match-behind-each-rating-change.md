@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-29
 - Amended by: issue #405, 2026-11-29 (each rating in the rating lookup carries `matches_played` and `last_played`; another Account gets them only on `singles` and `doubles`)
+- Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: the rating means in stats count every partner and opponent whose Account is active, shown to another Account under `stats_visibility` alone; a history item's match code no longer depends on any history or rating setting)
 
 This answers issue #359.
 

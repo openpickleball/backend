@@ -115,23 +115,22 @@ ENCRYPTED_TEXT_FIELDS = ("first_name", "last_name", "gender_division")
 ENCRYPTED_CHECKED_FIELDS = (*BIRTH_FIELDS, *ENCRYPTED_TEXT_FIELDS)
 
 # One setting per profile detail other than the display name, which has
-# none (ADR 0002). ``rating_visibility`` covers current Ratings (#53), and
-# ``gender_division_visibility`` and ``age_group_visibility`` the gender
-# division and age group on the profile (#404). ``search_visibility``
-# decides whether the player appears in player search at all (#323): it
-# hides no detail, but is a visibility level like the rest. The three
-# ranking settings (#322, ADR 0077) decide which rankings the player
-# appears in: ``ranking_visibility`` is the main switch for every ranking,
-# ``area_ranking_visibility`` covers rankings with an area filter, and
-# ``division_ranking_visibility`` the men's and women's doubles rankings.
-# Each later setting is added at the end, so the earlier order is kept.
+# none (ADR 0002). Confirmed match history, rating history, and current
+# Ratings have none either: every signed-in Account sees them (ADR 0097).
+# ``gender_division_visibility`` and ``age_group_visibility`` cover the
+# gender division and age group on the profile (#404).
+# ``search_visibility`` decides whether the player appears in player
+# search at all (#323): it hides no detail, but is a visibility level like
+# the rest. The three ranking settings (#322, ADR 0077) decide which
+# rankings the player appears in: ``ranking_visibility`` is the main switch
+# for every ranking, ``area_ranking_visibility`` covers rankings with an
+# area filter, and ``division_ranking_visibility`` the men's and women's
+# doubles rankings. Each later setting is added at the end, so the earlier
+# order is kept.
 PRIVACY_SETTINGS = (
     "city_region_visibility",
-    "match_history_visibility",
-    "rating_history_visibility",
     "stats_visibility",
     "home_club_visibility",
-    "rating_visibility",
     "gender_division_visibility",
     "age_group_visibility",
     "search_visibility",
@@ -142,6 +141,22 @@ PRIVACY_SETTINGS = (
 # Every field ``update_privacy()`` changes: the visibility settings, and
 # how the last name is shown in the display name (issue #354, ADR 0062).
 PRIVACY_FIELDS = (*PRIVACY_SETTINGS, "name_format")
+# Settings ADR 0097 retired. They are not in ``PRIVACY_SETTINGS`` or
+# ``PRIVACY_FIELDS``, so the API never offers them and ``update_privacy()``
+# refuses them as unknown. ``match_history_visibility`` is read by nothing.
+# ``rating_visibility`` and ``rating_history_visibility`` are read only by
+# partner sharing (``apps.players.sharing``), as values frozen since the
+# Player was created, never by a first-party read, rankings, search, or
+# stats. ``create_player()`` still writes all three as before, so code
+# running during the deploy behaves as it did. A follow-up migration drops
+# ``match_history_visibility`` only. ``rating_visibility`` and
+# ``rating_history_visibility`` stay until partner sharing gets its own
+# decision, since they still close it.
+DEPRECATED_PRIVACY_SETTINGS = (
+    "match_history_visibility",
+    "rating_history_visibility",
+    "rating_visibility",
+)
 
 
 class Visibility(models.TextChoices):
@@ -527,16 +542,17 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     """Who may see each of a Player's other profile details.
 
     There is no setting for the display name: once Ratings are published,
-    every signed-in Account sees it (ADR 0002). ``rating_visibility``
-    covers current Ratings (#53): a player created at 13 to 17 starts
-    private and stays private at 18 until the player widens it, and an
-    adult's is always signed-in (``apps.players.services.update_privacy``
-    enforces both). Its model default is private, so a row made outside
-    ``create_player()`` fails closed; ``create_player()`` sets it for an
-    adult. ``search_visibility`` (#323) decides whether the player appears
-    in player search; it and ``city_region_visibility`` cannot be widened
-    while the player is 13 to 17 (``update_privacy``). The three ranking
-    settings (#322, ADR 0077) are read only by
+    every signed-in Account sees it (ADR 0002). Nor for confirmed match
+    history, rating history, or current Ratings: every signed-in, active
+    Account sees them while the player's Account is active
+    (``shown_to_signed_in``, ADR 0097). Their old settings stay as
+    deprecated columns (``DEPRECATED_PRIVACY_SETTINGS``), outside
+    ``SETTINGS`` and ``FIELDS``. ``search_visibility`` (#323) decides
+    whether the player appears in player search; it,
+    ``city_region_visibility``, ``ranking_visibility``, and
+    ``gender_division_visibility`` cannot be widened while the player is
+    13 to 17 (``update_privacy``). The three
+    ranking settings (#322, ADR 0077) are read only by
     ``apps.ratings.rankings.ranking_candidates``.
     """
 
@@ -558,12 +574,19 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         default=Visibility.SIGNED_IN,
         error_messages=_CHOICE_MESSAGES,
     )
+    # Deprecated (ADR 0097): read by nothing, no longer in the API or
+    # ``SETTINGS``. ``create_player()`` still writes it for code running
+    # during the deploy. A follow-up migration drops it.
     match_history_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
         default=Visibility.SIGNED_IN,
         error_messages=_CHOICE_MESSAGES,
     )
+    # Deprecated (ADR 0097): no longer in the API or ``SETTINGS``. Read only
+    # by partner sharing (``apps.players.sharing``), as the value
+    # ``create_player()`` wrote (or a change made before ADR 0097). It stays
+    # until partner sharing gets its own decision.
     rating_history_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
@@ -582,6 +605,12 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         default=Visibility.SIGNED_IN,
         error_messages=_CHOICE_MESSAGES,
     )
+    # Deprecated (ADR 0097): no longer in the API or ``SETTINGS``. Read only
+    # by partner sharing (``apps.players.sharing``), as the value
+    # ``create_player()`` wrote (or a change made before ADR 0097): private
+    # for a player created at 13 to 17, signed-in for an adult. Its model
+    # default is private, so a row made outside ``create_player()`` fails
+    # closed there. It stays until partner sharing gets its own decision.
     rating_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
@@ -589,9 +618,12 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         error_messages=_CHOICE_MESSAGES,
     )
     # The gender division and the age group on the profile (issue #404).
-    # Ordinary settings: the player changes them at any age. Their model
-    # default is private, so a row made outside ``create_player()`` fails
-    # closed; ``create_player()`` sets them for an adult.
+    # The gender division setting also covers the doubles category ratings
+    # another Account sees (ADR 0097), so a player aged 13 to 17 cannot
+    # widen it (``update_privacy``, PR #487); the age group is an ordinary
+    # setting. Their model default is private, so a row made outside
+    # ``create_player()`` fails closed; ``create_player()`` sets them for an
+    # adult.
     gender_division_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
@@ -623,12 +655,14 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     # is in no ranking, whatever the other two say. ``area_ranking_visibility``
     # covers rankings with a region or city filter, and
     # ``division_ranking_visibility`` the ``doubles_men`` and
-    # ``doubles_women`` rankings. Ordinary settings with no lock before 18:
-    # ``rating_visibility`` already keeps a player aged 13 to 17 out of
-    # every ranking. Leaving a ranking changes no rating and hides no
-    # match. Their model default is private, so a row made outside
-    # ``create_player()`` (and every row that existed before them) starts
-    # out of every ranking; ``create_player()`` sets them for an adult.
+    # ``doubles_women`` rankings. ``ranking_visibility`` cannot be widened
+    # while the player is 13 to 17 (``update_privacy()``, ADR 0097), so it
+    # keeps them out of every ranking; the other two have no effect while
+    # it is private, and have no lock. Leaving a ranking changes no rating
+    # and hides no match. Their model default is private, so a row made
+    # outside ``create_player()`` (and every row that existed before them)
+    # starts out of every ranking; ``create_player()`` sets them for an
+    # adult.
     ranking_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
@@ -668,7 +702,7 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
                     condition=Q(**{f"{name}__in": Visibility.values}),
                     name=f"players_playerprivacy_{name}_valid",
                 )
-                for name in PRIVACY_SETTINGS
+                for name in (*PRIVACY_SETTINGS, *DEPRECATED_PRIVACY_SETTINGS)
             ),
             models.CheckConstraint(
                 condition=Q(name_format__in=NameFormat.values),
@@ -680,22 +714,36 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         # The OPEN Code, never a name (ADR 0009).
         return self.player.public_code
 
-    def visible_to(self, setting: str, viewer: "_User | AnonymousUser | None") -> bool:
-        """True when ``viewer`` may see the detail ``setting`` covers.
+    def shown_to_signed_in(self, viewer: "_User | AnonymousUser | None") -> bool:
+        """True when ``viewer`` may see what every signed-in Account sees.
 
-        Nobody signed out or inactive sees anything. The player's own
-        Account always does. Another Account does only at ``SIGNED_IN``,
-        and only while the player's Account is active: ADR 0002 shows a
-        Player's name only then, so its other details must not outlast it.
+        That is the player's confirmed match history, rating history, and
+        current Ratings (ADR 0097), with no setting. Nobody signed out or
+        inactive sees them. The player's own Account always does. Another
+        Account does only while the player's Account is active: ADR 0002
+        shows a Player's name only then, so its other details must not
+        outlast it. Reads no age.
         """
-        if setting not in self.SETTINGS:
-            raise ValueError(f"{setting} is not a privacy setting.")
         if viewer is None or not viewer.is_authenticated or not viewer.is_active:
             return False
         if viewer.pk == self.player.account_id:
             return True
-        if not self.player.account.is_active:
+        return bool(self.player.account.is_active)
+
+    def visible_to(self, setting: str, viewer: "_User | AnonymousUser | None") -> bool:
+        """True when ``viewer`` may see the detail ``setting`` covers.
+
+        ``shown_to_signed_in`` must hold, and another Account than the
+        player's own needs the setting at ``SIGNED_IN``. A deprecated
+        setting (``DEPRECATED_PRIVACY_SETTINGS``) is refused like an
+        unknown one.
+        """
+        if setting not in self.SETTINGS:
+            raise ValueError(f"{setting} is not a privacy setting.")
+        if not self.shown_to_signed_in(viewer):
             return False
+        if viewer is not None and viewer.pk == self.player.account_id:
+            return True
         return bool(getattr(self, setting) == Visibility.SIGNED_IN)
 
 

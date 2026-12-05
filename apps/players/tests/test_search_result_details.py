@@ -2,11 +2,12 @@
 
 The project owner's decision (2026-11-30, ADR 0018 as amended): each
 result carries the player's city, region, and current ratings, to
-signed-in players only. Each follows the player's own setting for it
-(``city_region_visibility``, ``rating_visibility``) exactly as the
-profile and the rating lookup do, through ``PlayerPrivacy.visible_to``.
-A player who left search never appears, a player aged 13 to 17 never
-does, and nothing widens on the 18th birthday. Every rating carries its
+signed-in players only. The city and region follow the player's
+``city_region_visibility`` exactly as the profile does
+(``PlayerPrivacy.visible_to``); the ratings are shown as the rating lookup
+shows them, with no setting (``PlayerPrivacy.shown_to_signed_in``, ADR
+0097). A player who left search never appears, a player aged 13 to 17
+never does by default, and nothing widens on the 18th birthday. Every rating carries its
 reliability and ``demonstration: true``. Made-up data only.
 """
 
@@ -170,26 +171,26 @@ def test_a_private_city_region_setting_hides_city_and_region(viewer: Client) -> 
     assert (profile["city"], profile["region"]) == (None, None)
 
 
-def test_a_private_rating_setting_hides_the_ratings(viewer: Client) -> None:
-    # No service path makes an adult's ratings private (ADR 0002), so the
-    # stored value is set directly: the search must still follow it.
+def test_the_deprecated_rating_column_hides_nothing(viewer: Client) -> None:
+    # ADR 0097: current ratings are shown to every signed-in Account, as
+    # the rating lookup shows them.
     player = rated("Quillon Adair")
     force_privacy(player, rating_visibility=Visibility.PRIVATE)
 
     item = results(viewer, "Quillon")[player.public_code]
 
-    assert item["ratings"] == {}
+    assert set(item["ratings"]) == {"singles", "doubles"}
     assert (item["city"], item["region"]) == (CITY, REGION)
     lookup = viewer.get(f"/api/v1/players/{player.public_code}/ratings")
-    assert lookup.status_code == 404
+    assert lookup.status_code == 200
 
 
 def test_other_settings_hide_nothing_in_search(viewer: Client) -> None:
     player = rated("Quillon Adair")
-    set_privacy(
+    set_privacy(player, stats_visibility=Visibility.PRIVATE)
+    force_privacy(
         player,
         match_history_visibility=Visibility.PRIVATE,
-        stats_visibility=Visibility.PRIVATE,
         rating_history_visibility=Visibility.PRIVATE,
     )
 
@@ -203,7 +204,6 @@ def test_each_player_follows_their_own_settings(viewer: Client) -> None:
     open_player = rated("Quillon Adair")
     hidden = rated("Quillon Brook")
     set_privacy(hidden, city_region_visibility=Visibility.PRIVATE)
-    force_privacy(hidden, rating_visibility=Visibility.PRIVATE)
 
     found = results(viewer, "Quillon")
 
@@ -211,7 +211,7 @@ def test_each_player_follows_their_own_settings(viewer: Client) -> None:
     assert found[open_player.public_code]["ratings"] != {}
     assert found[hidden.public_code]["city"] is None
     assert found[hidden.public_code]["region"] is None
-    assert found[hidden.public_code]["ratings"] == {}
+    assert found[hidden.public_code]["ratings"] != {}
 
 
 def test_the_player_sees_their_own_details_whatever_the_settings() -> None:
@@ -309,22 +309,24 @@ def test_a_player_aged_13_to_17_never_appears(viewer: Client) -> None:
     assert CITY not in response.content.decode()
 
 
-def test_a_minor_forced_into_search_still_shows_no_city_or_ratings(
+def test_a_minor_forced_into_search_still_shows_no_city(
     viewer: Client,
 ) -> None:
     # Fail closed: even a stored search setting no path allows a minor
-    # leaves the city and region and the ratings behind their own settings,
-    # which start private for a player aged 13 to 17.
+    # leaves the city and region behind their own setting, which starts
+    # private for a player aged 13 to 17. The ratings are shown, as the
+    # rating lookup shows them (ADR 0097), and the name stays "First L.".
     minor = PlayerFactory.create(
-        minor=True, display_name="Quillon M.", city=CITY, region=REGION
+        minor=True, first_name="Quillon", last_name="Made", city=CITY, region=REGION
     )
     make_state(minor, rating_format="singles")
     force_privacy(minor, search_visibility=Visibility.SIGNED_IN)
 
     item = results(viewer, "Quillon")[minor.public_code]
 
+    assert item["display_name"] == "Quillon M."
     assert (item["city"], item["region"]) == (None, None)
-    assert item["ratings"] == {}
+    assert set(item["ratings"]) == {"singles"}
 
 
 def test_nothing_widens_on_the_18th_birthday(
@@ -343,21 +345,17 @@ def test_nothing_widens_on_the_18th_birthday(
 
     assert results(viewer, "Quillon") == {}
 
-    # At 18 the player joins search, and only search.
+    # At 18 the player joins search, and only search. The ratings show
+    # with no setting (ADR 0097).
     set_privacy(joined_at_17, search_visibility=Visibility.SIGNED_IN)
     item = results(viewer, "Quillon")[joined_at_17.public_code]
     assert (item["city"], item["region"]) == (None, None)
-    assert item["ratings"] == {}
+    assert set(item["ratings"]) == {"singles"}
 
-    # Each detail shows once the player widens its own setting.
+    # The city shows once the player widens its own setting.
     set_privacy(joined_at_17, city_region_visibility=Visibility.SIGNED_IN)
     item = results(viewer, "Quillon")[joined_at_17.public_code]
     assert (item["city"], item["region"]) == (CITY, REGION)
-    assert item["ratings"] == {}
-
-    set_privacy(joined_at_17, rating_visibility=Visibility.SIGNED_IN)
-    item = results(viewer, "Quillon")[joined_at_17.public_code]
-    assert set(item["ratings"]) == {"singles"}
 
 
 def test_an_inactive_account_never_appears(viewer: Client) -> None:

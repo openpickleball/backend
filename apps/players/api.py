@@ -1,13 +1,14 @@
 """Player endpoints at /api/v1/players/ (issue #31).
 
 A player's match history: the player's own Account sees every match they
-played, in every status. Another signed-in Account sees only confirmed
-matches, and only while the player's ``match_history_visibility`` lets it
-(``PlayerPrivacy.visible_to``, which also hides the history while the
-player's Account is inactive). A viewer it hides the history from gets
-the same 404 as an unknown or malformed code, so the response never
-reveals that the player exists (ADR 0008). The status filter is in the query, so the
-page's ``count`` never counts a match the viewer may not see.
+played, in every status. Another signed-in, active Account sees only
+confirmed matches, with no setting, players aged 13 to 17 included, and
+only while the player's Account is active
+(``PlayerPrivacy.shown_to_signed_in``, ADR 0097). A player whose Account
+is inactive gets the same 404 as an unknown or malformed code, so the
+response never reveals that the player exists (ADR 0008). The status
+filter is in the query, so the page's ``count`` never counts a match the
+viewer may not see.
 
 Player search (issue #191): a signed-in Account finds players to pick as
 opponents or partners by the start of a word in their display name (the
@@ -17,10 +18,11 @@ never a player whose Account is inactive or whose ``search_visibility``
 is private (issue #323: a player who left search, and every player aged
 13 to 17 by default). ADR 0002 shows a Display Name to every signed-in
 Account once Ratings are published; ADR 0018 allows this search before
-then. Each result also carries the player's city and region and current
-Ratings (issue #383, ADR 0018 as amended), each only while the player's
-own setting for it lets the viewer (``PlayerPrivacy.visible_to``), so a
-result never shows more than the profile and the rating lookup would.
+then. Each result also carries the player's city and region (issue #383,
+ADR 0018 as amended) while the player's ``city_region_visibility`` lets
+the viewer (``PlayerPrivacy.visible_to``), and current Ratings
+(``PlayerPrivacy.shown_to_signed_in``, ADR 0097), so a result never shows
+more than the profile and the rating lookup would.
 A query of at least three characters, at most ``SEARCH_MAX_LIMIT``
 results, and a per-Account throttle (``SearchThrottle``) keep it from
 listing every player. ninja checks
@@ -33,8 +35,8 @@ player's ``city_region_visibility`` lets the viewer. A player whose
 Account is inactive gets the same 404 as an unknown or malformed code
 (ADR 0008, ADR 0015). The profile shows the player's home
 club (issue #157) while ``home_club_visibility`` lets the viewer. That
-setting covers the home club only: a match history the player shows
-still names each match's Club. It shows the gender division while
+setting covers the home club only: the match history still names each
+match's Club. It shows the gender division while
 ``gender_division_visibility`` lets the viewer, and the age group (a band
 from the birth year and month, never the age, and none before 19) while
 ``age_group_visibility`` does (issue #404); a Player whose birth year and
@@ -192,8 +194,8 @@ def list_player_matches(request: HttpRequest, code: PlayerCode) -> QuerySet[Matc
     """The matches a player played, newest first.
 
     The player sees every status. Anyone else signed in sees confirmed
-    matches only, and gets 404, as for an unknown code, when the player
-    keeps their match history private or their Account is inactive.
+    matches only, and gets 404, as for an unknown code, when the player's
+    Account is inactive.
     """
     viewer = request_account(request)
     player = get_by_public_code(
@@ -201,7 +203,7 @@ def list_player_matches(request: HttpRequest, code: PlayerCode) -> QuerySet[Matc
     )
     matches = Match.objects.filter(participants__player=player)
     if viewer.pk != player.account_id:
-        if not player.privacy.visible_to("match_history_visibility", viewer):
+        if not player.privacy.shown_to_signed_in(viewer):
             raise Http404
         matches = matches.filter(status=MatchStatus.CONFIRMED)
     return with_match_details(matches, viewer).order_by(
@@ -296,8 +298,9 @@ class PlayerSearchQuery(Schema):
 class PlayerSearchResult(Schema):
     """One player found, with what a result row shows.
 
-    The city and region, and the current Ratings, follow the player's own
-    settings for them exactly as the profile and the rating lookup do.
+    The city and region follow the player's own setting for them, as on
+    the profile. The current singles and doubles Ratings are shown as the
+    rating lookup shows them.
     """
 
     code: str
@@ -319,8 +322,7 @@ class PlayerSearchResult(Schema):
             "The player's current singles and doubles ratings keyed by "
             "rating format, as the rating lookup gives them, each with its "
             "reliability. Your own result also has your mixed, men's, and "
-            "women's doubles ratings. Empty when the player's rating setting "
-            "hides them from you, or the player has none."
+            "women's doubles ratings. Empty when the player has none."
         )
     )
 
@@ -359,8 +361,8 @@ def search_players_by_name(text: str, limit: int) -> list[Player]:
             )
         )
         .order_by("later_word", Lower("display_name"), "public_code")
-        # The account and privacy columns ``PlayerPrivacy.visible_to``
-        # reads, and no encrypted field.
+        # The account and privacy columns ``PlayerPrivacy.visible_to`` and
+        # ``shown_to_signed_in`` read, and no encrypted field.
         .select_related("account", "privacy")
         .only(
             "public_code",
@@ -371,7 +373,6 @@ def search_players_by_name(text: str, limit: int) -> list[Player]:
             "account__is_active",
             "privacy__player",
             "privacy__city_region_visibility",
-            "privacy__rating_visibility",
         )[:limit]
     )
 
@@ -381,10 +382,11 @@ def _search_result(
 ) -> PlayerSearchResult:
     """``player`` as ``viewer`` may see it in search.
 
-    The city and region as ``player_profile_out`` shows them, and the
-    ratings as ``get_player_ratings`` shows them, each through
-    ``PlayerPrivacy.visible_to``. ``states`` holds the player's states
-    only when their ratings are shown to the viewer.
+    The city and region as ``player_profile_out`` shows them, through
+    ``PlayerPrivacy.visible_to``, and the ratings as ``get_player_ratings``
+    shows them, through ``PlayerPrivacy.shown_to_signed_in``. ``states``
+    holds the player's states only when their ratings are shown to the
+    viewer.
     """
     privacy = player.privacy
     shown = privacy.visible_to("city_region_visibility", viewer)
@@ -420,8 +422,7 @@ def _shown_ratings(
     others = [
         player.pk
         for player in players
-        if player.account_id != viewer.pk
-        and player.privacy.visible_to("rating_visibility", viewer)
+        if player.account_id != viewer.pk and player.privacy.shown_to_signed_in(viewer)
     ]
     states: dict[int, list[RatingState]] = {pk: [] for pk in own + others}
     if states:
@@ -452,18 +453,17 @@ def search_players(
     OPEN Code. Limited per Account to 30 searches a minute and 300 a
     day; past that the answer is 429 with a Retry-After header.
 
-    Each result carries the player's city and region and current singles
-    and doubles ratings only while the player's own settings show them to
-    you, exactly as their profile and rating lookup do (your own result
-    also has your doubles category ratings). A player who joined at 13 to 17
-    shows neither, at 18 too, until they change those settings. Each
-    rating comes with its reliability: the OPEN standard requires any app
-    that shows an OPEN rating to show its reliability next to it. A rating
-    that is not established is shown as provisional. Confirmed
-    self-reported matches count, but less than matches from an organized
-    event. Every
-    rating is a demonstration rating while the engine is a demonstration
-    package.
+    Each result carries the player's city and region only while the
+    player's own setting shows them to you, exactly as their profile does,
+    and their current singles and doubles ratings, exactly as the rating
+    lookup does (your own result also has your doubles category ratings).
+    A player who joined at 13 to 17 shows no city or region, at 18 too,
+    until they change that setting. Each rating comes with its
+    reliability: the OPEN standard requires any app that shows an OPEN
+    rating to show its reliability next to it. A rating that is not
+    established is shown as provisional. Confirmed self-reported matches
+    count, but less than matches from an organized event. Every rating is
+    a demonstration rating while the engine is a demonstration package.
     """
     viewer = request_account(request)
     players = search_players_by_name(query.q, query.limit)

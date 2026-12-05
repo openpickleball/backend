@@ -6,63 +6,61 @@ Every operation on ``router`` needs sign-in (``account_auth``) and shares
 the per-Account throttle of every signed-in operation
 (``account_throttle``, ADR 0030).
 
-The rating lookup (``get_player_ratings``) follows the player's
-``rating_visibility`` (``PlayerPrivacy.visible_to``): the player's own
-Account always sees their current Ratings; another Account sees them only
-at ``signed_in`` and only while the player's Account is active. An adult's
-is always ``signed_in``; a player created at 13 to 17 starts private and
-stays private at 18 until the player widens it, so the answer never
-changes on a birthday and reveals no age. A viewer it is hidden from gets
-the same 404 as an unknown or malformed code, so the answer never reveals
-that such a player exists (ADR 0008). Each rating carries the stored
+The rating lookup (``get_player_ratings``) shows a player's current
+Ratings to every signed-in, active Account while the player's Account is
+active, players aged 13 to 17 included, with no setting
+(``PlayerPrivacy.shown_to_signed_in``, ADR 0097). It reads no age, so the
+answer never changes on a birthday. A player whose Account is inactive
+gets the same 404 as an unknown or malformed code, so the answer never
+reveals that such a player exists (ADR 0008). A rating in a doubles
+category (mixed, men's, women's) names the player's gender division
+(ADR 0024), so another Account gets those formats only while the player's
+``gender_division_visibility`` shows it the division, and otherwise only
+``singles`` and ``doubles`` (``SHARED_KEYS``). The rating history follows
+the same rule, filtered in SQL so a page's ``count`` never counts a hidden
+row. Each rating carries the stored
 ``matches_played`` and ``last_played`` (issue #405): another Account gets
 them only on ``singles`` and ``doubles``, null on a doubles category, whose
 count or date could be tied to the player's matches and name their
 category (ADR 0024, ADR 0073).
 
-A player's rating history (``list_player_rating_history``) follows the
-player's ``rating_history_visibility`` exactly as match history follows
-``match_history_visibility`` (``PlayerPrivacy.visible_to``): the player's
-own Account always sees it; another Account sees it only at ``signed_in``
-and only while the player's Account is active. A viewer it is hidden from
-gets the same 404 as an unknown or malformed code. Only a live update's item
-names its Match (issue #359), and only when the viewer could find that
-Match in the player's match history (``list_player_matches``): always for
-the player; for another Account only while ``match_history_visibility``
-shows it to them, the Match is confirmed now, it is a singles Match (a
-doubles Match's rating format names its players' gender divisions, ADR
-0024), and the viewer may see both every other player's current ratings
-(``apps.ratings.stats.rating_shown_to``) and their rating history (the
-delta, the scores, and the public engine config would let it solve for
-their rating at the match date). Otherwise ``match`` is null; the stored
-``delta`` is still shown.
+A player's rating history (``list_player_rating_history``) is shown the
+same way as the rating lookup and match history
+(``PlayerPrivacy.shown_to_signed_in``, ADR 0097), with the same 404 for a
+player whose Account is inactive. Only a live update's item names its
+Match (issue #359), and only when the viewer could find that Match in the
+player's match history (``list_player_matches``): always for the player;
+for another Account only when the Match is confirmed now, it is a singles
+Match (a doubles Match's rating format names its players' gender
+divisions, ADR 0024), and every other player's current ratings and rating
+history are shown to the viewer (``apps.ratings.stats.rating_shown_to``:
+their Account is active; the delta, the scores, and the public engine
+config would let it solve for their rating at the match date). Otherwise
+``match`` is null; the stored ``delta`` is still shown.
 
 A player's stats (``get_player_stats``, issue #359) follow the player's
 ``stats_visibility`` the same way, with the same 404. They count counted
 matches only, and average only the partner and opponent ratings the
 viewer may see, each mean with its reliability (``apps.ratings.stats``).
 Another Account gets only the ``singles`` and ``doubles`` keys (a doubles
-category names gender divisions, ADR 0024), and the means only while the
-player's match history is shown to it.
+category names gender divisions, ADR 0024).
 
 A player's partner records (``list_player_partner_stats``, issue #56,
 ADR 0078) list each partner of the player's counted doubles matches with
 the matches played, won, and lost together, never by doubles category.
 The player's own Account always sees them. Another Account sees them only
-while both the player's ``stats_visibility`` and
-``match_history_visibility`` show it the player: the list names every
-partner, as the match history does. A partner whose Account is inactive
-is a Private player, and all of them are merged into one item, last
-(``apps.ratings.records``).
+while the player's ``stats_visibility`` allows it (ADR 0097: the match
+history, which names every partner too, no longer has a setting). A
+partner whose Account is inactive is a Private player, and all of them
+are merged into one item, last (``apps.ratings.records``).
 
 A head-to-head record (``get_player_head_to_head``) counts the counted
 matches where two players were on opposite teams, from the first
 player's side: overall, singles, and overall doubles. When the viewer is
 one of the two, no setting is read: they played in every match counted.
 The other one's Account must still be active. Anyone else needs both
-players' ``stats_visibility`` and ``match_history_visibility`` to show
-them both players. Both operations give every refusal the same 404 as an
-unknown or malformed code.
+players' ``stats_visibility`` to allow it. Both operations give every
+refusal the same 404 as an unknown or malformed code.
 
 Every rating comes with its reliability and ``demonstration: true``
 (``apps.ratings.schemas``).
@@ -133,7 +131,7 @@ from apps.matches.schemas import player_out
 from apps.matches.submission_format import PlatformPlayerId
 from apps.partners.auth import PartnerAuth, partner_application
 from apps.partners.scopes import Scope
-from apps.players.models import Player, Visibility
+from apps.players.models import Player
 from apps.players.sharing import (
     rating_history_shared_with_partners,
     ratings_shared_with_partners,
@@ -239,10 +237,11 @@ PlayerCode = Annotated[str, PublicCodePath(CodeType.PLAYER)]
 def get_player_ratings(request: HttpRequest, code: PlayerCode) -> PlayerRatingsOut:
     """A player's current Ratings, one per rating format the player has.
 
-    The player always sees their own. Anyone else signed in sees them only
-    when the player's rating visibility is signed-in players: always for
-    an adult; a player who joined at 13 to 17 stays hidden, at 18 too,
-    until they change it. Each rating comes with its reliability: the OPEN
+    Every signed-in player sees them, players aged 13 to 17 included.
+    Anyone else gets the mixed, men's, and women's doubles ratings only
+    while the player's gender division setting shows them the division,
+    since those formats name it; otherwise only singles and doubles.
+    Each rating comes with its reliability: the OPEN
     standard requires any app that shows an OPEN rating to show its
     reliability next to it. A rating that is not established is shown as
     provisional. Confirmed self-reported matches count, but less than
@@ -251,17 +250,19 @@ def get_player_ratings(request: HttpRequest, code: PlayerCode) -> PlayerRatingsO
     matches it rests on and the date of the latest one: the player always
     sees both; anyone else sees them only on the singles and doubles
     ratings, and gets null on mixed, men's, and women's doubles. An
-    unknown or malformed code, a hidden player, and a player whose Account
-    is inactive get the same 404.
+    unknown or malformed code and a player whose Account is inactive get
+    the same 404.
     """
     viewer = request_account(request)
     player = get_by_public_code(
         Player.objects.select_related("account", "privacy"), code
     )
-    if not player.privacy.visible_to("rating_visibility", viewer):
+    if not player.privacy.shown_to_signed_in(viewer):
         raise Http404
-    states = RatingState.objects.filter(player=player).order_by("rating_format")
     own = viewer.pk == player.account_id
+    states = RatingState.objects.filter(
+        player=player, **_shown_formats(player, viewer)
+    ).order_by("rating_format")
     return PlayerRatingsOut(
         code=player.public_code,
         profile_url=f"{settings.OPEN_PUBLIC_PROFILE_URL}{player.public_code}",
@@ -282,25 +283,26 @@ def get_player_ratings(request: HttpRequest, code: PlayerCode) -> PlayerRatingsO
 def list_player_rating_history(
     request: HttpRequest, code: PlayerCode
 ) -> QuerySet[RatingHistory]:
-    """Every change to a player's ratings, in every rating format, newest
-    first.
+    """Every change to a player's ratings you may see, newest first: every
+    format for the player, and for anyone else singles and doubles, plus
+    the doubles categories while the gender division is shown to them.
 
     Each change comes with its reliability: the OPEN standard requires any
     app that shows an OPEN rating to show its reliability next to it.
     A rating that is not established is shown as provisional. Confirmed
     self-reported matches count, but less than matches from an organized
     event. Every rating is a demonstration rating while the engine is a
-    demonstration package. The player always sees their own history.
-    Anyone else signed in sees it only when the player's rating history
-    setting is signed-in players, and gets 404, as for an unknown code,
-    when it is private or the player's Account is inactive.
+    demonstration package. Every signed-in player sees it, players aged 13
+    to 17 included; a player whose Account is inactive gets 404, as for an
+    unknown code. Anyone else gets the changes in mixed, men's, and women's
+    doubles only while the player's gender division setting shows them the
+    division, since those formats name it; otherwise only singles and
+    doubles, and the count leaves the others out.
 
     A live update names the match behind it and the change it made. The
     player always sees the match code. Anyone else sees it only for a
     live update from a singles match that is confirmed now, while the
-    player's match history is shown to them and the opponent's current
-    ratings and rating history are both shown to them too; otherwise it
-    is null. A doubles match's
+    opponent's Account is active; otherwise it is null. A doubles match's
     code is never shown to anyone else, since its rating format names the
     players' gender divisions. A replay or removed row names neither.
     """
@@ -308,13 +310,29 @@ def list_player_rating_history(
     player = get_by_public_code(
         Player.objects.select_related("account", "privacy"), code
     )
-    if not player.privacy.visible_to("rating_history_visibility", viewer):
+    if not player.privacy.shown_to_signed_in(viewer):
         raise Http404
     return (
-        RatingHistory.objects.filter(player=player)
+        RatingHistory.objects.filter(player=player, **_shown_formats(player, viewer))
         .annotate(**{VISIBLE_MATCH: _visible_match(player, viewer)})
         .order_by("-created_at", "-id")
     )
+
+
+def _shown_formats(player: Player, viewer: "_User") -> dict[str, object]:
+    """A filter on ``rating_format`` for the formats ``viewer`` may see.
+
+    The player sees every format. A rating in a doubles category names the
+    player's gender division (ADR 0024), so another Account sees those
+    formats only while the player's ``gender_division_visibility`` shows it
+    the division; otherwise only ``SHARED_KEYS``. The filter runs in SQL,
+    so a history page's count never counts a hidden row. No age is read.
+    """
+    if viewer.pk == player.account_id or player.privacy.visible_to(
+        "gender_division_visibility", viewer
+    ):
+        return {}
+    return {"rating_format__in": SHARED_KEYS}
 
 
 def _visible_match(player: Player, viewer: "_User") -> Combinable:
@@ -323,16 +341,15 @@ def _visible_match(player: Player, viewer: "_User") -> Combinable:
     Only a live update row has a code, for every viewer: the database
     lets a replay row name a Match, and the services never write one.
     The player sees every live update's code. Another Account sees one
-    only as ``list_player_matches`` shows that match to it: while the
-    player's match history is shown to it, and only for a confirmed
-    match. And only for a singles match: a doubles match's rating format
-    names its players' gender divisions (ADR 0024), which the match
-    history would then tie to its four players. And only when it may see
-    both every other player's current ratings (``rating_shown_to``) and
-    their rating history: the delta and values, the scores, and the
-    public engine config would let it solve for their rating at the match
-    date. Current ratings and rating history are separate settings, so an
-    opponent may show one and hide the other.
+    only as ``list_player_matches`` shows that match to it: only for a
+    confirmed match (the caller has already checked that the player's
+    history is shown to it). And only for a singles match: a doubles
+    match's rating format names its players' gender divisions (ADR 0024),
+    which the match history would then tie to its four players. And only
+    when it may see every other player's current ratings and rating
+    history (``rating_shown_to``, ADR 0097: their Account is active): the
+    delta and values, the scores, and the public engine config would let
+    it solve for their rating at the match date.
     """
     live = Q(kind=RatingChangeKind.LIVE_UPDATE)
     code = F("match__public_code")
@@ -340,17 +357,12 @@ def _visible_match(player: Player, viewer: "_User") -> Combinable:
         return Case(
             When(live, then=code), default=Value(None), output_field=CharField()
         )
-    if not player.privacy.visible_to("match_history_visibility", viewer):
-        return Value(None, output_field=CharField())
-    # Their current ratings and their rating history must both be shown
-    # to the viewer: the code dates a rating the delta lets it solve for.
-    history_shown = Q(player__account_id=viewer.pk) | Q(
-        player__privacy__rating_history_visibility=Visibility.SIGNED_IN
-    )
+    # Their current ratings and their rating history must be shown to the
+    # viewer: the code dates a rating the delta lets it solve for.
     hidden_rating = (
         MatchParticipant.objects.filter(match=OuterRef("match"))
         .exclude(player=player)
-        .exclude(rating_shown_to(viewer) & history_shown)
+        .exclude(rating_shown_to(viewer))
     )
     return Case(
         When(
@@ -386,8 +398,7 @@ def get_player_stats(request: HttpRequest, code: PlayerCode) -> PlayerStatsOut:
     is signed-in players, and gets 404, as for an unknown code, when it is
     private or the player's Account is inactive. They get singles and
     overall doubles only, since mixed, men's, and women's doubles name the
-    players' gender divisions, and the means only when the player's match
-    history is shown to them.
+    players' gender divisions.
     """
     viewer = request_account(request)
     player = get_by_public_code(
@@ -405,9 +416,10 @@ def get_player_stats(request: HttpRequest, code: PlayerCode) -> PlayerStatsOut:
     )
 
 
-# A player's partners and opponents are named by their match history, so
-# another Account needs it shown as well as the stats.
-_RECORD_SETTINGS = ("stats_visibility", "match_history_visibility")
+# A player's partners and opponents are named by their match history,
+# which every signed-in Account sees (ADR 0097), so only the stats setting
+# is read.
+_RECORD_SETTINGS = ("stats_visibility",)
 
 
 def _records_shown(player: Player, viewer: "_User") -> bool:
@@ -430,9 +442,9 @@ def list_player_partner_stats(
     inactive is merged into one Private player item with no code, last.
 
     The player always sees their own. Anyone else signed in sees them only
-    when the player's stats and match history settings are both signed-in
-    players, and gets 404, as for an unknown code, otherwise or when the
-    player's Account is inactive.
+    when the player's stats setting is signed-in players, and gets 404, as
+    for an unknown code, otherwise or when the player's Account is
+    inactive.
     """
     viewer = request_account(request)
     player = get_by_public_code(
@@ -463,9 +475,8 @@ def get_player_head_to_head(
 
     Either of the two players sees it whatever their settings, while the
     other one's Account is active. Anyone else signed in sees it only when
-    both players' stats and match history settings are all signed-in
-    players. Every other case, and an unknown or malformed code, gets the
-    same 404.
+    both players' stats settings are signed-in players. Every other case,
+    and an unknown or malformed code, gets the same 404.
     """
     viewer = request_account(request)
     players = Player.objects.select_related("account", "privacy")
@@ -497,14 +508,14 @@ def list_rankings(request: HttpRequest, query: Query[RankingQuery]) -> RankingOu
 
     Optionally only players in one region, or one city in a region, who
     show their city and region to signed-in players. A player appears only
-    while their current ratings are shown to signed-in players, their
-    Account is active, they have not left rankings (privacy
+    while their Account is active, they have not left rankings (privacy
     ranking_visibility, and area_ranking_visibility for an area,
     division_ranking_visibility for men's and women's doubles), and the
     engine labels their rating established. Players aged 13 to 17 never
-    appear, and turning 18 adds no one: a player appears only once they
-    choose to show their current ratings. The viewer's own entry follows
-    the same rules. Ordered by rating, then reliability, then OPEN Code;
+    appear: ranking_visibility starts private for them and cannot be
+    changed to signed_in before 18. Turning 18 adds no one: a player
+    appears only once they choose to join rankings. The viewer's own
+    entry follows the same rules. Ordered by rating, then reliability, then OPEN Code;
     exactly equal ratings share a rank, and ranks count only the players
     shown. No total count. An area with too few players lists no one.
 
@@ -793,9 +804,11 @@ def list_partner_player_rating_history(
     rating that is not established is shown as provisional. Every rating
     is a demonstration rating while the engine is a demonstration
     package. No item names a match; a live update shows the change it
-    made in `delta`. A player OPEN does not share with partners,
-    or whose rating history is private, gets the same 404 as an unknown
-    or malformed code.
+    made in `delta`. A player OPEN does not share with partners gets the
+    same 404 as an unknown or malformed code. That includes a player
+    whose stored rating history setting was private when it was frozen
+    (ADR 0097): the setting can no longer be changed, and the stored
+    value still closes partner sharing.
     """
     player = _partner_player(code)
     if not rating_history_shared_with_partners(player):

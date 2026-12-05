@@ -17,7 +17,7 @@ from apps.clubs.tests.factories import OrganizerMemberFactory
 from apps.events.models import Event
 from apps.matches.models import Match, MatchStatus
 from apps.matches.tests.factories import MatchFactory
-from apps.players.models import Player, PlayerPrivacy, Visibility
+from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
@@ -103,19 +103,6 @@ def test_event_organizer_read_gets_the_unknown_code_404(event: Event) -> None:
 
 def _unknown_history(client: Client) -> Any:
     return client.get(f"/api/v1/players/{MALFORMED}/matches")
-
-
-def test_private_history_gets_the_unknown_code_404(
-    confirmed: Match, players: list[Player]
-) -> None:
-    PlayerPrivacy.objects.filter(player=players[0]).update(
-        match_history_visibility=Visibility.PRIVATE
-    )
-    client = signed_in(players[1].account)
-
-    refused = client.get(f"/api/v1/players/{players[0].public_code}/matches")
-
-    _same(refused, _unknown_history(client))
 
 
 def test_inactive_players_history_gets_the_unknown_code_404(

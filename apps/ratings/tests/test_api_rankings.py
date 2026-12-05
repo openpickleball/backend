@@ -4,13 +4,14 @@ them (issue #322, ADR 0077).
 Sign-in is required. A ranking lists the established ratings in one
 rating format, best first, optionally in one region and city, through
 the one eligibility function (``apps.ratings.rankings.ranking_candidates``).
-A player appears only while their ``rating_visibility`` and
-``ranking_visibility`` are ``signed_in``, their Account is active, and
-they have a birth year and month; an area ranking also needs
-``city_region_visibility`` and ``area_ranking_visibility``, and a men's or
-women's doubles ranking ``division_ranking_visibility``. No age is read, so
-a player aged 13 to 17 never appears and nothing changes at 18. Made-up
-data only.
+A player appears only while their ``ranking_visibility`` is
+``signed_in``, their Account is active, and they have a birth year and
+month; an area ranking also needs ``city_region_visibility`` and
+``area_ranking_visibility``, and a men's or women's doubles ranking
+``division_ranking_visibility``. No current ratings setting is read (ADR
+0097). No age is read: ``ranking_visibility`` starts private for a player
+aged 13 to 17 and cannot be widened before 18, so they never appear and
+nothing changes at 18. Made-up data only.
 """
 
 from collections.abc import Iterator
@@ -20,6 +21,7 @@ from typing import Any
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test import Client, override_settings
 from django.test.utils import CaptureQueriesContext
@@ -198,14 +200,14 @@ def test_only_established_ratings_appear(viewer: Client) -> None:
     assert codes(get(viewer)) == [shown.public_code]
 
 
-def test_a_private_current_rating_never_appears(viewer: Client) -> None:
-    hidden = ranked(5.0)
-    # An adult cannot narrow it; a player who joined at 13 to 17 has it.
-    PlayerPrivacy.objects.filter(player=hidden).update(
+def test_the_deprecated_rating_column_is_not_read(viewer: Client) -> None:
+    # ADR 0097: rankings follow ranking_visibility only.
+    shown = ranked(5.0)
+    PlayerPrivacy.objects.filter(player=shown).update(
         rating_visibility=Visibility.PRIVATE
     )
 
-    assert codes(get(viewer)) == []
+    assert codes(get(viewer)) == [shown.public_code]
 
 
 def test_an_inactive_account_never_appears(viewer: Client) -> None:
@@ -234,13 +236,14 @@ def test_a_player_with_no_privacy_row_never_appears(viewer: Client) -> None:
 
 def test_a_player_aged_13_to_17_never_appears(viewer: Client) -> None:
     minor = ranked(5.0, minor=True)
-    # Even with every ranking setting widened, which they may do.
+    # The other two may be widened; the main switch cannot be before 18.
     set_privacy(
         minor,
-        ranking_visibility="signed_in",
         area_ranking_visibility="signed_in",
         division_ranking_visibility="signed_in",
     )
+    with pytest.raises(ValidationError):
+        set_privacy(minor, ranking_visibility="signed_in")
 
     assert codes(get(viewer)) == []
     assert codes(get(viewer, region=REGION)) == []
@@ -248,15 +251,14 @@ def test_a_player_aged_13_to_17_never_appears(viewer: Client) -> None:
 
 def test_nothing_widens_at_18(viewer: Client) -> None:
     former_minor = ranked(5.0, minor=True)
-    set_privacy(former_minor, ranking_visibility="signed_in")
     # The player is now an adult: their birth year moves back.
     former_minor.birth_year = 1990
     former_minor.save(update_fields=["birth_year"])
 
     assert codes(get(viewer)) == []
 
-    # They appear only once they choose to show their current ratings.
-    set_privacy(former_minor, rating_visibility="signed_in")
+    # They appear only once they choose to join rankings.
+    set_privacy(former_minor, ranking_visibility="signed_in")
 
     assert codes(get(viewer)) == [former_minor.public_code]
 

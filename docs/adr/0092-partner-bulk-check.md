@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-03
+- Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: no setting hides a player's confirmed matches any more)
 
 This answers issue #296. It builds on ADR 0091 (the partner bulk request) and keeps ADR 0011's duplicate rules and ADR 0085's check order.
 

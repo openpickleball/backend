@@ -450,7 +450,7 @@
             "type": "array"
           },
           "format_version": {
-            "const": "1",
+            "const": "2",
             "title": "Format Version",
             "type": "string"
           },
@@ -2533,7 +2533,7 @@
                 "type": "null"
               }
             ],
-            "description": "The plain mean of the current ratings, in this rating format, of the opponents in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Another player gets it only when the player's match history is shown to them. Null when none counts, and always null for singles.",
+            "description": "The plain mean of the current ratings, in this rating format, of the opponents in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Null when none counts, and always null for singles.",
             "title": "Average Opponent Rating"
           },
           "average_opponent_reliability": {
@@ -2557,7 +2557,7 @@
                 "type": "null"
               }
             ],
-            "description": "The plain mean of the current ratings, in this rating format, of the partners in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Another player gets it only when the player's match history is shown to them. Null when none counts, and always null for singles.",
+            "description": "The plain mean of the current ratings, in this rating format, of the partners in the player's counted matches, one value per match and player. Only ratings the viewer may see count. Null when none counts, and always null for singles.",
             "title": "Average Partner Rating"
           },
           "average_partner_reliability": {
@@ -3428,7 +3428,7 @@
             "type": "string"
           },
           "name_format_locked": {
-            "description": "True while the player is 13 to 17: privacy.name_format cannot be changed to full, and privacy.city_region_visibility and privacy.search_visibility cannot be changed to signed_in. Judged at the time of the request, so the app never works out an age.",
+            "description": "True while the player is 13 to 17: privacy.name_format cannot be changed to full, and privacy.city_region_visibility, privacy.search_visibility, and privacy.ranking_visibility cannot be changed to signed_in. Judged at the time of the request, so the app never works out an age.",
             "title": "Name Format Locked",
             "type": "boolean"
           },
@@ -5391,7 +5391,7 @@
                 "type": "null"
               }
             ],
-            "description": "The Club the player says they play at, while their privacy settings let the viewer see it; null otherwise and when they have none. A match history the player shows still names each match's Club."
+            "description": "The Club the player says they play at, while their privacy settings let the viewer see it; null otherwise and when they have none. The player's match history still names each match's Club."
           },
           "region": {
             "anyOf": [
@@ -5440,7 +5440,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/RatingOut"
             },
-            "description": "The player's ratings keyed by rating format. Only the formats the player has a rating in appear; empty when none.",
+            "description": "The player's ratings keyed by rating format. Only the formats the player has a rating in appear; empty when none. Anyone but the player gets mixed, men's, and women's doubles only while the player's gender division setting shows them the division.",
             "propertyNames": {
               "$ref": "#/components/schemas/RatingFormat"
             },
@@ -5563,7 +5563,7 @@
         "type": "object"
       },
       "PlayerSearchResult": {
-        "description": "One player found, with what a result row shows.\n\nThe city and region, and the current Ratings, follow the player's own\nsettings for them exactly as the profile and the rating lookup do.",
+        "description": "One player found, with what a result row shows.\n\nThe city and region follow the player's own setting for them, as on\nthe profile. The current singles and doubles Ratings are shown as the\nrating lookup shows them.",
         "properties": {
           "city": {
             "anyOf": [
@@ -5589,7 +5589,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/RatingOut"
             },
-            "description": "The player's current singles and doubles ratings keyed by rating format, as the rating lookup gives them, each with its reliability. Your own result also has your mixed, men's, and women's doubles ratings. Empty when the player's rating setting hides them from you, or the player has none.",
+            "description": "The player's current singles and doubles ratings keyed by rating format, as the rating lookup gives them, each with its reliability. Your own result also has your mixed, men's, and women's doubles ratings. Empty when the player has none.",
             "propertyNames": {
               "$ref": "#/components/schemas/RatingFormat"
             },
@@ -5729,7 +5729,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the rating lookup still follows rating_visibility. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, at any age; a player aged 13 to 17 appears in no ranking anyway, since rating_visibility keeps their current ratings private."
+            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
           },
           "city_region_visibility": {
             "anyOf": [
@@ -5751,7 +5751,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the player appears in the men's and women's doubles rankings (doubles_men and doubles_women), which show each listed player's gender division: signed_in to be listed, private to be left out of them while staying in the singles, doubles, and mixed doubles rankings. Has no effect while ranking_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the rating lookup still follows rating_visibility. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, at any age; a player aged 13 to 17 appears in no ranking anyway, since rating_visibility keeps their current ratings private."
+            "description": "Whether the player appears in the men's and women's doubles rankings (doubles_men and doubles_women), which show each listed player's gender division: signed_in to be listed, private to be left out of them while staying in the singles, doubles, and mixed doubles rankings. Has no effect while ranking_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
           },
           "gender_division_visibility": {
             "anyOf": [
@@ -5762,7 +5762,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Private hides only this profile field. While the player's ratings are shown to signed-in players, a current rating in doubles_men or doubles_women still shows the division, and so do the men's and women's doubles rankings, which division_ranking_visibility leaves."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles ratings, and their rows in the rating history, from other players (ADR 0097). Rankings follow their own settings instead (the men's and women's doubles rankings follow division_ranking_visibility)."
           },
           "home_club_visibility": {
             "anyOf": [
@@ -5773,17 +5773,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's home club. It covers the home club only: a match history the player shows still names each match's Club."
-          },
-          "match_history_visibility": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Visibility"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "description": "Who may see the player's home club. It covers the home club only: the player's match history still names each match's Club."
           },
           "name_format": {
             "anyOf": [
@@ -5805,28 +5795,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility and division_ranking_visibility say. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the rating lookup still follows rating_visibility. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, at any age; a player aged 13 to 17 appears in no ranking anyway, since rating_visibility keeps their current ratings private."
-          },
-          "rating_history_visibility": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Visibility"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "rating_visibility": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Visibility"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Who may see the player's current ratings. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; only the player can change it to signed_in, and only from age 18. An adult's is always signed_in: current ratings cannot be hidden. Sending the stored value is always accepted."
+            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility and division_ranking_visibility say. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
           },
           "search_visibility": {
             "anyOf": [
@@ -5862,7 +5831,7 @@
           },
           "area_ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the rating lookup still follows rating_visibility. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, at any age; a player aged 13 to 17 appears in no ranking anyway, since rating_visibility keeps their current ratings private."
+            "description": "Whether the player appears in rankings filtered by region or city: signed_in to be listed, private to be left out of them while staying in the rankings with no area. Has no effect while ranking_visibility is private, and the player is never in an area ranking while city_region_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
           },
           "city_region_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -5870,18 +5839,15 @@
           },
           "division_ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in the men's and women's doubles rankings (doubles_men and doubles_women), which show each listed player's gender division: signed_in to be listed, private to be left out of them while staying in the singles, doubles, and mixed doubles rankings. Has no effect while ranking_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the rating lookup still follows rating_visibility. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, at any age; a player aged 13 to 17 appears in no ranking anyway, since rating_visibility keeps their current ratings private."
+            "description": "Whether the player appears in the men's and women's doubles rankings (doubles_men and doubles_women), which show each listed player's gender division: signed_in to be listed, private to be left out of them while staying in the singles, doubles, and mixed doubles rankings. Has no effect while ranking_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
           },
           "gender_division_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; the player may change it at any age. Private hides only this profile field. While the player's ratings are shown to signed-in players, a current rating in doubles_men or doubles_women still shows the division, and so do the men's and women's doubles rankings, which division_ranking_visibility leaves."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles ratings, and their rows in the rating history, from other players (ADR 0097). Rankings follow their own settings instead (the men's and women's doubles rankings follow division_ranking_visibility)."
           },
           "home_club_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's home club. It covers the home club only: a match history the player shows still names each match's Club."
-          },
-          "match_history_visibility": {
-            "$ref": "#/components/schemas/Visibility"
+            "description": "Who may see the player's home club. It covers the home club only: the player's match history still names each match's Club."
           },
           "name_format": {
             "$ref": "#/components/schemas/NameFormat",
@@ -5889,14 +5855,7 @@
           },
           "ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility and division_ranking_visibility say. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the rating lookup still follows rating_visibility. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it, at any age; a player aged 13 to 17 appears in no ranking anyway, since rating_visibility keeps their current ratings private."
-          },
-          "rating_history_visibility": {
-            "$ref": "#/components/schemas/Visibility"
-          },
-          "rating_visibility": {
-            "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's current ratings. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it; only the player can change it to signed_in, and only from age 18. An adult's is always signed_in: current ratings cannot be hidden. Sending the stored value is always accepted."
+            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility and division_ranking_visibility say. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
           },
           "search_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -5908,11 +5867,8 @@
         },
         "required": [
           "city_region_visibility",
-          "match_history_visibility",
-          "rating_history_visibility",
           "stats_visibility",
           "home_club_visibility",
-          "rating_visibility",
           "gender_division_visibility",
           "age_group_visibility",
           "search_visibility",
@@ -6320,7 +6276,7 @@
                 "type": "null"
               }
             ],
-            "description": "The OPEN Code of the match behind a live update. Null for a replay or removed row. The player always sees it. Anyone else sees it only for a live update from a singles match that is confirmed now, while the player's match history is shown to them and the opponent's current ratings and rating history are both shown to them too; otherwise it is null. A doubles match's code is never shown to anyone else.",
+            "description": "The OPEN Code of the match behind a live update. Null for a replay or removed row. The player always sees it. Anyone else sees it only for a live update from a singles match that is confirmed now, while the opponent's Account is active; otherwise it is null. A doubles match's code is never shown to anyone else.",
             "title": "Match"
           },
           "provisional": {
@@ -15591,7 +15547,7 @@
     },
     "/api/v1/partner/players/{code}/rating-history": {
       "get": {
-        "description": "Every change to one player's singles and doubles ratings, newest\nfirst.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Every rating\nis a demonstration rating while the engine is a demonstration\npackage. No item names a match; a live update shows the change it\nmade in `delta`. A player OPEN does not share with partners,\nor whose rating history is private, gets the same 404 as an unknown\nor malformed code.",
+        "description": "Every change to one player's singles and doubles ratings, newest\nfirst.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Every rating\nis a demonstration rating while the engine is a demonstration\npackage. No item names a match; a live update shows the change it\nmade in `delta`. A player OPEN does not share with partners gets the\nsame 404 as an unknown or malformed code. That includes a player\nwhose stored rating history setting was private when it was frozen\n(ADR 0097): the setting can no longer be changed, and the stored\nvalue still closes partner sharing.",
         "operationId": "list_partner_player_rating_history",
         "parameters": [
           {
@@ -16135,7 +16091,7 @@
     },
     "/api/v1/players/search": {
       "get": {
-        "description": "Find players by the start of a word in their display name.\n\nFor picking an opponent or partner. Players whose Account is inactive\nnever appear, nor does a player whose privacy.search_visibility is\nprivate, to anyone, the player included. Every player aged 13 to 17\nstarts private. A player left out can still be named in a match by\nOPEN Code. Limited per Account to 30 searches a minute and 300 a\nday; past that the answer is 429 with a Retry-After header.\n\nEach result carries the player's city and region and current singles\nand doubles ratings only while the player's own settings show them to\nyou, exactly as their profile and rating lookup do (your own result\nalso has your doubles category ratings). A player who joined at 13 to 17\nshows neither, at 18 too, until they change those settings. Each\nrating comes with its reliability: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. A rating\nthat is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Every\nrating is a demonstration rating while the engine is a demonstration\npackage.",
+        "description": "Find players by the start of a word in their display name.\n\nFor picking an opponent or partner. Players whose Account is inactive\nnever appear, nor does a player whose privacy.search_visibility is\nprivate, to anyone, the player included. Every player aged 13 to 17\nstarts private. A player left out can still be named in a match by\nOPEN Code. Limited per Account to 30 searches a minute and 300 a\nday; past that the answer is 429 with a Retry-After header.\n\nEach result carries the player's city and region only while the\nplayer's own setting shows them to you, exactly as their profile does,\nand their current singles and doubles ratings, exactly as the rating\nlookup does (your own result also has your doubles category ratings).\nA player who joined at 13 to 17 shows no city or region, at 18 too,\nuntil they change that setting. Each rating comes with its\nreliability: the OPEN standard requires any app that shows an OPEN\nrating to show its reliability next to it. A rating that is not\nestablished is shown as provisional. Confirmed self-reported matches\ncount, but less than matches from an organized event. Every rating is\na demonstration rating while the engine is a demonstration package.",
         "operationId": "search_players",
         "parameters": [
           {
@@ -16351,7 +16307,7 @@
     },
     "/api/v1/players/{code}/matches": {
       "get": {
-        "description": "The matches a player played, newest first.\n\nThe player sees every status. Anyone else signed in sees confirmed\nmatches only, and gets 404, as for an unknown code, when the player\nkeeps their match history private or their Account is inactive.",
+        "description": "The matches a player played, newest first.\n\nThe player sees every status. Anyone else signed in sees confirmed\nmatches only, and gets 404, as for an unknown code, when the player's\nAccount is inactive.",
         "operationId": "list_player_matches",
         "parameters": [
           {
@@ -16485,7 +16441,7 @@
     },
     "/api/v1/players/{code}/rating-history": {
       "get": {
-        "description": "Every change to a player's ratings, in every rating format, newest\nfirst.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nA rating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Every rating is a demonstration rating while the engine is a\ndemonstration package. The player always sees their own history.\nAnyone else signed in sees it only when the player's rating history\nsetting is signed-in players, and gets 404, as for an unknown code,\nwhen it is private or the player's Account is inactive.\n\nA live update names the match behind it and the change it made. The\nplayer always sees the match code. Anyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nplayer's match history is shown to them and the opponent's current\nratings and rating history are both shown to them too; otherwise it\nis null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.",
+        "description": "Every change to a player's ratings you may see, newest first: every\nformat for the player, and for anyone else singles and doubles, plus\nthe doubles categories while the gender division is shown to them.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it.\nA rating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. Every rating is a demonstration rating while the engine is a\ndemonstration package. Every signed-in player sees it, players aged 13\nto 17 included; a player whose Account is inactive gets 404, as for an\nunknown code. Anyone else gets the changes in mixed, men's, and women's\ndoubles only while the player's gender division setting shows them the\ndivision, since those formats name it; otherwise only singles and\ndoubles, and the count leaves the others out.\n\nA live update names the match behind it and the change it made. The\nplayer always sees the match code. Anyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nopponent's Account is active; otherwise it is null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.",
         "operationId": "list_player_rating_history",
         "parameters": [
           {
@@ -16619,7 +16575,7 @@
     },
     "/api/v1/players/{code}/ratings": {
       "get": {
-        "description": "A player's current Ratings, one per rating format the player has.\n\nThe player always sees their own. Anyone else signed in sees them only\nwhen the player's rating visibility is signed-in players: always for\nan adult; a player who joined at 13 to 17 stays hidden, at 18 too,\nuntil they change it. Each rating comes with its reliability: the OPEN\nstandard requires any app that shows an OPEN rating to show its\nreliability next to it. A rating that is not established is shown as\nprovisional. Confirmed self-reported matches count, but less than\nmatches from an organized event. Every rating is a demonstration rating while\nthe engine is a demonstration package. Each rating also gives how many\nmatches it rests on and the date of the latest one: the player always\nsees both; anyone else sees them only on the singles and doubles\nratings, and gets null on mixed, men's, and women's doubles. An\nunknown or malformed code, a hidden player, and a player whose Account\nis inactive get the same 404.",
+        "description": "A player's current Ratings, one per rating format the player has.\n\nEvery signed-in player sees them, players aged 13 to 17 included.\nAnyone else gets the mixed, men's, and women's doubles ratings only\nwhile the player's gender division setting shows them the division,\nsince those formats name it; otherwise only singles and doubles.\nEach rating comes with its reliability: the OPEN\nstandard requires any app that shows an OPEN rating to show its\nreliability next to it. A rating that is not established is shown as\nprovisional. Confirmed self-reported matches count, but less than\nmatches from an organized event. Every rating is a demonstration rating while\nthe engine is a demonstration package. Each rating also gives how many\nmatches it rests on and the date of the latest one: the player always\nsees both; anyone else sees them only on the singles and doubles\nratings, and gets null on mixed, men's, and women's doubles. An\nunknown or malformed code and a player whose Account is inactive get\nthe same 404.",
         "operationId": "get_player_ratings",
         "parameters": [
           {
@@ -16729,7 +16685,7 @@
     },
     "/api/v1/players/{code}/stats": {
       "get": {
-        "description": "A player's stats in each rating format, from counted matches only.\n\nMatches, wins, losses, games, and points, with points per game and the\nshare of points won, plus the mean current rating of the player's\npartners and opponents in doubles formats, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. A doubles match counts under its own rating format and under\noverall doubles. Only ratings the viewer may see go into a mean.\n\nThe player always sees their own stats, in every rating format.\nAnyone else signed in sees them only when the player's stats setting\nis signed-in players, and gets 404, as for an unknown code, when it is\nprivate or the player's Account is inactive. They get singles and\noverall doubles only, since mixed, men's, and women's doubles name the\nplayers' gender divisions, and the means only when the player's match\nhistory is shown to them.",
+        "description": "A player's stats in each rating format, from counted matches only.\n\nMatches, wins, losses, games, and points, with points per game and the\nshare of points won, plus the mean current rating of the player's\npartners and opponents in doubles formats, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. A doubles match counts under its own rating format and under\noverall doubles. Only ratings the viewer may see go into a mean.\n\nThe player always sees their own stats, in every rating format.\nAnyone else signed in sees them only when the player's stats setting\nis signed-in players, and gets 404, as for an unknown code, when it is\nprivate or the player's Account is inactive. They get singles and\noverall doubles only, since mixed, men's, and women's doubles name the\nplayers' gender divisions.",
         "operationId": "get_player_stats",
         "parameters": [
           {
@@ -16839,7 +16795,7 @@
     },
     "/api/v1/players/{code}/stats/head-to-head/{opponent_code}": {
       "get": {
-        "description": "A player's record against one opponent, from the player's side.\n\nCounted matches where the two were on opposite teams: overall, in\nsingles, and in doubles, whatever each doubles match's rating format.\n\nEither of the two players sees it whatever their settings, while the\nother one's Account is active. Anyone else signed in sees it only when\nboth players' stats and match history settings are all signed-in\nplayers. Every other case, and an unknown or malformed code, gets the\nsame 404.",
+        "description": "A player's record against one opponent, from the player's side.\n\nCounted matches where the two were on opposite teams: overall, in\nsingles, and in doubles, whatever each doubles match's rating format.\n\nEither of the two players sees it whatever their settings, while the\nother one's Account is active. Anyone else signed in sees it only when\nboth players' stats settings are signed-in players. Every other case,\nand an unknown or malformed code, gets the same 404.",
         "operationId": "get_player_head_to_head",
         "parameters": [
           {
@@ -16968,7 +16924,7 @@
     },
     "/api/v1/players/{code}/stats/partners": {
       "get": {
-        "description": "A player's record with each partner, from counted doubles matches.\n\nMatches played, won, and lost together, with every doubles match\ncounted whatever its rating format. Most matches first, then most\nwins, then by the partner's OPEN Code. Every partner whose Account is\ninactive is merged into one Private player item with no code, last.\n\nThe player always sees their own. Anyone else signed in sees them only\nwhen the player's stats and match history settings are both signed-in\nplayers, and gets 404, as for an unknown code, otherwise or when the\nplayer's Account is inactive.",
+        "description": "A player's record with each partner, from counted doubles matches.\n\nMatches played, won, and lost together, with every doubles match\ncounted whatever its rating format. Most matches first, then most\nwins, then by the partner's OPEN Code. Every partner whose Account is\ninactive is merged into one Private player item with no code, last.\n\nThe player always sees their own. Anyone else signed in sees them only\nwhen the player's stats setting is signed-in players, and gets 404, as\nfor an unknown code, otherwise or when the player's Account is\ninactive.",
         "operationId": "list_player_partner_stats",
         "parameters": [
           {
@@ -17148,7 +17104,7 @@
     },
     "/api/v1/rankings": {
       "get": {
-        "description": "The established ratings in one rating format, best first.\n\nOptionally only players in one region, or one city in a region, who\nshow their city and region to signed-in players. A player appears only\nwhile their current ratings are shown to signed-in players, their\nAccount is active, they have not left rankings (privacy\nranking_visibility, and area_ranking_visibility for an area,\ndivision_ranking_visibility for men's and women's doubles), and the\nengine labels their rating established. Players aged 13 to 17 never\nappear, and turning 18 adds no one: a player appears only once they\nchoose to show their current ratings. The viewer's own entry follows\nthe same rules. Ordered by rating, then reliability, then OPEN Code;\nexactly equal ratings share a rank, and ranks count only the players\nshown. No total count. An area with too few players lists no one.\n\nRatings are provisional between replays: each entry says whether its\nrating holds live updates not yet replayed. The OPEN standard requires\nany app that shows an OPEN rating to show its reliability next to it.\nConfirmed self-reported matches count, but less than matches from an\norganized event, and never make a rating established on their own.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. Limited per Account (30 a minute and 300 a day\nby default); past that the answer is 429 with a Retry-After header.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
+        "description": "The established ratings in one rating format, best first.\n\nOptionally only players in one region, or one city in a region, who\nshow their city and region to signed-in players. A player appears only\nwhile their Account is active, they have not left rankings (privacy\nranking_visibility, and area_ranking_visibility for an area,\ndivision_ranking_visibility for men's and women's doubles), and the\nengine labels their rating established. Players aged 13 to 17 never\nappear: ranking_visibility starts private for them and cannot be\nchanged to signed_in before 18. Turning 18 adds no one: a player\nappears only once they choose to join rankings. The viewer's own\nentry follows the same rules. Ordered by rating, then reliability, then OPEN Code;\nexactly equal ratings share a rank, and ranks count only the players\nshown. No total count. An area with too few players lists no one.\n\nRatings are provisional between replays: each entry says whether its\nrating holds live updates not yet replayed. The OPEN standard requires\nany app that shows an OPEN rating to show its reliability next to it.\nConfirmed self-reported matches count, but less than matches from an\norganized event, and never make a rating established on their own.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package. Limited per Account (30 a minute and 300 a day\nby default); past that the answer is 429 with a Retry-After header.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
         "operationId": "list_rankings",
         "parameters": [
           {

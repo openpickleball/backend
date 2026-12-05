@@ -3,7 +3,9 @@
 ``gender_division_visibility`` and ``age_group_visibility`` are ordinary
 visibility settings: an adult starts signed-in, a player created at 13 to
 17 starts private, nothing widens at 18, and the player may change either
-at any age, with the usual ``privacy.change`` Audit Event. Their model
+with the usual ``privacy.change`` Audit Event. A player aged 13 to 17 may
+turn the age group on, never the gender division (PR #487), which a
+doubles category rating also names. Their model
 default is private, so a row made outside ``create_player()`` fails
 closed. Made-up data only.
 """
@@ -18,7 +20,7 @@ from django.utils import timezone
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
 from apps.players.models import GenderDivision, Player, PlayerPrivacy, Visibility
-from apps.players.services import update_privacy
+from apps.players.services import GENDER_DIVISION_FROM_18_MESSAGE, update_privacy
 from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
@@ -44,8 +46,9 @@ def _privacy_events() -> list[AuditEvent]:
 
 def test_both_settings_are_privacy_settings() -> None:
     # search_visibility (#323) comes after them.
-    assert PlayerPrivacy.SETTINGS[6:8] == NEW_SETTINGS
-    assert PlayerPrivacy.FIELDS[6:8] == NEW_SETTINGS
+    # ADR 0097 retired three earlier settings, which left the tuple.
+    assert PlayerPrivacy.SETTINGS[3:5] == NEW_SETTINGS
+    assert PlayerPrivacy.FIELDS[3:5] == NEW_SETTINGS
     assert PlayerPrivacy.FIELDS[-1] == "name_format"
 
 
@@ -95,8 +98,8 @@ def test_nothing_widens_at_18(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _levels(player) == dict.fromkeys(NEW_SETTINGS, Visibility.PRIVATE)
 
 
-@pytest.mark.parametrize("setting", NEW_SETTINGS)
-def test_a_minor_may_turn_either_on(setting: str) -> None:
+def test_a_minor_may_turn_the_age_group_on() -> None:
+    setting = "age_group_visibility"
     minor = PlayerFactory.create(minor=True)
 
     update_privacy(
@@ -107,6 +110,22 @@ def test_a_minor_may_turn_either_on(setting: str) -> None:
     [event] = _privacy_events()
     assert event.before == {setting: "private"}
     assert event.after == {setting: "signed_in"}
+
+
+def test_a_minor_may_not_turn_the_gender_division_on() -> None:
+    setting = "gender_division_visibility"
+    minor = PlayerFactory.create(minor=True)
+
+    with pytest.raises(ValidationError) as refused:
+        update_privacy(
+            player=minor,
+            actor=minor.account,
+            changes={setting: Visibility.SIGNED_IN},
+        )
+
+    assert refused.value.message_dict == {setting: [GENDER_DIVISION_FROM_18_MESSAGE]}
+    assert _levels(minor)[setting] == Visibility.PRIVATE
+    assert _privacy_events() == []
 
 
 def test_an_adult_may_hide_both() -> None:

@@ -4,7 +4,8 @@
 ``gender_division_visibility`` lets the viewer, and the age group (a band
 from the birth year and month, never the age) while
 ``age_group_visibility`` does. The age group is never shown before 19,
-whatever the setting. A Player whose birth year and month or gender
+whatever the setting. A player aged 13 to 17 cannot turn the gender
+division on (PR #487). A Player whose birth year and month or gender
 division were removed shows neither. Hidden and missing look alike
 (null). ``PATCH /api/v1/me/player`` changes both settings. Made-up data
 only.
@@ -22,7 +23,7 @@ from django.utils import timezone
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
 from apps.players.models import Player, Visibility
-from apps.players.services import update_privacy
+from apps.players.services import GENDER_DIVISION_FROM_18_MESSAGE, update_privacy
 from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
@@ -142,20 +143,17 @@ def test_a_minor_starts_with_neither(viewer: Client) -> None:
     assert shown(viewer, minor) == (None, None)
 
 
-def test_a_minor_who_turns_both_on_shows_the_gender_division_only(
+def test_a_minor_who_turns_the_age_group_on_shows_nothing_yet(
     viewer: Client,
 ) -> None:
     minor = PlayerFactory.create(minor=True, gender_division="mens")
     update_privacy(
         player=minor,
         actor=minor.account,
-        changes={
-            "gender_division_visibility": Visibility.SIGNED_IN,
-            "age_group_visibility": Visibility.SIGNED_IN,
-        },
+        changes={"age_group_visibility": Visibility.SIGNED_IN},
     )
 
-    assert shown(viewer, minor) == (None, "mens")
+    assert shown(viewer, minor) == (None, None)
     # Not even the player gets an age group before 19.
     assert shown(signed_in(minor.account), minor) == (None, "mens")
 
@@ -261,7 +259,7 @@ def test_patch_changes_both_settings(adult: Player, viewer: Client) -> None:
     assert shown(viewer, adult) == (None, None)
 
 
-def test_a_minor_may_turn_the_gender_division_on(viewer: Client) -> None:
+def test_a_minor_may_not_turn_the_gender_division_on(viewer: Client) -> None:
     minor = PlayerFactory.create(minor=True, gender_division="womens")
 
     response = signed_in(minor.account).patch(
@@ -270,9 +268,18 @@ def test_a_minor_may_turn_the_gender_division_on(viewer: Client) -> None:
         content_type="application/json",
     )
 
-    assert response.status_code == 200
-    assert response.json()["privacy"]["gender_division_visibility"] == "signed_in"
-    assert shown(viewer, minor) == (None, "womens")
+    assert response.status_code == 422
+    assert [
+        (error["field"], error["code"], error["message"])
+        for error in response.json()["errors"]
+    ] == [
+        (
+            "body.privacy.gender_division_visibility",
+            "invalid",
+            GENDER_DIVISION_FROM_18_MESSAGE,
+        )
+    ]
+    assert shown(viewer, minor) == (None, None)
 
 
 @pytest.mark.parametrize(

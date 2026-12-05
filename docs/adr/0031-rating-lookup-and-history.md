@@ -5,6 +5,7 @@
 - Amended by: [ADR 0018](0018-player-search-by-display-name.md), amendment for issue #383 (player search results also carry the current singles and doubles ratings, under `rating_visibility` and with the same labels)
 - Amended by: [ADR 0086](0086-partner-rating-reads.md) (#83: partner reads of current ratings and rating history, under `ratings:read`)
 - Date: 2026-11-24
+- Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: current ratings and rating history are shown to every signed-in Account while the player's Account is active, minors included; `rating_visibility` and `rating_history_visibility` are retired)
 
 ## Context
 
