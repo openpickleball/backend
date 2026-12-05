@@ -235,8 +235,12 @@ def test_the_head_to_head_takes_two_player_codes(document: dict[str, Any]) -> No
         for parameter in document["paths"][HEAD_TO_HEAD]["get"]["parameters"]
     }
 
-    assert set(parameters) == {"code", "opponent_code"}
-    assert all(found["in"] == "path" for found in parameters.values())
+    # view_as is the preview's query option (#440).
+    assert set(parameters) == {"code", "opponent_code", "view_as"}
+    assert parameters["view_as"]["in"] == "query"
+    assert all(
+        found["in"] == "path" for name, found in parameters.items() if name != "view_as"
+    )
 
 
 @pytest.mark.parametrize(
