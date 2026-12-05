@@ -45,7 +45,7 @@ Only the player sets these, on their own Player. No Organizer, Partner, CSV uplo
 ### Players must be 13 or older
 
 - Every path that creates a Player applies the 13-and-older rule by the end-of-month rule. It refuses anyone under 13 and keeps nothing from the attempt (#114).
-- Signup asks for birth year and month first, on a neutral screen that does not hint at the limit. The age the signup screen collects is the one stored on the Player. Until the Player exists, the signup age may be held only in the signup session, on the server. It is deleted when the Player is created or the session ends. #114 decides the mechanics.
+- Signup asks for birth year and month first, on a neutral screen that does not hint at the limit. The age the signup screen collects is the one stored on the Player. Until the Player exists, the signup age may be held only in the signup session, on the server. It is deleted when the Player is created or the session ends. #114 decides the mechanics. (ADR 0093: the details are also kept, encrypted, in a `players.SignupHold` row for the new Account, at most 30 days.)
 - Under-13 players are out of scope. US COPPA would require verifiable parental consent, separate consent for partner sharing, parent review and deletion rights, and legal review. The email-only consent method does not apply, since OPEN shows ratings to every signed-in Account and shares them with Partners.
 - Parent-managed child profiles may come in a later milestone, with legal counsel, through a new ADR.
 - Organizer CSV uploads carry the Organizer's confirmation that every player is 13 or older (#71).
