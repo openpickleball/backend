@@ -482,4 +482,11 @@ def test_a_key_part_that_could_collide_is_refused(
 def test_the_key_version_moved_when_the_answer_gained_the_reliability_level() -> None:
     # Issue #488 added reliability_level to every rating, so entries cached
     # under version 1 lack it and must never be read after the deploy.
-    assert ratings_cache.KEY_VERSION == 2
+    # Issue #57 then added the percentile, which moved it again.
+    assert ratings_cache.KEY_VERSION >= 2
+
+
+def test_the_key_version_moved_when_the_lookup_gained_the_percentile() -> None:
+    # Issue #57 added percentile to the lookup's ratings, so entries cached
+    # under version 2 lack it and must never be read after the deploy.
+    assert ratings_cache.KEY_VERSION == 3

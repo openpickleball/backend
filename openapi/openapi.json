@@ -2941,6 +2941,125 @@
         "title": "LiveOut",
         "type": "object"
       },
+      "LookupRatingOut": {
+        "description": "A player's current rating in the rating lookup, with its percentile.\n\nThe OPEN standard requires any app that shows an OPEN rating to show its\nreliability next to it. Every rating is a demonstration rating while\nthe engine is a demonstration package. The percentile (issue #57) is a\nstat, not a rating.",
+        "properties": {
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "established": {
+            "description": "True once the engine labels the rating established: its reliability has reached the engine's threshold and the player has enough matches from a tournament, a league, or verified rec play in this rating format. Confirmed self-reported matches count toward the rating, at a lower weight, but never make it established on their own. Show a rating that is not established labeled as provisional, next to its reliability.",
+            "title": "Established",
+            "type": "boolean"
+          },
+          "imported_reliability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reliability carried from an external rating, 0 to 100, shown apart from the OPEN-earned reliability. Null when there is none.",
+            "title": "Imported Reliability"
+          },
+          "last_played": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The date of the player's latest match the engine counted in this rating format; null when there is none. The player sees it on their own ratings, except in a preview with view_as, which answers as anyone else. Anyone else sees it only on the singles and doubles ratings, and gets null on the mixed, men's, and women's doubles category stats, whose counts and dates could be tied to matches and name the other players' gender divisions.",
+            "title": "Last Played"
+          },
+          "matches_played": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many matches the rating rests on: the confirmed matches the engine counted in this rating format, as of the rating's last change. The player sees it on their own ratings, except in a preview with view_as, which answers as anyone else. Anyone else sees it only on the singles and doubles ratings, and gets null on the mixed, men's, and women's doubles category stats, whose counts and dates could be tied to matches and name the other players' gender divisions.",
+            "title": "Matches Played"
+          },
+          "official": {
+            "description": "True for the two official OPEN ratings, singles and doubles. False for mixed, men's, and women's doubles: those are category stats, not official OPEN ratings, and have no ranking. Show them as stats, apart from the official ratings.",
+            "title": "Official",
+            "type": "boolean"
+          },
+          "percentile": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The share of the other players in this rating's population whose rating is lower, from 0 to 100: 100 is the best, 0 the lowest, and equal ratings get the same value. A stat, not a rating, counted from demonstration ratings. Only singles and doubles have one. Null on mixed, men's, and women's doubles, and whenever the player is not in the population: a rating that is not established or is provisional, a player who left rankings, every player aged 13 to 17, or a rating format with fewer than 5 players in it. Refreshed every 15 minutes, so it can lag the rating; it turns null at once when the player leaves the population. Every viewer gets the same value.",
+            "title": "Percentile"
+          },
+          "provisional": {
+            "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay. This is apart from established: a rating that is not established is shown as provisional too.",
+            "title": "Provisional",
+            "type": "boolean"
+          },
+          "rating": {
+            "description": "The rating, as the engine gave it.",
+            "title": "Rating",
+            "type": "number"
+          },
+          "reliability": {
+            "description": "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Confirmed self-reported matches count toward the rating and its reliability, but less than matches from an organized event: a tournament, a league, or verified rec play. The reliability rules for players with only self-reported matches will tighten later, so their reliability may drop. Show a rating that is not established labeled as provisional, next to its reliability.",
+            "title": "Reliability",
+            "type": "number"
+          },
+          "reliability_level": {
+            "$ref": "#/components/schemas/ReliabilityLevel",
+            "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds."
+          },
+          "spec_version": {
+            "description": "The OPEN rating spec version the rating follows.",
+            "title": "Spec Version",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "When the rating last changed.",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rating",
+          "reliability",
+          "reliability_level",
+          "imported_reliability",
+          "provisional",
+          "established",
+          "spec_version",
+          "demonstration",
+          "official",
+          "updated_at",
+          "matches_played",
+          "last_played",
+          "percentile"
+        ],
+        "title": "LookupRatingOut",
+        "type": "object"
+      },
       "MarkedReadOut": {
         "description": "How many notifications were marked read.",
         "properties": {
@@ -6003,6 +6122,46 @@
           "picture"
         ],
         "title": "PlayerProfileOut",
+        "type": "object"
+      },
+      "PlayerRatingLookupOut": {
+        "description": "A player's current ratings in the rating lookup, with percentiles.\n\nThe same as ``PlayerRatingsOut``, which partner reads keep, plus each\nrating's percentile (issue #57, ADR 0109). The OPEN standard requires\nany app that shows an OPEN rating to show its reliability next to it.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package.",
+        "properties": {
+          "code": {
+            "description": "The player's OPEN Code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "profile_url": {
+            "description": "The player's public profile page.",
+            "title": "Profile Url",
+            "type": "string"
+          },
+          "ratings": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LookupRatingOut"
+            },
+            "description": "The player's ratings keyed by rating format. Only the formats the player has a rating in appear; empty when none. singles and doubles are the two official OPEN ratings. mixed_doubles, doubles_men, and doubles_women are category stats, not official OPEN ratings (official is false). Anyone but the player gets the category stats only while the player's gender division setting shows them the division.",
+            "propertyNames": {
+              "$ref": "#/components/schemas/RatingFormat"
+            },
+            "title": "Ratings",
+            "type": "object"
+          }
+        },
+        "required": [
+          "code",
+          "profile_url",
+          "demonstration",
+          "ratings"
+        ],
+        "title": "PlayerRatingLookupOut",
         "type": "object"
       },
       "PlayerRatingsOut": {
@@ -18081,7 +18240,7 @@
     },
     "/api/v1/players/{code}/ratings": {
       "get": {
-        "description": "A player's current Ratings, one per rating format the player has.\n\nSingles and doubles are the two official OPEN ratings. Mixed, men's,\nand women's doubles are category stats, not official OPEN ratings:\neach item's official says which, so the app can show the category\nstats apart. Every signed-in player sees them, players aged 13 to 17\nincluded. Anyone else gets the mixed, men's, and women's doubles\ncategory stats only while the player's gender division setting shows\nthem the division, since those formats name it; otherwise only singles\nand doubles. Each rating comes\nwith its reliability: the OPEN standard requires any app that shows an\nOPEN rating to show its reliability next to it. A rating that is not\nestablished is shown as provisional. Confirmed self-reported matches\ncount, but less than matches from an organized event. The reliability\nrules for players with only self-reported matches will tighten later, so\ntheir reliability may drop. Every rating is a demonstration rating while\nthe engine is a demonstration package. Each rating also gives how many\nmatches it rests on and the date of the latest one: the player sees\nboth, except in a preview with view_as; anyone else sees them only on\nthe singles and doubles ratings, and gets null on mixed, men's, and\nwomen's doubles. An unknown or malformed code and a player whose Account\nis inactive get the same 404. With ``view_as=signed_in``, the player\nsees their own ratings as another signed-in player sees them.",
+        "description": "A player's current Ratings, one per rating format the player has.\n\nSingles and doubles are the two official OPEN ratings. Mixed, men's,\nand women's doubles are category stats, not official OPEN ratings:\neach item's official says which, so the app can show the category\nstats apart. Every signed-in player sees them, players aged 13 to 17\nincluded. Anyone else gets the mixed, men's, and women's doubles\ncategory stats only while the player's gender division setting shows\nthem the division, since those formats name it; otherwise only singles\nand doubles. Each rating comes\nwith its reliability: the OPEN standard requires any app that shows an\nOPEN rating to show its reliability next to it. A rating that is not\nestablished is shown as provisional. Confirmed self-reported matches\ncount, but less than matches from an organized event. The reliability\nrules for players with only self-reported matches will tighten later, so\ntheir reliability may drop. Every rating is a demonstration rating while\nthe engine is a demonstration package. Each rating also gives how many\nmatches it rests on and the date of the latest one: the player sees\nboth, except in a preview with view_as; anyone else sees them only on\nthe singles and doubles ratings, and gets null on mixed, men's, and\nwomen's doubles. An unknown or malformed code and a player whose Account\nis inactive get the same 404. With ``view_as=signed_in``, the player\nsees their own ratings as another signed-in player sees them.\n\nSingles and doubles also carry a percentile: the share of the other\nplayers in that rating's population rated lower, from 0 to 100. It is\na stat, not a rating, refreshed every 15 minutes, and the same for\nevery viewer. It is null on mixed, men's, and women's doubles, and\nwhenever the player is not in the population: a rating that is not\nestablished or is provisional, a player who left rankings, every\nplayer aged 13 to 17, or fewer than 5 players in the rating format.",
         "operationId": "get_player_ratings",
         "parameters": [
           {
@@ -18126,7 +18285,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlayerRatingsOut"
+                  "$ref": "#/components/schemas/PlayerRatingLookupOut"
                 }
               }
             },

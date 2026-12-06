@@ -22,6 +22,12 @@ computes them and the player's app still gets them, but every rating and
 history item carries ``official``, true only for singles and doubles, and
 only the official ratings have rankings.
 
+The rating lookup answers with ``PlayerRatingLookupOut``, whose items
+(``LookupRatingOut``) add a ``percentile`` (issue #57, ADR 0109): a stat,
+not a rating, null outside singles and doubles and whenever the player is
+not in the population. Partner reads keep ``PlayerRatingsOut`` and
+``RatingOut``, which never carry it.
+
 A rating history item names the Match behind a live update by its OPEN
 Code, only when the viewer may see that Match (issue #359): the caller
 passes the code it may show, or None (``apps.ratings.api``: never for a
@@ -208,6 +214,33 @@ class RatingOut(Schema):
     last_played: date | None = Field(description=_LAST_PLAYED)
 
 
+# The lookup's percentile (#57, ADR 0109): a stat, not a rating.
+_PERCENTILE = (
+    "The share of the other players in this rating's population whose rating "
+    "is lower, from 0 to 100: 100 is the best, 0 the lowest, and equal "
+    "ratings get the same value. A stat, not a rating, counted from "
+    "demonstration ratings. Only singles and doubles have one. Null on mixed, "
+    "men's, and women's doubles, and whenever the player is not in the "
+    "population: a rating that is not established or is provisional, a "
+    "player who left rankings, every player aged 13 to 17, or a rating "
+    "format with fewer than 5 players in it. Refreshed every 15 minutes, so "
+    "it can lag the rating; it turns null at once when the player leaves "
+    "the population. Every viewer gets the same value."
+)
+
+
+class LookupRatingOut(RatingOut):
+    """A player's current rating in the rating lookup, with its percentile.
+
+    The OPEN standard requires any app that shows an OPEN rating to show its
+    reliability next to it. Every rating is a demonstration rating while
+    the engine is a demonstration package. The percentile (issue #57) is a
+    stat, not a rating.
+    """
+
+    percentile: int | None = Field(ge=0, le=100, description=_PERCENTILE)
+
+
 class PlayerRatingsOut(Schema):
     """A player's current ratings, one per rating format the player has.
 
@@ -220,6 +253,32 @@ class PlayerRatingsOut(Schema):
     profile_url: str = Field(description="The player's public profile page.")
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
     ratings: dict[RatingFormat, RatingOut] = Field(
+        description=(
+            "The player's ratings keyed by rating format. Only the formats "
+            "the player has a rating in appear; empty when none. singles and "
+            "doubles are the two official OPEN ratings. mixed_doubles, "
+            "doubles_men, and doubles_women are category stats, not official "
+            "OPEN ratings (official is false). Anyone but the player gets "
+            "the category stats only while the player's gender division "
+            "setting shows them the division."
+        )
+    )
+
+
+class PlayerRatingLookupOut(Schema):
+    """A player's current ratings in the rating lookup, with percentiles.
+
+    The same as ``PlayerRatingsOut``, which partner reads keep, plus each
+    rating's percentile (issue #57, ADR 0109). The OPEN standard requires
+    any app that shows an OPEN rating to show its reliability next to it.
+    Every rating is a demonstration rating while the engine is a
+    demonstration package.
+    """
+
+    code: str = Field(description="The player's OPEN Code.")
+    profile_url: str = Field(description="The player's public profile page.")
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    ratings: dict[RatingFormat, LookupRatingOut] = Field(
         description=(
             "The player's ratings keyed by rating format. Only the formats "
             "the player has a rating in appear; empty when none. singles and "
@@ -300,6 +359,19 @@ def rating_out(state: RatingState, *, own: bool) -> RatingOut:
         updated_at=state.updated_at,
         matches_played=state.matches_played if shown else None,
         last_played=state.last_played if shown else None,
+    )
+
+
+def lookup_rating_out(
+    state: RatingState, *, own: bool, percentile: int | None
+) -> LookupRatingOut:
+    """``state`` as a lookup rating, with the ``percentile`` it shows.
+
+    The same values as ``rating_out``; the caller passes the percentile
+    from ``apps.ratings.percentiles.with_shown_percentile``.
+    """
+    return LookupRatingOut(
+        **rating_out(state, own=own).model_dump(), percentile=percentile
     )
 
 
