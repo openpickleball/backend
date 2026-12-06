@@ -434,7 +434,7 @@ REMOVE_PERMISSION: Final = "players.remove_picture"
 def moderator_remove_picture(
     *,
     report: PictureReport,
-    moderator: "_User",
+    moderator: "_User | AnonymousUser",
     block_uploads: bool = False,
 ) -> None:
     """Remove the picture ``report`` names, as a moderator.
@@ -446,7 +446,7 @@ def moderator_remove_picture(
     player, records one ``player.picture_remove`` event naming the report,
     and emails the player once after commit.
     """
-    if not may_moderate(moderator):
+    if not may_moderate(moderator) or moderator.pk is None:
         raise NotAllowedToRemove
     with transaction.atomic():
         if not hold_active_account(moderator.pk):
