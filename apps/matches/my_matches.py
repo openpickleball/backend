@@ -1,11 +1,11 @@
-"""The items of the signed-in player's own match list (#465, ADR 0101).
+"""The signed-in player's own matches, with their rating change (#465, #500).
 
-``list_my_matches`` returns ``MyMatchOut``: the ``MatchOut`` every match
-response shows, plus ``rating_change``, the change the match made to the
-viewer's own rating as their rating history stores it
-(``apps.ratings.match_changes``). Only this list carries it: the viewer
-played in every match it lists, so the change is always their own, and
-no other match response shows a rating change.
+``list_my_matches`` (its items) and ``get_match`` return ``MyMatchOut``:
+the ``MatchOut`` every match response shows, plus ``rating_change``, the
+change the match made to the viewer's own rating as their rating history
+stores it (``apps.ratings.match_changes``, ADR 0101). Only these two
+carry it: each serves only matches the viewer played in, so the change
+is always their own, and no other match response shows a rating change.
 
 It lives apart from ``apps.matches.schemas`` because it imports
 ``apps.ratings``, whose schemas import that module.

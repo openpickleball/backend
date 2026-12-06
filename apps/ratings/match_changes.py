@@ -1,7 +1,8 @@
 """The change each of the viewer's own matches made to their rating (#465).
 
 ``list_my_matches`` shows, next to each of the signed-in player's
-matches, the change that match made to their rating (ADR 0101). The value
+matches, the change that match made to their rating (ADR 0101), and
+``get_match`` shows it on one match the player played in (#500). The value
 is read from the stored rating history, never computed (hard rule 2): it
 is the viewer's own ``live_update`` row for that match in ``singles``
 for a singles match and in overall ``doubles`` for every doubles match,

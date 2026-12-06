@@ -75,7 +75,9 @@ Each of its items (``MyMatchOut``, #465, ADR 0101) carries
 live update row for that match in singles or overall doubles, read from the
 stored rating history in one query per page
 (``apps.ratings.match_changes``), and null when the match does not count
-now or no live update of theirs names it.
+now or no live update of theirs names it. ``get_match``
+(``GET /api/v1/matches/{code}``, #500) returns the same ``MyMatchOut``,
+with the viewer's own change under the same rules.
 
 Each service runs in its own transaction, never inside another one: their
 advisory locks last until the outermost transaction ends. The one
@@ -178,7 +180,7 @@ from apps.matches.models import (
     MatchStatus,
     ResultsFile,
 )
-from apps.matches.my_matches import MyMatchOut, MyMatchPagination
+from apps.matches.my_matches import MyMatchOut, MyMatchPagination, my_match_out
 from apps.matches.pagination import HoldPagination, MatchHistoryPagination
 from apps.matches.partner_reads import (
     EXTERNAL_ID_FILTER_ID_LENGTH,
@@ -239,6 +241,7 @@ from apps.platform_links.services import platform_player_resolver
 from apps.players.models import Player
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType, normalize
+from apps.ratings.match_changes import viewer_rating_changes
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import account_auth, require_step_up
 from config.conflicts import ConflictCode, conflict_responses
@@ -405,19 +408,22 @@ def create_match(request: HttpRequest, payload: MatchCreateIn) -> Status[MatchOu
 
 @router.get(
     "/{code}",
-    response={200: MatchOut, 404: ErrorResponse},
+    response={200: MyMatchOut, 404: ErrorResponse},
     operation_id="get_match",
 )
-def get_match(request: HttpRequest, code: MatchCode) -> MatchOut:
-    """One match you played in, by its OPEN Code, in any status.
+def get_match(request: HttpRequest, code: MatchCode) -> MyMatchOut:
+    """One match you played in, by its OPEN Code, in any status, with the
+    change it made to your rating.
 
     Anyone who did not play in the match gets 404, as for an unknown code.
+    The rating change is your own, as in your match list.
     """
     account = request_account(request)
     match = get_by_public_code(Match.objects.all(), code)
     if participant_player(account, match) is None:
         raise Http404
-    return match_out(_loaded(match, account), account)
+    change = viewer_rating_changes(account, [match.pk]).get(match.pk)
+    return my_match_out(_loaded(match, account), account, change)
 
 
 _CHANGE_RESPONSES = {
