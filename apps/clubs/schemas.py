@@ -309,7 +309,8 @@ _matches_per_month = _whole_number(MATCHES_PER_MONTH_MAX)
 
 class OrganizerVerificationRequestIn(Schema):
     """A request that moderators verify the Organizer (#372, ADR 0064).
-    Moderators see it, and the submitting admin gets it in their own data
+    Moderators see it, the Organizer's admins read the open request's
+    form back (#470), and the submitting admin gets it in their own data
     export; no one else does. It never asks for a phone number, a street
     address, an ID document, or payment.
 
@@ -467,21 +468,49 @@ class OrganizerVerificationQuestionOut(Schema):
     answer_by: datetime
 
 
+class OrganizerVerificationFormOut(Schema):
+    """The open request's form as it stands now (#470). The field names
+    are ``OrganizerVerificationRequestIn``'s, so the app can send it back
+    with ``update_organizer_verification_request``. ``website`` is empty
+    when there is none, and ``clubs`` holds the named Clubs' OPEN Codes.
+    ``events_per_month``, ``matches_per_month``, and ``submission_method``
+    are null only on a request stored without them (none made through
+    this API)."""
+
+    website: str
+    event_links: list[str]
+    events_per_month: int | None
+    matches_per_month: int | None
+    submission_method: SubmissionMethod | None
+    platform_name: str
+    clubs: list[str]
+    note: str
+    attests_honest_results: bool
+    attests_no_players_under_13: bool
+    attests_void_and_unverify: bool
+
+
 class OrganizerVerificationChecksOut(Schema):
-    """The open request's domain token and its automated check states
-    (#373), for the Organizer's admins. To prove it controls its website's
-    domain, the Organizer publishes ``expected_value`` either as a DNS TXT
-    record named ``dns_record_name`` in front of its website's host (for
-    ``https://example.com``, the record ``_open-verification.example.com``)
-    or as a line of the file at ``well_known_path`` on that host. Each
-    check is ``not_run``, ``passed``, or ``failed``, with when it last ran
-    (null until then). No check verifies the Organizer: a moderator
-    decides. Nothing of the form or the per-link results is shown.
-    ``question`` is a moderator's open question (#394), null when none is
-    open."""
+    """The open request's form, its domain token, and its automated check
+    states (#373, #470), for the Organizer's admins. To prove it controls
+    its website's domain, the Organizer publishes ``expected_value``
+    either as a DNS TXT record named ``dns_record_name`` in front of its
+    website's host (``website_host``: for ``https://example.com``, the
+    record ``_open-verification.example.com``) or as a line of the file
+    at ``well_known_path`` on that host. ``has_website`` says whether the
+    form names a website: without one the domain check never runs.
+    ``website_host`` is null when there is no website, or when the check
+    refuses its host (an IP address, for one). Each check is ``not_run``,
+    ``passed``, or ``failed``, with when it last ran (null until then).
+    No check verifies the Organizer: a moderator decides. The per-link
+    results are never shown. ``question`` is a moderator's open question
+    (#394), null when none is open."""
 
     organizer: str
     created_at: datetime
+    form: OrganizerVerificationFormOut
+    has_website: bool
+    website_host: str | None
     domain_token: str
     dns_record_name: str
     well_known_path: str

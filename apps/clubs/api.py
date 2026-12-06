@@ -51,9 +51,11 @@ Club self-service itself is in ``apps.clubs.club_api``.
 The automated evidence checks (#373, ADR 0064), by the same rules and
 with no step-up (they change nothing about who may act):
 ``GET /organizer/organizers/{code}/verification-request``
-(``get_organizer_verification_request``) reads the open request's domain
-token, the fixed publishing instructions, and the check states, never the
-form or the per-link results; ``POST .../verification-request/checks``
+(``get_organizer_verification_request``) reads the open request's form
+(#470), whether it names a website and the host the domain check uses,
+the domain token, the fixed publishing instructions, and the check
+states, never the per-link results or anything only a moderator sees;
+``POST .../verification-request/checks``
 (``check_organizer_verification_request``) queues the checks again. It
 keeps the router's Account throttle and counts
 ``OrganizerVerificationCheckThrottle``, per Organizer per hour, itself
@@ -93,6 +95,7 @@ from apps.clubs.models import (
     OrganizerMember,
     OrganizerReportReason,
     OrganizerVerificationRequest,
+    SubmissionMethod,
 )
 from apps.clubs.reports import ReportExists, ReportRefused, report_organizer
 from apps.clubs.schemas import (
@@ -109,6 +112,7 @@ from apps.clubs.schemas import (
     OrganizerTrialOut,
     OrganizerUpdateIn,
     OrganizerVerificationChecksOut,
+    OrganizerVerificationFormOut,
     OrganizerVerificationQuestionOut,
     OrganizerVerificationRequestIn,
     OrganizerVerificationRequestOut,
@@ -118,6 +122,7 @@ from apps.clubs.verification_checks import (
     WELL_KNOWN_PATH,
     expected_value,
     queue_checks,
+    website_domain,
 )
 from apps.clubs.verification_questions import answer_by
 from apps.matches.api import request_account
@@ -563,9 +568,11 @@ def request_organizer_verification(
     """Ask OPEN moderators to verify the Organizer. For an admin member
     with MFA.
 
-    The structured form (#372) is shown to moderators, and to the
-    submitting admin in their own data export; nothing of it is repeated
-    in the answer. It needs at least one public event listing
+    The structured form (#372) is shown to moderators, to the
+    Organizer's admins while the request is open
+    (`get_organizer_verification_request`), and to the submitting admin
+    in their own data export; nothing of it is repeated in this answer.
+    It needs at least one public event listing
     and all three attestations. A named Club that does not exist gets 422
     on ``clubs``. A moderator decides; nothing is verified automatically.
     To be verified, the Organizer needs a grant from at least one Club it
@@ -663,12 +670,48 @@ def _question_out(
     )
 
 
+def _strings(value: object) -> list[str]:
+    """A stored JSON list of strings, or an empty list for anything else."""
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
+def _form_out(
+    verification: OrganizerVerificationRequest,
+) -> OrganizerVerificationFormOut:
+    """The open request's form as stored now (#470). Only the form's own
+    fields: never ``statement``, ``listing_results``,
+    ``accepted_evidence_level``, the requesting Account, or a row id."""
+    method = verification.submission_method
+    return OrganizerVerificationFormOut(
+        website=verification.website,
+        event_links=_strings(verification.event_links),
+        events_per_month=verification.events_per_month,
+        matches_per_month=verification.matches_per_month,
+        submission_method=SubmissionMethod(method) if method else None,
+        platform_name=verification.platform_name,
+        clubs=_strings(verification.club_codes),
+        note=verification.note,
+        attests_honest_results=verification.attests_honest_results,
+        attests_no_players_under_13=verification.attests_no_players_under_13,
+        attests_void_and_unverify=verification.attests_void_and_unverify,
+    )
+
+
 def _checks_out(
     code: str, verification: OrganizerVerificationRequest
 ) -> OrganizerVerificationChecksOut:
+    """The answer for the Organizer's admins with MFA. Built only after
+    ``_mfa_admin`` and the admin check (``_open_request`` or
+    ``update_verification_request``), so the form reaches no one else."""
     return OrganizerVerificationChecksOut(
         organizer=code,
         created_at=verification.created_at,
+        form=_form_out(verification),
+        has_website=bool(verification.website),
+        # Parsing only: website_domain resolves no name.
+        website_host=website_domain(verification.website),
         domain_token=verification.domain_token,
         dns_record_name=DNS_RECORD_NAME,
         well_known_path=WELL_KNOWN_PATH,
@@ -701,8 +744,15 @@ def _open_request(account: "_User", code: str) -> OrganizerVerificationRequest:
 def get_organizer_verification_request(
     request: HttpRequest, code: OrganizerCode
 ) -> OrganizerVerificationChecksOut:
-    """The open verification request's domain token and automated check
-    states. For an admin member with MFA.
+    """The open verification request's form, domain token, and automated
+    check states. For an admin member with MFA.
+
+    `form` is the form as it stands now, with the field names
+    `update_organizer_verification_request` takes, so it can be sent back
+    with changes. `has_website` says whether it names a website; without
+    one the domain check never runs. `website_host` is the host the
+    domain check uses, null without a website or when the check refuses
+    the host (an IP address, for one).
 
     To show OPEN moderators that the Organizer controls its website's
     domain, publish `expected_value` as a DNS TXT record named
