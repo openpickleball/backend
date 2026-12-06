@@ -762,8 +762,18 @@ def sweep_unnamed(now: datetime | None = None) -> int:
     Catches objects a failed upload or a lost deletion left behind. An
     upload writes its objects before the transaction that names them, so
     a young object is never touched. Returns how many keys it deleted.
+
+    With no bucket and DEBUG off (``UnavailableStorage``) nothing can be
+    stored, so with no ``PictureDeletion`` row waiting it returns 0
+    without a storage call. With a row waiting, a face may be stranded
+    in a bucket that is no longer set, so it raises
+    ``PictureStorageError`` as any storage failure does.
     """
+    from apps.players.storage import UnavailableStorage
+
     storage = picture_storage()
+    if isinstance(storage, UnavailableStorage) and not PictureDeletion.objects.exists():
+        return 0
     cutoff = (now or timezone.now()) - SWEEP_AFTER
     try:
         keys, _files = _storage_call(storage.listdir, PREFIX)
