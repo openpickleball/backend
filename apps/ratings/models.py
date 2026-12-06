@@ -10,7 +10,7 @@ or a match a live update could not take, stores one, and the replay
 deletes the requests it took. ADR 0025 records these decisions.
 ``RatingPercentile`` is a stat, not a rating (#57, ADR 0109): a Player's
 percentile in singles or doubles, written only by
-``apps.ratings.percentiles.refresh_percentiles()``.
+``apps.ratings.percentiles`` (the refresh, and Account deletion's step).
 
 The values are what the engine returned (``engine_adapter.RatingSummary``,
 hard rule 2): the backend stores them and never computes or rounds a
@@ -747,9 +747,11 @@ class RatingPercentile(models.Model):
     stored rating is strictly lower, a whole number from 0 to 100. One row
     per Player and official format, only while the Player is in a
     population of at least the minimum size. Written only by
-    ``apps.ratings.percentiles.refresh_percentiles()``, which stores the
-    changed values and deletes the rest; nothing here computes or changes
-    a rating (hard rule 2). ``refreshed_at`` is when the value was stored.
+    ``apps.ratings.percentiles``: ``refresh_percentiles()`` stores the
+    changed values and deletes the rest, and
+    ``delete_percentiles_for_player()`` deletes a Player's rows for
+    Account deletion. Nothing here computes or changes a rating (hard rule
+    2). ``refreshed_at`` is when the value was stored.
     """
 
     player = models.ForeignKey(

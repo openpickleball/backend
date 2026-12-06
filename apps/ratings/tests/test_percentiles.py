@@ -19,15 +19,17 @@ from django.core.cache import cache
 from django.db import IntegrityError, connection, transaction
 from django.test.utils import CaptureQueriesContext
 
-from apps.matches.models import RatingFormat
+from apps.matches.models import OfficialRatingFormat, RatingFormat
 from apps.players import age
 from apps.players.models import Player
 from apps.players.services import update_privacy
 from apps.players.tests.factories import PlayerFactory
+from apps.ratings import percentiles
 from apps.ratings.cache import PERCENTILES_SCOPE
 from apps.ratings.models import RatingPercentile, RatingState
 from apps.ratings.percentiles import (
     PERCENTILE_MINIMUM_POPULATION,
+    delete_percentiles_for_player,
     percentile_population,
     refresh_percentiles,
 )
@@ -434,3 +436,39 @@ def test_the_population_is_ranking_candidates_that_are_not_provisional() -> None
     assert all(
         not state.provisional for state in RatingState.objects.filter(player=shown)
     )
+
+
+def test_a_player_who_leaves_during_a_refresh_keeps_no_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Account deletion can commit after the refresh read the population
+    # and before it writes; the refresh's write then waits for it. The
+    # refresh drops every row whose player is no longer in the population
+    # before it commits.
+    players = five_others()
+    gone = rated(9.0)
+    computed = percentiles._computed
+
+    def computed_then_leave(rating_format: OfficialRatingFormat) -> dict[int, int]:
+        found = computed(rating_format)
+        get_user_model().objects.filter(pk=gone.account_id).update(is_active=False)
+        return found
+
+    monkeypatch.setattr(percentiles, "_computed", computed_then_leave)
+
+    outcome = refresh_percentiles()
+
+    assert not RatingPercentile.objects.filter(player=gone).exists()
+    assert RatingPercentile.objects.filter(player__in=players).count() == 5
+    assert outcome.removed == 1
+    assert outcome.stored == 5
+
+
+def test_delete_percentiles_for_player_removes_only_that_players_rows() -> None:
+    players = five_others()
+    refresh_percentiles()
+
+    delete_percentiles_for_player(players[0].pk)
+
+    assert not RatingPercentile.objects.filter(player=players[0]).exists()
+    assert RatingPercentile.objects.count() == 4

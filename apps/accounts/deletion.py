@@ -24,6 +24,8 @@
   blanked;
 - its Player's platform player ID links (#82, ``delete_links_for_player``),
   with no event of their own;
+- its Player's stored rating percentiles (#57, ADR 0109,
+  ``delete_percentiles_for_player``), with no event of their own;
 - the Picture Reports it filed (an open one is closed first, with an
   Audit Event), and its Player's profile picture (#169, ADR 0107): every
   open report on it is closed with rule ``player_deleted``, its key and
@@ -137,6 +139,7 @@ from apps.players.picture_reports import (
 from apps.players.pictures import clear_for_removal as clear_picture_for_removal
 from apps.players.pictures import close_open_reports as close_open_picture_reports
 from apps.ratings.cache import invalidate_on_commit, player_scope
+from apps.ratings.percentiles import delete_percentiles_for_player
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
@@ -276,6 +279,10 @@ def delete_account(
             # Platform player IDs are identifying (ADR 0009, #82). Under
             # the Player lock, so no link lands on the Player meanwhile.
             delete_links_for_player(player.pk)
+            # Rating percentiles (#57, ADR 0109), under the Player lock: a
+            # refresh's insert for this Player waits for it, and the
+            # refresh's own sweep then drops a row it wrote meanwhile.
+            delete_percentiles_for_player(player.pk)
             # The profile picture (#169, ADR 0107): open reports on it
             # close, with no actor so no export shows them, and its
             # objects are deleted after commit.

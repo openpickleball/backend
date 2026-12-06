@@ -2,8 +2,9 @@
 
 A percentile is a stat, not a rating: the share of the other players in
 a format's population whose stored rating is strictly lower, a whole
-number from 0 to 100. Equal ratings get the same value, the best gets
-100, and the lowest 0. Only the two official ratings, singles and
+number from 0 to 100: 100 only when the rating is above every other
+player's in the population, 0 when no other rating is lower. Equal
+ratings get the same value. Only the two official ratings, singles and
 doubles (ADR 0103), have one; a category format never does. Stored
 ratings are only counted and compared exactly, never computed, adjusted,
 or rounded (hard rule 2), and the share is integer math, so it has no
@@ -15,10 +16,14 @@ ranking setting and no age, so a player aged 13 to 17 is never in it)
 whose rating is not provisional. It has no area. A format with fewer than
 ``PERCENTILE_MINIMUM_POPULATION`` players stores no percentile.
 
+``RatingPercentile`` rows are written only here:
 ``refresh_percentiles()`` (the beat task, every 15 minutes) stores the
-values in ``RatingPercentile`` and deletes the rows of players who left
-a population. It writes only what changed and clears the lookup's
-``PERCENTILES_SCOPE`` after commit only when something did. The lookup
+values and deletes the rows of players who left a population, and
+``delete_percentiles_for_player()`` deletes one Player's rows for
+Account deletion (``apps.accounts.deletion.delete_account``, which the
+under-13 removal runs too). The refresh writes only what changed and
+clears the lookup's ``PERCENTILES_SCOPE`` after commit only when
+something did. The lookup
 shows a stored value only while the player is in the population now
 (``with_shown_percentile()``), so a player who leaves loses it at once,
 while other players' values move at the next refresh.
@@ -118,14 +123,30 @@ def _lock() -> None:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [_LOCK_KEY])
 
 
+def _in_population_now() -> Q:
+    """A ``RatingPercentile`` row whose player is in its format's population."""
+    condition = Q(pk__in=[])
+    for rating_format in OfficialRatingFormat:
+        condition |= Q(
+            Q(rating_format=rating_format),
+            Exists(
+                percentile_population(rating_format).filter(player=OuterRef("player"))
+            ),
+        )
+    return condition
+
+
 def refresh_percentiles() -> PercentileRefresh:
     """Store every population player's percentile; delete the others.
 
     In one transaction, under a transaction advisory lock, so two
     refreshes never interleave. Writes only the values that changed (an
     upsert) and deletes the rows of players no longer in a population, or
-    in a format under the minimum. When it wrote or deleted anything, it
-    clears ``PERCENTILES_SCOPE`` after commit. Logs counts only.
+    in a format under the minimum. Last, it deletes every row whose
+    player left the population after it was read: Account deletion can
+    commit meanwhile, and the upsert for that Player waits for it and
+    then writes. When it wrote or deleted anything, it clears
+    ``PERCENTILES_SCOPE`` after commit. Logs counts only.
     """
     with transaction.atomic():
         _lock()
@@ -163,10 +184,13 @@ def refresh_percentiles() -> PercentileRefresh:
             )
         if removed:
             RatingPercentile.objects.filter(pk__in=removed).delete()
-        if changed or removed:
+        left, _ = RatingPercentile.objects.exclude(_in_population_now()).delete()
+        if changed or removed or left:
             invalidate_on_commit(PERCENTILES_SCOPE)
     outcome = PercentileRefresh(
-        stored=len(wanted), changed=len(changed), removed=len(removed)
+        stored=len(wanted) - left,
+        changed=len(changed),
+        removed=len(removed) + left,
     )
     logger.info(
         "Rating percentiles refreshed: %s stored, %s changed, %s removed.",
@@ -175,6 +199,17 @@ def refresh_percentiles() -> PercentileRefresh:
         outcome.removed,
     )
     return outcome
+
+
+def delete_percentiles_for_player(player_id: int) -> None:
+    """Delete one Player's stored percentiles (Account deletion, #57).
+
+    The caller holds the Player row ``FOR UPDATE``, so a refresh's insert
+    for this Player waits until it commits. Other players' values move at
+    the next refresh. No cache clear: the deleted Player's lookup is a 404
+    once the Account is inactive.
+    """
+    RatingPercentile.objects.filter(player_id=player_id).delete()
 
 
 def with_shown_percentile(states: QuerySet[RatingState]) -> QuerySet[RatingState]:
