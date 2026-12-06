@@ -23,7 +23,15 @@ from django.utils import timezone
 from oauth2_provider.models import get_access_token_model, set_token_value
 
 from apps.accounts.tests.factories import UserFactory
-from apps.matches.models import RatingFormat
+from apps.matches.models import (
+    Game,
+    Match,
+    MatchParticipant,
+    MatchStatus,
+    RatingFormat,
+    Team,
+)
+from apps.matches.tests.factories import MatchFactory
 from apps.partners.scopes import Scope, ScopeSet
 from apps.partners.tests.factories import approved_application
 from apps.players.models import Player
@@ -306,6 +314,59 @@ def test_losing_established_after_a_refresh_is_null_on_the_next_request(
         )
 
     assert percentile(client, player) is None
+
+
+def _singles_match(player: Player) -> Match:
+    """A confirmed singles Match that counts, with ``player`` in it."""
+    played: Match = MatchFactory.create(
+        status=MatchStatus.CONFIRMED, participants=False, games=False
+    )
+    MatchParticipant.objects.create(match=played, player=player, team=Team.A)
+    MatchParticipant.objects.create(
+        match=played, player=PlayerFactory.create(), team=Team.B
+    )
+    Game.objects.create(match=played, game_number=1, team_a_score=11, team_b_score=4)
+    return played
+
+
+def test_a_live_update_after_a_refresh_is_null_on_the_next_request(
+    django_capture_on_commit_callbacks: CaptureOnCommit,
+) -> None:
+    five_others()
+    player = PlayerFactory.create()
+    replay = record_replay(replay_provenance())
+    singles = {
+        "rating_format": RatingFormat.SINGLES,
+        "established": True,
+        "calculated_as_of": replay_provenance().as_of,
+    }
+    apply_rating(
+        player=player,
+        summary=rating_summary(player, rating=9.0, **singles),
+        kind=RatingChangeKind.REPLAY,
+        replay=replay,
+    )
+    refresh(django_capture_on_commit_callbacks)
+    client = viewer()
+    assert percentile(client, player) == 100
+    assert percentile(client, player) == 100  # Now from the cache.
+
+    # A live update not yet replayed makes the rating provisional.
+    with django_capture_on_commit_callbacks(execute=True):
+        apply_rating(
+            player=player,
+            summary=rating_summary(
+                player, rating=9.1, live_updates_since_recalculation=1, **singles
+            ),
+            kind=RatingChangeKind.LIVE_UPDATE,
+            match=_singles_match(player),
+            delta=0.1,
+        )
+
+    assert RatingPercentile.objects.filter(player=player).exists()
+    found = ratings(client, player)["singles"]
+    assert found["provisional"] is True
+    assert found["percentile"] is None
 
 
 def test_an_inactive_account_gets_the_404(
