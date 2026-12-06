@@ -711,7 +711,11 @@ def _form_out(
         event_links=_strings(verification.event_links),
         events_per_month=verification.events_per_month,
         matches_per_month=verification.matches_per_month,
-        submission_method=SubmissionMethod(method) if method else None,
+        # A value outside the choices (only a raw write could store one)
+        # reads as null, not a 500.
+        submission_method=(
+            SubmissionMethod(method) if method in SubmissionMethod.values else None
+        ),
         platform_name=verification.platform_name,
         clubs=[code for code in stored if code in existing],
         note=verification.note,

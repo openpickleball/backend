@@ -27,6 +27,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory, enroll_totp
+from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs import tasks
 from apps.clubs.models import MemberRole, Organizer, OrganizerVerificationRequest
 from apps.clubs.tests.factories import (
@@ -263,3 +264,62 @@ def test_every_refused_actor_gets_the_same_answer_with_no_form() -> None:
         for response in (_get(client, code), _check(client, code)):
             assert (response.status_code, response.json()) == expected
             assert WEBSITE not in response.content.decode()
+
+
+def test_a_stored_method_outside_the_choices_reads_as_null() -> None:
+    request = verification_request(website=WEBSITE, event_links=[LINK])
+    # A raw write, as only a fixture or SQL could make.
+    OrganizerVerificationRequest.objects.filter(pk=request.pk).update(
+        submission_method="made_up_method"
+    )
+    admin = _admin_of(request.organizer)
+
+    response = _get(_client(admin), request.organizer.public_code)
+
+    assert response.status_code == 200
+    assert response.json()["form"]["submission_method"] is None
+
+
+def test_every_refused_actor_gets_the_same_update_answer_and_nothing_written() -> None:
+    request = verification_request(website=WEBSITE, event_links=[LINK])
+    organizer = request.organizer
+    ask_question(request, actor=_moderator(), note="Made-up question.")
+    manager = _account()
+    OrganizerMemberFactory.create(organizer=organizer, account=manager)
+    held = _admin_of(organizer, hold_ends_at=timezone.now() + timedelta(hours=20))
+    no_mfa = _admin_of(organizer, mfa=False)
+    other = verification_request(website=WEBSITE, event_links=[LINK])
+    other_admin = _admin_of(other.organizer)
+    unknown = PublicCodePath(CodeType.ORGANIZER).example
+    body = {
+        "website": "https://example.net/made-up-changed",
+        "event_links": [LINK],
+        "events_per_month": 9,
+        "matches_per_month": 90,
+        "submission_method": "csv",
+        "clubs": request.club_codes,
+        "note": "Made-up changed note.",
+        "attests_honest_results": True,
+        "attests_no_players_under_13": True,
+        "attests_void_and_unverify": True,
+    }
+
+    for actor, code, expected in (
+        (_account(), organizer.public_code, (404, NOT_FOUND)),
+        (manager, organizer.public_code, (404, NOT_FOUND)),
+        (held, organizer.public_code, (404, NOT_FOUND)),
+        (other_admin, organizer.public_code, (404, NOT_FOUND)),
+        (other_admin, unknown, (404, NOT_FOUND)),
+        (no_mfa, organizer.public_code, (403, MFA_REQUIRED)),
+    ):
+        response = _send(_client(actor), "patch", code, body)
+        assert (response.status_code, response.json()) == expected
+        assert WEBSITE not in response.content.decode()
+
+    request.refresh_from_db()
+    assert request.website == WEBSITE
+    assert request.events_per_month != 9
+    assert request.questions.get().answered_at is None
+    assert not AuditEvent.objects.filter(
+        action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CHANGE
+    ).exists()
