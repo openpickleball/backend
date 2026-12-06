@@ -494,7 +494,14 @@ class PictureReportAdmin(admin.ModelAdmin[PictureReport]):
                     "closed meanwhile.",
                     level=messages.WARNING,
                 )
-            except (pictures.PictureChanged, PictureReport.DoesNotExist):
+            except PictureReport.DoesNotExist:
+                self.message_user(
+                    request,
+                    f"{label}: the picture was not removed: the report no "
+                    "longer exists.",
+                    level=messages.WARNING,
+                )
+            except pictures.PictureChanged:
                 self.message_user(
                     request,
                     f"{label}: the picture was not removed: the player has no "
