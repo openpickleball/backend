@@ -65,9 +65,10 @@ Account with no Player gets an empty page.
 Every match the signed-in Account's Player played in is at
 /api/v1/me/matches (``list_my_matches``, #338), filtered by any of the
 repeated ``show`` values (``workflow.MyMatchState``): needs-you, waiting,
-disputed, on-hold, confirmed, voided. The states may overlap, several
-values combine as "any of", and each match is listed once
-(``workflow.my_matches``, in SQL, with no check per row). It reads only
+disputed, on-hold, confirmed, voided. Each value lists the matches whose
+one ``viewer_state`` it is (#445), several values combine as "any of",
+and each match is listed once (``workflow.my_matches``, in SQL, with no
+check per row). It reads only
 the Account's own Player, so it shows nothing its own history does not.
 
 Each service runs in its own transaction, never inside another one: their
@@ -859,25 +860,27 @@ def list_my_matches(
     """The matches you played in, newest first, filtered by state.
 
     Without show, every match you played in is listed, whatever its
-    status. Each show value picks matches in one state:
+    status. Each show value lists the matches whose viewer_state is that
+    value, so a filter lists exactly the matches with that tag. A match
+    can meet more than one of these, and then its viewer_state is the
+    first it meets, in this order:
 
+    - voided: the match is voided.
+    - disputed: the match is disputed.
     - needs-you: you have something to do. The match is pending and
       nobody on your team has confirmed it yet, or it is held as a
       possible duplicate and nobody on your team has vouched for it. Only
       a match with no Event and no Club, or one recorded during its
       organizer's trial, is ever held for you to vouch for.
+    - on-hold: a possible duplicate hold keeps the match from counting,
+      and your team has vouched for it or cannot vouch for it.
     - waiting: the match is pending, your team has confirmed it, and the
       other team has not yet.
-    - disputed: the match is disputed.
-    - on-hold: a possible duplicate hold keeps the match from counting,
-      whoever may vouch for it.
-    - confirmed: the match is confirmed. A confirmed match can also be on
-      hold.
-    - voided: the match is voided.
+    - confirmed: the match is confirmed.
 
-    Repeat show to combine values: a match in any of them is listed. A
-    match in more than one state is listed once, and count is the number
-    of matches listed. An unknown value gets a 422. Only matches you
+    Repeat show to combine values: a match with any of them is listed.
+    Every value together lists every match you played in, each once, and
+    count is the number of matches listed. An unknown value gets a 422. Only matches you
     played in are listed. An Account with no player gets an empty page.
     """
     viewer = request_account(request)
