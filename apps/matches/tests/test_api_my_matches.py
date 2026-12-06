@@ -95,6 +95,16 @@ def ledger(players: list[Player]) -> dict[str, Match]:
     # A pending duplicate of the held match, so it is needs-you too.
     matches["holder"] = _match(players, MatchStatus.PENDING, next(day))
     _hold(matches["held"], matches["holder"])
+    # A held Event match and its holder: nobody vouches for them at the
+    # player level, so both are on-hold (and confirmed).
+    event = EventFactory.create(organizer=verified_organizer())
+    matches["event_held"] = _match(
+        players, MatchStatus.CONFIRMED, next(day), event=event
+    )
+    matches["event_holder"] = _match(
+        players, MatchStatus.CONFIRMED, next(day), event=event
+    )
+    _hold(matches["event_held"], matches["event_holder"])
     return matches
 
 
@@ -121,11 +131,12 @@ def test_one_value(players: list[Player], ledger: dict[str, Match]) -> None:
     assert _codes(client.get(LIST, {"show": "waiting"})) == _expect(ledger, "waiting")
     assert _codes(client.get(LIST, {"show": "disputed"})) == _expect(ledger, "disputed")
     assert _codes(client.get(LIST, {"show": "voided"})) == _expect(ledger, "voided")
+    # held and holder are on hold too, but they need you first (#445).
     assert _codes(client.get(LIST, {"show": "on-hold"})) == _expect(
-        ledger, "held", "holder"
+        ledger, "event_held", "event_holder"
     )
     assert _codes(client.get(LIST, {"show": "confirmed"})) == _expect(
-        ledger, "confirmed", "held"
+        ledger, "confirmed"
     )
     assert _codes(client.get(LIST, {"show": "needs-you"})) == _expect(
         ledger, "needs_you", "held", "holder"
@@ -148,15 +159,15 @@ def test_the_same_match_waits_for_one_team_and_needs_the_other(
 def test_several_values_combine_as_any_of_with_a_true_count(
     players: list[Player], ledger: dict[str, Match]
 ) -> None:
-    # held is needs-you, on-hold, and confirmed: listed and counted once.
+    # held meets needs-you, on-hold, and confirmed: listed and counted once.
     response = signed_in(players[0].account).get(
         LIST + "?show=needs-you&show=on-hold&show=confirmed"
     )
 
     assert _codes(response) == _expect(
-        ledger, "needs_you", "held", "holder", "confirmed"
+        ledger, "needs_you", "held", "holder", "confirmed", "event_held", "event_holder"
     )
-    assert response.json()["count"] == 4
+    assert response.json()["count"] == 6
 
 
 def test_limit_and_offset_page_the_combined_list(
@@ -172,6 +183,32 @@ def test_limit_and_offset_page_the_combined_list(
 
     assert first.json()["count"] == second.json()["count"] == 5
     assert _codes(first) + _codes(second) + _codes(third) == expected
+
+
+def test_each_value_lists_only_matches_tagged_with_it(
+    players: list[Player], ledger: dict[str, Match]
+) -> None:
+    """#445: every row a value lists carries that value as its
+    viewer_state, and all six values, paged, list every match once."""
+    client = signed_in(players[0].account)
+    everything = {
+        item["code"]: item["viewer_state"] for item in client.get(LIST).json()["items"]
+    }
+    for state in ("needs-you", "waiting", "disputed", "on-hold", "confirmed", "voided"):
+        items = client.get(LIST, {"show": state}).json()["items"]
+        assert {item["code"] for item in items} == {
+            code for code, tag in everything.items() if tag == state
+        }
+        assert all(item["viewer_state"] == state for item in items)
+
+    query = (
+        LIST + "?show=needs-you&show=waiting&show=disputed&show=on-hold"
+        "&show=confirmed&show=voided&limit=3"
+    )
+    pages = [client.get(f"{query}&offset={offset}") for offset in range(0, 12, 3)]
+    assert all(page.json()["count"] == len(ledger) for page in pages)
+    listed = [code for page in pages for code in _codes(page)]
+    assert listed == _expect(ledger, *ledger)
 
 
 def test_an_unknown_value_is_a_422_that_does_not_echo_it(

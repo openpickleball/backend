@@ -1434,8 +1434,10 @@ def organizer_disputes(account: "_User") -> QuerySet[Match]:
 
 
 class MyMatchState(StrEnum):
-    """A state of a match you played in, as you see it. A match can be in
-    more than one: a held confirmed match is both on-hold and confirmed."""
+    """A state of a match you played in, as you see it. A match can meet
+    the conditions of more than one, such as a held confirmed match, but
+    has one state: the first in this order whose conditions it meets:
+    voided, disputed, needs-you, on-hold, waiting, confirmed."""
 
     # The values of list_my_matches' show filter (#338). This docstring is
     # published in the OpenAPI document, so it speaks to app developers.
@@ -1508,22 +1510,28 @@ def _state_filter(player: Player | int, state: MyMatchState) -> Q:
 
 
 def my_matches(player: Player, states: Collection[MyMatchState]) -> QuerySet[Match]:
-    """The matches ``player`` played in, in any of ``states``. Read only.
+    """The matches ``player`` played in whose ``viewer_state`` is one of
+    ``states``. Read only.
 
     With no states, every match ``player`` played in, of any status: the
-    same matches the player's own history shows. Several states combine as
-    "any of", and each Match is listed once: the only join is the one on
+    same matches the player's own history shows. Each Match has one
+    ``viewer_state`` (#445), so a state lists exactly the matches tagged
+    with it, and all six together list every match once. The filter is
+    the ``viewer_state`` expression itself, in SQL, so the two cannot
+    drift and paging stays in the database. The only join is the one on
     participants, and a Player plays in a Match at most once (a database
-    constraint). Every state is a column test or a subquery, so the query
-    count does not grow with the matches or flags. Unordered.
+    constraint), so each Match is listed once. Every state is a column
+    test or a subquery, so the query count does not grow with the matches
+    or flags. Unordered.
     """
     mine = Match.objects.filter(participants__player=player)
     if not states:
         return mine
-    condition = Q()
-    for state in sorted(set(states)):
-        condition |= _state_filter(player, state)
-    return mine.filter(condition)
+    # An alias, not an annotation: it is not selected, and its name stays
+    # clear of the ``viewer_state`` annotation the API adds for output.
+    return mine.alias(my_matches_state=viewer_state(player)).filter(
+        my_matches_state__in=sorted({state.value for state in states})
+    )
 
 
 # The order ``viewer_state`` picks one state in when a match is in
@@ -1561,8 +1569,8 @@ def viewer_state(player: Player | int | None) -> Case:
     as an expression to annotate. Read only.
 
     The first state of ``VIEWER_STATE_PRIORITY`` whose ``_state_filter``
-    condition holds, the same conditions the ``show`` filter of
-    ``my_matches`` uses. NULL when ``player`` is None or did not play in
+    condition holds. The ``show`` filter of ``my_matches`` filters on this
+    expression (#445). NULL when ``player`` is None or did not play in
     the match. Every condition is a column test or a subquery, so the
     query count does not grow with the matches.
     """

@@ -305,7 +305,8 @@ class MatchOut(Schema):
             "and nobody on your team has vouched for it), on-hold (held, "
             "and your team has vouched or cannot vouch), waiting (pending, "
             "your team confirmed it, the other team has not), confirmed. "
-            "The values mean what they mean in list_my_matches' show filter."
+            "list_my_matches' show filter lists a match only under this "
+            "value."
         )
     )
 

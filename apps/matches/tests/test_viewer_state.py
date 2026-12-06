@@ -31,6 +31,7 @@ from apps.matches.tests.factories import DoublesMatchFactory
 from apps.matches.workflow import (
     VIEWER_STATE_PRIORITY,
     MyMatchState,
+    _state_filter,
     confirm_match,
     my_matches,
     vouch_for_match,
@@ -72,6 +73,12 @@ def _hold(held: Match, other: Match) -> None:
     MatchFlag.objects.create(
         match=other, duplicate_of=held, reason=FlagReason.POSSIBLE_DUPLICATE
     )
+
+
+def _meets(player: Player, match: Match, state: MyMatchState) -> bool:
+    """Whether ``match`` meets ``state``'s conditions for ``player``,
+    before the priority order picks one state."""
+    return Match.objects.filter(_state_filter(player, state), pk=match.pk).exists()
 
 
 def _state(match: Match, viewer: "_User | None") -> MyMatchState | None:
@@ -158,7 +165,8 @@ def test_disputed_wins_over_needs_you_and_on_hold() -> None:
     disputed = _match(players, MatchStatus.DISPUTED)
     _hold(disputed, _match(players))
 
-    assert my_matches(players[0], [MyMatchState.NEEDS_YOU]).filter(pk=disputed.pk)
+    assert _meets(players[0], disputed, MyMatchState.NEEDS_YOU)
+    assert _meets(players[0], disputed, MyMatchState.ON_HOLD)
     assert _state(disputed, players[0].account) == MyMatchState.DISPUTED
 
 
@@ -169,8 +177,7 @@ def test_on_hold_wins_over_waiting() -> None:
     _hold(pending, _match(players, event=event))
     confirm_match(pending, actor=players[0].account)
 
-    waiting = my_matches(players[0], [MyMatchState.WAITING])
-    assert waiting.filter(pk=pending.pk).exists()
+    assert _meets(players[0], pending, MyMatchState.WAITING)
     assert _state(pending, players[0].account) == MyMatchState.ON_HOLD
 
 
@@ -195,9 +202,10 @@ def test_null_for_anyone_who_did_not_play() -> None:
     assert _state(match, None) is None
 
 
-def test_the_state_is_the_first_show_value_listing_the_match() -> None:
+def test_the_state_is_the_first_state_whose_conditions_the_match_meets() -> None:
     """Every match a player played in, of many kinds, has exactly the
-    first state in priority order whose ``show`` value lists it."""
+    first state in priority order whose conditions it meets, and the
+    ``show`` value of that state, and no other, lists it (#445)."""
     p = _players(8)
     event = EventFactory.create(organizer=verified_organizer())
     trial = {"event": event, "organizer_trial": True}
@@ -225,6 +233,14 @@ def test_the_state_is_the_first_show_value_listing_the_match() -> None:
     checked = 0
     for player in [*p[0:6], *_players(1)]:
         listed = {
+            state: set(
+                Match.objects.filter(_state_filter(player, state)).values_list(
+                    "pk", flat=True
+                )
+            )
+            for state in MyMatchState
+        }
+        shown = {
             state: set(my_matches(player, [state]).values_list("pk", flat=True))
             for state in MyMatchState
         }
@@ -244,6 +260,7 @@ def test_the_state_is_the_first_show_value_listing_the_match() -> None:
             )
             if match.pk in played:
                 assert expected is not None
+                assert {s for s in MyMatchState if match.pk in shown[s]} == {expected}
                 checked += 1
             assert _state(match, player.account) == expected, (match.pk, player.pk)
     assert checked > 40
@@ -312,7 +329,9 @@ def test_filtered_and_other_lists_carry_the_same_state() -> None:
 
     everything = states(LIST)
     assert everything[held.public_code] == "needs-you"
-    assert states(f"{LIST}?show=on-hold&show=confirmed") == everything
+    # Both are needs-you, so the filters for the states they also meet
+    # list neither (#445).
+    assert states(f"{LIST}?show=on-hold&show=confirmed&show=waiting") == {}
     assert states(f"{LIST}?show=needs-you") == everything
     awaiting = states(f"{LIST}/awaiting-confirmation")
     holds = states(f"{LIST}/holds")

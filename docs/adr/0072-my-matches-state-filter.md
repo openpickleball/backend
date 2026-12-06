@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-29
+- Amended by: [ADR 0100](0100-my-matches-filter-on-viewer-state.md) (each `show` value lists only the matches whose one `viewer_state` it is, so the states no longer overlap in the list)
 
 This answers issue #338.
 
