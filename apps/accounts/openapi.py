@@ -265,6 +265,17 @@ _MFA_CHANGE_401 = (
 )
 
 
+_UNSEEN_CODES_401 = (
+    "Reauthentication is required. Recovery codes that have not been viewed "
+    "yet are shown after a reauthentication of any kind only within the "
+    "reauthentication timeout of when they were made (an enrollment or new "
+    "codes). After that, the latest reauthentication must be a TOTP or "
+    "passkey one (`auth/2fa/reauthenticate` with a TOTP code, or "
+    "`auth/webauthn/reauthenticate`; the `mfa_reauthenticate` flow, the only "
+    "flow this 401 lists). A recovery code does not reveal recovery codes.\n"
+)
+
+
 def _add_account_security(spec: dict[str, Any], root: str, pinned: bool) -> None:
     """Sessions by string ids, the device token, and login's 429 (#100)."""
     schemas = spec["components"]["schemas"]
@@ -352,6 +363,12 @@ def _add_account_security(spec: dict[str, Any], root: str, pinned: bool) -> None
         )
         unauthorized["description"] = _MFA_CHANGE_401
         operation["responses"]["401"] = unauthorized
+    codes = spec["paths"][f"{root}/{client}/v1/account/authenticators/recovery-codes"]
+    unauthorized = copy.deepcopy(
+        spec["components"]["responses"]["ReauthenticationRequired"]
+    )
+    unauthorized["description"] = _UNSEEN_CODES_401
+    codes["get"]["responses"]["401"] = unauthorized
 
 
 def open_schema() -> dict[str, Any]:

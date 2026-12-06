@@ -152,3 +152,18 @@ def test_a_passkey_rename_keeps_allauths_401(spec: dict[str, Any]) -> None:
     assert operation["put"]["responses"]["401"] == {
         "$ref": "#/components/responses/ReauthenticationRequired"
     }
+
+
+def test_viewing_unseen_codes_documents_the_two_factor_401(
+    spec: dict[str, Any],
+) -> None:
+    """#464, ADR 0105: unseen codes older than the timeout need a TOTP or
+    passkey reauthentication."""
+    path = "/_allauth/{client}/v1/account/authenticators/recovery-codes"
+
+    unauthorized = spec["paths"][path]["get"]["responses"]["401"]
+
+    allauths = spec["components"]["responses"]["ReauthenticationRequired"]
+    assert unauthorized["content"] == allauths["content"]
+    assert "mfa_reauthenticate" in unauthorized["description"]
+    assert "not been viewed" in unauthorized["description"]

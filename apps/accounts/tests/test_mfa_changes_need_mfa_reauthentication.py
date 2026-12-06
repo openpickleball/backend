@@ -12,6 +12,7 @@ off, and then change the login email. An Account setting up its first
 factor keeps the earlier rules. Made-up data only.
 """
 
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -19,6 +20,7 @@ from allauth.account import app_settings as account_settings
 from allauth.account.internal.flows.login import AUTHENTICATION_METHODS_SESSION_KEY
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
+from django.utils import timezone
 
 from apps.accounts.mfa import has_mfa
 from apps.accounts.passkeys import public_passkey_id
@@ -30,6 +32,7 @@ from apps.accounts.tests.passkey_flows import (
     added,
     creation_options,
     new_passkey,
+    reauthenticate_with,
     use_passkey_settings,
 )
 
@@ -298,3 +301,113 @@ def test_viewing_codes_and_renaming_are_unchanged(base: str, account: "_User") -
         PASSKEY_PATH, {"id": public_passkey_id(row), "name": "Laptop"}
     )
     assert renamed.status_code == 200, renamed.content
+
+
+# Unseen recovery codes (owner's decision on #464, 2026-12-05): a password
+# reauthentication shows them only within the timeout of when they were made.
+
+
+def _age_codes(account: "_User") -> None:
+    Authenticator.objects.filter(
+        user_id=account.pk, type=Authenticator.Type.RECOVERY_CODES
+    ).update(
+        created_at=timezone.now()
+        - timedelta(seconds=account_settings.REAUTHENTICATION_TIMEOUT + 1)
+    )
+
+
+def _codes_unseen(account: "_User") -> bool:
+    codes = Authenticator.objects.get(
+        user_id=account.pk, type=Authenticator.Type.RECOVERY_CODES
+    )
+    return not codes.wrap().did_view
+
+
+@CLIENTS
+def test_a_password_shows_codes_just_made_at_enrollment(
+    base: str, account: "_User"
+) -> None:
+    session = HeadlessSession(base)
+    assert session.login(account.email).status_code == 200
+    assert session.reauthenticate().status_code == 200
+    secret = session.get(TOTP_PATH).json()["meta"]["secret"]
+    assert session.post(TOTP_PATH, {"code": totp_code(secret)}).status_code == 200
+
+    response = session.get(CODES_PATH)
+
+    assert response.status_code == 200, response.content
+    assert len(response.json()["data"]["unused_codes"]) == 10
+
+
+@CLIENTS
+def test_a_password_does_not_show_older_unseen_codes(
+    base: str, account: "_User"
+) -> None:
+    session, _ = _signed_in_with_totp(base, account)
+    _age_codes(account)
+
+    response = session.get(CODES_PATH)
+
+    _assert_mfa_401(response)
+    assert _codes_unseen(account)
+
+
+@CLIENTS
+def test_a_code_reauthentication_shows_older_unseen_codes(
+    base: str, account: "_User"
+) -> None:
+    session, secret = _signed_in_with_totp(base, account)
+    _age_codes(account)
+    _code_reauthenticate(session, secret)
+
+    response = session.get(CODES_PATH)
+
+    assert response.status_code == 200, response.content
+    assert len(response.json()["data"]["unused_codes"]) == 10
+
+
+@CLIENTS
+def test_a_passkey_reauthentication_shows_older_unseen_codes(
+    base: str, account: "_User"
+) -> None:
+    passkey = new_passkey()
+    session = added(base, account, passkey)
+    _age_codes(account)
+    assert session.reauthenticate().status_code == 200
+    _assert_mfa_401(session.get(CODES_PATH))
+    reauthenticate_with(session, passkey)
+
+    response = session.get(CODES_PATH)
+
+    assert response.status_code == 200, response.content
+    assert len(response.json()["data"]["unused_codes"]) == 10
+
+
+@CLIENTS
+def test_a_recovery_code_does_not_reveal_older_unseen_codes(
+    base: str, account: "_User"
+) -> None:
+    enrollment = enroll_totp(account)
+    session = HeadlessSession(base)
+    response = session.mfa_login(account.email, totp_code(enrollment.secret))
+    assert response.status_code == 200, response.content
+    _age_codes(account)
+    reauth = session.mfa_reauthenticate(enrollment.recovery_codes[0])
+    assert reauth.status_code == 200, reauth.content
+
+    _assert_mfa_401(session.get(CODES_PATH))
+    assert _codes_unseen(account)
+
+
+@CLIENTS
+def test_a_password_cannot_read_older_codes_and_then_change_the_email(
+    base: str, account: "_User"
+) -> None:
+    session, _ = _signed_in_with_totp(base, account)
+    _age_codes(account)
+
+    _assert_mfa_401(session.get(CODES_PATH))
+    response = session.post("account/email", {"email": NEW})
+
+    assert response.status_code == 401
+    assert not EmailAddress.objects.filter(email=NEW).exists()

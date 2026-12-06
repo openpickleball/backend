@@ -288,7 +288,12 @@ def last_authenticated_at(session: SessionBase, account: "_User") -> float | Non
     return _latest_at(session, account, mfa_only=False)
 
 
-def reauthenticated_with_mfa(session: SessionBase, account: "_User") -> bool:
+def reauthenticated_with_mfa(
+    session: SessionBase,
+    account: "_User",
+    *,
+    types: tuple[str, ...] | None = None,
+) -> bool:
     """True when the latest reauthentication of ``account`` in ``session``
     was a second factor step and is within ACCOUNT_REAUTHENTICATION_TIMEOUT.
 
@@ -298,7 +303,9 @@ def reauthenticated_with_mfa(session: SessionBase, account: "_User") -> bool:
     count, so a login alone never does. The latest of them must have
     method ``mfa`` (a TOTP code, a recovery code, or a passkey), so a
     password reauthentication after a code does not count (#464, ADR 0105).
-    A record without a finite number for its time counts as none.
+    A record without a finite number for its time counts as none. With
+    ``types``, the step must also be one of those authenticator types (to
+    show unseen recovery codes, TOTP or a passkey, never a recovery code).
     """
     records = get_authentication_records(SimpleNamespace(session=session), account)
     reauthentications = [
@@ -316,6 +323,7 @@ def reauthenticated_with_mfa(session: SessionBase, account: "_User") -> bool:
         return False
     return (
         latest.get("method") == "mfa"
+        and (types is None or latest.get("type") in types)
         and time.time() - at < account_settings.REAUTHENTICATION_TIMEOUT
     )
 
