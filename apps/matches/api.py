@@ -75,7 +75,9 @@ Each of its items (``MyMatchOut``, #465, ADR 0101) carries
 live update row for that match in singles or overall doubles, read from the
 stored rating history in one query per page
 (``apps.ratings.match_changes``), and null when the match does not count
-now or no live update of theirs names it.
+now or no live update of theirs names it. ``get_match``
+(``GET /api/v1/matches/{code}``, #500) returns the same ``MyMatchOut``,
+with the viewer's own change under the same rules.
 
 Each service runs in its own transaction, never inside another one: their
 advisory locks last until the outermost transaction ends. The one

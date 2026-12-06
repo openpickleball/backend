@@ -30,6 +30,7 @@ from apps.matches.models import (
 )
 from apps.matches.tests.factories import raw_update
 from apps.players.models import GenderDivision, Player
+from apps.ratings.match_changes import viewer_rating_changes
 from apps.ratings.models import RatingChangeKind, RatingHistory
 from apps.ratings.services import update_ratings_for_match
 from apps.ratings.tests.builders import MIXED, saved_match
@@ -184,6 +185,33 @@ def test_a_mens_or_womens_match_shows_doubles_overall(
     assert change(viewer, match)["delta"] == -0.5
 
 
+@pytest.mark.parametrize(
+    ("divisions", "category"),
+    [
+        (
+            {Team.A: (GenderDivision.MENS,) * 2, Team.B: (GenderDivision.MENS,) * 2},
+            RatingFormat.DOUBLES_MEN,
+        ),
+        (
+            {
+                Team.A: (GenderDivision.WOMENS,) * 2,
+                Team.B: (GenderDivision.WOMENS,) * 2,
+            },
+            RatingFormat.DOUBLES_WOMEN,
+        ),
+    ],
+)
+def test_a_mens_or_womens_match_with_only_its_category_row_shows_no_change(
+    divisions: dict[Team, tuple[str, ...]], category: str
+) -> None:
+    match, players = saved_match(divisions=divisions)
+    assert match.rating_format == category
+    viewer = players[Team.A][0]
+    live(viewer, match, category, delta=0.25)
+
+    assert change(viewer, match) is None
+
+
 def test_a_plain_doubles_match_shows_doubles_overall() -> None:
     match, players = saved_match(rating_format=RatingFormat.DOUBLES)
     viewer = players[Team.A][0]
@@ -261,6 +289,16 @@ def test_a_non_participant_still_gets_404() -> None:
     response = outsider.get(PATH.format(code=match.public_code))
 
     assert response.status_code == 404
+
+
+def test_the_read_gives_an_outsider_no_change_even_when_a_participant_has_one() -> None:
+    # A future widening of who may read the match would still show an
+    # outsider nothing: the read filters on the viewer's own Account.
+    match, viewer, _ = _singles()
+    live(viewer, match, delta=0.3)
+    outsider = UserFactory.create()
+
+    assert viewer_rating_changes(outsider, [match.pk]) == {}
 
 
 def _component(schema: dict[str, Any], ref: dict[str, Any]) -> dict[str, Any]:
