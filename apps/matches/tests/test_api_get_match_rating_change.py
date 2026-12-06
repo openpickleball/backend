@@ -298,6 +298,7 @@ def test_the_read_gives_an_outsider_no_change_even_when_a_participant_has_one() 
     live(viewer, match, delta=0.3)
     outsider = UserFactory.create()
 
+    assert match.pk in viewer_rating_changes(viewer.account, [match.pk])
     assert viewer_rating_changes(outsider, [match.pk]) == {}
 
 
