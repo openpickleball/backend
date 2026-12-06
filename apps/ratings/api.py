@@ -282,7 +282,9 @@ def get_player_ratings(
     sees their own ratings as another signed-in player sees them.
 
     Singles and doubles also carry a percentile: the share of the other
-    players in that rating's population rated lower, from 0 to 100. It is
+    players in that rating's population rated lower, from 0 to 100: 100
+    only when the rating is above every other player's in the population,
+    0 when no other rating is lower; equal ratings get the same value. It is
     a stat, not a rating, refreshed every 15 minutes, and the same for
     every viewer. It is null on mixed, men's, and women's doubles, and
     whenever the player is not in the population: a rating that is not

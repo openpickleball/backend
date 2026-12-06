@@ -124,7 +124,9 @@ ENCRYPTED_CHECKED_FIELDS = (*BIRTH_FIELDS, *ENCRYPTED_TEXT_FIELDS)
 # the rest. The two ranking settings (#322, ADR 0077, ADR 0103) decide
 # which rankings the player appears in: ``ranking_visibility`` is the main
 # switch for every ranking, and ``area_ranking_visibility`` covers rankings
-# with an area filter. Each later setting is added at the end, so the
+# with an area filter. ``ranking_visibility`` also decides whether the
+# player has a rating percentile and whether their rating counts in other
+# players' percentiles (#57, ADR 0109). Each later setting is added at the end, so the
 # earlier order is kept.
 PRIVACY_SETTINGS = (
     "city_region_visibility",
@@ -681,7 +683,10 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     # cannot be widened while the player is 13 to 17 (``update_privacy()``,
     # ADR 0097), so it keeps them out of every ranking; the area setting has
     # no effect while it is private, and has no lock. Leaving a ranking changes no rating
-    # and hides no match. Their model default is private, so a row made
+    # and hides no match. ``ranking_visibility`` also decides the rating
+    # percentile (#57, ADR 0109): at ``PRIVATE`` the player has none and
+    # their rating counts in nobody else's, read through
+    # ``ranking_candidates`` too. Their model default is private, so a row made
     # outside ``create_player()`` (and every row that existed before them)
     # starts out of every ranking; ``create_player()`` sets them for an
     # adult.

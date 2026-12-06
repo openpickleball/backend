@@ -345,7 +345,8 @@ class PlayerSearchResult(Schema):
     ratings: dict[RatingFormat, RatingOut] = Field(
         description=(
             "The player's current singles and doubles ratings keyed by "
-            "rating format, as the rating lookup gives them, each with its "
+            "rating format, as the rating lookup gives them without the "
+            "lookup's percentile, each with its "
             "reliability. Your own result also has your mixed, men's, and "
             "women's doubles category stats, which are not official OPEN "
             "ratings (official is false). Empty when the player has none."
@@ -482,7 +483,8 @@ def search_players(
     Each result carries the player's city and region only while the player's
     own setting shows them to you, exactly as their profile does, and their
     current singles and doubles ratings, exactly as the rating lookup does
-    (your own result also has your doubles category stats). A player who
+    without the lookup's percentile (your own result also has your doubles
+    category stats). A player who
     joined at 13 to 17 shows no city or region, at 18 too, until they change
     that setting. Each rating comes with its reliability: the OPEN standard
     requires any app that shows an OPEN rating to show its reliability next

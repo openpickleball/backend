@@ -217,7 +217,8 @@ class RatingOut(Schema):
 # The lookup's percentile (#57, ADR 0109): a stat, not a rating.
 _PERCENTILE = (
     "The share of the other players in this rating's population whose rating "
-    "is lower, from 0 to 100: 100 is the best, 0 the lowest, and equal "
+    "is lower, from 0 to 100: 100 only when the rating is above every other "
+    "player's in the population, 0 when no other rating is lower; equal "
     "ratings get the same value. A stat, not a rating, counted from "
     "demonstration ratings. Only singles and doubles have one. Null on mixed, "
     "men's, and women's doubles, and whenever the player is not in the "
