@@ -290,6 +290,21 @@ def test_values_are_returned_as_stored(
     assert singles["provisional"] is False
 
 
+def test_each_item_carries_the_level_for_its_own_row(player: Player) -> None:
+    # Never reliable while not established, however high the reliability.
+    make_history(player, reliability=60.0, established=False, created_at=START)
+    make_history(
+        player,
+        reliability=29.999,
+        established=False,
+        created_at=START + timedelta(days=1),
+    )
+
+    items = history(signed_in(player.account), player.public_code).json()["items"]
+
+    assert [item["reliability_level"] for item in items] == ["new", "building"]
+
+
 def test_another_players_history_is_not_included(
     player: Player, rows: list[RatingHistory]
 ) -> None:

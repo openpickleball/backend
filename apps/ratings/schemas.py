@@ -10,10 +10,11 @@ established on their own (openpickleball/.github#14 as amended, issue
 every ``reliability`` field's description says the rules will tighten
 later. Each rating and history item also carries ``reliability_level``
 (issue #488, ADR 0110), a label for that row's stored reliability and
-``established``, so every app shows the same level. Every rating is a demonstration rating while the engine is a
-demonstration package, so every entry, and the lookup's answer, carries
-``demonstration: true``. Values are returned as stored, never rounded
-(hard rule 2). No row id or replay id is returned.
+``established``, so every app shows the same level. Every rating is a
+demonstration rating while the engine is a demonstration package, so
+every entry, and the lookup's answer, carries ``demonstration: true``.
+Values are returned as stored, never rounded (hard rule 2). No row id or
+replay id is returned.
 
 Singles and doubles are the only official OPEN ratings (ADR 0103). The
 mixed, men's, and women's doubles values are category stats: the engine
