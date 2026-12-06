@@ -151,3 +151,4 @@ Add each record here when it merges.
 - [0102. Stable codes for every 409, and the verification request form for its admins](0102-stable-409-codes-and-the-verification-request-form.md) (issue #470)
 - [0103. Singles and doubles are the only official ratings](0103-singles-and-doubles-are-the-only-official-ratings.md) (issue #499)
 - [0104. The email logo request stays out of OPEN's logs, and BACKEND_URL is optional](0104-email-logo-kept-out-of-logs-and-optional-backend-url.md) (issue #306)
+- [0105. A two-factor reauthentication before an Account with MFA adds a login email](0105-two-factor-reauthentication-before-adding-a-login-email.md) (issue #464)
