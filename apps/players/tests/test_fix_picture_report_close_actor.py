@@ -16,7 +16,7 @@ from apps.audit.models import AuditAction, AuditEvent
 from apps.exports.builder import build_export
 from apps.matches.permissions import MODERATOR_GROUP
 from apps.matches.tests.factories import MatchParticipantFactory
-from apps.players.models import PictureReportReason, Player
+from apps.players.models import PictureReport, PictureReportReason, Player
 from apps.players.picture_reports import report_picture
 from apps.players.pictures import remove_picture, set_picture
 from apps.players.tests.factories import PlayerFactory
@@ -50,15 +50,16 @@ def _moderator() -> User:
     return account
 
 
-def test_the_own_removal_keeps_the_report_out_of_the_export(
+def test_the_own_removal_keeps_the_report_open_and_out_of_the_export(
     pictures_on: InMemoryStorage,
 ) -> None:
     player = _reported()
 
     assert remove_picture(player=player, actor=player.account)
 
-    [close] = _closes()
-    assert close.actor_user_id is None
+    assert _closes() == []
+    [report] = PictureReport.objects.filter(player=player)
+    assert report.closed_at is None
     export = build_export(player.account).model_dump_json()
     assert AuditAction.PICTURE_REPORT_CLOSE.value not in export
     assert AuditAction.PICTURE_REPORT_CREATE.value not in export
