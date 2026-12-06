@@ -1,6 +1,7 @@
 # 0084. A recent reauthentication before changing the login email
 
 - Status: Accepted
+- Amended by: [ADR 0105](0105-two-factor-reauthentication-before-adding-a-login-email.md) (#464: an Account with MFA can add an address when its latest reauthentication within the timeout was a two-factor one; a password reauthentication alone gets the 401; MFA changes of an Account with MFA also need a two-factor reauthentication)
 - Date: 2026-11-30
 
 This answers issue #427.

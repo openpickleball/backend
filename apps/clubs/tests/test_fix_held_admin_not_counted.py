@@ -89,7 +89,9 @@ def test_the_last_free_admin_cannot_remove_totp() -> None:
     assert (
         session.mfa_login(free.email, totp_code(totp_secret(free))).status_code == 200
     )
-    assert session.reauthenticate().status_code == 200
+    # Removing TOTP needs a code reauthentication (#464, ADR 0105).
+    again = totp_code(totp_secret(free), 1)
+    assert session.mfa_reauthenticate(again).status_code == 200
 
     response = session.delete("account/authenticators/totp")
 

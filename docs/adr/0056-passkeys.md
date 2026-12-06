@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-26
+- Amended by: [ADR 0105](0105-two-factor-reauthentication-before-adding-a-login-email.md) (#464: for an Account with MFA, adding a passkey (its creation options included) and removing one need a two-factor reauthentication within the timeout, not the password; renaming one is unchanged)
 
 This amends [ADR 0043](0043-mfa-totp-and-recovery-codes.md) (WebAuthn is a method, a passkey can sign in alone, and every passkey change needs a recent reauthentication and is audited) and [ADR 0045](0045-harden-the-admin.md) (the admin needs TOTP in particular).
 

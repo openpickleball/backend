@@ -73,7 +73,8 @@ def test_removing_totp_ends_authority_and_the_other_session(
     assert other.mfa_login(member.email, totp_code(secret, 1)).status_code == 200
     other_key = other.store().session_key
     assert UserSession.objects.filter(session_key=other_key).exists()
-    assert current.reauthenticate().status_code == 200
+    # Removing TOTP needs a code reauthentication (#464, ADR 0105).
+    assert current.mfa_reauthenticate(totp_code(secret, -1)).status_code == 200
 
     response = current.delete("account/authenticators/totp")
 

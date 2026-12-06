@@ -35,15 +35,22 @@ Account's id, never from an instance cache:
   and the Organizer step-up (``config/auth.py``, #232).
 - ``last_authenticated_at``: when the session last took any
   authentication step, for the step-up of an Account without MFA.
+- ``reauthenticated_with_mfa``: the session's latest reauthentication,
+  within ``ACCOUNT_REAUTHENTICATION_TIMEOUT``, was a second factor step
+  (a code, a recovery code, or a passkey), for adding an address to an
+  Account with MFA (``apps.accounts.receivers.lift_add_email_block``,
+  #464, ADR 0105).
 - ``record_mfa_change``: the one Audit Event per MFA change, written in
   the change's transaction (``apps/accounts/mfa_views.py``).
 """
 
 import math
+import time
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Literal, cast
 
+from allauth.account import app_settings as account_settings
 from allauth.account.authentication import get_authentication_records
 from allauth.mfa.models import Authenticator
 from django.contrib.auth import get_user_model
@@ -279,6 +286,46 @@ def last_authenticated_at(session: SessionBase, account: "_User") -> float | Non
     Account without MFA (``config.auth.require_step_up``).
     """
     return _latest_at(session, account, mfa_only=False)
+
+
+def reauthenticated_with_mfa(
+    session: SessionBase,
+    account: "_User",
+    *,
+    types: tuple[str, ...] | None = None,
+) -> bool:
+    """True when the latest reauthentication of ``account`` in ``session``
+    was a second factor step and is within ACCOUNT_REAUTHENTICATION_TIMEOUT.
+
+    The records and the window are allauth's own reauthentication check
+    (``did_recently_reauthenticate``): only records allauth marks
+    ``reauthenticated`` with a method in ACCOUNT_REAUTHENTICATION_METHODS
+    count, so a login alone never does. The latest of them must have
+    method ``mfa`` (a TOTP code, a recovery code, or a passkey), so a
+    password reauthentication after a code does not count (#464, ADR 0105).
+    A record without a finite number for its time counts as none. With
+    ``types``, the step must also be one of those authenticator types (to
+    show unseen recovery codes, TOTP or a passkey, never a recovery code).
+    """
+    records = get_authentication_records(SimpleNamespace(session=session), account)
+    reauthentications = [
+        record
+        for record in records
+        if isinstance(record, dict)
+        and record.get("reauthenticated") is True
+        and record.get("method") in account_settings.REAUTHENTICATION_METHODS
+    ]
+    if not reauthentications:
+        return False
+    latest = reauthentications[-1]
+    at = latest.get("at")
+    if not isinstance(at, int | float) or isinstance(at, bool) or not math.isfinite(at):
+        return False
+    return (
+        latest.get("method") == "mfa"
+        and (types is None or latest.get("type") in types)
+        and time.time() - at < account_settings.REAUTHENTICATION_TIMEOUT
+    )
 
 
 def record_mfa_change(account: "_User", change: MFAChange, kind: str) -> None:
