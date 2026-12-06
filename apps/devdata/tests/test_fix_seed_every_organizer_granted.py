@@ -18,7 +18,7 @@ def test_fewer_clubs_than_organizers_still_verifies_every_one(
     monkeypatch.setattr(seed, "ORGANIZERS", 3)
     monkeypatch.setattr(seed, "CLUBS", 1)
 
-    seed.seed(players=8)
+    seed.seed(players=8, password="made-up-test-password")
 
     assert Organizer.objects.count() == 3
     assert not Organizer.objects.filter(verified_at__isnull=True).exists()

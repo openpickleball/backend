@@ -4,15 +4,19 @@ Every test runs in the default rolling-back transaction, since verifying
 an Organizer and recording a Match write Audit Events.
 """
 
+import re
 import sys
 
 import pytest
+from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.db import connection
 from pytest_django.fixtures import Settings
 
+from apps.accounts.tests.headless import BROWSER, browser_client, csrf_header, login
 from apps.clubs.models import Club, ClubOrganizerGrant, Organizer
+from apps.devdata.management.commands.seed_dev_data import DEV_LOGINS, DEV_PASSWORD
 from apps.encryption.keys import is_token
 from apps.events.models import Event
 from apps.matches.models import FlagReason, FlagRule, Match, MatchFlag, MatchStatus
@@ -129,16 +133,24 @@ def test_refuses_fewer_than_four_players() -> None:
 
 @pytest.mark.django_db
 def test_refuses_with_debug_off(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     settings.DEBUG = False
     monkeypatch.delitem(sys.modules, SEED_MODULE, raising=False)
 
-    with pytest.raises(CommandError, match="DJANGO_DEBUG"):
+    with pytest.raises(CommandError, match="DJANGO_DEBUG") as refused:
         call_command("seed_dev_data", "--players", "8")
 
     assert set(_counts().values()) == {0}
     assert SEED_MODULE not in sys.modules
+    # No login and no password is ever shown outside DEBUG (#195).
+    captured = capsys.readouterr()
+    for text in (captured.out, captured.err, str(refused.value)):
+        assert DEV_PASSWORD not in text
+        assert "Dev logins" not in text
+        assert "@" not in text
 
 
 @pytest.mark.django_db
@@ -224,3 +236,70 @@ def test_players_get_made_up_personal_data_stored_encrypted() -> None:
         )
         for row in cursor.fetchall():
             assert all(is_token(value) for value in row)
+
+
+# One printed login line: two spaces, the email, spaces, the OPEN Code.
+LOGIN_LINE = re.compile(r"^  (\S+@\S+) +(P-\S+)$")
+
+
+def _printed_logins(out: str) -> list[tuple[str, str]]:
+    lines = out.splitlines()
+    start = lines.index(f"Dev logins (password: {DEV_PASSWORD}):")
+    logins = []
+    for line in lines[start + 1 :]:
+        match = LOGIN_LINE.match(line)
+        assert match, line
+        logins.append((match.group(1), match.group(2)))
+    return logins
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("debug_on")
+def test_prints_dev_logins(capsys: pytest.CaptureFixture[str]) -> None:
+    call_command("seed_dev_data", "--players", "8")
+
+    logins = _printed_logins(capsys.readouterr().out)
+    assert len(logins) == DEV_LOGINS
+    for email, code in logins:
+        player = Player.objects.get(public_code=code)
+        assert player.account.email == email
+        assert email.rsplit("@", 1)[1] in EXAMPLE_DOMAINS
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("debug_on")
+def test_prints_every_login_when_fewer_players_than_the_limit(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    call_command("seed_dev_data", "--players", "4")
+
+    assert len(_printed_logins(capsys.readouterr().out)) == min(4, DEV_LOGINS)
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("debug_on")
+def test_every_seeded_player_has_a_verified_login_and_the_dev_password() -> None:
+    call_command("seed_dev_data", "--players", "8")
+
+    for player in Player.objects.select_related("account"):
+        account = player.account
+        assert account.check_password(DEV_PASSWORD)
+        assert EmailAddress.objects.filter(
+            user=account, email=account.email, verified=True, primary=True
+        ).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("debug_on")
+def test_a_printed_login_signs_in(capsys: pytest.CaptureFixture[str]) -> None:
+    call_command("seed_dev_data", "--players", "4")
+    email, code = _printed_logins(capsys.readouterr().out)[0]
+
+    client = browser_client()
+    response = login(client, BROWSER, email, DEV_PASSWORD, **csrf_header(client))
+
+    assert response.status_code == 200, response.content
+    assert response.json()["data"]["user"]["email"] == email
+    me = client.get("/api/v1/me/player")
+    assert me.status_code == 200
+    assert me.json()["code"] == code

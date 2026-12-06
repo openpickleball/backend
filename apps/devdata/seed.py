@@ -7,9 +7,11 @@ Every name and email comes from Faker through the factories under
 Request that names a seeded Club with its grant (#372), and Matches go
 through ``record_match()``, the same paths real data takes, so the rows
 obey every rule the services enforce.
-One step is test setup, not a real path: the factory ends each seeded
+Two steps are test setup, not real paths: the factory ends each seeded
 Organizer's trial (#371) at once, so the seeded Organizers are past
-their trial and their matches are created confirmed.
+their trial and their matches are created confirmed; and each seeded
+Player's Account gets the caller's dev password and a verified login
+address at once (#195), so it can sign in without the email step.
 
 This module imports factory_boy and Faker, which are development
 dependencies. Only ``seed_dev_data`` imports it, after its DEBUG check.
@@ -21,6 +23,7 @@ from datetime import date, timedelta
 from random import Random
 from typing import TYPE_CHECKING
 
+from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
 from django.db.models import Max
 from django.utils import timezone
@@ -63,14 +66,24 @@ type _LineupKey = tuple[frozenset[frozenset[int]], date]
 
 
 @dataclass(frozen=True)
+class DevLogin:
+    """A seeded Player's login email and OPEN Code."""
+
+    email: str
+    player_code: str
+
+
+@dataclass(frozen=True)
 class SeedSummary:
-    """How many of each record one run added."""
+    """How many of each record one run added, and the seeded Players'
+    logins, in the order they were created."""
 
     players: int
     clubs: int
     organizers: int
     events: int
     matches: int
+    logins: tuple[DevLogin, ...]
 
 
 @dataclass(frozen=True)
@@ -157,8 +170,19 @@ def _draw(
             return team_a, team_b, played_on
 
 
-def seed(*, players: int) -> SeedSummary:
+def _verify_login_address(account: "_User") -> None:
+    """Mark ``account``'s login address verified and primary, as a
+    confirmed signup leaves it, so the Account can sign in at once."""
+    EmailAddress.objects.create(
+        user=account, email=account.email, verified=True, primary=True
+    )
+
+
+def seed(*, players: int, password: str) -> SeedSummary:
     """Add one set of made-up records and return what was added.
+
+    Every seeded Player's Account gets ``password`` and a verified login
+    address.
 
     Each Match is recorded in its own ``record_match()`` call with no outer
     transaction, because its advisory locks last until the outermost
@@ -217,7 +241,9 @@ def seed(*, players: int) -> SeedSummary:
             )
         )
 
-    pool: list[Player] = PlayerFactory.create_batch(players)
+    pool: list[Player] = PlayerFactory.create_batch(players, account__password=password)
+    for player in pool:
+        _verify_login_address(player.account)
 
     used: set[_LineupKey] = set()
     formats = [MatchFormat.SINGLES, MatchFormat.DOUBLES]
@@ -253,4 +279,8 @@ def seed(*, players: int) -> SeedSummary:
         organizers=ORGANIZERS,
         events=ORGANIZERS,
         matches=matches,
+        logins=tuple(
+            DevLogin(email=player.account.email, player_code=player.public_code)
+            for player in pool
+        ),
     )
