@@ -772,6 +772,35 @@ def _form_values(form: VerificationRequestForm) -> dict[str, object]:
     }
 
 
+def _keep_removed_clubs(stored: object, codes: list[str]) -> list[str]:
+    """The Club codes to store for an update's ``codes`` (#470).
+
+    The admins' form lists only Clubs that exist now, and a Club delete
+    keeps the stored codes for moderators, so a stored code whose Club is
+    gone keeps its stored place. The form's codes fill the other places
+    in order, and any left over follow. The form cannot name a removed
+    Club (``UnknownClub``), so no code appears twice. The unchanged form
+    stores the same list.
+    """
+    old = (
+        [code for code in stored if isinstance(code, str)]
+        if isinstance(stored, list)
+        else []
+    )
+    existing = set(
+        Club.objects.filter(public_code__in=old).values_list("public_code", flat=True)
+    )
+    fill = iter(codes)
+    kept: list[str] = []
+    for code in old:
+        if code not in existing:
+            kept.append(code)
+        elif (code_now := next(fill, None)) is not None:
+            kept.append(code_now)
+    kept.extend(fill)
+    return kept
+
+
 def update_verification_request(
     organizer_id: int, *, actor: "_User", form: VerificationRequestForm
 ) -> OrganizerVerificationRequest:
@@ -787,7 +816,9 @@ def update_verification_request(
     question. Any accepted update answers the question, even one that
     changes nothing. A changed website or event links resets the check
     states (``domain_token`` stays), so a passed check never carries over
-    to a new website. Records one ``organizer_verification_request.change``
+    to a new website. A stored code of a Club deleted since keeps its place
+    (``_keep_removed_clubs``), so the admins' form sent back unchanged
+    changes nothing. Records one ``organizer_verification_request.change``
     with the changed field names only (and, when the reset changed them,
     ``domain_check`` and ``listing_check`` before and after), and queues
     the checks after commit.
@@ -816,13 +847,15 @@ def update_verification_request(
         )
         if question is None:
             raise Conflict(ConflictCode.NO_OPEN_QUESTION, NO_QUESTION_MESSAGE)
+        values = _form_values(form)
+        values["club_codes"] = _keep_removed_clubs(
+            request.club_codes, list(form.club_codes)
+        )
         changed = sorted(
-            name
-            for name, value in _form_values(form).items()
-            if getattr(request, name) != value
+            name for name, value in values.items() if getattr(request, name) != value
         )
         for name in changed:
-            setattr(request, name, _form_values(form)[name])
+            setattr(request, name, values[name])
         written = list(changed)
         states_before = {name: getattr(request, name) for name in _CHECK_STATES}
         if _CHECKED_FIELDS.intersection(changed):
