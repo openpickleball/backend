@@ -9100,7 +9100,7 @@
     },
     "/api/v1/matches/{code}": {
       "get": {
-        "description": "One match you played in, by its OPEN Code, in any status.\n\nAnyone who did not play in the match gets 404, as for an unknown code.",
+        "description": "One match you played in, by its OPEN Code, in any status, with the\nchange it made to your rating.\n\nAnyone who did not play in the match gets 404, as for an unknown code.\nThe rating change is your own, as in your match list.",
         "operationId": "get_match",
         "parameters": [
           {
@@ -9128,7 +9128,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MatchOut"
+                  "$ref": "#/components/schemas/MyMatchOut"
                 }
               }
             },
