@@ -93,10 +93,10 @@ _GENDER_DIVISION_VISIBILITY = (
     "change it. Only the player can change it, and not to signed_in while "
     "name_format_locked is true (the player is 13 to 17). Changing it to "
     "private and sending the stored value are always accepted. Private also "
-    "hides the player's mixed, men's, and women's doubles ratings, and their rows in "
-    "the rating history, from other players (ADR 0097). Rankings follow "
-    "their own settings instead (the men's and women's doubles rankings "
-    "follow division_ranking_visibility)."
+    "hides the player's mixed, men's, and women's doubles category stats, "
+    "and their rows in the rating history, from other players (ADR 0097). "
+    "Rankings exist only for singles and doubles, and follow their own "
+    "settings."
 )
 _AGE_GROUP_VISIBILITY = (
     "Who may see the player's age group on their profile: signed_in for any "
@@ -138,7 +138,8 @@ _RANKING_VISIBILITY = (
     "Whether the player appears in any ranking (GET /api/v1/rankings): "
     "signed_in to be listed for signed-in players when their rating "
     "qualifies, private to be left out of every ranking, whatever "
-    "area_ranking_visibility and division_ranking_visibility say."
+    "area_ranking_visibility says. Rankings exist only for the two official "
+    "OPEN ratings, singles and doubles."
     + _RANKING_NOTE
     + " Not to signed_in while name_format_locked is true (the player is 13 "
     "to 17), so a player aged 13 to 17 is in no ranking. Changing it to "
@@ -150,13 +151,6 @@ _AREA_RANKING_VISIBILITY = (
     "the rankings with no area. Has no effect while ranking_visibility is "
     "private, and the player is never in an area ranking while "
     "city_region_visibility is private." + _RANKING_NOTE
-)
-_DIVISION_RANKING_VISIBILITY = (
-    "Whether the player appears in the men's and women's doubles rankings "
-    "(doubles_men and doubles_women), which show each listed player's gender "
-    "division: signed_in to be listed, private to be left out of them while "
-    "staying in the singles, doubles, and mixed doubles rankings. Has no "
-    "effect while ranking_visibility is private." + _RANKING_NOTE
 )
 
 
@@ -193,9 +187,6 @@ class PrivacyIn(Schema):
     ranking_visibility: Visibility | None = Field(None, description=_RANKING_VISIBILITY)
     area_ranking_visibility: Visibility | None = Field(
         None, description=_AREA_RANKING_VISIBILITY
-    )
-    division_ranking_visibility: Visibility | None = Field(
-        None, description=_DIVISION_RANKING_VISIBILITY
     )
     name_format: NameFormat | None = Field(None, description=_NAME_FORMAT)
 
@@ -269,9 +260,6 @@ class PrivacyOut(Schema):
     search_visibility: Visibility = Field(description=_SEARCH_VISIBILITY)
     ranking_visibility: Visibility = Field(description=_RANKING_VISIBILITY)
     area_ranking_visibility: Visibility = Field(description=_AREA_RANKING_VISIBILITY)
-    division_ranking_visibility: Visibility = Field(
-        description=_DIVISION_RANKING_VISIBILITY
-    )
     name_format: NameFormat = Field(description=_NAME_FORMAT)
 
 

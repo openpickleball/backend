@@ -172,10 +172,10 @@ def create_player(
     and ``name_format`` ``first_last_initial`` ("First L."), so out of
     player search (issue #323) and every ranking; an older one starts with
     every setting ``SIGNED_IN``, ``gender_division_visibility``,
-    ``age_group_visibility``, ``search_visibility``, and the three ranking
+    ``age_group_visibility``, ``search_visibility``, and the two ranking
     settings (#322) included (their model default is ``PRIVATE``), and
     ``name_format`` ``full`` ("First Last"). The deprecated columns
-    (``DEPRECATED_PRIVACY_SETTINGS``, ADR 0097) are written with the same
+    (``DEPRECATED_PRIVACY_SETTINGS``, ADR 0097, ADR 0103) are written with the same
     level as before, for code running during the deploy and for partner
     sharing, which still reads two of them. Turning 18 later changes no
     setting.
@@ -434,7 +434,7 @@ def update_privacy(
 
     Raises like ``update_profile``, with keys checked against
     ``PlayerPrivacy.FIELDS``, so a deprecated setting
-    (``DEPRECATED_PRIVACY_SETTINGS``, ADR 0097) is a ``ValueError``. A
+    (``DEPRECATED_PRIVACY_SETTINGS``, ADR 0097, ADR 0103) is a ``ValueError``. A
     change to ``name_format`` follows ``_refuse_name_format``, and one to
     ``search_visibility``, ``city_region_visibility``, or
     ``ranking_visibility`` follows ``_refuse_widening_before_18`` (issue

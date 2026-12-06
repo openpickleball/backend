@@ -12,8 +12,10 @@ active, players aged 13 to 17 included, with no setting
 (``PlayerPrivacy.shown_to_signed_in``, ADR 0097). It reads no age, so the
 answer never changes on a birthday. A player whose Account is inactive
 gets the same 404 as an unknown or malformed code, so the answer never
-reveals that such a player exists (ADR 0008). A rating in a doubles
-category (mixed, men's, women's) names the player's gender division
+reveals that such a player exists (ADR 0008). Singles and doubles are
+the only official OPEN ratings; mixed, men's, and women's doubles are
+category stats, and every item says which with ``official`` (ADR 0103).
+A doubles category value names the player's gender division
 (ADR 0024), so another Account gets those formats only while the player's
 ``gender_division_visibility`` shows it the division, and otherwise only
 ``singles`` and ``doubles`` (``SHARED_KEYS``). The rating history follows
@@ -249,10 +251,14 @@ def get_player_ratings(
 ) -> PlayerRatingsOut:
     """A player's current Ratings, one per rating format the player has.
 
-    Every signed-in player sees them, players aged 13 to 17 included. Anyone
-    else gets the mixed, men's, and women's doubles ratings only while the
-    player's gender division setting shows them the division, since those
-    formats name it; otherwise only singles and doubles. Each rating comes
+    Singles and doubles are the two official OPEN ratings. Mixed, men's,
+    and women's doubles are category stats, not official OPEN ratings:
+    each item's official says which, so the app can show the category
+    stats apart. Every signed-in player sees them, players aged 13 to 17
+    included. Anyone else gets the mixed, men's, and women's doubles
+    category stats only while the player's gender division setting shows
+    them the division, since those formats name it; otherwise only singles
+    and doubles. Each rating comes
     with its reliability: the OPEN standard requires any app that shows an
     OPEN rating to show its reliability next to it. A rating that is not
     established is shown as provisional. Confirmed self-reported matches
@@ -300,6 +306,10 @@ def list_player_rating_history(
     """Every change to a player's ratings you may see, newest first: every
     format for the player, and for anyone else singles and doubles, plus
     the doubles categories while the gender division is shown to them.
+
+    Singles and doubles are the two official OPEN ratings. Changes in mixed,
+    men's, and women's doubles are changes to category stats, not to an
+    official OPEN rating: each item's official says which.
 
     Each change comes with its reliability: the OPEN standard requires any
     app that shows an OPEN rating to show its reliability next to it. A
@@ -413,7 +423,9 @@ def get_player_stats(
     that shows an OPEN rating to show its reliability next to it. Every
     rating is a demonstration rating while the engine is a demonstration
     package. A doubles match counts under its own rating format and under
-    overall doubles. Only ratings the viewer may see go into a mean.
+    overall doubles. Only ratings the viewer may see go into a mean. Singles
+    and doubles are the two official OPEN ratings; mixed, men's, and
+    women's doubles entries are category stats.
 
     The player sees their own stats, in every rating format, unless they
     ask for a preview with ``view_as``.
@@ -536,14 +548,15 @@ def get_player_head_to_head(
 )
 @decorate_view(never_cache)
 def list_rankings(request: HttpRequest, query: Query[RankingQuery]) -> RankingOut:
-    """The established ratings in one rating format, best first.
+    """The established ratings in one official rating, best first.
 
-    Optionally only players in one region, or one city in a region, who
-    show their city and region to signed-in players. A player appears only
-    while their Account is active, they have not left rankings (privacy
-    ranking_visibility, and area_ranking_visibility for an area,
-    division_ranking_visibility for men's and women's doubles), and the
-    engine labels their rating established. Players aged 13 to 17 never
+    Only the two official OPEN ratings, singles and doubles, have rankings.
+    Mixed, men's, and women's doubles are category stats and have none: a
+    request for one gets 422. Optionally only players in one region, or one
+    city in a region, who show their city and region to signed-in players.
+    A player appears only while their Account is active, they have not left
+    rankings (privacy ranking_visibility, and area_ranking_visibility for an
+    area), and the engine labels their rating established. Players aged 13 to 17 never
     appear: ranking_visibility starts private for them and cannot be
     changed to signed_in before 18. Turning 18 adds no one: a player
     appears only once they choose to join rankings. The viewer's own

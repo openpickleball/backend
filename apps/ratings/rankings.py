@@ -1,7 +1,9 @@
 """Player rankings (issue #259, ADR 0074) and leaving them (#322, ADR 0077).
 
-A ranking lists the established current ratings in one rating format,
-best first, optionally narrowed to a region and city. It reads the
+A ranking lists the established current ratings in one of the two
+official OPEN ratings, singles or doubles (ADR 0103), best first,
+optionally narrowed to a region and city. Mixed, men's, and women's
+doubles are category stats and have no ranking. It reads the
 engine's stored values (``RatingState``) and only sorts and filters them:
 no rating is computed or rounded here (hard rule 2).
 
@@ -26,13 +28,12 @@ from django.db.models.expressions import Window
 from django.db.models.functions import Lower, Rank
 from django.db.models.lookups import Exact
 
-from apps.matches.models import RatingFormat
+from apps.matches.models import OFFICIAL_RATING_FORMATS, OfficialRatingFormat
 from apps.players.models import Visibility
 from apps.ratings.models import RatingReplay, RatingState
 
-# The rankings that show each listed player's gender division, so need
-# ``division_ranking_visibility`` too (ADR 0077 decision 2).
-DIVISION_FORMATS = frozenset({RatingFormat.DOUBLES_MEN, RatingFormat.DOUBLES_WOMEN})
+# Fixed text: only the two official ratings have rankings (ADR 0103).
+CATEGORY_RANKING_MESSAGE = "Only singles and doubles have rankings."
 
 
 @dataclass(frozen=True)
@@ -49,11 +50,14 @@ class Area:
 
 
 def ranking_candidates(
-    rating_format: RatingFormat, area: Area | None = None
+    rating_format: OfficialRatingFormat | str, area: Area | None = None
 ) -> QuerySet[RatingState]:
     """The ratings a ranking in ``rating_format`` (and ``area``) may list.
 
-    A rating qualifies only when every one of these holds:
+    ``rating_format`` must be an official rating, singles or doubles
+    (ADR 0103): any other format raises ``ValueError`` with fixed text, so
+    no caller can list a category ranking. A rating qualifies only when
+    every one of these holds:
 
     - it is in ``rating_format`` and the engine labels it ``established``;
     - its Player has a birth year and month (``isnull``, which works on
@@ -61,14 +65,15 @@ def ranking_candidates(
       were removed never appears, even if a removal path forgot a step;
     - its Player's Account is active;
     - its Player's ``ranking_visibility`` is ``SIGNED_IN``;
-    - for ``doubles_men`` and ``doubles_women``, its Player's
-      ``division_ranking_visibility`` is ``SIGNED_IN``;
     - with an area, its Player's ``city_region_visibility`` and
       ``area_ranking_visibility`` are ``SIGNED_IN``, and its region (and
       city, when given) equals the area's, ignoring case.
 
     A Player with no privacy row never qualifies (the join finds none).
+    The deprecated ``division_ranking_visibility`` is not read (ADR 0103).
     """
+    if rating_format not in OFFICIAL_RATING_FORMATS:
+        raise ValueError(CATEGORY_RANKING_MESSAGE)
     shown = Visibility.SIGNED_IN
     candidates = RatingState.objects.filter(
         rating_format=rating_format,
@@ -78,10 +83,6 @@ def ranking_candidates(
         player__account__is_active=True,
         player__privacy__ranking_visibility=shown,
     )
-    if rating_format in DIVISION_FORMATS:
-        candidates = candidates.filter(
-            player__privacy__division_ranking_visibility=shown
-        )
     if area is not None:
         candidates = candidates.filter(
             Exact(Lower("player__region"), Lower(Value(area.region))),
@@ -127,7 +128,7 @@ def latest_replay_as_of() -> date | None:
 
 
 def ranking_page(
-    rating_format: RatingFormat,
+    rating_format: OfficialRatingFormat | str,
     area: Area | None,
     *,
     offset: int,
@@ -142,7 +143,8 @@ def ranking_page(
     ``RANK()`` over the rating alone, among the players this ranking may
     show: exactly equal stored ratings share a rank (1, 2, 2, 4). Stored
     values are compared as they are, never rounded. The caller checks
-    that ``offset + limit`` does not pass ``depth``.
+    that ``offset + limit`` does not pass ``depth``. A format that is not
+    an official rating raises ``ValueError`` (``ranking_candidates``).
 
     Loads only the columns an entry shows, so no encrypted field is read.
     """

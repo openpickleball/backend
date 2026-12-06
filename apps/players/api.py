@@ -338,7 +338,8 @@ class PlayerSearchResult(Schema):
             "The player's current singles and doubles ratings keyed by "
             "rating format, as the rating lookup gives them, each with its "
             "reliability. Your own result also has your mixed, men's, and "
-            "women's doubles ratings. Empty when the player has none."
+            "women's doubles category stats, which are not official OPEN "
+            "ratings (official is false). Empty when the player has none."
         )
     )
 
@@ -427,9 +428,9 @@ def _shown_ratings(
     Another player's ``singles`` and ``doubles`` ratings only
     (``SHARED_KEYS``): a doubles category names the player's gender
     division (ADR 0024), and search lists players by name, so a category
-    rating here would list divisions in bulk, which only the men's and
-    women's doubles rankings do, behind ``division_ranking_visibility``
-    (ADR 0077). The viewer's own Player shows every format, as the rating
+    stat here would list divisions in bulk, which nothing does: no ranking
+    lists a doubles category (ADR 0103). The viewer's own Player shows every
+    format, as the rating
     lookup does. At most one query for the whole page (none when no rating
     is shown), keyed by the Player's row id, each list in rating format
     order.
@@ -472,7 +473,7 @@ def search_players(
     Each result carries the player's city and region only while the player's
     own setting shows them to you, exactly as their profile does, and their
     current singles and doubles ratings, exactly as the rating lookup does
-    (your own result also has your doubles category ratings). A player who
+    (your own result also has your doubles category stats). A player who
     joined at 13 to 17 shows no city or region, at 18 too, until they change
     that setting. Each rating comes with its reliability: the OPEN standard
     requires any app that shows an OPEN rating to show its reliability next

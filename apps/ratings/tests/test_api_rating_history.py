@@ -29,7 +29,12 @@ from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
 from apps.accounts.tests.factories import UserFactory
-from apps.matches.models import Match, MatchStatus, RatingFormat
+from apps.matches.models import (
+    OFFICIAL_RATING_FORMATS,
+    Match,
+    MatchStatus,
+    RatingFormat,
+)
 from apps.matches.tests.factories import MatchFactory, raw_update
 from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.tests.factories import PlayerFactory
@@ -52,6 +57,7 @@ ITEM_KEYS = {
     "established",
     "spec_version",
     "demonstration",
+    "official",
     "recorded_at",
     "match",
     "delta",
@@ -93,6 +99,7 @@ def item_json(row: RatingHistory, *, match: str | None = None) -> dict[str, Any]
         "established": row.established,
         "spec_version": row.spec_version,
         "demonstration": True,
+        "official": row.rating_format in OFFICIAL_RATING_FORMATS,
         "recorded_at": encoded(row.created_at),
         "match": match,
         "delta": row.delta,

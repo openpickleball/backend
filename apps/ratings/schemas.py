@@ -13,6 +13,12 @@ demonstration package, so every entry, and the lookup's answer, carries
 ``demonstration: true``. Values are returned as stored, never rounded
 (hard rule 2). No row id or replay id is returned.
 
+Singles and doubles are the only official OPEN ratings (ADR 0103). The
+mixed, men's, and women's doubles values are category stats: the engine
+computes them and the player's app still gets them, but every rating and
+history item carries ``official``, true only for singles and doubles, and
+only the official ratings have rankings.
+
 A rating history item names the Match behind a live update by its OPEN
 Code, only when the viewer may see that Match (issue #359): the caller
 passes the code it may show, or None (``apps.ratings.api``: never for a
@@ -37,7 +43,8 @@ matches, with no rating and no rating format. A Private player shows as
 
 ``RankingQuery`` and ``RankingOut`` are a player ranking (issue #259,
 ADR 0074): OPEN Codes, display names, and ratings with their reliability
-only, no row id, no match, and no count.
+only, no row id, no match, and no count. Only singles and doubles have
+rankings (``OfficialRatingFormat``, ADR 0103).
 
 ``PartnerRatingsOut`` is a partner's batch rating lookup (#83): one
 ``PartnerRatingResultOut`` per value the partner sent, in request order,
@@ -67,7 +74,11 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-from apps.matches.models import RatingFormat
+from apps.matches.models import (
+    OFFICIAL_RATING_FORMATS,
+    OfficialRatingFormat,
+    RatingFormat,
+)
 from apps.matches.schemas import ParticipantOut
 from apps.matches.submission_format import PlatformPlayerId
 from apps.players.models import has_refused_character
@@ -128,6 +139,14 @@ _DEMONSTRATION = (
     "Always true: every rating is a demonstration rating while the rating "
     "engine is a demonstration package."
 )
+# Singles and doubles are the only official OPEN ratings; mixed, men's,
+# and women's doubles are category stats (ADR 0103).
+_OFFICIAL = (
+    "True for the two official OPEN ratings, singles and doubles. False for "
+    "mixed, men's, and women's doubles: those are category stats, not "
+    "official OPEN ratings, and have no ranking. Show them as stats, apart "
+    "from the official ratings."
+)
 _PLAY_DETAIL_SHOWN = (
     "The player sees it on their own ratings, except in a preview with "
     "view_as, which answers as anyone else. Anyone else sees it only on the "
@@ -161,6 +180,7 @@ class RatingOut(Schema):
     established: bool = Field(description=_ESTABLISHED)
     spec_version: str = Field(description=_SPEC_VERSION)
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    official: bool = Field(description=_OFFICIAL)
     updated_at: datetime = Field(description="When the rating last changed.")
     matches_played: int | None = Field(description=_MATCHES_PLAYED)
     last_played: date | None = Field(description=_LAST_PLAYED)
@@ -180,9 +200,12 @@ class PlayerRatingsOut(Schema):
     ratings: dict[RatingFormat, RatingOut] = Field(
         description=(
             "The player's ratings keyed by rating format. Only the formats "
-            "the player has a rating in appear; empty when none. Anyone but "
-            "the player gets mixed, men's, and women's doubles only while the "
-            "player's gender division setting shows them the division."
+            "the player has a rating in appear; empty when none. singles and "
+            "doubles are the two official OPEN ratings. mixed_doubles, "
+            "doubles_men, and doubles_women are category stats, not official "
+            "OPEN ratings (official is false). Anyone but the player gets "
+            "the category stats only while the player's gender division "
+            "setting shows them the division."
         )
     )
 
@@ -209,6 +232,7 @@ class RatingHistoryItemOut(Schema):
     established: bool = Field(description=_ESTABLISHED)
     spec_version: str = Field(description=_SPEC_VERSION)
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    official: bool = Field(description=_OFFICIAL)
     recorded_at: datetime = Field(description="When the change was recorded.")
     match: str | None = Field(
         description=(
@@ -246,6 +270,7 @@ def rating_out(state: RatingState, *, own: bool) -> RatingOut:
         established=state.established,
         spec_version=state.spec_version,
         demonstration=DEMONSTRATION_RATINGS,
+        official=state.rating_format in OFFICIAL_RATING_FORMATS,
         updated_at=state.updated_at,
         matches_played=state.matches_played if shown else None,
         last_played=state.last_played if shown else None,
@@ -426,6 +451,7 @@ class PartnerRatingHistoryItemOut(Schema):
     established: bool = Field(description=_ESTABLISHED)
     spec_version: str = Field(description=_SPEC_VERSION)
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    official: bool = Field(description=_OFFICIAL)
     recorded_at: datetime = Field(description="When the change was recorded.")
     delta: float | None = Field(
         description=(
@@ -447,6 +473,7 @@ def partner_rating_history_item_out(row: RatingHistory) -> PartnerRatingHistoryI
         established=row.established,
         spec_version=row.spec_version,
         demonstration=DEMONSTRATION_RATINGS,
+        official=row.rating_format in OFFICIAL_RATING_FORMATS,
         recorded_at=row.created_at,
         delta=row.delta,
     )
@@ -466,6 +493,7 @@ def rating_history_item_out(
         established=row.established,
         spec_version=row.spec_version,
         demonstration=DEMONSTRATION_RATINGS,
+        official=row.rating_format in OFFICIAL_RATING_FORMATS,
         recorded_at=row.created_at,
         match=match,
         delta=row.delta,
@@ -585,7 +613,9 @@ class PlayerStatsOut(Schema):
     stats: dict[RatingFormat, FormatStatsOut] = Field(
         description=(
             "The player's stats keyed by rating format. Only the formats with "
-            "a counted match appear; empty when none."
+            "a counted match appear; empty when none. singles and doubles are "
+            "the two official OPEN ratings; mixed_doubles, doubles_men, and "
+            "doubles_women entries are category stats."
         )
     )
 
@@ -792,9 +822,11 @@ AreaText = Annotated[
 class RankingQuery(Schema):
     """Which ranking, which area, and which page."""
 
-    rating_format: RatingFormat = Field(
-        description="The rating format to rank. Ratings in different formats "
-        "are not compared."
+    rating_format: OfficialRatingFormat = Field(
+        description="The official rating to rank: singles or doubles. Only "
+        "the two official OPEN ratings have rankings; mixed, men's, and "
+        "women's doubles are category stats and have none. Ratings in "
+        "different formats are not compared."
     )
     region: AreaText = Field(
         None,
@@ -881,7 +913,9 @@ class RankingOut(Schema):
     best first, optionally in one area. There is no total count.
     """
 
-    rating_format: RatingFormat
+    rating_format: OfficialRatingFormat = Field(
+        description="The official rating ranked: singles or doubles."
+    )
     region: str | None = Field(
         description="The region filter as given, spaces at each end removed, or null."
     )

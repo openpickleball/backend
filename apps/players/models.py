@@ -121,12 +121,11 @@ ENCRYPTED_CHECKED_FIELDS = (*BIRTH_FIELDS, *ENCRYPTED_TEXT_FIELDS)
 # gender division and age group on the profile (#404).
 # ``search_visibility`` decides whether the player appears in player
 # search at all (#323): it hides no detail, but is a visibility level like
-# the rest. The three ranking settings (#322, ADR 0077) decide which
-# rankings the player appears in: ``ranking_visibility`` is the main switch
-# for every ranking, ``area_ranking_visibility`` covers rankings with an
-# area filter, and ``division_ranking_visibility`` the men's and women's
-# doubles rankings. Each later setting is added at the end, so the earlier
-# order is kept.
+# the rest. The two ranking settings (#322, ADR 0077, ADR 0103) decide
+# which rankings the player appears in: ``ranking_visibility`` is the main
+# switch for every ranking, and ``area_ranking_visibility`` covers rankings
+# with an area filter. Each later setting is added at the end, so the
+# earlier order is kept.
 PRIVACY_SETTINGS = (
     "city_region_visibility",
     "stats_visibility",
@@ -136,7 +135,6 @@ PRIVACY_SETTINGS = (
     "search_visibility",
     "ranking_visibility",
     "area_ranking_visibility",
-    "division_ranking_visibility",
 )
 # Every field ``update_privacy()`` changes: the visibility settings, and
 # how the last name is shown in the display name (issue #354, ADR 0062).
@@ -152,10 +150,16 @@ PRIVACY_FIELDS = (*PRIVACY_SETTINGS, "name_format")
 # ``match_history_visibility`` only. ``rating_visibility`` and
 # ``rating_history_visibility`` stay until partner sharing gets its own
 # decision, since they still close it.
+# ``division_ranking_visibility`` joined them with ADR 0103: rankings exist
+# only for singles and doubles, so no men's or women's doubles ranking is
+# left for it to control. It is read by nothing, and ``create_player()``
+# and Account deletion still write it, for code running during the deploy.
+# A later release drops its column.
 DEPRECATED_PRIVACY_SETTINGS = (
     "match_history_visibility",
     "rating_history_visibility",
     "rating_visibility",
+    "division_ranking_visibility",
 )
 
 
@@ -551,9 +555,10 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     whether the player appears in player search; it,
     ``city_region_visibility``, ``ranking_visibility``, and
     ``gender_division_visibility`` cannot be widened while the player is
-    13 to 17 (``update_privacy``). The three
+    13 to 17 (``update_privacy``). The two
     ranking settings (#322, ADR 0077) are read only by
-    ``apps.ratings.rankings.ranking_candidates``.
+    ``apps.ratings.rankings.ranking_candidates``; the deprecated
+    ``division_ranking_visibility`` is read by nothing (ADR 0103).
     """
 
     SETTINGS: ClassVar[tuple[str, ...]] = PRIVACY_SETTINGS
@@ -652,13 +657,11 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     # Which rankings the player appears in (issue #322, ADR 0077). Read
     # only by ``apps.ratings.rankings.ranking_candidates``.
     # ``ranking_visibility`` is the main switch: at ``PRIVATE`` the player
-    # is in no ranking, whatever the other two say. ``area_ranking_visibility``
-    # covers rankings with a region or city filter, and
-    # ``division_ranking_visibility`` the ``doubles_men`` and
-    # ``doubles_women`` rankings. ``ranking_visibility`` cannot be widened
-    # while the player is 13 to 17 (``update_privacy()``, ADR 0097), so it
-    # keeps them out of every ranking; the other two have no effect while
-    # it is private, and have no lock. Leaving a ranking changes no rating
+    # is in no ranking, whatever the other says. ``area_ranking_visibility``
+    # covers rankings with a region or city filter. ``ranking_visibility``
+    # cannot be widened while the player is 13 to 17 (``update_privacy()``,
+    # ADR 0097), so it keeps them out of every ranking; the area setting has
+    # no effect while it is private, and has no lock. Leaving a ranking changes no rating
     # and hides no match. Their model default is private, so a row made
     # outside ``create_player()`` (and every row that existed before them)
     # starts out of every ranking; ``create_player()`` sets them for an
@@ -675,6 +678,10 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         default=Visibility.PRIVATE,
         error_messages=_CHOICE_MESSAGES,
     )
+    # Deprecated (ADR 0103, ``DEPRECATED_PRIVACY_SETTINGS``): it covered the
+    # men's and women's doubles rankings, which no longer exist. Read by
+    # nothing; written by ``create_player()`` and Account deletion only. A
+    # later release drops the column.
     division_ranking_visibility = models.CharField(
         max_length=16,
         choices=Visibility,

@@ -115,6 +115,8 @@ def _rating_json(state: RatingState, *, play_detail: bool) -> dict[str, Any]:
         "established": state.established,
         "spec_version": state.spec_version,
         "demonstration": True,
+        # A partner gets only the official ratings (ADR 0103).
+        "official": True,
         "updated_at": _encoded(state.updated_at),
         "matches_played": state.matches_played if play_detail else None,
         "last_played": _encoded(state.last_played) if play_detail else None,
@@ -825,6 +827,7 @@ def _history_item(row: RatingHistory) -> dict[str, Any]:
         "established": row.established,
         "spec_version": row.spec_version,
         "demonstration": True,
+        "official": True,
         "recorded_at": _encoded(row.created_at),
         "delta": row.delta,
     }

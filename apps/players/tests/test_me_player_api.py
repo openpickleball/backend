@@ -408,7 +408,6 @@ def test_create_takes_the_optional_profile_fields() -> None:
         "search_visibility": "signed_in",
         "ranking_visibility": "signed_in",
         "area_ranking_visibility": "signed_in",
-        "division_ranking_visibility": "signed_in",
         "name_format": "full",
     }
 
@@ -706,7 +705,6 @@ def test_get_returns_the_own_profile(mine: Player) -> None:
             "search_visibility": "signed_in",
             "ranking_visibility": "signed_in",
             "area_ranking_visibility": "signed_in",
-            "division_ranking_visibility": "signed_in",
             "name_format": "full",
         },
         "name_format_locked": False,
