@@ -42,7 +42,7 @@ Stop the harm first, even before the cause is clear.
   - Database and Valkey credentials, and `RESEND_API_KEY`.
   - The off-platform backup's secrets (ADR 0089), on the backup Droplet in the separate backup account (`/etc/open-backup/backup.env`, root-only): `open_backup`'s password (set a new one on production's cluster, then only in `BACKUP_DATABASE_URL` there), and the backup bucket's Spaces key (make a new key, set it as `BACKUP_S3_ACCESS_KEY_ID` and `BACKUP_S3_SECRET_ACCESS_KEY`, then delete the old one). If the age identity may have leaked, make a new key pair, set the new public key as `BACKUP_AGE_RECIPIENT`, and keep the old identity offline until the copies it encrypted have expired: they stay readable to whoever holds it until then.
   - If the backup account itself may be compromised, cut it off from production first: remove the backup Droplet's `ip_addr` rule from Postgres's trusted sources and revoke `open_backup`'s login as `doadmin` (`ALTER ROLE open_backup NOLOGIN;`). Then rotate its password before turning backups back on (`docs/runbooks/data-store-access.md`).
-- **Disable affected applications or webhooks.** A partner client secret is stored hashed in the database, and the admin cannot replace a saved one. For a partner application that is misused or whose secret leaked, a moderator uses the Partner Application admin, with a reason: "Suspend selected" ends every token at once and blocks new ones until a moderator unsuspends it, and "Revoke selected for good" does the same permanently (#29). Each records an Audit Event. A revoked application keeps its matches, batches, and vouches. Register a new application with a new secret once the partner is ready. When signed webhook delivery lands (#86), pause the affected endpoints too.
+- **Disable affected applications or webhooks.** A partner client secret is stored hashed in the database, and the admin cannot replace a saved one. The owner can: with two-factor authentication and a recent two-factor step, `rotate_partner_client_secret` gives a new secret, and `revoke_previous_partner_client_secret` then ends the old one and every token at once (ADR 0113). For a partner application that is misused or whose secret leaked, a moderator uses the Partner Application admin, with a reason: "Suspend selected" ends every token at once and blocks new ones until a moderator unsuspends it, and "Revoke selected for good" does the same permanently (#29). Each records an Audit Event. A revoked application keeps its matches, batches, and vouches. A suspended application's owner can rotate its secret and revoke the previous one before a moderator unsuspends it. A revoked application cannot rotate: the partner registers a new one. When `PARTNER_CLIENT_SECRET_OVERLAP_HOURS` is 0 there is no previous secret to revoke, so suspend the application to end its tokens. When signed webhook delivery lands (#86), pause the affected endpoints too.
 - **Stop bad submissions.** A moderator can void a submission batch, or every match one submitter recorded on or after a given day (UTC), in the match admin (ADR 0032). Organizer verification can be removed in the admin, with a reason.
 - **Take the service down** (scale to zero, or roll back the deploy) only if nothing narrower stops the harm. A short outage is better than continued exposure.
 
@@ -59,7 +59,7 @@ Before deleting or rebuilding anything, keep what shows what happened.
 
 - Fix the cause on a private branch or in the security advisory's private fork, with review by a second maintainer when one is available.
 - Add a test that fails without the fix.
-- Deploy, then confirm the containment steps can be undone safely (for example, register a new partner application with a new secret).
+- Deploy, then confirm the containment steps can be undone safely (for example, the partner rotates its client secret, or registers a new application).
 
 ## Rating repair
 
@@ -101,7 +101,7 @@ Notify every player whose personal data was exposed or whose rating changed beca
 >
 > What we have done: [for example: revoked all access and refresh tokens for your application on [date and time, UTC]].
 >
-> What you need to do: [for example: rotate your client secret in [where], request new tokens, and tell us if you see unexpected activity].
+> What you need to do: [for example: rotate your client secret with `rotate_partner_client_secret`, then end the old one and its tokens with `revoke_previous_partner_client_secret`, request new tokens, and tell us if you see unexpected activity].
 >
 > We will send an update by [date] and a summary when the investigation closes. Your contact for this incident is [name and address].
 >

@@ -4707,7 +4707,7 @@
         "type": "object"
       },
       "PartnerApplicationOut": {
-        "description": "One of your Partner Applications. Never its secret, who reviewed\nit, or a pending first approval.\n\n``organizer`` is the owning Organizer's OPEN Code, or null for a\nplatform. ``scope_set`` is the Scope Set it holds while approved\n(empty before). ``approved`` is true while it may get tokens:\napproved, not suspended, and not revoked. ``production_requested_at``\nis when you asked for production access, while that request is open\n(null otherwise). Tokens are issued only once a moderator approves it.",
+        "description": "One of your Partner Applications. Never its secret, who reviewed\nit, or a pending first approval.\n\n``organizer`` is the owning Organizer's OPEN Code, or null for a\nplatform. ``scope_set`` is the Scope Set it holds while approved\n(empty before). ``approved`` is true while it may get tokens:\napproved, not suspended, and not revoked. ``production_requested_at``\nis when you asked for production access, while that request is open\n(null otherwise). Tokens are issued only once a moderator approves it.\n``previous_secret_expires_at`` is when the previous client secret\nstops working after you rotated the secret, or null when there is\nnone or its overlap has ended.",
         "properties": {
           "approved": {
             "title": "Approved",
@@ -4752,6 +4752,18 @@
               }
             ],
             "title": "Organizer"
+          },
+          "previous_secret_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Secret Expires At"
           },
           "production_requested_at": {
             "anyOf": [
@@ -4839,7 +4851,8 @@
           "approved_at",
           "suspended_at",
           "revoked_at",
-          "created"
+          "created",
+          "previous_secret_expires_at"
         ],
         "title": "PartnerApplicationOut",
         "type": "object"
@@ -4950,6 +4963,18 @@
             ],
             "title": "Organizer"
           },
+          "previous_secret_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Secret Expires At"
+          },
           "production_requested_at": {
             "anyOf": [
               {
@@ -5037,6 +5062,7 @@
           "suspended_at",
           "revoked_at",
           "created",
+          "previous_secret_expires_at",
           "client_secret"
         ],
         "title": "PartnerApplicationRegisteredOut",
@@ -5109,6 +5135,38 @@
           "failed"
         ],
         "title": "PartnerBulkSubmissionOut",
+        "type": "object"
+      },
+      "PartnerClientSecretOut": {
+        "description": "A rotated client secret. ``client_secret`` is the new secret,\nshown only here, once: store it now. OPEN keeps only its hash and\ncannot show it again. ``previous_secret_expires_at`` is when the old\nsecret stops working, or null when it already has.",
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_secret": {
+            "title": "Client Secret",
+            "type": "string"
+          },
+          "previous_secret_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Secret Expires At"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_secret",
+          "previous_secret_expires_at"
+        ],
+        "title": "PartnerClientSecretOut",
         "type": "object"
       },
       "PartnerMatchCorrectionIn": {
@@ -11651,6 +11709,233 @@
           }
         ],
         "summary": "Get My Partner Application",
+        "tags": [
+          "partner applications"
+        ]
+      }
+    },
+    "/api/v1/me/partner-applications/{client_id}/client-secret": {
+      "post": {
+        "description": "Give your application a new client secret.\n\nNeeds two-factor authentication (403 `mfa_required`) and a recent\ntwo-factor step (403 `reauthentication_required`), checked before the\napplication is looked up. The answer holds the new client secret,\nonce: store it now, since OPEN keeps only its hash and never shows it\nagain. Sent with Cache-Control: no-store. The old secret still gets\ntokens until `previous_secret_expires_at` (24 hours by default), so\nyou can switch without downtime, and tokens already issued keep\nworking. Rotating again during that time ends the older secret at\nonce: only one previous secret is kept. So every call rotates again:\nif you retry a call whose answer you lost, the secret in the lost\nanswer becomes the previous one and the secret you still hold stops\nat once. Switch to the secret in the retry's answer right away. If\nyou rotate because a secret leaked, also end the old one at once with\n`revoke_previous_partner_client_secret`, or it keeps getting tokens\nuntil `previous_secret_expires_at`. Allowed while the application\nis unapproved or suspended; 409 for a revoked one. Another Account's\napplication, or an unknown client ID, is a 404.",
+        "operationId": "rotate_partner_client_secret",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerClientSecretOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `application_revoked`: the application is revoked.",
+            "x-error-codes": [
+              "application_revoked"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Rotate Partner Client Secret",
+        "tags": [
+          "partner applications"
+        ]
+      }
+    },
+    "/api/v1/me/partner-applications/{client_id}/previous-client-secret": {
+      "delete": {
+        "description": "End your application's previous client secret now.\n\nUse it once every copy of your application holds the new secret, or\nat once if the old one leaked. Needs two-factor authentication (403\n`mfa_required`) and a recent two-factor step (403\n`reauthentication_required`), checked before the application is\nlooked up. The old secret stops getting tokens at once, and every\ntoken of the application ends, since OPEN cannot tell which secret\nobtained it: get a new token with the new secret. Answers the\napplication, with `previous_secret_expires_at` null. 409 when no\nprevious secret still works, or for a revoked application. Another\nAccount's application, or an unknown client ID, is a 404.",
+        "operationId": "revoke_previous_partner_client_secret",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerApplicationOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `application_revoked`: the application is revoked. Code `no_previous_secret`: the application has no previous client secret that still works.",
+            "x-error-codes": [
+              "application_revoked",
+              "no_previous_secret"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Revoke Previous Partner Client Secret",
         "tags": [
           "partner applications"
         ]

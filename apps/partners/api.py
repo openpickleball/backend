@@ -23,6 +23,21 @@ Through ``apps.partners.registration``:
   an approved one already holding the requested set a 409, and a
   narrower Scope Set a 422 on ``body.requested_scope_set``.
 
+Through ``apps.partners.secrets`` (#118), both with ADR 0057's order:
+MFA (403 ``mfa_required``), then a recent two-factor step (403
+``reauthentication_required``), both before any lookup; then another
+Account's or an unknown ``client_id`` is a 404, and a revoked
+application a 409:
+
+- ``POST .../{client_id}/client-secret``
+  (``rotate_partner_client_secret``): a new client secret, once
+  (``Cache-Control: no-store``). The old one still works until
+  ``previous_secret_expires_at``.
+- ``DELETE .../{client_id}/previous-client-secret``
+  (``revoke_previous_partner_client_secret``): the old secret stops at
+  once and every token of the application ends; 409 when no previous
+  secret still works.
+
 Every operation takes ``account_auth`` (held until the agreements are
 accepted, ADR 0082) and the router's Account throttle.
 """
@@ -44,12 +59,13 @@ from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.accounts.mfa import has_mfa
 from apps.matches.api import request_account
-from apps.partners import registration
+from apps.partners import registration, secrets
 from apps.partners.models import PartnerApplication
 from apps.partners.schemas import (
     PartnerApplicationOut,
     PartnerApplicationRegisteredOut,
     PartnerApplicationRegisterIn,
+    PartnerClientSecretOut,
     ProductionRequestIn,
     application_out,
     registered_out,
@@ -321,4 +337,109 @@ def request_partner_production_access(
         raise Conflict(error.code, str(error)) from None
     except registration.InvalidScopeSet as error:
         raise _field_error("requested_scope_set", str(error)) from None
+    return _out(_one(account, client_id))
+
+
+def _stepped_up_account(request: HttpRequest, client_id: str) -> "_User":
+    """The Account, after ADR 0057's order: MFA, then a recent two-factor
+    step, then the ``client_id``'s form, before any lookup."""
+    account = request_account(request)
+    if not has_mfa(account):
+        raise MFARequired
+    require_step_up(request)
+    if not registration.is_client_id(client_id):
+        raise Http404
+    return account
+
+
+@me_router.post(
+    "/partner-applications/{client_id}/client-secret",
+    response={
+        200: PartnerClientSecretOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+    },
+    operation_id="rotate_partner_client_secret",
+    openapi_extra=conflict_responses(ConflictCode.APPLICATION_REVOKED),
+)
+@decorate_view(never_cache)
+def rotate_partner_client_secret(
+    request: HttpRequest, client_id: str
+) -> PartnerClientSecretOut:
+    """Give your application a new client secret.
+
+    Needs two-factor authentication (403 `mfa_required`) and a recent
+    two-factor step (403 `reauthentication_required`), checked before the
+    application is looked up. The answer holds the new client secret,
+    once: store it now, since OPEN keeps only its hash and never shows it
+    again. Sent with Cache-Control: no-store. The old secret still gets
+    tokens until `previous_secret_expires_at` (24 hours by default), so
+    you can switch without downtime, and tokens already issued keep
+    working. Rotating again during that time ends the older secret at
+    once: only one previous secret is kept. So every call rotates again:
+    if you retry a call whose answer you lost, the secret in the lost
+    answer becomes the previous one and the secret you still hold stops
+    at once. Switch to the secret in the retry's answer right away. If
+    you rotate because a secret leaked, also end the old one at once with
+    `revoke_previous_partner_client_secret`, or it keeps getting tokens
+    until `previous_secret_expires_at`. Allowed while the application
+    is unapproved or suspended; 409 for a revoked one. Another Account's
+    application, or an unknown client ID, is a 404.
+    """
+    account = _stepped_up_account(request, client_id)
+    try:
+        rotated = secrets.rotate_client_secret(actor=account, client_id=client_id)
+    except registration.MFANeeded:
+        raise MFARequired from None
+    except registration.NotFound:
+        raise Http404 from None
+    except registration.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
+    return PartnerClientSecretOut(
+        client_id=rotated.application.client_id,
+        client_secret=rotated.client_secret,
+        previous_secret_expires_at=rotated.previous_secret_expires_at,
+    )
+
+
+@me_router.delete(
+    "/partner-applications/{client_id}/previous-client-secret",
+    response={
+        200: PartnerApplicationOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+    },
+    operation_id="revoke_previous_partner_client_secret",
+    openapi_extra=conflict_responses(
+        ConflictCode.APPLICATION_REVOKED, ConflictCode.NO_PREVIOUS_SECRET
+    ),
+)
+@decorate_view(never_cache)
+def revoke_previous_partner_client_secret(
+    request: HttpRequest, client_id: str
+) -> PartnerApplicationOut:
+    """End your application's previous client secret now.
+
+    Use it once every copy of your application holds the new secret, or
+    at once if the old one leaked. Needs two-factor authentication (403
+    `mfa_required`) and a recent two-factor step (403
+    `reauthentication_required`), checked before the application is
+    looked up. The old secret stops getting tokens at once, and every
+    token of the application ends, since OPEN cannot tell which secret
+    obtained it: get a new token with the new secret. Answers the
+    application, with `previous_secret_expires_at` null. 409 when no
+    previous secret still works, or for a revoked application. Another
+    Account's application, or an unknown client ID, is a 404.
+    """
+    account = _stepped_up_account(request, client_id)
+    try:
+        secrets.revoke_previous_client_secret(actor=account, client_id=client_id)
+    except registration.MFANeeded:
+        raise MFARequired from None
+    except registration.NotFound:
+        raise Http404 from None
+    except registration.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     return _out(_one(account, client_id))

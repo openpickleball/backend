@@ -10,3 +10,8 @@ def test_the_review_actions_exist() -> None:
     assert AuditAction("oauth_app.suspend").name == "OAUTH_APP_SUSPEND"
     assert AuditAction("oauth_app.unsuspend").name == "OAUTH_APP_UNSUSPEND"
     assert AuditAction("oauth_app.scope_set").name == "OAUTH_APP_SCOPE_SET"
+
+
+def test_the_secret_rotation_actions_exist() -> None:
+    assert AuditAction("oauth_app.secret_rotate").name == "OAUTH_APP_SECRET_ROTATE"
+    assert AuditAction("oauth_app.secret_revoke").name == "OAUTH_APP_SECRET_REVOKE"

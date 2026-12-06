@@ -603,14 +603,15 @@ def _verification_requests(account: "_User") -> list[ExportVerificationRequestOu
 
 
 def _partner_applications(account: "_User") -> list[ExportPartnerApplicationOut]:
-    # Never the client secret or who reviewed it (#29).
+    # Never the client secret, the previous one kept by a rotation (#118),
+    # or who reviewed it (#29).
     # The stub types the swapped model as AbstractApplication, without
     # OPEN's fields.
     model: Any = get_application_model()
     rows = (
         model._default_manager.filter(user_id=account.pk)
         .select_related("organizer")
-        .defer("client_secret")
+        .defer("client_secret", "previous_client_secret")
         .order_by("created", "pk")
     )
     return [

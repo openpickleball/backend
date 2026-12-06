@@ -10,16 +10,23 @@ through ``update_fields``, by the approval service
 (``apps.partners.approval``). The Scope Set names the scopes an approved
 application may hold (``apps.partners.scopes``, #28); an unapproved one
 holds none.
+
+A rotation of the client secret (#118, ``apps.partners.secrets``) keeps
+the old secret's stored hash in ``previous_client_secret`` until
+``previous_client_secret_expires_at`` (``SECRET_ROTATION_FIELDS``),
+written the same way, only through ``update_fields``.
 """
 
 from collections.abc import Collection
+from datetime import datetime
 from typing import Any, ClassVar, NoReturn
 
 from django.conf import settings
-from django.contrib.auth.hashers import identify_hasher
+from django.contrib.auth.hashers import check_password, identify_hasher
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 from oauth2_provider.models import AbstractApplication
 
 from apps.audit.access import AccessChange, Actor, AuditedAccessModel
@@ -45,11 +52,25 @@ REVIEW_FIELDS = (
 # the approval service, which closes it. A full save never writes it, and
 # a new application starts with none open.
 REQUEST_FIELDS = ("production_requested_at",)
+# The previous client secret's stored hash and its expiry (#118): written
+# only through update_fields, by the rotation service
+# (apps.partners.secrets). A full save never writes them, so a stale copy
+# cannot bring back a revoked previous secret, and a new application
+# starts with neither.
+SECRET_ROTATION_FIELDS = (
+    "previous_client_secret",
+    "previous_client_secret_expires_at",
+)
 # Left out of a full save of an existing application: the review fields,
-# the request, and is_sandbox, which approval sets (a stale copy must not
-# put an approved application back in the sandbox: the owner's MFA rule
-# in apps.accounts.mfa reads it).
-_NOT_IN_FULL_SAVE = (*REVIEW_FIELDS, *REQUEST_FIELDS, "is_sandbox")
+# the request, the previous secret, and is_sandbox, which approval sets
+# (a stale copy must not put an approved application back in the sandbox:
+# the owner's MFA rule in apps.accounts.mfa reads it).
+_NOT_IN_FULL_SAVE = (
+    *REVIEW_FIELDS,
+    *REQUEST_FIELDS,
+    *SECRET_ROTATION_FIELDS,
+    "is_sandbox",
+)
 # The permission to approve, reject, suspend, unsuspend, and revoke an
 # application and set its Scope Set (the Moderator group holds it).
 REVIEW_PERMISSION = "partners.review_partnerapplication"
@@ -69,6 +90,10 @@ _APPLICATION_MESSAGES = {"invalid": "Choose an existing partner application."}
 _STARTS_UNAPPROVED = (
     "A new partner application starts unapproved: approve it "
     "through the approval service."
+)
+_STARTS_WITHOUT_PREVIOUS = (
+    "A new partner application starts with no previous client secret: "
+    "rotate its secret through the rotation service."
 )
 
 
@@ -93,7 +118,10 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
     application with no owning Organizer is a platform, approved by two
     different moderators (``first_approved_*`` holds the first). A
     suspended application must be approved, and a revoked one holds no
-    approval, first approval, or suspension (check constraints).
+    approval, first approval, or suspension (check constraints). After a
+    rotation the previous secret's hash and its expiry are both set or
+    both empty (a check constraint); the previous secret matches only
+    before that expiry (``previous_secret_matches``).
     """
 
     # Django-oauth-toolkit's owner link, the same, with a fixed message.
@@ -179,6 +207,16 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
     production_requested_at = models.DateTimeField(
         null=True, blank=True, editable=False
     )
+    # The previous client secret's stored hash, kept by a rotation for an
+    # overlap (#118): never raw, never shown. The database default lets
+    # code from before the column insert rows.
+    previous_client_secret = models.CharField(
+        max_length=255, blank=True, default="", db_default="", editable=False
+    )
+    # When the previous secret stops working. Set exactly when the hash is.
+    previous_client_secret_expires_at = models.DateTimeField(
+        null=True, blank=True, editable=False
+    )
 
     class Meta(AbstractApplication.Meta):
         swappable = "OAUTH2_PROVIDER_APPLICATION_MODEL"
@@ -238,6 +276,17 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
                 ),
                 name="partners_application_revoked_is_clean",
             ),
+            models.CheckConstraint(
+                condition=Q(
+                    previous_client_secret="",
+                    previous_client_secret_expires_at__isnull=True,
+                )
+                | (
+                    ~Q(previous_client_secret="")
+                    & Q(previous_client_secret_expires_at__isnull=False)
+                ),
+                name="partners_application_previous_secret_pair",
+            ),
         ]
         permissions = (
             (
@@ -262,6 +311,33 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
             and self.suspended_at is None
             and self.revoked_at is None
         )
+
+    @property
+    def previous_secret_expires_at(self) -> datetime | None:
+        """When the previous client secret stops working, while it still
+        works; None when there is none or its overlap has ended."""
+        expires = self.previous_client_secret_expires_at
+        if not self.previous_client_secret or expires is None:
+            return None
+        return expires if expires > timezone.now() else None
+
+    def previous_secret_matches(self, raw: str, *, now: datetime) -> bool:
+        """True when ``raw`` is the previous client secret and its overlap
+        has not ended at ``now``.
+
+        Only a stored value ``identify_hasher`` recognizes is checked, and
+        only with ``check_password``: never compared as plain text. A
+        blank or non-text ``raw`` never matches.
+        """
+        if not isinstance(raw, str) or not raw:
+            return False
+        expires = self.previous_client_secret_expires_at
+        if expires is None or expires <= now:
+            return False
+        stored = self.previous_client_secret
+        if not _is_hash_shaped(stored):
+            return False
+        return check_password(raw, stored)
 
     @property
     def get_absolute_url(self) -> NoReturn:
@@ -346,15 +422,17 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         except the review fields (``REVIEW_FIELDS``: ``approved_at``,
         ``approved_by``, ``scope_set``, the first approval, suspension, and
         revocation), the production access request (``REQUEST_FIELDS``),
-        and ``is_sandbox``, which approval sets, so an instance
+        the previous client secret (``SECRET_ROTATION_FIELDS``, #118), and
+        ``is_sandbox``, which approval sets, so an instance
         loaded before a review cannot write the old value back (a stale
-        copy cannot unsuspend, un-revoke, or put an approved application
-        back in the sandbox). Write ``is_sandbox`` on an existing row only
-        through ``update_fields``.
+        copy cannot unsuspend, un-revoke, bring back a revoked previous
+        secret, or put an approved application back in the sandbox).
+        Write ``is_sandbox`` on an existing row only through
+        ``update_fields``.
         A new application must start unapproved and in the sandbox, with
-        no Scope Set, no review field set, and no production access request
-        open, so a copy of an approved, suspended, or revoked
-        one is refused before any write. A new application is always inserted:
+        no Scope Set, no review field set, no production access request
+        open, and no previous client secret, so a copy of an approved,
+        suspended, revoked, or rotated one is refused before any write. A new application is always inserted:
         ``force_insert`` is set even when ``asave()`` or a caller passes
         False, and a truthy ``force_update`` or any ``update_fields`` is
         refused before any write, so an instance built with an existing
@@ -388,6 +466,11 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
             raise ValueError(_ALWAYS_INSERTED)
         if self._state.adding and self._has_review_value():
             raise ValueError(_STARTS_UNAPPROVED)
+        if self._state.adding and (
+            self.previous_client_secret
+            or self.previous_client_secret_expires_at is not None
+        ):
+            raise ValueError(_STARTS_WITHOUT_PREVIOUS)
         names_secret = update_fields is not None and "client_secret" in update_fields
         writes_secret = update_fields is None or names_secret
         keep_secret = writes_secret and self._keeps_stored_secret()

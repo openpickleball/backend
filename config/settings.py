@@ -996,6 +996,10 @@ OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
 # Partner Applications an Account may own that are not revoked before
 # registering another is refused (409, #430). Unset or empty gives 5.
 PARTNER_APPLICATIONS_PER_ACCOUNT = _version("PARTNER_APPLICATIONS_PER_ACCOUNT", 5)
+# Hours the previous client secret still works after the owner rotates it
+# (#118), so a partner can switch without downtime. 0 ends it at rotation.
+# Unset or empty gives 24.
+PARTNER_CLIENT_SECRET_OVERLAP_HOURS = _hours("PARTNER_CLIENT_SECRET_OVERLAP_HOURS", 24)
 
 # Every record goes to stdout as one JSON object per line, with an
 # allowlist of fields and the message scrubbed (config/logging.py, #66,

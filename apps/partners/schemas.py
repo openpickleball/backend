@@ -3,8 +3,8 @@ Applications (#430).
 
 No schema carries a row id. An application is named by its
 ``client_id``, its owning Organizer by its OPEN Code. Only the
-registration's answer holds the client secret, once; no other schema
-does, and none names who reviewed the application or a pending first
+registration's answer and the rotation's answer (#118) hold a client
+secret, once; no other schema does, and none names who reviewed the application or a pending first
 approval. Unknown keys are refused. Validation messages are fixed text
 and never repeat the submitted value.
 """
@@ -207,6 +207,9 @@ class PartnerApplicationOut(Schema):
     approved, not suspended, and not revoked. ``production_requested_at``
     is when you asked for production access, while that request is open
     (null otherwise). Tokens are issued only once a moderator approves it.
+    ``previous_secret_expires_at`` is when the previous client secret
+    stops working after you rotated the secret, or null when there is
+    none or its overlap has ended.
     """
 
     client_id: str
@@ -225,6 +228,7 @@ class PartnerApplicationOut(Schema):
     suspended_at: datetime | None
     revoked_at: datetime | None
     created: datetime
+    previous_secret_expires_at: datetime | None
 
 
 class PartnerApplicationRegisteredOut(PartnerApplicationOut):
@@ -233,6 +237,17 @@ class PartnerApplicationRegisteredOut(PartnerApplicationOut):
     show it again."""
 
     client_secret: str
+
+
+class PartnerClientSecretOut(Schema):
+    """A rotated client secret. ``client_secret`` is the new secret,
+    shown only here, once: store it now. OPEN keeps only its hash and
+    cannot show it again. ``previous_secret_expires_at`` is when the old
+    secret stops working, or null when it already has."""
+
+    client_id: str
+    client_secret: str
+    previous_secret_expires_at: datetime | None
 
 
 def application_out(
@@ -272,4 +287,5 @@ def _fields(
         "suspended_at": application.suspended_at,
         "revoked_at": application.revoked_at,
         "created": application.created,
+        "previous_secret_expires_at": application.previous_secret_expires_at,
     }
