@@ -705,10 +705,21 @@ def sweep_unnamed(now: datetime | None = None) -> int:
     )
     deleted = 0
     for key in candidates:
-        newest = _newest(storage, key)
-        if key in named or newest is None or newest > cutoff:
+        # A named key costs no request.
+        if key in named:
             continue
-        delete_objects(key)
+        try:
+            newest = _newest(storage, key)
+            if newest is None or newest > cutoff:
+                continue
+            delete_objects(key)
+        except Exception as error:
+            # One key's failure; the next run tries it again. The class
+            # only: a storage error's text can hold the key.
+            logger.warning(
+                "Could not sweep a stored picture (%s).", type(error).__name__
+            )
+            continue
         deleted += 1
     if deleted:
         logger.info("Swept %s unnamed pictures.", deleted)
@@ -716,12 +727,22 @@ def sweep_unnamed(now: datetime | None = None) -> int:
 
 
 def _newest(storage: Storage, key: str) -> datetime | None:
-    """The newest modified time of the objects under ``key``, or None."""
+    """The newest modified time of the objects under ``key``, or None.
+
+    A size that is gone is skipped, whatever the storage raises for it
+    (S3 raises its own error, not ``FileNotFoundError``). When no size
+    gives a time, the last error other than ``FileNotFoundError`` is
+    raised again; with none, the folder is empty and None comes back.
+    """
     times = []
+    failure: Exception | None = None
     for size in SIZES:
         try:
             times.append(storage.get_modified_time(object_name(key, size)))
-        except (FileNotFoundError, OSError):
+        except FileNotFoundError:
             continue
-    # None when no object is left (an empty folder): nothing to delete.
+        except Exception as error:
+            failure = error
+    if not times and failure is not None:
+        raise failure
     return max(times, default=None)
