@@ -20,12 +20,20 @@ django-oauth-toolkit applies them at ``/oauth/token/``:
   it gets 400 ``invalid_scope`` and nothing is issued or rotated:
   oauthlib's refresh grant never calls ``validate_scopes``.
 
+- After the owner rotates the client secret (#118,
+  ``apps.partners.secrets``), the previous secret also authenticates the
+  application until its overlap ends: only as a hash
+  (``PartnerApplication.previous_secret_matches``), never as plain text,
+  never when blank. Neither secret is ever logged.
+
 ``PartnerAuth`` checks the Scope Set again on every request, so a token
 issued before a set narrowed reaches nothing the application lost.
 """
 
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
+from django.utils import timezone
 from oauth2_provider.oauth2_validators import OAuth2Validator
 from oauth2_provider.scopes import BaseScopes
 from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
@@ -39,6 +47,11 @@ if TYPE_CHECKING:
 
 # The grant types the token endpoint issues. Read on each request.
 ISSUED_GRANT_TYPES = frozenset({"client_credentials"})
+
+# The oauthlib request being authenticated, for ``_check_secret``, which
+# django-oauth-toolkit calls with only the two secrets. Set only around
+# ``authenticate_client``, so it never outlives one call.
+_authenticating: ContextVar[Any] = ContextVar("partner_authenticating", default=None)
 
 
 def _application(client: Any) -> "PartnerApplication | None":
@@ -67,6 +80,32 @@ class PartnerScopes(BaseScopes):
 
 class PartnerOAuth2Validator(OAuth2Validator):
     """django-oauth-toolkit's validator with OPEN's grant and scope rules."""
+
+    def authenticate_client(self, request: Any, *args: Any, **kwargs: Any) -> bool:
+        """django-oauth-toolkit's client authentication, with the request
+        kept for ``_check_secret`` during the call only."""
+        token = _authenticating.set(request)
+        try:
+            authenticated: bool = super().authenticate_client(request, *args, **kwargs)
+        finally:
+            _authenticating.reset(token)
+        return authenticated
+
+    def _check_secret(self, provided_secret: Any, stored_secret: Any) -> bool:
+        """True for the current secret, or, while its overlap lasts, the
+        previous one of the application being authenticated (#118).
+
+        The previous secret is tried only when ``stored_secret`` is the
+        current secret of the application django-oauth-toolkit loaded for
+        this request, so it never lets in another client.
+        """
+        if super()._check_secret(provided_secret, stored_secret):
+            return True
+        request = _authenticating.get()
+        application = _application(getattr(request, "client", None))
+        if application is None or stored_secret != application.client_secret:
+            return False
+        return application.previous_secret_matches(provided_secret, now=timezone.now())
 
     def validate_grant_type(
         self,
