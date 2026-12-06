@@ -4,6 +4,11 @@ It runs only with DJANGO_DEBUG on. The seeding code imports factory_boy
 and Faker, which are development dependencies, so it is imported only
 after that check: this module stays importable in a production install,
 where Django's command discovery loads it.
+
+Every seeded Player's Account gets ``DEV_PASSWORD`` and a verified login
+address, and the command prints the first ``DEV_LOGINS`` of them (#195).
+``DEV_PASSWORD`` is a published, development-only value, not a secret:
+it is only ever set on records this DEBUG-only command makes.
 """
 
 from argparse import ArgumentParser
@@ -14,6 +19,10 @@ from django.core.management.base import BaseCommand, CommandError
 
 MIN_PLAYERS = 4
 DEFAULT_PLAYERS = 20
+# The password of every seeded Player's Account, printed with the logins.
+DEV_PASSWORD = "open-dev-password"
+# How many logins the command prints.
+DEV_LOGINS = 5
 _DEV_DEPENDENCIES = ("factory", "faker")
 
 
@@ -29,8 +38,8 @@ def _is_dev_dependency(name: str | None) -> bool:
 class Command(BaseCommand):
     help = (
         "Add made-up Clubs, verified Organizers, Events, Players, and "
-        "confirmed Matches for local development. Runs only with "
-        "DJANGO_DEBUG on."
+        "confirmed Matches for local development, and print dev logins "
+        "for the first Players. Runs only with DJANGO_DEBUG on."
     )
 
     def add_arguments(self, parser: ArgumentParser) -> None:
@@ -66,9 +75,14 @@ class Command(BaseCommand):
                 "(factory_boy and Faker). Run `uv sync` to install them."
             ) from error
 
-        summary = seed.seed(players=players)
+        summary = seed.seed(players=players, password=DEV_PASSWORD)
         self.stdout.write(
             f"Added {summary.players} players, {summary.clubs} clubs, "
             f"{summary.organizers} verified organizers, {summary.events} "
             f"events, and {summary.matches} confirmed matches."
         )
+        logins = summary.logins[:DEV_LOGINS]
+        width = max(len(login.email) for login in logins)
+        self.stdout.write(f"Dev logins (password: {DEV_PASSWORD}):")
+        for login in logins:
+            self.stdout.write(f"  {login.email.ljust(width)}   {login.player_code}")

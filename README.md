@@ -51,7 +51,7 @@ Settings come from environment variables. For local development, copy `.env.exam
 uv run python manage.py check
 ```
 
-Without a `.env` or the variables in your environment, every command that loads settings stops with an error. Django's commands name the missing variable; mypy does not (see below). `DJANGO_DEBUG` is off unless set to a true value, and with it off `DJANGO_SECRET_KEY` is required. `FRONTEND_URL` is required too: it is the web app's origin, which links in account emails open, and it must be https when `DJANGO_DEBUG` is off. If your `.env` predates it, copy the line from `.env.example`.
+Without a `.env` or the variables in your environment, every command that loads settings stops with an error. Django's commands name the missing variable; mypy does not (see below). `DJANGO_DEBUG` is off unless set to a true value, and with it off `DJANGO_SECRET_KEY` is required. `FRONTEND_URL` is required too: it is the web app's origin, which links in account emails open, and it must be https when `DJANGO_DEBUG` is off. If your `.env` predates it, copy the line from `.env.example`. A `.env` from before passkeys has no `WEBAUTHN_RP_ID`, so it falls back to `openpb.org` and `manage.py check` warns `accounts.W001` for a localhost `FRONTEND_URL`: copy `WEBAUTHN_RP_ID=localhost` from `.env.example`. A fresh copy of `.env.example` passes the check with no warning.
 
 `FIELD_ENCRYPTION_KEYS` holds the keys that encrypt a Player's first and last name, birth year and month, and gender division, every MFA secret (ADR 0046), and each player data export file (ADR 0051): Fernet keys, comma separated, newest first. With `DJANGO_DEBUG` off it is required. With it on it may be empty, but then reading or writing a Player fails, and so does building a data export, so set one for local work. Generate a key with `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Never commit a key, and never reuse a local key in production. Losing every key loses the encrypted data, so keep production's keys backed up apart from the database. To rotate, put the new key first, keep the old one after it, run `uv run python manage.py reencrypt_fields`, then remove the old key.
 
@@ -459,6 +459,16 @@ Check on the first deploy:
 
 A browser page on another origin can read API responses only if its origin is listed in `CORS_ALLOWED_ORIGINS`, comma-separated, as exact origins such as `https://app.example.org` or `http://localhost:3000`. It is empty by default, so no other origin is allowed. Only `/api/` and `/_allauth/` paths send CORS headers. CORS limits what browsers let a page read; it is not access control, and it does not limit other clients.
 
+### Frontend development
+
+The web app's development server (SvelteKit on Vite) runs at `http://localhost:5173`, which is `FRONTEND_URL` in `.env.example`, so links in account emails open there. It proxies `/api` and `/_allauth` to `http://127.0.0.1:8000`, where `runserver` listens, with `changeOrigin: false`. Django then sees the browser's own `Host` (`localhost:5173`) and `Origin` (`http://localhost:5173`), so the app is same-origin: the session and CSRF cookies are set for the page's host, and allauth's cookie-based `browser` client works with no CORS.
+
+- `CSRF_TRUSTED_ORIGINS` stays empty. Django's CSRF check compares the `Origin` header with the request's own host, and through the proxy they match, so no entry is needed (`apps/accounts/tests/test_dev_proxy_csrf.py`). `DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1` already allows `localhost:5173`, since Django compares hosts without the port.
+- `CORS_ALLOWED_ORIGINS` stays empty too. It is only for a page on another origin that sends no cookies, such as one using allauth's token-based `app` client (`/_allauth/app/v1/`, `X-Session-Token`). CORS never sends credentials (`CORS_ALLOW_CREDENTIALS` is off), so the cookie-based `browser` client cannot work cross-origin.
+- `WEBAUTHN_RP_ID=localhost` lets passkeys work from `http://localhost:5173`.
+
+To sign in at once, seed the database (see [Seed a development database](#seed-a-development-database)) and use one of the dev logins it prints.
+
 ### Lint, types, and git hooks
 
 Formatting, lint, and type checks use ruff and mypy (strict, with django-stubs). Install the git hooks once, then run every check by hand when you like:
@@ -502,6 +512,16 @@ uv run python manage.py seed_dev_data --players 20
 ```
 
 It adds two Clubs, two verified Organizers with one Event each, the Players you ask for (`--players`, default 20, at least 4), and twice as many confirmed singles and doubles Matches. Every name comes from Faker, and every email is on a reserved example domain. Each run adds a new set of records alongside the old ones. The command refuses to run with `DJANGO_DEBUG` off, and it needs the development dependencies that `uv sync` installs.
+
+Every seeded Player's Account has a verified login address and the dev password `open-dev-password`, so it can sign in at once (#195). At the end the command prints the first five logins, each with its Player's OPEN Code:
+
+```
+Dev logins (password: open-dev-password):
+  player7.bobbyparker@example.com     P-DG9V-R5KP
+  player8.ashleycannon@example.com    P-1N97-WN52
+```
+
+The dev password is published here on purpose and is set only on records this command makes. Never use it anywhere else.
 
 The audit log is append-only, so `flush` cannot empty a seeded database. To start over, run `docker compose down -v`, then `docker compose up -d --wait` and `migrate`.
 
