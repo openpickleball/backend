@@ -154,3 +154,4 @@ Add each record here when it merges.
 - [0105. A two-factor reauthentication before an Account with MFA adds a login email or changes its MFA](0105-two-factor-reauthentication-before-adding-a-login-email.md) (issue #464)
 - [0106. The rating change on a single match](0106-rating-change-on-a-single-match.md) (issue #500)
 - [0107. Player profile pictures, behind a setting](0107-profile-pictures-behind-a-setting.md) (issue #169)
+- [0108. A cache for the rating lookup, keyed by viewer class and cleared after commit](0108-rating-lookup-cache.md) (issue #54)

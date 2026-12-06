@@ -148,6 +148,7 @@ from apps.players.sharing import (
 )
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
+from apps.ratings.cache import cached_schema, player_scope
 from apps.ratings.freshness import rating_freshness
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
 from apps.ratings.pagination import (
@@ -280,17 +281,44 @@ def get_player_ratings(
     if not player.privacy.shown_to_signed_in(viewer):
         raise Http404
     own = viewer.pk == player.account_id
-    states = RatingState.objects.filter(
-        player=player, **_shown_formats(player, viewer)
-    ).order_by("rating_format")
-    return PlayerRatingsOut(
-        code=player.public_code,
-        profile_url=f"{settings.OPEN_PUBLIC_PROFILE_URL}{player.public_code}",
-        demonstration=DEMONSTRATION_RATINGS,
-        ratings={
-            RatingFormat(state.rating_format): rating_out(state, own=own)
-            for state in states
-        },
+    shown_formats = _shown_formats(player, viewer)
+
+    def build() -> PlayerRatingsOut:
+        states = RatingState.objects.filter(player=player, **shown_formats).order_by(
+            "rating_format"
+        )
+        return PlayerRatingsOut(
+            code=player.public_code,
+            profile_url=f"{settings.OPEN_PUBLIC_PROFILE_URL}{player.public_code}",
+            demonstration=DEMONSTRATION_RATINGS,
+            ratings={
+                RatingFormat(state.rating_format): rating_out(state, own=own)
+                for state in states
+            },
+        )
+
+    # Cached only after the visibility check, which runs on every request.
+    # The viewer class names everything else that changes the answer: the
+    # player's own view, another Account shown every format, or another
+    # Account shown only SHARED_KEYS (ADR 0108).
+    if own:
+        variant = "own"
+    elif shown_formats:
+        variant = "shared"
+    else:
+        variant = "every-format"
+    response = cached_schema(
+        namespace="player-ratings",
+        scopes=(player_scope(player.public_code),),
+        variant=variant,
+        schema=PlayerRatingsOut,
+        build=build,
+    )
+    # From settings, so never from an entry stored before a change to them.
+    return response.model_copy(
+        update={
+            "profile_url": f"{settings.OPEN_PUBLIC_PROFILE_URL}{player.public_code}"
+        }
     )
 
 

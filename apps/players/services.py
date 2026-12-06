@@ -39,6 +39,7 @@ from apps.players.models import (
     normalize_input,
 )
 from apps.players.names import display_name_for
+from apps.ratings.cache import invalidate_on_commit, player_scope
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -481,6 +482,8 @@ def update_privacy(
                 before={name: old[name] for name in changed},
                 after={name: new[name] for name in changed},
             )
+            # Cached reads about the player (ADR 0108), once this commits.
+            invalidate_on_commit(player_scope(locked.public_code))
     # Replace the caller's cached row, so player.privacy shows the change.
     player.privacy = privacy
     player.display_name = locked.display_name

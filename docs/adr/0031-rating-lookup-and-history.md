@@ -8,6 +8,7 @@
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: current ratings and rating history are shown to every signed-in Account while the player's Account is active, minors included; `rating_visibility` and `rating_history_visibility` are retired)
 - Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: `view_as=signed_in` on the rating lookup and the rating history shows a player their own ratings as another signed-in Account sees them)
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: each rating and history item carries `official`, true only for `singles` and `doubles`; the category values are category stats, not official OPEN ratings)
+- Amended by: [ADR 0108](0108-rating-lookup-cache.md) (#54: the lookup's answer is cached per player and viewer class, cleared after commit)
 
 ## Context
 
@@ -47,7 +48,7 @@ The engine is pinned at `v1.0.0`. The project still labels every rating as a dem
 - The partner rating card (#96) and platforms that only display ratings cannot read ratings without sign-in. A public or partner read needs a new decision, and must not reveal an age.
 - Events and other players cannot see the current ratings of a player created as a minor until that player widens the setting at 18 or later. ADR 0002 rejected a setting that hides ratings because events need them; this exception covers only players created as minors.
 - A player aged 13 to 17 who sets rating history to "Signed-in players" shows every signed-in Account their history, newest rating included, while their current ratings stay hidden. The history follows the player's own choice, as match history does.
-- Responses are not cached yet (#54): every lookup reads the database.
+- Responses were not cached at first. ADR 0108 (#54) caches the lookup's answer per player and viewer class and clears it after each change commits.
 - The migration that adds the setting gives every existing privacy row the model default, "Only me", adults included, so such an adult stays hidden until they widen it themselves. Nothing has been deployed. A local database with Players made before this change should be reset (`docker compose down -v`) and migrated again.
 - A signed-in Account that finds a player through search and gets a 404 from the lookup learns that the player was created aged 13 to 17 (or that their Account was made inactive in between), since an adult cannot hide current ratings. It does not learn a birthday. Open for the project owner.
 - The IPv6 /64 bucket and the `do-connecting-ip` check (ADR 0030, #61) still gate any later public operation.

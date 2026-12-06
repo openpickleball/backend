@@ -136,6 +136,7 @@ from apps.players.picture_reports import (
 )
 from apps.players.pictures import clear_for_removal as clear_picture_for_removal
 from apps.players.pictures import close_open_reports as close_open_picture_reports
+from apps.ratings.cache import invalidate_on_commit, player_scope
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
@@ -270,6 +271,8 @@ def delete_account(
         player_kept: bool | None = None
         picture_fields: list[str] = []
         if player is not None:
+            # Cached reads about the player (ADR 0108), once this commits.
+            invalidate_on_commit(player_scope(player.public_code))
             # Platform player IDs are identifying (ADR 0009, #82). Under
             # the Player lock, so no link lands on the Player meanwhile.
             delete_links_for_player(player.pk)
