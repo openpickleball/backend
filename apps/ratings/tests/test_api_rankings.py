@@ -128,6 +128,7 @@ def test_each_entry_shows_the_rating_with_its_reliability_and_labels(
                 "display_name": player.display_name,
                 "rating": 4.25,
                 "reliability": 81.5,
+                "reliability_level": "reliable",
                 "imported_reliability": None,
                 "established": True,
                 "provisional": True,
@@ -135,6 +136,19 @@ def test_each_entry_shows_the_rating_with_its_reliability_and_labels(
             }
         ],
     }
+
+
+def test_an_established_rating_below_60_is_still_building(viewer: Client) -> None:
+    # 59.6 would round to 60, but the level reads the stored value.
+    ranked(4.5, reliability=60.0)
+    ranked(4.25, reliability=59.6)
+
+    entries = get(viewer).json()["entries"]
+
+    assert [entry["reliability_level"] for entry in entries] == [
+        "reliable",
+        "building",
+    ]
 
 
 def test_as_of_is_the_latest_replays(viewer: Client) -> None:

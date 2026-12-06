@@ -49,7 +49,7 @@ logger = logging.getLogger(__name__)
 # Bump when a cached response's shape changes, or the rules that decide
 # what a viewer class sees in it (``rating_out``, ``SHARED_KEYS``), so old
 # entries are never read after the deploy.
-KEY_VERSION: Final = 1
+KEY_VERSION: Final = 2
 # How long a cached response lives. Clearing is the main way an entry
 # goes stale; this bounds an entry whose clear failed.
 RESPONSE_SECONDS: Final = 300

@@ -8,7 +8,9 @@ weight than matches from an organized event, and never make a rating
 established on their own (openpickleball/.github#14 as amended, issue
 #418). Counting them toward reliability is temporary (ADR 0099), so
 every ``reliability`` field's description says the rules will tighten
-later. Every rating is a demonstration rating while the engine is a
+later. Each rating and history item also carries ``reliability_level``
+(issue #488, ADR 0110), a label for that row's stored reliability and
+``established``, so every app shows the same level. Every rating is a demonstration rating while the engine is a
 demonstration package, so every entry, and the lookup's answer, carries
 ``demonstration: true``. Values are returned as stored, never rounded
 (hard rule 2). No row id or replay id is returned.
@@ -85,6 +87,7 @@ from apps.players.models import has_refused_character
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
 from apps.ratings.rankings import Area, RankingPage
 from apps.ratings.records import HeadToHead, PartnerRecord, RecordCounts
+from apps.ratings.reliability import ReliabilityLevel, reliability_level
 from apps.ratings.stats import SHARED_KEYS, FormatStats
 
 # True while the engine is a demonstration package (CLAUDE.md, decision Q4).
@@ -115,6 +118,17 @@ _RELIABILITY = (
     + _TIGHTEN_LATER
     + " "
     + _NOT_ESTABLISHED
+)
+# A plain label for the stored reliability (issue #488, ADR 0110).
+_RELIABILITY_LEVEL = (
+    "A plain label for this rating's OPEN-earned reliability. new: below "
+    "30. building: 30 or more, but not reliable. reliable: 60 or more, "
+    "and only once the rating is established, so the level never says "
+    "reliable while established is false. It compares the stored "
+    "reliability as is, never rounded, so 59.6 is building. The OPEN "
+    "standard requires any app that shows an OPEN rating to show its "
+    "reliability next to it. Apps should show this level rather than "
+    "their own thresholds."
 )
 _IMPORTED_RELIABILITY = (
     "The reliability carried from an external rating, 0 to 100, shown apart "
@@ -181,6 +195,7 @@ class RatingOut(Schema):
 
     rating: float = Field(description="The rating, as the engine gave it.")
     reliability: float = Field(description=_RELIABILITY)
+    reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
     imported_reliability: float | None = Field(description=_IMPORTED_RELIABILITY)
     provisional: bool = Field(description=_PROVISIONAL)
     established: bool = Field(description=_ESTABLISHED)
@@ -233,6 +248,7 @@ class RatingHistoryItemOut(Schema):
     kind: RatingChangeKind
     rating: float = Field(description="The rating after the change.")
     reliability: float = Field(description=_RELIABILITY)
+    reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
     imported_reliability: float | None = Field(description=_IMPORTED_RELIABILITY)
     provisional: bool = Field(description=_PROVISIONAL)
     established: bool = Field(description=_ESTABLISHED)
@@ -271,6 +287,9 @@ def rating_out(state: RatingState, *, own: bool) -> RatingOut:
     return RatingOut(
         rating=state.rating,
         reliability=state.reliability,
+        reliability_level=reliability_level(
+            state.reliability, established=state.established
+        ),
         imported_reliability=state.imported_reliability,
         provisional=state.provisional,
         established=state.established,
@@ -452,6 +471,7 @@ class PartnerRatingHistoryItemOut(Schema):
     kind: RatingChangeKind
     rating: float = Field(description="The rating after the change.")
     reliability: float = Field(description=_RELIABILITY)
+    reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
     imported_reliability: float | None = Field(description=_IMPORTED_RELIABILITY)
     provisional: bool = Field(description=_PROVISIONAL)
     established: bool = Field(description=_ESTABLISHED)
@@ -474,6 +494,9 @@ def partner_rating_history_item_out(row: RatingHistory) -> PartnerRatingHistoryI
         kind=RatingChangeKind(row.kind),
         rating=row.rating,
         reliability=row.reliability,
+        reliability_level=reliability_level(
+            row.reliability, established=row.established
+        ),
         imported_reliability=row.imported_reliability,
         provisional=row.provisional,
         established=row.established,
@@ -494,6 +517,9 @@ def rating_history_item_out(
         kind=RatingChangeKind(row.kind),
         rating=row.rating,
         reliability=row.reliability,
+        reliability_level=reliability_level(
+            row.reliability, established=row.established
+        ),
         imported_reliability=row.imported_reliability,
         provisional=row.provisional,
         established=row.established,
@@ -908,6 +934,7 @@ class RankingEntryOut(Schema):
     display_name: str = Field(description="The player's display name.")
     rating: float = Field(description="The rating, as the engine gave it.")
     reliability: float = Field(description=_RELIABILITY)
+    reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
     imported_reliability: float | None = Field(description=_IMPORTED_RELIABILITY)
     established: bool = Field(description=_ESTABLISHED)
     provisional: bool = Field(description=_PROVISIONAL)
@@ -961,6 +988,9 @@ def ranking_out(query: RankingQuery, page: RankingPage) -> RankingOut:
                 display_name=entry.state.player.display_name,
                 rating=entry.state.rating,
                 reliability=entry.state.reliability,
+                reliability_level=reliability_level(
+                    entry.state.reliability, established=entry.state.established
+                ),
                 imported_reliability=entry.state.imported_reliability,
                 established=entry.state.established,
                 provisional=entry.state.provisional,

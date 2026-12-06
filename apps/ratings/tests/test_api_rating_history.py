@@ -40,6 +40,7 @@ from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
 from apps.ratings.models import RatingChangeKind, RatingHistory
+from apps.ratings.reliability import reliability_level
 from apps.ratings.tests.factories import make_history, make_replay
 
 pytestmark = pytest.mark.django_db
@@ -52,6 +53,7 @@ ITEM_KEYS = {
     "kind",
     "rating",
     "reliability",
+    "reliability_level",
     "imported_reliability",
     "provisional",
     "established",
@@ -94,6 +96,9 @@ def item_json(row: RatingHistory, *, match: str | None = None) -> dict[str, Any]
         "kind": row.kind,
         "rating": row.rating,
         "reliability": row.reliability,
+        "reliability_level": reliability_level(
+            row.reliability, established=row.established
+        ),
         "imported_reliability": row.imported_reliability,
         "provisional": row.provisional,
         "established": row.established,
@@ -279,6 +284,7 @@ def test_values_are_returned_as_stored(
     singles = next(item for item in items if item["rating_format"] == "singles")
     assert singles["rating"] == 4.123456789
     assert singles["reliability"] == 72.25
+    assert singles["reliability_level"] == "reliable"
     assert singles["imported_reliability"] == 55.5
     assert singles["established"] is True
     assert singles["provisional"] is False

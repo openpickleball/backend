@@ -2033,6 +2033,10 @@
             "title": "Reliability",
             "type": "number"
           },
+          "reliability_level": {
+            "$ref": "#/components/schemas/ReliabilityLevel",
+            "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds."
+          },
           "spec_version": {
             "description": "The OPEN rating spec version the rating follows.",
             "title": "Spec Version",
@@ -2053,6 +2057,7 @@
           "kind",
           "rating",
           "reliability",
+          "reliability_level",
           "imported_reliability",
           "provisional",
           "established",
@@ -2172,6 +2177,10 @@
             "title": "Reliability",
             "type": "number"
           },
+          "reliability_level": {
+            "$ref": "#/components/schemas/ReliabilityLevel",
+            "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds."
+          },
           "spec_version": {
             "description": "The OPEN rating spec version the rating follows.",
             "title": "Spec Version",
@@ -2196,6 +2205,7 @@
           "engine_version",
           "rating",
           "reliability",
+          "reliability_level",
           "imported_reliability",
           "provisional",
           "established",
@@ -5328,6 +5338,10 @@
             "title": "Reliability",
             "type": "number"
           },
+          "reliability_level": {
+            "$ref": "#/components/schemas/ReliabilityLevel",
+            "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds."
+          },
           "spec_version": {
             "description": "The OPEN rating spec version the rating follows.",
             "title": "Spec Version",
@@ -5339,6 +5353,7 @@
           "kind",
           "rating",
           "reliability",
+          "reliability_level",
           "imported_reliability",
           "provisional",
           "established",
@@ -6561,6 +6576,10 @@
             "description": "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Confirmed self-reported matches count toward the rating and its reliability, but less than matches from an organized event: a tournament, a league, or verified rec play. The reliability rules for players with only self-reported matches will tighten later, so their reliability may drop. Show a rating that is not established labeled as provisional, next to its reliability.",
             "title": "Reliability",
             "type": "number"
+          },
+          "reliability_level": {
+            "$ref": "#/components/schemas/ReliabilityLevel",
+            "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds."
           }
         },
         "required": [
@@ -6569,6 +6588,7 @@
           "display_name",
           "rating",
           "reliability",
+          "reliability_level",
           "imported_reliability",
           "established",
           "provisional",
@@ -6824,6 +6844,10 @@
             "title": "Reliability",
             "type": "number"
           },
+          "reliability_level": {
+            "$ref": "#/components/schemas/ReliabilityLevel",
+            "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds."
+          },
           "spec_version": {
             "description": "The OPEN rating spec version the rating follows.",
             "title": "Spec Version",
@@ -6835,6 +6859,7 @@
           "kind",
           "rating",
           "reliability",
+          "reliability_level",
           "imported_reliability",
           "provisional",
           "established",
@@ -6919,6 +6944,10 @@
             "title": "Reliability",
             "type": "number"
           },
+          "reliability_level": {
+            "$ref": "#/components/schemas/ReliabilityLevel",
+            "description": "A plain label for this rating's OPEN-earned reliability. new: below 30. building: 30 or more, but not reliable. reliable: 60 or more, and only once the rating is established, so the level never says reliable while established is false. It compares the stored reliability as is, never rounded, so 59.6 is building. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it. Apps should show this level rather than their own thresholds."
+          },
           "spec_version": {
             "description": "The OPEN rating spec version the rating follows.",
             "title": "Spec Version",
@@ -6934,6 +6963,7 @@
         "required": [
           "rating",
           "reliability",
+          "reliability_level",
           "imported_reliability",
           "provisional",
           "established",
@@ -7105,6 +7135,16 @@
         ],
         "title": "RecordOut",
         "type": "object"
+      },
+      "ReliabilityLevel": {
+        "description": "The label for a rating's OPEN-earned reliability.",
+        "enum": [
+          "new",
+          "building",
+          "reliable"
+        ],
+        "title": "ReliabilityLevel",
+        "type": "string"
       },
       "ResultRow": {
         "description": "The values of ``RowResult.result``.",
