@@ -166,6 +166,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `CLUB_OPEN_INVITES_LIMIT` | Unexpired invites a Club may have. Default 50. | no | no | `50` | default |
 | `CLUB_INVITE_DAYS` | Days a Club invite link works. Default 7. | no | no | `7` | default |
 | `PARTNER_APPLICATIONS_PER_ACCOUNT` | Partner Applications an Account may own that are not revoked before registering another is refused. Default 5. | no | no | `5` | default |
+| `PARTNER_CLIENT_SECRET_OVERLAP_HOURS` | Hours a Partner Application's previous client secret still works after its owner rotates it (#118). 0 ends it at rotation. Default 24. | no | no | `24` | default |
 | `SENTRY_DSN` | Sentry's project DSN (#65). Empty means Sentry is off and nothing is sent. | no | yes | `https://<public key>@<host>/<project id>` | console |
 | `SENTRY_ENVIRONMENT` | The environment events carry. Empty means `development` with DEBUG on, `production` with it off. | no | no | `production` | default |
 | `SENTRY_RELEASE` | The release events carry: the full commit SHA the image was built from. Empty means none. | no | no | `0123456789abcdef0123456789abcdef01234567` | image |

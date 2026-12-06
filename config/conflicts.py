@@ -56,6 +56,7 @@ class ConflictCode(StrEnum):
     SCOPE_SET_HELD = "scope_set_held"
     NOT_ORGANIZER_ADMIN = "not_organizer_admin"
     ORGANIZER_CHANGED = "organizer_changed"
+    NO_PREVIOUS_SECRET = "no_previous_secret"
     # Only a match's MatchStateError, whose code it was before ADR 0102.
     CONFLICT = "conflict"
     DUPLICATE_MATCH = "duplicate_match"
@@ -112,6 +113,9 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
     ),
     ConflictCode.ORGANIZER_CHANGED: (
         "the application's Organizer changed while you asked; try again."
+    ),
+    ConflictCode.NO_PREVIOUS_SECRET: (
+        "the application has no previous client secret that still works."
     ),
     ConflictCode.CONFLICT: (
         "the match's status does not allow this change. It never says which status."

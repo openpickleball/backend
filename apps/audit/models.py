@@ -59,6 +59,14 @@ class AuditAction(models.TextChoices):
     OAUTH_APP_SUSPEND = "oauth_app.suspend", "OAuth application suspension"
     OAUTH_APP_UNSUSPEND = "oauth_app.unsuspend", "OAuth application unsuspension"
     OAUTH_APP_SCOPE_SET = "oauth_app.scope_set", "OAuth application Scope Set change"
+    OAUTH_APP_SECRET_ROTATE = (
+        "oauth_app.secret_rotate",
+        "OAuth application client secret rotated",
+    )
+    OAUTH_APP_SECRET_REVOKE = (
+        "oauth_app.secret_revoke",
+        "OAuth application previous client secret revoked",
+    )
     PRIVACY_CHANGE = "privacy.change", "Privacy setting change"
     PLAYER_PROFILE_CHANGE = "player.profile_change", "Player profile change"
     PLAYER_PERSONAL_DATA_VIEW = (
