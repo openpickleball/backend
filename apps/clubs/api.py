@@ -122,9 +122,9 @@ from apps.clubs.verification_checks import (
     WELL_KNOWN_PATH,
     expected_value,
     queue_checks,
-    website_host,
 )
 from apps.clubs.verification_questions import answer_by
+from apps.clubs.website_host import stored_website_host
 from apps.matches.api import request_account
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
@@ -736,8 +736,8 @@ def _checks_out(
         created_at=verification.created_at,
         form=_form_out(verification),
         has_website=bool(verification.website),
-        # Parsing only: it resolves no name and logs no refusal.
-        website_host=website_host(verification.website),
+        # A pure parse of the stored URL: no lookup, no send, no log.
+        website_host=stored_website_host(verification.website),
         domain_token=verification.domain_token,
         dns_record_name=DNS_RECORD_NAME,
         well_known_path=WELL_KNOWN_PATH,
@@ -776,9 +776,10 @@ def get_organizer_verification_request(
     `form` is the form as it stands now, with the field names
     `update_organizer_verification_request` takes, so it can be sent back
     with changes. `has_website` says whether it names a website; without
-    one the domain check never runs. `website_host` is the host the
-    domain check uses, null without a website or when the check refuses
-    the host (an IP address, for one).
+    one the domain check never runs. `website_host` is the stored
+    website's host (lowercased, without a trailing dot), null without a
+    website, for a scheme other than https, or for an IP address. It is
+    not a promise that the domain check accepts the host.
 
     To show OPEN moderators that the Organizer controls its website's
     domain, publish `expected_value` as a DNS TXT record named

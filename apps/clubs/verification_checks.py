@@ -209,14 +209,6 @@ def website_domain(website: str) -> str | None:
     return destination.host
 
 
-def website_host(website: str) -> str | None:
-    """``website_domain`` for an API read (#470): the same parse and
-    checks, without the client's refusal warning, since a read sends
-    nothing. The check task keeps calling ``website_domain``, which logs."""
-    with client.refusals_unlogged():
-        return website_domain(website)
-
-
 def _matches(value: str, expected: bytes) -> bool:
     # A replaced byte encodes as "?", which no token holds.
     return hmac.compare_digest(value.encode("ascii", errors="replace"), expected)

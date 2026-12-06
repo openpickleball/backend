@@ -501,8 +501,10 @@ class OrganizerVerificationChecksOut(Schema):
     record ``_open-verification.example.com``) or as a line of the file
     at ``well_known_path`` on that host. ``has_website`` says whether the
     form names a website: without one the domain check never runs.
-    ``website_host`` is null when there is no website, or when the check
-    refuses its host (an IP address, for one). Each check is ``not_run``,
+    ``website_host`` is the stored website's host, lowercased and without
+    a trailing dot, null when there is no website, the scheme is not
+    https, or the host is an IP address; it is not a promise that the
+    domain check accepts it. Each check is ``not_run``,
     ``passed``, or ``failed``, with when it last ran (null until then).
     No check verifies the Organizer: a moderator decides. The per-link
     results are never shown. ``question`` is a moderator's open question

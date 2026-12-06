@@ -199,35 +199,8 @@ class OutboundResponse:
     body: bytes
 
 
-# Set only by ``refusals_unlogged``: a caller that parses a URL to show it,
-# and sends nothing, keeps every check but not the refusal warning.
-# ``request`` clears it, so a send always logs its refusal.
-_REFUSALS_UNLOGGED: contextvars.ContextVar[bool] = contextvars.ContextVar(
-    "outbound_http_refusals_unlogged", default=False
-)
-
-
-@contextlib.contextmanager
-def refusals_unlogged() -> Iterator[None]:
-    """Leave out the refusal warning for every refusal raised inside,
-    except inside ``request``, which always logs it.
-
-    For a parse-only display read that sends nothing, such as an API read
-    showing the host a check would use (#470), around ``validate_url``.
-    Every check still runs and still raises; only the log line is left
-    out. Never wrap ``request``, a registration's destination check, or
-    a task in it.
-    """
-    token = _REFUSALS_UNLOGGED.set(True)
-    try:
-        yield
-    finally:
-        _REFUSALS_UNLOGGED.reset(token)
-
-
 def _refuse(reason: RefusalReason) -> DestinationRefused:
-    if not _REFUSALS_UNLOGGED.get():
-        logger.warning("Outbound request refused: %s.", reason)
+    logger.warning("Outbound request refused: %s.", reason)
     return DestinationRefused(reason)
 
 
@@ -627,8 +600,6 @@ def request(
 ) -> OutboundResponse:
     """Send one request under the rules above and return the response.
 
-    A refusal is always logged here, even inside ``refusals_unlogged``.
-
     A 3xx response is returned with its status and headers, never
     followed, and its body is not read. A HEAD, 1xx, 204, or 304 response
     has no body. Raises ``DestinationRefused`` before
@@ -636,45 +607,39 @@ def request(
     total deadline), TLS, or connection error, ``ResponseTooLarge``, and
     ``ValueError`` (with fixed text) for a bad method or header.
     """
-    token = _REFUSALS_UNLOGGED.set(False)
+    if method not in ALLOWED_METHODS:
+        raise ValueError("Unsupported method for the outbound client.")
+    request_headers = _check_request_headers(headers)
+    destination = validate_url(url)
+    address = resolve(destination)[0]
+    request_headers["Host"] = destination.host_header
+    request_headers["Accept-Encoding"] = "identity"
+    is_literal = destination.ip_literal is not None
+    pool = urllib3.HTTPSConnectionPool(
+        host=str(address),
+        port=destination.port,
+        timeout=urllib3.Timeout(
+            connect=settings.OUTBOUND_HTTP_CONNECT_TIMEOUT_SECONDS,
+            read=settings.OUTBOUND_HTTP_READ_TIMEOUT_SECONDS,
+        ),
+        maxsize=1,
+        block=True,
+        retries=False,
+        cert_reqs="CERT_REQUIRED",
+        ca_certs=certifi.where(),
+        assert_hostname=destination.host,
+        server_hostname=None if is_literal else destination.host,
+    )
     try:
-        if method not in ALLOWED_METHODS:
-            raise ValueError("Unsupported method for the outbound client.")
-        request_headers = _check_request_headers(headers)
-        destination = validate_url(url)
-        address = resolve(destination)[0]
-        request_headers["Host"] = destination.host_header
-        request_headers["Accept-Encoding"] = "identity"
-        is_literal = destination.ip_literal is not None
-        pool = urllib3.HTTPSConnectionPool(
-            host=str(address),
-            port=destination.port,
-            timeout=urllib3.Timeout(
-                connect=settings.OUTBOUND_HTTP_CONNECT_TIMEOUT_SECONDS,
-                read=settings.OUTBOUND_HTTP_READ_TIMEOUT_SECONDS,
-            ),
-            maxsize=1,
-            block=True,
-            retries=False,
-            cert_reqs="CERT_REQUIRED",
-            ca_certs=certifi.where(),
-            assert_hostname=destination.host,
-            server_hostname=None if is_literal else destination.host,
-        )
-        try:
-            pool.ConnectionCls = _DeadlineHTTPSConnection
-            # The request's context variables are set in a copy of the
-            # caller's context, so nothing (a thread that cannot start, a
-            # Celery soft time limit mid-cleanup) can leave them set in the
-            # caller's: a leaked flag would drop every later urllib3 record.
-            context = contextvars.copy_context()
-            return context.run(
-                _guarded, pool, method, destination, request_headers, body
-            )
-        finally:
-            pool.close()
+        pool.ConnectionCls = _DeadlineHTTPSConnection
+        # The request's context variables are set in a copy of the
+        # caller's context, so nothing (a thread that cannot start, a
+        # Celery soft time limit mid-cleanup) can leave them set in the
+        # caller's: a leaked flag would drop every later urllib3 record.
+        context = contextvars.copy_context()
+        return context.run(_guarded, pool, method, destination, request_headers, body)
     finally:
-        _REFUSALS_UNLOGGED.reset(token)
+        pool.close()
 
 
 def _guarded(
