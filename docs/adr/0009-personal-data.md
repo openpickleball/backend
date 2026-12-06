@@ -11,6 +11,7 @@
 - Date: 2026-11-14
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: confirmed matches, rating history, and current ratings are always shown to signed-in Accounts, players aged 13 to 17 included; their other settings keep their defaults and locks, and partner sharing is unchanged)
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: no ranking lists men's or women's doubles any more, so no ranking shows gender divisions in bulk; `division_ranking_visibility` is deprecated)
+- Amended by: [ADR 0107](0107-profile-pictures-behind-a-setting.md) (#169: a player's profile picture is an identifying personal data field, shown to signed-in Accounts behind `picture_visibility`, never to partners, and never uploaded before 18)
 
 ## Context
 
