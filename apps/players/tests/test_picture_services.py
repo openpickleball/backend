@@ -471,7 +471,9 @@ def test_a_failed_delete_is_kept_and_retried(
         raise OSError("made-up storage failure")
 
     monkeypatch.setattr(pictures, "delete_objects", fail)
-    assert pictures.delete_removed() == 0
+    # Raised after the loop so the task retries; the row stays.
+    with pytest.raises(pictures.PictureStorageError):
+        pictures.delete_removed()
     row = PictureDeletion.objects.get()
     assert row.attempts == 1
 

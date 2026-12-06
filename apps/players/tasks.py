@@ -2,6 +2,8 @@
 old signup holds (issue #476, ADR 0094) and the deletion of removed
 profile pictures (#169, ADR 0107)."""
 
+import contextlib
+
 from celery import shared_task
 
 from apps.players import pictures
@@ -24,7 +26,7 @@ def sweep_signup_holds() -> int:
 
 @shared_task(
     name="apps.players.tasks.delete_removed_pictures",
-    autoretry_for=(OSError,),
+    autoretry_for=(pictures.PictureStorageError,),
     retry_backoff=True,
     retry_backoff_max=600,
     retry_jitter=True,
@@ -53,5 +55,7 @@ def sweep_profile_pictures() -> int:
     Beat runs it daily. Takes no arguments and returns only the count of
     unnamed pictures deleted. Safe to run twice.
     """
-    pictures.delete_removed()
+    # A failed row stays for the next run; the sweep still goes on.
+    with contextlib.suppress(pictures.PictureStorageError):
+        pictures.delete_removed()
     return pictures.sweep_unnamed()

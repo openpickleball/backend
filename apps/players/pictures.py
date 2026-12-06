@@ -42,6 +42,7 @@ import warnings
 from datetime import datetime, timedelta
 from typing import IO, TYPE_CHECKING, Final
 
+from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
 from django.core.files.base import ContentFile
@@ -273,6 +274,17 @@ def _encode(square: Image.Image, size: int) -> bytes:
 STORAGE_ALIAS: Final = "profile_pictures"
 PREFIX: Final = "pictures"
 _KEY: Final = re.compile(r"[0-9a-f]{32}")
+
+
+STORAGE_FAILED_MESSAGE: Final = "The picture storage is not available."
+
+
+class PictureStorageError(OSError):
+    """A picture storage call failed. Fixed text: a storage error's own
+    text (botocore's holds the object URL) never leaves this module."""
+
+    def __init__(self) -> None:
+        super().__init__(STORAGE_FAILED_MESSAGE)
 
 
 def picture_storage() -> Storage:
@@ -655,10 +667,13 @@ def delete_removed() -> int:
     """Delete the objects of every queued ``PictureDeletion``; how many.
 
     Each row goes once its objects are gone (a missing object counts as
-    gone). A row whose delete fails stays, with ``attempts`` raised, for
-    the next run. Safe to run twice. Logs counts and error classes only.
+    gone). A row whose delete fails stays, with ``attempts`` raised, and
+    after the loop ``PictureStorageError`` is raised so the task retries
+    with backoff. Celery's soft time limit is never caught. Safe to run
+    twice. Logs counts and error classes only.
     """
     deleted = 0
+    failed = 0
     for row_id in PictureDeletion.objects.order_by("pk").values_list("pk", flat=True):
         with transaction.atomic():
             row = (
@@ -670,9 +685,12 @@ def delete_removed() -> int:
                 continue
             try:
                 delete_objects(row.key)
+            except SoftTimeLimitExceeded:
+                raise
             except Exception as error:
                 row.attempts += 1
                 row.save(update_fields=["attempts"])
+                failed += 1
                 logger.warning(
                     "Could not delete a removed picture (%s).", type(error).__name__
                 )
@@ -681,6 +699,8 @@ def delete_removed() -> int:
             deleted += 1
     if deleted:
         logger.info("Deleted %s removed pictures.", deleted)
+    if failed:
+        raise PictureStorageError
     return deleted
 
 
