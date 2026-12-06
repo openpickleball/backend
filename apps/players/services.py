@@ -441,9 +441,11 @@ def update_privacy(
     ``PlayerPrivacy.FIELDS``, so a deprecated setting
     (``DEPRECATED_PRIVACY_SETTINGS``, ADR 0097, ADR 0103) is a ``ValueError``. A
     change to ``name_format`` follows ``_refuse_name_format``, and one to
-    ``search_visibility``, ``city_region_visibility``, or
-    ``ranking_visibility`` follows ``_refuse_widening_before_18`` (issue
-    #323, ADR 0097), all checked before anything is written. A
+    any setting in ``_WIDEN_FROM_18_MESSAGES`` (``search_visibility``,
+    ``city_region_visibility``, ``ranking_visibility``,
+    ``gender_division_visibility``, and ``picture_visibility``, issue #323,
+    ADR 0097, ADR 0107) follows ``_refuse_widening_before_18``, all
+    checked before anything is written. A
     ``name_format`` change rebuilds the display name from the stored first
     and last name in the same transaction (issue #354, ADR 0062). The
     Audit Event targets the Player, so it is one of the events about that

@@ -623,8 +623,10 @@ def clear_for_removal(player: Player) -> list[str]:
 
     Call inside the deletion's transaction, with the Player locked.
     Queues every stored object for deletion after commit and returns the
-    cleared field names (none when there was no picture or block). Records
-    nothing of its own: the deletion's event covers it.
+    cleared field names (``picture``, or none when there was no picture).
+    Records nothing of its own: the deletion's event covers it. A kept
+    Player keeps ``picture_upload_blocked``: a moderator's block is a
+    moderation record, not personal data.
     """
     cleared: list[str] = []
     if player.picture_key:
