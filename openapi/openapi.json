@@ -3181,6 +3181,34 @@
         "title": "MatchOut",
         "type": "object"
       },
+      "MatchRatingChangeOut": {
+        "description": "The change one match made to the viewer's own rating (issue #465).\n\nIt is the live update row of the viewer's rating history for that\nmatch, in ``singles`` or overall ``doubles``: the stored engine ``delta``\nand the row's ``provisional`` label, never computed here (hard rule 2).\nEvery rating is a demonstration rating while the engine is a\ndemonstration package.",
+        "properties": {
+          "delta": {
+            "description": "The change the match made to your rating, in singles or overall doubles, as the engine gave it: the delta your rating history shows for this match in that rating format.",
+            "title": "Delta",
+            "type": "number"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: every rating is a demonstration rating while the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "provisional": {
+            "description": "The provisional label of the rating this change produced, as your rating history shows it: true when that rating held live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay.",
+            "title": "Provisional",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "delta",
+          "provisional",
+          "demonstration"
+        ],
+        "title": "MatchRatingChangeOut",
+        "type": "object"
+      },
       "MatchStatus": {
         "description": "Where a Match is in confirmation.\n\nOnly ``record_match`` (the initial status) and the services in\n``apps.matches.workflow`` set it.",
         "enum": [
@@ -3339,6 +3367,148 @@
         ],
         "title": "MyDecision",
         "type": "string"
+      },
+      "MyMatchOut": {
+        "description": "A match you played in, with the change it made to your rating.\n\n``rating_change`` is the change your rating history shows for this\nmatch, in singles or in overall doubles, with the rating's provisional\nlabel and the demonstration label. It is null when the match did not\nchange your rating.",
+        "properties": {
+          "best_of": {
+            "$ref": "#/components/schemas/BestOf"
+          },
+          "club": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchClubOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "confirmed_by_team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamConfirmationsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchEventOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat"
+          },
+          "game_target": {
+            "$ref": "#/components/schemas/GameTarget"
+          },
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/GameOut"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "my_decision": {
+            "$ref": "#/components/schemas/MyDecision"
+          },
+          "my_team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Team"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "played_on": {
+            "format": "date",
+            "title": "Played On",
+            "type": "string"
+          },
+          "rating_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchRatingChangeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The change this match made to your rating: in singles for a singles match, and in overall doubles for every doubles match (plain, mixed, men's, or women's). It is the delta your rating history shows for this match's live update in that rating format, never worked out again. Null when the match does not count now (pending, disputed, voided, or on hold), and when no live update of your rating in that format names it: not applied yet, or rated only by a replay of the ledger, whose changes name no match. A doubles match whose live update changed your mixed, men's, or women's doubles rating but names no change in overall doubles shows null too."
+          },
+          "scoring_type": {
+            "$ref": "#/components/schemas/ScoringType"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MatchStatus"
+          },
+          "team_a": {
+            "items": {
+              "$ref": "#/components/schemas/ParticipantOut"
+            },
+            "title": "Team A",
+            "type": "array"
+          },
+          "team_b": {
+            "items": {
+              "$ref": "#/components/schemas/ParticipantOut"
+            },
+            "title": "Team B",
+            "type": "array"
+          },
+          "viewer_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MyMatchState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The match's one state from your side, null when you did not play in it. When the match is in several states, the first of these wins: voided, disputed, needs-you (pending and nobody on your team has confirmed it, or held as a possible duplicate and nobody on your team has vouched for it), on-hold (held, and your team has vouched or cannot vouch), waiting (pending, your team confirmed it, the other team has not), confirmed. list_my_matches' show filter lists a match only under this value."
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "format",
+          "played_on",
+          "best_of",
+          "scoring_type",
+          "game_target",
+          "team_a",
+          "team_b",
+          "games",
+          "my_team",
+          "my_decision",
+          "confirmed_by_team",
+          "event",
+          "club",
+          "created_at",
+          "viewer_state",
+          "rating_change"
+        ],
+        "title": "MyMatchOut",
+        "type": "object"
       },
       "MyMatchState": {
         "description": "A state of a match you played in, as you see it. A match can meet\nthe conditions of more than one, such as a held confirmed match, but\nhas one state: the first in this order whose conditions it meets:\nvoided, disputed, needs-you, on-hold, waiting, confirmed.",
@@ -4157,6 +4327,27 @@
           "count"
         ],
         "title": "PagedMatchOut",
+        "type": "object"
+      },
+      "PagedMyMatchOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MyMatchOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "count"
+        ],
+        "title": "PagedMyMatchOut",
         "type": "object"
       },
       "PagedPartnerApplicationOut": {
@@ -9909,7 +10100,7 @@
     },
     "/api/v1/me/matches": {
       "get": {
-        "description": "The matches you played in, newest first, filtered by state.\n\nWithout show, every match you played in is listed, whatever its\nstatus. Each show value lists the matches whose viewer_state is that\nvalue, so a filter lists exactly the matches with that tag. A match\ncan meet more than one of these, and then its viewer_state is the\nfirst it meets, in this order:\n\n- voided: the match is voided.\n- disputed: the match is disputed.\n- needs-you: you have something to do. The match is pending and\n  nobody on your team has confirmed it yet, or it is held as a\n  possible duplicate and nobody on your team has vouched for it. Only\n  a match with no Event and no Club, or one recorded during its\n  organizer's trial, is ever held for you to vouch for.\n- on-hold: a possible duplicate hold keeps the match from counting,\n  and your team has vouched for it or cannot vouch for it.\n- waiting: the match is pending, your team has confirmed it, and the\n  other team has not yet.\n- confirmed: the match is confirmed.\n\nRepeat show to combine values: a match with any of them is listed.\nEvery value together lists every match you played in, each once, and\ncount is the number of matches listed. An unknown value gets a 422. Only matches you\nplayed in are listed. An Account with no player gets an empty page.",
+        "description": "The matches you played in, newest first, filtered by state.\n\nWithout show, every match you played in is listed, whatever its\nstatus. Each show value lists the matches whose viewer_state is that\nvalue, so a filter lists exactly the matches with that tag. A match\ncan meet more than one of these, and then its viewer_state is the\nfirst it meets, in this order:\n\n- voided: the match is voided.\n- disputed: the match is disputed.\n- needs-you: you have something to do. The match is pending and\n  nobody on your team has confirmed it yet, or it is held as a\n  possible duplicate and nobody on your team has vouched for it. Only\n  a match with no Event and no Club, or one recorded during its\n  organizer's trial, is ever held for you to vouch for.\n- on-hold: a possible duplicate hold keeps the match from counting,\n  and your team has vouched for it or cannot vouch for it.\n- waiting: the match is pending, your team has confirmed it, and the\n  other team has not yet.\n- confirmed: the match is confirmed.\n\nRepeat show to combine values: a match with any of them is listed.\nEvery value together lists every match you played in, each once, and\ncount is the number of matches listed. An unknown value gets a 422. Only matches you\nplayed in are listed. An Account with no player gets an empty page.\n\nEach match carries rating_change: the change it made to your rating in\nsingles for a singles match and in overall doubles for every doubles\nmatch (plain, mixed, men's, or women's), exactly the delta your rating\nhistory shows for this match in that format, with the rating's\nprovisional label and the demonstration\nlabel. Every rating is a demonstration rating while the engine is a\ndemonstration package. It is null when the match does not count now\n(pending, disputed, voided, or on hold) and when no live update of\nyour rating names it (not applied yet, or rated only by a replay).",
         "operationId": "list_my_matches",
         "parameters": [
           {
@@ -9966,7 +10157,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagedMatchOut"
+                  "$ref": "#/components/schemas/PagedMyMatchOut"
                 }
               }
             },

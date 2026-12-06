@@ -70,6 +70,12 @@ one ``viewer_state`` it is (#445), several values combine as "any of",
 and each match is listed once (``workflow.my_matches``, in SQL, with no
 check per row). It reads only
 the Account's own Player, so it shows nothing its own history does not.
+Each of its items (``MyMatchOut``, #465, ADR 0101) carries
+``rating_change``: the delta and provisional label of the Player's own
+live update row for that match in singles or overall doubles, read from the
+stored rating history in one query per page
+(``apps.ratings.match_changes``), and null when the match does not count
+now or no live update of theirs names it.
 
 Each service runs in its own transaction, never inside another one: their
 advisory locks last until the outermost transaction ends. The one
@@ -172,6 +178,7 @@ from apps.matches.models import (
     MatchStatus,
     ResultsFile,
 )
+from apps.matches.my_matches import MyMatchOut, MyMatchPagination
 from apps.matches.pagination import HoldPagination, MatchHistoryPagination
 from apps.matches.partner_reads import (
     EXTERNAL_ID_FILTER_ID_LENGTH,
@@ -850,10 +857,10 @@ class MyMatchesQuery(Schema):
 
 @me_router.get(
     "/matches",
-    response={200: list[MatchOut]},
+    response={200: list[MyMatchOut]},
     operation_id="list_my_matches",
 )
-@paginate(MatchHistoryPagination)
+@paginate(MyMatchPagination)
 def list_my_matches(
     request: HttpRequest, filters: Query[MyMatchesQuery]
 ) -> QuerySet[Match]:
@@ -882,6 +889,16 @@ def list_my_matches(
     Every value together lists every match you played in, each once, and
     count is the number of matches listed. An unknown value gets a 422. Only matches you
     played in are listed. An Account with no player gets an empty page.
+
+    Each match carries rating_change: the change it made to your rating in
+    singles for a singles match and in overall doubles for every doubles
+    match (plain, mixed, men's, or women's), exactly the delta your rating
+    history shows for this match in that format, with the rating's
+    provisional label and the demonstration
+    label. Every rating is a demonstration rating while the engine is a
+    demonstration package. It is null when the match does not count now
+    (pending, disputed, voided, or on hold) and when no live update of
+    your rating names it (not applied yet, or rated only by a replay).
     """
     viewer = request_account(request)
     player = Player.objects.filter(account=viewer).first()
