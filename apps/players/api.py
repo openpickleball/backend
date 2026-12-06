@@ -84,6 +84,7 @@ from django.db.models import Case, IntegerField, Q, QuerySet, Value, When
 from django.db.models.functions import Lower
 from django.http import Http404, HttpRequest, HttpResponse
 from django.utils.crypto import constant_time_compare
+from django.utils.http import parse_etags
 from ninja import Field, File, Query, Router, Schema, Status, UploadedFile
 from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
@@ -1081,7 +1082,7 @@ def get_player_picture(
         raise Http404
     etag = f'"{player.picture_version}-{size}"'
     headers = {"Cache-Control": _PICTURE_CACHE_CONTROL, "ETag": etag}
-    if etag in _if_none_match(request):
+    if _matches_etag(request, etag):
         response = HttpResponse(status=304)
     else:
         try:
@@ -1097,9 +1098,17 @@ def get_player_picture(
     return response
 
 
-def _if_none_match(request: HttpRequest) -> set[str]:
-    raw = request.headers.get("If-None-Match", "")
-    return {part.strip() for part in raw.split(",") if part.strip()}
+def _matches_etag(request: HttpRequest, etag: str) -> bool:
+    """Whether ``If-None-Match`` names ``etag``, by weak comparison over
+    the whole list (RFC 9110 13.1.2), or is ``*``."""
+    tags = parse_etags(request.headers.get("If-None-Match", ""))
+    if "*" in tags:
+        return True
+
+    def opaque(tag: str) -> str:
+        return tag.removeprefix("W/")
+
+    return opaque(etag) in {opaque(tag) for tag in tags}
 
 
 @router.post(
