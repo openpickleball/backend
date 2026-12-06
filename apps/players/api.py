@@ -74,15 +74,18 @@ Account that played none of the matches, through the same code
 
 import contextlib
 import unicodedata
-from typing import TYPE_CHECKING, Annotated, ClassVar
+from typing import TYPE_CHECKING, Annotated, ClassVar, Literal
 
+from django.conf import settings
 from django.contrib.sessions.backends.base import SessionBase, UpdateError
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Case, IntegerField, Q, QuerySet, Value, When
 from django.db.models.functions import Lower
-from django.http import Http404, HttpRequest
-from ninja import Field, Query, Router, Schema, Status
+from django.http import Http404, HttpRequest, HttpResponse
+from django.utils.crypto import constant_time_compare
+from django.utils.http import parse_etags
+from ninja import Field, File, Query, Router, Schema, Status, UploadedFile
 from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
 from ninja.pagination import paginate
@@ -100,16 +103,21 @@ from apps.matches.pagination import (
     MatchHistoryPagination,
 )
 from apps.matches.schemas import MatchOut, with_match_details
+from apps.players import pictures
 from apps.players.models import (
     BIRTH_FIELDS,
     FUTURE_BIRTH_MONTH_MESSAGE,
     UNDER_MINIMUM_AGE_MESSAGE,
+    PictureReportReason,
     Player,
     Visibility,
 )
+from apps.players.picture_reports import ReportExists, ReportRefused, report_picture
 from apps.players.preview import VIEW_AS_DESCRIPTION, ViewAs, read_viewer
 from apps.players.schemas import (
     MyPlayerOut,
+    PictureReportIn,
+    PictureReportOut,
     PlayerCreateIn,
     PlayerProfileOut,
     PlayerUpdateIn,
@@ -142,6 +150,7 @@ from apps.ratings.schemas import RatingOut, rating_out
 from apps.ratings.stats import SHARED_KEYS
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import account_auth, auth_session
+from config.conflicts import Conflict, ConflictCode, conflict_responses
 from config.throttling import (
     DAY,
     MINUTE,
@@ -920,3 +929,232 @@ def update_my_player(request: HttpRequest, payload: PlayerUpdateIn) -> MyPlayerO
         raise Http404 from None
     player = _own_player(account)
     return my_player_out(player, player.privacy)
+
+
+# Profile pictures (#169, ADR 0107).
+
+PictureSize = Literal["128", "512"]
+PICTURE_REPORT_EXISTS_MESSAGE = "You already have an open report on this picture."
+_PICTURE_CACHE_CONTROL = "private, no-cache"
+_WEBP_RESPONSE = {
+    "responses": {
+        200: {
+            "description": "The picture, a square WebP image.",
+            "content": {
+                "image/webp": {"schema": {"type": "string", "format": "binary"}}
+            },
+        }
+    }
+}
+
+
+class ProfilePictureThrottle(FixedWindowThrottle):
+    """Per-Account picture uploads per day, from
+    ``API_PROFILE_PICTURE_THROTTLE_PER_DAY``.
+
+    One day window, counted by the Account's primary key, never its
+    email. The rate is read on each request.
+    """
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return account_bucket(request)
+
+    def limits(self) -> Windows:
+        return (("day", settings.API_PROFILE_PICTURE_THROTTLE_PER_DAY, DAY),)
+
+
+class PictureReportThrottle(FixedWindowThrottle):
+    """Per-Account picture reports per day, from
+    ``API_PICTURE_REPORT_THROTTLE_PER_DAY``."""
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return account_bucket(request)
+
+    def limits(self) -> Windows:
+        return (("day", settings.API_PICTURE_REPORT_THROTTLE_PER_DAY, DAY),)
+
+
+@me_router.post(
+    "/player/picture",
+    response={
+        200: MyPlayerOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        413: ErrorResponse,
+        503: ErrorResponse,
+    },
+    operation_id="upload_my_player_picture",
+    throttle=ProfilePictureThrottle("profile_picture"),
+)
+def upload_my_player_picture(
+    request: HttpRequest, file: File[UploadedFile]
+) -> MyPlayerOut:
+    """Set the signed-in Account's own profile picture, replacing any.
+
+    ``file`` is a JPEG, PNG, or WebP picture of one frame, at most 5 MiB
+    and 25 megapixels; anything else gets 422, and a larger body 413.
+    OPEN stores it as two square WebP sizes with no metadata (no location
+    or camera details), never the file as sent. 403 while pictures are
+    off, while the player is 13 to 17 or their birth year and month are
+    not known, and after a moderator blocked uploads
+    (``picture_upload_allowed`` is false then). 404 when the Account has
+    no Player. 503 when the picture storage fails; nothing is kept then.
+    Limited per Account to a few uploads a day; past that the answer is
+    429 with a Retry-After header.
+    """
+    account = request_account(request)
+    player = _own_player(account)
+    refusal = pictures.upload_refusal(player)
+    if refusal is not None:
+        raise HttpError(403, refusal)
+    try:
+        pictures.set_picture(player=player, actor=account, file=file)
+    except pictures.PictureTooLarge:
+        raise HttpError(413, pictures.PICTURE_TOO_LARGE_MESSAGE) from None
+    except pictures.PictureRefused:
+        raise NinjaValidationError(
+            [
+                {
+                    "loc": ("file", "file"),
+                    "type": "invalid",
+                    "msg": pictures.NOT_A_PICTURE_MESSAGE,
+                }
+            ]
+        ) from None
+    except (pictures.PicturesDisabled, pictures.UploadNotAllowed) as error:
+        raise HttpError(403, str(error)) from None
+    except pictures.PictureStorageError:
+        raise HttpError(503, pictures.STORAGE_FAILED_MESSAGE) from None
+    except NotOwnPlayer:
+        raise Http404 from None
+    player = _own_player(account)
+    return my_player_out(player, player.privacy)
+
+
+@me_router.delete(
+    "/player/picture",
+    response={204: None, 404: ErrorResponse},
+    operation_id="delete_my_player_picture",
+)
+def delete_my_player_picture(request: HttpRequest) -> Status[None]:
+    """Remove the signed-in Account's own profile picture.
+
+    204 whether or not there was one. Works while pictures are off too.
+    The stored picture is deleted. 404 when the Account has no Player.
+    """
+    account = request_account(request)
+    player = _own_player(account)
+    try:
+        pictures.remove_picture(player=player, actor=account)
+    except NotOwnPlayer:
+        raise Http404 from None
+    return Status(204, None)
+
+
+@router.get(
+    "/{code}/picture/{version}/{size}",
+    response={304: None, 404: ErrorResponse, 503: ErrorResponse},
+    operation_id="get_player_picture",
+    openapi_extra=_WEBP_RESPONSE,
+)
+def get_player_picture(
+    request: HttpRequest, code: PlayerCode, version: str, size: PictureSize
+) -> HttpResponse:
+    """One size of a player's profile picture, as WebP.
+
+    Use the URLs in a profile's ``picture``. The same 404 answers an
+    unknown player, a version that is not the current picture's (replaced
+    or removed), a picture the player's privacy settings hide from the
+    viewer, an inactive player, and pictures being off. The answer may be
+    kept only by the viewer's own browser, which must check it again each
+    time: send its ETag back in ``If-None-Match`` to get 304. 503 when
+    the picture storage fails.
+    """
+    viewer = request_account(request)
+    player = get_by_public_code(
+        Player.objects.select_related("account", "privacy"), code
+    )
+    if (
+        not player.picture_version
+        or not constant_time_compare(version, player.picture_version)
+        or not pictures.picture_shown_to(player, viewer)
+    ):
+        raise Http404
+    etag = f'"{player.picture_version}-{size}"'
+    headers = {"Cache-Control": _PICTURE_CACHE_CONTROL, "ETag": etag}
+    if _matches_etag(request, etag):
+        response = HttpResponse(status=304)
+    else:
+        try:
+            data = pictures.read_object(player.picture_key, int(size))
+        except FileNotFoundError:
+            raise Http404 from None
+        except pictures.PictureStorageError:
+            raise HttpError(503, pictures.STORAGE_FAILED_MESSAGE) from None
+        response = HttpResponse(data, content_type=pictures.CONTENT_TYPE)
+    for name, value in headers.items():
+        response[name] = value
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+def _matches_etag(request: HttpRequest, etag: str) -> bool:
+    """Whether ``If-None-Match`` names ``etag``, by weak comparison over
+    the whole list (RFC 9110 13.1.2), or is ``*``."""
+    tags = parse_etags(request.headers.get("If-None-Match", ""))
+    if "*" in tags:
+        return True
+
+    def opaque(tag: str) -> str:
+        return tag.removeprefix("W/")
+
+    return opaque(etag) in {opaque(tag) for tag in tags}
+
+
+@router.post(
+    "/{code}/picture/reports",
+    response={
+        201: PictureReportOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+    },
+    operation_id="report_player_picture",
+    openapi_extra=conflict_responses(ConflictCode.PICTURE_REPORT_EXISTS),
+    throttle=PictureReportThrottle("picture_report"),
+)
+def report_player_picture(
+    request: HttpRequest, code: PlayerCode, payload: PictureReportIn
+) -> Status[PictureReportOut]:
+    """Report a player's profile picture to OPEN Moderators.
+
+    For a signed-in Account with a Player, about a picture it can see now.
+    The same 404 answers an unknown player, one with no picture or one
+    hidden from the Account, the Account's own picture, and an Account
+    with no Player. 409 while the Account's earlier report on this
+    player's picture is open. 403 while pictures are off. Limited per
+    Account to a few reports a day; past that the answer is 429 with a
+    Retry-After header. The player never learns who reported them.
+    """
+    account = request_account(request)
+    player = get_by_public_code(Player.objects.only("pk"), code)
+    try:
+        report = report_picture(
+            player.pk, actor=account, reason=PictureReportReason(payload.reason)
+        )
+    except pictures.PicturesDisabled as error:
+        raise HttpError(403, str(error)) from None
+    except ReportRefused:
+        raise Http404 from None
+    except ReportExists:
+        raise Conflict(
+            ConflictCode.PICTURE_REPORT_EXISTS, PICTURE_REPORT_EXISTS_MESSAGE
+        ) from None
+    return Status(
+        201,
+        PictureReportOut(
+            player=code,
+            reason=PictureReportReason(report.reason),
+            created_at=report.created_at,
+        ),
+    )

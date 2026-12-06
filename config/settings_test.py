@@ -43,7 +43,11 @@ CELERY_BROKER_TRANSPORT = _test_runner._TEST_OVERRIDES["CELERY_BROKER_TRANSPORT"
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    # Profile pictures in memory (#169): no Space, credential, or disk.
+    "profile_pictures": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
 }
+# Off whatever .env says: tests turn it on where they need it.
+PROFILE_PICTURES_ENABLED = False
 
 # Settings hash passwords with Django's default, PBKDF2, at production
 # strength: about 80 ms per hash, which made hashing most of the run time.

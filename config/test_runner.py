@@ -65,7 +65,11 @@ _TEST_OVERRIDES: dict[str, Any] = {
         "staticfiles": {
             "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"
         },
+        # Profile pictures in memory (#169): no Space, credential, or disk.
+        "profile_pictures": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
     },
+    # Off whatever .env says: tests turn it on where they need it.
+    "PROFILE_PICTURES_ENABLED": False,
     "PASSWORD_HASHERS": [
         "django.contrib.auth.hashers.MD5PasswordHasher",
         *global_settings.PASSWORD_HASHERS,

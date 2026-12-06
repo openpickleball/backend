@@ -515,6 +515,13 @@
             "title": "Partner Applications",
             "type": "array"
           },
+          "picture_reports": {
+            "items": {
+              "$ref": "#/components/schemas/ExportPictureReportOut"
+            },
+            "title": "Picture Reports",
+            "type": "array"
+          },
           "platform_player_links": {
             "items": {
               "$ref": "#/components/schemas/ExportPlatformPlayerLinkOut"
@@ -531,6 +538,17 @@
                 "type": "null"
               }
             ]
+          },
+          "profile_picture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportProfilePictureOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's own profile picture, while they have one; null otherwise."
           },
           "push_subscriptions": {
             "items": {
@@ -605,6 +623,7 @@
           "mfa_methods",
           "agreements",
           "profile",
+          "profile_picture",
           "signup_hold",
           "matches",
           "confirmations",
@@ -616,6 +635,7 @@
           "organizer_memberships",
           "club_roles",
           "organizer_reports",
+          "picture_reports",
           "organizer_verification_requests",
           "partner_applications",
           "platform_player_links",
@@ -1722,6 +1742,44 @@
         "title": "ExportPartnerApplicationOut",
         "type": "object"
       },
+      "ExportPictureReportOut": {
+        "description": "A Picture Report the Account filed (#169, ADR 0107).",
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "player": {
+            "description": "The reported Player's OPEN Code.",
+            "title": "Player",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/PictureReportReason"
+          }
+        },
+        "required": [
+          "player",
+          "reason",
+          "created_at",
+          "closed_at"
+        ],
+        "title": "ExportPictureReportOut",
+        "type": "object"
+      },
       "ExportPlatformPlayerLinkOut": {
         "description": "A Partner Application's own player ID for the Account's Player\n(#82): confirmed or not, and who made it, as an Organizer's OPEN Code.\nNever the Account that confirmed it.",
         "properties": {
@@ -1777,6 +1835,34 @@
           "created_at"
         ],
         "title": "ExportPlatformPlayerLinkOut",
+        "type": "object"
+      },
+      "ExportProfilePictureOut": {
+        "description": "The player's own profile picture (#169, ADR 0107): its 512 pixel\nsquare, as stored, base64 encoded.",
+        "properties": {
+          "content_type": {
+            "const": "image/webp",
+            "title": "Content Type",
+            "type": "string"
+          },
+          "data": {
+            "description": "The image bytes, base64 encoded.",
+            "title": "Data",
+            "type": "string"
+          },
+          "size": {
+            "const": 512,
+            "description": "Its width and height in pixels.",
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "content_type",
+          "size",
+          "data"
+        ],
+        "title": "ExportProfilePictureOut",
         "type": "object"
       },
       "ExportPushSubscriptionOut": {
@@ -3610,8 +3696,24 @@
             "type": "string"
           },
           "name_format_locked": {
-            "description": "True while the player is 13 to 17: privacy.name_format cannot be changed to full, and privacy.city_region_visibility, privacy.search_visibility, and privacy.ranking_visibility cannot be changed to signed_in. Judged at the time of the request, so the app never works out an age.",
+            "description": "True while the player is 13 to 17: privacy.name_format cannot be changed to full, and privacy.city_region_visibility, privacy.search_visibility, privacy.ranking_visibility, privacy.gender_division_visibility, and privacy.picture_visibility cannot be changed to signed_in. Judged at the time of the request, so the app never works out an age.",
             "title": "Name Format Locked",
+            "type": "boolean"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlayerPictureOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's own profile picture; null when they have none or pictures are off."
+          },
+          "picture_upload_allowed": {
+            "description": "Whether the player may upload a profile picture now (POST /api/v1/me/player/picture): false while pictures are off, while the player is 13 to 17 or their birth year and month are not known, and after a moderator blocked uploads. Judged at the time of the request, so the app never works out an age.",
+            "title": "Picture Upload Allowed",
             "type": "boolean"
           },
           "privacy": {
@@ -3635,7 +3737,9 @@
           "region",
           "home_club",
           "privacy",
-          "name_format_locked"
+          "name_format_locked",
+          "picture",
+          "picture_upload_allowed"
         ],
         "title": "MyPlayerOut",
         "type": "object"
@@ -5422,6 +5526,55 @@
         "title": "PartnerRecordOut",
         "type": "object"
       },
+      "PictureReportIn": {
+        "additionalProperties": false,
+        "description": "A report of a player's profile picture to OPEN Moderators.\n\n``reason`` is one of the listed reasons. There is no free text.",
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/PictureReportReason"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "PictureReportIn",
+        "type": "object"
+      },
+      "PictureReportOut": {
+        "description": "The report just made: the player's OPEN Code, the reason, and when\nit was made. It never names the reporter.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "player": {
+            "title": "Player",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/PictureReportReason"
+          }
+        },
+        "required": [
+          "player",
+          "reason",
+          "created_at"
+        ],
+        "title": "PictureReportOut",
+        "type": "object"
+      },
+      "PictureReportReason": {
+        "description": "Why an Account reports a player's profile picture (#169, ADR 0107).\n\nNo free text: a report holds one of these and nothing the reporter\nwrote (ADR 0037's pattern).",
+        "enum": [
+          "sexual_content",
+          "violence_or_hate",
+          "not_this_player",
+          "other"
+        ],
+        "title": "PictureReportReason",
+        "type": "string"
+      },
       "PlatformPlayerLinkConfirmIn": {
         "description": "Names one of the Organizer's links to confirm: the application's\n``client_id`` and the platform player ID the member checked. The\nPlayer is in the path. A link with another ID is not confirmed.",
         "properties": {
@@ -5665,6 +5818,27 @@
         "title": "PlayerPartnerStatsOut",
         "type": "object"
       },
+      "PlayerPictureOut": {
+        "description": "A player's profile picture: the URLs of its two sizes, square WebP.\n\nEach URL is an API route that needs sign-in and changes with every\nnew picture. It answers 404 once the picture is replaced or removed,\nor hidden from the viewer.",
+        "properties": {
+          "large": {
+            "description": "The 512 pixel picture.",
+            "title": "Large",
+            "type": "string"
+          },
+          "small": {
+            "description": "The 128 pixel picture.",
+            "title": "Small",
+            "type": "string"
+          }
+        },
+        "required": [
+          "small",
+          "large"
+        ],
+        "title": "PlayerPictureOut",
+        "type": "object"
+      },
       "PlayerProfileOut": {
         "description": "A player as another signed-in Account sees them.\n\n``city`` and ``region`` are null when the player's\n``city_region_visibility`` hides them from the viewer, and when they\nare empty, so the answer never tells the two apart. ``home_club`` is\nnull when the player's ``home_club_visibility`` hides it from the\nviewer, and when the player has none, alike (issue #157).\n``gender_division`` and ``age_group`` (issue #404) are null when their\nsettings hide them from the viewer, and when the birth year and month\nor the gender division were removed, alike; ``age_group`` is null too\nbefore 19.",
         "properties": {
@@ -5722,6 +5896,17 @@
             ],
             "description": "The Club the player says they play at, while their privacy settings let the viewer see it; null otherwise and when they have none. The player's match history still names each match's Club."
           },
+          "picture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlayerPictureOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's profile picture, while their privacy settings let the viewer see it; null otherwise and when they have none."
+          },
           "region": {
             "anyOf": [
               {
@@ -5741,7 +5926,8 @@
           "region",
           "home_club",
           "age_group",
-          "gender_division"
+          "gender_division",
+          "picture"
         ],
         "title": "PlayerProfileOut",
         "type": "object"
@@ -6104,6 +6290,17 @@
             ],
             "description": "How the display name shows the last name: full (\"First Last\") or first_last_initial (\"First L.\"), built from the first and last name given at signup. An adult starts with full, a player aged 13 to 17 with first_last_initial. Changing it rebuilds the display name. Only the player can change it, and not to full while name_format_locked is true (the player is 13 to 17). Nothing changes it at 18. Sending the stored value is always accepted."
           },
+          "picture_visibility": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Visibility"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who sees the player's profile picture: signed_in for every signed-in player, private for only the player. An adult starts with signed_in, a player aged 13 to 17 with private. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
+          },
           "ranking_visibility": {
             "anyOf": [
               {
@@ -6167,6 +6364,10 @@
             "$ref": "#/components/schemas/NameFormat",
             "description": "How the display name shows the last name: full (\"First Last\") or first_last_initial (\"First L.\"), built from the first and last name given at signup. An adult starts with full, a player aged 13 to 17 with first_last_initial. Changing it rebuilds the display name. Only the player can change it, and not to full while name_format_locked is true (the player is 13 to 17). Nothing changes it at 18. Sending the stored value is always accepted."
           },
+          "picture_visibility": {
+            "$ref": "#/components/schemas/Visibility",
+            "description": "Who sees the player's profile picture: signed_in for every signed-in player, private for only the player. An adult starts with signed_in, a player aged 13 to 17 with private. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
+          },
           "ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
             "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
@@ -6188,6 +6389,7 @@
           "search_visibility",
           "ranking_visibility",
           "area_ranking_visibility",
+          "picture_visibility",
           "name_format"
         ],
         "title": "PrivacyOut",
@@ -11841,6 +12043,208 @@
         ]
       }
     },
+    "/api/v1/me/player/picture": {
+      "delete": {
+        "description": "Remove the signed-in Account's own profile picture.\n\n204 whether or not there was one. Works while pictures are off too.\nThe stored picture is deleted. 404 when the Account has no Player.",
+        "operationId": "delete_my_player_picture",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Delete My Player Picture",
+        "tags": [
+          "players"
+        ]
+      },
+      "post": {
+        "description": "Set the signed-in Account's own profile picture, replacing any.\n\n``file`` is a JPEG, PNG, or WebP picture of one frame, at most 5 MiB\nand 25 megapixels; anything else gets 422, and a larger body 413.\nOPEN stores it as two square WebP sizes with no metadata (no location\nor camera details), never the file as sent. 403 while pictures are\noff, while the player is 13 to 17 or their birth year and month are\nnot known, and after a moderator blocked uploads\n(``picture_upload_allowed`` is false then). 404 when the Account has\nno Player. 503 when the picture storage fails; nothing is kept then.\nLimited per Account to a few uploads a day; past that the answer is\n429 with a Retry-After header.",
+        "operationId": "upload_my_player_picture",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "title": "File",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "title": "FileParams",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyPlayerOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Upload My Player Picture",
+        "tags": [
+          "players"
+        ]
+      }
+    },
     "/api/v1/me/push-subscriptions": {
       "delete": {
         "description": "Turn off push notifications on this device.\n\nSend the endpoint the browser subscribed with. Answers 204 whether or\nnot this Account had a subscription for it.",
@@ -16915,6 +17319,285 @@
           }
         ],
         "summary": "List Player Matches",
+        "tags": [
+          "players"
+        ]
+      }
+    },
+    "/api/v1/players/{code}/picture/reports": {
+      "post": {
+        "description": "Report a player's profile picture to OPEN Moderators.\n\nFor a signed-in Account with a Player, about a picture it can see now.\nThe same 404 answers an unknown player, one with no picture or one\nhidden from the Account, the Account's own picture, and an Account\nwith no Player. 409 while the Account's earlier report on this\nplayer's picture is open. 403 while pictures are off. Limited per\nAccount to a few reports a day; past that the answer is 429 with a\nRetry-After header. The player never learns who reported them.",
+        "operationId": "report_player_picture",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "P-7K3M-QX9H"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "P-7K3M-QX9H"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PictureReportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureReportOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `picture_report_exists`: your earlier report on this player's picture is open.",
+            "x-error-codes": [
+              "picture_report_exists"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Report Player Picture",
+        "tags": [
+          "players"
+        ]
+      }
+    },
+    "/api/v1/players/{code}/picture/{version}/{size}": {
+      "get": {
+        "description": "One size of a player's profile picture, as WebP.\n\nUse the URLs in a profile's ``picture``. The same 404 answers an\nunknown player, a version that is not the current picture's (replaced\nor removed), a picture the player's privacy settings hide from the\nviewer, an inactive player, and pictures being off. The answer may be\nkept only by the viewer's own browser, which must check it again each\ntime: send its ETag back in ``If-None-Match`` to get 304. 503 when\nthe picture storage fails.",
+        "operationId": "get_player_picture",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "P-7K3M-QX9H"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a player. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "P-7K3M-QX9H"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "size",
+            "required": true,
+            "schema": {
+              "enum": [
+                "128",
+                "512"
+              ],
+              "title": "Size",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The picture, a square WebP image."
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Player Picture",
         "tags": [
           "players"
         ]

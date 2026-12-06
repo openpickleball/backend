@@ -11,6 +11,7 @@ is a band computed here from the birth year and month (issue #404), so the
 age never leaves the server.
 """
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Annotated
 
 from ninja import Field, Schema
@@ -24,9 +25,17 @@ from apps.players.models import (
     SET_ONCE_CODE,
     SET_ONCE_MESSAGES,
     NameFormat,
+    PictureReportReason,
     Player,
     PlayerPrivacy,
     Visibility,
+)
+from apps.players.pictures import (
+    SIZES,
+    may_upload,
+    picture_shown_to,
+    picture_url,
+    pictures_enabled,
 )
 from apps.players.services import is_name_format_locked
 
@@ -154,6 +163,16 @@ _AREA_RANKING_VISIBILITY = (
 )
 
 
+_PICTURE_VISIBILITY = (
+    "Who sees the player's profile picture: signed_in for every signed-in "
+    "player, private for only the player. An adult starts with signed_in, "
+    "a player aged 13 to 17 with private. Only the player can change it, "
+    "and not to signed_in while name_format_locked is true (the player is "
+    "13 to 17). Changing it to private and sending the stored value are "
+    "always accepted."
+)
+
+
 _NAME_FORMAT = (
     'How the display name shows the last name: full ("First Last") or '
     'first_last_initial ("First L."), built from the first and last name '
@@ -193,6 +212,7 @@ class PrivacyIn(Schema):
     area_ranking_visibility: Visibility | None = Field(
         None, description=_AREA_RANKING_VISIBILITY
     )
+    picture_visibility: Visibility | None = Field(None, description=_PICTURE_VISIBILITY)
     name_format: NameFormat | None = Field(None, description=_NAME_FORMAT)
 
 
@@ -265,14 +285,53 @@ class PrivacyOut(Schema):
     search_visibility: Visibility = Field(description=_SEARCH_VISIBILITY)
     ranking_visibility: Visibility = Field(description=_RANKING_VISIBILITY)
     area_ranking_visibility: Visibility = Field(description=_AREA_RANKING_VISIBILITY)
+    picture_visibility: Visibility = Field(description=_PICTURE_VISIBILITY)
     name_format: NameFormat = Field(description=_NAME_FORMAT)
 
 
 _NAME_FORMAT_LOCKED = (
     "True while the player is 13 to 17: privacy.name_format cannot be changed "
     "to full, and privacy.city_region_visibility, privacy.search_visibility, "
-    "and privacy.ranking_visibility cannot be changed to signed_in. Judged "
+    "privacy.ranking_visibility, privacy.gender_division_visibility, and "
+    "privacy.picture_visibility cannot be changed to signed_in. Judged "
     "at the time of the request, so the app never works out an age."
+)
+
+
+class PlayerPictureOut(Schema):
+    """A player's profile picture: the URLs of its two sizes, square WebP.
+
+    Each URL is an API route that needs sign-in and changes with every
+    new picture. It answers 404 once the picture is replaced or removed,
+    or hidden from the viewer.
+    """
+
+    small: str = Field(description="The 128 pixel picture.")
+    large: str = Field(description="The 512 pixel picture.")
+
+
+def picture_out(player: Player, viewer: "_User | None") -> PlayerPictureOut | None:
+    """``player``'s picture URLs when ``viewer`` may see it, else None.
+
+    Load ``player`` with its ``privacy`` and ``account``.
+    """
+    if not picture_shown_to(player, viewer):
+        return None
+    return PlayerPictureOut(
+        small=picture_url(player, SIZES[0]), large=picture_url(player, SIZES[1])
+    )
+
+
+_PICTURE_OUT = (
+    "The player's profile picture, while their privacy settings let the "
+    "viewer see it; null otherwise and when they have none."
+)
+_PICTURE_UPLOAD_ALLOWED = (
+    "Whether the player may upload a profile picture now "
+    "(POST /api/v1/me/player/picture): false while pictures are off, while "
+    "the player is 13 to 17 or their birth year and month are not known, "
+    "and after a moderator blocked uploads. Judged at the time of the "
+    "request, so the app never works out an age."
 )
 
 
@@ -331,6 +390,13 @@ class MyPlayerOut(Schema):
     home_club: HomeClubOut | None
     privacy: PrivacyOut
     name_format_locked: bool = Field(description=_NAME_FORMAT_LOCKED)
+    picture: PlayerPictureOut | None = Field(
+        description=(
+            "The player's own profile picture; null when they have none or "
+            "pictures are off."
+        )
+    )
+    picture_upload_allowed: bool = Field(description=_PICTURE_UPLOAD_ALLOWED)
 
 
 def my_player_out(player: Player, privacy: PlayerPrivacy) -> MyPlayerOut:
@@ -351,6 +417,17 @@ def my_player_out(player: Player, privacy: PlayerPrivacy) -> MyPlayerOut:
             **{name: getattr(privacy, name) for name in PlayerPrivacy.FIELDS}
         ),
         name_format_locked=is_name_format_locked(player),
+        picture=_own_picture(player),
+        picture_upload_allowed=may_upload(player),
+    )
+
+
+def _own_picture(player: Player) -> PlayerPictureOut | None:
+    """The player's own picture URLs, for its own Account."""
+    if not pictures_enabled() or not player.picture_version:
+        return None
+    return PlayerPictureOut(
+        small=picture_url(player, SIZES[0]), large=picture_url(player, SIZES[1])
     )
 
 
@@ -395,6 +472,7 @@ class PlayerProfileOut(Schema):
             "it is not known."
         )
     )
+    picture: PlayerPictureOut | None = Field(description=_PICTURE_OUT)
 
 
 def player_profile_out(player: Player, viewer: "_User") -> PlayerProfileOut:
@@ -419,6 +497,7 @@ def player_profile_out(player: Player, viewer: "_User") -> PlayerProfileOut:
             age_group(player.birth_year, player.birth_month) if group_shown else None
         ),
         gender_division=player.gender_division if division_shown else None,
+        picture=picture_out(player, viewer),
     )
 
 
@@ -432,3 +511,23 @@ def _division_and_birth_known(player: Player) -> bool:
         and player.birth_month is not None
         and bool(player.gender_division)
     )
+
+
+class PictureReportIn(Schema):
+    """A report of a player's profile picture to OPEN Moderators.
+
+    ``reason`` is one of the listed reasons. There is no free text.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: PictureReportReason
+
+
+class PictureReportOut(Schema):
+    """The report just made: the player's OPEN Code, the reason, and when
+    it was made. It never names the reporter."""
+
+    player: str
+    reason: PictureReportReason
+    created_at: datetime

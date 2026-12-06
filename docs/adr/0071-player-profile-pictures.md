@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-29
+- Amended by: [ADR 0107](0107-profile-pictures-behind-a-setting.md) (#169: the owner took these recommendations. ADR 0107 records the design as built, behind `PROFILE_PICTURES_ENABLED`, which is off, with the limits and report reasons it sets. This record stays Proposed as the options paper.)
 
 This record is a draft for the project owner. It lays out the options and recommends one for each decision. Nothing here is decided until the owner settles the open questions at the end and the record is accepted. When it is accepted, it amends ADR 0009.
 
