@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-06
+- Amended by: [ADR 0109](0109-rating-percentiles.md) (#57: the answer also depends on a shared percentile scope, and a privacy change can now change a cached answer's percentile, so the clear in `update_privacy()` is required)
 
 This answers issue #54. It amends [ADR 0031](0031-rating-lookup-and-history.md), whose consequences said every lookup reads the database. It keeps the visibility rules of [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md), [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md), and [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) as they are. Valkey is the cache (decision Q11 in #1).
 

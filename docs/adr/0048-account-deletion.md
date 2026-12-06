@@ -9,6 +9,7 @@
 - Amended by: [ADR 0070](0070-derive-the-legal-name.md) (no legal name is stored, so deletion clears none: it sets the first and last name to NULL, and the derived legal name is then empty)
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#29: deletion also clears the security contact address and purpose of each Partner Application the Account owns; a moderator who recorded a platform's first approval keeps a cleared Account row, `PartnerApplication.first_approved_by`)
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#430: deletion also closes each owned Partner Application's open production access request, and clears its name when it was never approved; an approved application, even one revoked since, keeps its name, read from `approved_at` or `is_sandbox` False, which for an application created since #29 only a completed approval sets, since a new application must start in the sandbox; a row from before #29, when `is_sandbox` was an editable admin checkbox, can be read wrongly either way)
+- Amended by: [ADR 0109](0109-rating-percentiles.md) (deletion also deletes the Player's stored rating percentiles, under the Player lock)
 - Date: 2026-11-26
 
 ## Context
