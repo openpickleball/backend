@@ -142,9 +142,8 @@ _RANKING_NOTE = (
     "shown to signed-in players. It also decides the rating percentile: "
     "while it is private, the player has no percentile and their rating "
     "is not counted in anyone else's. An adult starts with signed_in, a "
-    "player "
-    "aged 13 to 17 with private, kept at 18 until they change it. Only the "
-    "player can change it."
+    "player aged 13 to 17 with private, kept at 18 until they change it. "
+    "Only the player can change it."
 )
 _RANKING_VISIBILITY = (
     "Whether the player appears in any ranking (GET /api/v1/rankings): "
