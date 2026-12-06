@@ -57,6 +57,7 @@ from apps.matches.models import (
     RatingFormat,
 )
 from apps.players.models import Player
+from apps.ratings.cache import invalidate_on_commit, player_scope
 from apps.ratings.engine_adapter import (
     LiveConfig,
     LiveUpdate,
@@ -337,6 +338,8 @@ def apply_rating(
                 "player": player.public_code,
             },
         )
+        # The rating lookup's cached answers (ADR 0108), once this commits.
+        invalidate_on_commit(player_scope(player.public_code))
     return history
 
 
@@ -387,6 +390,7 @@ def _remove_rating(
         # RatingState.delete() refuses; the base Model.delete is this
         # function's own path.
         models.Model.delete(locked)
+        invalidate_on_commit(player_scope(player.public_code))
     return history
 
 
