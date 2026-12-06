@@ -429,9 +429,13 @@ def set_picture(
         raise UploadNotAllowed(refusal)
     images = process_upload(file)
     key = secrets.token_hex(16)
-    save_objects(key, images)
+    # Set by the first hook after the commit: from then on the Player
+    # names the new objects, so a later error must not delete them.
+    committed: list[bool] = []
     try:
+        save_objects(key, images)
         with transaction.atomic():
+            transaction.on_commit(lambda: committed.append(True))
             locked = _hold_and_lock(player, actor)
             refusal = upload_refusal(locked)
             if refusal == UPLOAD_DISABLED_MESSAGE:
@@ -453,7 +457,8 @@ def set_picture(
                 after={"fields": ["picture"], "replaced": bool(old_key)},
             )
     except BaseException:
-        _discard(key)
+        if not committed:
+            _discard(key)
         raise
     player.picture_key = locked.picture_key
     player.picture_version = locked.picture_version
