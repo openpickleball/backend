@@ -239,6 +239,19 @@ _PASSKEY_ID = {
 }
 
 
+_ADD_EMAIL_401 = (
+    "Authentication or reauthentication is required. Adding an address "
+    "needs a reauthentication within the reauthentication timeout. For an "
+    "Account with two-factor on (TOTP or a passkey), the latest "
+    "reauthentication must be a two-factor one: `auth/2fa/reauthenticate` "
+    "with a TOTP code or a recovery code, or `auth/webauthn/reauthenticate` "
+    "with a passkey (the `mfa_reauthenticate` flow). A password "
+    "reauthentication (`reauthenticate`) is not enough there, so this 401 "
+    "comes back until the two-factor step is done; then send the request "
+    "again. Nothing is added or mailed before that.\n"
+)
+
+
 def _add_account_security(spec: dict[str, Any], root: str, pinned: bool) -> None:
     """Sessions by string ids, the device token, and login's 429 (#100)."""
     schemas = spec["components"]["schemas"]
@@ -301,6 +314,15 @@ def _add_account_security(spec: dict[str, Any], root: str, pinned: bool) -> None
         operation["responses"]["401"] = {
             "$ref": "#/components/responses/AuthenticationOrReauthentication"
         }
+    # Adding an address to an Account with two-factor on needs a two-factor
+    # reauthentication, not the password (#464, ADR 0105): the same 401,
+    # described for that case.
+    add_email = spec["paths"][f"{root}/{client}/v1/account/email"]["post"]
+    unauthorized = copy.deepcopy(
+        spec["components"]["responses"]["AuthenticationOrReauthentication"]
+    )
+    unauthorized["description"] = _ADD_EMAIL_401
+    add_email["responses"]["401"] = unauthorized
 
 
 def open_schema() -> dict[str, Any]:

@@ -260,14 +260,17 @@ def test_mfa_changes_send_no_email(session: HeadlessSession, account: "_User") -
     assert not QueuedEmail.objects.exists()
 
 
-def test_adding_an_address_is_blocked_while_mfa_is_on(
+def test_adding_an_address_with_mfa_on_needs_an_mfa_reauthentication(
     session: HeadlessSession, account: "_User"
 ) -> None:
+    """#464, ADR 0105: allauth's ``add_email_blocked`` is lifted only after
+    a recent two-factor reauthentication; until then it is allauth's 401.
+    The full rules are in ``test_mfa_email_change.py``."""
     secret = enroll_totp(account).secret
     session.mfa_login(account.email, totp_code(secret))
 
     response = session.post("account/email", {"email": "another.made.up@example.org"})
 
-    assert response.status_code == 400
-    assert response.json()["errors"][0]["code"] == "add_email_blocked"
+    assert response.status_code == 401
+    assert "mfa_reauthenticate" in _flow_ids(response)
     assert not EmailAddress.objects.filter(email="another.made.up@example.org").exists()

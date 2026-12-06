@@ -4,7 +4,8 @@ The session list and end use opaque string ids. Login and the MFA login
 stage document the app client's ``X-Device-Token`` header, sent and
 returned, and login documents its 429. The password rules list the
 breached password code. Changing an address and setting a first password
-document allauth's reauthentication 401 (#427).
+document allauth's reauthentication 401 (#427), and adding an address
+describes it for an Account with two-factor on (#464).
 """
 
 from typing import Any
@@ -68,7 +69,6 @@ def test_the_password_check_lists_the_breached_code(spec: dict[str, Any]) -> Non
 @pytest.mark.parametrize(
     ("path", "method"),
     [
-        ("/_allauth/{client}/v1/account/email", "post"),
         ("/_allauth/{client}/v1/account/email", "patch"),
         ("/_allauth/{client}/v1/account/email", "delete"),
         ("/_allauth/{client}/v1/account/password/change", "post"),
@@ -96,3 +96,25 @@ def test_one_client_documents_the_reauthentication_401(
     responses = spec["paths"][f"/_allauth/app/v1/{endpoint}"][method]["responses"]
 
     assert responses["401"] == REAUTHENTICATION_401
+
+
+@pytest.mark.parametrize("pinned", [False, True])
+def test_adding_an_address_documents_the_two_factor_401(pinned: bool) -> None:
+    """#464, ADR 0105: an Account with two-factor on needs a two-factor
+    reauthentication to add an address, and the 401 says so."""
+    if pinned:
+        with override_settings(HEADLESS_CLIENTS=("app",)):
+            spec = open_schema()
+        path = "/_allauth/app/v1/account/email"
+    else:
+        spec = open_schema()
+        path = "/_allauth/{client}/v1/account/email"
+
+    unauthorized = spec["paths"][path]["post"]["responses"]["401"]
+
+    allauths = spec["components"]["responses"]["AuthenticationOrReauthentication"]
+    assert unauthorized["content"] == allauths["content"]
+    assert "mfa_reauthenticate" in unauthorized["description"]
+    assert "two-factor" in unauthorized["description"]
+    # allauth's shared response itself is unchanged.
+    assert "mfa_reauthenticate" not in allauths["description"]
