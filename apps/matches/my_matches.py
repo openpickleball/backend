@@ -33,19 +33,24 @@ class MyMatchOut(MatchOut):
     """A match you played in, with the change it made to your rating.
 
     ``rating_change`` is the change your rating history shows for this
-    match, in the match's own rating format, with the rating's provisional
+    match, in singles or in overall doubles, with the rating's provisional
     label and the demonstration label. It is null when the match did not
     change your rating.
     """
 
     rating_change: MatchRatingChangeOut | None = Field(
         description=(
-            "The change this match made to your rating in its rating format: "
-            "the delta your rating history shows for this match's live "
-            "update, never worked out again. Null when the match does not "
+            "The change this match made to your rating: in singles for a "
+            "singles match, and in overall doubles for every doubles match "
+            "(plain, mixed, men's, or women's). It is the delta your rating "
+            "history shows for this match's live update in that rating "
+            "format, never worked out again. Null when the match does not "
             "count now (pending, disputed, voided, or on hold), and when no "
-            "live update of your rating names it: not applied yet, or rated "
-            "only by a replay of the ledger, whose changes name no match."
+            "live update of your rating in that format names it: not applied "
+            "yet, or rated only by a replay of the ledger, whose changes name "
+            "no match. A doubles match whose live update changed your mixed, "
+            "men's, or women's doubles rating but names no change in overall "
+            "doubles shows null too."
         )
     )
 

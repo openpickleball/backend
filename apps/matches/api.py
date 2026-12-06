@@ -72,7 +72,7 @@ check per row). It reads only
 the Account's own Player, so it shows nothing its own history does not.
 Each of its items (``MyMatchOut``, #465, ADR 0101) carries
 ``rating_change``: the delta and provisional label of the Player's own
-live update row for that match in its rating format, read from the
+live update row for that match in singles or overall doubles, read from the
 stored rating history in one query per page
 (``apps.ratings.match_changes``), and null when the match does not count
 now or no live update of theirs names it.
@@ -891,8 +891,10 @@ def list_my_matches(
     played in are listed. An Account with no player gets an empty page.
 
     Each match carries rating_change: the change it made to your rating in
-    its rating format, exactly the delta your rating history shows for
-    this match, with the rating's provisional label and the demonstration
+    singles for a singles match and in overall doubles for every doubles
+    match (plain, mixed, men's, or women's), exactly the delta your rating
+    history shows for this match in that format, with the rating's
+    provisional label and the demonstration
     label. Every rating is a demonstration rating while the engine is a
     demonstration package. It is null when the match does not count now
     (pending, disputed, voided, or on hold) and when no live update of

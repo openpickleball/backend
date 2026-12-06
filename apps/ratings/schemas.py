@@ -23,7 +23,7 @@ their current ratings and rating history are shown to it, ADR 0097).
 ``MatchRatingChangeOut`` is the change one of the viewer's own matches
 made to their rating (issue #465, ADR 0101): the stored delta and
 provisional label of the viewer's live update history row for that
-match, in the match's own rating format, labeled ``demonstration: true``.
+match, in singles or overall doubles, labeled ``demonstration: true``.
 
 ``PlayerStatsOut`` is a player's stats per rating format (issue #359):
 plain counts, sums, and means of stored game scores and stored ratings,
@@ -476,7 +476,7 @@ class MatchRatingChangeOut(Schema):
     """The change one match made to the viewer's own rating (issue #465).
 
     It is the live update row of the viewer's rating history for that
-    match, in the match's own rating format: the stored engine ``delta``
+    match, in ``singles`` or overall ``doubles``: the stored engine ``delta``
     and the row's ``provisional`` label, never computed here (hard rule 2).
     Every rating is a demonstration rating while the engine is a
     demonstration package.
@@ -484,9 +484,9 @@ class MatchRatingChangeOut(Schema):
 
     delta: float = Field(
         description=(
-            "The change the match made to your rating in its rating format, "
-            "as the engine gave it: the delta your rating history shows for "
-            "this match."
+            "The change the match made to your rating, in singles or overall "
+            "doubles, as the engine gave it: the delta your rating history "
+            "shows for this match in that rating format."
         )
     )
     provisional: bool = Field(

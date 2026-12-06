@@ -1,8 +1,9 @@
 """The rating change on each of the signed-in player's matches (#465).
 
 ``GET /api/v1/me/matches`` gives each match ``rating_change``: the
-viewer's own live update row for that match, in the match's own rating
-format, as their rating history stores it (ADR 0101). Never computed
+viewer's own live update row for that match, in singles for a singles
+match and in overall doubles for every doubles match (the owner's
+decision on PR #495), as their rating history stores it (ADR 0101). Never computed
 (hard rule 2). Null when the match does not count now or no live update
 of the viewer names it. Made-up data only.
 """
@@ -71,12 +72,13 @@ def live(
     delta: float | None = 0.125,
     **values: Any,
 ) -> RatingHistory:
-    """A live update row of ``player`` for ``match`` (its format by default)."""
+    """A live update row of ``player`` for ``match``, by default in the
+    format ``rating_change`` reads: singles, or overall doubles."""
     return make_history(
         player,
         kind=RatingChangeKind.LIVE_UPDATE,
         match=match,
-        rating_format=rating_format or match.rating_format,
+        rating_format=rating_format or match.format,
         delta=delta,
         **values,
     )
@@ -116,7 +118,21 @@ def test_the_provisional_label_is_the_rows_own() -> None:
     assert items(viewer)[match.public_code]["rating_change"]["provisional"] is False
 
 
-def test_it_equals_what_the_own_rating_history_shows() -> None:
+def _own_history_item(viewer: Player, match: Match, rating_format: str) -> Any:
+    history = signed_in(viewer).get(
+        f"/api/v1/players/{viewer.public_code}/rating-history"
+    )
+    assert history.status_code == 200
+    shown = [
+        item
+        for item in history.json()["items"]
+        if item["match"] == match.public_code and item["rating_format"] == rating_format
+    ]
+    assert len(shown) == 1
+    return shown[0]
+
+
+def test_a_mixed_match_equals_the_doubles_overall_history_item() -> None:
     match, players = saved_match(
         divisions=MIXED, event=EventFactory.create(kind=EventKind.TOURNAMENT)
     )
@@ -125,35 +141,80 @@ def test_it_equals_what_the_own_rating_history_shows() -> None:
     viewer = players[Team.A][0]
 
     change = items(viewer)[match.public_code]["rating_change"]
-    history = signed_in(viewer).get(
-        f"/api/v1/players/{viewer.public_code}/rating-history"
-    )
+    overall = _own_history_item(viewer, match, RatingFormat.DOUBLES)
+    category = _own_history_item(viewer, match, RatingFormat.MIXED_DOUBLES)
 
-    assert history.status_code == 200
-    shown = [
-        item
-        for item in history.json()["items"]
-        if item["match"] == match.public_code
-        and item["rating_format"] == RatingFormat.MIXED_DOUBLES
-    ]
-    assert len(shown) == 1
     assert change == {
-        "delta": shown[0]["delta"],
-        "provisional": shown[0]["provisional"],
+        "delta": overall["delta"],
+        "provisional": overall["provisional"],
+        "demonstration": True,
+    }
+    # The category row exists too, and is not the one shown.
+    assert category["delta"] is not None
+
+
+def test_a_singles_match_equals_the_singles_history_item() -> None:
+    match, viewer, _ = _singles(event=EventFactory.create(kind=EventKind.TOURNAMENT))
+    update_ratings_for_match(match.pk)
+
+    change = items(viewer)[match.public_code]["rating_change"]
+    shown = _own_history_item(viewer, match, RatingFormat.SINGLES)
+
+    assert change == {
+        "delta": shown["delta"],
+        "provisional": shown["provisional"],
         "demonstration": True,
     }
 
 
-def test_a_doubles_match_shows_its_own_format_never_overall_doubles() -> None:
+def test_a_mixed_match_shows_doubles_overall_never_its_category() -> None:
     match, players = saved_match(divisions=MIXED)
+    assert match.rating_format == RatingFormat.MIXED_DOUBLES
     viewer = players[Team.A][0]
-    live(viewer, match, RatingFormat.DOUBLES, delta=0.5)
-
-    assert items(viewer)[match.public_code]["rating_change"] is None
-
     live(viewer, match, RatingFormat.MIXED_DOUBLES, delta=0.25)
 
-    assert items(viewer)[match.public_code]["rating_change"]["delta"] == 0.25
+    # Only the category row: overall doubles names no change, so null.
+    assert items(viewer)[match.public_code]["rating_change"] is None
+
+    live(viewer, match, RatingFormat.DOUBLES, delta=0.5)
+
+    assert items(viewer)[match.public_code]["rating_change"]["delta"] == 0.5
+
+
+@pytest.mark.parametrize(
+    ("divisions", "category"),
+    [
+        (
+            {Team.A: (GenderDivision.MENS,) * 2, Team.B: (GenderDivision.MENS,) * 2},
+            RatingFormat.DOUBLES_MEN,
+        ),
+        (
+            {
+                Team.A: (GenderDivision.WOMENS,) * 2,
+                Team.B: (GenderDivision.WOMENS,) * 2,
+            },
+            RatingFormat.DOUBLES_WOMEN,
+        ),
+    ],
+)
+def test_a_mens_or_womens_match_shows_doubles_overall(
+    divisions: dict[Team, tuple[str, ...]], category: str
+) -> None:
+    match, players = saved_match(divisions=divisions)
+    assert match.rating_format == category
+    viewer = players[Team.A][0]
+    live(viewer, match, category, delta=0.25)
+    live(viewer, match, RatingFormat.DOUBLES, delta=-0.5)
+
+    assert items(viewer)[match.public_code]["rating_change"]["delta"] == -0.5
+
+
+def test_a_plain_doubles_match_shows_doubles_overall() -> None:
+    match, players = saved_match(rating_format=RatingFormat.DOUBLES)
+    viewer = players[Team.A][0]
+    live(viewer, match, RatingFormat.DOUBLES, delta=0.0625)
+
+    assert items(viewer)[match.public_code]["rating_change"]["delta"] == 0.0625
 
 
 @pytest.mark.parametrize(
