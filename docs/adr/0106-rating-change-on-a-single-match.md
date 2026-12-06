@@ -1,6 +1,6 @@
 # 0106. The rating change on a single match
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 
 This answers issue #500. It amends [ADR 0101](0101-rating-change-on-my-matches.md), which limited `rating_change` to the player's own match list, and builds on [ADR 0015](0015-first-party-match-endpoints.md) (who reads one match).
