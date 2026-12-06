@@ -477,3 +477,9 @@ def test_a_key_part_that_could_collide_is_refused(
             schema=Answer,
             build=lambda: Answer(value=1),
         )
+
+
+def test_the_key_version_moved_when_the_answer_gained_the_reliability_level() -> None:
+    # Issue #488 added reliability_level to every rating, so entries cached
+    # under version 1 lack it and must never be read after the deploy.
+    assert ratings_cache.KEY_VERSION == 2

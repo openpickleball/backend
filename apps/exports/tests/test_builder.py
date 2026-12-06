@@ -268,16 +268,24 @@ def test_submission_batches_and_results_files_show_codes_and_dates() -> None:
 
 def test_ratings_and_history_carry_reliability_and_demonstration() -> None:
     player = PlayerFactory.create()
-    make_state(player, rating_format="singles")
-    make_history(player, rating_format="singles", kind=RatingChangeKind.REPLAY)
+    make_state(player, rating_format="singles", reliability=60.0, established=True)
+    make_history(
+        player,
+        rating_format="singles",
+        kind=RatingChangeKind.REPLAY,
+        reliability=59.6,
+        established=True,
+    )
 
     data = _json(build_export(player.account))
 
     rating = data["ratings"]["singles"]
     assert rating["demonstration"] is True
     assert "reliability" in rating
+    assert rating["reliability_level"] == "reliable"
     (row,) = data["rating_history"]
     assert row["demonstration"] is True
+    assert row["reliability_level"] == "building"
     assert row["rating_format"] == "singles"
 
 

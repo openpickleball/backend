@@ -29,6 +29,7 @@ from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
 from apps.ratings.models import RatingState
+from apps.ratings.reliability import reliability_level
 from apps.ratings.tests.factories import MADE_UP_SPEC_VERSION, make_state
 from config.throttling import FixedWindowThrottle
 
@@ -73,6 +74,9 @@ def rating_json(state: RatingState) -> dict[str, Any]:
     return {
         "rating": state.rating,
         "reliability": state.reliability,
+        "reliability_level": reliability_level(
+            state.reliability, established=state.established
+        ),
         "imported_reliability": state.imported_reliability,
         "provisional": state.provisional,
         "established": state.established,
@@ -172,10 +176,34 @@ def test_values_are_returned_as_stored(
     entry = body["ratings"]["singles"]
     assert entry["rating"] == 4.123456789
     assert entry["reliability"] == 72.25
+    assert entry["reliability_level"] == "reliable"
     assert entry["imported_reliability"] == 55.5
     assert entry["provisional"] is False
     assert entry["established"] is True
     assert entry["spec_version"] == MADE_UP_SPEC_VERSION
+
+
+def test_the_reliability_level_compares_the_stored_value(
+    player: Player, viewer: Client
+) -> None:
+    # 59.6 would round to 60, but the level reads the stored value.
+    make_state(player, reliability=59.6, established=True)
+    make_state(
+        player, rating_format=RatingFormat.SINGLES, reliability=60.0, established=True
+    )
+    make_state(
+        player,
+        rating_format=RatingFormat.MIXED_DOUBLES,
+        reliability=100.0,
+        established=False,
+    )
+
+    ratings = lookup(viewer, player.public_code).json()["ratings"]
+
+    assert ratings["doubles"]["reliability_level"] == "building"
+    assert ratings["singles"]["reliability_level"] == "reliable"
+    # Never reliable while the rating is not established.
+    assert ratings["mixed_doubles"]["reliability_level"] == "building"
 
 
 def test_a_rating_with_live_updates_since_the_replay_is_provisional(
@@ -244,6 +272,7 @@ def test_the_answer_holds_no_personal_or_internal_field(
         assert set(entry) == {
             "rating",
             "reliability",
+            "reliability_level",
             "imported_reliability",
             "provisional",
             "established",

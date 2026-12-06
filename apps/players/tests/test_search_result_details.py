@@ -96,6 +96,8 @@ def test_a_result_carries_city_region_and_ratings(viewer: Client) -> None:
     assert item["ratings"]["singles"]["rating"] == 3.75
     assert item["ratings"]["singles"]["reliability"] == 0.5
     assert item["ratings"]["doubles"]["reliability"] == 0.75
+    assert item["ratings"]["singles"]["reliability_level"] == "new"
+    assert item["ratings"]["doubles"]["reliability_level"] == "new"
 
 
 def test_every_rating_carries_reliability_and_the_demonstration_label(
@@ -108,7 +110,12 @@ def test_every_rating_carries_reliability_and_the_demonstration_label(
     for rating in ratings.values():
         assert rating["demonstration"] is True
         assert isinstance(rating["reliability"], float)
-        assert {"provisional", "established", "imported_reliability"} <= set(rating)
+        assert {
+            "reliability_level",
+            "provisional",
+            "established",
+            "imported_reliability",
+        } <= set(rating)
 
 
 def test_ratings_match_the_rating_lookup(viewer: Client) -> None:

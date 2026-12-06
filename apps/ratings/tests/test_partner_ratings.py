@@ -49,6 +49,7 @@ from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
+from apps.ratings.reliability import reliability_level
 from apps.ratings.schemas import PartnerRatingResultOut, PartnerRatingsOut
 from apps.ratings.stats import SHARED_KEYS
 from apps.ratings.tests.factories import make_history, make_state
@@ -110,6 +111,9 @@ def _rating_json(state: RatingState, *, play_detail: bool) -> dict[str, Any]:
     return {
         "rating": state.rating,
         "reliability": state.reliability,
+        "reliability_level": reliability_level(
+            state.reliability, established=state.established
+        ),
         "imported_reliability": state.imported_reliability,
         "provisional": state.provisional,
         "established": state.established,
@@ -333,6 +337,7 @@ def test_every_rating_carries_its_reliability_and_labels(scene: Scene) -> None:
     for rating in body["results"][0]["ratings"].values():
         for key in (
             "reliability",
+            "reliability_level",
             "imported_reliability",
             "provisional",
             "established",
@@ -340,6 +345,10 @@ def test_every_rating_carries_its_reliability_and_labels(scene: Scene) -> None:
         ):
             assert key in rating
         assert rating["demonstration"] is True
+    # Each level comes from its own rating's stored reliability and label.
+    ratings = body["results"][0]["ratings"]
+    assert ratings["singles"]["reliability_level"] == "reliable"
+    assert ratings["doubles"]["reliability_level"] == "building"
 
 
 def test_a_code_is_echoed_as_sent_and_found_in_any_case(scene: Scene) -> None:
@@ -822,6 +831,9 @@ def _history_item(row: RatingHistory) -> dict[str, Any]:
         "kind": row.kind,
         "rating": row.rating,
         "reliability": row.reliability,
+        "reliability_level": reliability_level(
+            row.reliability, established=row.established
+        ),
         "imported_reliability": row.imported_reliability,
         "provisional": row.provisional,
         "established": row.established,
@@ -852,6 +864,20 @@ def test_one_players_history_never_names_a_match(scene: Scene) -> None:
         "items": [_history_item(live), _history_item(older)],
         "count": 2,
     }
+
+
+def test_each_history_item_carries_its_own_reliability_level(scene: Scene) -> None:
+    make_history(
+        scene.player,
+        reliability=60.0,
+        established=True,
+        created_at=timezone.now() - timedelta(days=1),
+    )
+    make_history(scene.player, reliability=29.999, established=False)
+
+    items = _get(_history_path(scene.player.public_code), scene.token()).json()["items"]
+
+    assert [item["reliability_level"] for item in items] == ["new", "reliable"]
 
 
 def test_one_players_history_pages(scene: Scene) -> None:
