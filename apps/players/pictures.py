@@ -465,6 +465,7 @@ def picture_url(player: Player, size: int) -> str:
 # Changes.
 
 RULE_MODERATOR_REMOVED: Final = "moderator_removed"
+RULE_MODERATOR_BLOCKED: Final = "moderator_blocked"
 
 
 def set_picture(
@@ -606,7 +607,11 @@ def moderator_remove_picture(
         if block_uploads and not locked.picture_upload_blocked:
             locked.picture_upload_blocked = True
             locked.save(update_fields=["picture_upload_blocked"])
-        close_open_reports(locked, actor=moderator, rule=RULE_MODERATOR_REMOVED)
+        close_open_reports(
+            locked,
+            actor=moderator,
+            rule=RULE_MODERATOR_REMOVED if removed else RULE_MODERATOR_BLOCKED,
+        )
         # The report's row id under an *_id key, which the data export
         # leaves out; never the key, version, or URL.
         if removed:
