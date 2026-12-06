@@ -456,7 +456,6 @@ def picture_url(player: Player, size: int) -> str:
 
 # Changes.
 
-RULE_REMOVED: Final = "picture_removed"
 RULE_MODERATOR_REMOVED: Final = "moderator_removed"
 
 
@@ -530,9 +529,8 @@ def remove_picture(*, player: Player, actor: "_User | AnonymousUser | None") -> 
         if not locked.picture_key:
             return False
         _clear(locked)
-        # No actor: the export holds every event an Account made, and a
-        # player must never learn from it that they were reported.
-        close_open_reports(locked, actor=None, rule=RULE_REMOVED)
+        # Open Picture Reports stay open: removing the picture and
+        # uploading another never dodges one (ADR 0107).
         record_event(
             action=AuditAction.PLAYER_PICTURE_REMOVE,
             target=locked,
@@ -566,18 +564,22 @@ def moderator_remove_picture(
     report: PictureReport,
     moderator: "_User | AnonymousUser",
     block_uploads: bool = False,
-) -> None:
+) -> bool:
     """Remove the current picture of the player ``report`` is on, as a
-    moderator.
+    moderator, and optionally block further uploads.
 
     Needs an active Account with ``players.remove_picture`` (else
-    ``NotAllowedToRemove``), an open report (else ``ReportClosed``), and
-    a picture (else ``PictureChanged``). The current picture goes,
-    whatever its version: a replace never dodges an open report (ADR
-    0107). Clears the picture,
-    optionally blocks further uploads, closes every open report on the
-    player, records one ``player.picture_remove`` event naming the report,
-    and emails the player once after commit.
+    ``NotAllowedToRemove``) and an open report (else ``ReportClosed``).
+    The current picture goes, whatever its version: a replace, or a
+    removal and a new upload, never dodges an open report (ADR 0107).
+    Clears the picture, optionally blocks further uploads, closes every
+    open report on the player, records one ``player.picture_remove``
+    event naming the report, and emails the player once after commit.
+
+    When the player has no picture now, ``block_uploads`` still blocks
+    and closes the open reports, recording one ``player.picture_block``
+    event and sending no email (nothing was removed); without it,
+    ``PictureChanged``. True when a picture was removed.
     """
     if not may_moderate(moderator) or moderator.pk is None:
         raise NotAllowedToRemove
@@ -588,26 +590,41 @@ def moderator_remove_picture(
         stored = PictureReport.objects.select_for_update().get(pk=report.pk)
         if stored.closed_at is not None:
             raise ReportClosed
-        if not locked.picture_key:
+        removed = bool(locked.picture_key)
+        if not removed and not block_uploads:
             raise PictureChanged
-        _clear(locked)
+        if removed:
+            _clear(locked)
         if block_uploads and not locked.picture_upload_blocked:
             locked.picture_upload_blocked = True
             locked.save(update_fields=["picture_upload_blocked"])
         close_open_reports(locked, actor=moderator, rule=RULE_MODERATOR_REMOVED)
-        record_event(
-            action=AuditAction.PLAYER_PICTURE_REMOVE,
-            target=locked,
-            actor=moderator,
-            # The report's row id under an *_id key, which the data
-            # export leaves out; never the key, version, or URL.
-            after={
-                "fields": ["picture"],
-                "by": "moderator",
-                "report_id": stored.pk,
-                "upload_blocked": locked.picture_upload_blocked,
-            },
-        )
+        # The report's row id under an *_id key, which the data export
+        # leaves out; never the key, version, or URL.
+        if removed:
+            record_event(
+                action=AuditAction.PLAYER_PICTURE_REMOVE,
+                target=locked,
+                actor=moderator,
+                after={
+                    "fields": ["picture"],
+                    "by": "moderator",
+                    "report_id": stored.pk,
+                    "upload_blocked": locked.picture_upload_blocked,
+                },
+            )
+        else:
+            record_event(
+                action=AuditAction.PLAYER_PICTURE_BLOCK,
+                target=locked,
+                actor=moderator,
+                after={
+                    "fields": ["picture_upload_blocked"],
+                    "report_id": stored.pk,
+                    "upload_blocked": True,
+                },
+            )
+            return False
         player_id = locked.pk
 
         def email() -> None:
@@ -616,6 +633,7 @@ def moderator_remove_picture(
             send_picture_removed_email(player_id)
 
         transaction.on_commit(email)
+    return True
 
 
 def clear_for_removal(player: Player) -> list[str]:

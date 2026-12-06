@@ -277,8 +277,9 @@ def test_the_player_removes_the_picture(
     assert stored_names(pictures_on) == set()
     [event] = _events(AuditAction.PLAYER_PICTURE_REMOVE)
     assert event.after == {"fields": ["picture"], "by": "player"}
+    # The report stays open for a moderator (ADR 0107).
     report.refresh_from_db()
-    assert report.closed_at is not None
+    assert report.closed_at is None
 
 
 def test_removing_no_picture_changes_nothing(pictures_on: InMemoryStorage) -> None:

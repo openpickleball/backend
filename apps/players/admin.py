@@ -462,6 +462,7 @@ class PictureReportAdmin(admin.ModelAdmin[PictureReport]):
         self, request: HttpRequest, queryset: QuerySet[PictureReport], *, block: bool
     ) -> None:
         count = 0
+        blocked_only = 0
         # Only an open report removes a picture.
         closed = queryset.filter(closed_at__isnull=False).count()
         if closed:
@@ -474,10 +475,12 @@ class PictureReportAdmin(admin.ModelAdmin[PictureReport]):
         for report in open_reports.select_related("player").order_by("pk"):
             label = f"Report on {report.player.public_code}"
             try:
-                pictures.moderator_remove_picture(
+                if pictures.moderator_remove_picture(
                     report=report, moderator=request.user, block_uploads=block
-                )
-                count += 1
+                ):
+                    count += 1
+                else:
+                    blocked_only += 1
             except pictures.NotAllowedToRemove:
                 self.message_user(
                     request,
@@ -494,11 +497,18 @@ class PictureReportAdmin(admin.ModelAdmin[PictureReport]):
             except (pictures.PictureChanged, PictureReport.DoesNotExist):
                 self.message_user(
                     request,
-                    f"{label}: the picture was not removed: it was already removed.",
+                    f"{label}: the picture was not removed: the player has no "
+                    "picture now. Remove and block, or close the report.",
                     level=messages.WARNING,
                 )
         if count:
             self.message_user(request, f"{count} picture(s) removed.")
+        if blocked_only:
+            self.message_user(
+                request,
+                f"{blocked_only} player(s) with no picture now: uploads blocked "
+                "and reports closed.",
+            )
 
     @audited_by_service
     @admin.action(permissions=["remove"], description="Remove the reported pictures")
