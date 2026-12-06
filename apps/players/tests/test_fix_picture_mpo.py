@@ -29,7 +29,9 @@ def test_an_mpo_is_stored_from_its_first_frame() -> None:
 
     assert set(stored) == set(SIZES)
     with Image.open(io.BytesIO(stored[128])) as small:
-        red, _green, blue = small.convert("RGB").getpixel((64, 64))
+        pixel = small.convert("RGB").getpixel((64, 64))
+    assert isinstance(pixel, tuple)
+    red, _green, blue = pixel
     assert red > 150
     assert blue < 100
 
