@@ -123,6 +123,25 @@ def _lock() -> None:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [_LOCK_KEY])
 
 
+def _hold_players(player_ids: list[int]) -> set[int]:
+    """Hold each Player ``FOR KEY SHARE``, by row id; return those found.
+
+    Raw SQL, since Django has no key share mode. The lock is the one a
+    new row's foreign key check takes, so the upsert after it never waits
+    for a Player, and it does not block ``apply_rating()``'s
+    ``FOR NO KEY UPDATE``.
+    """
+    if not player_ids:
+        return set()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            'SELECT "id" FROM "players_player" WHERE "id" = ANY(%s) '
+            'ORDER BY "id" FOR KEY SHARE',
+            [sorted(player_ids)],
+        )
+        return {row[0] for row in cursor.fetchall()}
+
+
 def _in_population_now() -> Q:
     """A ``RatingPercentile`` row whose player is in its format's population."""
     condition = Q(pk__in=[])
@@ -147,6 +166,15 @@ def refresh_percentiles() -> PercentileRefresh:
     commit meanwhile, and the upsert for that Player waits for it and
     then writes. When it wrote or deleted anything, it clears
     ``PERCENTILES_SCOPE`` after commit. Logs counts only.
+
+    Lock order: the advisory lock, then every Player with a changed or
+    new row ``FOR KEY SHARE``, by row id, before any write; then the
+    percentile rows. So it never holds a percentile row while it waits
+    for a Player: Account deletion, which locks the Player ``FOR UPDATE``
+    and then deletes that Player's rows, would otherwise wait on a row
+    the refresh had updated while the refresh's insert waited on the
+    Player, and Postgres would abort one of them. The deletes take no
+    Player lock.
     """
     with transaction.atomic():
         _lock()
@@ -175,6 +203,11 @@ def refresh_percentiles() -> PercentileRefresh:
             or stored[(player_id, rating_format)][1] != value
         ]
         removed = sorted(pk for key, (pk, _) in stored.items() if key not in wanted)
+        # Before any write (see the lock order above). A Player gone by now
+        # gets no row.
+        found = _hold_players(sorted({row.player_id for row in changed}))
+        dropped = sum(1 for row in changed if row.player_id not in found)
+        changed = [row for row in changed if row.player_id in found]
         if changed:
             RatingPercentile.objects.bulk_create(
                 changed,
@@ -188,7 +221,7 @@ def refresh_percentiles() -> PercentileRefresh:
         if changed or removed or left:
             invalidate_on_commit(PERCENTILES_SCOPE)
     outcome = PercentileRefresh(
-        stored=len(wanted) - left,
+        stored=len(wanted) - dropped - left,
         changed=len(changed),
         removed=len(removed) + left,
     )
