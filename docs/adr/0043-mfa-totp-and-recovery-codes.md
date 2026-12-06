@@ -6,7 +6,7 @@
 - Amended by: [ADR 0056](0056-passkeys.md) (passkeys are a method and can sign in alone; every passkey change needs a recent reauthentication and is audited)
 - Date: 2026-11-25
 - Amended by: [ADR 0057](0057-organizer-and-club-admin-security.md) (a removal of TOTP or passkeys that would leave the Account with no method is refused while it is an admin of an Organizer with no other active admin with MFA and no New Member Hold in force, so changing a method by removing the last one first needs another such admin, or adding the new method first)
-- Amended by: [ADR 0105](0105-two-factor-reauthentication-before-adding-a-login-email.md) (#464: an Account with MFA can add an address, so change its login email, after a recent two-factor reauthentication; it no longer has to remove TOTP first)
+- Amended by: [ADR 0105](0105-two-factor-reauthentication-before-adding-a-login-email.md) (#464: an Account with MFA can add an address, so change its login email, after a recent two-factor reauthentication; it no longer has to remove TOTP first. Once an Account has MFA, adding or removing a method and making new recovery codes need a two-factor reauthentication, not the password)
 
 ## Context
 

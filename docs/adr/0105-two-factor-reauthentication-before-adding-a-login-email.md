@@ -1,9 +1,9 @@
-# 0105. A two-factor reauthentication before an Account with MFA adds a login email
+# 0105. A two-factor reauthentication before an Account with MFA adds a login email or changes its MFA
 
 - Status: Proposed
 - Date: 2026-12-05
 
-This answers issue #464. It amends ADR 0084 and ADR 0043.
+This answers issue #464. It amends ADR 0084, ADR 0043, and ADR 0056.
 
 ## Context
 
@@ -15,17 +15,21 @@ An Account with two-factor on (TOTP or a passkey) could not add an address at al
 
 ## Decision
 
-The maintainer made these decisions on #464.
+The maintainer made these decisions on #464, and the owner added decision 5 on 2026-12-05 while the pull request was open.
 
 1. **allauth's refusal is lifted only after a recent two-factor reauthentication.** For an Account with MFA, adding an address is allowed when the session's latest reauthentication, within `ACCOUNT_REAUTHENTICATION_TIMEOUT`, was a two-factor one: `auth/2fa/reauthenticate` with a TOTP code or a recovery code, or `auth/webauthn/reauthenticate` with a passkey (allauth records each as method `mfa`). A password reauthentication is not enough, and neither is a password reauthentication made after a code: the latest one decides. A login alone never counts (ADR 0084). This reuses ADR 0084's reauthentication; there is no new mechanism.
 2. **The lift is narrow.** OPEN's receiver `apps.accounts.receivers.lift_add_email_block` takes the place of allauth's `allauth.mfa.signals.on_add_email` on allauth's `_add_email` signal (`AccountsConfig.ready`). It calls allauth's receiver first, so every rule there still applies, and handles only its `add_email_blocked` refusal, only inside a request whose signed-in Account is the one adding the address. `apps.accounts.mfa.reauthenticated_with_mfa` reads the session's records the way allauth's own reauthentication check does. Anywhere else (no request, or another Account) the refusal stands. allauth's reauthentication check after the input (ADR 0084) still runs. If the disconnect ever finds nothing, allauth's receiver runs first and the refusal stands.
 3. **The answer is allauth's 401.** Without that step, an Account with MFA gets allauth's reauthentication 401 (`meta.is_authenticated` true, the flows in `data.flows`, `mfa_reauthenticate` among them), not the 400 `add_email_blocked`. The client does the two-factor step and sends the request again. Nothing is added or mailed before that. There is no new flag on the session or the email list. OPEN's allauth OpenAPI document describes this 401 on adding an address.
 4. **Everything else stays as ADR 0081 and ADR 0084 have it.** The old address stays the login until the new one is verified, and the old address gets the change notice. Marking an address as primary and removing one still need a recent reauthentication of any kind, as before.
+5. **Changes to an Account's MFA need the same two-factor step.** Without it, a session that passed MFA plus the password could make new recovery codes or add a passkey and then reauthenticate with them, or turn two-factor off, and then change the login email with the password alone. So for an Account that already has MFA (`has_mfa`: TOTP or a passkey), these need the session's latest reauthentication within `ACCOUNT_REAUTHENTICATION_TIMEOUT` to be a two-factor one (`reauthenticated_with_mfa`): adding TOTP or a passkey (the passkey creation options included), removing TOTP or a passkey, and making new recovery codes. A password reauthentication gets allauth's 401 offering only `mfa_reauthenticate` (OPEN's MFA views' existing `MFAReauthenticationResponse`), and nothing changes. An Account setting up its first method keeps allauth's recent reauthentication of any kind. Viewing the recovery codes and renaming a passkey change no method and are unchanged. The check runs in `apps/accounts/mfa_views.py` (`_GuardsMFAChanges.mfa_changes`), after the Account row lock and the existing session check, and before allauth's reauthentication check and the input, so the last-method refusal for an Organizer's last MFA admin (ADR 0057), the security notices, the audit events, and the ending of other sessions all stay as they were. The admin has no path that changes an authenticator (allauth's Authenticator admin is unregistered), and the Organizer step-up (ADR 0057) changes no MFA, so neither needs more. OPEN's allauth OpenAPI document describes this 401 on each of these operations.
 
 ## Consequences
 
 - A player with two-factor on changes their login email without turning two-factor off.
-- A stolen session of an Account with MFA cannot start a change of login address with one password reauthentication: the add needs a two-factor reauthentication. This is only as strong as the MFA management views, which still accept a password reauthentication (ADR 0043, ADR 0056): a session that passed MFA and knows the password can make new recovery codes or add a passkey, then reauthenticate with it. This decision does not change those views.
+- A stolen session of an Account with MFA, even with the password, cannot change the login address, add a factor, make new recovery codes, or turn two-factor off: each needs the second factor.
+- A player who enrolls a first method and then, in the same session, makes new codes or adds a second method must first reauthenticate with the new method. Clients should ask for the two-factor step whenever an MFA change answers the 401.
+- Known gap, open with the owner: viewing the recovery codes keeps a reauthentication of any kind, and allauth shows codes nobody has viewed yet (as after an enrollment whose client never fetched them). A session that passed MFA plus the password can read such codes and then use one as the two-factor step. Gating the view would also make the enrolling player take a two-factor step before seeing their first codes, so it needs a decision.
+- A password reset still removes every passkey (ADR 0047, ADR 0056); it needs the mailbox, not a session, so it is not this path.
 - Marking a verified address as primary still needs only a reauthentication of any kind (ADR 0084), as the maintainer decided. With `ACCOUNT_CHANGE_EMAIL` an Account rarely holds a second verified address, since `User.save()` deletes the other rows once a change is confirmed.
 - The 401 lists every flow the Account has, `reauthenticate` (the password) included. A client that reauthenticates with the password gets the same 401 again, so it should offer the two-factor step for an Account with MFA. The OpenAPI document says so.
 - On `account/email`, allauth still checks the input first, so a duplicate or invalid address gets its 400 before the 401.
@@ -34,6 +38,7 @@ The maintainer made these decisions on #464.
 ## Alternatives considered
 
 - **Turn `MFA_ALLOW_UNVERIFIED_EMAIL` on, or switch to verification by code.** Rejected: both widen more than this case (turning on two-factor with an unverified address, the change-email input during signup).
+- **Leave the MFA views on any reauthentication.** Rejected by the owner (decision 5): the password would reach the email change in a few steps.
 - **Accept any recent reauthentication, the password included.** Rejected by the maintainer: the password alone would let a stolen session plus a leaked password move the login of an Account that has a second factor.
 - **A flag on the session or the email list saying a two-factor step is needed.** Rejected by the maintainer: the 401 already names the flows.
 - **Override allauth's `ManageEmailView` for both clients.** Rejected: more OPEN code over an allauth view (ADR 0084 rejected it too), when the signal is where allauth applies the refusal.
