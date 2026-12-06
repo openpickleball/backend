@@ -1106,6 +1106,8 @@ MIDDLEWARE = [
     # Refuses an oversized body on the CSV results upload route before
     # anything reads it (#71). It must come before CsrfViewMiddleware.
     "apps.matches.upload_limits.ResultsFileBodyLimitMiddleware",
+    # The same for the profile picture upload route (#169, ADR 0107).
+    "apps.players.upload_limits.PictureBodyLimitMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",

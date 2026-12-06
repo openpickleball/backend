@@ -106,6 +106,7 @@ def test_the_profile_shows_no_age_or_birth_date(adult: Player, viewer: Client) -
         "home_club",
         "age_group",
         "gender_division",
+        "picture",
     }
     # Only the values that are not random: the OPEN Code, the display name,
     # the city, and the region come from the factory and may hold digits.
@@ -114,7 +115,12 @@ def test_the_profile_shows_no_age_or_birth_date(adult: Player, viewer: Client) -
         for key, value in body.items()
         if key not in {"code", "display_name", "city", "region"}
     }
-    assert fixed == {"home_club": None, "age_group": "35+", "gender_division": "womens"}
+    assert fixed == {
+        "home_club": None,
+        "age_group": "35+",
+        "gender_division": "womens",
+        "picture": None,
+    }
     assert "46" not in str(fixed)
     assert "1980" not in str(fixed)
 

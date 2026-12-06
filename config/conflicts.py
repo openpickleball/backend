@@ -44,6 +44,7 @@ class ConflictCode(StrEnum):
     REQUEST_OPEN = "request_open"
     NO_OPEN_QUESTION = "no_open_question"
     REPORT_OPEN = "report_open"
+    PICTURE_REPORT_EXISTS = "picture_report_exists"
     STAFF_DELETION = "staff_deletion"
     EVENT_LOCKED = "event_locked"
     EVENT_PROTECTED = "event_protected"
@@ -85,6 +86,9 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
         "no moderator question is open, so the request cannot be updated."
     ),
     ConflictCode.REPORT_OPEN: "your earlier report on this Organizer is open.",
+    ConflictCode.PICTURE_REPORT_EXISTS: (
+        "your earlier report on this player's picture is open."
+    ),
     ConflictCode.STAFF_DELETION: "a staff Account cannot be deleted here.",
     ConflictCode.EVENT_LOCKED: (
         "the Event's name and dates cannot change once a match names it."

@@ -11,7 +11,8 @@ bounds every body. A ``Content-Length`` that is not a whole number, or is
 negative, counts as 0, since Django then reads no body.
 
 A POST to the CSV results upload route keeps its own limit and its own
-413 (``apps.matches.upload_limits``). With the setting None, as Django
+413 (``apps.matches.upload_limits``), and so does a POST to the profile
+picture upload route (``apps.players.upload_limits``, #169). With the setting None, as Django
 allows, nothing is refused here.
 
 The middleware comes right after ``CorsMiddleware``, so the 413 carries
@@ -32,6 +33,7 @@ from django.conf import settings
 from django.http import HttpRequest, HttpResponseBase, JsonResponse
 
 from apps.matches.upload_limits import TOO_LARGE_STATUS, UPLOAD_PATH
+from apps.players.upload_limits import is_upload as is_picture_upload
 
 TOO_LARGE_MESSAGE: Final = "The request body is too large."
 
@@ -59,6 +61,7 @@ class RequestBodyLimitMiddleware:
             and not (
                 request.method == "POST" and UPLOAD_PATH.fullmatch(request.path_info)
             )
+            and not is_picture_upload(request)
         ):
             return JsonResponse(
                 {"code": "too_large", "message": TOO_LARGE_MESSAGE, "errors": []},
