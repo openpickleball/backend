@@ -1013,3 +1013,27 @@ def test_trace_headers_go_to_no_outbound_host(sentry_on: None) -> None:
         "https://api.openpb.org/",
     ):
         assert should_propagate_trace(sentry_client, url) is False
+
+
+# The profile picture storage (#169): boto3's records and spans name the
+# bucket's URL and the object key, which must stay out of every report.
+
+BOTO_LOGGERS = ["boto3", "botocore", "botocore.endpoint", "s3transfer"]
+
+
+@pytest.mark.parametrize("name", BOTO_LOGGERS)
+def test_boto_records_are_not_sent(sentry_on: None, name: str) -> None:
+    logging.getLogger(name).error("Request to https://%s/pictures/key", MARKER)
+    logging.getLogger(name).warning("Retrying pictures/%s/512.webp", MARKER)
+    sentry_sdk.get_client().flush()
+
+    assert _items("event") == []
+    assert _items("log") == []
+    assert MARKER not in _everything_sent()
+
+
+def test_the_boto3_integration_is_off(sentry_on: None) -> None:
+    from sentry_sdk.integrations.boto3 import Boto3Integration
+
+    client = sentry_sdk.get_client()
+    assert client.get_integration(Boto3Integration) is None

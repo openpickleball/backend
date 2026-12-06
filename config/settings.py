@@ -1036,6 +1036,12 @@ LOGGING: dict[str, Any] = {
             "propagate": True,
         },
         "oauthlib": {"level": "INFO"},
+        # The profile picture storage's client (#169): its records can name
+        # request URLs and object keys, so they stay at WARNING whatever the
+        # root level.
+        "boto3": {"level": "WARNING"},
+        "botocore": {"level": "WARNING"},
+        "s3transfer": {"level": "WARNING"},
     },
 }
 
@@ -1606,6 +1612,13 @@ API_ORGANIZER_REPORT_THROTTLE_PER_DAY = _rate(
 # Data export requests per Account per day (#39, ADR 0051), the request
 # operation's own throttle, apart from the Account throttle.
 API_DATA_EXPORT_THROTTLE_PER_DAY = _rate("API_DATA_EXPORT_THROTTLE_PER_DAY", 3)
+# Profile picture uploads per Account per day (#169, ADR 0107), the upload
+# operation's own throttle, apart from the Account throttle: each upload
+# decodes an image on web.
+API_PROFILE_PICTURE_THROTTLE_PER_DAY = _rate("API_PROFILE_PICTURE_THROTTLE_PER_DAY", 10)
+# Reports of profile pictures per Account per day (#169, ADR 0107), the
+# report operation's own throttle, apart from the Account throttle.
+API_PICTURE_REPORT_THROTTLE_PER_DAY = _rate("API_PICTURE_REPORT_THROTTLE_PER_DAY", 5)
 # Organizer invites per Account per day (#229), the invite operation's
 # own throttle, apart from the Account throttle: each one sends an email.
 API_ORGANIZER_INVITE_THROTTLE_PER_DAY = _rate(
@@ -2166,6 +2179,59 @@ STORAGES = {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
     },
 }
+
+# Player profile pictures (#169, ADR 0107). Off unless set, in every
+# environment: while off, no picture is shown and none can be uploaded or
+# reported, but every removal still works. The pictures live in their own
+# storage alias: a private S3 bucket (a DigitalOcean Space, no public
+# URL, no versioning) when PROFILE_PICTURES_BUCKET is set, local files
+# under var/profile-pictures otherwise (development). Tests use memory
+# storage (config/test_runner.py). A bucket needs its own endpoint and
+# keys, so boto3 never falls back to AWS variables or files on the host.
+# With DEBUG off and the setting on, a bucket is required. Errors name the
+# variable, never a value.
+PROFILE_PICTURES_ENABLED = _flag("PROFILE_PICTURES_ENABLED", False)
+
+
+def _profile_pictures_storage(*, debug: bool, enabled: bool) -> dict[str, Any]:
+    bucket = _raw("PROFILE_PICTURES_BUCKET").strip()
+    if not bucket:
+        if enabled and not debug:
+            raise ImproperlyConfigured(
+                "Set PROFILE_PICTURES_BUCKET when PROFILE_PICTURES_ENABLED is on "
+                "and DJANGO_DEBUG is off (see .env.example)."
+            )
+        return {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+            "OPTIONS": {"location": str(BASE_DIR / "var" / "profile-pictures")},
+        }
+    endpoint = _required("PROFILE_PICTURES_ENDPOINT_URL")
+    if not _is_origin(endpoint) or (not debug and not endpoint.startswith("https://")):
+        raise ImproperlyConfigured(
+            "PROFILE_PICTURES_ENDPOINT_URL must be an exact origin: https (http "
+            "only with DJANGO_DEBUG on), a host, and an optional port, with no "
+            "path, query, or user info (see .env.example)."
+        )
+    return {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            "bucket_name": bucket,
+            "region_name": _raw("PROFILE_PICTURES_REGION").strip() or None,
+            "endpoint_url": endpoint,
+            "access_key": _required("PROFILE_PICTURES_ACCESS_KEY_ID"),
+            "secret_key": _required("PROFILE_PICTURES_SECRET_ACCESS_KEY"),
+            # Private objects, read only through the app's picture route.
+            "default_acl": "private",
+            "querystring_auth": True,
+            "file_overwrite": False,
+            "location": "",
+        },
+    }
+
+
+STORAGES["profile_pictures"] = _profile_pictures_storage(
+    debug=DEBUG, enabled=PROFILE_PICTURES_ENABLED
+)
 
 # WhiteNoise would add Access-Control-Allow-Origin: * to every static
 # file. CORS covers /api/ and /_allauth/ paths only, so static files get no
