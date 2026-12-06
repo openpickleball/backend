@@ -395,6 +395,13 @@ class PictureChanged(ValueError):
         super().__init__("The reported picture was already replaced or removed.")
 
 
+class ReportClosed(ValueError):
+    """The report was already closed: it removes nothing."""
+
+    def __init__(self) -> None:
+        super().__init__("The report is already closed.")
+
+
 class NotAllowedToRemove(PermissionError):
     """The actor may not remove pictures as a moderator."""
 
@@ -562,7 +569,8 @@ def moderator_remove_picture(
     """Remove the picture ``report`` names, as a moderator.
 
     Needs an active Account with ``players.remove_picture`` (else
-    ``NotAllowedToRemove``) and the report's picture to still be the
+    ``NotAllowedToRemove``), an open report (else ``ReportClosed``), and
+    the report's picture to still be the
     player's current one (else ``PictureChanged``). Clears the picture,
     optionally blocks further uploads, closes every open report on the
     player, records one ``player.picture_remove`` event naming the report,
@@ -575,6 +583,8 @@ def moderator_remove_picture(
             raise NotAllowedToRemove
         locked = Player.objects.select_for_update(of=("self",)).get(pk=report.player_id)
         stored = PictureReport.objects.select_for_update().get(pk=report.pk)
+        if stored.closed_at is not None:
+            raise ReportClosed
         if not locked.picture_key or stored.picture_version != locked.picture_version:
             raise PictureChanged
         _clear(locked)

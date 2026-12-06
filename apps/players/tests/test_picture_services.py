@@ -36,7 +36,6 @@ from apps.players.pictures import (
     UPLOAD_BLOCKED_MESSAGE,
     UPLOAD_NOT_ALLOWED_MESSAGE,
     NotAllowedToRemove,
-    PictureChanged,
     PictureRefused,
     PicturesDisabled,
     UploadNotAllowed,
@@ -430,7 +429,7 @@ def test_a_replaced_picture_is_not_removed_from_an_old_report(
     # The report is closed by the replace, but a moderator still has it open.
     set_picture(player=player, actor=player.account, file=jpeg_upload("blue"))
 
-    with pytest.raises(PictureChanged):
+    with pytest.raises(pictures.ReportClosed):
         moderator_remove_picture(report=report, moderator=_moderator())
 
     player.refresh_from_db()

@@ -462,7 +462,16 @@ class PictureReportAdmin(admin.ModelAdmin[PictureReport]):
         self, request: HttpRequest, queryset: QuerySet[PictureReport], *, block: bool
     ) -> None:
         count = 0
-        for report in queryset.select_related("player").order_by("pk"):
+        # Only an open report removes a picture.
+        closed = queryset.filter(closed_at__isnull=False).count()
+        if closed:
+            self.message_user(
+                request,
+                f"{closed} closed report(s) skipped: a closed report removes nothing.",
+                level=messages.WARNING,
+            )
+        open_reports = queryset.filter(closed_at__isnull=True)
+        for report in open_reports.select_related("player").order_by("pk"):
             label = f"Report on {report.player.public_code}"
             try:
                 pictures.moderator_remove_picture(
@@ -473,6 +482,13 @@ class PictureReportAdmin(admin.ModelAdmin[PictureReport]):
                 self.message_user(
                     request,
                     f"{label}: the picture was not removed: you may not remove it.",
+                    level=messages.WARNING,
+                )
+            except pictures.ReportClosed:
+                self.message_user(
+                    request,
+                    f"{label}: the picture was not removed: the report was "
+                    "closed meanwhile.",
                     level=messages.WARNING,
                 )
             except (pictures.PictureChanged, PictureReport.DoesNotExist):
