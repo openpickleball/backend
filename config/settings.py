@@ -539,6 +539,30 @@ def _frontend_url(name: str, *, require_https: bool) -> str:
     return value
 
 
+def _backend_url(name: str, *, require_https: bool) -> str:
+    """Read an optional exact origin, failing fast without echoing it.
+
+    Unset or empty gives "". With require_https (DEBUG off), only an https
+    origin is accepted.
+    """
+    value = _raw(name).strip()
+    if not value:
+        return ""
+    if not _is_origin(value):
+        raise ImproperlyConfigured(
+            f"{name} is not an origin. Use an exact origin: a scheme (http or "
+            "https), a host, and an optional port that is not the scheme's "
+            "default, with no path or trailing slash, or leave it empty (see "
+            ".env.example)."
+        )
+    if require_https and not value.startswith("https://"):
+        raise ImproperlyConfigured(
+            f"{name} must use https when DJANGO_DEBUG is off: emails load the "
+            "logo from it (see .env.example)."
+        )
+    return value
+
+
 # A WebAuthn relying party ID: a lowercase DNS name of labels made of
 # a-z, 0-9, and inner hyphens, with at least one dot and a last label
 # that is not all digits (so no IP address), or localhost. No scheme,
@@ -1942,6 +1966,12 @@ HEADLESS_SPECIFICATION_TEMPLATE_NAME = "headless/spec/swagger.html"
 # DEBUG off it must be https, since the links carry verification and
 # password reset keys.
 FRONTEND_URL = _frontend_url("FRONTEND_URL", require_https=not DEBUG)
+# The API's public origin, for example https://api.example.org (ADR 0044,
+# ADR 0104). Emails load the OPEN logo from it: this origin joined with
+# the logo's static path, the same URL for every message. Optional: empty
+# means emails show the OPEN wordmark as text and no image. An exact
+# origin like FRONTEND_URL, https when DEBUG is off.
+BACKEND_URL = _backend_url("BACKEND_URL", require_https=not DEBUG)
 # Pages of the web app that allauth's email links open. Each takes the key
 # from its path and posts it back to /_allauth/.
 HEADLESS_FRONTEND_URLS = {

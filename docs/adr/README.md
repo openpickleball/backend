@@ -150,3 +150,4 @@ Add each record here when it merges.
 - [0101. The rating change on each of a player's own matches](0101-rating-change-on-my-matches.md) (issue #465)
 - [0102. Stable codes for every 409, and the verification request form for its admins](0102-stable-409-codes-and-the-verification-request-form.md) (issue #470)
 - [0103. Singles and doubles are the only official ratings](0103-singles-and-doubles-are-the-only-official-ratings.md) (issue #499)
+- [0104. The email logo request stays out of OPEN's logs, and BACKEND_URL is optional](0104-email-logo-kept-out-of-logs-and-optional-backend-url.md) (issue #306)
