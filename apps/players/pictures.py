@@ -836,6 +836,8 @@ def sweep_unnamed(now: datetime | None = None) -> int:
             if newest is None or newest > cutoff:
                 continue
             delete_objects(key)
+        except SoftTimeLimitExceeded:
+            raise
         except Exception as error:
             # One key's failure; the next run tries it again. The class
             # only: a storage error's text can hold the key.
@@ -856,6 +858,8 @@ def _newest(storage: Storage, key: str) -> datetime | None:
     (S3 raises its own error, not ``FileNotFoundError``). When no size
     gives a time, the last error other than ``FileNotFoundError`` is
     raised again; with none, the folder is empty and None comes back.
+    Celery's ``SoftTimeLimitExceeded`` is raised at once, so the sweep
+    stops at its time limit.
     """
     times = []
     failure: Exception | None = None
@@ -864,6 +868,8 @@ def _newest(storage: Storage, key: str) -> datetime | None:
             times.append(storage.get_modified_time(object_name(key, size)))
         except FileNotFoundError:
             continue
+        except SoftTimeLimitExceeded:
+            raise
         except Exception as error:
             failure = error
     if not times and failure is not None:
