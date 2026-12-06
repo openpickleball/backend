@@ -71,10 +71,13 @@ of its reports by id (``FOR UPDATE``, as ``unverify_organizer`` and
 ``apps.audit.access`` take an Organizer before its report or membership
 rows), then the membership and report rows, then the Account's Partner
 Applications by id (``FOR UPDATE``). The Player's rating percentiles are
-deleted under the Player lock, locked by row id first: the percentile
-refresh (#57) takes each Player it writes ``FOR KEY SHARE`` before any
-write, so it waits for this Player before it holds any of its rows, and
-its own deletes lock rows by row id too.
+deleted under the Player lock, locked by row id first. The percentile
+refresh (#57) takes each Player whose rows it writes ``FOR KEY SHARE``
+before any write, so it never writes this Player's rows while deletion
+holds the Player. Its deletes take no Player lock and may hold this
+Player's rows while deletion waits on them; that is safe because both
+lock percentile rows in row id order and neither then needs the other's
+Player lock.
 """
 
 import secrets

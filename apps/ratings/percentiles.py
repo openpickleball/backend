@@ -188,11 +188,13 @@ def refresh_percentiles() -> PercentileRefresh:
     deletion locks the Player ``FOR UPDATE`` and then that Player's rows,
     and the two would wait on each other); then the upserted rows; then,
     in one statement, every row it deletes ``FOR UPDATE`` by row id
-    (``_delete_rows``). The deletes take no Player lock and wait only on
-    percentile rows. Account deletion locks its rows by row id the same
-    way, and the refresh holds no row of a Player whose lock deletion
-    holds (it would have waited for the Player first), so they cannot
-    wait on each other.
+    (``_delete_rows``). The upsert only touches rows of Players the
+    refresh holds ``FOR KEY SHARE``, which deletion cannot hold ``FOR
+    UPDATE`` at the same time. The deletes take no Player lock: they may
+    lock rows of a Player whose lock deletion holds, and deletion then
+    waits on them. That is safe because both sides lock percentile rows
+    in row id order, and neither needs the other's Player lock after it
+    starts on those rows, so they cannot wait on each other.
     """
     with transaction.atomic():
         _lock()
@@ -224,7 +226,6 @@ def refresh_percentiles() -> PercentileRefresh:
         # Before any write (see the lock order above). A Player gone by now
         # gets no row.
         found = _hold_players(sorted({row.player_id for row in changed}))
-        dropped = sum(1 for row in changed if row.player_id not in found)
         changed = [row for row in changed if row.player_id in found]
         if changed:
             RatingPercentile.objects.bulk_create(
@@ -240,13 +241,13 @@ def refresh_percentiles() -> PercentileRefresh:
                 )
             )
         )
-        # Rows deleted that the refresh meant to keep: their player left
-        # after the read.
-        left = len(deleted - set(removed))
         if changed or deleted:
             invalidate_on_commit(PERCENTILES_SCOPE)
+        # Counted, not derived from ``wanted``: Account deletion can commit
+        # meanwhile and remove rows the refresh left unchanged.
+        kept = RatingPercentile.objects.count()
     outcome = PercentileRefresh(
-        stored=len(wanted) - dropped - left,
+        stored=kept,
         changed=len(changed),
         removed=len(deleted),
     )
