@@ -23,7 +23,7 @@ class _FailsOnLarge(InMemoryStorage):
     def _save(self, name: str, content: File[Any]) -> str:
         if name.endswith("/512.webp"):
             raise OSError("the storage failed")
-        return str(super()._save(name, content))
+        return str(super()._save(name, content))  # type: ignore[misc]
 
 
 @pytest.mark.django_db
