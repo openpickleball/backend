@@ -154,27 +154,34 @@ def _to_srgb(image: Image.Image) -> Image.Image:
     """``image`` in RGB or RGBA, converted to sRGB from its ICC profile."""
     alpha = _has_alpha(image)
     profile = image.info.get("icc_profile")
-    if profile and image.mode in {"RGB", "RGBA", "CMYK", "L", "LA"}:
-        source = ImageCms.ImageCmsProfile(io.BytesIO(profile))
-        target = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
-        rgb_source = image.convert("CMYK" if image.mode == "CMYK" else "RGB")
-        if image.mode in {"L", "LA"}:
-            # A grey profile does not fit an RGB copy: keep the grey values.
-            converted = rgb_source
-        else:
-            result = ImageCms.profileToProfile(
-                rgb_source, source, target, outputMode="RGB"
-            )
-            # None only for an in-place conversion, which this is not.
-            converted = rgb_source if result is None else result
-        if alpha:
-            converted = converted.convert("RGB")
-            converted.putalpha(image.convert("RGBA").getchannel("A"))
-        return converted
+    if profile and image.mode in {"RGB", "RGBA", "CMYK"}:
+        converted = _profile_to_srgb(image, profile)
+        if converted is not None:
+            if alpha:
+                converted.putalpha(image.getchannel("A"))
+            return converted
+        # A profile that does not fit the pixels: convert them plainly.
     if image.mode == "I;16" or image.mode.startswith("I"):
         # 16-bit and integer greys: scale to 8 bits before RGB.
         image = image.point(lambda value: value / 256).convert("L")
     return image.convert("RGBA" if alpha else "RGB")
+
+
+def _profile_to_srgb(image: Image.Image, profile: bytes) -> Image.Image | None:
+    """``image`` as RGB, converted to sRGB from ``profile``, or None.
+
+    None when the profile cannot be read or does not fit the pixels (a
+    LAB profile on RGB, an RGB profile on CMYK): the caller then
+    converts plainly, which never fails.
+    """
+    source_mode = "CMYK" if image.mode == "CMYK" else "RGB"
+    try:
+        source = ImageCms.ImageCmsProfile(io.BytesIO(profile))
+        target = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
+        transform = ImageCms.buildTransform(source, target, source_mode, "RGB")
+    except (ImageCms.PyCMSError, OSError, TypeError, ValueError):
+        return None
+    return transform.apply(image.convert(source_mode))
 
 
 def _square(image: Image.Image) -> Image.Image:
