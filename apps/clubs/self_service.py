@@ -16,8 +16,8 @@ Organizer made here stays unverified until a moderator verifies it.
 - ``rename_organizer``, ``invite_member``, ``list_members``,
   ``change_member_role``, ``remove_member``, ``request_verification``,
   ``update_verification_request`` (to answer a Moderator Question, #394),
-  ``open_verification_request`` (to read the domain token and check
-  states, #373), and ``list_club_grants`` (the Clubs that granted it,
+  ``open_verification_request`` (to read the open request's form, domain
+  token, and check states, #373, #470), and ``list_club_grants`` (the Clubs that granted it,
   #230).
 - ``accept_invite``: the invited Account, signed in with the invited
   login address, verified, and with a Player, joins with the invited
@@ -857,8 +857,9 @@ def open_verification_request(
     organizer_id: int, *, actor: "_User"
 ) -> OrganizerVerificationRequest:
     """The Organizer's open verification request, for an admin member
-    (``_admin_organizer``), to read its domain token and check states
-    (#373). ``NotFound`` for anyone else and when no request is open."""
+    (``_admin_organizer``), to read its form, domain token, and check
+    states (#373, #470). ``NotFound`` for anyone else and when no request
+    is open."""
     with transaction.atomic():
         organizer = _admin_organizer(organizer_id, actor)
         request = OrganizerVerificationRequest.objects.filter(

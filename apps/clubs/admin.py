@@ -38,10 +38,13 @@ result by position, whether the submitting admin's verified address is
 on the website host, and repeat applicants by OPEN Code. These are
 information only and change no evidence level, and the repeat applicants
 leave out every Organizer the viewer is a member of. Outside the admin,
-the Organizer's admin members read only the open request's creation
-time, domain token, and check states and times
-(``get_organizer_verification_request``, #373), never the form or the
-listing results, and the submitting admin's data export holds the form.
+the Organizer's admin members with MFA read the open request's creation
+time, form, website host, domain token, and check states and times
+(``get_organizer_verification_request``,
+``check_organizer_verification_request``, and
+``update_organizer_verification_request``, #373, #470), never the
+statement, the listing results, or the accepted level, and the
+submitting admin's data export holds the form.
 
 Moderator Questions and Re-reviews (#394). The request admin's "Ask the
 organizer for more information" action takes the typed reason as the

@@ -962,7 +962,10 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     (a partial unique constraint).
 
     The structured form (#372, ADR 0064) is the evidence a moderator
-    verifies on, shown only to moderators in the admin: a website, public
+    verifies on, shown to moderators in the admin and, while the request
+    is open, to the Organizer's admin members with MFA through the API
+    (#470, ADR 0102; never ``statement``, ``listing_results``, or
+    ``accepted_evidence_level``): a website, public
     event listings, expected volume, how the Organizer will submit, the
     Clubs it runs events for, a note, and three attestations. Account
     deletion blanks the free-text fields with the Organizer's name.
