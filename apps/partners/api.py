@@ -377,8 +377,13 @@ def rotate_partner_client_secret(
     tokens until `previous_secret_expires_at` (24 hours by default), so
     you can switch without downtime, and tokens already issued keep
     working. Rotating again during that time ends the older secret at
-    once: only one previous secret is kept. End the old secret early with
-    `revoke_previous_partner_client_secret`. Allowed while the application
+    once: only one previous secret is kept. So every call rotates again:
+    if you retry a call whose answer you lost, the secret in the lost
+    answer becomes the previous one and the secret you still hold stops
+    at once. Switch to the secret in the retry's answer right away. If
+    you rotate because a secret leaked, also end the old one at once with
+    `revoke_previous_partner_client_secret`, or it keeps getting tokens
+    until `previous_secret_expires_at`. Allowed while the application
     is unapproved or suspended; 409 for a revoked one. Another Account's
     application, or an unknown client ID, is a 404.
     """
