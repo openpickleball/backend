@@ -40,6 +40,7 @@ from urllib.parse import urlsplit
 
 import sentry_sdk
 from django.http import HttpRequest
+from sentry_sdk.integrations.boto3 import Boto3Integration
 from sentry_sdk.integrations.celery import CeleryIntegration
 from sentry_sdk.integrations.django import DjangoIntegration
 from sentry_sdk.integrations.logging import (
@@ -477,6 +478,10 @@ def init_sentry(
         before_send_span=before_send_span,
         before_send_log=before_send_log,
         before_send_check_in=before_send_check_in,
+        # boto3's spans name the profile picture bucket's URL and object
+        # keys (#169), so its integration, which sentry-sdk turns on by
+        # itself when boto3 is installed, stays off.
+        disabled_integrations=[Boto3Integration()],
         integrations=[
             # Transactions are named by URL pattern, never the path with
             # its codes. Cache spans stay off: cache keys can hold a
@@ -504,6 +509,17 @@ def init_sentry(
     # urllib3's records name request targets, hosts, and addresses, where
     # webhook secrets live (#120, ADR 0065). The outbound client also drops
     # them for its own requests (apps/outbound_http/client.py).
-    for name in ("urllib3", "urllib3.*"):
+    # boto3's records name the profile picture bucket's URL and object
+    # keys (#169).
+    for name in (
+        "urllib3",
+        "urllib3.*",
+        "boto3",
+        "boto3.*",
+        "botocore",
+        "botocore.*",
+        "s3transfer",
+        "s3transfer.*",
+    ):
         ignore_logger_for_events(name)
         ignore_logger(name)

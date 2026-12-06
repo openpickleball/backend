@@ -29,7 +29,9 @@ records the one Audit Event; this view records none.
 
 from typing import Any
 
+from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.helpers import ActionForm
 from django.contrib.admin.utils import unquote
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -43,11 +45,17 @@ from django.http import (
 )
 from django.template.response import TemplateResponse
 from django.urls import URLPattern, path, reverse
+from django.utils.html import format_html
 
 from apps.accounts.deletion import AccountAlreadyDeleted
+from apps.audit.admin_actions import action_reason, reason_problem
+from apps.audit.admin_audit import audited_by_service
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
-from apps.players.models import Player
+from apps.players import pictures
+from apps.players.models import PictureReport, Player
+from apps.players.picture_reports import close_report
+from apps.players.pictures import REMOVE_PERMISSION as REMOVE_PICTURE_PERMISSION
 from apps.players.underage import (
     REMOVE_UNDERAGE_PERMISSION,
     UnderageRemovalRefused,
@@ -91,6 +99,8 @@ class PlayerAdmin(admin.ModelAdmin[Player]):
         "hidden_birth_year",
         "hidden_birth_month",
         "hidden_gender_division",
+        "has_picture",
+        "picture_upload_blocked",
     )
     readonly_fields = fields
 
@@ -132,6 +142,12 @@ class PlayerAdmin(admin.ModelAdmin[Player]):
 
     def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         return False
+
+    @admin.display(boolean=True, description="Has a profile picture")
+    def has_picture(self, player: Player) -> bool:
+        # Never the picture itself, its key, or its URL: a moderator sees
+        # a reported picture only in its Picture Report (ADR 0107).
+        return bool(player.picture_key)
 
     @admin.display(description="Account")
     def hidden_account(self, player: Player) -> str:
@@ -285,3 +301,273 @@ class PlayerAdmin(admin.ModelAdmin[Player]):
         return TemplateResponse(
             request, "admin/players/player/personal_data.html", context
         )
+
+
+class OpenPictureReportFilter(admin.SimpleListFilter):
+    """Open (not closed) or closed Picture Reports."""
+
+    title = "open"
+    parameter_name = "open"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, str]]:
+        return [("yes", "Open"), ("no", "Closed")]
+
+    def queryset(
+        self, request: HttpRequest, queryset: QuerySet[PictureReport]
+    ) -> QuerySet[PictureReport]:
+        if self.value() == "yes":
+            return queryset.filter(closed_at__isnull=True)
+        if self.value() == "no":
+            return queryset.filter(closed_at__isnull=False)
+        return queryset
+
+
+class PictureReportActionForm(ActionForm):
+    """Django's action form, plus the reason a close needs."""
+
+    reason = forms.CharField(
+        required=False,
+        label="Reason (to close without removal):",
+        widget=forms.TextInput(attrs={"size": 40}),
+    )
+
+
+BLANK_CLOSE_REASON = "Give a reason to close reports."
+
+
+@admin.register(PictureReport)
+class PictureReportAdmin(admin.ModelAdmin[PictureReport]):
+    """Reports of profile pictures to moderators (#169, ADR 0107).
+
+    Read-only, with three actions for an Account with
+    ``players.remove_picture`` (the Moderator group): remove the reported
+    pictures, remove them and block further uploads, and close reports
+    without a removal (with a reason). Each runs a service in
+    ``apps.players.pictures`` or ``apps.players.picture_reports``, which
+    records the Audit Events. The change page shows the reported picture
+    only while the report is open and names the player's current picture.
+    The reporter shows only as their Player's OPEN Code, never the
+    Account's email; reports on the viewer's own Player are left out, and
+    no lookup on the reporter is allowed.
+    """
+
+    list_display = ("player_code", "reason", "created_at", "is_open")
+    list_filter = (OpenPictureReportFilter, "reason")
+    list_select_related = ("player",)
+    search_fields = ("player__public_code",)
+    ordering = ("-created_at", "-pk")
+    actions = ("remove_selected", "remove_and_block_selected", "close_selected")
+    action_form = PictureReportActionForm
+    fields = (
+        "player_code",
+        "reporter_player",
+        "reason",
+        "created_at",
+        "closed_at",
+        "reported_picture",
+    )
+    readonly_fields = fields
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[PictureReport]:
+        # Nobody reviews reports on their own picture.
+        return super().get_queryset(request).exclude(player__account_id=request.user.pk)
+
+    def lookup_allowed(self, lookup: str, value: str, request: HttpRequest) -> bool:
+        if lookup.startswith("reporter"):
+            return False
+        return super().lookup_allowed(lookup, value, request)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(
+        self, request: HttpRequest, obj: PictureReport | None = None
+    ) -> bool:
+        return False
+
+    def has_delete_permission(
+        self, request: HttpRequest, obj: PictureReport | None = None
+    ) -> bool:
+        return False
+
+    def has_remove_permission(self, request: HttpRequest) -> bool:
+        """Django shows an action marked ``permissions=["remove"]`` only
+        when this is True."""
+        return request.user.has_perm(REMOVE_PICTURE_PERMISSION)
+
+    @admin.display(description="Player", ordering="player__public_code")
+    def player_code(self, report: PictureReport) -> str:
+        return report.player.public_code
+
+    @admin.display(boolean=True, description="Open")
+    def is_open(self, report: PictureReport) -> bool:
+        return report.is_open
+
+    @admin.display(description="Reporter's player")
+    def reporter_player(self, report: PictureReport) -> str:
+        """The reporter's Player's OPEN Code, never the Account's email."""
+        code = (
+            Player.objects.filter(account_id=report.reporter_id)
+            .values_list("public_code", flat=True)
+            .first()
+        )
+        return code or "-"
+
+    @admin.display(description="Reported picture")
+    def reported_picture(self, report: PictureReport) -> str:
+        if not _shows_picture(report):
+            return "Not shown: the report is closed or there is no picture."
+        url = reverse(
+            "admin:players_picturereport_picture",
+            args=[report.pk],
+            current_app=self.admin_site.name,
+        )
+        return format_html(
+            '<img src="{}" width="256" height="256" alt="Reported picture">', url
+        )
+
+    def get_urls(self) -> list[URLPattern]:
+        picture = path(
+            "<path:object_id>/picture/",
+            self.admin_site.admin_view(self.picture_view),
+            name="players_picturereport_picture",
+        )
+        return [picture, *super().get_urls()]
+
+    def picture_view(self, request: HttpRequest, object_id: str) -> HttpResponse:
+        """The 512 pixel picture an open report names, to a moderator."""
+        if request.method != "GET":
+            return HttpResponseNotAllowed(["GET"])
+        if not self.has_remove_permission(request):
+            raise PermissionDenied
+        report = self.get_object(request, unquote(object_id))
+        if report is None or not _shows_picture(report):
+            raise Http404
+        try:
+            data = pictures.read_object(report.player.picture_key, pictures.SIZES[1])
+        except FileNotFoundError:
+            raise Http404 from None
+        except pictures.PictureStorageError:
+            return HttpResponse(
+                pictures.STORAGE_FAILED_MESSAGE,
+                status=503,
+                content_type="text/plain; charset=utf-8",
+            )
+        response = HttpResponse(data, content_type=pictures.CONTENT_TYPE)
+        response["Cache-Control"] = "private, no-store"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    def _remove(
+        self, request: HttpRequest, queryset: QuerySet[PictureReport], *, block: bool
+    ) -> None:
+        count = 0
+        blocked_only = 0
+        # Only an open report removes a picture.
+        closed = queryset.filter(closed_at__isnull=False).count()
+        if closed:
+            self.message_user(
+                request,
+                f"{closed} closed report(s) skipped: a closed report removes nothing.",
+                level=messages.WARNING,
+            )
+        open_reports = queryset.filter(closed_at__isnull=True)
+        for report in open_reports.select_related("player").order_by("pk"):
+            label = f"Report on {report.player.public_code}"
+            try:
+                if pictures.moderator_remove_picture(
+                    report=report, moderator=request.user, block_uploads=block
+                ):
+                    count += 1
+                else:
+                    blocked_only += 1
+            except pictures.NotAllowedToRemove:
+                self.message_user(
+                    request,
+                    f"{label}: the picture was not removed: you may not remove it.",
+                    level=messages.WARNING,
+                )
+            except pictures.ReportClosed:
+                self.message_user(
+                    request,
+                    f"{label}: the picture was not removed: the report was "
+                    "closed meanwhile.",
+                    level=messages.WARNING,
+                )
+            except PictureReport.DoesNotExist:
+                self.message_user(
+                    request,
+                    f"{label}: the picture was not removed: the report no "
+                    "longer exists.",
+                    level=messages.WARNING,
+                )
+            except pictures.PictureChanged:
+                self.message_user(
+                    request,
+                    f"{label}: the picture was not removed: the player has no "
+                    "picture now. Remove and block, or close the report.",
+                    level=messages.WARNING,
+                )
+        if count:
+            self.message_user(request, f"{count} picture(s) removed.")
+        if blocked_only:
+            self.message_user(
+                request,
+                f"{blocked_only} player(s) with no picture now: uploads blocked "
+                "and reports closed.",
+            )
+
+    @audited_by_service
+    @admin.action(permissions=["remove"], description="Remove the reported pictures")
+    def remove_selected(
+        self, request: HttpRequest, queryset: QuerySet[PictureReport]
+    ) -> None:
+        self._remove(request, queryset, block=False)
+
+    @audited_by_service
+    @admin.action(
+        permissions=["remove"],
+        description="Remove the reported pictures and block further uploads",
+    )
+    def remove_and_block_selected(
+        self, request: HttpRequest, queryset: QuerySet[PictureReport]
+    ) -> None:
+        self._remove(request, queryset, block=True)
+
+    @audited_by_service
+    @admin.action(
+        permissions=["remove"], description="Close selected reports without removal"
+    )
+    def close_selected(
+        self, request: HttpRequest, queryset: QuerySet[PictureReport]
+    ) -> None:
+        reason = action_reason(request)
+        problem = reason_problem(reason, BLANK_CLOSE_REASON)
+        if problem is not None:
+            self.message_user(request, problem, level=messages.WARNING)
+            return
+        count = 0
+        for report in queryset.select_related("player").order_by("pk"):
+            try:
+                if close_report(report, actor=request.user, reason=reason):
+                    count += 1
+            except pictures.NotAllowedToRemove:
+                self.message_user(
+                    request,
+                    f"Report on {report.player.public_code} was not closed: "
+                    "you may not close it.",
+                    level=messages.WARNING,
+                )
+            except PictureReport.DoesNotExist:
+                continue
+        if count:
+            self.message_user(request, f"{count} report(s) closed.")
+
+
+def _shows_picture(report: PictureReport) -> bool:
+    """Whether a moderator may see the player's picture from ``report``.
+
+    While the report is open the current picture shows, whatever its
+    version, so a replace never hides it from review (ADR 0107).
+    """
+    return report.is_open and bool(report.player.picture_key)

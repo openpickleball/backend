@@ -67,6 +67,8 @@ CONTEXT: dict[str, Any] = {
     "scope_set_label": "Read only",
     "summary": "A made-up summary.",
     "follow_up": "A made-up follow-up.",
+    "player_code": "P-MADE",
+    "upload_blocked": False,
 }
 
 # Declarations that set a color or a font. Only the shared layout and
@@ -121,7 +123,7 @@ def test_every_email_is_found() -> None:
     assert "account/email/email_confirmation_signup" in prefixes
     assert "accounts/email/email_changed" in prefixes
     assert "matches/email/recorded_notice" in prefixes
-    assert len(prefixes) == 16, prefixes
+    assert len(prefixes) == 17, prefixes
 
 
 @pytest.mark.parametrize("prefix", _email_prefixes())

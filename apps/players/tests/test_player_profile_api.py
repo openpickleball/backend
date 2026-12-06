@@ -85,6 +85,8 @@ def test_another_account_sees_code_name_city_region_age_group_and_division(
         "home_club": None,
         "age_group": "35+",
         "gender_division": "womens",
+        # Pictures are off in tests (#169).
+        "picture": None,
     }
 
 
@@ -142,6 +144,7 @@ def test_the_profile_never_shows_other_personal_fields(
         "home_club",
         "age_group",
         "gender_division",
+        "picture",
     }
 
 

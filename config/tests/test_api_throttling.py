@@ -65,6 +65,8 @@ OWN_THROTTLE_OPERATIONS = {
     "invite_organizer_member",
     "invite_club_admin",
     "list_rankings",
+    "upload_my_player_picture",
+    "report_player_picture",
 }
 THROTTLED = {"code": "throttled", "message": "Too many requests.", "errors": []}
 

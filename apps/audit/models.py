@@ -106,6 +106,11 @@ class AuditAction(models.TextChoices):
     )
     ORGANIZER_REPORT_CREATE = "organizer_report.create", "Organizer reported"
     ORGANIZER_REPORT_CLOSE = "organizer_report.close", "Organizer report closed"
+    PLAYER_PICTURE_SET = "player.picture_set", "Profile picture set"
+    PLAYER_PICTURE_REMOVE = "player.picture_remove", "Profile picture removed"
+    PLAYER_PICTURE_BLOCK = "player.picture_block", "Profile picture uploads blocked"
+    PICTURE_REPORT_CREATE = "picture_report.create", "Profile picture reported"
+    PICTURE_REPORT_CLOSE = "picture_report.close", "Picture report closed"
     ORGANIZER_MEMBER_ADD = "organizer_member.add", "Organizer member added"
     ORGANIZER_MEMBER_CHANGE = "organizer_member.change", "Organizer member changed"
     ORGANIZER_MEMBER_REMOVE = "organizer_member.remove", "Organizer member removed"

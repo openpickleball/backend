@@ -1,0 +1,1 @@
+{% autoescape off %}Your OPEN profile picture was removed{% endautoescape %}

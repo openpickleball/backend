@@ -23,6 +23,7 @@ EXPORTED: dict[tuple[str, str], str] = {
     ("clubs.OrganizerMember", "account"): "organizer_memberships",
     ("clubs.ClubRole", "account"): "club_roles",
     ("clubs.OrganizerReport", "reporter"): "organizer_reports",
+    ("players.PictureReport", "reporter"): "picture_reports",
     ("partners.PartnerApplication", "user"): "partner_applications",
     ("platform_links.PlatformPlayerLink", "player"): "platform_player_links",
     ("matches.SubmissionBatch", "submitted_by_user"): "submission_batches",
@@ -61,6 +62,10 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "Account's own oauth_app.approve event in audit_events."
     ),
     ("exports.DataExport", "account"): "The export itself.",
+    ("players.PictureReport", "player"): (
+        "Other Accounts' reports of the player's picture: the player is never "
+        "told who reported them (ADR 0107)."
+    ),
     ("platform_links.PlatformPlayerLink", "confirmed_by"): (
         "An Organizer member's confirmation of another player's link; the "
         "member's own platform_player_link.confirm events are in audit_events."

@@ -408,6 +408,7 @@ def test_create_takes_the_optional_profile_fields() -> None:
         "search_visibility": "signed_in",
         "ranking_visibility": "signed_in",
         "area_ranking_visibility": "signed_in",
+        "picture_visibility": "signed_in",
         "name_format": "full",
     }
 
@@ -705,9 +706,13 @@ def test_get_returns_the_own_profile(mine: Player) -> None:
             "search_visibility": "signed_in",
             "ranking_visibility": "signed_in",
             "area_ranking_visibility": "signed_in",
+            "picture_visibility": "signed_in",
             "name_format": "full",
         },
         "name_format_locked": False,
+        # Pictures are off in tests (#169).
+        "picture": None,
+        "picture_upload_allowed": False,
     }
 
 

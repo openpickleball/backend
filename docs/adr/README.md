@@ -153,3 +153,4 @@ Add each record here when it merges.
 - [0104. The email logo request stays out of OPEN's logs, and BACKEND_URL is optional](0104-email-logo-kept-out-of-logs-and-optional-backend-url.md) (issue #306)
 - [0105. A two-factor reauthentication before an Account with MFA adds a login email or changes its MFA](0105-two-factor-reauthentication-before-adding-a-login-email.md) (issue #464)
 - [0106. The rating change on a single match](0106-rating-change-on-a-single-match.md) (issue #500)
+- [0107. Player profile pictures, behind a setting](0107-profile-pictures-behind-a-setting.md) (issue #169)
