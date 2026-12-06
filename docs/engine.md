@@ -17,6 +17,12 @@ TestPyPI. `pyproject.toml` names the version:
 "openpickleball-engine==1.0.0",
 ```
 
+Version 1.0.0 lets a player with only self-reported matches earn reliability
+like any other player. That is a temporary launch choice (ADR 0099). When the
+pilot ends or engine 1.1.0 is adopted, whichever comes first, move the pin to
+the release with the reliability cap from openpickleball/engine#164 and run
+the recompute (issue #418).
+
 `uv.lock` records the PyPI source and the sha256 hash of each artifact, the
 wheel and the sdist, so `uv sync` refuses a file that does not match. The
 distribution is `openpickleball-engine`. The import name is `open_engine`.

@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Amended by: [ADR 0034](0034-lowest-level-resolution.md) (moderators no longer confirm self-reported matches, so the every-participant confirmers rule has nothing to apply to); [ADR 0035](0035-stored-match-type-and-event-changes.md) (the match type is stored on each Match when it is recorded, and the adapter reads it instead of the Event's current kind); [ADR 0048](0048-account-deletion.md) (Account deletion keeps stored rating formats); #318 (a correction that keeps its teams keeps its rating format)
+- Amended by: [ADR 0099](0099-self-reported-matches-count-toward-reliability-at-launch.md) (on engine 1.0.0, confirmed self-reported matches count toward reliability for a time; `established` still needs verified matches)
 - Date: 2026-11-23
 
 ## Context

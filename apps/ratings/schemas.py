@@ -6,10 +6,12 @@ to it, and with ``established``: a rating that is not established is
 shown as provisional. Confirmed self-reported matches count, at a lower
 weight than matches from an organized event, and never make a rating
 established on their own (openpickleball/.github#14 as amended, issue
-#418). Every rating is a demonstration rating while the engine is a
-demonstration package, so every entry, and the lookup's answer,
-carries ``demonstration: true``. Values are returned as stored, never
-rounded (hard rule 2). No row id or replay id is returned.
+#418). Counting them toward reliability is temporary (ADR 0099), so
+every ``reliability`` field's description says the rules will tighten
+later. Every rating is a demonstration rating while the engine is a
+demonstration package, so every entry, and the lookup's answer, carries
+``demonstration: true``. Values are returned as stored, never rounded
+(hard rule 2). No row id or replay id is returned.
 
 A rating history item names the Match behind a live update by its OPEN
 Code, only when the viewer may see that Match (issue #359): the caller
@@ -83,10 +85,18 @@ _NOT_ESTABLISHED = (
     "Show a rating that is not established labeled as provisional, next to "
     "its reliability."
 )
+# Counting self-reported matches toward reliability is a temporary launch
+# choice on engine 1.0.0 (ADR 0099), so players are told it will change.
+_TIGHTEN_LATER = (
+    "The reliability rules for players with only self-reported matches will "
+    "tighten later, so their reliability may drop."
+)
 _RELIABILITY = (
     "OPEN-earned reliability, 0 to 100. The OPEN standard requires any app "
     "that shows an OPEN rating to show its reliability next to it. "
     + _MATCHES_COUNT
+    + " "
+    + _TIGHTEN_LATER
     + " "
     + _NOT_ESTABLISHED
 )

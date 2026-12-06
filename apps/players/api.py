@@ -469,17 +469,19 @@ def search_players(
     OPEN Code. Limited per Account to 30 searches a minute and 300 a
     day; past that the answer is 429 with a Retry-After header.
 
-    Each result carries the player's city and region only while the
-    player's own setting shows them to you, exactly as their profile does,
-    and their current singles and doubles ratings, exactly as the rating
-    lookup does (your own result also has your doubles category ratings).
-    A player who joined at 13 to 17 shows no city or region, at 18 too,
-    until they change that setting. Each rating comes with its
-    reliability: the OPEN standard requires any app that shows an OPEN
-    rating to show its reliability next to it. A rating that is not
-    established is shown as provisional. Confirmed self-reported matches
-    count, but less than matches from an organized event. Every rating is
-    a demonstration rating while the engine is a demonstration package.
+    Each result carries the player's city and region only while the player's
+    own setting shows them to you, exactly as their profile does, and their
+    current singles and doubles ratings, exactly as the rating lookup does
+    (your own result also has your doubles category ratings). A player who
+    joined at 13 to 17 shows no city or region, at 18 too, until they change
+    that setting. Each rating comes with its reliability: the OPEN standard
+    requires any app that shows an OPEN rating to show its reliability next
+    to it. A rating that is not established is shown as provisional.
+    Confirmed self-reported matches count, but less than matches from an
+    organized event. The reliability rules for players with only
+    self-reported matches will tighten later, so their reliability may drop.
+    Every rating is a demonstration rating while the engine is a
+    demonstration package.
     """
     viewer = request_account(request)
     players = search_players_by_name(query.q, query.limit)

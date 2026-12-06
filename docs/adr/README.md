@@ -145,3 +145,4 @@ Add each record here when it merges.
 - [0096. The engine version in the rating status](0096-engine-version-in-the-rating-status.md) (issue #482)
 - [0097. Match and rating history visible to every signed-in player](0097-match-and-rating-history-visible-to-signed-in-players.md) (issue #459)
 - [0098. A player previews their own profile as other signed-in players see it](0098-preview-own-profile-as-signed-in-players-see-it.md) (issue #440)
+- [0099. Self-reported matches count toward reliability at launch, for now](0099-self-reported-matches-count-toward-reliability-at-launch.md) (issue #418)

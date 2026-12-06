@@ -21,6 +21,15 @@ HEAD_TO_HEAD = "/api/v1/players/{code}/stats/head-to-head/{opponent_code}"
 ERROR_REF = {"$ref": "#/components/schemas/ErrorResponse"}
 RATING_FORMATS = ["singles", "doubles", "mixed_doubles", "doubles_men", "doubles_women"]
 RELIABILITY_NOTE = "requires any app that shows an OPEN rating to show its reliability"
+# ADR 0099: counting self-reported matches toward reliability is temporary.
+TIGHTEN_LATER = (
+    "The reliability rules for players with only self-reported matches will "
+    "tighten later, so their reliability may drop."
+)
+PARTNER_LOOKUP = "/api/v1/partner/ratings"
+PARTNER_LOOKUP_POST = "/api/v1/partner/ratings/lookup"
+PARTNER_PLAYER_RATINGS = "/api/v1/partner/players/{code}/ratings"
+PARTNER_PLAYER_HISTORY = "/api/v1/partner/players/{code}/rating-history"
 
 
 @pytest.fixture(scope="module")
@@ -297,16 +306,29 @@ def test_reliability_says_self_reported_matches_count_less(
         assert "Confirmed self-reported matches count" in text, name
         assert "but less than matches from an organized event" in text, name
         assert "not established labeled as provisional" in text, name
+        assert TIGHTEN_LATER in text, name
 
 
-@pytest.mark.parametrize("path", [LOOKUP, HISTORY, "/api/v1/players/search"])
+@pytest.mark.parametrize(
+    ("path", "method"),
+    [
+        (LOOKUP, "get"),
+        (HISTORY, "get"),
+        ("/api/v1/players/search", "get"),
+        (PARTNER_LOOKUP, "get"),
+        (PARTNER_LOOKUP_POST, "post"),
+        (PARTNER_PLAYER_RATINGS, "get"),
+        (PARTNER_PLAYER_HISTORY, "get"),
+    ],
+)
 def test_rating_operations_say_how_matches_count(
-    document: dict[str, Any], path: str
+    document: dict[str, Any], path: str, method: str
 ) -> None:
-    description = _flat(document["paths"][path]["get"]["description"])
+    description = _flat(document["paths"][path][method]["description"])
 
     assert "not established is shown as provisional" in description
     assert "Confirmed self-reported matches count, but less than" in description
+    assert TIGHTEN_LATER in description
 
 
 def test_the_ranking_says_how_matches_count(document: dict[str, Any]) -> None:
@@ -314,3 +336,4 @@ def test_the_ranking_says_how_matches_count(document: dict[str, Any]) -> None:
     description = _flat(document["paths"]["/api/v1/rankings"]["get"]["description"])
 
     assert "Confirmed self-reported matches count, but less than" in description
+    assert TIGHTEN_LATER in description
