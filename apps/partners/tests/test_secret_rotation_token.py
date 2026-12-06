@@ -10,20 +10,26 @@ Secrets are made up.
 import base64
 from collections.abc import Callable
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from django.contrib.auth.hashers import make_password
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
+from oauth2_provider.models import get_access_token_model
 
 from apps.partners.models import SECRET_ROTATION_FIELDS, PartnerApplication
+from apps.partners.oauth import PartnerOAuth2Validator
 from apps.partners.tests.factories import approved_application
 
 if TYPE_CHECKING:
     from django.test.client import _MonkeyPatchedWSGIResponse as Response
 
 pytestmark = pytest.mark.django_db
+
+AccessToken = get_access_token_model()
 
 TOKEN_URL = "/oauth/token/"
 NEW = "made-up-new-client-secret-for-tests"
@@ -116,3 +122,52 @@ def test_a_wrong_secret_fails_during_the_overlap() -> None:
     application = _rotated()
 
     _assert_invalid_client(_basic(application, "made-up-wrong-secret"))
+
+
+def _locks_application(queries: CaptureQueriesContext) -> bool:
+    return any(
+        "partners_partnerapplication" in query["sql"]
+        and query["sql"].endswith("FOR NO KEY UPDATE")
+        for query in queries.captured_queries
+    )
+
+
+def test_the_current_secret_takes_no_lock() -> None:
+    application = _rotated()
+
+    with CaptureQueriesContext(connection) as queries:
+        assert _basic(application, NEW).status_code == 200
+
+    assert not _locks_application(queries)
+
+
+def test_the_previous_secret_is_checked_again_under_a_lock() -> None:
+    application = _rotated()
+
+    with CaptureQueriesContext(connection) as queries:
+        assert _basic(application, OLD).status_code == 200
+
+    assert _locks_application(queries)
+
+
+def test_a_rotation_between_authentication_and_save_gets_no_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    application = _rotated()
+    authenticate = PartnerOAuth2Validator.authenticate_client
+
+    def racing(self: PartnerOAuth2Validator, request: Any, *a: Any, **k: Any) -> bool:
+        passed = authenticate(self, request, *a, **k)
+        stored = PartnerApplication.objects.get(pk=application.pk)
+        stored.previous_client_secret = make_password("made-up-newer-secret")
+        stored.save(update_fields=list(SECRET_ROTATION_FIELDS))
+        return passed
+
+    monkeypatch.setattr(PartnerOAuth2Validator, "authenticate_client", racing)
+
+    response = _basic(application, OLD)
+
+    _assert_invalid_client(response)
+    assert response.headers["Content-Type"] == "application/json"
+    assert "no-store" in response.headers["Cache-Control"]
+    assert not AccessToken.objects.filter(application=application).exists()

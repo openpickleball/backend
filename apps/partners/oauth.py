@@ -24,7 +24,12 @@ django-oauth-toolkit applies them at ``/oauth/token/``:
   ``apps.partners.secrets``), the previous secret also authenticates the
   application until its overlap ends: only as a hash
   (``PartnerApplication.previous_secret_matches``), never as plain text,
-  never when blank. Neither secret is ever logged.
+  never when blank. Neither secret is ever logged. A request let in by
+  the previous secret saves its token only after locking the
+  application row and finding the same previous secret still in its
+  overlap; otherwise it gets 401 ``invalid_client`` and no token, so a
+  revocation (or a new rotation) that raced it never leaves a token
+  behind. A request with the current secret takes no lock.
 
 ``PartnerAuth`` checks the Scope Set again on every request, so a token
 issued before a set narrowed reaches nothing the application lost.
@@ -37,6 +42,7 @@ from django.utils import timezone
 from oauth2_provider.oauth2_validators import OAuth2Validator
 from oauth2_provider.scopes import BaseScopes
 from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
+    InvalidClientError,
     InvalidScopeError,
 )
 
@@ -52,6 +58,26 @@ ISSUED_GRANT_TYPES = frozenset({"client_credentials"})
 # django-oauth-toolkit calls with only the two secrets. Set only around
 # ``authenticate_client``, so it never outlives one call.
 _authenticating: ContextVar[Any] = ContextVar("partner_authenticating", default=None)
+# The oauthlib request attribute naming the previous secret's stored hash
+# that let the request in, checked again when its token is saved.
+_MATCHED_PREVIOUS = "open_matched_previous_secret"
+
+
+class PreviousSecretEnded(InvalidClientError):  # type: ignore[misc]
+    """401 ``invalid_client`` for a request whose previous secret ended
+    before its token was saved. Raised from the save, where
+    django-oauth-toolkit answers with only the error's own headers, so it
+    carries the headers oauthlib gives every token error response."""
+
+    @property
+    def headers(self) -> dict[str, str]:
+        own: dict[str, str] = super().headers
+        return {
+            "Content-Type": "application/json",
+            "Cache-Control": "no-store",
+            "Pragma": "no-cache",
+            **own,
+        }
 
 
 def _application(client: Any) -> "PartnerApplication | None":
@@ -105,7 +131,48 @@ class PartnerOAuth2Validator(OAuth2Validator):
         application = _application(getattr(request, "client", None))
         if application is None or stored_secret != application.client_secret:
             return False
-        return application.previous_secret_matches(provided_secret, now=timezone.now())
+        if not application.previous_secret_matches(provided_secret, now=timezone.now()):
+            return False
+        setattr(request, _MATCHED_PREVIOUS, application.previous_client_secret)
+        return True
+
+    def _save_bearer_token(
+        self, token: Any, request: Any, *args: Any, **kwargs: Any
+    ) -> Any:
+        """Save the token, after checking a previous secret again (#118).
+
+        Runs in ``save_bearer_token``'s transaction. For a request let in
+        by the previous secret, the application row is locked ``FOR NO
+        KEY UPDATE`` (so it waits for a revocation or rotation holding it
+        ``FOR UPDATE``) and the stored previous secret must still be the
+        one matched, with its overlap not ended; otherwise
+        ``PreviousSecretEnded`` (401 ``invalid_client``) and nothing is
+        stored. A revocation that comes later waits for this commit and
+        then ends the token.
+        """
+        matched = getattr(request, _MATCHED_PREVIOUS, None)
+        if matched is not None:
+            from apps.partners.models import PartnerApplication
+
+            application = _application(request.client)
+            if application is None:
+                raise PreviousSecretEnded(request=request)
+            current = (
+                PartnerApplication.objects.select_for_update(no_key=True)
+                .filter(pk=application.pk)
+                .values_list(
+                    "previous_client_secret", "previous_client_secret_expires_at"
+                )
+                .first()
+            )
+            if (
+                current is None
+                or current[0] != matched
+                or current[1] is None
+                or current[1] <= timezone.now()
+            ):
+                raise PreviousSecretEnded(request=request)
+        return super()._save_bearer_token(token, request, *args, **kwargs)
 
     def validate_grant_type(
         self,
