@@ -1495,6 +1495,14 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute="*/15"),
         "options": {"expire_seconds": 900},
     },
+    # Stores every player's rating percentile from the stored ratings
+    # (#57, ADR 0109). Five minutes after each replay run, so it usually
+    # counts a replay's new values. A run missed for 15 minutes is dropped.
+    "refresh-rating-percentiles": {
+        "task": "apps.ratings.tasks.refresh_percentiles",
+        "schedule": crontab(minute="5-59/15"),
+        "options": {"expire_seconds": 900},
+    },
 }
 
 
