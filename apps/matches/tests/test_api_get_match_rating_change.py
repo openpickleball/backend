@@ -293,13 +293,17 @@ def test_a_non_participant_still_gets_404() -> None:
 
 def test_the_read_gives_an_outsider_no_change_even_when_a_participant_has_one() -> None:
     # A future widening of who may read the match would still show an
-    # outsider nothing: the read filters on the viewer's own Account.
+    # outsider nothing: the read filters on the viewer's own Account, not
+    # on having a Player or a live update row somewhere.
     match, viewer, _ = _singles()
     live(viewer, match, delta=0.3)
-    outsider = UserFactory.create()
+    other_match, outsider, _ = _singles()
+    live(outsider, other_match, delta=-0.4)
+    both = [match.pk, other_match.pk]
 
-    assert match.pk in viewer_rating_changes(viewer.account, [match.pk])
-    assert viewer_rating_changes(outsider, [match.pk]) == {}
+    assert set(viewer_rating_changes(viewer.account, both)) == {match.pk}
+    assert set(viewer_rating_changes(outsider.account, both)) == {other_match.pk}
+    assert viewer_rating_changes(outsider.account, [match.pk]) == {}
 
 
 def _component(schema: dict[str, Any], ref: dict[str, Any]) -> dict[str, Any]:
