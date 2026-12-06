@@ -2,6 +2,7 @@
 (#169 review). Pillow makes every image; no real photo."""
 
 import io
+from typing import Literal
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -9,12 +10,14 @@ from PIL import Image, ImageCms
 
 from apps.players.pictures import SIZES, PictureRefused, process_upload
 
+type ProfileName = Literal["LAB", "XYZ", "sRGB"]
 
-def _profile(name: str) -> bytes:
+
+def _profile(name: ProfileName) -> bytes:
     return bytes(ImageCms.ImageCmsProfile(ImageCms.createProfile(name)).tobytes())
 
 
-def _jpeg(mode: str, color: object, profile: bytes) -> SimpleUploadedFile:
+def _jpeg(mode: str, color: tuple[int, ...], profile: bytes) -> SimpleUploadedFile:
     buffer = io.BytesIO()
     Image.new(mode, (300, 200), color).save(buffer, "JPEG", icc_profile=profile)
     return SimpleUploadedFile("a.jpg", buffer.getvalue(), "image/jpeg")
@@ -29,7 +32,7 @@ def _jpeg(mode: str, color: object, profile: bytes) -> SimpleUploadedFile:
     ],
 )
 def test_a_profile_that_does_not_fit_is_stored_or_refused_never_a_500(
-    mode: str, color: object, profile: str
+    mode: str, color: tuple[int, ...], profile: ProfileName
 ) -> None:
     upload = _jpeg(mode, color, _profile(profile))
 
