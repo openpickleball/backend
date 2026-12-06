@@ -1454,6 +1454,14 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=35),
         "options": {"expire_seconds": 3600},
     },
+    # Retries queued profile picture deletions and deletes stored pictures
+    # no Player names after a day (#169, ADR 0107). A run missed for an
+    # hour is dropped.
+    "sweep-profile-pictures": {
+        "task": "apps.players.tasks.sweep_profile_pictures",
+        "schedule": crontab(hour=4, minute=50),
+        "options": {"expire_seconds": 3600},
+    },
     # Runs django-oauth-toolkit's clear_expired(), as cleartokens does
     # (#52): deletes expired access tokens with no refresh token, expired
     # ID tokens with no access token, expired grants, and orphaned refresh

@@ -1,8 +1,10 @@
-"""The daily sweep of old signup holds (issue #476, ADR 0094), on the
-default queue."""
+"""The players app's tasks, all on the default queue: the daily sweep of
+old signup holds (issue #476, ADR 0094) and the deletion of removed
+profile pictures (#169, ADR 0107)."""
 
 from celery import shared_task
 
+from apps.players import pictures
 from apps.players.signup import sweep_signup_holds as sweep
 
 
@@ -18,3 +20,38 @@ def sweep_signup_holds() -> int:
     deleted. Safe to run twice.
     """
     return sweep()
+
+
+@shared_task(
+    name="apps.players.tasks.delete_removed_pictures",
+    autoretry_for=(OSError,),
+    retry_backoff=True,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=5,
+    soft_time_limit=240,
+    time_limit=300,
+)
+def delete_removed_pictures() -> int:
+    """Delete the stored objects of replaced and removed pictures.
+
+    Queued after the commit that removed a picture. Takes no arguments,
+    so no key is ever in a message, and returns only the count. Safe to
+    run twice.
+    """
+    return pictures.delete_removed()
+
+
+@shared_task(
+    name="apps.players.tasks.sweep_profile_pictures",
+    soft_time_limit=240,
+    time_limit=300,
+)
+def sweep_profile_pictures() -> int:
+    """Retry queued deletions, then delete objects no Player names.
+
+    Beat runs it daily. Takes no arguments and returns only the count of
+    unnamed pictures deleted. Safe to run twice.
+    """
+    pictures.delete_removed()
+    return pictures.sweep_unnamed()
