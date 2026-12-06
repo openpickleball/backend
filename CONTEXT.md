@@ -5,7 +5,7 @@ The shared vocabulary for this repository. Use these terms in models, endpoints,
 ## People and accounts
 
 **Player**:
-A person who plays matches and has ratings. Every Player is created by one Account and belongs to it. Deleting the Account keeps a Player that played, with its OPEN Code and Matches and its personal data cleared, and no new Match can name it (ADR 0048). Once Ratings are published, the display name of a Player whose Account is active is always visible to every signed-in Account. So are their current Ratings, rating history, and confirmed matches, players aged 13 to 17 included, with the doubles category ratings only while the gender division setting shows the division (ADR 0097). Authenticated partner applications see them too, except for players aged 13 to 17 (ADR 0009). There are no unclaimed Player records, and no Submission creates a Player (ADR 0002). Engine: `Player`. Backend: `players.Player`.
+A person who plays matches and has ratings. Every Player is created by one Account and belongs to it. Deleting the Account keeps a Player that played, with its OPEN Code and Matches and its personal data cleared, and no new Match can name it (ADR 0048). Once Ratings are published, the display name of a Player whose Account is active is always visible to every signed-in Account. So are their current Ratings, rating history, and confirmed matches, players aged 13 to 17 included, with the Category Stats only while the gender division setting shows the division (ADR 0097, ADR 0103). Authenticated partner applications see them too, except for players aged 13 to 17 (ADR 0009). There are no unclaimed Player records, and no Submission creates a Player (ADR 0002). Engine: `Player`. Backend: `players.Player`.
 _Avoid_: user, member, athlete.
 
 **Account**:
@@ -25,7 +25,7 @@ A band derived from a Player's birth year and month, shown in their place: `18+`
 _Avoid_: age, birthdate.
 
 **Privacy Setting**:
-A Player's choice of who sees one of their other profile details (city and region, stats, home club, gender division, Age Group): every active signed-in Account, or only the player. While the player's own Account is inactive, nobody sees them. Confirmed matches, rating history, and current Ratings have no setting of their own: every active signed-in Account sees them while the player's Account is active, players aged 13 to 17 included, except the doubles category ratings (men's, women's, mixed), which follow the gender division setting (ADR 0097). One setting hides no detail: the search setting decides whether the player appears in player search at all ("only the player" leaves them out for everyone; they can still be named in a Match by OPEN Code). A player aged 13 to 17 starts out of search and cannot widen the search or the city and region setting before 18 (ADR 0018). Three more hide no detail either: the ranking settings decide which Rankings the player appears in (any Ranking, area Rankings, and men's and women's doubles Rankings); leaving one changes no Rating and hides no Match (ADR 0077). Display Name has no Privacy Setting (ADR 0002). Backend: the `*_visibility` fields of `players.PlayerPrivacy`.
+A Player's choice of who sees one of their other profile details (city and region, stats, home club, gender division, Age Group): every active signed-in Account, or only the player. While the player's own Account is inactive, nobody sees them. Confirmed matches, rating history, and current Ratings have no setting of their own: every active signed-in Account sees them while the player's Account is active, players aged 13 to 17 included, except the Category Stats (men's, women's, and mixed doubles), which follow the gender division setting (ADR 0097, ADR 0103). One setting hides no detail: the search setting decides whether the player appears in player search at all ("only the player" leaves them out for everyone; they can still be named in a Match by OPEN Code). A player aged 13 to 17 starts out of search and cannot widen the search or the city and region setting before 18 (ADR 0018). Two more hide no detail either: the ranking settings decide which Rankings the player appears in (any Ranking, and area Rankings); leaving one changes no Rating and hides no Match (ADR 0077). The old men's and women's doubles ranking setting is deprecated: no such Ranking exists any more (ADR 0103). Display Name has no Privacy Setting (ADR 0002). Backend: the `*_visibility` fields of `players.PlayerPrivacy`.
 _Avoid_: visibility flag, opt-out.
 
 **Gender Division**:
@@ -174,7 +174,15 @@ _Avoid_: history table, log.
 A number on the 2.0 to 8.0 scale for one Player in one Rating Format. Engine: `RatingState.rating`, `PlayerSummary.rating`. Backend: `ratings.RatingState`, one row per Player and Rating Format.
 
 **Rating Format**:
-The kind of play a rating covers: `singles`, `doubles`, `mixed_doubles`, `doubles_men`, `doubles_women`. Category formats also update the overall `doubles` rating. Engine: `RatingFormat`.
+The kind of play a rating covers: `singles`, `doubles`, `mixed_doubles`, `doubles_men`, `doubles_women`. Only `singles` and `doubles` are Official Ratings; the other three are category formats, whose values are Category Stats. A Match in a category format also updates the overall `doubles` Official Rating. The engine computes every format (ADR 0103). Engine: `RatingFormat`.
+
+**Official Rating**:
+One of the two OPEN ratings: `singles` and overall `doubles` (ADR 0103). Only Official Ratings have Rankings. Every rating item the API returns says whether it is one (`official`). Backend: `apps.matches.models.OfficialRatingFormat`, `OFFICIAL_RATING_FORMATS`.
+_Avoid_: main rating, primary rating.
+
+**Category Stat**:
+A player's value in `mixed_doubles`, `doubles_men`, or `doubles_women`. The engine computes it like a Rating, and the backend stores and shows it the same way, but it is a stat, not an Official Rating: it has no Ranking, and the API marks it `official: false` (ADR 0103). It names the player's gender division, so another Account sees it only while the gender division Privacy Setting shows the division, and a Partner never sees it (ADR 0097, ADR 0086).
+_Avoid_: category rating, division rating.
 
 **RD (rating deviation)**:
 How uncertain a Rating is. Grows with inactivity and shrinks with play. Engine: `RatingState.rd`. Backend: `rd` on `ratings.RatingState` and `ratings.RatingHistory`.
@@ -186,7 +194,7 @@ A 0 to 100% score shown with every Rating, earned through OPEN matches, opponent
 The engine's label for a Rating whose Reliability has reached the engine's threshold and whose Player has enough Matches of Match Type `tournament`, `league`, or `rec_verified` in the Rating Format. Self-reported Matches never make a Rating established on their own. Every Rating is shown with it, and a Rating that is not established is shown as provisional (a label for players, apart from a Live Update's provisional Rating). Only established Ratings appear in a Ranking. Engine: `PlayerSummary.established`. Backend: `established` on `ratings.RatingState` and `ratings.RatingHistory`.
 
 **Ranking**:
-A list of the established current Ratings in one Rating Format, best first, optionally in one region and city, shown to signed-in Accounts with each player's OPEN Code, Display Name, and Reliability (ADR 0074). Ranks count only the players shown. A player appears only while they have not left that kind of Ranking with its Privacy Setting (ADR 0077); a player aged 13 to 17 starts out of every Ranking and cannot join one before 18, so never appears (ADR 0097). It sorts the engine's stored values and computes nothing. Backend: `GET /api/v1/rankings`, `apps.ratings.rankings`.
+A list of the established current Ratings in one Official Rating (`singles` or `doubles`), best first, optionally in one region and city, shown to signed-in Accounts with each player's OPEN Code, Display Name, and Reliability (ADR 0074). Ranks count only the players shown. There is no Ranking of a Category Stat (ADR 0103). A player appears only while they have not left that kind of Ranking with its Privacy Setting (ADR 0077); a player aged 13 to 17 starts out of every Ranking and cannot join one before 18, so never appears (ADR 0097). It sorts the engine's stored values and computes nothing. Backend: `GET /api/v1/rankings`, `apps.ratings.rankings`.
 _Avoid_: leaderboard, ladder, standings.
 
 **Seed**:

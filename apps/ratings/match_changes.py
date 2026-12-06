@@ -8,7 +8,8 @@ for a singles match and in overall ``doubles`` for every doubles match,
 plain, mixed, men's, or women's (the owner's decision on PR #495): the
 row ``list_player_rating_history`` shows the player with that match's
 code and its ``delta``. A category doubles match also writes a row in
-its category; that row is not this one, and when overall ``doubles`` has
+its category stat (not an official rating, ADR 0103); that row is not
+this one, and when overall ``doubles`` has
 no live update row naming the match, the match shows no change, even if
 its category has one.
 

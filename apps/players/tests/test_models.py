@@ -76,7 +76,7 @@ def test_privacy_fields_are_exactly_the_settings_and_name_format() -> None:
     names = {field.name for field in PlayerPrivacy._meta.concrete_fields}
 
     # The deprecated columns stay until a later migration drops them
-    # (ADR 0097), outside SETTINGS and FIELDS.
+    # (ADR 0097, ADR 0103), outside SETTINGS and FIELDS.
     assert names == {
         "player",
         *PlayerPrivacy.SETTINGS,
@@ -93,7 +93,6 @@ def test_privacy_fields_are_exactly_the_settings_and_name_format() -> None:
         "search_visibility",
         "ranking_visibility",
         "area_ranking_visibility",
-        "division_ranking_visibility",
     )
 
 

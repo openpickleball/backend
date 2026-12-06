@@ -83,7 +83,7 @@ def test_an_account_with_no_player_still_builds() -> None:
 
     data = _json(build_export(account))
 
-    assert data["format_version"] == "2"
+    assert data["format_version"] == "3"
     assert data["account"]["email"] == account.email
     assert data["profile"] is None
     assert data["matches"] == []
@@ -142,7 +142,7 @@ def test_the_profile_has_the_players_own_decrypted_fields() -> None:
     assert profile["birth_year"] == player.birth_year
     assert profile["birth_month"] == 4
     assert profile["gender_division"] == player.gender_division
-    # The settings ADR 0097 retired are not in the export.
+    # The settings ADR 0097 and ADR 0103 retired are not in the export.
     for retired in DEPRECATED_PRIVACY_SETTINGS:
         assert retired not in profile["privacy"]
     # The age group and gender division settings (issue #404).
@@ -153,7 +153,6 @@ def test_the_profile_has_the_players_own_decrypted_fields() -> None:
     # Which rankings the player appears in (issue #322).
     assert profile["privacy"]["ranking_visibility"] == "signed_in"
     assert profile["privacy"]["area_ranking_visibility"] == "signed_in"
-    assert profile["privacy"]["division_ranking_visibility"] == "signed_in"
     # The names and the name format (ADR 0062).
     assert profile["first_name"] == player.first_name
     assert profile["last_name"] == player.last_name

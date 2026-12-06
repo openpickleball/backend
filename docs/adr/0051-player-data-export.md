@@ -9,6 +9,7 @@
 - Amended by: [ADR 0094](0094-keep-signup-details-until-the-player-exists.md) (a `signup_hold` section holds the signup details still waiting for the Player, null otherwise)
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: `format_version` is `"2"`; `profile.privacy` no longer holds `match_history_visibility`, `rating_history_visibility`, or `rating_visibility`)
 - Date: 2026-11-26
+- Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: each rating and history item carries `official`; the privacy object no longer holds `division_ranking_visibility`, so `format_version` is `"3"`)
 
 ## Context
 

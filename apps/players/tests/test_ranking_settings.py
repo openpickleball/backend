@@ -1,7 +1,7 @@
 """The ranking privacy settings (issue #322, ADR 0077).
 
-``ranking_visibility``, ``area_ranking_visibility``, and
-``division_ranking_visibility`` are ordinary visibility settings: an
+``ranking_visibility`` and ``area_ranking_visibility`` are ordinary
+visibility settings: an
 adult starts signed-in, a player created at 13 to 17 starts private,
 nothing widens at 18, and the player may change any of them at any age,
 except that ``ranking_visibility``, the main switch, cannot be widened
@@ -10,7 +10,11 @@ before 18 (ADR 0097, tested with the other locked settings in
 Event that records the old and new levels. Their model default is private, so a row
 made outside ``create_player()`` fails closed, and the migration that
 adds them leaves every existing row private: every existing player starts
-out of every ranking. Made-up data only.
+out of every ranking. ``division_ranking_visibility`` was added with
+them; since ADR 0103 it is deprecated (no men's or women's doubles ranking
+is left), so the player can no longer change it, but its column, default,
+and starting levels stay until a later release drops it. Made-up data
+only.
 """
 
 import importlib
@@ -35,6 +39,8 @@ NEW_SETTINGS = (
     "area_ranking_visibility",
     "division_ranking_visibility",
 )
+# The ranking settings the player can still change (ADR 0103).
+OFFERED = ("ranking_visibility", "area_ranking_visibility")
 # Born June 2008: 18 from 2026-06-30 at UTC-12, that is 12:00 UTC.
 BEFORE_18 = datetime(2026, 6, 30, 11, 59, tzinfo=UTC)
 AT_18 = datetime(2026, 6, 30, 12, 0, tzinfo=UTC)
@@ -54,8 +60,8 @@ def _privacy_events() -> list[AuditEvent]:
 
 
 def test_the_settings_are_privacy_settings_after_search() -> None:
-    assert PlayerPrivacy.SETTINGS[-3:] == NEW_SETTINGS
-    assert PlayerPrivacy.FIELDS[-4:] == (*NEW_SETTINGS, "name_format")
+    assert PlayerPrivacy.SETTINGS[-2:] == OFFERED
+    assert PlayerPrivacy.FIELDS[-3:] == (*OFFERED, "name_format")
 
 
 def test_the_migration_leaves_every_existing_row_out() -> None:
@@ -123,8 +129,8 @@ def test_nothing_widens_at_18(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _levels(player) == dict.fromkeys(NEW_SETTINGS, Visibility.PRIVATE)
 
 
-# The two that have no effect while ranking_visibility is private.
-UNLOCKED = ("area_ranking_visibility", "division_ranking_visibility")
+# The one that has no effect while ranking_visibility is private.
+UNLOCKED = ("area_ranking_visibility",)
 
 
 @pytest.mark.parametrize("setting", UNLOCKED)
@@ -141,20 +147,23 @@ def test_a_minor_may_turn_the_unlocked_ones_on(setting: str) -> None:
     assert event.after == {setting: "signed_in"}
 
 
-def test_an_adult_may_leave_all_three() -> None:
+def test_an_adult_may_leave_both() -> None:
     adult = PlayerFactory.create()
 
     update_privacy(
         player=adult,
         actor=adult.account,
-        changes=dict.fromkeys(NEW_SETTINGS, Visibility.PRIVATE),
+        changes=dict.fromkeys(OFFERED, Visibility.PRIVATE),
     )
 
-    assert _levels(adult) == dict.fromkeys(NEW_SETTINGS, Visibility.PRIVATE)
+    assert _levels(adult) == {
+        **dict.fromkeys(OFFERED, Visibility.PRIVATE),
+        "division_ranking_visibility": Visibility.SIGNED_IN,
+    }
     [event] = _privacy_events()
     assert event.actor_user_id == adult.account.pk
-    assert event.before == dict.fromkeys(NEW_SETTINGS, "signed_in")
-    assert event.after == dict.fromkeys(NEW_SETTINGS, "private")
+    assert event.before == dict.fromkeys(OFFERED, "signed_in")
+    assert event.after == dict.fromkeys(OFFERED, "private")
 
 
 @pytest.mark.parametrize("setting", NEW_SETTINGS)
@@ -172,7 +181,7 @@ def test_another_account_cannot_change_any(setting: str) -> None:
     assert _privacy_events() == []
 
 
-@pytest.mark.parametrize("setting", NEW_SETTINGS)
+@pytest.mark.parametrize("setting", OFFERED)
 def test_an_unknown_level_is_refused(setting: str) -> None:
     adult = PlayerFactory.create()
 
@@ -190,13 +199,14 @@ def test_the_api_reads_and_changes_them() -> None:
 
     response = client.patch(
         "/api/v1/me/player",
-        {"privacy": dict.fromkeys(NEW_SETTINGS, "private")},
+        {"privacy": dict.fromkeys(OFFERED, "private")},
         content_type="application/json",
     )
 
     assert response.status_code == 200
     privacy = response.json()["privacy"]
-    assert {name: privacy[name] for name in NEW_SETTINGS} == dict.fromkeys(
-        NEW_SETTINGS, "private"
+    assert {name: privacy[name] for name in OFFERED} == dict.fromkeys(
+        OFFERED, "private"
     )
-    assert _levels(adult) == dict.fromkeys(NEW_SETTINGS, Visibility.PRIVATE)
+    assert "division_ranking_visibility" not in privacy
+    assert _levels(adult)["area_ranking_visibility"] == Visibility.PRIVATE

@@ -42,6 +42,8 @@ DEPRECATED = (
     "match_history_visibility",
     "rating_history_visibility",
     "rating_visibility",
+    # Deprecated by ADR 0103: no men's or women's doubles ranking is left.
+    "division_ranking_visibility",
 )
 
 
@@ -184,7 +186,7 @@ def test_shown_to_signed_in_needs_the_players_account_active(minor: Player) -> N
     assert privacy.shown_to_signed_in(UserFactory.create()) is False
 
 
-# The three settings are gone from the API and the service
+# The deprecated settings are gone from the API and the service
 
 
 def test_the_deprecated_settings_are_not_privacy_settings() -> None:

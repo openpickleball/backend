@@ -7,6 +7,7 @@
 - Date: 2026-11-24
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: current ratings and rating history are shown to every signed-in Account while the player's Account is active, minors included; `rating_visibility` and `rating_history_visibility` are retired)
 - Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: `view_as=signed_in` on the rating lookup and the rating history shows a player their own ratings as another signed-in Account sees them)
+- Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: each rating and history item carries `official`, true only for `singles` and `doubles`; the category values are category stats, not official OPEN ratings)
 
 ## Context
 

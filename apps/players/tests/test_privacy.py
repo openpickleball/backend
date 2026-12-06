@@ -67,7 +67,6 @@ def test_default_is_private(privacy: PlayerPrivacy, setting: str) -> None:
         "search_visibility",
         "ranking_visibility",
         "area_ranking_visibility",
-        "division_ranking_visibility",
     )
     assert getattr(privacy, setting) == Visibility.PRIVATE
 

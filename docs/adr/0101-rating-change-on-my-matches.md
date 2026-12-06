@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-05
+- Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: overall `doubles` is one of the two official OPEN ratings, which is why each doubles match shows its change there)
 
 This answers issue #465. It builds on [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md) (the match behind each rating change) and [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md), and changes neither.
 

@@ -450,7 +450,7 @@
             "type": "array"
           },
           "format_version": {
-            "const": "2",
+            "const": "3",
             "title": "Format Version",
             "type": "string"
           },
@@ -1898,6 +1898,11 @@
             "title": "Matches Played",
             "type": "integer"
           },
+          "official": {
+            "description": "True for the two official OPEN ratings, singles and doubles. False for mixed, men's, and women's doubles: those are category stats, not official OPEN ratings, and have no ranking. Show them as stats, apart from the official ratings.",
+            "title": "Official",
+            "type": "boolean"
+          },
           "parameter_fingerprint": {
             "title": "Parameter Fingerprint",
             "type": "string"
@@ -1967,6 +1972,7 @@
           "established",
           "spec_version",
           "demonstration",
+          "official",
           "recorded_at",
           "match",
           "delta"
@@ -2040,6 +2046,11 @@
             "title": "Matches Played",
             "type": "integer"
           },
+          "official": {
+            "description": "True for the two official OPEN ratings, singles and doubles. False for mixed, men's, and women's doubles: those are category stats, not official OPEN ratings, and have no ranking. Show them as stats, apart from the official ratings.",
+            "title": "Official",
+            "type": "boolean"
+          },
           "parameter_fingerprint": {
             "title": "Parameter Fingerprint",
             "type": "string"
@@ -2104,6 +2115,7 @@
           "established",
           "spec_version",
           "demonstration",
+          "official",
           "updated_at"
         ],
         "title": "ExportRatingOut",
@@ -3453,7 +3465,7 @@
                 "type": "null"
               }
             ],
-            "description": "The change this match made to your rating: in singles for a singles match, and in overall doubles for every doubles match (plain, mixed, men's, or women's). It is the delta your rating history shows for this match's live update in that rating format, never worked out again. Null when the match does not count now (pending, disputed, voided, or on hold), and when no live update of your rating in that format names it: not applied yet, or rated only by a replay of the ledger, whose changes name no match. A doubles match whose live update changed your mixed, men's, or women's doubles rating but names no change in overall doubles shows null too."
+            "description": "The change this match made to your rating: in singles for a singles match, and in overall doubles for every doubles match (plain, mixed, men's, or women's). It is the delta your rating history shows for this match's live update in that rating format, never worked out again. Null when the match does not count now (pending, disputed, voided, or on hold), and when no live update of your rating in that format names it: not applied yet, or rated only by a replay of the ledger, whose changes name no match. A doubles match whose live update changed your mixed, men's, or women's doubles category stat but names no change in overall doubles shows null too."
           },
           "scoring_type": {
             "$ref": "#/components/schemas/ScoringType"
@@ -3761,6 +3773,15 @@
           "device_grant"
         ],
         "title": "OAuthRecordKind",
+        "type": "string"
+      },
+      "OfficialRatingFormat": {
+        "description": "The two official OPEN ratings: singles and overall doubles.\n\nMixed, men's, and women's doubles are category stats.",
+        "enum": [
+          "singles",
+          "doubles"
+        ],
+        "title": "OfficialRatingFormat",
         "type": "string"
       },
       "OrganizerClubGrantOut": {
@@ -5174,6 +5195,11 @@
           "kind": {
             "$ref": "#/components/schemas/RatingChangeKind"
           },
+          "official": {
+            "description": "Always true: a partner gets only the two official OPEN ratings, singles and doubles, never a mixed, men's, or women's doubles category stat.",
+            "title": "Official",
+            "type": "boolean"
+          },
           "provisional": {
             "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay. This is apart from established: a rating that is not established is shown as provisional too.",
             "title": "Provisional",
@@ -5214,6 +5240,7 @@
           "established",
           "spec_version",
           "demonstration",
+          "official",
           "recorded_at",
           "delta"
         ],
@@ -5280,7 +5307,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/RatingOut"
             },
-            "description": "The player's singles and doubles ratings keyed by rating format. Only the formats the player has a rating in appear; empty when none or when not found. A mixed, men's, or women's doubles rating is never shown: it would name the player's gender division.",
+            "description": "The player's singles and doubles ratings keyed by rating format. Only the formats the player has a rating in appear; empty when none or when not found. Both are official OPEN ratings, so each has official true. A mixed, men's, or women's doubles category stat is never shown: it would name the player's gender division.",
             "propertyNames": {
               "$ref": "#/components/schemas/RatingFormat"
             },
@@ -5742,7 +5769,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/RatingOut"
             },
-            "description": "The player's ratings keyed by rating format. Only the formats the player has a rating in appear; empty when none. Anyone but the player gets mixed, men's, and women's doubles only while the player's gender division setting shows them the division.",
+            "description": "The player's ratings keyed by rating format. Only the formats the player has a rating in appear; empty when none. singles and doubles are the two official OPEN ratings. mixed_doubles, doubles_men, and doubles_women are category stats, not official OPEN ratings (official is false). Anyone but the player gets the category stats only while the player's gender division setting shows them the division.",
             "propertyNames": {
               "$ref": "#/components/schemas/RatingFormat"
             },
@@ -5891,7 +5918,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/RatingOut"
             },
-            "description": "The player's current singles and doubles ratings keyed by rating format, as the rating lookup gives them, each with its reliability. Your own result also has your mixed, men's, and women's doubles ratings. Empty when the player has none.",
+            "description": "The player's current singles and doubles ratings keyed by rating format, as the rating lookup gives them, each with its reliability. Your own result also has your mixed, men's, and women's doubles category stats, which are not official OPEN ratings (official is false). Empty when the player has none.",
             "propertyNames": {
               "$ref": "#/components/schemas/RatingFormat"
             },
@@ -5939,7 +5966,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/FormatStatsOut"
             },
-            "description": "The player's stats keyed by rating format. Only the formats with a counted match appear; empty when none.",
+            "description": "The player's stats keyed by rating format. Only the formats with a counted match appear; empty when none. singles and doubles are the two official OPEN ratings; mixed_doubles, doubles_men, and doubles_women entries are category stats.",
             "propertyNames": {
               "$ref": "#/components/schemas/RatingFormat"
             },
@@ -6009,7 +6036,7 @@
       },
       "PrivacyIn": {
         "additionalProperties": false,
-        "description": "Privacy settings to change. Only the settings sent change.",
+        "description": "Privacy settings to change. Only the settings sent change.\n\ndivision_ranking_visibility is no longer offered, since the men's and\nwomen's doubles rankings are gone: sending it is refused as an unknown\nfield.",
         "properties": {
           "age_group_visibility": {
             "anyOf": [
@@ -6044,17 +6071,6 @@
             ],
             "description": "Who may see the player's city and region on their profile and in player search results: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. At private the player is also in no ranking with a region or city."
           },
-          "division_ranking_visibility": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Visibility"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Whether the player appears in the men's and women's doubles rankings (doubles_men and doubles_women), which show each listed player's gender division: signed_in to be listed, private to be left out of them while staying in the singles, doubles, and mixed doubles rankings. Has no effect while ranking_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
-          },
           "gender_division_visibility": {
             "anyOf": [
               {
@@ -6064,7 +6080,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles ratings, and their rows in the rating history, from other players (ADR 0097). Rankings follow their own settings instead (the men's and women's doubles rankings follow division_ranking_visibility)."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Rankings exist only for singles and doubles, and follow their own settings."
           },
           "home_club_visibility": {
             "anyOf": [
@@ -6097,7 +6113,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility and division_ranking_visibility say. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
           },
           "search_visibility": {
             "anyOf": [
@@ -6139,13 +6155,9 @@
             "$ref": "#/components/schemas/Visibility",
             "description": "Who may see the player's city and region on their profile and in player search results: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. At private the player is also in no ranking with a region or city."
           },
-          "division_ranking_visibility": {
-            "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in the men's and women's doubles rankings (doubles_men and doubles_women), which show each listed player's gender division: signed_in to be listed, private to be left out of them while staying in the singles, doubles, and mixed doubles rankings. Has no effect while ranking_visibility is private. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it."
-          },
           "gender_division_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles ratings, and their rows in the rating history, from other players (ADR 0097). Rankings follow their own settings instead (the men's and women's doubles rankings follow division_ranking_visibility)."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Rankings exist only for singles and doubles, and follow their own settings."
           },
           "home_club_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -6157,7 +6169,7 @@
           },
           "ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility and division_ranking_visibility say. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
           },
           "search_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -6176,7 +6188,6 @@
           "search_visibility",
           "ranking_visibility",
           "area_ranking_visibility",
-          "division_ranking_visibility",
           "name_format"
         ],
         "title": "PrivacyOut",
@@ -6416,7 +6427,8 @@
             "type": "boolean"
           },
           "rating_format": {
-            "$ref": "#/components/schemas/RatingFormat"
+            "$ref": "#/components/schemas/OfficialRatingFormat",
+            "description": "The official rating ranked: singles or doubles."
           },
           "region": {
             "anyOf": [
@@ -6482,8 +6494,8 @@
             "type": "integer"
           },
           "rating_format": {
-            "$ref": "#/components/schemas/RatingFormat",
-            "description": "The rating format to rank. Ratings in different formats are not compared."
+            "$ref": "#/components/schemas/OfficialRatingFormat",
+            "description": "The official rating to rank: singles or doubles. Only the two official OPEN ratings have rankings; mixed, men's, and women's doubles are category stats and have none. Ratings in different formats are not compared."
           },
           "region": {
             "anyOf": [
@@ -6581,6 +6593,11 @@
             "description": "The OPEN Code of the match behind a live update. Null for a replay or removed row. The player sees it on their own history, except in a preview with view_as, which answers as anyone else. Anyone else sees it only for a live update from a singles match that is confirmed now, while the opponent's Account is active; otherwise it is null. A doubles match's code is never shown to anyone else.",
             "title": "Match"
           },
+          "official": {
+            "description": "True for the two official OPEN ratings, singles and doubles. False for mixed, men's, and women's doubles: those are category stats, not official OPEN ratings, and have no ranking. Show them as stats, apart from the official ratings.",
+            "title": "Official",
+            "type": "boolean"
+          },
           "provisional": {
             "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay. This is apart from established: a rating that is not established is shown as provisional too.",
             "title": "Provisional",
@@ -6621,6 +6638,7 @@
           "established",
           "spec_version",
           "demonstration",
+          "official",
           "recorded_at",
           "match",
           "delta"
@@ -6664,7 +6682,7 @@
                 "type": "null"
               }
             ],
-            "description": "The date of the player's latest match the engine counted in this rating format; null when there is none. The player sees it on their own ratings, except in a preview with view_as, which answers as anyone else. Anyone else sees it only on the singles and doubles ratings, and gets null on mixed, men's, and women's doubles, whose counts and dates could be tied to matches and name the other players' gender divisions.",
+            "description": "The date of the player's latest match the engine counted in this rating format; null when there is none. The player sees it on their own ratings, except in a preview with view_as, which answers as anyone else. Anyone else sees it only on the singles and doubles ratings, and gets null on the mixed, men's, and women's doubles category stats, whose counts and dates could be tied to matches and name the other players' gender divisions.",
             "title": "Last Played"
           },
           "matches_played": {
@@ -6676,8 +6694,13 @@
                 "type": "null"
               }
             ],
-            "description": "How many matches the rating rests on: the confirmed matches the engine counted in this rating format, as of the rating's last change. The player sees it on their own ratings, except in a preview with view_as, which answers as anyone else. Anyone else sees it only on the singles and doubles ratings, and gets null on mixed, men's, and women's doubles, whose counts and dates could be tied to matches and name the other players' gender divisions.",
+            "description": "How many matches the rating rests on: the confirmed matches the engine counted in this rating format, as of the rating's last change. The player sees it on their own ratings, except in a preview with view_as, which answers as anyone else. Anyone else sees it only on the singles and doubles ratings, and gets null on the mixed, men's, and women's doubles category stats, whose counts and dates could be tied to matches and name the other players' gender divisions.",
             "title": "Matches Played"
+          },
+          "official": {
+            "description": "True for the two official OPEN ratings, singles and doubles. False for mixed, men's, and women's doubles: those are category stats, not official OPEN ratings, and have no ranking. Show them as stats, apart from the official ratings.",
+            "title": "Official",
+            "type": "boolean"
           },
           "provisional": {
             "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay. This is apart from established: a rating that is not established is shown as provisional too.",
@@ -6714,6 +6737,7 @@
           "established",
           "spec_version",
           "demonstration",
+          "official",
           "updated_at",
           "matches_played",
           "last_played"
@@ -10259,7 +10283,7 @@
     },
     "/api/v1/me/matches": {
       "get": {
-        "description": "The matches you played in, newest first, filtered by state.\n\nWithout show, every match you played in is listed, whatever its\nstatus. Each show value lists the matches whose viewer_state is that\nvalue, so a filter lists exactly the matches with that tag. A match\ncan meet more than one of these, and then its viewer_state is the\nfirst it meets, in this order:\n\n- voided: the match is voided.\n- disputed: the match is disputed.\n- needs-you: you have something to do. The match is pending and\n  nobody on your team has confirmed it yet, or it is held as a\n  possible duplicate and nobody on your team has vouched for it. Only\n  a match with no Event and no Club, or one recorded during its\n  organizer's trial, is ever held for you to vouch for.\n- on-hold: a possible duplicate hold keeps the match from counting,\n  and your team has vouched for it or cannot vouch for it.\n- waiting: the match is pending, your team has confirmed it, and the\n  other team has not yet.\n- confirmed: the match is confirmed.\n\nRepeat show to combine values: a match with any of them is listed.\nEvery value together lists every match you played in, each once, and\ncount is the number of matches listed. An unknown value gets a 422. Only matches you\nplayed in are listed. An Account with no player gets an empty page.\n\nEach match carries rating_change: the change it made to your rating in\nsingles for a singles match and in overall doubles for every doubles\nmatch (plain, mixed, men's, or women's), exactly the delta your rating\nhistory shows for this match in that format, with the rating's\nprovisional label and the demonstration\nlabel. Every rating is a demonstration rating while the engine is a\ndemonstration package. It is null when the match does not count now\n(pending, disputed, voided, or on hold) and when no live update of\nyour rating names it (not applied yet, or rated only by a replay).",
+        "description": "The matches you played in, newest first, filtered by state.\n\nWithout show, every match you played in is listed, whatever its\nstatus. Each show value lists the matches whose viewer_state is that\nvalue, so a filter lists exactly the matches with that tag. A match\ncan meet more than one of these, and then its viewer_state is the\nfirst it meets, in this order:\n\n- voided: the match is voided.\n- disputed: the match is disputed.\n- needs-you: you have something to do. The match is pending and\n  nobody on your team has confirmed it yet, or it is held as a\n  possible duplicate and nobody on your team has vouched for it. Only\n  a match with no Event and no Club, or one recorded during its\n  organizer's trial, is ever held for you to vouch for.\n- on-hold: a possible duplicate hold keeps the match from counting,\n  and your team has vouched for it or cannot vouch for it.\n- waiting: the match is pending, your team has confirmed it, and the\n  other team has not yet.\n- confirmed: the match is confirmed.\n\nRepeat show to combine values: a match with any of them is listed.\nEvery value together lists every match you played in, each once, and\ncount is the number of matches listed. An unknown value gets a 422. Only matches you\nplayed in are listed. An Account with no player gets an empty page.\n\nEach match carries rating_change: the change it made to your rating in\nsingles for a singles match and in overall doubles for every doubles\nmatch (plain, mixed, men's, or women's; overall doubles is the official\nrating, and the mixed, men's, and women's values are category stats),\nexactly the delta your rating\nhistory shows for this match in that format, with the rating's\nprovisional label and the demonstration\nlabel. Every rating is a demonstration rating while the engine is a\ndemonstration package. It is null when the match does not count now\n(pending, disputed, voided, or on hold) and when no live update of\nyour rating names it (not applied yet, or rated only by a replay).",
         "operationId": "list_my_matches",
         "parameters": [
           {
@@ -16119,7 +16143,7 @@
     },
     "/api/v1/partner/players/{code}/ratings": {
       "get": {
-        "description": "One player's current OPEN ratings, one per rating format they have.\n\nEach rating comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. The reliability rules for players with only self-reported matches\nwill tighten later, so their reliability may drop. Every rating is a\ndemonstration rating while the engine is a demonstration package. Only\nthe singles and doubles ratings are shown: a mixed, men's, or women's\ndoubles rating would name the player's gender division. A player OPEN\ndoes not share with partners gets the same 404 as an unknown or\nmalformed code.",
+        "description": "One player's current OPEN ratings, one per rating format they have.\n\nEach rating comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. The reliability rules for players with only self-reported matches\nwill tighten later, so their reliability may drop. Every rating is a\ndemonstration rating while the engine is a demonstration package. Only\nthe singles and doubles ratings are shown, the two official OPEN\nratings: a mixed, men's, or women's doubles category stat would name the\nplayer's gender division. A player OPEN\ndoes not share with partners gets the same 404 as an unknown or\nmalformed code.",
         "operationId": "get_partner_player_ratings",
         "parameters": [
           {
@@ -16244,7 +16268,7 @@
     },
     "/api/v1/partner/ratings": {
       "get": {
-        "description": "Current OPEN ratings for up to 100 players in one request.\n\nName players by OPEN Code (`player`), by your own platform player IDs\n(`platform_player_id`, with the `organizer` whose links they use), or\nboth, up to 100 values in total, repeats counted. The answer has one\nresult per value, in the order sent: every `player` first, then every\n`platform_player_id`. A player OPEN does not share with partners is\nlisted as not found, exactly like an unknown player, without saying why.\nEach rating comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. The reliability rules for players with only self-reported matches\nwill tighten later, so their reliability may drop. Every rating is a\ndemonstration rating while the engine is a demonstration package. Only\nthe singles and doubles ratings are shown: a mixed, men's, or women's\ndoubles rating would name the player's gender division.\n\nA 422 refuses no values, more than 100, platform player IDs without\nan organizer, and an organizer that is unknown or does not own or\ngrant your application. The organizer is checked whenever it is sent,\nalso in a request with OPEN Codes only. These refusals never depend\non the players.\n\nThe request line (method, path, query, and version) must fit in\n8190 bytes, OPEN's server limit, or the server answers 414 before\nthe lookup runs. That fits 100 OPEN Codes, or, with `organizer`, 100\nplatform player IDs of up to 61 characters that need no percent\nencoding. Longer IDs, or IDs with characters that must be percent\nencoded, fit fewer. Send them with\n`POST /api/v1/partner/ratings/lookup` instead: the same lookup, with\nthe values in a JSON body.",
+        "description": "Current OPEN ratings for up to 100 players in one request.\n\nName players by OPEN Code (`player`), by your own platform player IDs\n(`platform_player_id`, with the `organizer` whose links they use), or\nboth, up to 100 values in total, repeats counted. The answer has one\nresult per value, in the order sent: every `player` first, then every\n`platform_player_id`. A player OPEN does not share with partners is\nlisted as not found, exactly like an unknown player, without saying why.\nEach rating comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. The reliability rules for players with only self-reported matches\nwill tighten later, so their reliability may drop. Every rating is a\ndemonstration rating while the engine is a demonstration package. Only\nthe singles and doubles ratings are shown, the two official OPEN\nratings: a mixed, men's, or women's doubles category stat would name the\nplayer's gender division.\n\nA 422 refuses no values, more than 100, platform player IDs without\nan organizer, and an organizer that is unknown or does not own or\ngrant your application. The organizer is checked whenever it is sent,\nalso in a request with OPEN Codes only. These refusals never depend\non the players.\n\nThe request line (method, path, query, and version) must fit in\n8190 bytes, OPEN's server limit, or the server answers 414 before\nthe lookup runs. That fits 100 OPEN Codes, or, with `organizer`, 100\nplatform player IDs of up to 61 characters that need no percent\nencoding. Longer IDs, or IDs with characters that must be percent\nencoded, fit fewer. Send them with\n`POST /api/v1/partner/ratings/lookup` instead: the same lookup, with\nthe values in a JSON body.",
         "operationId": "lookup_partner_ratings",
         "parameters": [
           {
@@ -16402,7 +16426,7 @@
     },
     "/api/v1/partner/ratings/lookup": {
       "post": {
-        "description": "Current OPEN ratings for up to 100 players, with the values in a\nJSON body.\n\nThe same lookup as `GET /api/v1/partner/ratings`, for values that do not\nfit in a request line, such as long platform player IDs. It only reads:\nit changes nothing. Name players by OPEN Code (`player`), by your own\nplatform player IDs (`platform_player_id`, with the `organizer` whose\nlinks they use), or both, up to 100 values in total, repeats counted.\nThe answer has one result per value, in the order sent: every `player`\nfirst, then every `platform_player_id`. A player OPEN does not share\nwith partners is listed as not found, exactly like an unknown player,\nwithout saying why. Each rating comes with its reliability: the OPEN\nstandard requires any app that shows an OPEN rating to show its\nreliability next to it. A rating that is not established is shown as\nprovisional. Confirmed self-reported matches count, but less than\nmatches from an organized event. The reliability rules for players with\nonly self-reported matches will tighten later, so their reliability may\ndrop. Every rating is a demonstration rating while the engine is a\ndemonstration package. Only the singles and doubles ratings are shown: a\nmixed, men's, or women's doubles rating would name the player's gender\ndivision.\n\nA 422 refuses no values, more than 100 (before any value is read),\nplatform player IDs without an organizer, and an organizer that is\nunknown or does not own or grant your application. The organizer is\nchecked whenever it is sent, also with OPEN Codes only. These\nrefusals never depend on the players.",
+        "description": "Current OPEN ratings for up to 100 players, with the values in a\nJSON body.\n\nThe same lookup as `GET /api/v1/partner/ratings`, for values that do not\nfit in a request line, such as long platform player IDs. It only reads:\nit changes nothing. Name players by OPEN Code (`player`), by your own\nplatform player IDs (`platform_player_id`, with the `organizer` whose\nlinks they use), or both, up to 100 values in total, repeats counted.\nThe answer has one result per value, in the order sent: every `player`\nfirst, then every `platform_player_id`. A player OPEN does not share\nwith partners is listed as not found, exactly like an unknown player,\nwithout saying why. Each rating comes with its reliability: the OPEN\nstandard requires any app that shows an OPEN rating to show its\nreliability next to it. A rating that is not established is shown as\nprovisional. Confirmed self-reported matches count, but less than\nmatches from an organized event. The reliability rules for players with\nonly self-reported matches will tighten later, so their reliability may\ndrop. Every rating is a demonstration rating while the engine is a\ndemonstration package. Only the singles and doubles ratings are shown,\nthe two official OPEN ratings: a mixed, men's, or women's doubles\ncategory stat would name the player's gender division.\n\nA 422 refuses no values, more than 100 (before any value is read),\nplatform player IDs without an organizer, and an organizer that is\nunknown or does not own or grant your application. The organizer is\nchecked whenever it is sent, also with OPEN Codes only. These\nrefusals never depend on the players.",
         "operationId": "lookup_partner_ratings_by_body",
         "parameters": [],
         "requestBody": {
@@ -16514,7 +16538,7 @@
     },
     "/api/v1/players/search": {
       "get": {
-        "description": "Find players by the start of a word in their display name.\n\nFor picking an opponent or partner. Players whose Account is inactive\nnever appear, nor does a player whose privacy.search_visibility is\nprivate, to anyone, the player included. Every player aged 13 to 17\nstarts private. A player left out can still be named in a match by\nOPEN Code. Limited per Account to 30 searches a minute and 300 a\nday; past that the answer is 429 with a Retry-After header.\n\nEach result carries the player's city and region only while the player's\nown setting shows them to you, exactly as their profile does, and their\ncurrent singles and doubles ratings, exactly as the rating lookup does\n(your own result also has your doubles category ratings). A player who\njoined at 13 to 17 shows no city or region, at 18 too, until they change\nthat setting. Each rating comes with its reliability: the OPEN standard\nrequires any app that shows an OPEN rating to show its reliability next\nto it. A rating that is not established is shown as provisional.\nConfirmed self-reported matches count, but less than matches from an\norganized event. The reliability rules for players with only\nself-reported matches will tighten later, so their reliability may drop.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package.",
+        "description": "Find players by the start of a word in their display name.\n\nFor picking an opponent or partner. Players whose Account is inactive\nnever appear, nor does a player whose privacy.search_visibility is\nprivate, to anyone, the player included. Every player aged 13 to 17\nstarts private. A player left out can still be named in a match by\nOPEN Code. Limited per Account to 30 searches a minute and 300 a\nday; past that the answer is 429 with a Retry-After header.\n\nEach result carries the player's city and region only while the player's\nown setting shows them to you, exactly as their profile does, and their\ncurrent singles and doubles ratings, exactly as the rating lookup does\n(your own result also has your doubles category stats). A player who\njoined at 13 to 17 shows no city or region, at 18 too, until they change\nthat setting. Each rating comes with its reliability: the OPEN standard\nrequires any app that shows an OPEN rating to show its reliability next\nto it. A rating that is not established is shown as provisional.\nConfirmed self-reported matches count, but less than matches from an\norganized event. The reliability rules for players with only\nself-reported matches will tighten later, so their reliability may drop.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package.",
         "operationId": "search_players",
         "parameters": [
           {
@@ -16898,7 +16922,7 @@
     },
     "/api/v1/players/{code}/rating-history": {
       "get": {
-        "description": "Every change to a player's ratings you may see, newest first: every\nformat for the player, and for anyone else singles and doubles, plus\nthe doubles categories while the gender division is shown to them.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. The reliability rules for players with only self-reported matches\nwill tighten later, so their reliability may drop. Every rating is a\ndemonstration rating while the engine is a demonstration package. Every\nsigned-in player sees it, players aged 13 to 17 included; a player whose\nAccount is inactive gets 404, as for an unknown code. Anyone else gets\nthe changes in mixed, men's, and women's doubles only while the player's\ngender division setting shows them the division, since those formats\nname it; otherwise only singles and doubles, and the count leaves the\nothers out.\n\nA live update names the match behind it and the change it made. The\nplayer sees the match code, except in a preview with ``view_as``.\nAnyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nopponent's Account is active; otherwise it is null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.\n\nWith ``view_as=signed_in``, the player sees their own history as\nanother signed-in player sees it.",
+        "description": "Every change to a player's ratings you may see, newest first: every\nformat for the player, and for anyone else singles and doubles, plus\nthe doubles categories while the gender division is shown to them.\n\nSingles and doubles are the two official OPEN ratings. Changes in mixed,\nmen's, and women's doubles are changes to category stats, not to an\nofficial OPEN rating: each item's official says which.\n\nEach change comes with its reliability: the OPEN standard requires any\napp that shows an OPEN rating to show its reliability next to it. A\nrating that is not established is shown as provisional. Confirmed\nself-reported matches count, but less than matches from an organized\nevent. The reliability rules for players with only self-reported matches\nwill tighten later, so their reliability may drop. Every rating is a\ndemonstration rating while the engine is a demonstration package. Every\nsigned-in player sees it, players aged 13 to 17 included; a player whose\nAccount is inactive gets 404, as for an unknown code. Anyone else gets\nthe changes in mixed, men's, and women's doubles only while the player's\ngender division setting shows them the division, since those formats\nname it; otherwise only singles and doubles, and the count leaves the\nothers out.\n\nA live update names the match behind it and the change it made. The\nplayer sees the match code, except in a preview with ``view_as``.\nAnyone else sees it only for a\nlive update from a singles match that is confirmed now, while the\nopponent's Account is active; otherwise it is null. A doubles match's\ncode is never shown to anyone else, since its rating format names the\nplayers' gender divisions. A replay or removed row names neither.\n\nWith ``view_as=signed_in``, the player sees their own history as\nanother signed-in player sees it.",
         "operationId": "list_player_rating_history",
         "parameters": [
           {
@@ -17049,7 +17073,7 @@
     },
     "/api/v1/players/{code}/ratings": {
       "get": {
-        "description": "A player's current Ratings, one per rating format the player has.\n\nEvery signed-in player sees them, players aged 13 to 17 included. Anyone\nelse gets the mixed, men's, and women's doubles ratings only while the\nplayer's gender division setting shows them the division, since those\nformats name it; otherwise only singles and doubles. Each rating comes\nwith its reliability: the OPEN standard requires any app that shows an\nOPEN rating to show its reliability next to it. A rating that is not\nestablished is shown as provisional. Confirmed self-reported matches\ncount, but less than matches from an organized event. The reliability\nrules for players with only self-reported matches will tighten later, so\ntheir reliability may drop. Every rating is a demonstration rating while\nthe engine is a demonstration package. Each rating also gives how many\nmatches it rests on and the date of the latest one: the player sees\nboth, except in a preview with view_as; anyone else sees them only on\nthe singles and doubles ratings, and gets null on mixed, men's, and\nwomen's doubles. An unknown or malformed code and a player whose Account\nis inactive get the same 404. With ``view_as=signed_in``, the player\nsees their own ratings as another signed-in player sees them.",
+        "description": "A player's current Ratings, one per rating format the player has.\n\nSingles and doubles are the two official OPEN ratings. Mixed, men's,\nand women's doubles are category stats, not official OPEN ratings:\neach item's official says which, so the app can show the category\nstats apart. Every signed-in player sees them, players aged 13 to 17\nincluded. Anyone else gets the mixed, men's, and women's doubles\ncategory stats only while the player's gender division setting shows\nthem the division, since those formats name it; otherwise only singles\nand doubles. Each rating comes\nwith its reliability: the OPEN standard requires any app that shows an\nOPEN rating to show its reliability next to it. A rating that is not\nestablished is shown as provisional. Confirmed self-reported matches\ncount, but less than matches from an organized event. The reliability\nrules for players with only self-reported matches will tighten later, so\ntheir reliability may drop. Every rating is a demonstration rating while\nthe engine is a demonstration package. Each rating also gives how many\nmatches it rests on and the date of the latest one: the player sees\nboth, except in a preview with view_as; anyone else sees them only on\nthe singles and doubles ratings, and gets null on mixed, men's, and\nwomen's doubles. An unknown or malformed code and a player whose Account\nis inactive get the same 404. With ``view_as=signed_in``, the player\nsees their own ratings as another signed-in player sees them.",
         "operationId": "get_player_ratings",
         "parameters": [
           {
@@ -17176,7 +17200,7 @@
     },
     "/api/v1/players/{code}/stats": {
       "get": {
-        "description": "A player's stats in each rating format, from counted matches only.\n\nMatches, wins, losses, games, and points, with points per game and the\nshare of points won, plus the mean current rating of the player's\npartners and opponents in doubles formats, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. A doubles match counts under its own rating format and under\noverall doubles. Only ratings the viewer may see go into a mean.\n\nThe player sees their own stats, in every rating format, unless they\nask for a preview with ``view_as``.\nAnyone else signed in sees them only when the player's stats setting\nis signed-in players, and gets 404, as for an unknown code, when it is\nprivate or the player's Account is inactive. They get singles and\noverall doubles only, since mixed, men's, and women's doubles name the\nplayers' gender divisions. With ``view_as=signed_in``, the player sees\ntheir own stats as another signed-in player sees them.",
+        "description": "A player's stats in each rating format, from counted matches only.\n\nMatches, wins, losses, games, and points, with points per game and the\nshare of points won, plus the mean current rating of the player's\npartners and opponents in doubles formats, each with the mean\nreliability of the same players: the OPEN standard requires any app\nthat shows an OPEN rating to show its reliability next to it. Every\nrating is a demonstration rating while the engine is a demonstration\npackage. A doubles match counts under its own rating format and under\noverall doubles. Only ratings the viewer may see go into a mean. Singles\nand doubles are the two official OPEN ratings; mixed, men's, and\nwomen's doubles entries are category stats.\n\nThe player sees their own stats, in every rating format, unless they\nask for a preview with ``view_as``.\nAnyone else signed in sees them only when the player's stats setting\nis signed-in players, and gets 404, as for an unknown code, when it is\nprivate or the player's Account is inactive. They get singles and\noverall doubles only, since mixed, men's, and women's doubles name the\nplayers' gender divisions. With ``view_as=signed_in``, the player sees\ntheir own stats as another signed-in player sees them.",
         "operationId": "get_player_stats",
         "parameters": [
           {
@@ -17646,24 +17670,21 @@
     },
     "/api/v1/rankings": {
       "get": {
-        "description": "The established ratings in one rating format, best first.\n\nOptionally only players in one region, or one city in a region, who\nshow their city and region to signed-in players. A player appears only\nwhile their Account is active, they have not left rankings (privacy\nranking_visibility, and area_ranking_visibility for an area,\ndivision_ranking_visibility for men's and women's doubles), and the\nengine labels their rating established. Players aged 13 to 17 never\nappear: ranking_visibility starts private for them and cannot be\nchanged to signed_in before 18. Turning 18 adds no one: a player\nappears only once they choose to join rankings. The viewer's own\nentry follows the same rules. Ordered by rating, then reliability, then OPEN Code;\nexactly equal ratings share a rank, and ranks count only the players\nshown. No total count. An area with too few players lists no one.\n\nRatings are provisional between replays: each entry says whether its\nrating holds live updates not yet replayed. The OPEN standard requires\nany app that shows an OPEN rating to show its reliability next to it.\nConfirmed self-reported matches count, but less than matches from an\norganized event, and never make a rating established on their own. The\nreliability rules for players with only self-reported matches will\ntighten later, so their reliability may drop. Every rating is a\ndemonstration rating while the engine is a demonstration package.\nLimited per Account (30 a minute and 300 a day by default); past that\nthe answer is 429 with a Retry-After header. Not stored by clients: the\nanswer is sent with Cache-Control: no-store.",
+        "description": "The established ratings in one official rating, best first.\n\nOnly the two official OPEN ratings, singles and doubles, have rankings.\nMixed, men's, and women's doubles are category stats and have none:\nrating_format mixed_doubles, doubles_men, or doubles_women gets 422. Optionally only players in one region, or one\ncity in a region, who show their city and region to signed-in players.\nA player appears only while their Account is active, they have not left\nrankings (privacy ranking_visibility, and area_ranking_visibility for an\narea), and the engine labels their rating established. Players aged 13 to 17 never\nappear: ranking_visibility starts private for them and cannot be\nchanged to signed_in before 18. Turning 18 adds no one: a player\nappears only once they choose to join rankings. The viewer's own\nentry follows the same rules. Ordered by rating, then reliability, then OPEN Code;\nexactly equal ratings share a rank, and ranks count only the players\nshown. No total count. An area with too few players lists no one.\n\nRatings are provisional between replays: each entry says whether its\nrating holds live updates not yet replayed. The OPEN standard requires\nany app that shows an OPEN rating to show its reliability next to it.\nConfirmed self-reported matches count, but less than matches from an\norganized event, and never make a rating established on their own. The\nreliability rules for players with only self-reported matches will\ntighten later, so their reliability may drop. Every rating is a\ndemonstration rating while the engine is a demonstration package.\nLimited per Account (30 a minute and 300 a day by default); past that\nthe answer is 429 with a Retry-After header. Not stored by clients: the\nanswer is sent with Cache-Control: no-store.",
         "operationId": "list_rankings",
         "parameters": [
           {
-            "description": "The rating pool a Match counts in (ADR 0024).\n\nThe values are ``open_engine.RatingFormat``'s. ``record_match`` stores\none per Match from the players' gender divisions when the match is\nrecorded (``apps.matches.services.derive_rating_format``), and it never\nchanges afterward. A singles match is ``singles``; a doubles match is\none of the four doubles values.",
+            "description": "The two official OPEN ratings: singles and overall doubles.\n\nMixed, men's, and women's doubles are category stats.",
             "in": "query",
             "name": "rating_format",
             "required": true,
             "schema": {
-              "description": "The rating pool a Match counts in (ADR 0024).\n\nThe values are ``open_engine.RatingFormat``'s. ``record_match`` stores\none per Match from the players' gender divisions when the match is\nrecorded (``apps.matches.services.derive_rating_format``), and it never\nchanges afterward. A singles match is ``singles``; a doubles match is\none of the four doubles values.",
+              "description": "The two official OPEN ratings: singles and overall doubles.\n\nMixed, men's, and women's doubles are category stats.",
               "enum": [
                 "singles",
-                "doubles",
-                "mixed_doubles",
-                "doubles_men",
-                "doubles_women"
+                "doubles"
               ],
-              "title": "RatingFormat",
+              "title": "OfficialRatingFormat",
               "type": "string"
             }
           },

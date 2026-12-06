@@ -329,6 +329,21 @@ class RatingFormat(models.TextChoices):
     DOUBLES_WOMEN = "doubles_women", "Women's doubles"
 
 
+# ADR 0103. Not a model field, so it needs no migration.
+class OfficialRatingFormat(models.TextChoices):
+    """The two official OPEN ratings: singles and overall doubles.
+
+    Mixed, men's, and women's doubles are category stats.
+    """
+
+    SINGLES = "singles", "Singles"
+    DOUBLES = "doubles", "Doubles"
+
+
+# The values of the official ratings (ADR 0103).
+OFFICIAL_RATING_FORMATS: frozenset[str] = frozenset(OfficialRatingFormat.values)
+
+
 # The rating formats each format allows.
 RATING_FORMATS_BY_FORMAT: dict[str, frozenset[str]] = {
     MatchFormat.SINGLES: frozenset({RatingFormat.SINGLES}),

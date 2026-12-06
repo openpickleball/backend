@@ -23,7 +23,7 @@ from django.test import Client, override_settings
 from django.utils import timezone
 
 from apps.accounts.tests.factories import UserFactory
-from apps.matches.models import RatingFormat
+from apps.matches.models import OFFICIAL_RATING_FORMATS, RatingFormat
 from apps.players.age import age_limit_date
 from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.tests.factories import PlayerFactory
@@ -78,6 +78,7 @@ def rating_json(state: RatingState) -> dict[str, Any]:
         "established": state.established,
         "spec_version": state.spec_version,
         "demonstration": True,
+        "official": state.rating_format in OFFICIAL_RATING_FORMATS,
         "updated_at": encoded(state.updated_at),
         "matches_played": state.matches_played,
         "last_played": encoded(state.last_played),
@@ -248,6 +249,7 @@ def test_the_answer_holds_no_personal_or_internal_field(
             "established",
             "spec_version",
             "demonstration",
+            "official",
             "updated_at",
             "matches_played",
             "last_played",

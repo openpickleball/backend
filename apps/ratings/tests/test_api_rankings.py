@@ -1,15 +1,15 @@
 """Player rankings at /api/v1/rankings (issue #259, ADR 0074) and leaving
 them (issue #322, ADR 0077).
 
-Sign-in is required. A ranking lists the established ratings in one
-rating format, best first, optionally in one region and city, through
+Sign-in is required. A ranking lists the established ratings in one of
+the two official OPEN ratings, singles or doubles (ADR 0103), best first,
+optionally in one region and city, through
 the one eligibility function (``apps.ratings.rankings.ranking_candidates``).
 A player appears only while their ``ranking_visibility`` is
 ``signed_in``, their Account is active, and they have a birth year and
 month; an area ranking also needs ``city_region_visibility`` and
-``area_ranking_visibility``, and a men's or women's doubles ranking
-``division_ranking_visibility``. No current ratings setting is read (ADR
-0097). No age is read: ``ranking_visibility`` starts private for a player
+``area_ranking_visibility``. The deprecated ``division_ranking_visibility``
+is not read (ADR 0103), and no current ratings setting is (ADR 0097). No age is read: ``ranking_visibility`` starts private for a player
 aged 13 to 17 and cannot be widened before 18, so they never appear and
 nothing changes at 18. Made-up data only.
 """
@@ -179,11 +179,20 @@ def test_one_rating_format_per_ranking(viewer: Client) -> None:
     assert codes(get(viewer, rating_format="singles")) == [singles.public_code]
 
 
-@pytest.mark.parametrize("rating_format", RatingFormat.values)
-def test_every_rating_format_is_offered(viewer: Client, rating_format: str) -> None:
+@pytest.mark.parametrize("rating_format", ["singles", "doubles"])
+def test_both_official_ratings_are_offered(viewer: Client, rating_format: str) -> None:
     player = ranked(4.0, rating_format=rating_format)
 
     assert codes(get(viewer, rating_format=rating_format)) == [player.public_code]
+
+
+@pytest.mark.parametrize(
+    "rating_format", ["mixed_doubles", "doubles_men", "doubles_women"]
+)
+def test_no_category_ranking_is_offered(viewer: Client, rating_format: str) -> None:
+    ranked(4.0, rating_format=rating_format)
+
+    assert get(viewer, rating_format=rating_format).status_code == 422
 
 
 def test_an_unknown_rating_format_is_refused(viewer: Client) -> None:
@@ -236,12 +245,8 @@ def test_a_player_with_no_privacy_row_never_appears(viewer: Client) -> None:
 
 def test_a_player_aged_13_to_17_never_appears(viewer: Client) -> None:
     minor = ranked(5.0, minor=True)
-    # The other two may be widened; the main switch cannot be before 18.
-    set_privacy(
-        minor,
-        area_ranking_visibility="signed_in",
-        division_ranking_visibility="signed_in",
-    )
+    # The area setting may be widened; the main switch cannot be before 18.
+    set_privacy(minor, area_ranking_visibility="signed_in")
     with pytest.raises(ValidationError):
         set_privacy(minor, ranking_visibility="signed_in")
 
@@ -301,25 +306,24 @@ def test_the_viewers_own_entry_appears_like_anyone_elses() -> None:
 
 
 def test_leaving_all_rankings_leaves_every_kind(viewer: Client) -> None:
-    left = ranked(5.0, gender_division="womens")
-    make_state(left, rating_format=RatingFormat.DOUBLES_WOMEN, established=True)
+    left = ranked(5.0)
+    make_state(left, rating_format=RatingFormat.SINGLES, established=True)
     stays = [ranked(4.0) for _ in range(5)]
 
     set_privacy(left, ranking_visibility="private")
 
     assert left.public_code not in codes(get(viewer))
     assert left.public_code not in codes(get(viewer, region=REGION))
-    assert left.public_code not in codes(get(viewer, rating_format="doubles_women"))
+    assert left.public_code not in codes(get(viewer, rating_format="singles"))
     assert {player.public_code for player in stays} == set(codes(get(viewer)))
 
 
-def test_the_main_switch_wins_over_the_other_two(viewer: Client) -> None:
+def test_the_main_switch_wins_over_the_area_setting(viewer: Client) -> None:
     left = ranked(5.0)
     set_privacy(
         left,
         ranking_visibility="private",
         area_ranking_visibility="signed_in",
-        division_ranking_visibility="signed_in",
     )
 
     assert codes(get(viewer)) == []
@@ -350,20 +354,20 @@ def test_leaving_area_rankings_keeps_the_ranking_with_no_area(
     assert set(area) == {player.public_code for player in others}
 
 
-@pytest.mark.parametrize("rating_format", ["doubles_men", "doubles_women"])
-def test_leaving_division_rankings_keeps_the_others(
-    viewer: Client, rating_format: str
+@pytest.mark.parametrize("division", ["mens", "womens"])
+def test_the_deprecated_division_setting_keeps_nobody_out(
+    viewer: Client, division: str
 ) -> None:
-    division = "mens" if rating_format == "doubles_men" else "womens"
-    left = ranked(5.0, rating_format=rating_format, gender_division=division)
-    for other in (RatingFormat.DOUBLES, RatingFormat.MIXED_DOUBLES):
-        make_state(left, rating_format=other, established=True)
-    make_state(left, rating_format=RatingFormat.SINGLES, established=True)
-    set_privacy(left, division_ranking_visibility="private")
+    # ADR 0103: no men's or women's doubles ranking is left, so the old
+    # setting is read by nothing.
+    player = ranked(5.0, gender_division=division)
+    make_state(player, rating_format=RatingFormat.SINGLES, established=True)
+    PlayerPrivacy.objects.filter(player=player).update(
+        division_ranking_visibility=Visibility.PRIVATE
+    )
 
-    assert codes(get(viewer, rating_format=rating_format)) == []
-    for kept in ("singles", "doubles", "mixed_doubles"):
-        assert codes(get(viewer, rating_format=kept)) == [left.public_code]
+    for kept in ("singles", "doubles"):
+        assert codes(get(viewer, rating_format=kept)) == [player.public_code]
 
 
 def test_a_change_takes_effect_on_the_next_request(viewer: Client) -> None:
