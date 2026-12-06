@@ -1,0 +1,55 @@
+# 0112. A coarse public status page, and detailed monitoring for maintainers only
+
+- Status: Accepted
+- Date: 2026-12-06
+
+This answers issue #139.
+
+## Context
+
+Partners, organizers, and players need one place to see whether OPEN is working. That place must keep working while OPEN is down, so it cannot run on OPEN's App Platform apps or call the backend when someone opens it.
+
+OPEN already has detailed monitoring for maintainers: App Platform insights and alerts (ADR 0088), Sentry issues and cron monitors (#65), and the staff Operations page (ADR 0066). That detail names databases, queues, versions, and capacity. Published, it would tell an attacker how OPEN runs and where it is weak, and it would not help a player.
+
+## Decision
+
+- **Two views.** A coarse public status page for everyone, and the existing detailed monitoring for maintainers only. Nothing moves from one to the other.
+- **What is public.** For each component, only up, degraded, or down. Incidents and maintenance notices, as plain text about the effect on players, organizers, and partners. Response times and uptime percentages, which Upptime shows for every component, are allowed.
+- **What stays off the page.** Per-dependency results (database, cache), queue depths, worker heartbeats, versions, hosts, regions, capacity and resource use, error details, stack traces, and anything about a player. The page never names a database, Valkey, a worker, a host, or a region, and never shows a URL other than the public ones it checks. The readiness check itself stays public and still returns its per-dependency result (ADR 0088); restricting it is out of scope here (#139). The page only reads its status code.
+- **The tool for the public page.** Upptime, in the public repository `openpickleball/status`, at `https://status.openpb.org` (ADR 0061's domain layout, #182). It checks each component from GitHub Actions every 5 minutes, the shortest GitHub Actions schedule, stores the results in the repository, and publishes a static page on GitHub Pages. Visitors read the stored results and never reach a check. It costs nothing and runs outside DigitalOcean.
+- **The components.**
+
+  | Component | Checks | Down when |
+  | --- | --- | --- |
+  | Results API | `https://api.openpb.org/api/v1/health/ready` | not 200 |
+  | Ratings API | `https://api.openpb.org/api/v1/health/ready` | not 200 |
+  | Rating updates | `https://api.openpb.org/api/v1/status/ratings` (ADR 0069) | not 200 |
+  | Web app | `https://app.openpb.org` | not a 2xx or 3xx answer |
+  | Partner docs | `https://partner.openpb.org` (#184) | not a 2xx or 3xx answer |
+  | Developer site | `https://dev.openpb.org` | not a 2xx or 3xx answer |
+
+  Rating updates is degraded when its `status` is `delayed`. Any component is degraded when its check takes longer than 60 seconds, Upptime's default.
+
+  The two API components read the same readiness check, so today they always agree. They are separate so that people find the part they use, and so either can later get its own check without changing the page. Email and Webhooks join when their coarse health signals exist (#35, #85). Upptime can probe only public URLs, so a background component needs its own coarse public endpoint, as ADR 0069 gives rating updates.
+- **The tools for maintainers.** App Platform alerts on deploys, domains, CPU, memory, and restarts (ADR 0088). Sentry for errors and for beat and worker cron monitors (#65). The staff Operations page for ratings, replays, moderation, and queues (ADR 0066). The runbook (`docs/runbook.md`) starts from the status page and narrows down through these.
+- **Incidents.** Upptime opens an issue in `openpickleball/status` when a check fails and closes it when the component recovers. That issue is the public incident. A maintainer posts an incident by hand, for a problem the checks cannot see, as an issue with the `status` label and the component's label, and posts a maintenance notice as an issue with the `maintenance` label. The steps are in that repository's `docs/operations.md`.
+- **Who may post incidents.** Only people with write access to `openpickleball/status`: the organization owners and the `maintainers` team (Write role). No other team gets any role there, not even triage, because adding a label is enough to publish an incident. For a security incident, the incident response plan's disclosure decision (`docs/security/incident-response.md`) decides what is posted and when.
+- **Alerts.** When a check fails, Upptime's incident issue notifies everyone watching the repository, and Upptime can also send email or a chat message. Those channels' secrets live only in the status repository's secrets, never in a file.
+- **Not yet launched.** Until production opens to players (#68), the page is public and labeled "not yet launched". The label comes off when OPEN opens.
+
+## Consequences
+
+- The page keeps loading while the backend, both App Platform apps, or DigitalOcean are down, because it depends only on GitHub.
+- A down component shows within one check interval, about 5 minutes, but GitHub Actions can start a scheduled run late, so it can take longer. The page is not a pager: maintainers still rely on App Platform alerts and Sentry for speed.
+- The readiness check and the rating status are probed from GitHub's runners every 5 minutes. The rating status is a public operation behind the per client IP throttle (ADR 0030), so, as ADR 0069 says, it is relied on only after the client IP header check (README, "Check the client IP header") passes on production.
+- The two API components cannot yet tell a results outage from a ratings outage. A finer split needs a coarse public signal for each, which is new work.
+- A component whose site does not exist yet (Partner docs, until #184) shows down until it does.
+- The status page and its incident text are public and permanent, so they follow the same rule as the rest of OPEN's public writing: no hostnames, versions, error details, or player data.
+- The status repository's own workflows commit to its `main` and publish its `gh-pages` branch with the repository's token. A branch rule there must let GitHub Actions push, which is a setting the owners keep.
+
+## Alternatives considered
+
+- **A status page served by OPEN itself** (a page in the web app, or an endpoint on the backend): it goes down with OPEN, exactly when it is needed.
+- **A hosted status page service**: it costs money or adds a vendor's terms, while a free, open source tool running on GitHub does the same job.
+- **Publishing the detailed monitoring** (App Platform insights, Sentry, or the Operations page): it names OPEN's infrastructure and its weak points, and a player cannot act on it.
+- **Keeping the page private until launch**: the issue allows it, but incidents are meant to be public GitHub issues that anyone can follow, so the repository is public from the start, and the "not yet launched" label says the page is a preview.
