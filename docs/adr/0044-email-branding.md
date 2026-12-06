@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-26
+- Amended by: [ADR 0104](0104-email-logo-kept-out-of-logs-and-optional-backend-url.md) (#306: OPEN's logs record nothing about a logo request, not the reader's IP address; the request reaches App Platform's edge like any other. `BACKEND_URL` is optional: empty means the wordmark as text and no image, and settings start without it)
 
 ## Context
 

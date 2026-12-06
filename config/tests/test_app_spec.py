@@ -364,6 +364,7 @@ def test_env_values_are_exactly_the_planned_ones() -> None:
         **BINDINGS,
         **LITERALS,
         "FRONTEND_URL": FRONTEND_URL,
+        "BACKEND_URL": f"https://{API_HOST}",
         **dict.fromkeys(SECRETS),
     }
 
@@ -578,6 +579,9 @@ def test_allowed_hosts_are_the_two_hosts_and_no_origin_is_trusted() -> None:
 
     assert hosts == domains
     assert envs["FRONTEND_URL"]["value"] == f"https://{APP_HOST}"
+    # Emails load the logo from the API's host, where /static/ reaches
+    # Django (ADR 0063, ADR 0104).
+    assert envs["BACKEND_URL"]["value"] == f"https://{API_HOST}"
     # Same-origin requests need no trusted origin, and a listed host
     # would pass the origin check on the other host (ADR 0063).
     assert "CSRF_TRUSTED_ORIGINS" not in envs

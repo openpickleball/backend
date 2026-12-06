@@ -60,6 +60,11 @@ envs:
     # The web app's production origin (#182).
     value: https://app.openpb.org
     scope: RUN_TIME
+  # The API's production origin, the primary domain below (ADR 0063).
+  # Emails load the OPEN logo from its /static/ path (ADR 0044, ADR 0104).
+  - key: BACKEND_URL
+    value: https://api.openpb.org
+    scope: RUN_TIME
   - key: EMAIL_BACKEND
     value: anymail.backends.resend.EmailBackend
     scope: RUN_TIME

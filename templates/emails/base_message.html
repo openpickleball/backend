@@ -1,17 +1,42 @@
-<!DOCTYPE html>
+{% load email_branding %}{% email_logo_url as logo_url %}<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
 <title>{% block title %}OPEN{% endblock title %}</title>
 </head>
-<body style="margin: 0; padding: 24px 16px; background-color: #ffffff; color: #1a1a1a; font-family: Arial, Helvetica, sans-serif; font-size: 16px; line-height: 1.5;">
-<div style="max-width: 560px; margin: 0 auto;">
-<p style="margin: 0 0 24px; font-size: 20px; font-weight: bold;">OPEN</p>
+<body style="margin: 0; padding: 0; background-color: #f7f3e8; color: #17150f; font-family: 'Instrument Sans', Arial, Helvetica, sans-serif; font-size: 16px; line-height: 1.5;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f7f3e8" style="width: 100%; background-color: #f7f3e8;">
+<tr>
+<td align="center" style="padding: 24px 16px;">
+<!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; max-width: 600px;">
+<tr>
+<td style="padding: 12px 0 24px;">{% if logo_url %}<img src="{{ logo_url }}" alt="OPEN" width="48" height="48" style="display: block; border: 0; width: 48px; height: 48px; color: #17150f; font-family: 'Krona One', Arial, Helvetica, sans-serif; font-size: 20px; letter-spacing: 0.1em; text-transform: uppercase;">{% else %}<p style="margin: 0; color: #17150f; font-family: 'Krona One', Arial, Helvetica, sans-serif; font-size: 20px; letter-spacing: 0.1em; text-transform: uppercase;">OPEN</p>{% endif %}</td>
+</tr>
+<tr>
+<td style="color: #17150f; font-family: 'Instrument Sans', Arial, Helvetica, sans-serif; font-size: 16px; line-height: 1.5;">
 {% block content %}{% endblock content %}
-<hr style="border: none; border-top: 1px solid #dddddd; margin: 32px 0 16px;">
-<p style="margin: 0 0 8px; font-size: 13px; color: #555555;">{% block reason %}{% endblock reason %}</p>
-<p style="margin: 0; font-size: 13px; color: #555555;">This is an automated message from OPEN, the Open Pickleball Evaluation Network.</p>
-</div>
+</td>
+</tr>
+<tr>
+<td style="padding: 32px 0 0;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%;">
+<tr>
+<td style="padding: 16px 0 0; border-top: 1px solid #d8d1bf; color: #4d493f; font-family: 'Instrument Sans', Arial, Helvetica, sans-serif; font-size: 13px; line-height: 1.5;">
+<p style="margin: 0 0 8px;">{% block reason %}{% endblock reason %}</p>
+<p style="margin: 0;">This is an automated message from OPEN, the Open Pickleball Evaluation Network.</p>
+</td>
+</tr>
+</table>
+</td>
+</tr>
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td>
+</tr>
+</table>
 </body>
 </html>
