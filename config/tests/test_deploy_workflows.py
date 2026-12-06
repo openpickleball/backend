@@ -1,12 +1,15 @@
-"""The image and deploy workflows keep their shape (issue #63).
+"""The image, deploy, and release workflows keep their shape (#63, #399).
 
 `publish-image.yml` builds and pushes the image for each green CI run on
 main. `deploy.yml` deploys a `v*` tag's image to production, by digest,
-after a reviewer approves. These tests pin what keeps them safe: when
-they run, what they may write, where the token comes from, and that no
-`${{ }}` expression is ever pasted into a shell script.
+after a reviewer approves. `release.yml` attaches the OpenAPI document
+and its SLSA provenance to each published release (ADR 0111). These
+tests pin what keeps them safe: when they run, what they may write,
+where the token comes from, and that no `${{ }}` expression is ever
+pasted into a shell script.
 """
 
+import base64
 import json
 import os
 import subprocess
@@ -24,6 +27,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 WORKFLOWS = BASE_DIR / ".github" / "workflows"
 PUBLISH = WORKFLOWS / "publish-image.yml"
 DEPLOY = WORKFLOWS / "deploy.yml"
+RELEASE = WORKFLOWS / "release.yml"
 SPEC_PATH = BASE_DIR / ".do" / "production.yaml"
 
 
@@ -40,7 +44,8 @@ def _spec() -> dict[str, Any]:
 
 
 def _steps(workflow: dict[str, Any]) -> list[dict[str, Any]]:
-    return [step for job in workflow["jobs"].values() for step in job["steps"]]
+    # A job that calls a reusable workflow has no steps.
+    return [step for job in workflow["jobs"].values() for step in job.get("steps", [])]
 
 
 def _runs(workflow: dict[str, Any]) -> str:
@@ -257,14 +262,14 @@ def test_script_exit_codes_match_the_wait_loop() -> None:
 # Both --------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("path", [PUBLISH, DEPLOY], ids=lambda path: path.name)
+@pytest.mark.parametrize("path", [PUBLISH, DEPLOY, RELEASE], ids=lambda path: path.name)
 def test_no_expression_inside_a_run_script(path: Path) -> None:
     # Values reach scripts through env, never pasted in (script injection).
     for step in _steps(_load(path)):
         assert "${{" not in step.get("run", ""), step.get("name")
 
 
-@pytest.mark.parametrize("path", [PUBLISH, DEPLOY], ids=lambda path: path.name)
+@pytest.mark.parametrize("path", [PUBLISH, DEPLOY, RELEASE], ids=lambda path: path.name)
 def test_every_checkout_drops_its_credentials(path: Path) -> None:
     checkouts = [
         step
@@ -288,6 +293,168 @@ def test_no_uv_and_no_cache(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     assert "setup-uv" not in text
     assert "actions/cache" not in text
+
+
+# Release -----------------------------------------------------------------
+
+SLSA_GENERATOR = (
+    "slsa-framework/slsa-github-generator/.github/workflows/"
+    "generator_generic_slsa3.yml@v"
+)
+
+
+def _release_jobs() -> dict[str, Any]:
+    jobs = _load(RELEASE)["jobs"]
+    assert isinstance(jobs, dict)
+    assert set(jobs) == {"build", "provenance", "attach"}
+    return jobs
+
+
+def test_release_runs_on_a_published_release_or_by_hand() -> None:
+    # PyYAML reads the bare key `on` as True. A manual run is the dry run.
+    assert _load(RELEASE)[True] == {
+        "release": {"types": ["published"]},
+        "workflow_dispatch": None,
+    }
+
+
+def test_release_grants_write_access_per_job_only() -> None:
+    assert _load(RELEASE)["permissions"] == {"contents": "read"}
+    jobs = _release_jobs()
+    # The build reads only: it checks and hashes the document.
+    assert "permissions" not in jobs["build"]
+    # id-token: write is granted to the generator's call alone.
+    assert jobs["provenance"]["permissions"] == {
+        "actions": "read",
+        "id-token": "write",
+        "contents": "write",
+    }
+    assert jobs["attach"]["permissions"] == {"contents": "write"}
+
+
+def test_release_checks_the_document_before_hashing_it() -> None:
+    steps = _release_jobs()["build"]["steps"]
+    runs = [step.get("run", "") for step in steps]
+    check = runs.index("uv run python manage.py export_openapi_schema --check")
+    (hash_step,) = [step for step in steps if step.get("id") == "hash"]
+    assert steps.index(hash_step) > check
+    # The subject is named openapi.json, as the release asset is.
+    assert hash_step["working-directory"] == "openapi"
+    assert "sha256sum openapi.json | base64 -w0" in hash_step["run"]
+    # A signed asset is built without a restored cache.
+    (uv,) = [step for step in steps if "setup-uv" in step.get("uses", "")]
+    assert uv["with"]["enable-cache"] is False
+    assert "actions/cache" not in RELEASE.read_text(encoding="utf-8")
+
+
+def test_release_provenance_comes_from_the_slsa_generator() -> None:
+    job = _release_jobs()["provenance"]
+    assert job["needs"] == "build"
+    assert job["uses"].startswith(SLSA_GENERATOR)
+    inputs = job["with"]
+    assert inputs["base64-subjects"] == "${{ needs.build.outputs.subjects }}"
+    assert inputs["provenance-name"] == "openapi.intoto.jsonl"
+    # A dry run uploads nothing to a release.
+    assert inputs["upload-assets"] == "${{ github.event_name == 'release' }}"
+    assert inputs["upload-tag-name"] == "${{ github.event.release.tag_name }}"
+    # The repository is public, so the generator's opt-in for private ones
+    # stays off, and a failure fails the release run.
+    assert "private-repository" not in inputs
+    assert "continue-on-error" not in inputs
+
+
+def test_release_attaches_the_document_only_after_its_provenance() -> None:
+    job = _release_jobs()["attach"]
+    assert job["needs"] == ["build", "provenance"]
+    assert job["if"] == "github.event_name == 'release'"
+    runs = [step.get("run", "") for step in job["steps"]]
+    (check,) = [index for index, run in enumerate(runs) if "sha256sum" in run]
+    (upload,) = [index for index, run in enumerate(runs) if "gh release" in run]
+    assert check < upload
+    assert "--check --strict" in runs[check]
+    assert job["steps"][check]["env"]["SUBJECTS"] == (
+        "${{ needs.build.outputs.subjects }}"
+    )
+
+
+def test_release_attaches_the_file_the_build_kept() -> None:
+    jobs = _release_jobs()
+    (upload,) = [
+        step
+        for step in jobs["build"]["steps"]
+        if "upload-artifact" in step.get("uses", "")
+    ]
+    download, check, attach = jobs["attach"]["steps"]
+    assert "download-artifact" in download["uses"]
+    assert download["with"]["name"] == upload["with"]["name"]
+    assert upload["with"]["path"] == "openapi/openapi.json"
+    folder = download["with"]["path"]
+    assert check["working-directory"] == folder
+    assert f" {folder}/openapi.json " in attach["run"]
+
+
+def test_release_jobs_that_run_on_a_runner_have_a_timeout() -> None:
+    for job in _release_jobs().values():
+        if "runs-on" in job:
+            assert isinstance(job["timeout-minutes"], int)
+
+
+def _release_run(job: str, step_id_or_text: str) -> dict[str, Any]:
+    for step in _release_jobs()[job]["steps"]:
+        if step.get("id") == step_id_or_text or step_id_or_text in step.get("run", ""):
+            assert isinstance(step, dict)
+            return step
+    raise AssertionError(step_id_or_text)
+
+
+def _bash(script: str, cwd: Path, env: dict[str, str]) -> str:
+    result = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", script],
+        cwd=cwd,
+        env={"PATH": os.environ["PATH"], **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+def _hash_and_check(tmp_path: Path, attached: bytes) -> int:
+    """Run the build's hash step, then the attach job's check, as CI would."""
+    built = tmp_path / "openapi"
+    built.mkdir()
+    (built / "openapi.json").write_bytes(
+        (BASE_DIR / "openapi" / "openapi.json").read_bytes()
+    )
+    output = tmp_path / "github_output"
+    hash_step = _release_run("build", "hash")
+    _bash(hash_step["run"], built, {"GITHUB_OUTPUT": str(output)})
+    (line,) = output.read_text(encoding="utf-8").splitlines()
+    name, subjects = line.split("=", 1)
+    assert name == "subjects"
+    assert base64.b64decode(subjects).decode().endswith("  openapi.json\n")
+    downloaded = tmp_path / "release-assets"
+    downloaded.mkdir()
+    (downloaded / "openapi.json").write_bytes(attached)
+    check = _release_run("attach", "sha256sum")
+    return subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", check["run"]],
+        cwd=downloaded,
+        env={"PATH": os.environ["PATH"], "SUBJECTS": subjects},
+        capture_output=True,
+        check=False,
+    ).returncode
+
+
+def test_release_hash_names_the_asset_and_checks_it(tmp_path: Path) -> None:
+    document = (BASE_DIR / "openapi" / "openapi.json").read_bytes()
+    assert _hash_and_check(tmp_path, document) == 0
+
+
+def test_release_refuses_a_changed_document(tmp_path: Path) -> None:
+    document = (BASE_DIR / "openapi" / "openapi.json").read_bytes()
+    assert _hash_and_check(tmp_path, document + b"\n") != 0
 
 
 # Review fixes ------------------------------------------------------------

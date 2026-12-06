@@ -156,3 +156,4 @@ Add each record here when it merges.
 - [0107. Player profile pictures, behind a setting](0107-profile-pictures-behind-a-setting.md) (issue #169)
 - [0108. A cache for the rating lookup, keyed by viewer class and cleared after commit](0108-rating-lookup-cache.md) (issue #54)
 - [0110. Three reliability levels, sent with every rating](0110-reliability-levels.md) (issue #488)
+- [0111. SLSA provenance for release assets, with the generator called by tag](0111-slsa-provenance-for-release-assets.md) (issue #399)
