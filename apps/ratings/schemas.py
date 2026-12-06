@@ -20,6 +20,11 @@ replay or removed row; for another Account only for a live update from a
 singles Match confirmed now, while the opponent's Account is active, so
 their current ratings and rating history are shown to it, ADR 0097).
 
+``MatchRatingChangeOut`` is the change one of the viewer's own matches
+made to their rating (issue #465, ADR 0101): the stored delta and
+provisional label of the viewer's live update history row for that
+match, in the match's own rating format, labeled ``demonstration: true``.
+
 ``PlayerStatsOut`` is a player's stats per rating format (issue #359):
 plain counts, sums, and means of stored game scores and stored ratings,
 each rating mean with the mean reliability of the same players, labeled
@@ -464,6 +469,47 @@ def rating_history_item_out(
         recorded_at=row.created_at,
         match=match,
         delta=row.delta,
+    )
+
+
+class MatchRatingChangeOut(Schema):
+    """The change one match made to the viewer's own rating (issue #465).
+
+    It is the live update row of the viewer's rating history for that
+    match, in the match's own rating format: the stored engine ``delta``
+    and the row's ``provisional`` label, never computed here (hard rule 2).
+    Every rating is a demonstration rating while the engine is a
+    demonstration package.
+    """
+
+    delta: float = Field(
+        description=(
+            "The change the match made to your rating in its rating format, "
+            "as the engine gave it: the delta your rating history shows for "
+            "this match."
+        )
+    )
+    provisional: bool = Field(
+        description=(
+            "The provisional label of the rating this change produced, as your "
+            "rating history shows it: true when that rating held live updates "
+            "not yet confirmed by a replay of the ledger, or was never "
+            "replayed. A provisional rating can change at the next replay."
+        )
+    )
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+
+
+def match_rating_change_out(row: RatingHistory) -> MatchRatingChangeOut:
+    """``row``, a live update history row, as a match's rating change."""
+    if row.delta is None:
+        # The database lets a live update row hold no delta. Such a row
+        # shows a null delta in the history, so it shows no change here.
+        raise ValueError("A rating change needs a stored delta.")
+    return MatchRatingChangeOut(
+        delta=row.delta,
+        provisional=row.provisional,
+        demonstration=DEMONSTRATION_RATINGS,
     )
 
 

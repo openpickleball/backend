@@ -1,0 +1,87 @@
+"""The items of the signed-in player's own match list (#465, ADR 0101).
+
+``list_my_matches`` returns ``MyMatchOut``: the ``MatchOut`` every match
+response shows, plus ``rating_change``, the change the match made to the
+viewer's own rating as their rating history stores it
+(``apps.ratings.match_changes``). Only this list carries it: the viewer
+played in every match it lists, so the change is always their own, and
+no other match response shows a rating change.
+
+It lives apart from ``apps.matches.schemas`` because it imports
+``apps.ratings``, whose schemas import that module.
+"""
+
+from typing import TYPE_CHECKING, Any, cast
+
+from django.db.models import QuerySet
+from django.http import HttpRequest
+from ninja import Field
+from ninja.pagination import LimitOffsetPagination
+
+from apps.matches.models import Match
+from apps.matches.pagination import MatchHistoryPagination
+from apps.matches.schemas import MatchOut, match_out
+from apps.ratings.match_changes import viewer_rating_changes
+from apps.ratings.models import RatingHistory
+from apps.ratings.schemas import MatchRatingChangeOut, match_rating_change_out
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
+
+
+class MyMatchOut(MatchOut):
+    """A match you played in, with the change it made to your rating.
+
+    ``rating_change`` is the change your rating history shows for this
+    match, in the match's own rating format, with the rating's provisional
+    label and the demonstration label. It is null when the match did not
+    change your rating.
+    """
+
+    rating_change: MatchRatingChangeOut | None = Field(
+        description=(
+            "The change this match made to your rating in its rating format: "
+            "the delta your rating history shows for this match's live "
+            "update, never worked out again. Null when the match does not "
+            "count now (pending, disputed, voided, or on hold), and when no "
+            "live update of your rating names it: not applied yet, or rated "
+            "only by a replay of the ledger, whose changes name no match."
+        )
+    )
+
+
+class MyMatchPagination(MatchHistoryPagination):
+    """``MatchHistoryPagination`` whose items are ``MyMatchOut``.
+
+    Each page's rating changes are read in one query
+    (``viewer_rating_changes``), however many matches the page holds.
+    """
+
+    def paginate_queryset(
+        self,
+        queryset: QuerySet[Match],
+        pagination: Any,
+        request: HttpRequest,
+        **params: Any,
+    ) -> Any:
+        page = LimitOffsetPagination.paginate_queryset(
+            self, queryset, pagination, request, **params
+        )
+        viewer = cast("_User", request.auth)  # type: ignore[attr-defined]
+        matches: list[Match] = list(page[self.items_attribute])
+        changes = viewer_rating_changes(viewer, [match.pk for match in matches])
+        page[self.items_attribute] = [
+            my_match_out(match, viewer, changes.get(match.pk)) for match in matches
+        ]
+        return page
+
+
+def my_match_out(
+    match: Match, viewer: "_User", change: RatingHistory | None
+) -> MyMatchOut:
+    """``match`` as ``viewer`` sees it, with ``change``, the viewer's live
+    update history row for it, or None."""
+    return MyMatchOut(
+        **dict(match_out(match, viewer)),
+        rating_change=None if change is None else match_rating_change_out(change),
+    )

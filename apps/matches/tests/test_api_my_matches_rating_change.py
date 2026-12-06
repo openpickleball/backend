@@ -1,0 +1,296 @@
+"""The rating change on each of the signed-in player's matches (#465).
+
+``GET /api/v1/me/matches`` gives each match ``rating_change``: the
+viewer's own live update row for that match, in the match's own rating
+format, as their rating history stores it (ADR 0101). Never computed
+(hard rule 2). Null when the match does not count now or no live update
+of the viewer names it. Made-up data only.
+"""
+
+from datetime import date, timedelta
+from typing import Any
+
+import pytest
+from django.core.cache import cache
+from django.db import connection
+from django.test import Client
+from django.test.utils import CaptureQueriesContext
+
+from apps.events.models import EventKind
+from apps.events.tests.factories import EventFactory
+from apps.matches.models import (
+    FlagReason,
+    Match,
+    MatchFlag,
+    MatchFormat,
+    MatchStatus,
+    RatingFormat,
+    Team,
+)
+from apps.matches.tests.factories import raw_update
+from apps.players.models import GenderDivision, Player
+from apps.ratings.models import RatingChangeKind, RatingHistory
+from apps.ratings.schemas import match_rating_change_out
+from apps.ratings.services import update_ratings_for_match
+from apps.ratings.tests.builders import MIXED, saved_match
+from apps.ratings.tests.factories import make_history
+from config.api import api
+
+pytestmark = pytest.mark.django_db
+
+LIST = "/api/v1/me/matches"
+CHANGE_KEYS = {"delta", "provisional", "demonstration"}
+MENS_SINGLES = {Team.A: (GenderDivision.MENS,), Team.B: (GenderDivision.MENS,)}
+FIRST_DAY = date(2026, 3, 1)
+
+
+@pytest.fixture(autouse=True)
+def _clear_cache() -> Any:
+    # The per-Account throttle's counters live in the cache.
+    cache.clear()
+    yield
+    cache.clear()
+
+
+def signed_in(player: Player) -> Client:
+    client = Client()
+    client.force_login(player.account)
+    return client
+
+
+def items(player: Player, **params: Any) -> dict[str, dict[str, Any]]:
+    response = signed_in(player).get(LIST, params)
+    assert response.status_code == 200, response.content
+    return {item["code"]: item for item in response.json()["items"]}
+
+
+def live(
+    player: Player,
+    match: Match,
+    rating_format: str | None = None,
+    delta: float | None = 0.125,
+    **values: Any,
+) -> RatingHistory:
+    """A live update row of ``player`` for ``match`` (its format by default)."""
+    return make_history(
+        player,
+        kind=RatingChangeKind.LIVE_UPDATE,
+        match=match,
+        rating_format=rating_format or match.rating_format,
+        delta=delta,
+        **values,
+    )
+
+
+def _singles(**kwargs: Any) -> tuple[Match, Player, Player]:
+    match, players = saved_match(
+        match_format=MatchFormat.SINGLES, divisions=MENS_SINGLES, **kwargs
+    )
+    return match, players[Team.A][0], players[Team.B][0]
+
+
+def test_a_live_update_shows_its_stored_delta_and_labels() -> None:
+    match, viewer, _ = _singles()
+    row = live(viewer, match, delta=-0.0371, live_updates_since_recalculation=1)
+
+    item = items(viewer)[match.public_code]
+
+    assert set(item["rating_change"]) == CHANGE_KEYS
+    assert item["rating_change"] == {
+        "delta": -0.0371,
+        "provisional": row.provisional,
+        "demonstration": True,
+    }
+    assert item["rating_change"]["provisional"] is True
+
+
+def test_the_provisional_label_is_the_rows_own() -> None:
+    match, viewer, _ = _singles()
+    live(
+        viewer,
+        match,
+        calculated_as_of=FIRST_DAY,
+        live_updates_since_recalculation=0,
+    )
+
+    assert items(viewer)[match.public_code]["rating_change"]["provisional"] is False
+
+
+def test_it_equals_what_the_own_rating_history_shows() -> None:
+    match, players = saved_match(
+        divisions=MIXED, event=EventFactory.create(kind=EventKind.TOURNAMENT)
+    )
+    assert match.rating_format == RatingFormat.MIXED_DOUBLES
+    update_ratings_for_match(match.pk)
+    viewer = players[Team.A][0]
+
+    change = items(viewer)[match.public_code]["rating_change"]
+    history = signed_in(viewer).get(
+        f"/api/v1/players/{viewer.public_code}/rating-history"
+    )
+
+    assert history.status_code == 200
+    shown = [
+        item
+        for item in history.json()["items"]
+        if item["match"] == match.public_code
+        and item["rating_format"] == RatingFormat.MIXED_DOUBLES
+    ]
+    assert len(shown) == 1
+    assert change == {
+        "delta": shown[0]["delta"],
+        "provisional": shown[0]["provisional"],
+        "demonstration": True,
+    }
+
+
+def test_a_doubles_match_shows_its_own_format_never_overall_doubles() -> None:
+    match, players = saved_match(divisions=MIXED)
+    viewer = players[Team.A][0]
+    live(viewer, match, RatingFormat.DOUBLES, delta=0.5)
+
+    assert items(viewer)[match.public_code]["rating_change"] is None
+
+    live(viewer, match, RatingFormat.MIXED_DOUBLES, delta=0.25)
+
+    assert items(viewer)[match.public_code]["rating_change"]["delta"] == 0.25
+
+
+@pytest.mark.parametrize(
+    "status", [MatchStatus.PENDING, MatchStatus.DISPUTED, MatchStatus.VOIDED]
+)
+def test_a_match_that_does_not_count_shows_no_change(status: str) -> None:
+    match, viewer, _ = _singles()
+    live(viewer, match)
+    raw_update(match, status=status)
+
+    assert items(viewer)[match.public_code]["rating_change"] is None
+
+
+def test_a_held_match_shows_no_change() -> None:
+    match, viewer, opponent = _singles()
+    live(viewer, match)
+    other, _ = saved_match(
+        match_format=MatchFormat.SINGLES,
+        players={Team.A: [viewer], Team.B: [opponent]},
+        played_on=FIRST_DAY + timedelta(days=1),
+    )
+    MatchFlag.objects.create(
+        match=other, duplicate_of=match, reason=FlagReason.POSSIBLE_DUPLICATE
+    )
+
+    shown = items(viewer)
+    assert shown[match.public_code]["rating_change"] is None
+    assert shown[other.public_code]["rating_change"] is None
+
+
+def test_a_counted_match_with_no_live_update_shows_no_change() -> None:
+    # Not applied yet, or rated only by a replay, whose rows name no match.
+    match, viewer, _ = _singles()
+    make_history(viewer, rating_format=RatingFormat.SINGLES)
+
+    assert items(viewer)[match.public_code]["rating_change"] is None
+
+
+def test_a_live_update_with_no_stored_delta_shows_no_change() -> None:
+    match, viewer, _ = _singles()
+    live(viewer, match, delta=None)
+
+    assert items(viewer)[match.public_code]["rating_change"] is None
+
+
+def test_only_the_viewers_own_change_is_shown() -> None:
+    match, viewer, opponent = _singles()
+    live(opponent, match, delta=-0.2)
+
+    assert items(viewer)[match.public_code]["rating_change"] is None
+    assert items(opponent)[match.public_code]["rating_change"]["delta"] == -0.2
+
+
+def test_each_match_gets_its_own_change() -> None:
+    first, viewer, opponent = _singles()
+    second, _ = saved_match(
+        match_format=MatchFormat.SINGLES,
+        players={Team.A: [viewer], Team.B: [opponent]},
+        played_on=FIRST_DAY + timedelta(days=1),
+    )
+    live(viewer, first, delta=0.1)
+    live(viewer, second, delta=-0.3)
+
+    shown = items(viewer)
+    assert shown[first.public_code]["rating_change"]["delta"] == 0.1
+    assert shown[second.public_code]["rating_change"]["delta"] == -0.3
+
+
+def test_the_show_filter_keeps_the_change() -> None:
+    match, viewer, _ = _singles()
+    live(viewer, match, delta=0.75)
+
+    shown = items(viewer, show="confirmed")
+
+    assert shown[match.public_code]["rating_change"]["delta"] == 0.75
+
+
+def _page_queries(viewer: Player) -> int:
+    client = signed_in(viewer)
+    with CaptureQueriesContext(connection) as queries:
+        response = client.get(LIST, {"limit": 100})
+    assert response.status_code == 200
+    return len(queries)
+
+
+def test_the_query_count_does_not_grow_with_the_matches() -> None:
+    match, viewer, opponent = _singles()
+    live(viewer, match)
+
+    def add(days: range) -> None:
+        for n in days:
+            made, _ = saved_match(
+                match_format=MatchFormat.SINGLES,
+                players={Team.A: [viewer], Team.B: [opponent]},
+                played_on=FIRST_DAY + timedelta(days=n),
+            )
+            live(viewer, made, delta=0.01 * n)
+
+    add(range(1, 3))
+    few = _page_queries(viewer)
+    add(range(3, 15))
+
+    assert _page_queries(viewer) == few
+
+
+def test_the_rating_change_needs_a_delta() -> None:
+    match, viewer, _ = _singles()
+    row = live(viewer, match, delta=None)
+
+    with pytest.raises(ValueError, match="stored delta"):
+        match_rating_change_out(row)
+
+
+def _component(schema: dict[str, Any], ref: dict[str, Any]) -> dict[str, Any]:
+    component: dict[str, Any] = schema["components"]["schemas"][
+        ref["$ref"].rsplit("/", 1)[-1]
+    ]
+    return component
+
+
+def test_the_operation_documents_the_rating_change() -> None:
+    schema = api.get_openapi_schema()
+    response = schema["paths"][LIST]["get"]["responses"][200]
+    page = _component(schema, response["content"]["application/json"]["schema"])
+    item = _component(schema, page["properties"]["items"]["items"])
+
+    assert item["title"] == "MyMatchOut"
+    field = item["properties"]["rating_change"]
+    assert "rating history" in field["description"]
+    change = _component(schema, field["anyOf"][0])
+    assert set(change["properties"]) == CHANGE_KEYS
+    assert change["properties"]["demonstration"]["const"] is True
+    assert "rating_format" not in item["properties"]
+
+
+def test_other_match_responses_carry_no_rating_change() -> None:
+    schema = api.get_openapi_schema()
+    match_out = schema["components"]["schemas"]["MatchOut"]
+
+    assert "rating_change" not in match_out["properties"]
