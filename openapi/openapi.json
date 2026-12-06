@@ -450,7 +450,7 @@
             "type": "array"
           },
           "format_version": {
-            "const": "2",
+            "const": "3",
             "title": "Format Version",
             "type": "string"
           },
