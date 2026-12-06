@@ -578,7 +578,9 @@ def moderator_remove_picture(
     moderator, and optionally block further uploads.
 
     Needs an active Account with ``players.remove_picture`` (else
-    ``NotAllowedToRemove``) and an open report (else ``ReportClosed``).
+    ``NotAllowedToRemove``) and an open report (else ``ReportClosed``,
+    or ``PictureReport.DoesNotExist`` when the report or its Player was
+    deleted meanwhile).
     The current picture goes, whatever its version: a replace, or a
     removal and a new upload, never dodges an open report (ADR 0107).
     Clears the picture, optionally blocks further uploads, closes every
@@ -595,7 +597,14 @@ def moderator_remove_picture(
     with transaction.atomic():
         if not hold_active_account(moderator.pk):
             raise NotAllowedToRemove
-        locked = Player.objects.select_for_update(of=("self",)).get(pk=report.player_id)
+        locked = (
+            Player.objects.select_for_update(of=("self",))
+            .filter(pk=report.player_id)
+            .first()
+        )
+        if locked is None:
+            # The Player was deleted meanwhile, and its reports with it.
+            raise PictureReport.DoesNotExist
         stored = PictureReport.objects.select_for_update().get(pk=report.pk)
         if stored.closed_at is not None:
             raise ReportClosed
