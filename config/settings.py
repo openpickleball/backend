@@ -2211,6 +2211,11 @@ def _profile_pictures_storage(*, debug: bool, enabled: bool) -> dict[str, Any]:
                 "Set PROFILE_PICTURES_BUCKET when PROFILE_PICTURES_ENABLED is on "
                 "and DJANGO_DEBUG is off (see .env.example)."
             )
+        if not debug:
+            # Pictures may have been on once: refuse every call, so the
+            # queued deletions stay until the bucket variables are back,
+            # instead of "succeeding" against an empty local folder.
+            return {"BACKEND": "apps.players.storage.UnavailableStorage"}
         return {
             "BACKEND": "django.core.files.storage.FileSystemStorage",
             "OPTIONS": {"location": str(BASE_DIR / "var" / "profile-pictures")},
