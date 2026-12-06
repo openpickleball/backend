@@ -249,23 +249,23 @@ def get_player_ratings(
 ) -> PlayerRatingsOut:
     """A player's current Ratings, one per rating format the player has.
 
-    Every signed-in player sees them, players aged 13 to 17 included.
-    Anyone else gets the mixed, men's, and women's doubles ratings only
-    while the player's gender division setting shows them the division,
-    since those formats name it; otherwise only singles and doubles.
-    Each rating comes with its reliability: the OPEN
-    standard requires any app that shows an OPEN rating to show its
-    reliability next to it. A rating that is not established is shown as
-    provisional. Confirmed self-reported matches count, but less than
-    matches from an organized event. Every rating is a demonstration rating while
+    Every signed-in player sees them, players aged 13 to 17 included. Anyone
+    else gets the mixed, men's, and women's doubles ratings only while the
+    player's gender division setting shows them the division, since those
+    formats name it; otherwise only singles and doubles. Each rating comes
+    with its reliability: the OPEN standard requires any app that shows an
+    OPEN rating to show its reliability next to it. A rating that is not
+    established is shown as provisional. Confirmed self-reported matches
+    count, but less than matches from an organized event. The reliability
+    rules for players with only self-reported matches will tighten later, so
+    their reliability may drop. Every rating is a demonstration rating while
     the engine is a demonstration package. Each rating also gives how many
     matches it rests on and the date of the latest one: the player sees
     both, except in a preview with view_as; anyone else sees them only on
     the singles and doubles ratings, and gets null on mixed, men's, and
-    women's doubles. An
-    unknown or malformed code and a player whose Account is inactive get
-    the same 404. With ``view_as=signed_in``, the player sees their own
-    ratings as another signed-in player sees them.
+    women's doubles. An unknown or malformed code and a player whose Account
+    is inactive get the same 404. With ``view_as=signed_in``, the player
+    sees their own ratings as another signed-in player sees them.
     """
     viewer = read_viewer(request_account(request), code, view_as)
     player = get_by_public_code(
@@ -302,16 +302,18 @@ def list_player_rating_history(
     the doubles categories while the gender division is shown to them.
 
     Each change comes with its reliability: the OPEN standard requires any
-    app that shows an OPEN rating to show its reliability next to it.
-    A rating that is not established is shown as provisional. Confirmed
+    app that shows an OPEN rating to show its reliability next to it. A
+    rating that is not established is shown as provisional. Confirmed
     self-reported matches count, but less than matches from an organized
-    event. Every rating is a demonstration rating while the engine is a
-    demonstration package. Every signed-in player sees it, players aged 13
-    to 17 included; a player whose Account is inactive gets 404, as for an
-    unknown code. Anyone else gets the changes in mixed, men's, and women's
-    doubles only while the player's gender division setting shows them the
-    division, since those formats name it; otherwise only singles and
-    doubles, and the count leaves the others out.
+    event. The reliability rules for players with only self-reported matches
+    will tighten later, so their reliability may drop. Every rating is a
+    demonstration rating while the engine is a demonstration package. Every
+    signed-in player sees it, players aged 13 to 17 included; a player whose
+    Account is inactive gets 404, as for an unknown code. Anyone else gets
+    the changes in mixed, men's, and women's doubles only while the player's
+    gender division setting shows them the division, since those formats
+    name it; otherwise only singles and doubles, and the count leaves the
+    others out.
 
     A live update names the match behind it and the change it made. The
     player sees the match code, except in a preview with ``view_as``.
@@ -553,11 +555,13 @@ def list_rankings(request: HttpRequest, query: Query[RankingQuery]) -> RankingOu
     rating holds live updates not yet replayed. The OPEN standard requires
     any app that shows an OPEN rating to show its reliability next to it.
     Confirmed self-reported matches count, but less than matches from an
-    organized event, and never make a rating established on their own.
-    Every rating is a demonstration rating while the engine is a
-    demonstration package. Limited per Account (30 a minute and 300 a day
-    by default); past that the answer is 429 with a Retry-After header.
-    Not stored by clients: the answer is sent with Cache-Control: no-store.
+    organized event, and never make a rating established on their own. The
+    reliability rules for players with only self-reported matches will
+    tighten later, so their reliability may drop. Every rating is a
+    demonstration rating while the engine is a demonstration package.
+    Limited per Account (30 a minute and 300 a day by default); past that
+    the answer is 429 with a Retry-After header. Not stored by clients: the
+    answer is sent with Cache-Control: no-store.
     """
     page = ranking_page(
         query.rating_format,
@@ -693,14 +697,16 @@ def lookup_partner_ratings(
     both, up to 100 values in total, repeats counted. The answer has one
     result per value, in the order sent: every `player` first, then every
     `platform_player_id`. A player OPEN does not share with partners is
-    listed as not found, exactly like an unknown player, without saying
-    why. Each rating comes with its reliability: the OPEN standard
-    requires any app that shows an OPEN rating to show its reliability
-    next to it. A rating that is not established is shown as provisional.
-    Every rating is a demonstration rating while the engine is a
-    demonstration package. Only the singles and doubles ratings are
-    shown: a mixed, men's, or women's doubles rating would name the
-    player's gender division.
+    listed as not found, exactly like an unknown player, without saying why.
+    Each rating comes with its reliability: the OPEN standard requires any
+    app that shows an OPEN rating to show its reliability next to it. A
+    rating that is not established is shown as provisional. Confirmed
+    self-reported matches count, but less than matches from an organized
+    event. The reliability rules for players with only self-reported matches
+    will tighten later, so their reliability may drop. Every rating is a
+    demonstration rating while the engine is a demonstration package. Only
+    the singles and doubles ratings are shown: a mixed, men's, or women's
+    doubles rating would name the player's gender division.
 
     A 422 refuses no values, more than 100, platform player IDs without
     an organizer, and an organizer that is unknown or does not own or
@@ -739,21 +745,24 @@ def lookup_partner_ratings_by_body(
     """Current OPEN ratings for up to 100 players, with the values in a
     JSON body.
 
-    The same lookup as `GET /api/v1/partner/ratings`, for values that do
-    not fit in a request line, such as long platform player IDs. It only
-    reads: it changes nothing. Name players by OPEN Code (`player`), by
-    your own platform player IDs (`platform_player_id`, with the
-    `organizer` whose links they use), or both, up to 100 values in
-    total, repeats counted. The answer has one result per value, in the
-    order sent: every `player` first, then every `platform_player_id`. A
-    player OPEN does not share with partners is listed as not found,
-    exactly like an unknown player, without saying why. Each rating comes
-    with its reliability: the OPEN standard requires any app that shows
-    an OPEN rating to show its reliability next to it. A rating that is
-    not established is shown as provisional. Every rating is a
-    demonstration rating while the engine is a demonstration package.
-    Only the singles and doubles ratings are shown: a mixed, men's, or
-    women's doubles rating would name the player's gender division.
+    The same lookup as `GET /api/v1/partner/ratings`, for values that do not
+    fit in a request line, such as long platform player IDs. It only reads:
+    it changes nothing. Name players by OPEN Code (`player`), by your own
+    platform player IDs (`platform_player_id`, with the `organizer` whose
+    links they use), or both, up to 100 values in total, repeats counted.
+    The answer has one result per value, in the order sent: every `player`
+    first, then every `platform_player_id`. A player OPEN does not share
+    with partners is listed as not found, exactly like an unknown player,
+    without saying why. Each rating comes with its reliability: the OPEN
+    standard requires any app that shows an OPEN rating to show its
+    reliability next to it. A rating that is not established is shown as
+    provisional. Confirmed self-reported matches count, but less than
+    matches from an organized event. The reliability rules for players with
+    only self-reported matches will tighten later, so their reliability may
+    drop. Every rating is a demonstration rating while the engine is a
+    demonstration package. Only the singles and doubles ratings are shown: a
+    mixed, men's, or women's doubles rating would name the player's gender
+    division.
 
     A 422 refuses no values, more than 100 (before any value is read),
     platform player IDs without an organizer, and an organizer that is
@@ -791,12 +800,15 @@ def get_partner_player_ratings(
 
     Each rating comes with its reliability: the OPEN standard requires any
     app that shows an OPEN rating to show its reliability next to it. A
-    rating that is not established is shown as provisional. Every rating
-    is a demonstration rating while the engine is a demonstration
-    package. Only the singles and doubles ratings are shown: a mixed,
-    men's, or women's doubles rating would name the player's gender
-    division. A player OPEN does not share with
-    partners gets the same 404 as an unknown or malformed code.
+    rating that is not established is shown as provisional. Confirmed
+    self-reported matches count, but less than matches from an organized
+    event. The reliability rules for players with only self-reported matches
+    will tighten later, so their reliability may drop. Every rating is a
+    demonstration rating while the engine is a demonstration package. Only
+    the singles and doubles ratings are shown: a mixed, men's, or women's
+    doubles rating would name the player's gender division. A player OPEN
+    does not share with partners gets the same 404 as an unknown or
+    malformed code.
     """
     player = _partner_player(code)
     if not ratings_shared_with_partners(player):
@@ -831,14 +843,16 @@ def list_partner_player_rating_history(
 
     Each change comes with its reliability: the OPEN standard requires any
     app that shows an OPEN rating to show its reliability next to it. A
-    rating that is not established is shown as provisional. Every rating
-    is a demonstration rating while the engine is a demonstration
-    package. No item names a match; a live update shows the change it
-    made in `delta`. A player OPEN does not share with partners gets the
-    same 404 as an unknown or malformed code. That includes a player
-    whose stored rating history setting was private when it was frozen
-    (ADR 0097): the setting can no longer be changed, and the stored
-    value still closes partner sharing.
+    rating that is not established is shown as provisional. Confirmed
+    self-reported matches count, but less than matches from an organized
+    event. The reliability rules for players with only self-reported matches
+    will tighten later, so their reliability may drop. Every rating is a
+    demonstration rating while the engine is a demonstration package. No
+    item names a match; a live update shows the change it made in `delta`. A
+    player OPEN does not share with partners gets the same 404 as an unknown
+    or malformed code. That includes a player whose stored rating history
+    setting was private when it was frozen (ADR 0097): the setting can no
+    longer be changed, and the stored value still closes partner sharing.
     """
     player = _partner_player(code)
     if not rating_history_shared_with_partners(player):

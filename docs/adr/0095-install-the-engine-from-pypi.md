@@ -1,6 +1,7 @@
 # 0095. Install the engine from PyPI
 
 - Status: Proposed
+- Amended by: [ADR 0099](0099-self-reported-matches-count-toward-reliability-at-launch.md) (the pin stays at 1.0.0 only until the pilot ends or engine 1.1.0 is adopted; then it moves to the release with the reliability cap, followed by the recompute)
 - Date: 2026-12-05
 
 This answers issue #480. It replaces the git pin of decision Q4 in issue #1, also stated in [ADR 0001](0001-django.md)'s engine bullet. The rest of Q4 stands: the engine is a demonstration package, and its output stays labeled as demonstration ratings.
