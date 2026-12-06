@@ -6,7 +6,9 @@ and only while ``PROFILE_PICTURES_ENABLED`` is on. The player removes it
 (``remove_picture``) and a moderator removes it from a Picture Report
 (``moderator_remove_picture``), whatever the setting. Each records one
 Audit Event naming the field ``picture`` and who acted, never the key,
-version, or URL, and closes every open Picture Report on the player.
+version, or URL. Only a moderator's removal (or block) closes the open
+Picture Reports on the player: a replace, and the player's own removal,
+leave them open, so a new upload never dodges a report.
 
 The stored objects live in the ``profile_pictures`` storage under
 ``pictures/<key>/<size>.webp``. New objects are written before the
@@ -24,8 +26,11 @@ takes the Account, the Player, then report rows (ADR 0048).
 ``process_upload`` turns an uploaded file into the stored images: it
 accepts only what Pillow decodes as one frame of JPEG, PNG, or WebP,
 within ``MAX_UPLOAD_BYTES`` and ``MAX_PIXELS``, and never reads the file
-name or content type. It applies the EXIF orientation, converts to sRGB
-when the file has an ICC profile, crops a centered square, and encodes
+name or content type. It shrinks first (a JPEG decodes at a reduced
+scale, and the centered square is reduced band by band to under
+``2 * _WORKING_SIDE`` pixels), then applies the EXIF orientation,
+converts to sRGB from an ICC profile that fits (dropping one that does
+not), and encodes
 WebP at each of ``SIZES`` from a new image built from the pixels alone, so
 no EXIF (GPS included), XMP, ICC profile, comment, or appended data
 survives. The original is never stored. Every refusal is
@@ -120,9 +125,11 @@ def process_upload(file: IO[bytes]) -> dict[int, bytes]:
     """The stored WebP images of ``file``, by size, or ``PictureRefused``.
 
     Shrinks first: after the header checks, a JPEG decodes at a reduced
-    scale, and the centered square is reduced band by band to at most
-    ``2 * max(SIZES)`` pixels before orientation, colour conversion, and
-    alpha work, so no full-size copy of the picture is ever made.
+    scale, and the centered square is reduced band by band by a whole
+    factor, to under ``2 * _WORKING_SIDE`` (2048) pixels and at least
+    ``_WORKING_SIDE`` (twice the largest stored size) when it was that
+    large, before orientation, colour conversion, and alpha work, so no
+    full-size copy of the picture is ever made.
     """
     data = file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
@@ -155,7 +162,8 @@ def process_upload(file: IO[bytes]) -> dict[int, bytes]:
         raise PictureRefused from None
 
 
-# The largest side kept after shrinking: twice the largest stored size.
+# The smallest side the shrink keeps, twice the largest stored size; the
+# shrunk square is under twice this.
 _WORKING_SIDE: Final = 2 * max(SIZES)
 # Rows of the source reduced at a time, as a multiple of the factor.
 _BAND_ROWS: Final = 64
@@ -712,9 +720,10 @@ def close_open_reports(
 
     Call inside the transaction that holds the Player's lock. One
     ``picture_report.close`` event each, naming ``rule``. Pass the
-    moderator as ``actor`` only for a moderator's removal; every other
-    close (the player's own removal, Account deletion, the under-13
-    removal) passes None, so the event reaches no one's data export.
+    moderator as ``actor`` only for a moderator's removal or block; every
+    other close (Account deletion, the under-13 removal) passes None, so
+    the event reaches no one's data export. The player's own removal
+    closes nothing.
     """
     from apps.players.picture_reports import close_locked
 

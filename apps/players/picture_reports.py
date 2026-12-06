@@ -6,9 +6,9 @@ it can see now, with one fixed reason (``PictureReportReason``), once
 while that report is open. A moderator (an active Account with
 ``players.remove_picture``) removes the picture from a report
 (``apps.players.pictures.moderator_remove_picture``) or closes the report
-with a reason. The player's removal of the picture closes every open
-report on the player; a replace leaves them open, and a moderator's
-removal through any of them takes the current picture. Each create and close records one Audit Event in
+with a reason. A replace and the player's own removal leave open
+reports open, and a moderator's removal through any of them takes the
+current picture, or, when there is none now, may still block uploads. Each create and close records one Audit Event in
 the same transaction. A report changes nothing else.
 
 The reporter is stored on the report row and as the create event's actor,
