@@ -18,13 +18,16 @@ Lock order: ``report_picture`` holds the reporter's Account (``FOR KEY
 SHARE``), then the reported Player (``FOR NO KEY UPDATE``), so it waits
 for, and is waited on by, a picture change on that Player (``FOR
 UPDATE``). ``close_report`` locks only the report row. Account deletion
-takes the Account, the Player, then report rows (ADR 0048).
+takes the Account, the Player, then every report row it touches (the
+ones it filed and the ones on its Player) in one query ordered by row id
+(``lock_for_deletion``, ADR 0048).
 """
 
 from typing import TYPE_CHECKING, Final
 
 from django.contrib.auth.models import AnonymousUser
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.accounts.locks import hold_active_account
@@ -158,6 +161,21 @@ def close_report(
         close_locked(locked, actor=actor, rule=RULE_MODERATOR, reason=reason)
     report.closed_at = locked.closed_at
     return True
+
+
+def lock_for_deletion(reporter: "_User", player: Player | None) -> None:
+    """Lock every report ``reporter`` filed and every report on ``player``
+    in one query ordered by row id, for Account deletion (#116).
+
+    Call inside the deletion's transaction, after the Account and Player
+    locks and before any other report lock. Two Accounts that reported
+    each other's pictures, deleted at once, then take the rows in the
+    same order, so neither holds a row the other waits for.
+    """
+    touched = Q(reporter_id=reporter.pk)
+    if player is not None:
+        touched |= Q(player_id=player.pk)
+    list(PictureReport.objects.select_for_update().filter(touched).order_by("pk"))
 
 
 def delete_reporter_reports(

@@ -131,6 +131,9 @@ from apps.players.picture_reports import RULE_PLAYER_DELETED
 from apps.players.picture_reports import (
     delete_reporter_reports as delete_picture_reporter_reports,
 )
+from apps.players.picture_reports import (
+    lock_for_deletion as lock_picture_reports,
+)
 from apps.players.pictures import clear_for_removal as clear_picture_for_removal
 from apps.players.pictures import close_open_reports as close_open_picture_reports
 
@@ -241,8 +244,10 @@ def delete_account(
         _end_sessions(locked)
         _remove_memberships(locked, actor=event_actor)
         delete_reporter_reports(locked, actor=event_actor)
-        # The Picture Reports it filed (#169, ADR 0107), after the Player
-        # lock, as every report row.
+        # The Picture Reports it filed and the ones on its Player (#169,
+        # ADR 0107), after the Player lock, all in one query ordered by
+        # row id, so two deletions never wait on each other's rows.
+        lock_picture_reports(locked, player)
         delete_picture_reporter_reports(locked, actor=event_actor)
         for role in ClubRole.objects.filter(account_id=locked.pk).order_by("pk"):
             delete_access_row(role, actor=event_actor)
