@@ -57,8 +57,8 @@ Keep this file under 40,000 characters: put a new area's rules in its own rules 
 - sentry-sdk 3.x for opt-in error, trace, log, and cron monitoring (#65), started in settings only when `SENTRY_DSN` is set, with every event scrubbed in `config/sentry.py`
 - http-ece 1.2 for web push payload encryption only (`aes128gcm`, RFC 8291, ADR 0075); OPEN signs the VAPID header with pyjwt and sends through `apps/outbound_http`
 - dnspython 2.x for the Organizer domain check's TXT lookup only (#373), through the system resolver with the fixed `ORGANIZER_CHECK_DNS_*` limits; every HTTP request still goes through `apps/outbound_http` (ADR 0065)
-- Pillow 13 for profile picture uploads only (#169, ADR 0107): JPEG, PNG, and WebP of one frame, decoded in `apps/players/pictures.py` with the bomb warning made an error, and stored as WebP from the pixels alone
-- django-storages 1.14 with the S3 extra (boto3) for the `profile_pictures` storage only (ADR 0107): a private DigitalOcean Space when `PROFILE_PICTURES_BUCKET` is set, else local files under `var/`; boto3's loggers stay at WARNING and Sentry's boto3 integration is off
+- Pillow 13 for profile picture uploads only (#169, ADR 0107): JPEG, PNG, and WebP of one frame (an MPO from its first frame), decoded in `apps/players/pictures.py` with the bomb warning made an error, and stored as WebP from the pixels alone
+- django-storages 1.14 with the S3 extra (boto3) for the `profile_pictures` storage only (ADR 0107): a private DigitalOcean Space when `PROFILE_PICTURES_BUCKET` is set, else local files under `var/` with DEBUG on and a storage that refuses every call with DEBUG off; boto3's loggers stay at WARNING and Sentry's boto3 integration is off
 - Deployed on DigitalOcean App Platform (M3)
 
 ## Ordering rules
