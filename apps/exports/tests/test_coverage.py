@@ -62,6 +62,10 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "Account's own oauth_app.approve event in audit_events."
     ),
     ("exports.DataExport", "account"): "The export itself.",
+    ("ratings.RatingPercentile", "player"): (
+        "A stat derived from other players' ratings and recomputed every "
+        "refresh (#57, ADR 0109); the export holds the player's own ratings."
+    ),
     ("players.PictureReport", "player"): (
         "Other Accounts' reports of the player's picture: the player is never "
         "told who reported them (ADR 0107)."

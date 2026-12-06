@@ -10,7 +10,9 @@ under a key built from:
   request from the same rules the uncached read applies, so one viewer
   class's answer is never served to another;
 - the current generation token of every scope the response depends on,
-  such as one player (``player_scope``).
+  such as one player (``player_scope``), or every stored percentile
+  (``PERCENTILES_SCOPE``, #57, ADR 0109), which the percentile refresh
+  clears when it changes any.
 
 Clearing a scope (``invalidate_scope``) deletes its generation token. The
 next read makes a new random token, so every entry built under the old
@@ -56,6 +58,11 @@ RESPONSE_SECONDS: Final = 300
 # A generation token outlives every entry built under it, so a token
 # that expires only orphans entries that already expired.
 GENERATION_SECONDS: Final = 24 * 60 * 60
+
+
+# Every stored percentile (#57, ADR 0109): a refresh can move any player's
+# value, so it clears this one scope instead of one per player.
+PERCENTILES_SCOPE: Final = "ratings:percentiles"
 
 
 def player_scope(code: str) -> str:
