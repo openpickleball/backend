@@ -269,10 +269,9 @@ def delete_account(
             # the Player lock, so no link lands on the Player meanwhile.
             delete_links_for_player(player.pk)
             # The profile picture (#169, ADR 0107): open reports on it
-            # close, and its objects are deleted after commit.
-            close_open_picture_reports(
-                player, actor=event_actor, rule=RULE_PLAYER_DELETED
-            )
+            # close, with no actor so no export shows them, and its
+            # objects are deleted after commit.
+            close_open_picture_reports(player, actor=None, rule=RULE_PLAYER_DELETED)
             picture_fields = clear_picture_for_removal(player)
             player_kept = not _deletable(player)
             if player_kept:

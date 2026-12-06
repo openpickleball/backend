@@ -530,7 +530,9 @@ def remove_picture(*, player: Player, actor: "_User | AnonymousUser | None") -> 
         if not locked.picture_key:
             return False
         _clear(locked)
-        close_open_reports(locked, actor=actor, rule=RULE_REMOVED)
+        # No actor: the export holds every event an Account made, and a
+        # player must never learn from it that they were reported.
+        close_open_reports(locked, actor=None, rule=RULE_REMOVED)
         record_event(
             action=AuditAction.PLAYER_PICTURE_REMOVE,
             target=locked,
@@ -689,7 +691,10 @@ def close_open_reports(
     """Close every open Picture Report on ``player``; how many.
 
     Call inside the transaction that holds the Player's lock. One
-    ``picture_report.close`` event each, naming ``rule``.
+    ``picture_report.close`` event each, naming ``rule``. Pass the
+    moderator as ``actor`` only for a moderator's removal; every other
+    close (the player's own removal, Account deletion, the under-13
+    removal) passes None, so the event reaches no one's data export.
     """
     from apps.players.picture_reports import close_locked
 
