@@ -227,3 +227,24 @@ def test_every_409_in_the_document_has_known_codes() -> None:
             assert set(codes) <= known, operation["operationId"]
 
     assert seen > 30
+
+
+@pytest.mark.parametrize("extra", [None, conflict_responses(ConflictCode.CREATE_LIMIT)])
+def test_a_409_with_no_schema_says_so(extra: dict[str, Any] | None) -> None:
+    target = _api()
+
+    @target.post(
+        "/thing",
+        response={204: None, 409: None},
+        operation_id="none_409",
+        openapi_extra=extra,
+    )
+    def none_409(request: HttpRequest) -> None:
+        return None
+
+    with pytest.raises(ImproperlyConfigured) as raised:
+        target.get_openapi_schema(path_prefix="")
+
+    assert "none_409" in str(raised.value)
+    assert "returns ErrorResponse" in str(raised.value)
+    assert "declares no 409" not in str(raised.value)

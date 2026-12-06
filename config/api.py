@@ -486,13 +486,15 @@ def _document_conflicts(operation: dict[str, Any], error_ref: dict[str, str]) ->
                     "them."
                 )
             continue
-        if "content" not in response:
+        # Only the merged codes, and nothing ninja wrote: no 409 declared.
+        if set(response) <= {ERROR_CODES_KEY}:
             raise ImproperlyConfigured(
                 f"API operation {operation_id} names {ERROR_CODES_KEY} but "
                 f"declares no {CONFLICT_STATUS} response. Declare "
                 f"{CONFLICT_STATUS}: {ErrorResponse.__name__}, or remove them."
             )
-        content = response["content"].get("application/json", {})
+        # A declared 409 with no schema (409: None) has no content.
+        content = response.get("content", {}).get("application/json", {})
         if content.get("schema") != error_ref:
             raise ImproperlyConfigured(
                 f"API operation {operation_id} declares its own "
