@@ -27,6 +27,7 @@ from apps.matches.models import (
     ResultsFileStatus,
 )
 from apps.matches.schemas import MatchOut
+from apps.players.models import PictureReportReason
 from apps.players.schemas import MyPlayerOut
 from apps.ratings.schemas import RatingHistoryItemOut, RatingOut
 
@@ -182,6 +183,24 @@ class ExportOrganizerReportOut(Schema):
 
     organizer: str = Field(description="The Organizer's OPEN Code.")
     reason: OrganizerReportReason
+    created_at: datetime
+    closed_at: datetime | None
+
+
+class ExportProfilePictureOut(Schema):
+    """The player's own profile picture (#169, ADR 0107): its 512 pixel
+    square, as stored, base64 encoded."""
+
+    content_type: Literal["image/webp"]
+    size: Literal[512] = Field(description="Its width and height in pixels.")
+    data: str = Field(description="The image bytes, base64 encoded.")
+
+
+class ExportPictureReportOut(Schema):
+    """A Picture Report the Account filed (#169, ADR 0107)."""
+
+    player: str = Field(description="The reported Player's OPEN Code.")
+    reason: PictureReportReason
     created_at: datetime
     closed_at: datetime | None
 
@@ -410,6 +429,11 @@ class DataExportOut(Schema):
     mfa_methods: list[ExportMFAMethodOut]
     agreements: list[ExportAgreementOut]
     profile: MyPlayerOut | None
+    profile_picture: ExportProfilePictureOut | None = Field(
+        description=(
+            "The player's own profile picture, while they have one; null otherwise."
+        )
+    )
     signup_hold: ExportSignupHoldOut | None = Field(
         description=(
             "The details given at signup while the Account has no Player "
@@ -426,6 +450,7 @@ class DataExportOut(Schema):
     organizer_memberships: list[OrganizerMembershipOut]
     club_roles: list[ExportClubRoleOut]
     organizer_reports: list[ExportOrganizerReportOut]
+    picture_reports: list[ExportPictureReportOut]
     organizer_verification_requests: list[ExportVerificationRequestOut]
     partner_applications: list[ExportPartnerApplicationOut]
     platform_player_links: list[ExportPlatformPlayerLinkOut]

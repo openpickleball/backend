@@ -21,6 +21,7 @@ No session key, MFA secret, client secret, token, or code is read into
 the export.
 """
 
+import base64
 from collections import defaultdict
 from collections.abc import Iterable
 from datetime import datetime
@@ -75,7 +76,9 @@ from apps.exports.schemas import (
     ExportOAuthRecordOut,
     ExportOrganizerReportOut,
     ExportPartnerApplicationOut,
+    ExportPictureReportOut,
     ExportPlatformPlayerLinkOut,
+    ExportProfilePictureOut,
     ExportPushSubscriptionOut,
     ExportRatingHistoryItemOut,
     ExportRatingOut,
@@ -105,7 +108,14 @@ from apps.matches.models import (
 from apps.matches.schemas import match_out, with_match_details
 from apps.notifications.models import Notification, PushSubscription
 from apps.platform_links.services import links_of_player
-from apps.players.models import Player, PlayerPrivacy, SignupHold
+from apps.players import pictures
+from apps.players.models import (
+    PictureReport,
+    PictureReportReason,
+    Player,
+    PlayerPrivacy,
+    SignupHold,
+)
 from apps.players.schemas import MyPlayerOut, my_player_out
 from apps.public_ids.models import PublicCodeModel
 from apps.ratings.models import RatingHistory, RatingState
@@ -140,6 +150,7 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         mfa_methods=_mfa_methods(account),
         agreements=_agreements(account),
         profile=_profile(player),
+        profile_picture=_profile_picture(player),
         signup_hold=_signup_hold(account),
         matches=_matches(player, account),
         confirmations=_confirmations(player),
@@ -151,6 +162,7 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         organizer_memberships=_memberships(account),
         club_roles=_club_roles(account),
         organizer_reports=_organizer_reports(account),
+        picture_reports=_picture_reports(account),
         organizer_verification_requests=_verification_requests(account),
         partner_applications=_partner_applications(account),
         platform_player_links=_platform_player_links(player),
@@ -261,6 +273,22 @@ def _profile(player: Player | None) -> MyPlayerOut | None:
         return None
     privacy: PlayerPrivacy = player.privacy
     return my_player_out(player, privacy)
+
+
+def _profile_picture(player: Player | None) -> ExportProfilePictureOut | None:
+    """The player's stored 512 pixel picture, whatever the setting: it is
+    the player's own data (ADR 0051, ADR 0107)."""
+    if player is None or not player.picture_key:
+        return None
+    try:
+        data = pictures.read_object(player.picture_key, pictures.SIZES[1])
+    except FileNotFoundError:
+        return None
+    return ExportProfilePictureOut(
+        content_type="image/webp",
+        size=512,
+        data=base64.b64encode(data).decode("ascii"),
+    )
 
 
 def _matches(player: Player | None, account: "_User") -> list[ExportMatchOut]:
@@ -473,6 +501,26 @@ def _club_roles(account: "_User") -> list[ExportClubRoleOut]:
     return [
         ExportClubRoleOut(
             club=row.club.public_code, name=row.club.name, role=ClubRoleKind(row.role)
+        )
+        for row in rows
+    ]
+
+
+def _picture_reports(account: "_User") -> list[ExportPictureReportOut]:
+    # Never the close reason, the rule, or the closer, which live only in
+    # the close event (ADR 0107).
+    rows = (
+        PictureReport.objects.filter(reporter_id=account.pk)
+        .select_related("player")
+        .only("reason", "created_at", "closed_at", "player__public_code")
+        .order_by("created_at", "pk")
+    )
+    return [
+        ExportPictureReportOut(
+            player=row.player.public_code,
+            reason=PictureReportReason(row.reason),
+            created_at=row.created_at,
+            closed_at=row.closed_at,
         )
         for row in rows
     ]

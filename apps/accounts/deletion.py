@@ -24,6 +24,10 @@
   blanked;
 - its Player's platform player ID links (#82, ``delete_links_for_player``),
   with no event of their own;
+- the Picture Reports it filed (an open one is closed first, with an
+  Audit Event), and its Player's profile picture (#169, ADR 0107): every
+  open report on it is closed with rule ``player_deleted``, its key and
+  version are cleared, and its stored objects are deleted after commit;
 - its Player's personal data. A Player that nothing protects (no Match,
   confirmation, or rating points at it) is deleted with its privacy row.
   Any other Player stays in the Ledger with its OPEN Code: its display
@@ -123,6 +127,12 @@ from apps.players.models import (
     SignupHold,
     Visibility,
 )
+from apps.players.picture_reports import RULE_PLAYER_DELETED
+from apps.players.picture_reports import (
+    delete_reporter_reports as delete_picture_reporter_reports,
+)
+from apps.players.pictures import clear_for_removal as clear_picture_for_removal
+from apps.players.pictures import close_open_reports as close_open_picture_reports
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
@@ -231,6 +241,9 @@ def delete_account(
         _end_sessions(locked)
         _remove_memberships(locked, actor=event_actor)
         delete_reporter_reports(locked, actor=event_actor)
+        # The Picture Reports it filed (#169, ADR 0107), after the Player
+        # lock, as every report row.
+        delete_picture_reporter_reports(locked, actor=event_actor)
         for role in ClubRole.objects.filter(account_id=locked.pk).order_by("pk"):
             delete_access_row(role, actor=event_actor)
         EmailAddress.objects.filter(user_id=locked.pk).delete()
@@ -250,10 +263,17 @@ def delete_account(
         _delete_log_entries(locked, log_targets)
 
         player_kept: bool | None = None
+        picture_fields: list[str] = []
         if player is not None:
             # Platform player IDs are identifying (ADR 0009, #82). Under
             # the Player lock, so no link lands on the Player meanwhile.
             delete_links_for_player(player.pk)
+            # The profile picture (#169, ADR 0107): open reports on it
+            # close, and its objects are deleted after commit.
+            close_open_picture_reports(
+                player, actor=event_actor, rule=RULE_PLAYER_DELETED
+            )
+            picture_fields = clear_picture_for_removal(player)
             player_kept = not _deletable(player)
             if player_kept:
                 _clear_player(player)
@@ -273,7 +293,7 @@ def delete_account(
         if action == AuditAction.PLAYER_UNDERAGE_REMOVE and player is not None:
             # The field names only, never a value (ADR 0009), and only
             # when there was a Player to clear.
-            after["fields"] = list(CLEARED_PLAYER_FIELD_NAMES)
+            after["fields"] = [*CLEARED_PLAYER_FIELD_NAMES, *picture_fields]
         record_event(action=action, target=locked, actor=event_actor, after=after)
         if account_kept:
             _clear_account(locked)

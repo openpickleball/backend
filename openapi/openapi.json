@@ -515,6 +515,13 @@
             "title": "Partner Applications",
             "type": "array"
           },
+          "picture_reports": {
+            "items": {
+              "$ref": "#/components/schemas/ExportPictureReportOut"
+            },
+            "title": "Picture Reports",
+            "type": "array"
+          },
           "platform_player_links": {
             "items": {
               "$ref": "#/components/schemas/ExportPlatformPlayerLinkOut"
@@ -531,6 +538,17 @@
                 "type": "null"
               }
             ]
+          },
+          "profile_picture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportProfilePictureOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's own profile picture, while they have one; null otherwise."
           },
           "push_subscriptions": {
             "items": {
@@ -605,6 +623,7 @@
           "mfa_methods",
           "agreements",
           "profile",
+          "profile_picture",
           "signup_hold",
           "matches",
           "confirmations",
@@ -616,6 +635,7 @@
           "organizer_memberships",
           "club_roles",
           "organizer_reports",
+          "picture_reports",
           "organizer_verification_requests",
           "partner_applications",
           "platform_player_links",
@@ -1722,6 +1742,44 @@
         "title": "ExportPartnerApplicationOut",
         "type": "object"
       },
+      "ExportPictureReportOut": {
+        "description": "A Picture Report the Account filed (#169, ADR 0107).",
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "player": {
+            "description": "The reported Player's OPEN Code.",
+            "title": "Player",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/PictureReportReason"
+          }
+        },
+        "required": [
+          "player",
+          "reason",
+          "created_at",
+          "closed_at"
+        ],
+        "title": "ExportPictureReportOut",
+        "type": "object"
+      },
       "ExportPlatformPlayerLinkOut": {
         "description": "A Partner Application's own player ID for the Account's Player\n(#82): confirmed or not, and who made it, as an Organizer's OPEN Code.\nNever the Account that confirmed it.",
         "properties": {
@@ -1777,6 +1835,34 @@
           "created_at"
         ],
         "title": "ExportPlatformPlayerLinkOut",
+        "type": "object"
+      },
+      "ExportProfilePictureOut": {
+        "description": "The player's own profile picture (#169, ADR 0107): its 512 pixel\nsquare, as stored, base64 encoded.",
+        "properties": {
+          "content_type": {
+            "const": "image/webp",
+            "title": "Content Type",
+            "type": "string"
+          },
+          "data": {
+            "description": "The image bytes, base64 encoded.",
+            "title": "Data",
+            "type": "string"
+          },
+          "size": {
+            "const": 512,
+            "description": "Its width and height in pixels.",
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "content_type",
+          "size",
+          "data"
+        ],
+        "title": "ExportProfilePictureOut",
         "type": "object"
       },
       "ExportPushSubscriptionOut": {
