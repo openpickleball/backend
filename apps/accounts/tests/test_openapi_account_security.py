@@ -118,3 +118,37 @@ def test_adding_an_address_documents_the_two_factor_401(pinned: bool) -> None:
     assert "two-factor" in unauthorized["description"]
     # allauth's shared response itself is unchanged.
     assert "mfa_reauthenticate" not in allauths["description"]
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "method"),
+    [
+        ("account/authenticators/totp", "post"),
+        ("account/authenticators/totp", "delete"),
+        ("account/authenticators/recovery-codes", "post"),
+        ("account/authenticators/webauthn", "get"),
+        ("account/authenticators/webauthn", "post"),
+        ("account/authenticators/webauthn", "delete"),
+    ],
+)
+def test_two_factor_changes_document_the_two_factor_401(
+    spec: dict[str, Any], endpoint: str, method: str
+) -> None:
+    """#464, ADR 0105: for an Account with two-factor on, each change to
+    its methods needs a two-factor reauthentication."""
+    operation = spec["paths"][f"/_allauth/{{client}}/v1/{endpoint}"][method]
+
+    unauthorized = operation["responses"]["401"]
+
+    allauths = spec["components"]["responses"]["ReauthenticationRequired"]
+    assert unauthorized["content"] == allauths["content"]
+    assert "mfa_reauthenticate" in unauthorized["description"]
+    assert "two-factor" in unauthorized["description"]
+
+
+def test_a_passkey_rename_keeps_allauths_401(spec: dict[str, Any]) -> None:
+    operation = spec["paths"]["/_allauth/{client}/v1/account/authenticators/webauthn"]
+
+    assert operation["put"]["responses"]["401"] == {
+        "$ref": "#/components/responses/ReauthenticationRequired"
+    }

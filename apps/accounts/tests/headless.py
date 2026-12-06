@@ -220,6 +220,12 @@ class HeadlessSession:
     def reauthenticate(self, password: str = PASSWORD) -> Any:
         return self.post("auth/reauthenticate", {"password": password})
 
+    def mfa_reauthenticate(self, code: str) -> Any:
+        """Reauthenticate with a TOTP or recovery code, the two-factor step
+        a change to an Account's MFA or login email needs once it has MFA
+        (#464, ADR 0105)."""
+        return self.post("auth/2fa/reauthenticate", {"code": code})
+
     def logout(self) -> Any:
         response = self.delete("auth/session")
         if self.base == APP:

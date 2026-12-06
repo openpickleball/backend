@@ -95,7 +95,7 @@ def test_the_mfa_stage_refuses_a_string_credential(base: str, text: str) -> None
     enrollment = enroll_totp(account)
     adder = HeadlessSession(BROWSER)
     adder.mfa_login(account.email, totp_code(enrollment.secret))
-    adder.reauthenticate()
+    adder.mfa_reauthenticate(totp_code(enrollment.secret, 1))
     assert add(adder, new_passkey()).status_code == 200
     session = HeadlessSession(base)
     session.login(account.email)

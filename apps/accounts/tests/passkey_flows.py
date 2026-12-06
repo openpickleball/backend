@@ -81,6 +81,14 @@ def added(base: str, account: "_User", passkey: SoftwarePasskey) -> HeadlessSess
     return session
 
 
+def reauthenticate_with(session: HeadlessSession, passkey: SoftwarePasskey) -> None:
+    """Reauthenticate with ``passkey``: the two-factor step an MFA change or
+    an added login email needs once the Account has MFA (#464, ADR 0105)."""
+    credential = passkey.sign_in(request_options(session, REAUTHENTICATE_PATH))
+    response = session.post(REAUTHENTICATE_PATH, {"credential": credential})
+    assert response.status_code == 200, response.content
+
+
 def request_options(session: HeadlessSession, path: str) -> dict[str, Any]:
     response = session.get(path)
     assert response.status_code == 200, response.content

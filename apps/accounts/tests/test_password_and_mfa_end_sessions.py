@@ -153,7 +153,8 @@ def test_removing_totp_ends_the_other_sessions(base: str, account: Any) -> None:
     other = HeadlessSession(APP)
     assert other.mfa_login(EMAIL, totp_code(secret, 1)).status_code == 200
     other_key = _key(other)
-    assert current.reauthenticate().status_code == 200
+    # Removing TOTP needs a code reauthentication (#464, ADR 0105).
+    assert current.mfa_reauthenticate(totp_code(secret, -1)).status_code == 200
 
     response = current.delete(TOTP_PATH)
 

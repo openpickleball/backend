@@ -142,7 +142,8 @@ def test_a_totp_login_session_is_unaffected(base: str) -> None:
     assert session.mfa_login(staff.email, totp_code(secret)).status_code == 200
 
     assert _get(session, ME).status_code == 200
-    session.reauthenticate()
+    # Removing TOTP needs a code reauthentication (#464, ADR 0105).
+    session.mfa_reauthenticate(totp_code(secret, 1))
     assert session.get(CODES_PATH).status_code == 200
     assert session.delete(TOTP_PATH).status_code == 200
 

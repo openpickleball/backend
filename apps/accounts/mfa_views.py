@@ -44,7 +44,14 @@ reauthentication, or this enrollment). Any other session, such as a
 password-only session made before the Account enrolled, gets allauth's
 401 listing only the MFA reauthentication flow; a password
 reauthentication does not satisfy it, a code reauthentication
-(``auth/2fa/reauthenticate``) does. Adding
+(``auth/2fa/reauthenticate``) does. Changing the methods of an Account
+that has MFA (adding TOTP or a passkey, the passkey creation options
+included, removing either, and making new recovery codes) needs more: the
+session's latest reauthentication within ACCOUNT_REAUTHENTICATION_TIMEOUT
+must be a second factor step (``reauthenticated_with_mfa``, #464, ADR
+0105), so the password cannot add a factor or turn MFA off and then change
+the login email. A first method keeps allauth's recent reauthentication of
+any kind. Adding
 TOTP records an ``mfa`` authentication record for the enrolling session
 (no row id, not a reauthentication, so allauth's recent reauthentication
 rule is unaffected), so that session keeps its access.
@@ -137,6 +144,7 @@ from apps.accounts.mfa import (
     MFA_METHOD_TYPES,
     accounts_with_mfa,
     has_mfa,
+    reauthenticated_with_mfa,
     record_mfa_change,
     session_passed_mfa,
 )
@@ -306,11 +314,19 @@ class _GuardsMFAChanges(_LocksSignedInAccount):
     """The session and reauthentication checks of the management views.
 
     ``session_checked`` methods need, for an Account with MFA, a session
-    that passed MFA. ``reauthentication_first`` methods also need allauth's
-    recent reauthentication before the input is validated.
+    that passed MFA. ``mfa_changes`` methods (adding or removing a method,
+    making new recovery codes) need, for an Account with MFA, a session
+    whose latest reauthentication within ACCOUNT_REAUTHENTICATION_TIMEOUT
+    was a second factor step (``reauthenticated_with_mfa``, #464, ADR
+    0105), so the password alone can neither add a factor nor turn MFA
+    off. ``reauthentication_first`` methods also need allauth's recent
+    reauthentication before the input is validated. Each refusal is
+    allauth's 401 offering only ``mfa_reauthenticate``, except allauth's
+    own, which lists every flow.
     """
 
     session_checked: ClassVar[frozenset[str]] = frozenset()
+    mfa_changes: ClassVar[frozenset[str]] = frozenset()
     reauthentication_first: ClassVar[frozenset[str]] = frozenset()
 
     def handle(
@@ -319,10 +335,18 @@ class _GuardsMFAChanges(_LocksSignedInAccount):
         method = request.method or ""
         if request.user.is_authenticated:
             account = _account(request.user)
+            guarded = method in self.session_checked or method in self.mfa_changes
+            enrolled = guarded and has_mfa(account)
             if (
-                method in self.session_checked
-                and has_mfa(account)
+                enrolled
+                and method in self.session_checked
                 and not session_passed_mfa(request.session, account)
+            ):
+                return MFAReauthenticationResponse(request)
+            if (
+                enrolled
+                and method in self.mfa_changes
+                and not reauthenticated_with_mfa(request.session, account)
             ):
                 return MFAReauthenticationResponse(request)
             if method in self.reauthentication_first:
@@ -375,6 +399,7 @@ class ManageTOTPView(_GuardsMFAChanges, BaseManageTOTPView):
     """allauth's TOTP view, recording each authenticator added or removed."""
 
     session_checked = frozenset({"POST", "DELETE"})
+    mfa_changes = frozenset({"POST", "DELETE"})
     reauthentication_first = frozenset({"POST", "DELETE"})
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
@@ -434,6 +459,7 @@ class ManageRecoveryCodesView(_GuardsMFAChanges, BaseManageRecoveryCodesView):
     """allauth's recovery codes view, recording each regeneration."""
 
     session_checked = frozenset({"GET", "POST"})
+    mfa_changes = frozenset({"POST"})
     reauthentication_first = frozenset({"POST"})
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
@@ -499,6 +525,9 @@ class ManageWebAuthnView(_GuardsMFAChanges, BaseManageWebAuthnView):
         "DELETE": DeletePasskeyInput,
     }
     session_checked = frozenset({"GET", "POST", "PUT", "DELETE"})
+    # The creation options (GET) start an add; a rename (PUT) changes no
+    # method.
+    mfa_changes = frozenset({"GET", "POST", "DELETE"})
     reauthentication_first = frozenset({"GET", "POST", "PUT", "DELETE"})
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":

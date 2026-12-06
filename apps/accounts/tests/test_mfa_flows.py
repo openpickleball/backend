@@ -184,11 +184,13 @@ def test_removing_totp_needs_a_recent_reauthentication(
 ) -> None:
     secret = enroll_totp(account).secret
     session.mfa_login(account.email, totp_code(secret))
+    # A password reauthentication is not enough with MFA on (ADR 0105).
+    session.reauthenticate()
 
     response = session.delete(TOTP_PATH)
 
     assert response.status_code == 401
-    assert "reauthenticate" in _flow_ids(response)
+    assert _flow_ids(response) == {"mfa_reauthenticate"}
     assert has_mfa(account)
 
 
@@ -197,7 +199,7 @@ def test_removing_totp_after_reauthentication_removes_the_codes_too(
 ) -> None:
     secret = enroll_totp(account).secret
     session.mfa_login(account.email, totp_code(secret))
-    session.reauthenticate()
+    session.mfa_reauthenticate(totp_code(secret, 1))
 
     response = session.delete(TOTP_PATH)
 
@@ -210,11 +212,13 @@ def test_regenerating_codes_needs_a_recent_reauthentication(
 ) -> None:
     enrollment = enroll_totp(account)
     session.mfa_login(account.email, totp_code(enrollment.secret))
+    # A password reauthentication is not enough with MFA on (ADR 0105).
+    session.reauthenticate()
 
     response = session.post(CODES_PATH, {})
 
     assert response.status_code == 401
-    assert "reauthenticate" in _flow_ids(response)
+    assert _flow_ids(response) == {"mfa_reauthenticate"}
     assert enrollment.recovery_codes[1] in (
         Authenticator.objects.get(user=account, type=Authenticator.Type.RECOVERY_CODES)
         .wrap()
@@ -227,7 +231,7 @@ def test_regenerating_codes_replaces_the_old_ones(
 ) -> None:
     enrollment = enroll_totp(account)
     session.mfa_login(account.email, totp_code(enrollment.secret))
-    session.reauthenticate()
+    session.mfa_reauthenticate(totp_code(enrollment.secret, 1))
 
     response = session.post(CODES_PATH, {})
 
@@ -251,7 +255,10 @@ def test_reauthenticating_with_a_code(
 def test_mfa_changes_send_no_email(session: HeadlessSession, account: "_User") -> None:
     session.login(account.email)
     session.reauthenticate()
-    session.post(TOTP_PATH, {"code": totp_code(_setup_secret(session))})
+    secret = _setup_secret(session)
+    session.post(TOTP_PATH, {"code": totp_code(secret)})
+    # Once MFA is on, its changes need a code reauthentication (ADR 0105).
+    session.mfa_reauthenticate(totp_code(secret, 1))
     session.post(CODES_PATH, {})
     session.delete(TOTP_PATH)
 

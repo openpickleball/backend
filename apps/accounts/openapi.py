@@ -252,6 +252,19 @@ _ADD_EMAIL_401 = (
 )
 
 
+_MFA_CHANGE_401 = (
+    "Reauthentication is required. For an Account with two-factor on (TOTP "
+    "or a passkey), adding or removing TOTP or a passkey (the passkey "
+    "creation options included) and making new recovery codes need the "
+    "latest reauthentication, within the reauthentication timeout, to be a "
+    "two-factor one: `auth/2fa/reauthenticate` with a TOTP code or a "
+    "recovery code, or `auth/webauthn/reauthenticate` with a passkey (the "
+    "`mfa_reauthenticate` flow, the only flow this 401 lists). A password "
+    "reauthentication is not enough. An Account setting up its first "
+    "method needs a recent reauthentication of any kind.\n"
+)
+
+
 def _add_account_security(spec: dict[str, Any], root: str, pinned: bool) -> None:
     """Sessions by string ids, the device token, and login's 429 (#100)."""
     schemas = spec["components"]["schemas"]
@@ -323,6 +336,22 @@ def _add_account_security(spec: dict[str, Any], root: str, pinned: bool) -> None
     )
     unauthorized["description"] = _ADD_EMAIL_401
     add_email["responses"]["401"] = unauthorized
+    # Changing the methods of an Account with two-factor on needs a two-factor
+    # reauthentication too (#464, ADR 0105).
+    for endpoint, method in (
+        ("account/authenticators/totp", "post"),
+        ("account/authenticators/totp", "delete"),
+        ("account/authenticators/recovery-codes", "post"),
+        ("account/authenticators/webauthn", "get"),
+        ("account/authenticators/webauthn", "post"),
+        ("account/authenticators/webauthn", "delete"),
+    ):
+        operation = spec["paths"][f"{root}/{client}/v1/{endpoint}"][method]
+        unauthorized = copy.deepcopy(
+            spec["components"]["responses"]["ReauthenticationRequired"]
+        )
+        unauthorized["description"] = _MFA_CHANGE_401
+        operation["responses"]["401"] = unauthorized
 
 
 def open_schema() -> dict[str, Any]:

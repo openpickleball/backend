@@ -481,7 +481,9 @@ def test_removing_the_last_method_tells_the_other_admins(
         session.mfa_login(leaving.email, totp_code(totp_secret(leaving))).status_code
         == 200
     )
-    assert session.reauthenticate().status_code == 200
+    # Removing TOTP needs a code reauthentication (#464, ADR 0105).
+    again = totp_code(totp_secret(leaving), 1)
+    assert session.mfa_reauthenticate(again).status_code == 200
 
     mail.outbox.clear()
 
@@ -505,7 +507,7 @@ def test_a_refused_removal_sends_nothing(commit_after_each_request: None) -> Non
     )
     session = HeadlessSession(APP)
     session.mfa_login(leaving.email, totp_code(totp_secret(leaving)))
-    session.reauthenticate()
+    session.mfa_reauthenticate(totp_code(totp_secret(leaving), 1))
 
     mail.outbox.clear()
 
