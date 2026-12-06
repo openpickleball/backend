@@ -580,3 +580,7 @@ class EnvExampleTests(SimpleTestCase):
         self.assertEqual(values["DJANGO_SECRET_KEY"], "")
         result = _check(values)
         self.assertEqual(result.returncode, 0, result.stderr)
+        # A fresh .env passes with no warning either, accounts.W001 (passkey
+        # origins under WEBAUTHN_RP_ID) included (#196).
+        self.assertIn("System check identified no issues", result.stdout)
+        self.assertNotIn("WARNINGS", result.stdout + result.stderr)
