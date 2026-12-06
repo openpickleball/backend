@@ -36,6 +36,7 @@ from apps.players.pictures import (
     UPLOAD_BLOCKED_MESSAGE,
     UPLOAD_NOT_ALLOWED_MESSAGE,
     NotAllowedToRemove,
+    PictureChanged,
     PictureRefused,
     PicturesDisabled,
     UploadNotAllowed,
@@ -142,17 +143,15 @@ def test_replacing_deletes_the_old_objects_after_commit(
     }
 
 
-def test_replacing_closes_open_reports(pictures_on: InMemoryStorage) -> None:
+def test_replacing_leaves_open_reports_open(pictures_on: InMemoryStorage) -> None:
     player = _with_picture()
     report = _report(player)
 
     set_picture(player=player, actor=player.account, file=jpeg_upload("blue"))
 
     report.refresh_from_db()
-    assert report.closed_at is not None
-    [close] = _events(AuditAction.PICTURE_REPORT_CLOSE)
-    assert close.after is not None
-    assert close.after["rule"] == "picture_replaced"
+    assert report.closed_at is None
+    assert not _events(AuditAction.PICTURE_REPORT_CLOSE)
 
 
 def test_nothing_is_stored_while_the_setting_is_off(
@@ -421,19 +420,17 @@ def test_the_email_names_no_reporter_or_reason(
     assert "sexual" not in (email.body + str(html)).lower()
 
 
-def test_a_replaced_picture_is_not_removed_from_an_old_report(
+def test_a_removed_picture_is_not_removed_again(
     pictures_on: InMemoryStorage,
 ) -> None:
     player = _with_picture()
     report = _report(player)
-    # The report is closed by the replace, but a moderator still has it open.
-    set_picture(player=player, actor=player.account, file=jpeg_upload("blue"))
+    # A moderator still has the report open while the picture is gone.
+    PictureReport.objects.filter(pk=report.pk).update(closed_at=None)
+    Player.objects.filter(pk=player.pk).update(picture_key="", picture_version="")
 
-    with pytest.raises(pictures.ReportClosed):
+    with pytest.raises(PictureChanged):
         moderator_remove_picture(report=report, moderator=_moderator())
-
-    player.refresh_from_db()
-    assert player.picture_key != ""
 
 
 def test_only_a_moderator_removes_a_picture(pictures_on: InMemoryStorage) -> None:

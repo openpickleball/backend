@@ -416,7 +416,7 @@ class PictureReportAdmin(admin.ModelAdmin[PictureReport]):
     @admin.display(description="Reported picture")
     def reported_picture(self, report: PictureReport) -> str:
         if not _shows_picture(report):
-            return "Not shown: the report is closed or the picture changed."
+            return "Not shown: the report is closed or there is no picture."
         url = reverse(
             "admin:players_picturereport_picture",
             args=[report.pk],
@@ -494,8 +494,7 @@ class PictureReportAdmin(admin.ModelAdmin[PictureReport]):
             except (pictures.PictureChanged, PictureReport.DoesNotExist):
                 self.message_user(
                     request,
-                    f"{label}: the picture was not removed: it was already "
-                    "replaced or removed.",
+                    f"{label}: the picture was not removed: it was already removed.",
                     level=messages.WARNING,
                 )
         if count:
@@ -549,10 +548,9 @@ class PictureReportAdmin(admin.ModelAdmin[PictureReport]):
 
 
 def _shows_picture(report: PictureReport) -> bool:
-    """Whether a moderator may see the picture ``report`` names now."""
-    player = report.player
-    return (
-        report.is_open
-        and bool(player.picture_key)
-        and report.picture_version == player.picture_version
-    )
+    """Whether a moderator may see the player's picture from ``report``.
+
+    While the report is open the current picture shows, whatever its
+    version, so a replace never hides it from review (ADR 0107).
+    """
+    return report.is_open and bool(report.player.picture_key)

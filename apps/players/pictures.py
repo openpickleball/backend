@@ -389,10 +389,10 @@ class UploadNotAllowed(PermissionError):
 
 
 class PictureChanged(ValueError):
-    """The reported picture is no longer the player's current one."""
+    """The reported player has no picture any more."""
 
     def __init__(self) -> None:
-        super().__init__("The reported picture was already replaced or removed.")
+        super().__init__("The reported picture was already removed.")
 
 
 class ReportClosed(ValueError):
@@ -456,7 +456,6 @@ def picture_url(player: Player, size: int) -> str:
 
 # Changes.
 
-RULE_REPLACED: Final = "picture_replaced"
 RULE_REMOVED: Final = "picture_removed"
 RULE_MODERATOR_REMOVED: Final = "moderator_removed"
 
@@ -501,7 +500,7 @@ def set_picture(
             locked.save(update_fields=["picture_key", "picture_version"])
             if old_key:
                 _queue_deletion(old_key)
-            close_open_reports(locked, actor=actor, rule=RULE_REPLACED)
+            # Open Picture Reports stay open: a replace never dodges one.
             # The field name only: never the key, version, or URL.
             record_event(
                 action=AuditAction.PLAYER_PICTURE_SET,
@@ -566,12 +565,14 @@ def moderator_remove_picture(
     moderator: "_User | AnonymousUser",
     block_uploads: bool = False,
 ) -> None:
-    """Remove the picture ``report`` names, as a moderator.
+    """Remove the current picture of the player ``report`` is on, as a
+    moderator.
 
     Needs an active Account with ``players.remove_picture`` (else
     ``NotAllowedToRemove``), an open report (else ``ReportClosed``), and
-    the report's picture to still be the
-    player's current one (else ``PictureChanged``). Clears the picture,
+    a picture (else ``PictureChanged``). The current picture goes,
+    whatever its version: a replace never dodges an open report (ADR
+    0107). Clears the picture,
     optionally blocks further uploads, closes every open report on the
     player, records one ``player.picture_remove`` event naming the report,
     and emails the player once after commit.
@@ -585,7 +586,7 @@ def moderator_remove_picture(
         stored = PictureReport.objects.select_for_update().get(pk=report.pk)
         if stored.closed_at is not None:
             raise ReportClosed
-        if not locked.picture_key or stored.picture_version != locked.picture_version:
+        if not locked.picture_key:
             raise PictureChanged
         _clear(locked)
         if block_uploads and not locked.picture_upload_blocked:
