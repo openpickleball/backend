@@ -123,7 +123,10 @@ def process_upload(file: IO[bytes]) -> dict[int, bytes]:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(data), formats=FORMATS) as image:
-                if getattr(image, "n_frames", 1) != 1:
+                # An MPO (a phone photo with a gain map or depth image) is
+                # a JPEG whose first frame is the photo: only that loads.
+                # Any other picture of more than one frame is animated.
+                if image.format != "MPO" and getattr(image, "n_frames", 1) != 1:
                     raise PictureRefused
                 width, height = image.size
                 # From the header, before any pixel loads.
