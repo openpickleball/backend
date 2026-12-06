@@ -60,8 +60,10 @@ def _privacy_events() -> list[AuditEvent]:
 
 
 def test_the_settings_are_privacy_settings_after_search() -> None:
-    assert PlayerPrivacy.SETTINGS[-2:] == OFFERED
-    assert PlayerPrivacy.FIELDS[-3:] == (*OFFERED, "name_format")
+    # picture_visibility (#169) came after them.
+    after_search = PlayerPrivacy.SETTINGS.index("search_visibility") + 1
+    assert PlayerPrivacy.SETTINGS[after_search : after_search + 2] == OFFERED
+    assert PlayerPrivacy.FIELDS[-1] == "name_format"
 
 
 def test_the_migration_leaves_every_existing_row_out() -> None:

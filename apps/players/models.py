@@ -135,6 +135,7 @@ PRIVACY_SETTINGS = (
     "search_visibility",
     "ranking_visibility",
     "area_ranking_visibility",
+    "picture_visibility",
 )
 # Every field ``update_privacy()`` changes: the visibility settings, and
 # how the last name is shown in the display name (issue #354, ADR 0062).
@@ -272,6 +273,20 @@ class Player(_LinkMessagesModel, PublicCodeModel):
         related_name="home_players",
         error_messages={"invalid": "Choose an existing club."},
     )
+    # The profile picture (#169, ADR 0107): the random token of its storage
+    # key (``pictures/<token>/<size>.webp``) and a random version token for
+    # its URL, both new on every upload and "" when there is none. Only
+    # ``apps.players.pictures`` writes them. The key is never returned,
+    # logged, or put in an Audit Event, a task argument, or an error.
+    # ``db_default`` lets the release before this one insert rows during a
+    # deploy.
+    picture_key = models.CharField(max_length=32, blank=True, default="", db_default="")
+    picture_version = models.CharField(
+        max_length=32, blank=True, default="", db_default=""
+    )
+    # Set by a moderator's removal (ADR 0107): the player cannot upload
+    # again.
+    picture_upload_blocked = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
@@ -290,6 +305,10 @@ class Player(_LinkMessagesModel, PublicCodeModel):
             (
                 "remove_underage_player",
                 "Can remove the personal data of a player found to be under 13",
+            ),
+            (
+                "remove_picture",
+                "Can remove a player's profile picture and close picture reports",
             ),
         )
 
@@ -688,6 +707,19 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         default=Visibility.PRIVATE,
         error_messages=_CHOICE_MESSAGES,
     )
+    # Who sees the player's profile picture (#169, ADR 0107). A player
+    # aged 13 to 17 cannot widen it (``update_privacy()``), and nothing
+    # changes it at 18. Its model and database default is private, so a row
+    # made outside ``create_player()``, or by the release before this one
+    # during a deploy, fails closed; ``create_player()`` sets it for an
+    # adult.
+    picture_visibility = models.CharField(
+        max_length=16,
+        choices=Visibility,
+        default=Visibility.PRIVATE,
+        db_default=Visibility.PRIVATE,
+        error_messages=_CHOICE_MESSAGES,
+    )
     # How the display name shows the last name (issue #354, ADR 0062).
     # ``create_player()`` sets ``FULL`` for an adult; the model default is
     # the more private format, so a row made outside it fails closed. A
@@ -797,3 +829,105 @@ class SignupHold(_LinkMessagesModel, models.Model):
     def __str__(self) -> str:
         # The row id only, never a value (ADR 0009).
         return f"Signup hold {self.pk}"
+
+
+class PictureReportReason(models.TextChoices):
+    """Why an Account reports a player's profile picture (#169, ADR 0107).
+
+    No free text: a report holds one of these and nothing the reporter
+    wrote (ADR 0037's pattern).
+    """
+
+    SEXUAL_CONTENT = "sexual_content", "Sexual content"
+    VIOLENCE_OR_HATE = "violence_or_hate", "Violence or hate"
+    NOT_THIS_PLAYER = "not_this_player", "Not a picture of this player"
+    OTHER = "other", "Other"
+
+
+class PictureReport(_LinkMessagesModel):
+    """An Account's report of a player's profile picture to OPEN Moderators.
+
+    Create and close it only through ``apps.players.picture_reports``,
+    which checks the actor and records an Audit Event. A report is open
+    while ``closed_at`` is empty; an Account has at most one open report
+    per player (a partial unique constraint). It stores the version of the
+    picture it was about, never the picture or its key. A replace or
+    removal of the picture closes every open report on the player.
+
+    The reporter is held here and in the Audit Event's actor only. No API
+    response or email names them; the admin shows them to moderators as
+    their Player's OPEN Code.
+    """
+
+    # CASCADE: Account deletion keeps a Player it cannot delete, and
+    # deletes a Player nothing protects; its reports go with it.
+    player = models.ForeignKey(
+        Player,
+        on_delete=models.CASCADE,
+        related_name="picture_reports",
+        error_messages={"invalid": "Choose an existing player."},
+    )
+    # CASCADE: the row follows the Account's retention (ADR 0009). The
+    # Audit Event's actor (PROTECT) keeps the Account row while it exists,
+    # so Account deletion deletes these rows itself.
+    reporter = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        error_messages={"invalid": "Choose an existing account."},
+    )
+    reason = models.CharField(
+        max_length=32,
+        choices=PictureReportReason,
+        error_messages=_CHOICE_MESSAGES,
+    )
+    # The version token of the reported picture, so a moderator sees it
+    # only while it is still the player's current picture.
+    picture_version = models.CharField(max_length=32)
+    created_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        default_permissions = ("view",)
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["player", "reporter"],
+                condition=Q(closed_at__isnull=True),
+                name="players_one_open_picture_report_per_account",
+                violation_error_message=(
+                    "This account already has an open report on this picture."
+                ),
+            ),
+            models.CheckConstraint(
+                condition=Q(reason__in=PictureReportReason.values),
+                name="players_picturereport_reason_valid",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The row id only: never the player or the reporter.
+        return f"Picture report {self.pk}"
+
+    @property
+    def is_open(self) -> bool:
+        return self.closed_at is None
+
+
+class PictureDeletion(models.Model):
+    """A stored picture whose objects are still to be deleted (ADR 0107).
+
+    ``apps.players.pictures`` adds one in the transaction that replaces or
+    removes a picture; the ``delete_removed_pictures`` task deletes every
+    size under ``key`` after commit and then the row, and the daily sweep
+    retries what is left. No link to a Player or Account: the key holds no
+    row id, code, or name, and the row outlives Account deletion only
+    until the task runs.
+    """
+
+    key = models.CharField(max_length=32, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    attempts = models.PositiveIntegerField(default=0, db_default=0)
+
+    def __str__(self) -> str:
+        # The row id only, never the key.
+        return f"Picture deletion {self.pk}"

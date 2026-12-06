@@ -69,6 +69,9 @@ def test_player_fields_are_exactly_the_planned_set() -> None:
         "city",
         "region",
         "home_club",
+        "picture_key",
+        "picture_version",
+        "picture_upload_blocked",
     }
 
 
@@ -93,6 +96,7 @@ def test_privacy_fields_are_exactly_the_settings_and_name_format() -> None:
         "search_visibility",
         "ranking_visibility",
         "area_ranking_visibility",
+        "picture_visibility",
     )
 
 

@@ -237,6 +237,9 @@ RANKINGS_FROM_18_MESSAGE = "You can appear in rankings only from age 18."
 GENDER_DIVISION_FROM_18_MESSAGE = (
     "Your gender division can be shown to other players only from age 18."
 )
+PICTURE_FROM_18_MESSAGE = (
+    "Your profile picture can be shown to other players only from age 18."
+)
 # The settings a player aged 13 to 17 cannot widen to ``SIGNED_IN``
 # (issue #323), each with its fixed refusal. ``ranking_visibility`` is the
 # main ranking switch, so its lock keeps every player aged 13 to 17 out of
@@ -248,6 +251,8 @@ _WIDEN_FROM_18_MESSAGES = {
     "city_region_visibility": CITY_REGION_FROM_18_MESSAGE,
     "ranking_visibility": RANKINGS_FROM_18_MESSAGE,
     "gender_division_visibility": GENDER_DIVISION_FROM_18_MESSAGE,
+    # A player aged 13 to 17 cannot upload a picture either (ADR 0107).
+    "picture_visibility": PICTURE_FROM_18_MESSAGE,
 }
 
 
