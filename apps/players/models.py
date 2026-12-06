@@ -851,8 +851,10 @@ class PictureReport(_LinkMessagesModel):
     which checks the actor and records an Audit Event. A report is open
     while ``closed_at`` is empty; an Account has at most one open report
     per player (a partial unique constraint). It stores the version of the
-    picture it was about, never the picture or its key. A replace or
-    removal of the picture closes every open report on the player.
+    picture it was about, never the picture or its key. A replace or the
+    player's own removal leaves open reports open (ADR 0107); a
+    moderator's removal or block closes every open report on the player,
+    and so do Account deletion and the under-13 removal.
 
     The reporter is held here and in the Audit Event's actor only. No API
     response or email names them; the admin shows them to moderators as
