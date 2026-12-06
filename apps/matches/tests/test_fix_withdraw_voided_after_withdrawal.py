@@ -71,7 +71,7 @@ def test_the_api_answers_409_for_a_withdrawal_after_a_void(
     response = client.post(f"/api/v1/matches/{code}/withdraw-dispute")
 
     assert response.status_code == 409
-    assert response.json()["code"] == "conflict"
+    assert response.json()["code"] == "match_status"
     assert Match.objects.get(pk=event_confirmed.pk).status == MatchStatus.VOIDED
 
 

@@ -42,6 +42,6 @@ def test_an_unsettleable_dispute_is_409_before_players_resolve(
     )
 
     assert response.status_code == 409, response.content
-    assert response.json()["code"] == "conflict"
+    assert response.json()["code"] == "match_status"
     assert Match.objects.get(pk=match.pk).status == MatchStatus.DISPUTED
     assert (Match.objects.count(), AuditEvent.objects.count()) == counts

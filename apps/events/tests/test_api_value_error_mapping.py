@@ -56,7 +56,7 @@ def test_create_value_error_is_the_fixed_409(monkeypatch: pytest.MonkeyPatch) ->
 
     assert response.status_code == 409
     assert response.json() == {
-        "code": "conflict",
+        "code": "event_not_saved",
         "message": NOT_SAVED_TEXT,
         "errors": [],
     }

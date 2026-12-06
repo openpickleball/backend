@@ -33,6 +33,7 @@ from apps.notifications.schemas import (
 from apps.notifications.vapid import public_key, push_enabled
 from config.api_errors import ErrorResponse
 from config.auth import account_auth, auth_session
+from config.conflicts import Conflict, ConflictCode, conflict_responses
 from config.throttling import account_throttle
 
 me_router = Router(tags=["notifications"], auth=account_auth, throttle=account_throttle)
@@ -107,6 +108,7 @@ def mark_notification_read(request: HttpRequest, handle: str) -> Status[None]:
     "/push-subscriptions",
     response={204: None, 400: ErrorResponse, 409: ErrorResponse},
     operation_id="register_push_subscription",
+    openapi_extra=conflict_responses(ConflictCode.PUSH_OFF),
 )
 def register_push_subscription(
     request: HttpRequest, payload: PushSubscriptionIn
@@ -124,7 +126,7 @@ def register_push_subscription(
     409 while push is off (`get_push_config` says so).
     """
     if not push_enabled():
-        raise HttpError(409, PUSH_OFF)
+        raise Conflict(ConflictCode.PUSH_OFF, PUSH_OFF)
     try:
         subscriptions.register(
             request_account(request),

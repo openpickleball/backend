@@ -24,7 +24,6 @@ from typing import TYPE_CHECKING, Annotated
 
 from django.http import Http404, HttpRequest
 from ninja import Query, Router, Status
-from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
 
 from apps.accounts.mfa import has_mfa
@@ -42,6 +41,7 @@ from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
 from config.api_errors import ErrorResponse
 from config.auth import MFARequired, account_auth, require_step_up
+from config.conflicts import Conflict, ConflictCode, conflict_responses
 from config.throttling import account_throttle
 
 if TYPE_CHECKING:
@@ -127,6 +127,7 @@ def list_platform_player_links(
         409: ErrorResponse,
     },
     operation_id="create_platform_player_link",
+    openapi_extra=conflict_responses(ConflictCode.LINK_EXISTS),
 )
 def create_platform_player_link(
     request: HttpRequest, code: OrganizerCode, payload: PlatformPlayerLinkIn
@@ -155,7 +156,7 @@ def create_platform_player_link(
     except services.UnknownPlayer as error:
         raise _invalid("player", str(error)) from None
     except services.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return Status(201, _out(_view(link)))
 
 

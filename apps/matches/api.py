@@ -241,6 +241,7 @@ from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType, normalize
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import account_auth, require_step_up
+from config.conflicts import ConflictCode, conflict_responses
 from config.throttling import account_throttle, partner_throttle
 
 if TYPE_CHECKING:
@@ -358,7 +359,14 @@ def _loaded(match: Match, viewer: "_User") -> Match:
 _SUBMIT_RESPONSES = {201: MatchOut, 403: ErrorResponse, 409: ErrorResponse}
 
 
-@router.post("/", response=_SUBMIT_RESPONSES, operation_id="create_match")
+@router.post(
+    "/",
+    response=_SUBMIT_RESPONSES,
+    operation_id="create_match",
+    openapi_extra=conflict_responses(
+        ConflictCode.DUPLICATE_MATCH, ConflictCode.MATCH_STATUS
+    ),
+)
 def create_match(request: HttpRequest, payload: MatchCreateIn) -> Status[MatchOut]:
     """Submit a match you played in. It counts as your team's confirmation.
 
@@ -433,6 +441,14 @@ _CHANGE_OPENAPI = {
 }
 
 
+# The 409 codes (ADR 0102): a state change refuses with ``match_status``;
+# a correction may also repeat another match (``duplicate_match``).
+_STATE_OPENAPI = conflict_responses(ConflictCode.MATCH_STATUS, extra=_CHANGE_OPENAPI)
+_CORRECTION_OPENAPI = conflict_responses(
+    ConflictCode.MATCH_STATUS, ConflictCode.DUPLICATE_MATCH, extra=_CHANGE_OPENAPI
+)
+
+
 def _change(
     request: HttpRequest,
     code: str,
@@ -456,7 +472,7 @@ def _change(
     "/{code}/confirm",
     response=_CHANGE_RESPONSES,
     operation_id="confirm_match",
-    openapi_extra=_CHANGE_OPENAPI,
+    openapi_extra=_STATE_OPENAPI,
 )
 def confirm_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     """Confirm a match you played in.
@@ -473,7 +489,7 @@ def confirm_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     "/{code}/dispute",
     response=_CHANGE_RESPONSES,
     operation_id="dispute_match",
-    openapi_extra=_CHANGE_OPENAPI,
+    openapi_extra=_STATE_OPENAPI,
 )
 def dispute_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     """Dispute a match you played in.
@@ -496,7 +512,7 @@ def dispute_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     "/{code}/withdraw-dispute",
     response=_CHANGE_RESPONSES,
     operation_id="withdraw_match_dispute",
-    openapi_extra=_CHANGE_OPENAPI,
+    openapi_extra=_STATE_OPENAPI,
 )
 def withdraw_match_dispute(request: HttpRequest, code: MatchCode) -> MatchOut:
     """Withdraw your dispute of a match you played in.
@@ -517,7 +533,7 @@ def withdraw_match_dispute(request: HttpRequest, code: MatchCode) -> MatchOut:
     "/{code}/correction",
     response=_CHANGE_RESPONSES,
     operation_id="correct_match",
-    openapi_extra=_CHANGE_OPENAPI,
+    openapi_extra=_CORRECTION_OPENAPI,
 )
 def correct_match(
     request: HttpRequest, code: MatchCode, payload: MatchCorrectionIn
@@ -609,7 +625,7 @@ def _settled_match(request: HttpRequest, code: str) -> tuple["_User", Match]:
     "/{code}/resolve-dispute",
     response=_CHANGE_RESPONSES,
     operation_id="resolve_match_dispute",
-    openapi_extra=_CHANGE_OPENAPI,
+    openapi_extra=_STATE_OPENAPI,
 )
 def resolve_match_dispute(
     request: HttpRequest, code: MatchCode, payload: DisputeResolutionIn
@@ -642,7 +658,7 @@ def resolve_match_dispute(
     "/{code}/dispute-correction",
     response=_CHANGE_RESPONSES,
     operation_id="correct_disputed_match",
-    openapi_extra=_CHANGE_OPENAPI,
+    openapi_extra=_CORRECTION_OPENAPI,
 )
 def correct_disputed_match(
     request: HttpRequest, code: MatchCode, payload: DisputeCorrectionIn
@@ -717,7 +733,7 @@ def correct_disputed_match(
     "/{code}/vouch",
     response=_CHANGE_RESPONSES,
     operation_id="vouch_for_match",
-    openapi_extra=_CHANGE_OPENAPI,
+    openapi_extra=_STATE_OPENAPI,
 )
 def vouch_for_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     """Vouch that a held match is not a duplicate of the other match.
@@ -1052,7 +1068,9 @@ _PARTNER_SUBMIT_OPENAPI = {
     auth=PartnerAuth(scopes=[Scope.MATCHES_WRITE]),
     throttle=partner_throttle,
     operation_id="submit_partner_match",
-    openapi_extra=_PARTNER_SUBMIT_OPENAPI,
+    openapi_extra=conflict_responses(
+        ConflictCode.DUPLICATE_MATCH, extra=_PARTNER_SUBMIT_OPENAPI
+    ),
 )
 def submit_partner_match(
     request: HttpRequest, payload: MatchSubmissionIn
@@ -1282,6 +1300,9 @@ _PARTNER_CHANGE_RESPONSES = {
     auth=PartnerAuth(scopes=[Scope.MATCHES_WRITE]),
     throttle=partner_throttle,
     operation_id="update_partner_match",
+    openapi_extra=conflict_responses(
+        ConflictCode.MATCH_STATUS, ConflictCode.DUPLICATE_MATCH
+    ),
 )
 def update_partner_match(
     request: HttpRequest, code: MatchCode, payload: PartnerMatchCorrectionIn
@@ -1390,6 +1411,7 @@ def update_partner_match(
     auth=PartnerAuth(scopes=[Scope.MATCHES_WRITE]),
     throttle=partner_throttle,
     operation_id="void_partner_match",
+    openapi_extra=conflict_responses(ConflictCode.MATCH_STATUS),
 )
 def void_partner_match(
     request: HttpRequest,

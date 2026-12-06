@@ -83,7 +83,13 @@ which returns 401, a `DuplicateMatchError`, which returns 409, a
 returns 403 `mfa_required` (ADR 0043), a `config.auth.AgreementsRequired`,
 which returns 403 `agreements_required` (ADR 0082), and a
 `MatchStateError`, which
-returns 409) come back as `ErrorResponse` (see `config/api_errors.py`). Every operation that
+returns 409 `match_status`) come back as `ErrorResponse` (see `config/api_errors.py`).
+Every 409 carries a stable code from `config.conflicts.ConflictCode`
+(ADR 0102): an operation that declares a 409 names its codes with
+`openapi_extra=conflict_responses(...)`, and building the document
+raises `ImproperlyConfigured` for a 409 without known codes, codes
+without a 409, or a 409 with another schema. The document adds each
+code's description to the 409's. Every operation that
 takes input documents a 422 response with that schema, and may not declare
 a different 422 schema. Every operation with `auth` (such as
 `config.auth.account_auth`) documents a 401 and a 403 response with it.
@@ -165,6 +171,12 @@ from config.api_errors import (
     install_error_handlers,
 )
 from config.auth import MFA_REQUIRED_STATUS, SessionAuth, SessionTokenAuth
+from config.conflicts import (
+    CONFLICT_STATUS,
+    ERROR_CODES_KEY,
+    ConflictCode,
+    conflict_description,
+)
 from config.health import router as health_router
 
 _SCHEMA_REF = "#/components/schemas/{model}"
@@ -452,6 +464,61 @@ def _document_security(
             }
 
 
+def _document_conflicts(operation: dict[str, Any], error_ref: dict[str, str]) -> None:
+    """Check and describe an operation's 409 codes (#470, ADR 0102).
+
+    A 409 must declare ``ErrorResponse`` and name its codes, each a
+    ``ConflictCode``, as ``x-error-codes`` (``conflict_responses`` in the
+    operation's ``openapi_extra``); no other response may name codes, and
+    codes need a declared 409. Each code's description follows the 409's
+    own description.
+    """
+    operation_id = operation.get("operationId")
+    known = {code.value for code in ConflictCode}
+    # ninja keys responses by int status; JSON rendering makes them strings.
+    for status, response in operation.get("responses", {}).items():
+        codes = response.get(ERROR_CODES_KEY)
+        if str(status) != str(CONFLICT_STATUS):
+            if codes is not None:
+                raise ImproperlyConfigured(
+                    f"API operation {operation_id} names {ERROR_CODES_KEY} on "
+                    f"its {status} response. Only a {CONFLICT_STATUS} carries "
+                    "them."
+                )
+            continue
+        if "content" not in response:
+            raise ImproperlyConfigured(
+                f"API operation {operation_id} names {ERROR_CODES_KEY} but "
+                f"declares no {CONFLICT_STATUS} response. Declare "
+                f"{CONFLICT_STATUS}: {ErrorResponse.__name__}, or remove them."
+            )
+        content = response["content"].get("application/json", {})
+        if content.get("schema") != error_ref:
+            raise ImproperlyConfigured(
+                f"API operation {operation_id} declares its own "
+                f"{CONFLICT_STATUS} response, but every {CONFLICT_STATUS} "
+                f"returns {ErrorResponse.__name__}. Declare "
+                f"{ErrorResponse.__name__}."
+            )
+        if not isinstance(codes, list) or not codes:
+            raise ImproperlyConfigured(
+                f"API operation {operation_id} declares a {CONFLICT_STATUS} "
+                "with no codes. Pass openapi_extra=conflict_responses(...) "
+                "with its ConflictCode values."
+            )
+        unknown = [code for code in codes if code not in known]
+        if unknown:
+            raise ImproperlyConfigured(
+                f"API operation {operation_id} names {CONFLICT_STATUS} codes "
+                "that are not ConflictCode values. Add them to "
+                "config.conflicts first."
+            )
+        own = response.get("description", "").rstrip()
+        if own and not own.endswith("."):
+            own = f"{own}."
+        response["description"] = f"{own} {conflict_description(codes)}".strip()
+
+
 def _add_component_schemas(
     schema: OpenAPISchema, models: Sequence[type[Schema]], what: str
 ) -> None:
@@ -493,7 +560,8 @@ def _document_errors(
     and must declare `ErrorResponse`, the schema every 403 returns. The
     operations in ``held`` also name `agreements_required` (ADR 0082).
     ``bearer`` maps an operation id to the scopes of each ``PartnerAuth``
-    it takes (``_document_security``)."""
+    it takes (``_document_security``). Every 409 must name its
+    ``ConflictCode`` values (``_document_conflicts``, ADR 0102)."""
     _add_component_schemas(schema, (ErrorResponse,), "the shared error schema")
 
     error_ref = {"$ref": _SCHEMA_REF.format(model=ErrorResponse.__name__)}
@@ -521,6 +589,7 @@ def _document_errors(
     }
     for path_item in schema.get("paths", {}).values():
         for operation in path_item.values():
+            _document_conflicts(operation, error_ref)
             if operation.get("operationId") in throttled:
                 _document_throttled(operation, error_ref, too_many)
             if operation.get("security"):

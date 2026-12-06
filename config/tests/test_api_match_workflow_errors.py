@@ -70,6 +70,6 @@ def test_match_state_error_returns_409_conflict_with_fixed_text() -> None:
 
     assert response.status_code == 409
     body = ErrorResponse.model_validate(response.json())
-    assert body.code == "conflict"
+    assert body.code == "match_status"
     assert body.message == ("This match cannot make this change in its current status.")
     assert body.errors == []

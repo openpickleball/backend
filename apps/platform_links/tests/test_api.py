@@ -162,6 +162,7 @@ def test_a_second_link_for_the_id_or_player_is_409(setup: Setup) -> None:
     again = _create(client, setup, player=PlayerFactory.create().public_code)
 
     assert again.status_code == 409
+    assert again.json()["code"] == "link_exists"
     assert again.json()["message"] == CONFLICT_MESSAGE
     assert PLATFORM_ID.encode() not in again.content
 

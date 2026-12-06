@@ -383,7 +383,7 @@ def test_create_operation_documents_only_first_party_fields() -> None:
 # A refused actor gets the unknown-code 404 (ADR 0008).
 NOT_FOUND = {"code": "not_found", "message": "Not found.", "errors": []}
 CONFLICT = {
-    "code": "conflict",
+    "code": "match_status",
     "message": "This match cannot make this change in its current status.",
     "errors": [],
 }

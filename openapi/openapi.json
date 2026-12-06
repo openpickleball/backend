@@ -7425,7 +7425,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `staff_deletion`: a staff Account cannot be deleted here.",
+            "x-error-codes": [
+              "staff_deletion"
+            ]
           },
           "429": {
             "content": {
@@ -7761,7 +7764,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `create_limit`: you already have as many of these as an Account may create or own.",
+            "x-error-codes": [
+              "create_limit"
+            ]
           },
           "422": {
             "content": {
@@ -7871,7 +7877,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `already_admin`: you are already an admin of this Club.",
+            "x-error-codes": [
+              "already_admin"
+            ]
           },
           "422": {
             "content": {
@@ -8109,7 +8118,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event, a match, or a player names).",
+            "x-error-codes": [
+              "name_locked"
+            ]
           },
           "422": {
             "content": {
@@ -8355,7 +8367,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `last_admin`: the change would leave no admin with two-factor authentication.",
+            "x-error-codes": [
+              "last_admin"
+            ]
           },
           "422": {
             "content": {
@@ -8485,7 +8500,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `open_invites_limit`: there are too many open invites.",
+            "x-error-codes": [
+              "open_invites_limit"
+            ]
           },
           "422": {
             "content": {
@@ -8727,7 +8745,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer.",
+            "x-error-codes": [
+              "already_granted"
+            ]
           },
           "422": {
             "content": {
@@ -9003,7 +9024,11 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `duplicate_match`: the match repeats one already recorded, or its external ID does. Code `match_status`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "duplicate_match",
+              "match_status"
+            ]
           },
           "422": {
             "content": {
@@ -9233,7 +9258,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "match_status"
+            ]
           },
           "422": {
             "content": {
@@ -9363,7 +9391,11 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "x-error-codes": [
+              "match_status",
+              "duplicate_match"
+            ]
           },
           "422": {
             "content": {
@@ -9483,7 +9515,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "match_status"
+            ]
           },
           "422": {
             "content": {
@@ -9613,7 +9648,11 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "x-error-codes": [
+              "match_status",
+              "duplicate_match"
+            ]
           },
           "422": {
             "content": {
@@ -9743,7 +9782,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "match_status"
+            ]
           },
           "422": {
             "content": {
@@ -9863,7 +9905,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "match_status"
+            ]
           },
           "422": {
             "content": {
@@ -9983,7 +10028,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "match_status"
+            ]
           },
           "422": {
             "content": {
@@ -11193,7 +11241,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `create_limit`: you already have as many of these as an Account may create or own.",
+            "x-error-codes": [
+              "create_limit"
+            ]
           },
           "422": {
             "content": {
@@ -11420,7 +11471,14 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `application_revoked`: the application is revoked. Code `application_suspended`: the application is suspended. Code `scope_set_held`: the application already holds the Scope Set it asks for. Code `not_organizer_admin`: you no longer administer the application's owning Organizer. Code `organizer_changed`: the application's Organizer changed while you asked; try again.",
+            "x-error-codes": [
+              "application_revoked",
+              "application_suspended",
+              "scope_set_held",
+              "not_organizer_admin",
+              "organizer_changed"
+            ]
           },
           "422": {
             "content": {
@@ -11897,7 +11955,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `push_off`: push notifications are off.",
+            "x-error-codes": [
+              "push_off"
+            ]
           },
           "422": {
             "content": {
@@ -12180,7 +12241,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `event_not_saved`: the Event could not be saved; its Organizer or Club changed.",
+            "x-error-codes": [
+              "event_not_saved"
+            ]
           },
           "422": {
             "content": {
@@ -12293,7 +12357,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `event_protected`: a match or an upload names the Event.",
+            "x-error-codes": [
+              "event_protected"
+            ]
           },
           "422": {
             "content": {
@@ -12421,7 +12488,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `event_locked`: the Event's name and dates cannot change once a match names it.",
+            "x-error-codes": [
+              "event_locked"
+            ]
           },
           "422": {
             "content": {
@@ -12698,7 +12768,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `already_member`: you are already a member of this Organizer.",
+            "x-error-codes": [
+              "already_member"
+            ]
           },
           "422": {
             "content": {
@@ -12880,7 +12953,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `create_limit`: you already have as many of these as an Account may create or own.",
+            "x-error-codes": [
+              "create_limit"
+            ]
           },
           "422": {
             "content": {
@@ -13010,7 +13086,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event, a match, or a player names).",
+            "x-error-codes": [
+              "name_locked"
+            ]
           },
           "422": {
             "content": {
@@ -13254,7 +13333,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `open_invites_limit`: there are too many open invites.",
+            "x-error-codes": [
+              "open_invites_limit"
+            ]
           },
           "422": {
             "content": {
@@ -13500,7 +13582,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `last_admin`: the change would leave no admin with two-factor authentication.",
+            "x-error-codes": [
+              "last_admin"
+            ]
           },
           "422": {
             "content": {
@@ -13647,7 +13732,11 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `last_admin`: the change would leave no admin with two-factor authentication. Code `admin_account_refused`: the member's Account cannot be an admin (inactive, or its login address is not verified).",
+            "x-error-codes": [
+              "last_admin",
+              "admin_account_refused"
+            ]
           },
           "422": {
             "content": {
@@ -13889,7 +13978,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `link_exists`: the Organizer already links this platform player ID or this Player for the application.",
+            "x-error-codes": [
+              "link_exists"
+            ]
           },
           "422": {
             "content": {
@@ -14399,7 +14491,11 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `already_verified`: the Organizer is already verified. Code `no_open_question`: no moderator question is open, so the request cannot be updated.",
+            "x-error-codes": [
+              "already_verified",
+              "no_open_question"
+            ]
           },
           "422": {
             "content": {
@@ -14527,7 +14623,11 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `already_verified`: the Organizer is already verified. Code `request_open`: the Organizer already has an open request.",
+            "x-error-codes": [
+              "already_verified",
+              "request_open"
+            ]
           },
           "422": {
             "content": {
@@ -14877,7 +14977,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `report_open`: your earlier report on this Organizer is open.",
+            "x-error-codes": [
+              "report_open"
+            ]
           },
           "422": {
             "content": {
@@ -15189,7 +15292,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "x-error-codes": [
+              "duplicate_match"
+            ]
           },
           "422": {
             "content": {
@@ -15544,7 +15650,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "match_status"
+            ]
           },
           "422": {
             "content": {
@@ -15810,7 +15919,11 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "x-error-codes": [
+              "match_status",
+              "duplicate_match"
+            ]
           },
           "422": {
             "content": {

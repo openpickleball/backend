@@ -39,8 +39,9 @@ A `MatchPermissionDenied` returns 403 with code "forbidden", fixed text,
 and no items. It never says which rule failed.
 
 A `MatchActionDenied` returns 403 with code "forbidden", fixed text, and
-no items. A `MatchStateError` returns 409 with code "conflict", fixed
-text, and no items. Neither says which rule or state refused the change.
+no items. A `MatchStateError` returns 409 with code "match_status"
+(its `code`, the same for every status), fixed text, and no items.
+Neither says which rule or state refused the change.
 
 A request that an operation's `auth` does not authenticate (ninja's
 `AuthenticationError`, see `config/auth.py`) returns 401 with code
@@ -71,8 +72,14 @@ same code when the session's latest two-factor step is older than
 with the fixed text `config.auth.STEP_UP_MESSAGE` for an Account with
 MFA, and the general reauthentication text for one without.
 
-An `HttpError` takes its code from its status: 413 (a file over an
-upload's size limit) is "too_large".
+Every other 409 is a `config.conflicts.Conflict`, an `HttpError` that
+carries a stable `ConflictCode` (#470, ADR 0102): the body's code is
+that code, and the message the fixed text the view gave. A view turns a
+service's conflict exception into one with the exception's own `code`
+and message. No operation raises a bare `HttpError(409, ...)`.
+
+Any other `HttpError` takes its code from its status: 413 (a file over
+an upload's size limit) is "too_large".
 
 A request a throttle refuses (ninja's `Throttled`, an `HttpError`, see
 `config/throttling.py`) returns 429 with code "throttled", ninja's fixed
@@ -121,14 +128,14 @@ from config.auth import (
     MFARequired,
     ReauthenticationRequired,
 )
+from config.conflicts import CONFLICT_STATUS, Conflict, ConflictCode
 
 VALIDATION_ERROR_STATUS = 422
 UNAUTHORIZED_STATUS = 401
 THROTTLED_STATUS = 429
 UNAUTHORIZED_MESSAGE = "Authentication required."
-DUPLICATE_MATCH_STATUS = 409
+DUPLICATE_MATCH_STATUS = CONFLICT_STATUS
 FORBIDDEN_STATUS = 403
-CONFLICT_STATUS = 409
 VALIDATION_ERROR_MESSAGE = "The request is not valid."
 
 _DUPLICATE_FIELDS: Mapping[DuplicateKind, str] = {
@@ -260,7 +267,7 @@ def error_body(exc: Exception) -> ErrorResponse | None:
     if isinstance(exc, DuplicateMatchError):
         # Fixed text, plus the earlier match's code when the caller may know it.
         return ErrorResponse(
-            code="duplicate_match",
+            code=ConflictCode.DUPLICATE_MATCH,
             message=exc.message,
             errors=[
                 FieldError(
@@ -300,11 +307,13 @@ def install_error_handlers(api: NinjaAPI) -> None:
 
     @api.exception_handler(HttpError)
     def on_http_error(request: HttpRequest, exc: HttpError) -> HttpResponse:
-        body = ErrorResponse(
-            code=_STATUS_CODES.get(exc.status_code, "error"),
-            message=str(exc),
-            errors=[],
+        # A 409 carries its own stable code (config.conflicts, ADR 0102).
+        code = (
+            exc.code
+            if isinstance(exc, Conflict)
+            else _STATUS_CODES.get(exc.status_code, "error")
         )
+        body = ErrorResponse(code=code, message=str(exc), errors=[])
         response = _respond(api, request, exc.status_code, body)
         # A limit an operation counts itself (#373) raises Throttled with
         # its wait; ninja sets the header only for its own throttles.
@@ -395,5 +404,6 @@ def install_error_handlers(api: NinjaAPI) -> None:
     def on_match_state_error(
         request: HttpRequest, exc: MatchStateError
     ) -> HttpResponse:
-        body = ErrorResponse(code="conflict", message=exc.message, errors=[])
+        # One code for every state: it never says which (ADR 0015).
+        body = ErrorResponse(code=exc.code, message=exc.message, errors=[])
         return _respond(api, request, CONFLICT_STATUS, body)

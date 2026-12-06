@@ -286,6 +286,7 @@ def test_no_open_question_is_409_and_writes_nothing() -> None:
     response = _patch(_client(admin), request.organizer.public_code, body)
 
     assert response.status_code == 409
+    assert response.json()["code"] == "no_open_question"
     request.refresh_from_db()
     assert request.note == "Made-up note."
     assert not _events(AuditAction.ORGANIZER_VERIFICATION_REQUEST_CHANGE)

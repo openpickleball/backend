@@ -130,6 +130,7 @@ from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import MFARequired, account_auth, require_step_up
+from config.conflicts import Conflict, ConflictCode, conflict_responses
 from config.throttling import (
     DAY,
     FixedWindowThrottle,
@@ -187,6 +188,7 @@ class OrganizerReportThrottle(FixedWindowThrottle):
     "/{code}/reports",
     response={201: OrganizerReportOut, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="report_organizer",
+    openapi_extra=conflict_responses(ConflictCode.REPORT_OPEN),
     throttle=OrganizerReportThrottle("organizer_report"),
 )
 def report_organizer_operation(
@@ -209,7 +211,7 @@ def report_organizer_operation(
     except ReportRefused:
         raise Http404 from None
     except ReportExists:
-        raise HttpError(409, EXISTS_MESSAGE) from None
+        raise Conflict(ConflictCode.REPORT_OPEN, EXISTS_MESSAGE) from None
     return Status(
         201,
         OrganizerReportOut(
@@ -317,6 +319,7 @@ def _organizer_id(code: str) -> int:
         409: ErrorResponse,
     },
     operation_id="create_organizer",
+    openapi_extra=conflict_responses(ConflictCode.CREATE_LIMIT),
 )
 def create_organizer_operation(
     request: HttpRequest, payload: OrganizerCreateIn
@@ -336,7 +339,7 @@ def create_organizer_operation(
     except self_service.AddressNotVerified as error:
         raise HttpError(403, str(error)) from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     except self_service.NotFound:
         raise Http404 from None
     except DjangoValidationError as error:
@@ -353,6 +356,7 @@ def create_organizer_operation(
         409: ErrorResponse,
     },
     operation_id="update_organizer",
+    openapi_extra=conflict_responses(ConflictCode.NAME_LOCKED),
 )
 def update_organizer(
     request: HttpRequest, code: OrganizerCode, payload: OrganizerUpdateIn
@@ -370,7 +374,7 @@ def update_organizer(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     except DjangoValidationError as error:
         raise model_validation_error(error) from None
     return _membership(account, organizer_id)
@@ -385,6 +389,7 @@ def update_organizer(
         409: ErrorResponse,
     },
     operation_id="invite_organizer_member",
+    openapi_extra=conflict_responses(ConflictCode.OPEN_INVITES_LIMIT),
     throttle=OrganizerInviteThrottle("organizer_invite"),
 )
 def invite_organizer_member(
@@ -417,7 +422,7 @@ def invite_organizer_member(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return Status(202, OrganizerInviteSentOut(message=INVITE_SENT_MESSAGE))
 
 
@@ -425,6 +430,7 @@ def invite_organizer_member(
     "/invites/accept",
     response={200: OrganizerMembershipOut, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="accept_organizer_invite",
+    openapi_extra=conflict_responses(ConflictCode.ALREADY_MEMBER),
 )
 def accept_organizer_invite(
     request: HttpRequest, payload: OrganizerInviteAcceptIn
@@ -443,7 +449,7 @@ def accept_organizer_invite(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return _membership(account, membership.organizer_id)
 
 
@@ -487,6 +493,9 @@ def _member_out(member: self_service.MemberView) -> OrganizerMemberOut:
         409: ErrorResponse,
     },
     operation_id="change_organizer_member_role",
+    openapi_extra=conflict_responses(
+        ConflictCode.LAST_ADMIN, ConflictCode.ADMIN_ACCOUNT_REFUSED
+    ),
 )
 def change_organizer_member_role(
     request: HttpRequest,
@@ -516,7 +525,7 @@ def change_organizer_member_role(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return _member_out(changed)
 
 
@@ -524,6 +533,7 @@ def change_organizer_member_role(
     "/organizers/{code}/members/{player}",
     response={204: None, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="remove_organizer_member",
+    openapi_extra=conflict_responses(ConflictCode.LAST_ADMIN),
 )
 def remove_organizer_member(
     request: HttpRequest, code: OrganizerCode, player: PlayerCode
@@ -548,7 +558,7 @@ def remove_organizer_member(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return Status(204, None)
 
 
@@ -561,6 +571,9 @@ def remove_organizer_member(
         409: ErrorResponse,
     },
     operation_id="request_organizer_verification",
+    openapi_extra=conflict_responses(
+        ConflictCode.ALREADY_VERIFIED, ConflictCode.REQUEST_OPEN
+    ),
 )
 def request_organizer_verification(
     request: HttpRequest, code: OrganizerCode, payload: OrganizerVerificationRequestIn
@@ -622,7 +635,7 @@ def request_organizer_verification(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return Status(
         201,
         OrganizerVerificationRequestOut(organizer=code, created_at=made.created_at),
@@ -810,6 +823,9 @@ def check_organizer_verification_request(
         429: ErrorResponse,
     },
     operation_id="update_organizer_verification_request",
+    openapi_extra=conflict_responses(
+        ConflictCode.ALREADY_VERIFIED, ConflictCode.NO_OPEN_QUESTION
+    ),
 )
 def update_organizer_verification_request(
     request: HttpRequest, code: OrganizerCode, payload: OrganizerVerificationRequestIn
@@ -876,7 +892,7 @@ def update_organizer_verification_request(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return _checks_out(code, updated)
 
 
