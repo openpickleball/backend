@@ -980,6 +980,7 @@ class PictureReportThrottle(FixedWindowThrottle):
         403: ErrorResponse,
         404: ErrorResponse,
         413: ErrorResponse,
+        503: ErrorResponse,
     },
     operation_id="upload_my_player_picture",
     throttle=ProfilePictureThrottle("profile_picture"),
@@ -996,8 +997,9 @@ def upload_my_player_picture(
     off, while the player is 13 to 17 or their birth year and month are
     not known, and after a moderator blocked uploads
     (``picture_upload_allowed`` is false then). 404 when the Account has
-    no Player. Limited per Account to a few uploads a day; past that the
-    answer is 429 with a Retry-After header.
+    no Player. 503 when the picture storage fails; nothing is kept then.
+    Limited per Account to a few uploads a day; past that the answer is
+    429 with a Retry-After header.
     """
     account = request_account(request)
     player = _own_player(account)
@@ -1020,6 +1022,8 @@ def upload_my_player_picture(
         ) from None
     except (pictures.PicturesDisabled, pictures.UploadNotAllowed) as error:
         raise HttpError(403, str(error)) from None
+    except pictures.PictureStorageError:
+        raise HttpError(503, pictures.STORAGE_FAILED_MESSAGE) from None
     except NotOwnPlayer:
         raise Http404 from None
     player = _own_player(account)
@@ -1048,7 +1052,7 @@ def delete_my_player_picture(request: HttpRequest) -> Status[None]:
 
 @router.get(
     "/{code}/picture/{version}/{size}",
-    response={304: None, 404: ErrorResponse},
+    response={304: None, 404: ErrorResponse, 503: ErrorResponse},
     operation_id="get_player_picture",
     openapi_extra=_WEBP_RESPONSE,
 )
@@ -1062,7 +1066,8 @@ def get_player_picture(
     or removed), a picture the player's privacy settings hide from the
     viewer, an inactive player, and pictures being off. The answer may be
     kept only by the viewer's own browser, which must check it again each
-    time: send its ETag back in ``If-None-Match`` to get 304.
+    time: send its ETag back in ``If-None-Match`` to get 304. 503 when
+    the picture storage fails.
     """
     viewer = request_account(request)
     player = get_by_public_code(
@@ -1083,6 +1088,8 @@ def get_player_picture(
             data = pictures.read_object(player.picture_key, int(size))
         except FileNotFoundError:
             raise Http404 from None
+        except pictures.PictureStorageError:
+            raise HttpError(503, pictures.STORAGE_FAILED_MESSAGE) from None
         response = HttpResponse(data, content_type=pictures.CONTENT_TYPE)
     for name, value in headers.items():
         response[name] = value

@@ -282,7 +282,9 @@ def _profile_picture(player: Player | None) -> ExportProfilePictureOut | None:
         return None
     try:
         data = pictures.read_object(player.picture_key, pictures.SIZES[1])
-    except FileNotFoundError:
+    except (FileNotFoundError, pictures.PictureStorageError):
+        # Missing, or the storage failed: the export is built without
+        # it, and the error's text (which can hold the key) is dropped.
         return None
     return ExportProfilePictureOut(
         content_type="image/webp",

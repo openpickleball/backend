@@ -39,6 +39,7 @@ import re
 import secrets
 import struct
 import warnings
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import IO, TYPE_CHECKING, Final
 
@@ -304,34 +305,67 @@ def is_key(value: str) -> bool:
     return _KEY.fullmatch(value) is not None
 
 
+def _storage_call[**P, T](call: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Run one storage ``call``; any error but a missing object becomes
+    ``PictureStorageError``.
+
+    A storage error's text can hold the object URL and key (botocore's
+    does), so it is dropped (``from None``) and only its class is
+    logged. Celery's soft time limit passes through.
+    """
+    try:
+        return call(*args, **kwargs)
+    except (FileNotFoundError, PictureStorageError, SoftTimeLimitExceeded):
+        raise
+    except Exception as error:
+        logger.warning("A picture storage call failed (%s).", type(error).__name__)
+        raise PictureStorageError from None
+
+
 def save_objects(key: str, images: dict[int, bytes]) -> None:
-    """Store each size of a new picture under ``key``."""
+    """Store each size of a new picture under ``key``.
+
+    Raises ``PictureStorageError`` (fixed text) when the storage fails.
+    """
     storage = picture_storage()
     for size, data in images.items():
         name = object_name(key, size)
-        saved = storage.save(name, ContentFile(data))
+        saved = _storage_call(storage.save, name, ContentFile(data))
         if saved != name:
             # A random key never repeats; if it ever did, the storage
             # chose another name and the stored key would be wrong.
-            storage.delete(saved)
-            raise RuntimeError("A picture object could not be stored.")
+            _storage_call(storage.delete, saved)
+            raise PictureStorageError
 
 
 def delete_objects(key: str) -> None:
-    """Delete every size of the picture with ``key``. Missing is fine."""
+    """Delete every size of the picture with ``key``. Missing is fine.
+
+    Raises ``PictureStorageError`` (fixed text) when the storage fails.
+    """
     storage = picture_storage()
     for size in SIZES:
+        name = object_name(key, size)
         try:
-            storage.delete(object_name(key, size))
+            _storage_call(storage.delete, name)
         except FileNotFoundError:
             continue
 
 
 def read_object(key: str, size: int) -> bytes:
-    """The stored bytes of one size of the picture with ``key``."""
-    with picture_storage().open(object_name(key, size), "rb") as stored:
-        data: bytes = stored.read()
-    return data
+    """The stored bytes of one size of the picture with ``key``.
+
+    Raises ``FileNotFoundError`` for a missing object and
+    ``PictureStorageError`` (fixed text) when the storage fails.
+    """
+    name = object_name(key, size)
+
+    def read() -> bytes:
+        with picture_storage().open(name, "rb") as stored:
+            data: bytes = stored.read()
+        return data
+
+    return _storage_call(read)
 
 
 # Who may upload and see.
@@ -714,7 +748,7 @@ def sweep_unnamed(now: datetime | None = None) -> int:
     storage = picture_storage()
     cutoff = (now or timezone.now()) - SWEEP_AFTER
     try:
-        keys, _files = storage.listdir(PREFIX)
+        keys, _files = _storage_call(storage.listdir, PREFIX)
     except FileNotFoundError:
         return 0
     candidates = [key for key in keys if is_key(key)]

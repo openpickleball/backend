@@ -447,6 +447,12 @@ class PictureReportAdmin(admin.ModelAdmin[PictureReport]):
             data = pictures.read_object(report.player.picture_key, pictures.SIZES[1])
         except FileNotFoundError:
             raise Http404 from None
+        except pictures.PictureStorageError:
+            return HttpResponse(
+                pictures.STORAGE_FAILED_MESSAGE,
+                status=503,
+                content_type="text/plain; charset=utf-8",
+            )
         response = HttpResponse(data, content_type=pictures.CONTENT_TYPE)
         response["Cache-Control"] = "private, no-store"
         response["X-Content-Type-Options"] = "nosniff"

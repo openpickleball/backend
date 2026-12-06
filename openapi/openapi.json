@@ -12116,7 +12116,7 @@
         ]
       },
       "post": {
-        "description": "Set the signed-in Account's own profile picture, replacing any.\n\n``file`` is a JPEG, PNG, or WebP picture of one frame, at most 5 MiB\nand 25 megapixels; anything else gets 422, and a larger body 413.\nOPEN stores it as two square WebP sizes with no metadata (no location\nor camera details), never the file as sent. 403 while pictures are\noff, while the player is 13 to 17 or their birth year and month are\nnot known, and after a moderator blocked uploads\n(``picture_upload_allowed`` is false then). 404 when the Account has\nno Player. Limited per Account to a few uploads a day; past that the\nanswer is 429 with a Retry-After header.",
+        "description": "Set the signed-in Account's own profile picture, replacing any.\n\n``file`` is a JPEG, PNG, or WebP picture of one frame, at most 5 MiB\nand 25 megapixels; anything else gets 422, and a larger body 413.\nOPEN stores it as two square WebP sizes with no metadata (no location\nor camera details), never the file as sent. 403 while pictures are\noff, while the player is 13 to 17 or their birth year and month are\nnot known, and after a moderator blocked uploads\n(``picture_upload_allowed`` is false then). 404 when the Account has\nno Player. 503 when the picture storage fails; nothing is kept then.\nLimited per Account to a few uploads a day; past that the answer is\n429 with a Retry-After header.",
         "operationId": "upload_my_player_picture",
         "parameters": [],
         "requestBody": {
@@ -12219,6 +12219,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "security": [
@@ -17449,7 +17459,7 @@
     },
     "/api/v1/players/{code}/picture/{version}/{size}": {
       "get": {
-        "description": "One size of a player's profile picture, as WebP.\n\nUse the URLs in a profile's ``picture``. The same 404 answers an\nunknown player, a version that is not the current picture's (replaced\nor removed), a picture the player's privacy settings hide from the\nviewer, an inactive player, and pictures being off. The answer may be\nkept only by the viewer's own browser, which must check it again each\ntime: send its ETag back in ``If-None-Match`` to get 304.",
+        "description": "One size of a player's profile picture, as WebP.\n\nUse the URLs in a profile's ``picture``. The same 404 answers an\nunknown player, a version that is not the current picture's (replaced\nor removed), a picture the player's privacy settings hide from the\nviewer, an inactive player, and pictures being off. The answer may be\nkept only by the viewer's own browser, which must check it again each\ntime: send its ETag back in ``If-None-Match`` to get 304. 503 when\nthe picture storage fails.",
         "operationId": "get_player_picture",
         "parameters": [
           {
@@ -17567,6 +17577,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "security": [
