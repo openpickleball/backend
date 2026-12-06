@@ -55,6 +55,7 @@ from django.db.models.functions import Rank
 from django.utils import timezone
 
 from apps.matches.models import OfficialRatingFormat
+from apps.players.models import Player
 from apps.ratings.cache import PERCENTILES_SCOPE, invalidate_on_commit
 from apps.ratings.models import RatingPercentile, RatingState
 from apps.ratings.rankings import ranking_candidates
@@ -133,13 +134,27 @@ def _hold_players(player_ids: list[int]) -> set[int]:
     """
     if not player_ids:
         return set()
+    table = connection.ops.quote_name(Player._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
-            'SELECT "id" FROM "players_player" WHERE "id" = ANY(%s) '
+            f'SELECT "id" FROM {table} WHERE "id" = ANY(%s) '
             'ORDER BY "id" FOR KEY SHARE',
             [sorted(player_ids)],
         )
         return {row[0] for row in cursor.fetchall()}
+
+
+def _delete_rows(rows: QuerySet[RatingPercentile]) -> list[int]:
+    """Lock ``rows`` by row id, then delete them; return the ids deleted.
+
+    One ``SELECT ... ORDER BY id FOR UPDATE`` before the ``DELETE``, so
+    every path that deletes percentile rows takes them in the same order
+    and two deletes of one player's rows never wait on each other.
+    """
+    pks = [row.pk for row in rows.order_by("pk").select_for_update().only("pk")]
+    if pks:
+        RatingPercentile.objects.filter(pk__in=pks).delete()
+    return pks
 
 
 def _in_population_now() -> Q:
@@ -161,20 +176,23 @@ def refresh_percentiles() -> PercentileRefresh:
     In one transaction, under a transaction advisory lock, so two
     refreshes never interleave. Writes only the values that changed (an
     upsert) and deletes the rows of players no longer in a population, or
-    in a format under the minimum. Last, it deletes every row whose
-    player left the population after it was read: Account deletion can
-    commit meanwhile, and the upsert for that Player waits for it and
-    then writes. When it wrote or deleted anything, it clears
-    ``PERCENTILES_SCOPE`` after commit. Logs counts only.
+    in a format under the minimum, together with every row whose player
+    is no longer in the population when it writes: Account deletion can
+    commit while the refresh waits for that Player's lock, and the refresh
+    then writes the row anyway. When it wrote or deleted anything, it
+    clears ``PERCENTILES_SCOPE`` after commit. Logs counts only.
 
-    Lock order: the advisory lock, then every Player with a changed or
-    new row ``FOR KEY SHARE``, by row id, before any write; then the
-    percentile rows. So it never holds a percentile row while it waits
-    for a Player: Account deletion, which locks the Player ``FOR UPDATE``
-    and then deletes that Player's rows, would otherwise wait on a row
-    the refresh had updated while the refresh's insert waited on the
-    Player, and Postgres would abort one of them. The deletes take no
-    Player lock.
+    Lock order: the advisory lock; then every Player with a changed or
+    new row ``FOR KEY SHARE``, by row id, before any write, so the upsert
+    never holds a percentile row while it waits for a Player (Account
+    deletion locks the Player ``FOR UPDATE`` and then that Player's rows,
+    and the two would wait on each other); then the upserted rows; then,
+    in one statement, every row it deletes ``FOR UPDATE`` by row id
+    (``_delete_rows``). The deletes take no Player lock and wait only on
+    percentile rows. Account deletion locks its rows by row id the same
+    way, and the refresh holds no row of a Player whose lock deletion
+    holds (it would have waited for the Player first), so they cannot
+    wait on each other.
     """
     with transaction.atomic():
         _lock()
@@ -215,15 +233,22 @@ def refresh_percentiles() -> PercentileRefresh:
                 unique_fields=["player", "rating_format"],
                 update_fields=["percentile", "refreshed_at"],
             )
-        if removed:
-            RatingPercentile.objects.filter(pk__in=removed).delete()
-        left, _ = RatingPercentile.objects.exclude(_in_population_now()).delete()
-        if changed or removed or left:
+        deleted = set(
+            _delete_rows(
+                RatingPercentile.objects.filter(
+                    Q(pk__in=removed) | ~_in_population_now()
+                )
+            )
+        )
+        # Rows deleted that the refresh meant to keep: their player left
+        # after the read.
+        left = len(deleted - set(removed))
+        if changed or deleted:
             invalidate_on_commit(PERCENTILES_SCOPE)
     outcome = PercentileRefresh(
         stored=len(wanted) - dropped - left,
         changed=len(changed),
-        removed=len(removed) + left,
+        removed=len(deleted),
     )
     logger.info(
         "Rating percentiles refreshed: %s stored, %s changed, %s removed.",
@@ -237,12 +262,15 @@ def refresh_percentiles() -> PercentileRefresh:
 def delete_percentiles_for_player(player_id: int) -> None:
     """Delete one Player's stored percentiles (Account deletion, #57).
 
-    The caller holds the Player row ``FOR UPDATE``, so a refresh's insert
-    for this Player waits until it commits. Other players' values move at
-    the next refresh. No cache clear: the deleted Player's lookup is a 404
-    once the Account is inactive.
+    The caller holds the Player row ``FOR UPDATE``, so a refresh that
+    would write this Player's rows waits for it in its Player lock, before
+    any write, and its final delete then removes what it wrote. The rows
+    are locked by row id first (``_delete_rows``), the order the refresh's
+    deletes use. Other players' values move at the next refresh. No cache
+    clear: the deleted Player's lookup is a 404 once the Account is
+    inactive.
     """
-    RatingPercentile.objects.filter(player_id=player_id).delete()
+    _delete_rows(RatingPercentile.objects.filter(player_id=player_id))
 
 
 def with_shown_percentile(states: QuerySet[RatingState]) -> QuerySet[RatingState]:

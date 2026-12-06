@@ -70,7 +70,11 @@ wait and then see the Account inactive), then every Organizer of its memberships
 of its reports by id (``FOR UPDATE``, as ``unverify_organizer`` and
 ``apps.audit.access`` take an Organizer before its report or membership
 rows), then the membership and report rows, then the Account's Partner
-Applications by id (``FOR UPDATE``).
+Applications by id (``FOR UPDATE``). The Player's rating percentiles are
+deleted under the Player lock, locked by row id first: the percentile
+refresh (#57) takes each Player it writes ``FOR KEY SHARE`` before any
+write, so it waits for this Player before it holds any of its rows, and
+its own deletes lock rows by row id too.
 """
 
 import secrets
@@ -280,8 +284,9 @@ def delete_account(
             # the Player lock, so no link lands on the Player meanwhile.
             delete_links_for_player(player.pk)
             # Rating percentiles (#57, ADR 0109), under the Player lock: a
-            # refresh's insert for this Player waits for it, and the
-            # refresh's own sweep then drops a row it wrote meanwhile.
+            # refresh that would write this Player's rows waits for it in
+            # its own Player lock, before any write, and its final delete
+            # then drops what it wrote.
             delete_percentiles_for_player(player.pk)
             # The profile picture (#169, ADR 0107): open reports on it
             # close, with no actor so no export shows them, and its
