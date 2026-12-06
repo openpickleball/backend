@@ -1,32 +1,39 @@
 name: Release
 
 # Attaches the reviewed OpenAPI document to each published GitHub release,
-# so partner-docs (#184) can publish the document for that version. This
-# asset is the reviewed copy from this repository. The published
-# Apache-2.0 copy will live in partner-docs.
+# with SLSA provenance for it (#399, ADR 0111), so partner-docs (#184) can
+# publish the document for that version and partners can check that it
+# came from this workflow and the tagged commit. This asset is the
+# reviewed copy from this repository. The published Apache-2.0 copy will
+# live in partner-docs.
 #
 # A release created with GITHUB_TOKEN does not start workflows.
 # Maintainers publish releases themselves, so this runs for each one.
+#
+# A manual run (workflow_dispatch) is the dry run: it checks the document,
+# hashes it, and signs its provenance, then keeps both as workflow
+# artifacts only. It never touches a release.
 on:
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  openapi:
-    name: attach OpenAPI document
+  build:
+    name: check OpenAPI document
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
+    outputs:
+      subjects: ${{ steps.hash.outputs.subjects }}
     steps:
       # A release event checks out the release's tag.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # This job holds a write token, so it restores no cache.
+      # A signed release asset is built without any restored cache.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: false
@@ -34,10 +41,63 @@ jobs:
       # Settings need the variables in .env.example. Its DEBUG on also gives
       # the cookie names the committed document was generated with.
       - run: cp .env.example .env
-      # Never attach a document that differs from the tagged API.
+      # Never sign or attach a document that differs from the tagged API.
       - run: uv run python manage.py export_openapi_schema --check
+      # The generator takes sha256sum's output, base64 encoded. It runs in
+      # openapi/ so the subject is named openapi.json, as the asset is.
+      - id: hash
+        working-directory: openapi
+        run: echo "subjects=$(sha256sum openapi.json | base64 -w0)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openapi
+          path: openapi/openapi.json
+          if-no-files-found: error
+          retention-days: 5
+
+  provenance:
+    name: sign provenance
+    needs: build
+    # The only job with id-token: write. The generator's own jobs ask for
+    # these three, and GitHub refuses the call unless this job grants them,
+    # even when its upload job is skipped (a dry run).
+    permissions:
+      actions: read # to read the workflow run
+      id-token: write # to sign the provenance through Sigstore
+      contents: write # to upload the provenance to the release
+    # The generator must be called by its exact vX.Y.Z tag, never a commit
+    # SHA: slsa-verifier checks that tag to trust the signing workflow.
+    # This is the one reference not pinned to a SHA (ADR 0111), and
+    # config/tests/test_supply_chain.py allows it here only.
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
+    with:
+      base64-subjects: ${{ needs.build.outputs.subjects }}
+      provenance-name: openapi.intoto.jsonl
+      # A dry run keeps the provenance as a workflow artifact only.
+      upload-assets: ${{ github.event_name == 'release' }}
+      upload-tag-name: ${{ github.event.release.tag_name }}
+
+  attach:
+    name: attach OpenAPI document
+    # The document goes out only with its provenance.
+    needs: [build, provenance]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: openapi
+          path: release-assets
+      # Attach exactly the file the provenance names.
+      - working-directory: release-assets
+        run: printf '%s' "$SUBJECTS" | base64 -d | sha256sum --check --strict
+        env:
+          SUBJECTS: ${{ needs.build.outputs.subjects }}
       # Values come in through env, never ${{ }} inside run (script injection).
-      - run: gh release upload "$TAG" openapi/openapi.json --clobber
+      - run: gh release upload "$TAG" release-assets/openapi.json --clobber
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
