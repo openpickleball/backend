@@ -24,12 +24,19 @@ django-oauth-toolkit applies them at ``/oauth/token/``:
   ``apps.partners.secrets``), the previous secret also authenticates the
   application until its overlap ends: only as a hash
   (``PartnerApplication.previous_secret_matches``), never as plain text,
-  never when blank. Neither secret is ever logged. A request let in by
-  the previous secret saves its token only after locking the
-  application row and finding the same previous secret still in its
-  overlap; otherwise it gets 401 ``invalid_client`` and no token, so a
-  revocation (or a new rotation) that raced it never leaves a token
-  behind. A request with the current secret takes no lock.
+  never when blank. Neither secret is ever logged.
+- django-oauth-toolkit checks the secret against a copy of the
+  application loaded with no lock, so a rotation or revocation can
+  commit between that check and the token's save. Every token save of a
+  request that authenticated with a secret therefore reads the
+  application row again ``FOR KEY SHARE``, which waits for a rotation or
+  revocation holding it ``FOR UPDATE`` but not for other token saves,
+  and stores the token only while the hash the request matched is still
+  the current secret, or is now the previous one with its overlap not
+  ended. Otherwise the client gets 401 ``invalid_client`` and no token,
+  so a revocation that raced the request never leaves a token behind; a
+  revocation that comes later waits for the save and then ends the
+  token.
 
 ``PartnerAuth`` checks the Scope Set again on every request, so a token
 issued before a set narrowed reaches nothing the application lost.
@@ -38,6 +45,7 @@ issued before a set narrowed reaches nothing the application lost.
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
+from django.db import connection
 from django.utils import timezone
 from oauth2_provider.oauth2_validators import OAuth2Validator
 from oauth2_provider.scopes import BaseScopes
@@ -58,9 +66,10 @@ ISSUED_GRANT_TYPES = frozenset({"client_credentials"})
 # django-oauth-toolkit calls with only the two secrets. Set only around
 # ``authenticate_client``, so it never outlives one call.
 _authenticating: ContextVar[Any] = ContextVar("partner_authenticating", default=None)
-# The oauthlib request attribute naming the previous secret's stored hash
-# that let the request in, checked again when its token is saved.
-_MATCHED_PREVIOUS = "open_matched_previous_secret"
+# The oauthlib request attribute naming the stored hash, current or
+# previous, that let the request in, checked again when its token is
+# saved.
+_MATCHED_HASH = "open_matched_secret_hash"
 
 
 class PreviousSecretEnded(InvalidClientError):  # type: ignore[misc]
@@ -85,6 +94,36 @@ def _application(client: Any) -> "PartnerApplication | None":
     from apps.partners.models import PartnerApplication
 
     return client if isinstance(client, PartnerApplication) else None
+
+
+def _still_matches(application_id: int | None, matched: str) -> bool:
+    """Whether ``matched`` is still the application's stored client
+    secret, or its previous secret with the overlap not ended, read under
+    ``FOR KEY SHARE``. Call inside the token's save transaction. Django
+    has no share modes, so this is raw SQL, as in
+    ``apps.accounts.locks.hold_active_account``."""
+    from apps.partners.models import PartnerApplication
+
+    table = connection.ops.quote_name(PartnerApplication._meta.db_table)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT client_secret, previous_client_secret, "
+            "previous_client_secret_expires_at "
+            f"FROM {table} WHERE id = %s FOR KEY SHARE",
+            [application_id],
+        )
+        row = cursor.fetchone()
+    if row is None:
+        return False
+    current, previous, expires = row
+    if matched == current:
+        return True
+    return (
+        bool(previous)
+        and matched == previous
+        and expires is not None
+        and expires > timezone.now()
+    )
 
 
 class PartnerScopes(BaseScopes):
@@ -125,53 +164,40 @@ class PartnerOAuth2Validator(OAuth2Validator):
         current secret of the application django-oauth-toolkit loaded for
         this request, so it never lets in another client.
         """
-        if super()._check_secret(provided_secret, stored_secret):
-            return True
         request = _authenticating.get()
         application = _application(getattr(request, "client", None))
+        if super()._check_secret(provided_secret, stored_secret):
+            if application is not None:
+                setattr(request, _MATCHED_HASH, stored_secret)
+            return True
         if application is None or stored_secret != application.client_secret:
             return False
         if not application.previous_secret_matches(provided_secret, now=timezone.now()):
             return False
-        setattr(request, _MATCHED_PREVIOUS, application.previous_client_secret)
+        setattr(request, _MATCHED_HASH, application.previous_client_secret)
         return True
 
     def _save_bearer_token(
         self, token: Any, request: Any, *args: Any, **kwargs: Any
     ) -> Any:
-        """Save the token, after checking a previous secret again (#118).
+        """Save the token, after checking the matched secret again (#118).
 
-        Runs in ``save_bearer_token``'s transaction. For a request let in
-        by the previous secret, the application row is locked ``FOR NO
-        KEY UPDATE`` (so it waits for a revocation or rotation holding it
-        ``FOR UPDATE``) and the stored previous secret must still be the
-        one matched, with its overlap not ended; otherwise
+        Runs in ``save_bearer_token``'s transaction. For a request that
+        authenticated with a secret, the application row is read again
+        ``FOR KEY SHARE`` (it waits for a rotation or revocation holding
+        it ``FOR UPDATE``, not for other token saves), and the hash the
+        request matched must still be the stored client secret, or the
+        stored previous secret with its overlap not ended; otherwise
         ``PreviousSecretEnded`` (401 ``invalid_client``) and nothing is
         stored. A revocation that comes later waits for this commit and
         then ends the token.
         """
-        matched = getattr(request, _MATCHED_PREVIOUS, None)
-        if matched is not None:
-            from apps.partners.models import PartnerApplication
-
-            application = _application(request.client)
-            if application is None:
-                raise PreviousSecretEnded(request=request)
-            current = (
-                PartnerApplication.objects.select_for_update(no_key=True)
-                .filter(pk=application.pk)
-                .values_list(
-                    "previous_client_secret", "previous_client_secret_expires_at"
-                )
-                .first()
-            )
-            if (
-                current is None
-                or current[0] != matched
-                or current[1] is None
-                or current[1] <= timezone.now()
-            ):
-                raise PreviousSecretEnded(request=request)
+        matched = getattr(request, _MATCHED_HASH, None)
+        application = _application(request.client)
+        if matched is not None and (
+            application is None or not _still_matches(application.pk, matched)
+        ):
+            raise PreviousSecretEnded(request=request)
         return super()._save_bearer_token(token, request, *args, **kwargs)
 
     def validate_grant_type(

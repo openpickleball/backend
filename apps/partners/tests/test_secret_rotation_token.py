@@ -124,30 +124,28 @@ def test_a_wrong_secret_fails_during_the_overlap() -> None:
     _assert_invalid_client(_basic(application, "made-up-wrong-secret"))
 
 
-def _locks_application(queries: CaptureQueriesContext) -> bool:
-    return any(
-        "partners_partnerapplication" in query["sql"]
-        and query["sql"].endswith("FOR NO KEY UPDATE")
+def _application_locks(queries: CaptureQueriesContext) -> list[str]:
+    """The row lock each query on the application table takes."""
+    modes = ("FOR KEY SHARE", "FOR NO KEY UPDATE", "FOR UPDATE", "FOR SHARE")
+    return [
+        mode
         for query in queries.captured_queries
-    )
+        if "partners_partnerapplication" in query["sql"]
+        for mode in modes
+        if query["sql"].endswith(mode)
+    ]
 
 
-def test_the_current_secret_takes_no_lock() -> None:
+@pytest.mark.parametrize("secret", [NEW, OLD])
+def test_each_secret_is_checked_again_with_a_lock_saves_share(secret: str) -> None:
+    """The save reads the row FOR KEY SHARE, which waits for a rotation
+    or revocation (FOR UPDATE) but never for another token save."""
     application = _rotated()
 
     with CaptureQueriesContext(connection) as queries:
-        assert _basic(application, NEW).status_code == 200
+        assert _basic(application, secret).status_code == 200
 
-    assert not _locks_application(queries)
-
-
-def test_the_previous_secret_is_checked_again_under_a_lock() -> None:
-    application = _rotated()
-
-    with CaptureQueriesContext(connection) as queries:
-        assert _basic(application, OLD).status_code == 200
-
-    assert _locks_application(queries)
+    assert _application_locks(queries) == ["FOR KEY SHARE"]
 
 
 def test_a_rotation_between_authentication_and_save_gets_no_token(
@@ -171,3 +169,27 @@ def test_a_rotation_between_authentication_and_save_gets_no_token(
     assert response.headers["Content-Type"] == "application/json"
     assert "no-store" in response.headers["Cache-Control"]
     assert not AccessToken.objects.filter(application=application).exists()
+
+
+def test_a_current_secret_rotated_mid_request_still_gets_a_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rotated, not revoked: the checked secret is now the live previous
+    one, which still works."""
+    application = _rotated()
+    authenticate = PartnerOAuth2Validator.authenticate_client
+
+    def racing(self: PartnerOAuth2Validator, request: Any, *a: Any, **k: Any) -> bool:
+        passed = authenticate(self, request, *a, **k)
+        stored = PartnerApplication.objects.get(pk=application.pk)
+        stored.previous_client_secret = stored.client_secret
+        stored.client_secret = "made-up-newest-client-secret"
+        stored.save(update_fields=["client_secret", *SECRET_ROTATION_FIELDS])
+        return passed
+
+    monkeypatch.setattr(PartnerOAuth2Validator, "authenticate_client", racing)
+
+    response = _basic(application, NEW)
+
+    assert response.status_code == 200, response.content
+    assert AccessToken.objects.filter(application=application).count() == 1
