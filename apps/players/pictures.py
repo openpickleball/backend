@@ -48,7 +48,7 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import Storage, storages
 from django.db import transaction
 from django.utils import timezone
-from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageCms, UnidentifiedImageError
 
 from apps.accounts.locks import hold_active_account
 from apps.audit.models import AuditAction
@@ -115,7 +115,13 @@ class PictureTooLarge(PictureRefused):
 
 
 def process_upload(file: IO[bytes]) -> dict[int, bytes]:
-    """The stored WebP images of ``file``, by size, or ``PictureRefused``."""
+    """The stored WebP images of ``file``, by size, or ``PictureRefused``.
+
+    Shrinks first: after the header checks, a JPEG decodes at a reduced
+    scale, and the centered square is reduced band by band to at most
+    ``2 * max(SIZES)`` pixels before orientation, colour conversion, and
+    alpha work, so no full-size copy of the picture is ever made.
+    """
     data = file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
         raise PictureTooLarge
@@ -132,19 +138,87 @@ def process_upload(file: IO[bytes]) -> dict[int, bytes]:
                 # From the header, before any pixel loads.
                 if width < 1 or height < 1 or width * height > MAX_PIXELS:
                     raise PictureRefused
+                _draft(image)
                 image.load()
-                square = _square(_to_srgb(_upright(image)))
-                return {size: _encode(square, size) for size in SIZES}
+                profile = image.info.get("icc_profile")
+                turn = _ORIENTATION.get(image.getexif().get(_ORIENTATION_TAG, 1))
+                small = _reduced_square(image)
+            if turn is not None:
+                small = small.transpose(turn)
+            converted = _to_srgb(small, profile)
+            return {size: _encode(converted, size) for size in SIZES}
     except PictureRefused:
         raise
     except _DECODE_ERRORS:
         raise PictureRefused from None
 
 
-def _upright(image: Image.Image) -> Image.Image:
-    """``image`` as a viewer shows it, from its EXIF orientation."""
-    turned = ImageOps.exif_transpose(image)
-    return image if turned is None else turned
+# The largest side kept after shrinking: twice the largest stored size.
+_WORKING_SIDE: Final = 2 * max(SIZES)
+# Rows of the source reduced at a time, as a multiple of the factor.
+_BAND_ROWS: Final = 64
+_ORIENTATION_TAG: Final = 0x0112
+_ORIENTATION: Final = {
+    2: Image.Transpose.FLIP_LEFT_RIGHT,
+    3: Image.Transpose.ROTATE_180,
+    4: Image.Transpose.FLIP_TOP_BOTTOM,
+    5: Image.Transpose.TRANSPOSE,
+    6: Image.Transpose.ROTATE_270,
+    7: Image.Transpose.TRANSVERSE,
+    8: Image.Transpose.ROTATE_90,
+}
+
+
+def _draft(image: Image.Image) -> None:
+    """Ask a JPEG to decode at the smallest scale that keeps the square
+    at least ``_WORKING_SIDE`` pixels. Other formats ignore it."""
+    if image.format not in {"JPEG", "MPO"}:
+        return
+    width, height = image.size
+    side = min(width, height)
+    if side <= _WORKING_SIDE:
+        return
+    image.draft(
+        image.mode,
+        (-(-width * _WORKING_SIDE // side), -(-height * _WORKING_SIDE // side)),
+    )
+
+
+def _reduced_square(image: Image.Image) -> Image.Image:
+    """The centered square of the loaded ``image``, shrunk by a whole
+    factor to under ``2 * _WORKING_SIDE`` pixels, in an 8-bit mode.
+
+    Works on bands of rows, so only small copies are ever made.
+    """
+    width, height = image.size
+    side = min(width, height)
+    left = (width - side) // 2
+    top = (height - side) // 2
+    factor = max(1, side // _WORKING_SIDE)
+    out_side = -(-side // factor)
+    band = factor * _BAND_ROWS
+    result: Image.Image | None = None
+    for row in range(0, side, band):
+        rows = min(band, side - row)
+        piece = _eight_bit(image.crop((left, top + row, left + side, top + row + rows)))
+        if factor > 1:
+            piece = piece.reduce(factor)
+        if result is None:
+            result = Image.new(piece.mode, (out_side, out_side))
+        result.paste(piece, (0, row // factor))
+    if result is None:  # pragma: no cover - the header check makes side >= 1
+        raise PictureRefused
+    return result
+
+
+def _eight_bit(image: Image.Image) -> Image.Image:
+    """``image`` in L, LA, RGB, RGBA, or CMYK."""
+    if image.mode in {"L", "LA", "RGB", "RGBA", "CMYK"}:
+        return image
+    if image.mode.startswith("I"):
+        # 16-bit and integer greys: scale to 8 bits.
+        return image.point(lambda value: value / 256).convert("L")
+    return image.convert("RGBA" if _has_alpha(image) else "RGB")
 
 
 def _has_alpha(image: Image.Image) -> bool:
@@ -153,10 +227,9 @@ def _has_alpha(image: Image.Image) -> bool:
     )
 
 
-def _to_srgb(image: Image.Image) -> Image.Image:
-    """``image`` in RGB or RGBA, converted to sRGB from its ICC profile."""
+def _to_srgb(image: Image.Image, profile: bytes | None) -> Image.Image:
+    """``image`` in RGB or RGBA, converted to sRGB from its ICC ``profile``."""
     alpha = _has_alpha(image)
-    profile = image.info.get("icc_profile")
     if profile and image.mode in {"RGB", "RGBA", "CMYK"}:
         converted = _profile_to_srgb(image, profile)
         if converted is not None:
@@ -164,9 +237,6 @@ def _to_srgb(image: Image.Image) -> Image.Image:
                 converted.putalpha(image.getchannel("A"))
             return converted
         # A profile that does not fit the pixels: convert them plainly.
-    if image.mode == "I;16" or image.mode.startswith("I"):
-        # 16-bit and integer greys: scale to 8 bits before RGB.
-        image = image.point(lambda value: value / 256).convert("L")
     return image.convert("RGBA" if alpha else "RGB")
 
 
@@ -185,15 +255,6 @@ def _profile_to_srgb(image: Image.Image, profile: bytes) -> Image.Image | None:
     except (ImageCms.PyCMSError, OSError, TypeError, ValueError):
         return None
     return transform.apply(image.convert(source_mode))
-
-
-def _square(image: Image.Image) -> Image.Image:
-    """The centered square of ``image``."""
-    width, height = image.size
-    side = min(width, height)
-    left = (width - side) // 2
-    top = (height - side) // 2
-    return image.crop((left, top, left + side, top + side))
 
 
 def _encode(square: Image.Image, size: int) -> bytes:
