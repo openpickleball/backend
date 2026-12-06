@@ -1,11 +1,13 @@
 """The stable codes of every 409 the API returns (#470, ADR 0102).
 
 Every 409 under /api/v1/ carries one ``ConflictCode`` in
-``ErrorResponse.code``, never the generic ``conflict``, with its fixed
-message. A view raises ``Conflict(code, message)``; a service's own
-conflict exception carries a ``code`` that the view passes on. A match's
-``MatchStateError`` is ``match_status`` and a ``DuplicateMatchError``
-``duplicate_match`` (``config/api_errors.py``).
+``ErrorResponse.code``, with its fixed message. A view raises
+``Conflict(code, message)``; a service's own conflict exception carries
+a ``code`` that the view passes on. The two codes that existed before
+are kept stable: a match's ``MatchStateError`` is ``conflict`` and a
+``DuplicateMatchError`` ``duplicate_match`` (``config/api_errors.py``).
+``conflict`` is for ``MatchStateError`` only; every other 409 has its
+own code.
 
 Each operation that declares a 409 documents its codes with
 ``conflict_responses()`` in its ``openapi_extra``: an ``x-error-codes``
@@ -53,7 +55,8 @@ class ConflictCode(StrEnum):
     SCOPE_SET_HELD = "scope_set_held"
     NOT_ORGANIZER_ADMIN = "not_organizer_admin"
     ORGANIZER_CHANGED = "organizer_changed"
-    MATCH_STATUS = "match_status"
+    # Only a match's MatchStateError, whose code it was before ADR 0102.
+    CONFLICT = "conflict"
     DUPLICATE_MATCH = "duplicate_match"
 
 
@@ -106,7 +109,7 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
     ConflictCode.ORGANIZER_CHANGED: (
         "the application's Organizer changed while you asked; try again."
     ),
-    ConflictCode.MATCH_STATUS: (
+    ConflictCode.CONFLICT: (
         "the match's status does not allow this change. It never says which status."
     ),
     ConflictCode.DUPLICATE_MATCH: (

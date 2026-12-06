@@ -126,4 +126,4 @@ def test_participant_state_error_is_still_409(
     )
 
     assert response.status_code == 409
-    assert response.json()["code"] == "match_status"
+    assert response.json()["code"] == "conflict"

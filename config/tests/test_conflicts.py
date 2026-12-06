@@ -1,7 +1,7 @@
 """Stable codes for every 409 (#470, ADR 0102).
 
-Every 409 under /api/v1/ carries a code from ``ConflictCode``, never the
-generic ``conflict``, with its fixed message unchanged. Each operation
+Every 409 under /api/v1/ carries a code from ``ConflictCode`` (``conflict``
+only for a match's ``MatchStateError``), with its fixed message unchanged. Each operation
 documents its 409's codes as ``x-error-codes``, and building the
 document refuses a 409 without known codes, codes without a 409, and a
 409 with another schema.
@@ -50,7 +50,6 @@ def test_every_code_has_a_one_line_description() -> None:
         assert description.strip() == description, code
         assert "\n" not in description, code
         assert description.endswith("."), code
-    assert "conflict" not in {code.value for code in ConflictCode}
 
 
 def test_a_conflict_answers_409_with_its_code_and_message() -> None:
@@ -103,12 +102,12 @@ def test_the_409_documents_each_code_after_its_own_description() -> None:
 def test_the_helper_merges_with_other_extras() -> None:
     extra = {"responses": {403: {"description": "Made-up 403."}}, "tags": ["x"]}
 
-    merged = conflict_responses(ConflictCode.MATCH_STATUS, extra=extra)
+    merged = conflict_responses(ConflictCode.CONFLICT, extra=extra)
 
     assert merged == {
         "responses": {
             403: {"description": "Made-up 403."},
-            409: {"x-error-codes": ["match_status"]},
+            409: {"x-error-codes": ["conflict"]},
         },
         "tags": ["x"],
     }

@@ -113,7 +113,7 @@ def test_withdrawing_without_an_open_dispute_is_a_409(
     response = _withdraw(signed_in(players[0].account), confirmed.public_code)
 
     assert response.status_code == 409
-    assert response.json()["code"] == "match_status"
+    assert response.json()["code"] == "conflict"
     assert _status(confirmed) == MatchStatus.CONFIRMED
 
 
@@ -193,7 +193,7 @@ def test_correcting_a_confirmed_match_is_a_409(
     )
 
     assert response.status_code == 409
-    assert response.json()["code"] == "match_status"
+    assert response.json()["code"] == "conflict"
     assert _status(confirmed) == MatchStatus.CONFIRMED
 
 

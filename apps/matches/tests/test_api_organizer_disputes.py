@@ -268,7 +268,7 @@ def test_a_match_that_is_not_disputed_is_a_409(
     response = _resolve(signed_in(_member(event)), match.public_code, "voided")
 
     assert response.status_code == 409
-    assert response.json()["code"] == "match_status"
+    assert response.json()["code"] == "conflict"
     assert _status(match) == MatchStatus.CONFIRMED
 
 
@@ -443,7 +443,7 @@ def test_correcting_a_match_that_is_not_disputed_is_a_409(
     )
 
     assert response.status_code == 409
-    assert response.json()["code"] == "match_status"
+    assert response.json()["code"] == "conflict"
     assert _status(match) == MatchStatus.CONFIRMED
 
 
@@ -557,7 +557,7 @@ def test_a_dispute_settled_during_the_correction_is_a_409(
     )
 
     assert response.status_code == 409
-    assert response.json()["code"] == "match_status"
+    assert response.json()["code"] == "conflict"
     assert Match.objects.count() == count
     # The stand-in resolve ran inside the view's transaction, so the 409
     # rolled it back too.

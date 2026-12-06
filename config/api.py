@@ -83,7 +83,7 @@ which returns 401, a `DuplicateMatchError`, which returns 409, a
 returns 403 `mfa_required` (ADR 0043), a `config.auth.AgreementsRequired`,
 which returns 403 `agreements_required` (ADR 0082), and a
 `MatchStateError`, which
-returns 409 `match_status`) come back as `ErrorResponse` (see `config/api_errors.py`).
+returns 409 `conflict`) come back as `ErrorResponse` (see `config/api_errors.py`).
 Every 409 carries a stable code from `config.conflicts.ConflictCode`
 (ADR 0102): an operation that declares a 409 names its codes with
 `openapi_extra=conflict_responses(...)`, and building the document

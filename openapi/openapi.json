@@ -9024,10 +9024,10 @@
                 }
               }
             },
-            "description": "Conflict. Code `duplicate_match`: the match repeats one already recorded, or its external ID does. Code `match_status`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `duplicate_match`: the match repeats one already recorded, or its external ID does. Code `conflict`: the match's status does not allow this change. It never says which status.",
             "x-error-codes": [
               "duplicate_match",
-              "match_status"
+              "conflict"
             ]
           },
           "422": {
@@ -9258,9 +9258,9 @@
                 }
               }
             },
-            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
             "x-error-codes": [
-              "match_status"
+              "conflict"
             ]
           },
           "422": {
@@ -9391,9 +9391,9 @@
                 }
               }
             },
-            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
             "x-error-codes": [
-              "match_status",
+              "conflict",
               "duplicate_match"
             ]
           },
@@ -9515,9 +9515,9 @@
                 }
               }
             },
-            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
             "x-error-codes": [
-              "match_status"
+              "conflict"
             ]
           },
           "422": {
@@ -9648,9 +9648,9 @@
                 }
               }
             },
-            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
             "x-error-codes": [
-              "match_status",
+              "conflict",
               "duplicate_match"
             ]
           },
@@ -9782,9 +9782,9 @@
                 }
               }
             },
-            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
             "x-error-codes": [
-              "match_status"
+              "conflict"
             ]
           },
           "422": {
@@ -9905,9 +9905,9 @@
                 }
               }
             },
-            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
             "x-error-codes": [
-              "match_status"
+              "conflict"
             ]
           },
           "422": {
@@ -10028,9 +10028,9 @@
                 }
               }
             },
-            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
             "x-error-codes": [
-              "match_status"
+              "conflict"
             ]
           },
           "422": {
@@ -15650,9 +15650,9 @@
                 }
               }
             },
-            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
             "x-error-codes": [
-              "match_status"
+              "conflict"
             ]
           },
           "422": {
@@ -15919,9 +15919,9 @@
                 }
               }
             },
-            "description": "Conflict. Code `match_status`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
             "x-error-codes": [
-              "match_status",
+              "conflict",
               "duplicate_match"
             ]
           },

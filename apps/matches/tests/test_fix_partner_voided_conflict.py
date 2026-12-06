@@ -68,7 +68,7 @@ def test_a_delete_with_a_reason_on_a_voided_match_is_409(scene: Scene) -> None:
     response = _delete(match.public_code, scene.token(), body={"reason": REASON})
 
     assert response.status_code == 409
-    assert response.json()["code"] == "match_status"
+    assert response.json()["code"] == "conflict"
 
 
 @pytest.mark.parametrize(
@@ -89,6 +89,6 @@ def test_a_patch_on_a_voided_match_is_409(
     response = _patch(match.public_code, _correction(scene, **overrides), scene.token())
 
     assert response.status_code == 409, response.content
-    assert response.json()["code"] == "match_status"
+    assert response.json()["code"] == "conflict"
     assert Match.objects.count() == count
     assert Match.objects.get(pk=match.pk).status == MatchStatus.VOIDED

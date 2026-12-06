@@ -39,7 +39,7 @@ A `MatchPermissionDenied` returns 403 with code "forbidden", fixed text,
 and no items. It never says which rule failed.
 
 A `MatchActionDenied` returns 403 with code "forbidden", fixed text, and
-no items. A `MatchStateError` returns 409 with code "match_status"
+no items. A `MatchStateError` returns 409 with code "conflict"
 (its `code`, the same for every status), fixed text, and no items.
 Neither says which rule or state refused the change.
 

@@ -308,7 +308,7 @@ def test_a_voided_match_gets_409(scene: Scene) -> None:
     patched = _patch(match.public_code, _correction(scene), raw)
 
     assert response.status_code == 409
-    assert response.json()["code"] == "match_status"
+    assert response.json()["code"] == "conflict"
     assert patched.status_code == 409
     assert len(_audits(match, AuditAction.MATCH_VOID)) == 1
 
@@ -393,9 +393,9 @@ def test_a_disputed_match_of_an_organizer_in_its_trial_gets_409(
     corrected = _patch(match.public_code, _correction(trial, **body), raw)
 
     assert voided.status_code == 409
-    assert voided.json()["code"] == "match_status"
+    assert voided.json()["code"] == "conflict"
     assert corrected.status_code == 409
-    assert corrected.json()["code"] == "match_status"
+    assert corrected.json()["code"] == "conflict"
     assert _status(match) == MatchStatus.DISPUTED
 
 
@@ -411,9 +411,9 @@ def test_a_disputed_trial_match_after_the_trial_ended_gets_409() -> None:
     corrected = _patch(match.public_code, _correction(trial, reason=REASON), raw)
 
     assert voided.status_code == 409
-    assert voided.json()["code"] == "match_status"
+    assert voided.json()["code"] == "conflict"
     assert corrected.status_code == 409
-    assert corrected.json()["code"] == "match_status"
+    assert corrected.json()["code"] == "conflict"
     assert _status(match) == MatchStatus.DISPUTED
     assert AuditEvent.objects.count() == events
 

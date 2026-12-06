@@ -364,7 +364,7 @@ _SUBMIT_RESPONSES = {201: MatchOut, 403: ErrorResponse, 409: ErrorResponse}
     response=_SUBMIT_RESPONSES,
     operation_id="create_match",
     openapi_extra=conflict_responses(
-        ConflictCode.DUPLICATE_MATCH, ConflictCode.MATCH_STATUS
+        ConflictCode.DUPLICATE_MATCH, ConflictCode.CONFLICT
     ),
 )
 def create_match(request: HttpRequest, payload: MatchCreateIn) -> Status[MatchOut]:
@@ -441,11 +441,11 @@ _CHANGE_OPENAPI = {
 }
 
 
-# The 409 codes (ADR 0102): a state change refuses with ``match_status``;
+# The 409 codes (ADR 0102): a state change refuses with ``conflict``;
 # a correction may also repeat another match (``duplicate_match``).
-_STATE_OPENAPI = conflict_responses(ConflictCode.MATCH_STATUS, extra=_CHANGE_OPENAPI)
+_STATE_OPENAPI = conflict_responses(ConflictCode.CONFLICT, extra=_CHANGE_OPENAPI)
 _CORRECTION_OPENAPI = conflict_responses(
-    ConflictCode.MATCH_STATUS, ConflictCode.DUPLICATE_MATCH, extra=_CHANGE_OPENAPI
+    ConflictCode.CONFLICT, ConflictCode.DUPLICATE_MATCH, extra=_CHANGE_OPENAPI
 )
 
 
@@ -1301,7 +1301,7 @@ _PARTNER_CHANGE_RESPONSES = {
     throttle=partner_throttle,
     operation_id="update_partner_match",
     openapi_extra=conflict_responses(
-        ConflictCode.MATCH_STATUS, ConflictCode.DUPLICATE_MATCH
+        ConflictCode.CONFLICT, ConflictCode.DUPLICATE_MATCH
     ),
 )
 def update_partner_match(
@@ -1411,7 +1411,7 @@ def update_partner_match(
     auth=PartnerAuth(scopes=[Scope.MATCHES_WRITE]),
     throttle=partner_throttle,
     operation_id="void_partner_match",
-    openapi_extra=conflict_responses(ConflictCode.MATCH_STATUS),
+    openapi_extra=conflict_responses(ConflictCode.CONFLICT),
 )
 def void_partner_match(
     request: HttpRequest,
