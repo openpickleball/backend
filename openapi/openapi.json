@@ -4167,7 +4167,7 @@
         "type": "object"
       },
       "OrganizerVerificationFormOut": {
-        "description": "The open request's form as it stands now (#470). The field names\nare ``OrganizerVerificationRequestIn``'s, so the app can send it back\nwith ``update_organizer_verification_request``. ``website`` is empty\nwhen there is none, and ``clubs`` holds the named Clubs' OPEN Codes.\n``events_per_month``, ``matches_per_month``, and ``submission_method``\nare null only on a request stored without them (none made through\nthis API).",
+        "description": "The open request's form as it stands now (#470). The field names\nare ``OrganizerVerificationRequestIn``'s, so the app can send it back\nwith ``update_organizer_verification_request``. ``website`` is empty\nwhen there is none, and ``clubs`` holds the OPEN Codes of the named\nClubs that exist now, in the order given (a Club deleted since is\nleft out, so the form sent back unchanged passes the Club check).\n``events_per_month``, ``matches_per_month``, and ``submission_method``\nare null only on a request stored without them (none made through\nthis API).",
         "properties": {
           "attests_honest_results": {
             "title": "Attests Honest Results",

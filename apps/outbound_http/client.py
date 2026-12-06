@@ -199,8 +199,31 @@ class OutboundResponse:
     body: bytes
 
 
+# Set only by ``refusals_unlogged``: a caller that parses a URL to show it,
+# and sends nothing, keeps every check but not the refusal warning.
+_REFUSALS_UNLOGGED: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "outbound_http_refusals_unlogged", default=False
+)
+
+
+@contextlib.contextmanager
+def refusals_unlogged() -> Iterator[None]:
+    """Leave out the refusal warning for ``validate_url`` calls inside.
+
+    For a pure parse that sends nothing, such as an API read showing the
+    host a check would use (#470). Every check still runs and still
+    raises; only the log line is left out. Never wrap ``request`` in it.
+    """
+    token = _REFUSALS_UNLOGGED.set(True)
+    try:
+        yield
+    finally:
+        _REFUSALS_UNLOGGED.reset(token)
+
+
 def _refuse(reason: RefusalReason) -> DestinationRefused:
-    logger.warning("Outbound request refused: %s.", reason)
+    if not _REFUSALS_UNLOGGED.get():
+        logger.warning("Outbound request refused: %s.", reason)
     return DestinationRefused(reason)
 
 

@@ -122,7 +122,7 @@ from apps.clubs.verification_checks import (
     WELL_KNOWN_PATH,
     expected_value,
     queue_checks,
-    website_domain,
+    website_host,
 )
 from apps.clubs.verification_questions import answer_by
 from apps.matches.api import request_account
@@ -697,6 +697,15 @@ def _form_out(
     fields: never ``statement``, ``listing_results``,
     ``accepted_evidence_level``, the requesting Account, or a row id."""
     method = verification.submission_method
+    stored = _strings(verification.club_codes)
+    # Only Clubs that exist now, in the stored order, so the form sent
+    # back unchanged passes the unknown Club check (#470). The stored
+    # codes stay for moderators.
+    existing = set(
+        Club.objects.filter(public_code__in=stored).values_list(
+            "public_code", flat=True
+        )
+    )
     return OrganizerVerificationFormOut(
         website=verification.website,
         event_links=_strings(verification.event_links),
@@ -704,7 +713,7 @@ def _form_out(
         matches_per_month=verification.matches_per_month,
         submission_method=SubmissionMethod(method) if method else None,
         platform_name=verification.platform_name,
-        clubs=_strings(verification.club_codes),
+        clubs=[code for code in stored if code in existing],
         note=verification.note,
         attests_honest_results=verification.attests_honest_results,
         attests_no_players_under_13=verification.attests_no_players_under_13,
@@ -723,8 +732,8 @@ def _checks_out(
         created_at=verification.created_at,
         form=_form_out(verification),
         has_website=bool(verification.website),
-        # Parsing only: website_domain resolves no name.
-        website_host=website_domain(verification.website),
+        # Parsing only: it resolves no name and logs no refusal.
+        website_host=website_host(verification.website),
         domain_token=verification.domain_token,
         dns_record_name=DNS_RECORD_NAME,
         well_known_path=WELL_KNOWN_PATH,
