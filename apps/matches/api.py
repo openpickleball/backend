@@ -908,7 +908,9 @@ def list_my_matches(
 
     Each match carries rating_change: the change it made to your rating in
     singles for a singles match and in overall doubles for every doubles
-    match (plain, mixed, men's, or women's), exactly the delta your rating
+    match (plain, mixed, men's, or women's; overall doubles is the official
+    rating, and the mixed, men's, and women's values are category stats),
+    exactly the delta your rating
     history shows for this match in that format, with the rating's
     provisional label and the demonstration
     label. Every rating is a demonstration rating while the engine is a

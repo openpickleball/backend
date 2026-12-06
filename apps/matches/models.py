@@ -329,12 +329,11 @@ class RatingFormat(models.TextChoices):
     DOUBLES_WOMEN = "doubles_women", "Women's doubles"
 
 
-# Not a model field, so it needs no migration.
+# ADR 0103. Not a model field, so it needs no migration.
 class OfficialRatingFormat(models.TextChoices):
-    """The two official OPEN ratings: singles and overall doubles (ADR 0103).
+    """The two official OPEN ratings: singles and overall doubles.
 
-    The other rating formats, mixed, men's, and women's doubles, are
-    category stats, not official OPEN ratings, and have no ranking.
+    Mixed, men's, and women's doubles are category stats.
     """
 
     SINGLES = "singles", "Singles"

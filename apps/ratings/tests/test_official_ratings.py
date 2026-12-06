@@ -257,7 +257,15 @@ def test_every_rating_item_requires_official(
     assert "official" in schema["required"]
     official = schema["properties"]["official"]
     assert official["type"] == "boolean"
-    assert "category stats" in official["description"]
+    assert "category stat" in official["description"]
+
+
+def test_the_partner_history_item_says_official_is_always_true(
+    document: dict[str, Any],
+) -> None:
+    schema = document["components"]["schemas"]["PartnerRatingHistoryItemOut"]
+
+    assert schema["properties"]["official"]["description"].startswith("Always true")
 
 
 def test_rankings_take_only_the_official_formats(document: dict[str, Any]) -> None:

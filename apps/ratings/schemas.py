@@ -147,12 +147,18 @@ _OFFICIAL = (
     "official OPEN ratings, and have no ranking. Show them as stats, apart "
     "from the official ratings."
 )
+# A partner gets only singles and doubles (``SHARED_KEYS``, ADR 0086), so
+# every item it gets is official.
+_PARTNER_OFFICIAL = (
+    "Always true: a partner gets only the two official OPEN ratings, singles "
+    "and doubles, never a mixed, men's, or women's doubles category stat."
+)
 _PLAY_DETAIL_SHOWN = (
     "The player sees it on their own ratings, except in a preview with "
     "view_as, which answers as anyone else. Anyone else sees it only on the "
-    "singles and doubles ratings, and gets null on mixed, men's, and women's "
-    "doubles, whose counts and dates could be tied to matches and name the "
-    "other players' gender divisions."
+    "singles and doubles ratings, and gets null on the mixed, men's, and "
+    "women's doubles category stats, whose counts and dates could be tied to "
+    "matches and name the other players' gender divisions."
 )
 _MATCHES_PLAYED = (
     "How many matches the rating rests on: the confirmed matches the engine "
@@ -412,9 +418,9 @@ class PartnerRatingResultOut(Schema):
         description=(
             "The player's singles and doubles ratings keyed by rating format. "
             "Only the formats the player has a rating in appear; empty when "
-            "none or when not found. A mixed, men's, or women's doubles "
-            "rating is never shown: it would name the player's gender "
-            "division."
+            "none or when not found. Both are official OPEN ratings, so each "
+            "has official true. A mixed, men's, or women's doubles category "
+            "stat is never shown: it would name the player's gender division."
         )
     )
 
@@ -451,7 +457,7 @@ class PartnerRatingHistoryItemOut(Schema):
     established: bool = Field(description=_ESTABLISHED)
     spec_version: str = Field(description=_SPEC_VERSION)
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
-    official: bool = Field(description=_OFFICIAL)
+    official: bool = Field(description=_PARTNER_OFFICIAL)
     recorded_at: datetime = Field(description="When the change was recorded.")
     delta: float | None = Field(
         description=(

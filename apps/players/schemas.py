@@ -166,7 +166,12 @@ _NAME_FORMAT = (
 
 
 class PrivacyIn(Schema):
-    """Privacy settings to change. Only the settings sent change."""
+    """Privacy settings to change. Only the settings sent change.
+
+    division_ranking_visibility is no longer offered, since the men's and
+    women's doubles rankings are gone: sending it is refused as an unknown
+    field.
+    """
 
     model_config = ConfigDict(extra="forbid")
 

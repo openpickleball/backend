@@ -352,8 +352,8 @@ def list_player_rating_history(
 def _shown_formats(player: Player, viewer: "_User") -> dict[str, object]:
     """A filter on ``rating_format`` for the formats ``viewer`` may see.
 
-    The player sees every format. A rating in a doubles category names the
-    player's gender division (ADR 0024), so another Account sees those
+    The player sees every format. A category stat (a value in a doubles
+    category) names the player's gender division (ADR 0024), so another Account sees those
     formats only while the player's ``gender_division_visibility`` shows it
     the division; otherwise only ``SHARED_KEYS``. The filter runs in SQL,
     so a history page's count never counts a hidden row. No age is read.
@@ -551,8 +551,8 @@ def list_rankings(request: HttpRequest, query: Query[RankingQuery]) -> RankingOu
     """The established ratings in one official rating, best first.
 
     Only the two official OPEN ratings, singles and doubles, have rankings.
-    Mixed, men's, and women's doubles are category stats and have none: a
-    request for one gets 422. Optionally only players in one region, or one
+    Mixed, men's, and women's doubles are category stats and have none:
+    rating_format mixed_doubles, doubles_men, or doubles_women gets 422. Optionally only players in one region, or one
     city in a region, who show their city and region to signed-in players.
     A player appears only while their Account is active, they have not left
     rankings (privacy ranking_visibility, and area_ranking_visibility for an
@@ -718,8 +718,9 @@ def lookup_partner_ratings(
     event. The reliability rules for players with only self-reported matches
     will tighten later, so their reliability may drop. Every rating is a
     demonstration rating while the engine is a demonstration package. Only
-    the singles and doubles ratings are shown: a mixed, men's, or women's
-    doubles rating would name the player's gender division.
+    the singles and doubles ratings are shown, the two official OPEN
+    ratings: a mixed, men's, or women's doubles category stat would name the
+    player's gender division.
 
     A 422 refuses no values, more than 100, platform player IDs without
     an organizer, and an organizer that is unknown or does not own or
@@ -773,9 +774,9 @@ def lookup_partner_ratings_by_body(
     matches from an organized event. The reliability rules for players with
     only self-reported matches will tighten later, so their reliability may
     drop. Every rating is a demonstration rating while the engine is a
-    demonstration package. Only the singles and doubles ratings are shown: a
-    mixed, men's, or women's doubles rating would name the player's gender
-    division.
+    demonstration package. Only the singles and doubles ratings are shown,
+    the two official OPEN ratings: a mixed, men's, or women's doubles
+    category stat would name the player's gender division.
 
     A 422 refuses no values, more than 100 (before any value is read),
     platform player IDs without an organizer, and an organizer that is
@@ -818,8 +819,9 @@ def get_partner_player_ratings(
     event. The reliability rules for players with only self-reported matches
     will tighten later, so their reliability may drop. Every rating is a
     demonstration rating while the engine is a demonstration package. Only
-    the singles and doubles ratings are shown: a mixed, men's, or women's
-    doubles rating would name the player's gender division. A player OPEN
+    the singles and doubles ratings are shown, the two official OPEN
+    ratings: a mixed, men's, or women's doubles category stat would name the
+    player's gender division. A player OPEN
     does not share with partners gets the same 404 as an unknown or
     malformed code.
     """

@@ -556,7 +556,7 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     ``city_region_visibility``, ``ranking_visibility``, and
     ``gender_division_visibility`` cannot be widened while the player is
     13 to 17 (``update_privacy``). The two
-    ranking settings (#322, ADR 0077) are read only by
+    ranking settings (#322, ADR 0077, ADR 0103) are read only by
     ``apps.ratings.rankings.ranking_candidates``; the deprecated
     ``division_ranking_visibility`` is read by nothing (ADR 0103).
     """
@@ -623,7 +623,7 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         error_messages=_CHOICE_MESSAGES,
     )
     # The gender division and the age group on the profile (issue #404).
-    # The gender division setting also covers the doubles category ratings
+    # The gender division setting also covers the doubles category stats
     # another Account sees (ADR 0097), so a player aged 13 to 17 cannot
     # widen it (``update_privacy``, PR #487); the age group is an ordinary
     # setting. Their model default is private, so a row made outside

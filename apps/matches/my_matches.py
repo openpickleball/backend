@@ -49,8 +49,8 @@ class MyMatchOut(MatchOut):
             "live update of your rating in that format names it: not applied "
             "yet, or rated only by a replay of the ledger, whose changes name "
             "no match. A doubles match whose live update changed your mixed, "
-            "men's, or women's doubles rating but names no change in overall "
-            "doubles shows null too."
+            "men's, or women's doubles category stat but names no change in "
+            "overall doubles shows null too."
         )
     )
 
