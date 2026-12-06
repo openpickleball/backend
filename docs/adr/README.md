@@ -157,3 +157,4 @@ Add each record here when it merges.
 - [0108. A cache for the rating lookup, keyed by viewer class and cleared after commit](0108-rating-lookup-cache.md) (issue #54)
 - [0110. Three reliability levels, sent with every rating](0110-reliability-levels.md) (issue #488)
 - [0111. SLSA provenance for release assets, with the generator called by tag](0111-slsa-provenance-for-release-assets.md) (issue #399)
+- [0112. A coarse public status page, and detailed monitoring for maintainers only](0112-public-status-page-and-internal-monitoring.md) (issue #139)
