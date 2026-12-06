@@ -35,7 +35,7 @@ from django.http import Http404, HttpRequest
 from ninja import Router, Status
 from ninja.errors import HttpError
 
-from apps.clubs import club_self_service
+from apps.clubs import club_self_service, self_service
 from apps.clubs.api import INVITE_SENT_MESSAGE, _mfa_admin
 from apps.clubs.models import Club
 from apps.clubs.schemas import (
@@ -49,12 +49,13 @@ from apps.clubs.schemas import (
     ClubOut,
     ClubUpdateIn,
 )
-from apps.clubs.self_service import AddressNotVerified, Conflict, NotFound
+from apps.clubs.self_service import AddressNotVerified, NotFound
 from apps.matches.api import request_account
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import account_auth, require_step_up
+from config.conflicts import Conflict, ConflictCode, conflict_responses
 from config.throttling import (
     DAY,
     FixedWindowThrottle,
@@ -104,6 +105,7 @@ def _club_id(code: str) -> int:
     "",
     response={201: ClubOut, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="create_club",
+    openapi_extra=conflict_responses(ConflictCode.CREATE_LIMIT),
 )
 def create_club(request: HttpRequest, payload: ClubCreateIn) -> Status[ClubOut]:
     """Create a Club, with you as its only admin.
@@ -121,8 +123,8 @@ def create_club(request: HttpRequest, payload: ClubCreateIn) -> Status[ClubOut]:
         )
     except AddressNotVerified as error:
         raise HttpError(403, str(error)) from None
-    except Conflict as error:
-        raise HttpError(409, str(error)) from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     except NotFound:
         raise Http404 from None
     except DjangoValidationError as error:
@@ -134,6 +136,7 @@ def create_club(request: HttpRequest, payload: ClubCreateIn) -> Status[ClubOut]:
     "/invites/accept",
     response={200: ClubOut, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="accept_club_invite",
+    openapi_extra=conflict_responses(ConflictCode.ALREADY_ADMIN),
 )
 def accept_club_invite(request: HttpRequest, payload: ClubInviteAcceptIn) -> ClubOut:
     """Accept an invite to be a Club admin, with the key from its email.
@@ -149,8 +152,8 @@ def accept_club_invite(request: HttpRequest, payload: ClubInviteAcceptIn) -> Clu
         role = club_self_service.accept_club_invite(payload.key, actor=account)
     except NotFound:
         raise Http404 from None
-    except Conflict as error:
-        raise HttpError(409, str(error)) from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     return _club_out(role.club_id)
 
 
@@ -171,6 +174,7 @@ def get_club(request: HttpRequest, code: ClubCode) -> ClubOut:
     "/{code}",
     response={200: ClubOut, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="update_club",
+    openapi_extra=conflict_responses(ConflictCode.NAME_LOCKED),
 )
 def update_club(request: HttpRequest, code: ClubCode, payload: ClubUpdateIn) -> ClubOut:
     """Change the Club's name, city, or region. For a Club admin with MFA.
@@ -192,8 +196,8 @@ def update_club(request: HttpRequest, code: ClubCode, payload: ClubUpdateIn) -> 
         )
     except NotFound:
         raise Http404 from None
-    except Conflict as error:
-        raise HttpError(409, str(error)) from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     except DjangoValidationError as error:
         raise model_validation_error(error) from None
     return _club_out(club_id)
@@ -208,6 +212,7 @@ def update_club(request: HttpRequest, code: ClubCode, payload: ClubUpdateIn) -> 
         409: ErrorResponse,
     },
     operation_id="invite_club_admin",
+    openapi_extra=conflict_responses(ConflictCode.OPEN_INVITES_LIMIT),
     throttle=ClubInviteThrottle("club_invite"),
 )
 def invite_club_admin(
@@ -237,8 +242,8 @@ def invite_club_admin(
         club_self_service.invite_admin(club_id, actor=account, email=payload.email)
     except NotFound:
         raise Http404 from None
-    except Conflict as error:
-        raise HttpError(409, str(error)) from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     return Status(202, ClubInviteSentOut(message=INVITE_SENT_MESSAGE))
 
 
@@ -271,6 +276,7 @@ def list_club_admins(request: HttpRequest, code: ClubCode) -> list[ClubAdminOut]
     "/{code}/admins/{player}",
     response={204: None, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="remove_club_admin",
+    openapi_extra=conflict_responses(ConflictCode.LAST_ADMIN),
 )
 def remove_club_admin(
     request: HttpRequest, code: ClubCode, player: PlayerCode
@@ -294,8 +300,8 @@ def remove_club_admin(
         club_self_service.remove_admin(club_id, player, actor=account)
     except NotFound:
         raise Http404 from None
-    except Conflict as error:
-        raise HttpError(409, str(error)) from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     return Status(204, None)
 
 
@@ -338,6 +344,7 @@ def list_club_organizer_grants(
         409: ErrorResponse,
     },
     operation_id="grant_club_organizer",
+    openapi_extra=conflict_responses(ConflictCode.ALREADY_GRANTED),
 )
 def grant_club_organizer(
     request: HttpRequest, code: ClubCode, payload: ClubOrganizerGrantIn
@@ -364,8 +371,8 @@ def grant_club_organizer(
         )
     except NotFound:
         raise Http404 from None
-    except Conflict as error:
-        raise HttpError(409, str(error)) from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     return Status(
         201,
         ClubOrganizerGrantOut(

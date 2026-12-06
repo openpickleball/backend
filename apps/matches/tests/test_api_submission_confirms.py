@@ -176,6 +176,7 @@ def test_failed_confirmation_rolls_back_the_match(
     response = submit(players[0], players[:2], players[2:])
 
     assert response.status_code == 409
+    assert response.json()["code"] == "conflict"
     assert not Match.objects.exists()
     assert not MatchConfirmation.objects.exists()
 

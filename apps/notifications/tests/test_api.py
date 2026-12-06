@@ -275,6 +275,7 @@ def test_without_a_key_push_is_off() -> None:
     assert _get(session, CONFIG).json() == {"enabled": False, "public_key": None}
     response = _register(session)
     assert response.status_code == 409
+    assert response.json()["code"] == "push_off"
     assert response.json()["message"] == "Push notifications are off."
     assert not PushSubscription.objects.exists()
 

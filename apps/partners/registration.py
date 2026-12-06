@@ -85,6 +85,7 @@ from apps.partners.approval import clear_pending_first_approval
 from apps.partners.models import REQUEST_FIELDS, PartnerApplication
 from apps.partners.scopes import SCOPE_SETS, ScopeSet
 from apps.public_ids.codes import CodeType, normalize
+from config.conflicts import ConflictCode
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -161,7 +162,11 @@ class NotFound(LookupError):
 
 class Conflict(ValueError):
     """The application's state refuses the change (the API's 409). Fixed
-    text."""
+    text, and a stable ``code`` (ADR 0102)."""
+
+    def __init__(self, code: ConflictCode, message: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class InvalidOrganizer(ValueError):
@@ -228,7 +233,7 @@ def register_application(
             user_id=account.pk, revoked_at__isnull=True
         ).count()
         if live >= settings.PARTNER_APPLICATIONS_PER_ACCOUNT:
-            raise Conflict(LIMIT_MESSAGE)
+            raise Conflict(ConflictCode.CREATE_LIMIT, LIMIT_MESSAGE)
         secret = generate_client_secret()
         application = PartnerApplication(
             name=registration.name,
@@ -319,17 +324,17 @@ def request_production_access(
         if locked is None:
             raise NotFound
         if locked.organizer_id != organizer_id:
-            raise Conflict(ORGANIZER_CHANGED)
+            raise Conflict(ConflictCode.ORGANIZER_CHANGED, ORGANIZER_CHANGED)
         if locked.revoked_at is not None:
-            raise Conflict(REVOKED_MESSAGE)
+            raise Conflict(ConflictCode.APPLICATION_REVOKED, REVOKED_MESSAGE)
         if locked.suspended_at is not None:
-            raise Conflict(SUSPENDED_MESSAGE)
+            raise Conflict(ConflictCode.APPLICATION_SUSPENDED, SUSPENDED_MESSAGE)
         if organizer_id is not None and not _is_admin(actor.pk, organizer_id):
             # The owner still administers its owning Organizer (#430).
-            raise Conflict(NOT_ORGANIZER_ADMIN)
+            raise Conflict(ConflictCode.NOT_ORGANIZER_ADMIN, NOT_ORGANIZER_ADMIN)
         wanted = _wanted_scope_set(locked, requested_scope_set)
         if locked.approved_at is not None and locked.scope_set == wanted:
-            raise Conflict(ALREADY_HELD)
+            raise Conflict(ConflictCode.SCOPE_SET_HELD, ALREADY_HELD)
         if (
             locked.production_requested_at is not None
             and locked.requested_scope_set == wanted

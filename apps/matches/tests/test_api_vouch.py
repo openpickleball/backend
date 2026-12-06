@@ -180,6 +180,7 @@ def test_a_match_with_no_hold_gets_409(confirmed: Match, players: list[Player]) 
     response = _vouch(players[0].account, confirmed.public_code)
 
     assert response.status_code == 409
+    assert response.json()["code"] == "conflict"
 
 
 # Refused actors get the unknown-code 404 (AC 3).

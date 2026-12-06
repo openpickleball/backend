@@ -87,6 +87,7 @@ from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.players.models import Player
 from apps.players.sharing import shares_with_partners
 from apps.public_ids.codes import CodeType, normalize
+from config.conflicts import ConflictCode
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -147,6 +148,11 @@ class LinkWriteFailed(RuntimeError):
 
 
 class Conflict(Exception):
+    """The Organizer already links this platform player ID or this Player
+    for the application (the API's 409). Fixed text."""
+
+    code = ConflictCode.LINK_EXISTS
+
     def __init__(self) -> None:
         super().__init__(CONFLICT_MESSAGE)
 

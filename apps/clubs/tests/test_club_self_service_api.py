@@ -183,6 +183,7 @@ def test_create_past_the_limit_is_409(settings: Any) -> None:
     response = _send(account, "post", BASE, {"name": "Two"})
 
     assert response.status_code == 409
+    assert response.json()["code"] == "create_limit"
     assert Club.objects.count() == 1
 
 
@@ -459,6 +460,7 @@ def test_open_invites_past_the_cap_are_409(settings: Any) -> None:
     response = _send(admin, "post", path, {"email": "b@example.com"})
 
     assert response.status_code == 409
+    assert response.json()["code"] == "open_invites_limit"
     assert response.json()["message"] == (
         "This club has too many open invites. Wait until some are accepted or expire."
     )
@@ -531,6 +533,7 @@ def test_accept_by_an_admin_is_409_and_uses_the_invite() -> None:
     response = _send(invitee, "post", f"{BASE}/invites/accept", {"key": key})
 
     assert response.status_code == 409
+    assert response.json()["code"] == "already_admin"
     assert response.json()["message"] == "You are already an admin of this club."
     assert not ClubInvite.objects.exists()
 
@@ -584,6 +587,7 @@ def test_remove_an_admin_then_the_last_admin_is_409() -> None:
     assert not ClubRole.objects.filter(account=other).exists()
     assert not ClubInvite.objects.exists()
     assert last.status_code == 409
+    assert last.json()["code"] == "last_admin"
     assert last.json()["message"] == (
         "A club must keep at least one admin with two-factor authentication."
     )
@@ -608,6 +612,7 @@ def test_grant_list_and_remove_an_organizer_from_the_club_side() -> None:
     assert granted.json()["organizer"] == organizer.public_code
     assert _when(granted.json()["created_at"]) == _millis(grant.created_at)
     assert again.status_code == 409
+    assert again.json()["code"] == "already_granted"
     assert listed.status_code == 200
     assert listed.json() == [granted.json()]
     assert "Made-up Hidden Organizer" not in listed.content.decode()

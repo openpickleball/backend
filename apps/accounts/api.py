@@ -11,7 +11,6 @@ from typing import Any
 from django.contrib.auth import logout
 from django.http import Http404, HttpRequest
 from ninja import Router, Schema, Status
-from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
 from pydantic import Field
 
@@ -25,12 +24,13 @@ from apps.accounts.agreements import (
 from apps.accounts.deletion import AccountAlreadyDeleted, delete_account
 from apps.accounts.forms import ACCEPT_PRIVACY, ACCEPT_TERMS
 from apps.accounts.models import Agreement
-from config.api_errors import CONFLICT_STATUS, ErrorResponse
+from config.api_errors import ErrorResponse
 from config.auth import (
     account_auth,
     account_auth_unheld,
     require_recent_reauthentication,
 )
+from config.conflicts import Conflict, ConflictCode, conflict_responses
 from config.throttling import account_throttle
 
 router = Router(tags=["accounts"], auth=account_auth, throttle=account_throttle)
@@ -59,6 +59,7 @@ def get_current_account(request: HttpRequest) -> CurrentAccount:
     "/me",
     response={204: None, 403: ErrorResponse, 409: ErrorResponse},
     operation_id="delete_current_account",
+    openapi_extra=conflict_responses(ConflictCode.STAFF_DELETION),
     auth=account_auth_unheld,
 )
 def delete_current_account(request: HttpRequest) -> Status[None]:
@@ -79,7 +80,7 @@ def delete_current_account(request: HttpRequest) -> Status[None]:
     account = request.auth  # type: ignore[attr-defined]
     require_recent_reauthentication(request)
     if account.is_staff or account.is_superuser:
-        raise HttpError(CONFLICT_STATUS, STAFF_DELETION_MESSAGE)
+        raise Conflict(ConflictCode.STAFF_DELETION, STAFF_DELETION_MESSAGE)
     # Deleted by a concurrent request: the same answer as success.
     with suppress(AccountAlreadyDeleted):
         delete_account(account, actor=account)

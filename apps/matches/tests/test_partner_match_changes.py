@@ -263,6 +263,7 @@ def test_a_correction_onto_another_match_is_a_duplicate_409(scene: Scene) -> Non
     response = _patch(match.public_code, _correction(scene), scene.token())
 
     assert response.status_code == 409
+    assert response.json()["code"] == "duplicate_match"
     assert response.json()["errors"][0]["existing_code"] == other.public_code
     assert _status(match) == MatchStatus.CONFIRMED
 
@@ -392,7 +393,9 @@ def test_a_disputed_match_of_an_organizer_in_its_trial_gets_409(
     corrected = _patch(match.public_code, _correction(trial, **body), raw)
 
     assert voided.status_code == 409
+    assert voided.json()["code"] == "conflict"
     assert corrected.status_code == 409
+    assert corrected.json()["code"] == "conflict"
     assert _status(match) == MatchStatus.DISPUTED
 
 
@@ -408,7 +411,9 @@ def test_a_disputed_trial_match_after_the_trial_ended_gets_409() -> None:
     corrected = _patch(match.public_code, _correction(trial, reason=REASON), raw)
 
     assert voided.status_code == 409
+    assert voided.json()["code"] == "conflict"
     assert corrected.status_code == 409
+    assert corrected.json()["code"] == "conflict"
     assert _status(match) == MatchStatus.DISPUTED
     assert AuditEvent.objects.count() == events
 

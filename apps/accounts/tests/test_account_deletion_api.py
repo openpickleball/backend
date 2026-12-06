@@ -128,7 +128,7 @@ def test_a_staff_account_is_a_409(flag: str) -> None:
     response = _call(session, "delete", ME)
 
     assert response.status_code == 409
-    assert response.json()["code"] == "conflict"
+    assert response.json()["code"] == "staff_deletion"
     assert get_user_model().objects.get(pk=account.pk).is_active
 
 

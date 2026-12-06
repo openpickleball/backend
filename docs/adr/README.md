@@ -148,3 +148,4 @@ Add each record here when it merges.
 - [0099. Self-reported matches count toward reliability at launch, for now](0099-self-reported-matches-count-toward-reliability-at-launch.md) (issue #418)
 - [0100. The my matches filter lists each match under its one viewer state](0100-my-matches-filter-on-viewer-state.md) (issue #445)
 - [0101. The rating change on each of a player's own matches](0101-rating-change-on-my-matches.md) (issue #465)
+- [0102. Stable codes for every 409, and the verification request form for its admins](0102-stable-409-codes-and-the-verification-request-form.md) (issue #470)

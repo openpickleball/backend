@@ -7,6 +7,7 @@
 - Amended: 2026-11-29, by the maintainer's decisions on #394 (see Stale requests and re-review)
 - Amended: 2026-11-30, by the owner's decisions on #29 (see Partner Application approval)
 - Amended: 2026-12-01, by the owner's decisions on #430 (see Partner Application approval)
+- Amended by: [ADR 0102](0102-stable-409-codes-and-the-verification-request-form.md) (#470: the Organizer's admin members with MFA read the open request's form, whether it names a website, and the website host)
 
 This amends [ADR 0010](0010-partner-application-model.md) (approval review rules), [ADR 0013](0013-match-confirmation-and-changes.md) and [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (a new Organizer's matches are created pending during its trial), [ADR 0041](0041-recorded-match-notices.md) (a trial match's notice asks the players to confirm it), [ADR 0049](0049-flag-unusual-submissions.md) (the trial is the hold that the `first_matches` rule does not apply), and [ADR 0054](0054-organizer-self-service.md) (the Verification Request becomes a structured form).
 

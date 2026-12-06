@@ -197,6 +197,7 @@ from apps.matches.services import (
 )
 from apps.matches.signals import MatchChange, match_changed, match_confirmed
 from apps.players.models import Player
+from config.conflicts import ConflictCode
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -210,9 +211,12 @@ _RESOLUTIONS = frozenset({MatchStatus.CONFIRMED, MatchStatus.VOIDED})
 
 
 class MatchStateError(ValueError):
-    """The match's status does not allow this change. Fixed text."""
+    """The match's status does not allow this change. Fixed text, and one
+    code (the API's 409 ``conflict``, kept stable, ADR 0102) whatever the
+    status."""
 
     message = "This match cannot make this change in its current status."
+    code = ConflictCode.CONFLICT
 
     def __init__(self) -> None:
         super().__init__(self.message)

@@ -51,9 +51,11 @@ Club self-service itself is in ``apps.clubs.club_api``.
 The automated evidence checks (#373, ADR 0064), by the same rules and
 with no step-up (they change nothing about who may act):
 ``GET /organizer/organizers/{code}/verification-request``
-(``get_organizer_verification_request``) reads the open request's domain
-token, the fixed publishing instructions, and the check states, never the
-form or the per-link results; ``POST .../verification-request/checks``
+(``get_organizer_verification_request``) reads the open request's form
+(#470), whether it names a website and the host the domain check uses,
+the domain token, the fixed publishing instructions, and the check
+states, never the per-link results or anything only a moderator sees;
+``POST .../verification-request/checks``
 (``check_organizer_verification_request``) queues the checks again. It
 keeps the router's Account throttle and counts
 ``OrganizerVerificationCheckThrottle``, per Organizer per hour, itself
@@ -93,6 +95,7 @@ from apps.clubs.models import (
     OrganizerMember,
     OrganizerReportReason,
     OrganizerVerificationRequest,
+    SubmissionMethod,
 )
 from apps.clubs.reports import ReportExists, ReportRefused, report_organizer
 from apps.clubs.schemas import (
@@ -109,6 +112,7 @@ from apps.clubs.schemas import (
     OrganizerTrialOut,
     OrganizerUpdateIn,
     OrganizerVerificationChecksOut,
+    OrganizerVerificationFormOut,
     OrganizerVerificationQuestionOut,
     OrganizerVerificationRequestIn,
     OrganizerVerificationRequestOut,
@@ -120,11 +124,13 @@ from apps.clubs.verification_checks import (
     queue_checks,
 )
 from apps.clubs.verification_questions import answer_by
+from apps.clubs.website_host import stored_website_host
 from apps.matches.api import request_account
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import MFARequired, account_auth, require_step_up
+from config.conflicts import Conflict, ConflictCode, conflict_responses
 from config.throttling import (
     DAY,
     FixedWindowThrottle,
@@ -182,6 +188,7 @@ class OrganizerReportThrottle(FixedWindowThrottle):
     "/{code}/reports",
     response={201: OrganizerReportOut, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="report_organizer",
+    openapi_extra=conflict_responses(ConflictCode.REPORT_OPEN),
     throttle=OrganizerReportThrottle("organizer_report"),
 )
 def report_organizer_operation(
@@ -204,7 +211,7 @@ def report_organizer_operation(
     except ReportRefused:
         raise Http404 from None
     except ReportExists:
-        raise HttpError(409, EXISTS_MESSAGE) from None
+        raise Conflict(ConflictCode.REPORT_OPEN, EXISTS_MESSAGE) from None
     return Status(
         201,
         OrganizerReportOut(
@@ -312,6 +319,7 @@ def _organizer_id(code: str) -> int:
         409: ErrorResponse,
     },
     operation_id="create_organizer",
+    openapi_extra=conflict_responses(ConflictCode.CREATE_LIMIT),
 )
 def create_organizer_operation(
     request: HttpRequest, payload: OrganizerCreateIn
@@ -331,7 +339,7 @@ def create_organizer_operation(
     except self_service.AddressNotVerified as error:
         raise HttpError(403, str(error)) from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     except self_service.NotFound:
         raise Http404 from None
     except DjangoValidationError as error:
@@ -348,6 +356,7 @@ def create_organizer_operation(
         409: ErrorResponse,
     },
     operation_id="update_organizer",
+    openapi_extra=conflict_responses(ConflictCode.NAME_LOCKED),
 )
 def update_organizer(
     request: HttpRequest, code: OrganizerCode, payload: OrganizerUpdateIn
@@ -365,7 +374,7 @@ def update_organizer(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     except DjangoValidationError as error:
         raise model_validation_error(error) from None
     return _membership(account, organizer_id)
@@ -380,6 +389,7 @@ def update_organizer(
         409: ErrorResponse,
     },
     operation_id="invite_organizer_member",
+    openapi_extra=conflict_responses(ConflictCode.OPEN_INVITES_LIMIT),
     throttle=OrganizerInviteThrottle("organizer_invite"),
 )
 def invite_organizer_member(
@@ -412,7 +422,7 @@ def invite_organizer_member(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return Status(202, OrganizerInviteSentOut(message=INVITE_SENT_MESSAGE))
 
 
@@ -420,6 +430,7 @@ def invite_organizer_member(
     "/invites/accept",
     response={200: OrganizerMembershipOut, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="accept_organizer_invite",
+    openapi_extra=conflict_responses(ConflictCode.ALREADY_MEMBER),
 )
 def accept_organizer_invite(
     request: HttpRequest, payload: OrganizerInviteAcceptIn
@@ -438,7 +449,7 @@ def accept_organizer_invite(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return _membership(account, membership.organizer_id)
 
 
@@ -482,6 +493,9 @@ def _member_out(member: self_service.MemberView) -> OrganizerMemberOut:
         409: ErrorResponse,
     },
     operation_id="change_organizer_member_role",
+    openapi_extra=conflict_responses(
+        ConflictCode.LAST_ADMIN, ConflictCode.ADMIN_ACCOUNT_REFUSED
+    ),
 )
 def change_organizer_member_role(
     request: HttpRequest,
@@ -511,7 +525,7 @@ def change_organizer_member_role(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return _member_out(changed)
 
 
@@ -519,6 +533,7 @@ def change_organizer_member_role(
     "/organizers/{code}/members/{player}",
     response={204: None, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse},
     operation_id="remove_organizer_member",
+    openapi_extra=conflict_responses(ConflictCode.LAST_ADMIN),
 )
 def remove_organizer_member(
     request: HttpRequest, code: OrganizerCode, player: PlayerCode
@@ -543,7 +558,7 @@ def remove_organizer_member(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return Status(204, None)
 
 
@@ -556,6 +571,9 @@ def remove_organizer_member(
         409: ErrorResponse,
     },
     operation_id="request_organizer_verification",
+    openapi_extra=conflict_responses(
+        ConflictCode.ALREADY_VERIFIED, ConflictCode.REQUEST_OPEN
+    ),
 )
 def request_organizer_verification(
     request: HttpRequest, code: OrganizerCode, payload: OrganizerVerificationRequestIn
@@ -563,9 +581,11 @@ def request_organizer_verification(
     """Ask OPEN moderators to verify the Organizer. For an admin member
     with MFA.
 
-    The structured form (#372) is shown to moderators, and to the
-    submitting admin in their own data export; nothing of it is repeated
-    in the answer. It needs at least one public event listing
+    The structured form (#372) is shown to moderators, to the
+    Organizer's admins while the request is open
+    (`get_organizer_verification_request`), and to the submitting admin
+    in their own data export; nothing of it is repeated in this answer.
+    It needs at least one public event listing
     and all three attestations. A named Club that does not exist gets 422
     on ``clubs``. A moderator decides; nothing is verified automatically.
     To be verified, the Organizer needs a grant from at least one Club it
@@ -615,7 +635,7 @@ def request_organizer_verification(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return Status(
         201,
         OrganizerVerificationRequestOut(organizer=code, created_at=made.created_at),
@@ -663,12 +683,61 @@ def _question_out(
     )
 
 
+def _strings(value: object) -> list[str]:
+    """A stored JSON list of strings, or an empty list for anything else."""
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
+def _form_out(
+    verification: OrganizerVerificationRequest,
+) -> OrganizerVerificationFormOut:
+    """The open request's form as stored now (#470). Only the form's own
+    fields: never ``statement``, ``listing_results``,
+    ``accepted_evidence_level``, the requesting Account, or a row id."""
+    method = verification.submission_method
+    stored = _strings(verification.club_codes)
+    # Only Clubs that exist now, in the stored order, so the form sent
+    # back unchanged passes the unknown Club check (#470). The stored
+    # codes stay for moderators.
+    existing = set(
+        Club.objects.filter(public_code__in=stored).values_list(
+            "public_code", flat=True
+        )
+    )
+    return OrganizerVerificationFormOut(
+        website=verification.website,
+        event_links=_strings(verification.event_links),
+        events_per_month=verification.events_per_month,
+        matches_per_month=verification.matches_per_month,
+        # A value outside the choices (only a raw write could store one)
+        # reads as null, not a 500.
+        submission_method=(
+            SubmissionMethod(method) if method in SubmissionMethod.values else None
+        ),
+        platform_name=verification.platform_name,
+        clubs=[code for code in stored if code in existing],
+        note=verification.note,
+        attests_honest_results=verification.attests_honest_results,
+        attests_no_players_under_13=verification.attests_no_players_under_13,
+        attests_void_and_unverify=verification.attests_void_and_unverify,
+    )
+
+
 def _checks_out(
     code: str, verification: OrganizerVerificationRequest
 ) -> OrganizerVerificationChecksOut:
+    """The answer for the Organizer's admins with MFA. Built only after
+    ``_mfa_admin`` and the admin check (``_open_request`` or
+    ``update_verification_request``), so the form reaches no one else."""
     return OrganizerVerificationChecksOut(
         organizer=code,
         created_at=verification.created_at,
+        form=_form_out(verification),
+        has_website=bool(verification.website),
+        # A pure parse of the stored URL: no lookup, no send, no log.
+        website_host=stored_website_host(verification.website),
         domain_token=verification.domain_token,
         dns_record_name=DNS_RECORD_NAME,
         well_known_path=WELL_KNOWN_PATH,
@@ -701,8 +770,16 @@ def _open_request(account: "_User", code: str) -> OrganizerVerificationRequest:
 def get_organizer_verification_request(
     request: HttpRequest, code: OrganizerCode
 ) -> OrganizerVerificationChecksOut:
-    """The open verification request's domain token and automated check
-    states. For an admin member with MFA.
+    """The open verification request's form, domain token, and automated
+    check states. For an admin member with MFA.
+
+    `form` is the form as it stands now, with the field names
+    `update_organizer_verification_request` takes, so it can be sent back
+    with changes. `has_website` says whether it names a website; without
+    one the domain check never runs. `website_host` is the stored
+    website's host (lowercased, without a trailing dot), null without a
+    website, for a scheme other than https, or for an IP address. It is
+    not a promise that the domain check accepts the host.
 
     To show OPEN moderators that the Organizer controls its website's
     domain, publish `expected_value` as a DNS TXT record named
@@ -760,6 +837,9 @@ def check_organizer_verification_request(
         429: ErrorResponse,
     },
     operation_id="update_organizer_verification_request",
+    openapi_extra=conflict_responses(
+        ConflictCode.ALREADY_VERIFIED, ConflictCode.NO_OPEN_QUESTION
+    ),
 )
 def update_organizer_verification_request(
     request: HttpRequest, code: OrganizerCode, payload: OrganizerVerificationRequestIn
@@ -826,7 +906,7 @@ def update_organizer_verification_request(
     except self_service.NotFound:
         raise Http404 from None
     except self_service.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     return _checks_out(code, updated)
 
 

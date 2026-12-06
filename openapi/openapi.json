@@ -4061,7 +4061,7 @@
         "type": "object"
       },
       "OrganizerVerificationChecksOut": {
-        "description": "The open request's domain token and its automated check states\n(#373), for the Organizer's admins. To prove it controls its website's\ndomain, the Organizer publishes ``expected_value`` either as a DNS TXT\nrecord named ``dns_record_name`` in front of its website's host (for\n``https://example.com``, the record ``_open-verification.example.com``)\nor as a line of the file at ``well_known_path`` on that host. Each\ncheck is ``not_run``, ``passed``, or ``failed``, with when it last ran\n(null until then). No check verifies the Organizer: a moderator\ndecides. Nothing of the form or the per-link results is shown.\n``question`` is a moderator's open question (#394), null when none is\nopen.",
+        "description": "The open request's form, its domain token, and its automated check\nstates (#373, #470), for the Organizer's admins. To prove it controls\nits website's domain, the Organizer publishes ``expected_value``\neither as a DNS TXT record named ``dns_record_name`` in front of its\nwebsite's host (``website_host``: for ``https://example.com``, the\nrecord ``_open-verification.example.com``) or as a line of the file\nat ``well_known_path`` on that host. ``has_website`` says whether the\nform names a website: without one the domain check never runs.\n``website_host`` is the stored website's host, lowercased and without\na trailing dot, null when there is no website, the scheme is not\nhttps, or the host is an IP address; it is not a promise that the\ndomain check accepts it. Each check is ``not_run``,\n``passed``, or ``failed``, with when it last ran (null until then).\nNo check verifies the Organizer: a moderator decides. The per-link\nresults are never shown. ``question`` is a moderator's open question\n(#394), null when none is open.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -4095,6 +4095,13 @@
             "title": "Expected Value",
             "type": "string"
           },
+          "form": {
+            "$ref": "#/components/schemas/OrganizerVerificationFormOut"
+          },
+          "has_website": {
+            "title": "Has Website",
+            "type": "boolean"
+          },
           "listing_check": {
             "$ref": "#/components/schemas/CheckState"
           },
@@ -4124,6 +4131,17 @@
               }
             ]
           },
+          "website_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website Host"
+          },
           "well_known_path": {
             "title": "Well Known Path",
             "type": "string"
@@ -4132,6 +4150,9 @@
         "required": [
           "organizer",
           "created_at",
+          "form",
+          "has_website",
+          "website_host",
           "domain_token",
           "dns_record_name",
           "well_known_path",
@@ -4143,6 +4164,96 @@
           "question"
         ],
         "title": "OrganizerVerificationChecksOut",
+        "type": "object"
+      },
+      "OrganizerVerificationFormOut": {
+        "description": "The open request's form as it stands now (#470). The field names\nare ``OrganizerVerificationRequestIn``'s, so the app can send it back\nwith ``update_organizer_verification_request``. ``website`` is empty\nwhen there is none, and ``clubs`` holds the OPEN Codes of the named\nClubs that exist now, in the order given (a Club deleted since is\nleft out, so the form sent back unchanged passes the Club check).\n``events_per_month``, ``matches_per_month``, and ``submission_method``\nare null only on a request stored without them (none made through\nthis API).",
+        "properties": {
+          "attests_honest_results": {
+            "title": "Attests Honest Results",
+            "type": "boolean"
+          },
+          "attests_no_players_under_13": {
+            "title": "Attests No Players Under 13",
+            "type": "boolean"
+          },
+          "attests_void_and_unverify": {
+            "title": "Attests Void And Unverify",
+            "type": "boolean"
+          },
+          "clubs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Clubs",
+            "type": "array"
+          },
+          "event_links": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Event Links",
+            "type": "array"
+          },
+          "events_per_month": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Events Per Month"
+          },
+          "matches_per_month": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matches Per Month"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "platform_name": {
+            "title": "Platform Name",
+            "type": "string"
+          },
+          "submission_method": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubmissionMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "website": {
+            "title": "Website",
+            "type": "string"
+          }
+        },
+        "required": [
+          "website",
+          "event_links",
+          "events_per_month",
+          "matches_per_month",
+          "submission_method",
+          "platform_name",
+          "clubs",
+          "note",
+          "attests_honest_results",
+          "attests_no_players_under_13",
+          "attests_void_and_unverify"
+        ],
+        "title": "OrganizerVerificationFormOut",
         "type": "object"
       },
       "OrganizerVerificationQuestionOut": {
@@ -4173,7 +4284,7 @@
       },
       "OrganizerVerificationRequestIn": {
         "additionalProperties": false,
-        "description": "A request that moderators verify the Organizer (#372, ADR 0064).\nModerators see it, and the submitting admin gets it in their own data\nexport; no one else does. It never asks for a phone number, a street\naddress, an ID document, or payment.\n\n- ``website``: optional, an ``https`` link to the Organizer's public\n  website or social page (empty means none).\n- ``event_links``: 1 to 5 ``https`` links to public event listings,\n  past or upcoming. A link has an ASCII host (give an\n  internationalized one in its punycode form, ``xn--``), no user name\n  or password, and no whitespace or control, format, or separator\n  character anywhere.\n- ``events_per_month``, ``matches_per_month``: expected numbers, 0 to\n  1000 and 0 to 100000.\n- ``submission_method``: ``csv``, ``platform``, or\n  ``own_integration``; ``platform_name`` (1 to 100 characters) only\n  with ``platform``.\n- ``clubs``: a list of up to 20 OPEN Codes of the Clubs it runs events for,\n  each named once and existing. A named Club's grant to the\n  Organizer is evidence for verification.\n- ``note``: optional, at most 1000 characters, line breaks and tabs\n  allowed.\n- ``attests_honest_results``, ``attests_no_players_under_13``,\n  ``attests_void_and_unverify``: each must be ``true``.",
+        "description": "A request that moderators verify the Organizer (#372, ADR 0064).\nModerators see it, the Organizer's admins read the open request's\nform back (#470), and the submitting admin gets it in their own data\nexport; no one else does. It never asks for a phone number, a street\naddress, an ID document, or payment.\n\n- ``website``: optional, an ``https`` link to the Organizer's public\n  website or social page (empty means none).\n- ``event_links``: 1 to 5 ``https`` links to public event listings,\n  past or upcoming. A link has an ASCII host (give an\n  internationalized one in its punycode form, ``xn--``), no user name\n  or password, and no whitespace or control, format, or separator\n  character anywhere.\n- ``events_per_month``, ``matches_per_month``: expected numbers, 0 to\n  1000 and 0 to 100000.\n- ``submission_method``: ``csv``, ``platform``, or\n  ``own_integration``; ``platform_name`` (1 to 100 characters) only\n  with ``platform``.\n- ``clubs``: a list of up to 20 OPEN Codes of the Clubs it runs events for,\n  each named once and existing. A named Club's grant to the\n  Organizer is evidence for verification.\n- ``note``: optional, at most 1000 characters, line breaks and tabs\n  allowed.\n- ``attests_honest_results``, ``attests_no_players_under_13``,\n  ``attests_void_and_unverify``: each must be ``true``.",
         "properties": {
           "attests_honest_results": {
             "title": "Attests Honest Results",
@@ -7314,7 +7425,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `staff_deletion`: a staff Account cannot be deleted here.",
+            "x-error-codes": [
+              "staff_deletion"
+            ]
           },
           "429": {
             "content": {
@@ -7650,7 +7764,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `create_limit`: you already have as many of these as an Account may create or own.",
+            "x-error-codes": [
+              "create_limit"
+            ]
           },
           "422": {
             "content": {
@@ -7760,7 +7877,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `already_admin`: you are already an admin of this Club.",
+            "x-error-codes": [
+              "already_admin"
+            ]
           },
           "422": {
             "content": {
@@ -7998,7 +8118,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event, a match, or a player names).",
+            "x-error-codes": [
+              "name_locked"
+            ]
           },
           "422": {
             "content": {
@@ -8244,7 +8367,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `last_admin`: the change would leave no admin with two-factor authentication.",
+            "x-error-codes": [
+              "last_admin"
+            ]
           },
           "422": {
             "content": {
@@ -8374,7 +8500,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `open_invites_limit`: there are too many open invites.",
+            "x-error-codes": [
+              "open_invites_limit"
+            ]
           },
           "422": {
             "content": {
@@ -8616,7 +8745,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer.",
+            "x-error-codes": [
+              "already_granted"
+            ]
           },
           "422": {
             "content": {
@@ -8892,7 +9024,11 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `duplicate_match`: the match repeats one already recorded, or its external ID does. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "duplicate_match",
+              "conflict"
+            ]
           },
           "422": {
             "content": {
@@ -9122,7 +9258,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "conflict"
+            ]
           },
           "422": {
             "content": {
@@ -9252,7 +9391,11 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "x-error-codes": [
+              "conflict",
+              "duplicate_match"
+            ]
           },
           "422": {
             "content": {
@@ -9372,7 +9515,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "conflict"
+            ]
           },
           "422": {
             "content": {
@@ -9502,7 +9648,11 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "x-error-codes": [
+              "conflict",
+              "duplicate_match"
+            ]
           },
           "422": {
             "content": {
@@ -9632,7 +9782,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "conflict"
+            ]
           },
           "422": {
             "content": {
@@ -9752,7 +9905,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "conflict"
+            ]
           },
           "422": {
             "content": {
@@ -9872,7 +10028,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "conflict"
+            ]
           },
           "422": {
             "content": {
@@ -11082,7 +11241,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `create_limit`: you already have as many of these as an Account may create or own.",
+            "x-error-codes": [
+              "create_limit"
+            ]
           },
           "422": {
             "content": {
@@ -11309,7 +11471,14 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `application_revoked`: the application is revoked. Code `application_suspended`: the application is suspended. Code `scope_set_held`: the application already holds the Scope Set it asks for. Code `not_organizer_admin`: you no longer administer the application's owning Organizer. Code `organizer_changed`: the application's Organizer changed while you asked; try again.",
+            "x-error-codes": [
+              "application_revoked",
+              "application_suspended",
+              "scope_set_held",
+              "not_organizer_admin",
+              "organizer_changed"
+            ]
           },
           "422": {
             "content": {
@@ -11786,7 +11955,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `push_off`: push notifications are off.",
+            "x-error-codes": [
+              "push_off"
+            ]
           },
           "422": {
             "content": {
@@ -12069,7 +12241,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `event_not_saved`: the Event could not be saved; its Organizer or Club changed.",
+            "x-error-codes": [
+              "event_not_saved"
+            ]
           },
           "422": {
             "content": {
@@ -12182,7 +12357,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `event_protected`: a match or an upload names the Event.",
+            "x-error-codes": [
+              "event_protected"
+            ]
           },
           "422": {
             "content": {
@@ -12310,7 +12488,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `event_locked`: the Event's name and dates cannot change once a match names it.",
+            "x-error-codes": [
+              "event_locked"
+            ]
           },
           "422": {
             "content": {
@@ -12587,7 +12768,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `already_member`: you are already a member of this Organizer.",
+            "x-error-codes": [
+              "already_member"
+            ]
           },
           "422": {
             "content": {
@@ -12769,7 +12953,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `create_limit`: you already have as many of these as an Account may create or own.",
+            "x-error-codes": [
+              "create_limit"
+            ]
           },
           "422": {
             "content": {
@@ -12899,7 +13086,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `name_locked`: the name cannot change now (a verified Organizer, or a Club that an Event, a match, or a player names).",
+            "x-error-codes": [
+              "name_locked"
+            ]
           },
           "422": {
             "content": {
@@ -13143,7 +13333,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `open_invites_limit`: there are too many open invites.",
+            "x-error-codes": [
+              "open_invites_limit"
+            ]
           },
           "422": {
             "content": {
@@ -13389,7 +13582,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `last_admin`: the change would leave no admin with two-factor authentication.",
+            "x-error-codes": [
+              "last_admin"
+            ]
           },
           "422": {
             "content": {
@@ -13536,7 +13732,11 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `last_admin`: the change would leave no admin with two-factor authentication. Code `admin_account_refused`: the member's Account cannot be an admin (inactive, or its login address is not verified).",
+            "x-error-codes": [
+              "last_admin",
+              "admin_account_refused"
+            ]
           },
           "422": {
             "content": {
@@ -13778,7 +13978,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `link_exists`: the Organizer already links this platform player ID or this Player for the application.",
+            "x-error-codes": [
+              "link_exists"
+            ]
           },
           "422": {
             "content": {
@@ -14098,7 +14301,7 @@
     },
     "/api/v1/organizer/organizers/{code}/verification-request": {
       "get": {
-        "description": "The open verification request's domain token and automated check\nstates. For an admin member with MFA.\n\nTo show OPEN moderators that the Organizer controls its website's\ndomain, publish `expected_value` as a DNS TXT record named\n`dns_record_name` in front of the website's host, or as a line of the\nfile at `well_known_path` on that host, then ask for the checks again\nwith `check_organizer_verification_request`. A passed domain check\nlets a moderator accept strong evidence; nothing is verified\nautomatically. 404 when no request is open.",
+        "description": "The open verification request's form, domain token, and automated\ncheck states. For an admin member with MFA.\n\n`form` is the form as it stands now, with the field names\n`update_organizer_verification_request` takes, so it can be sent back\nwith changes. `has_website` says whether it names a website; without\none the domain check never runs. `website_host` is the stored\nwebsite's host (lowercased, without a trailing dot), null without a\nwebsite, for a scheme other than https, or for an IP address. It is\nnot a promise that the domain check accepts the host.\n\nTo show OPEN moderators that the Organizer controls its website's\ndomain, publish `expected_value` as a DNS TXT record named\n`dns_record_name` in front of the website's host, or as a line of the\nfile at `well_known_path` on that host, then ask for the checks again\nwith `check_organizer_verification_request`. A passed domain check\nlets a moderator accept strong evidence; nothing is verified\nautomatically. 404 when no request is open.",
         "operationId": "get_organizer_verification_request",
         "parameters": [
           {
@@ -14288,7 +14491,11 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `already_verified`: the Organizer is already verified. Code `no_open_question`: no moderator question is open, so the request cannot be updated.",
+            "x-error-codes": [
+              "already_verified",
+              "no_open_question"
+            ]
           },
           "422": {
             "content": {
@@ -14334,7 +14541,7 @@
         ]
       },
       "post": {
-        "description": "Ask OPEN moderators to verify the Organizer. For an admin member\nwith MFA.\n\nThe structured form (#372) is shown to moderators, and to the\nsubmitting admin in their own data export; nothing of it is repeated\nin the answer. It needs at least one public event listing\nand all three attestations. A named Club that does not exist gets 422\non ``clubs``. A moderator decides; nothing is verified automatically.\nTo be verified, the Organizer needs a grant from at least one Club it\nnames. 409 when the Organizer is already verified or already has an\nopen request.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Ask OPEN moderators to verify the Organizer. For an admin member\nwith MFA.\n\nThe structured form (#372) is shown to moderators, to the\nOrganizer's admins while the request is open\n(`get_organizer_verification_request`), and to the submitting admin\nin their own data export; nothing of it is repeated in this answer.\nIt needs at least one public event listing\nand all three attestations. A named Club that does not exist gets 422\non ``clubs``. A moderator decides; nothing is verified automatically.\nTo be verified, the Organizer needs a grant from at least one Club it\nnames. 409 when the Organizer is already verified or already has an\nopen request.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "request_organizer_verification",
         "parameters": [
           {
@@ -14416,7 +14623,11 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `already_verified`: the Organizer is already verified. Code `request_open`: the Organizer already has an open request.",
+            "x-error-codes": [
+              "already_verified",
+              "request_open"
+            ]
           },
           "422": {
             "content": {
@@ -14766,7 +14977,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `report_open`: your earlier report on this Organizer is open.",
+            "x-error-codes": [
+              "report_open"
+            ]
           },
           "422": {
             "content": {
@@ -15078,7 +15292,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "x-error-codes": [
+              "duplicate_match"
+            ]
           },
           "422": {
             "content": {
@@ -15433,7 +15650,10 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "conflict"
+            ]
           },
           "422": {
             "content": {
@@ -15699,7 +15919,11 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "x-error-codes": [
+              "conflict",
+              "duplicate_match"
+            ]
           },
           "422": {
             "content": {

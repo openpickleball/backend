@@ -6,8 +6,8 @@ MFA, like the other Organizer self-service operations: no MFA is 403
 ``mfa_required`` before any lookup, and a non-member, a match manager,
 an unknown or malformed code, and an Organizer with no open request all
 get one identical 404. Neither needs a recent step. The answer holds the
-fixed publishing instructions and the check states only, never the form
-or the listing results. A run is limited per Organizer, counted only
+fixed publishing instructions, the check states, and the open request's
+form (#470), never the listing results. A run is limited per Organizer, counted only
 after the admin check. Made-up data only.
 """
 
@@ -61,6 +61,10 @@ KEYS = {
     "listings_checked_at",
     # A moderator's open question (#394), null here.
     "question",
+    # The open request's form and its website host (#470).
+    "form",
+    "has_website",
+    "website_host",
 }
 
 
@@ -136,9 +140,10 @@ def test_an_admin_reads_the_token_and_the_states() -> None:
     assert body["listing_check"] == "not_run"
     assert body["domain_checked_at"] is None
     assert body["listings_checked_at"] is None
-    text = json.dumps(body)
-    for form_value in ("example.com", "made-up-ladder", "ladder at"):
-        assert form_value not in text
+    assert body["form"]["website"] == WEBSITE
+    assert body["form"]["event_links"] == [LINK]
+    assert body["website_host"] == "example.com"
+    assert "listing_results" not in json.dumps(body)
 
 
 def test_the_answer_shows_stored_states_never_listing_results() -> None:

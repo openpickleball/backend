@@ -10,6 +10,7 @@ one 404. Made-up data only.
 import json
 import logging
 from typing import Any
+from unittest import mock
 
 import pytest
 from allauth.account.models import EmailAddress
@@ -27,6 +28,7 @@ from apps.clubs.tests.factories import (
     OrganizerMemberFactory,
     verified_organizer,
 )
+from apps.partners import registration
 from apps.partners.approval import approve_application, suspend_application
 from apps.partners.models import PartnerApplication
 from apps.partners.registration import (
@@ -43,6 +45,7 @@ from apps.partners.scopes import ScopeSet
 from apps.partners.tests.factories import PartnerApplicationFactory, reviewer
 from apps.public_ids.codes import CodeType, generate
 from config.auth import MFA_REQUIRED_MESSAGE
+from config.conflicts import ConflictCode
 
 pytestmark = pytest.mark.django_db
 
@@ -193,6 +196,7 @@ def test_a_sixth_application_gets_409() -> None:
     response = _register(account)
 
     assert response.status_code == 409
+    assert response.json()["code"] == "create_limit"
     assert response.json()["message"] == LIMIT_MESSAGE
     assert PartnerApplication.objects.filter(user=account).count() == 5
 
@@ -421,7 +425,10 @@ def test_a_revoked_application_gets_409() -> None:
         revoked_at="2026-12-01T00:00:00Z"
     )
 
-    assert _requested(account, client_id).status_code == 409
+    response = _requested(account, client_id)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "application_revoked"
 
 
 def test_an_unknown_body_key_gets_422() -> None:
@@ -461,6 +468,7 @@ def test_an_application_already_holding_the_set_gets_409() -> None:
     response = _requested(account, client_id)
 
     assert response.status_code == 409
+    assert response.json()["code"] == "scope_set_held"
     assert response.json()["message"] == ALREADY_HELD
 
 
@@ -476,6 +484,7 @@ def test_a_suspended_application_gets_409() -> None:
     response = _requested(account, client_id, {"requested_scope_set": "submitter"})
 
     assert response.status_code == 409
+    assert response.json()["code"] == "application_suspended"
     assert response.json()["message"] == SUSPENDED_MESSAGE
 
 
@@ -491,4 +500,28 @@ def test_an_owner_no_longer_admin_of_its_organizer_gets_409() -> None:
     response = _requested(account, client_id)
 
     assert response.status_code == 409
+    assert response.json()["code"] == "not_organizer_admin"
     assert response.json()["message"] == NOT_ORGANIZER_ADMIN
+
+
+def test_an_organizer_changed_mid_request_is_organizer_changed() -> None:
+    """The service refuses when the owning Organizer changed between its
+    two reads (a race one request cannot cause), so the service is made
+    to refuse here; the answer keeps its fixed text and gains the code."""
+    account = _account(mfa=True)
+    client_id = _register(account).json()["client_id"]
+    refusal = registration.Conflict(
+        ConflictCode.ORGANIZER_CHANGED, registration.ORGANIZER_CHANGED
+    )
+
+    with mock.patch.object(
+        registration, "request_production_access", side_effect=refusal
+    ):
+        response = _requested(account, client_id)
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "code": "organizer_changed",
+        "message": registration.ORGANIZER_CHANGED,
+        "errors": [],
+    }

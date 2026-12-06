@@ -164,6 +164,7 @@ def test_create_past_the_limit_is_409(settings: Any) -> None:
     response = _send(account, "post", "/organizers", {"name": "Two"})
 
     assert response.status_code == 409
+    assert response.json()["code"] == "create_limit"
     assert Organizer.objects.count() == 1
 
 
@@ -374,6 +375,7 @@ def test_open_invites_past_the_cap_are_409(settings: Any) -> None:
     response = _send(admin, "post", path, {"email": "b@example.com", "role": "admin"})
 
     assert response.status_code == 409
+    assert response.json()["code"] == "open_invites_limit"
 
 
 def test_the_invite_has_its_own_day_throttle(settings: Any) -> None:
@@ -471,6 +473,7 @@ def test_accept_by_a_member_is_409_and_uses_the_invite() -> None:
     response = _send(invitee, "post", "/invites/accept", {"key": key})
 
     assert response.status_code == 409
+    assert response.json()["code"] == "already_member"
     assert not OrganizerInvite.objects.exists()
 
 
@@ -529,7 +532,9 @@ def test_the_last_admin_cannot_be_demoted_or_removed() -> None:
     removed = _send(admin, "delete", path)
 
     assert demoted.status_code == 409
+    assert demoted.json()["code"] == "last_admin"
     assert removed.status_code == 409
+    assert removed.json()["code"] == "last_admin"
     assert demoted.json()["message"] == (
         "An organizer must keep at least one admin with two-factor authentication."
     )
@@ -551,6 +556,7 @@ def test_request_verification_then_a_second_is_409() -> None:
     assert first.json()["organizer"] == organizer.public_code
     assert set(first.json()) == {"organizer", "created_at"}
     assert second.status_code == 409
+    assert second.json()["code"] == "request_open"
     assert OrganizerVerificationRequest.objects.get().note == "Made-up\nladder."
     listed = _send(admin, "get", "/organizers").json()
     assert listed[0]["verification_requested"] is True
@@ -573,6 +579,7 @@ def test_a_verified_organizer_request_is_409() -> None:
     )
 
     assert response.status_code == 409
+    assert response.json()["code"] == "already_verified"
 
 
 @pytest.mark.parametrize(

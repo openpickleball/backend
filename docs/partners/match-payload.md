@@ -147,7 +147,7 @@ The body of a correction has the fields of a submission without `external_id`, `
 
 ### Reasons
 
-A disputed match is corrected or voided only with a `reason` in the JSON body, such as `{"reason": "Score entered for the wrong court."}`. The reason is kept in the match's audit log, which cannot be erased, so do not name a player in it. It is at most 1000 characters. A disputed match without one gets a 422 with code `reason_required` on `body.reason`. While the Event's Organizer is in its trial period, or for a match recorded during it, a disputed match gets 409: its players settle it. Any other match takes no reason: one gets a 422 with code `reason_refused` on `body.reason`. A voided match gets 409.
+A disputed match is corrected or voided only with a `reason` in the JSON body, such as `{"reason": "Score entered for the wrong court."}`. The reason is kept in the match's audit log, which cannot be erased, so do not name a player in it. It is at most 1000 characters. A disputed match without one gets a 422 with code `reason_required` on `body.reason`. While the Event's Organizer is in its trial period, or for a match recorded during it, a disputed match gets 409 with code `conflict`: its players settle it. Any other match takes no reason: one gets a 422 with code `reason_refused` on `body.reason`. A voided match gets 409 with code `conflict`.
 
 ### Who may change a match
 
@@ -169,7 +169,7 @@ A correction (`PATCH`) or a void (`DELETE`) is checked in this order:
 
 1. The body: a field that does not parse is a 422. A void's body is optional.
 2. The match: a 404 when it is not a match your application may change (see "Who may change a match"), before anything in the body is looked up.
-3. A voided match, or a disputed match you cannot settle (see "Reasons"): a 409.
+3. A voided match, or a disputed match you cannot settle (see "Reasons"): a 409 with code `conflict`.
 4. For a correction, the players: unknown codes and unmapped platform player IDs are a 422.
 5. For a correction, the consent of each Club the match names: the same 404 as step 2 when one is missing.
 6. The reason, then the match itself: a 422 on `body.reason`, a 422 (such as invalid scores), or a 409 (a duplicate).

@@ -16,8 +16,8 @@ Organizer made here stays unverified until a moderator verifies it.
 - ``rename_organizer``, ``invite_member``, ``list_members``,
   ``change_member_role``, ``remove_member``, ``request_verification``,
   ``update_verification_request`` (to answer a Moderator Question, #394),
-  ``open_verification_request`` (to read the domain token and check
-  states, #373), and ``list_club_grants`` (the Clubs that granted it,
+  ``open_verification_request`` (to read the open request's form, domain
+  token, and check states, #373, #470), and ``list_club_grants`` (the Clubs that granted it,
   #230).
 - ``accept_invite``: the invited Account, signed in with the invited
   login address, verified, and with a Player, joins with the invited
@@ -123,6 +123,7 @@ from apps.clubs.verification_requests import (
 )
 from apps.emails.services import queue_email
 from apps.players.models import Player
+from config.conflicts import ConflictCode
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -165,7 +166,12 @@ class NotFound(LookupError):
 
 
 class Conflict(ValueError):
-    """The change would break a rule (the API's 409). Fixed text."""
+    """The change would break a rule (the API's 409). Fixed text, and a
+    stable ``code`` (ADR 0102)."""
+
+    def __init__(self, code: ConflictCode, message: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class InvalidRequestForm(ValueError):
@@ -261,7 +267,7 @@ def create_organizer(*, actor: "_User", name: str) -> Organizer:
             account_id=locked.pk, role=MemberRole.ADMIN
         ).count()
         if admin_count >= settings.ORGANIZER_CREATE_LIMIT_PER_ACCOUNT:
-            raise Conflict(CREATE_LIMIT_MESSAGE)
+            raise Conflict(ConflictCode.CREATE_LIMIT, CREATE_LIMIT_MESSAGE)
         organizer = Organizer(name=name)
         organizer.full_clean(exclude=["public_code"])
         organizer.save()
@@ -318,7 +324,7 @@ def rename_organizer(organizer_id: int, *, actor: "_User", name: str) -> bool:
     with transaction.atomic():
         organizer = _admin_organizer(organizer_id, actor)
         if organizer.is_verified:
-            raise Conflict(VERIFIED_RENAME_MESSAGE)
+            raise Conflict(ConflictCode.NAME_LOCKED, VERIFIED_RENAME_MESSAGE)
         old = organizer.name
         organizer.name = name
         organizer.full_clean(exclude=["public_code"])
@@ -363,7 +369,7 @@ def invite_member(organizer_id: int, *, actor: "_User", email: str, role: str) -
                 organizer_id=organizer.pk, expires_at__gt=now
             ).count()
             if open_count >= settings.ORGANIZER_OPEN_INVITES_LIMIT:
-                raise Conflict(OPEN_INVITES_MESSAGE)
+                raise Conflict(ConflictCode.OPEN_INVITES_LIMIT, OPEN_INVITES_MESSAGE)
         if _member_address(organizer.pk, address):
             return
         if earlier is not None:
@@ -465,7 +471,7 @@ def accept_invite(key: str, *, actor: "_User") -> OrganizerMember:
                 # moderators (#394), under the Organizer lock.
                 open_rereview(organizer, trigger=RereviewTrigger.ADMIN_ADDED)
     if already_member:
-        raise Conflict(ALREADY_MEMBER_MESSAGE)
+        raise Conflict(ConflictCode.ALREADY_MEMBER, ALREADY_MEMBER_MESSAGE)
     return membership
 
 
@@ -584,14 +590,16 @@ def change_member_role(
             and role != MemberRole.ADMIN
             and not _keeps_an_admin(organizer, membership)
         ):
-            raise Conflict(LAST_ADMIN_MESSAGE)
+            raise Conflict(ConflictCode.LAST_ADMIN, LAST_ADMIN_MESSAGE)
         if (
             role == MemberRole.ADMIN
             and membership.role != MemberRole.ADMIN
             and admin_account_refused(membership.account_id)
         ):
             # An admin needs an active Account with a verified address (#232).
-            raise Conflict(ADMIN_ACCOUNT_CONFLICT_MESSAGE)
+            raise Conflict(
+                ConflictCode.ADMIN_ACCOUNT_REFUSED, ADMIN_ACCOUNT_CONFLICT_MESSAGE
+            )
         if membership.role == MemberRole.ADMIN and role != MemberRole.ADMIN:
             _delete_sent_invites(organizer, membership.account_id)
         promoted = role == MemberRole.ADMIN and membership.role != MemberRole.ADMIN
@@ -620,7 +628,7 @@ def remove_member(organizer_id: int, player_code: str, *, actor: "_User") -> Non
         if membership.role == MemberRole.ADMIN and not _keeps_an_admin(
             organizer, membership
         ):
-            raise Conflict(LAST_ADMIN_MESSAGE)
+            raise Conflict(ConflictCode.LAST_ADMIN, LAST_ADMIN_MESSAGE)
         _delete_sent_invites(organizer, membership.account_id)
         delete_access_row(membership, actor=actor)
 
@@ -707,11 +715,11 @@ def request_verification(
         _hold_clubs(form.club_codes)
         organizer = _admin_organizer(organizer_id, actor)
         if organizer.is_verified:
-            raise Conflict(ALREADY_VERIFIED_MESSAGE)
+            raise Conflict(ConflictCode.ALREADY_VERIFIED, ALREADY_VERIFIED_MESSAGE)
         if OrganizerVerificationRequest.objects.filter(
             organizer_id=organizer.pk, closed_at__isnull=True
         ).exists():
-            raise Conflict(REQUEST_OPEN_MESSAGE)
+            raise Conflict(ConflictCode.REQUEST_OPEN, REQUEST_OPEN_MESSAGE)
         request = OrganizerVerificationRequest.objects.create(
             organizer=organizer,
             website=form.website,
@@ -764,6 +772,44 @@ def _form_values(form: VerificationRequestForm) -> dict[str, object]:
     }
 
 
+def _keep_removed_clubs(stored: object, codes: list[str]) -> list[str]:
+    """The Club codes to store for an update's ``codes`` (#470).
+
+    The admins' form lists only Clubs that exist now, and a Club delete
+    keeps the stored codes for moderators, so a stored code whose Club is
+    gone keeps its stored place. The form's codes fill the other places
+    in order, and any left over follow. The form cannot name a removed
+    Club (``UnknownClub``), so no code appears twice. The unchanged form
+    stores the same list.
+
+    The list never holds more than ``CLUBS_MAX`` codes. The form's codes
+    always stay, and removed Clubs' codes keep their places only while
+    the total fits: the extra ones are dropped from the end of the stored
+    order.
+    """
+    old = (
+        [code for code in stored if isinstance(code, str)]
+        if isinstance(stored, list)
+        else []
+    )
+    existing = set(
+        Club.objects.filter(public_code__in=old).values_list("public_code", flat=True)
+    )
+    removed = [code for code in old if code not in existing]
+    dropped = set(removed[max(CLUBS_MAX - len(codes), 0) :])
+    fill = iter(codes)
+    kept: list[str] = []
+    for code in old:
+        if code in dropped:
+            continue
+        if code not in existing:
+            kept.append(code)
+        elif (code_now := next(fill, None)) is not None:
+            kept.append(code_now)
+    kept.extend(fill)
+    return kept
+
+
 def update_verification_request(
     organizer_id: int, *, actor: "_User", form: VerificationRequestForm
 ) -> OrganizerVerificationRequest:
@@ -779,7 +825,9 @@ def update_verification_request(
     question. Any accepted update answers the question, even one that
     changes nothing. A changed website or event links resets the check
     states (``domain_token`` stays), so a passed check never carries over
-    to a new website. Records one ``organizer_verification_request.change``
+    to a new website. A stored code of a Club deleted since keeps its place
+    (``_keep_removed_clubs``) while the list stays within ``CLUBS_MAX``,
+    so the admins' form sent back unchanged changes nothing. Records one ``organizer_verification_request.change``
     with the changed field names only (and, when the reset changed them,
     ``domain_check`` and ``listing_check`` before and after), and queues
     the checks after commit.
@@ -793,7 +841,7 @@ def update_verification_request(
         _hold_clubs(form.club_codes)
         organizer = _admin_organizer(organizer_id, actor)
         if organizer.is_verified:
-            raise Conflict(ALREADY_VERIFIED_MESSAGE)
+            raise Conflict(ConflictCode.ALREADY_VERIFIED, ALREADY_VERIFIED_MESSAGE)
         request = (
             OrganizerVerificationRequest.objects.select_for_update()
             .filter(organizer_id=organizer.pk, closed_at__isnull=True)
@@ -807,14 +855,16 @@ def update_verification_request(
             .first()
         )
         if question is None:
-            raise Conflict(NO_QUESTION_MESSAGE)
+            raise Conflict(ConflictCode.NO_OPEN_QUESTION, NO_QUESTION_MESSAGE)
+        values = _form_values(form)
+        values["club_codes"] = _keep_removed_clubs(
+            request.club_codes, list(form.club_codes)
+        )
         changed = sorted(
-            name
-            for name, value in _form_values(form).items()
-            if getattr(request, name) != value
+            name for name, value in values.items() if getattr(request, name) != value
         )
         for name in changed:
-            setattr(request, name, _form_values(form)[name])
+            setattr(request, name, values[name])
         written = list(changed)
         states_before = {name: getattr(request, name) for name in _CHECK_STATES}
         if _CHECKED_FIELDS.intersection(changed):
@@ -849,8 +899,9 @@ def open_verification_request(
     organizer_id: int, *, actor: "_User"
 ) -> OrganizerVerificationRequest:
     """The Organizer's open verification request, for an admin member
-    (``_admin_organizer``), to read its domain token and check states
-    (#373). ``NotFound`` for anyone else and when no request is open."""
+    (``_admin_organizer``), to read its form, domain token, and check
+    states (#373, #470). ``NotFound`` for anyone else and when no request
+    is open."""
     with transaction.atomic():
         organizer = _admin_organizer(organizer_id, actor)
         request = OrganizerVerificationRequest.objects.filter(

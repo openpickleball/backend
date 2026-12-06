@@ -82,6 +82,7 @@ from apps.events.models import Event
 from apps.matches.models import Match
 from apps.players.models import Player
 from apps.public_ids.codes import CodeType, normalize
+from config.conflicts import ConflictCode
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -156,7 +157,7 @@ def create_club(*, actor: "_User", name: str, city: str = "", region: str = "") 
             account_id=locked.pk, role=ClubRoleKind.ADMIN
         ).count()
         if admin_count >= settings.CLUB_CREATE_LIMIT_PER_ACCOUNT:
-            raise Conflict(CREATE_LIMIT_MESSAGE)
+            raise Conflict(ConflictCode.CREATE_LIMIT, CREATE_LIMIT_MESSAGE)
         club = Club(name=name, city=city, region=region)
         club.full_clean(exclude=["public_code"])
         club.save()
@@ -237,7 +238,7 @@ def update_club(
         if not changed:
             return False
         if "name" in changed and _is_named(club.pk):
-            raise Conflict(NAMED_RENAME_MESSAGE)
+            raise Conflict(ConflictCode.NAME_LOCKED, NAMED_RENAME_MESSAGE)
         club.save(update_fields=changed)
         record_event(
             action=AuditAction.CLUB_CHANGE,
@@ -287,7 +288,7 @@ def invite_admin(club_id: int, *, actor: "_User", email: str) -> None:
                 club_id=club.pk, expires_at__gt=now
             ).count()
             if open_count >= settings.CLUB_OPEN_INVITES_LIMIT:
-                raise Conflict(OPEN_INVITES_MESSAGE)
+                raise Conflict(ConflictCode.OPEN_INVITES_LIMIT, OPEN_INVITES_MESSAGE)
         if _admin_address(club.pk, address):
             return
         if earlier is not None:
@@ -373,7 +374,7 @@ def accept_club_invite(key: str, *, actor: "_User") -> ClubRole:
             save_access_row(role, actor=actor)
             invite.delete()
     if already_admin:
-        raise Conflict(ALREADY_ADMIN_MESSAGE)
+        raise Conflict(ConflictCode.ALREADY_ADMIN, ALREADY_ADMIN_MESSAGE)
     return role
 
 
@@ -435,7 +436,7 @@ def remove_admin(club_id: int, player_code: str, *, actor: "_User") -> None:
             .count()
         )
         if others == 0:
-            raise Conflict(LAST_ADMIN_MESSAGE)
+            raise Conflict(ConflictCode.LAST_ADMIN, LAST_ADMIN_MESSAGE)
         ClubInvite.objects.filter(
             club_id=club.pk, invited_by_id=role.account_id
         ).delete()
@@ -508,7 +509,7 @@ def grant_organizer(
         if ClubOrganizerGrant.objects.filter(
             club_id=club.pk, organizer_id=organizer_id
         ).exists():
-            raise Conflict(ALREADY_GRANTED_MESSAGE)
+            raise Conflict(ConflictCode.ALREADY_GRANTED, ALREADY_GRANTED_MESSAGE)
         grant = ClubOrganizerGrant(club=club, organizer_id=organizer_id)
         save_access_row(grant, actor=actor)
     return grant

@@ -56,6 +56,7 @@ from apps.partners.schemas import (
 )
 from config.api_errors import ErrorResponse
 from config.auth import MFARequired, account_auth, require_step_up
+from config.conflicts import Conflict, ConflictCode, conflict_responses
 from config.throttling import account_throttle
 
 if TYPE_CHECKING:
@@ -169,6 +170,7 @@ def _field_error(field: str, message: str) -> NinjaValidationError:
         409: ErrorResponse,
     },
     operation_id="register_partner_application",
+    openapi_extra=conflict_responses(ConflictCode.CREATE_LIMIT),
 )
 @decorate_view(never_cache)
 def register_partner_application(
@@ -212,7 +214,7 @@ def register_partner_application(
     except registration.AddressNotVerified as error:
         raise HttpError(403, str(error)) from None
     except registration.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     except registration.InvalidOrganizer as error:
         raise _field_error("organizer", str(error)) from None
     except registration.InvalidRegistration as error:
@@ -271,6 +273,13 @@ def get_my_partner_application(
         409: ErrorResponse,
     },
     operation_id="request_partner_production_access",
+    openapi_extra=conflict_responses(
+        ConflictCode.APPLICATION_REVOKED,
+        ConflictCode.APPLICATION_SUSPENDED,
+        ConflictCode.SCOPE_SET_HELD,
+        ConflictCode.NOT_ORGANIZER_ADMIN,
+        ConflictCode.ORGANIZER_CHANGED,
+    ),
 )
 @decorate_view(_empty_form_is_no_body)
 def request_partner_production_access(
@@ -309,7 +318,7 @@ def request_partner_production_access(
     except registration.NotFound:
         raise Http404 from None
     except registration.Conflict as error:
-        raise HttpError(409, str(error)) from None
+        raise Conflict(error.code, str(error)) from None
     except registration.InvalidScopeSet as error:
         raise _field_error("requested_scope_set", str(error)) from None
     return _out(_one(account, client_id))
