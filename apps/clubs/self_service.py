@@ -781,6 +781,11 @@ def _keep_removed_clubs(stored: object, codes: list[str]) -> list[str]:
     in order, and any left over follow. The form cannot name a removed
     Club (``UnknownClub``), so no code appears twice. The unchanged form
     stores the same list.
+
+    The list never holds more than ``CLUBS_MAX`` codes. The form's codes
+    always stay, and removed Clubs' codes keep their places only while
+    the total fits: the extra ones are dropped from the end of the stored
+    order.
     """
     old = (
         [code for code in stored if isinstance(code, str)]
@@ -790,9 +795,13 @@ def _keep_removed_clubs(stored: object, codes: list[str]) -> list[str]:
     existing = set(
         Club.objects.filter(public_code__in=old).values_list("public_code", flat=True)
     )
+    removed = [code for code in old if code not in existing]
+    dropped = set(removed[max(CLUBS_MAX - len(codes), 0) :])
     fill = iter(codes)
     kept: list[str] = []
     for code in old:
+        if code in dropped:
+            continue
         if code not in existing:
             kept.append(code)
         elif (code_now := next(fill, None)) is not None:
@@ -817,8 +826,8 @@ def update_verification_request(
     changes nothing. A changed website or event links resets the check
     states (``domain_token`` stays), so a passed check never carries over
     to a new website. A stored code of a Club deleted since keeps its place
-    (``_keep_removed_clubs``), so the admins' form sent back unchanged
-    changes nothing. Records one ``organizer_verification_request.change``
+    (``_keep_removed_clubs``) while the list stays within ``CLUBS_MAX``,
+    so the admins' form sent back unchanged changes nothing. Records one ``organizer_verification_request.change``
     with the changed field names only (and, when the reset changed them,
     ``domain_check`` and ``listing_check`` before and after), and queues
     the checks after commit.
