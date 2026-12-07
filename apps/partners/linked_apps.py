@@ -19,9 +19,12 @@ Account and never count.
   Account holds from it, so a rotation never moves it, and the refresh
   tokens a removal revoked and kept never date a link made again with a
   new consent), and when it was
-  last used (the newest ``created`` of any access or refresh
-  token row the Account holds from it, ended ones included). Never
-  another Account's, never a row id, never a platform player ID.
+  last used (the newest ``created`` of the access and refresh token
+  rows the Account holds from it, ended ones included, except the
+  revoked refresh tokens made before the linked date, which an earlier
+  removal kept; none, null). An app whose last row another request
+  deletes while the list reads is no longer linked and is left out.
+  Never another Account's, never a row id, never a platform player ID.
 - ``revoke_linked_app`` removes one, in one transaction: every token,
   grant, ID token, and device grant the application holds for the
   Account (``apps.partners.approval.revoke_account_tokens``: refresh
@@ -57,7 +60,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.contrib.auth import get_user_model
 from django.db import connection, models, transaction
-from django.db.models import Max, Min
+from django.db.models import Max, Min, Q
 from django.utils import timezone
 from oauth2_provider.models import (
     get_access_token_model,
@@ -76,6 +79,15 @@ from apps.players.models import Player
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
+
+__all__ = [
+    "LinkedApp",
+    "LinkedAppNotFound",
+    "linked_apps",
+    # Exported so a test can delete a row between the list's reads.
+    "player_link_dates",
+    "revoke_linked_app",
+]
 
 
 class LinkedAppNotFound(Exception):
@@ -126,6 +138,27 @@ def _by_application(
     return found
 
 
+def _last_used(account_id: Any, linked: dict[int, datetime]) -> dict[int, datetime]:
+    """The newest ``created`` per application in ``linked`` of the
+    Account's access tokens and refresh tokens, leaving out the revoked
+    refresh tokens made before that app's ``linked`` date: the ones an
+    earlier removal kept."""
+    since = Q()
+    for application_id, linked_at in linked.items():
+        since |= Q(application_id=application_id, created__gte=linked_at)
+    found = _by_application(account_id, set(linked), Max, (get_access_token_model(),))
+    for application_id, value in (
+        get_refresh_token_model()
+        .objects.filter(user_id=account_id, application_id__in=linked)
+        .filter(Q(revoked__isnull=True) | since)
+        .values("application_id")
+        .annotate(value=Max("created"))
+        .values_list("application_id", "value")
+    ):
+        found[application_id] = max(found.get(application_id, value), value)
+    return found
+
+
 def _player_id(account_id: Any) -> int | None:
     player_id: int | None = (
         Player.objects.filter(account_id=account_id)
@@ -155,10 +188,25 @@ def linked_apps(account: "_User") -> list[LinkedApp]:
     if not ids:
         return []
     tokens = (get_access_token_model(), get_refresh_token_model())
-    last_used = _by_application(account.pk, ids, Max, tokens)
     first = _by_application(account.pk, ids, Min, (*tokens, get_grant_model()))
+    # The consent, else the link, else the token and code rows: the rows
+    # a removal revoked and kept never date a new link. An app with none
+    # lost its last row between the reads (another request removed it)
+    # and is no longer linked.
+    linked: dict[int, datetime] = {}
+    for pk in ids:
+        consent = consents.get(pk)
+        if consent is not None:
+            linked[pk] = consent.first_granted_at
+        elif pk in links:
+            linked[pk] = links[pk]
+        elif pk in first:
+            linked[pk] = first[pk]
+    if not linked:
+        return []
+    last_used = _last_used(account.pk, linked)
     items: list[LinkedApp] = []
-    for application in PartnerApplication.objects.filter(pk__in=ids).select_related(
+    for application in PartnerApplication.objects.filter(pk__in=linked).select_related(
         "organizer"
     ):
         pk = application.pk
@@ -167,14 +215,6 @@ def linked_apps(account: "_User") -> list[LinkedApp]:
             scopes = sorted(set(consent.scope.split()))
         else:
             scopes = sorted(live.get(pk, set()))
-        # The consent, else the link, else the token and code rows: the
-        # rows a removal revoked and kept never date a new link.
-        if consent is not None:
-            linked_at = consent.first_granted_at
-        elif pk in links:
-            linked_at = links[pk]
-        else:
-            linked_at = first[pk]
         organizer = application.organizer
         items.append(
             LinkedApp(
@@ -183,7 +223,7 @@ def linked_apps(account: "_User") -> list[LinkedApp]:
                 owner_organizer=None if organizer is None else organizer.public_code,
                 owner_name=None if organizer is None else organizer.name,
                 scopes=scopes,
-                linked_at=linked_at,
+                linked_at=linked[pk],
                 last_used_at=last_used.get(pk),
             )
         )
