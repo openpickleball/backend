@@ -30,10 +30,12 @@ def approver() -> "_User":
 
 def _approve(application: PartnerApplication, approver: "_User") -> None:
     """Approve as the approval service writes it: an explicit update_fields
-    save, without the service's checks (test only)."""
+    save, without the service's checks (test only). The service also takes
+    it out of the sandbox (#74)."""
     application.approved_at = timezone.now()
     application.approved_by = approver
-    application.save(update_fields=["approved_at", "approved_by"])
+    application.is_sandbox = False
+    application.save(update_fields=["approved_at", "approved_by", "is_sandbox"])
 
 
 def test_new_application_is_unapproved() -> None:

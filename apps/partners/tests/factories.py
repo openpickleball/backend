@@ -64,14 +64,16 @@ def approve(
     A test-only shortcut that skips the approval service
     (``apps.partners.approval``): no actor check, no approval rules. It
     writes ``approved_at``, ``approved_by``, and ``scope_set`` through
-    ``update_fields``, the only write path the model allows. It records no
-    Audit Event. The default Scope Set holds every scope, so a test that
+    ``update_fields``, the only write path the model allows, and sets
+    ``is_sandbox`` to False, as the approval service does (#74). It records
+    no Audit Event. The default Scope Set holds every scope, so a test that
     needs fewer passes ``ScopeSet.READ_ONLY``.
     """
     application.approved_at = timezone.now()
     application.approved_by = UserFactory.create()
     application.scope_set = scope_set
-    application.save(update_fields=list(APPROVAL_FIELDS))
+    application.is_sandbox = False
+    application.save(update_fields=[*APPROVAL_FIELDS, "is_sandbox"])
     return application
 
 

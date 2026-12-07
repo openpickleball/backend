@@ -9,8 +9,9 @@ operation's or router's ``auth``. It accepts a request only when:
 - django-oauth-toolkit finds the token and it has not expired (a revoked
   token is deleted, so it is not found),
 - the token belongs to a Partner Application, and that application is
-  approved and neither suspended nor revoked
-  (``PartnerApplication.is_approved``, #29),
+  approved and neither suspended nor revoked, and not marked
+  ``is_sandbox`` outside a sandbox deployment
+  (``PartnerApplication.is_approved``, #29, #74),
 - the token's Account, when it has one, is active, and its application is
   still a confidential client (#75), and
 - the token holds every scope the operation declares, and its application
