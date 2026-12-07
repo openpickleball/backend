@@ -68,7 +68,11 @@ class Command(BaseCommand):
             raise CommandError("No application has that client_id in this sandbox.")
         record = activity.read(client_id)
         submitted = (
-            Match.objects.filter(submitted_by_application=application)
+            # Each match once: a correction is a new row that keeps the
+            # corrected match's external ID.
+            Match.objects.filter(
+                submitted_by_application=application, corrects__isnull=True
+            )
             .exclude(external_id__startswith=EXTERNAL_ID_PREFIX)
             .count()
         )

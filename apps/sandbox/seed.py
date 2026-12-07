@@ -379,11 +379,13 @@ def _summary(*, created: bool) -> SandboxSummary:
         scopes=tuple(sorted(scope.value for scope in SCOPE_SETS[ScopeSet.SUBMITTER])),
         organizer_code=organizer.public_code,
         event_code=event.public_code,
-        # The seeded matches only, so the partner's own submissions never
+        # The seeded matches only, so the partner's own submissions and
+        # corrections (which keep the corrected match's external ID) never
         # change what a rerun prints.
         matches=Match.objects.filter(
             submitted_by_application=application,
             external_id__startswith=EXTERNAL_ID_PREFIX,
+            corrects__isnull=True,
         ).count(),
         players=tuple(
             SeededPlayer(
