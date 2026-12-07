@@ -270,18 +270,28 @@ def _wire_location(error: dict[str, Any], single_attr: str | None) -> dict[str, 
     return error
 
 
-def _bearer_scopes(target: NinjaAPI) -> dict[str, list[list[str] | None]]:
+# One security requirement's scopes per alternative of a ``PartnerAuth``.
+BearerAlternatives = list[list[str]]
+
+
+def _bearer_scopes(target: NinjaAPI) -> dict[str, list[BearerAlternatives | None]]:
     """For each operation with a ``PartnerAuth`` (or a subclass), by
     operation id: one entry per security requirement ninja writes for it,
-    in order, holding a ``PartnerAuth``'s scopes or None for another
-    method."""
-    result: dict[str, list[list[str] | None]] = {}
+    in order, holding a ``PartnerAuth``'s alternatives (each a list of
+    scopes; one alternative unless it takes ``any_of``, #231) or None for
+    another method."""
+    result: dict[str, list[BearerAlternatives | None]] = {}
     for bound_router in target._get_bound_routers():
         for path_view in bound_router.path_operations.values():
             for operation in path_view.operations:
                 # ninja writes one requirement per auth with a security schema.
-                entries: list[list[str] | None] = [
-                    list(auth.scopes) if isinstance(auth, PartnerAuth) else None
+                entries: list[BearerAlternatives | None] = [
+                    [
+                        [str(scope) for scope in alternative]
+                        for alternative in auth.alternatives
+                    ]
+                    if isinstance(auth, PartnerAuth)
+                    else None
                     for auth in operation.auth_callbacks
                     if hasattr(auth, "openapi_security_schema")
                 ]
@@ -426,7 +436,7 @@ def _document_security(
     operation: dict[str, Any],
     error_ref: dict[str, str],
     unauthorized: dict[str, Any],
-    bearer: Sequence[Sequence[str] | None],
+    bearer: Sequence[BearerAlternatives | None],
     held: bool,
 ) -> None:
     """Document the 401 and 403 of an operation that takes auth.
@@ -435,8 +445,9 @@ def _document_security(
     operation whose Account auth holds for new agreement versions.
     ``bearer`` is the operation's ``_bearer_scopes`` entry (empty for an
     operation without ``PartnerAuth``): each ``PartnerAuth``'s scopes fill
-    its security requirement, whose scopes ninja leaves empty, and the 401
-    and 403 also document the challenge header.
+    its security requirement, whose scopes ninja leaves empty, one
+    requirement per alternative (``any_of``, #231), and the 401 and 403
+    also document the challenge header.
     """
     security = operation["security"]
     entries = bearer or [None] * len(security)
@@ -447,11 +458,17 @@ def _document_security(
             "lists each PartnerAuth's scopes itself."
         )
     partner = []
-    for requirement, scopes in zip(security, entries, strict=True):
-        if scopes is not None:
-            (name,) = requirement
-            requirement[name] = list(scopes)
-            partner.append(requirement)
+    requirements: list[dict[str, list[str]]] = []
+    for requirement, alternatives in zip(security, entries, strict=True):
+        if alternatives is None:
+            requirements.append(requirement)
+            continue
+        (name,) = requirement
+        for scopes in alternatives:
+            partner_requirement = {name: list(scopes)}
+            requirements.append(partner_requirement)
+            partner.append(partner_requirement)
+    security[:] = requirements
     responses = operation.setdefault("responses", {})
     account_descriptions = [_MFA_REQUIRED_DESCRIPTION]
     if held:
@@ -561,7 +578,7 @@ def _add_component_schemas(
 def _document_errors(
     schema: OpenAPISchema,
     throttled: set[str],
-    bearer: Mapping[str, Sequence[Sequence[str] | None]],
+    bearer: Mapping[str, Sequence[BearerAlternatives | None]],
     held: set[str],
 ) -> None:
     """Add `ErrorResponse`, a 422 response to every operation with input, a
