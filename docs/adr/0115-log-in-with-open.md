@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-07
+- Amended by: [ADR 0116](0116-remembered-link-consent.md) (#76: a remembered consent issues the code at the authorize step, and `oauth_link.authorize` records `after.consent`)
 
 This answers issue #75. It records the project owner's decisions of 2026-12-07 on that issue (the comment that answers five open questions), the points the issue itself settled, and the details this change derived from them.
 
