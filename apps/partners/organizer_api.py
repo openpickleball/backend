@@ -6,8 +6,9 @@ Through ``apps.partners.grants``:
 
 - ``GET .../organizers/{code}/partner-applications``
   (``list_organizer_partner_applications``): the applications the
-  Organizer owns and the ones it granted, with each one's client_id and
-  name. For a member (either role), verified or not.
+  Organizer owns and the ones it granted, with each one's client_id,
+  name, and status (#517), suspended and revoked ones included. For a
+  member (either role), verified or not.
 - ``POST .../organizers/{code}/application-grants``
   (``grant_organizer_application``): an admin of a verified Organizer
   grants an approved application by its client_id.
@@ -68,6 +69,7 @@ def _out(view: grants.ApplicationView) -> OrganizerApplicationOut:
         application=view.application,
         name=view.name,
         relation=view.relation,
+        status=view.status,
         granted_at=view.granted_at,
     )
 
@@ -86,6 +88,9 @@ def list_organizer_partner_applications(
 ) -> list[OrganizerApplicationOut]:
     """The Partner Applications that act for the Organizer: the ones it
     owns, then the ones it granted, each by client_id.
+
+    Suspended and revoked applications stay listed, with their grants,
+    so an admin can still remove a grant. Only an `active` one may act.
 
     For a member (either role) with two-factor authentication, verified
     or not.

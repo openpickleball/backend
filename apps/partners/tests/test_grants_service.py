@@ -163,6 +163,7 @@ def test_an_admin_grants_an_approved_application(
         application=application.client_id,
         name=application.name,
         relation=grants.Relation.GRANT,
+        status=grants.ApplicationStatus.ACTIVE,
         granted_at=grant.created_at,
     )
     event = AuditEvent.objects.get(action=AuditAction.ORGANIZER_APPLICATION_GRANT_ADD)

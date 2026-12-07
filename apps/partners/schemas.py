@@ -19,7 +19,11 @@ from pydantic_core import PydanticCustomError
 from apps.accounts.validators import EMAIL_MAX_LENGTH
 from apps.clubs.invites import InvalidInviteEmail, normalized_invite_email
 from apps.clubs.verification_requests import NOTE_ALLOWED, has_refused_characters
-from apps.partners.grants import UNKNOWN_APPLICATION_MESSAGE, Relation
+from apps.partners.grants import (
+    UNKNOWN_APPLICATION_MESSAGE,
+    ApplicationStatus,
+    Relation,
+)
 from apps.partners.models import PartnerApplication
 from apps.partners.registration import (
     NAME_MAX_LENGTH,
@@ -302,12 +306,26 @@ class OrganizerApplicationOut(Schema):
     it. ``relation`` is ``owner`` when the Organizer owns it and
     ``grant`` when the Organizer granted it an Organizer Application
     Grant; an application both owned and granted appears once for each.
-    ``granted_at`` is when the grant was made, null for ``owner``.
+    ``status`` says whether it may act now (#517). ``granted_at`` is when
+    the grant was made, null for ``owner``.
     """
 
     application: str = Field(description="The application's client_id.")
     name: str
     relation: Relation
+    status: ApplicationStatus = Field(
+        description=(
+            "`active`: approved and not suspended or revoked; it acts for "
+            "the Organizer while the Organizer is verified, within its "
+            "scopes. `pending`: it may not act yet: not approved, its "
+            "approval was rejected, or it is still in the sandbox. "
+            "`suspended`: approved, but suspended by a moderator, so it may "
+            "not act. `revoked`: "
+            "revoked by a moderator; it never acts again. A suspended or "
+            "revoked application stays listed, with its grant, until the "
+            "grant is removed."
+        )
+    )
     granted_at: datetime | None
 
 

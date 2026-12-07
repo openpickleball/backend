@@ -8,7 +8,10 @@ hard rule 8).
 - ``list_organizer_applications``: the applications an Organizer owns
   and the ones it granted, each with its ``client_id``, its ``name``
   (shown here by the owner's decision on #231, an exception to the
-  admin-only rule), the relation, and the grant date. For a member
+  admin-only rule), the relation, the grant date, and the
+  application's ``ApplicationStatus`` (#517). Nothing is filtered out:
+  a suspended or revoked application, and its grant, stays listed so
+  an admin can still remove the grant. For a member
   (either role) with MFA and no New Member Hold in force
   (``apps.matches.permissions.is_organizer_member``), verified or not.
 - ``grant_application``: an admin member of a verified Organizer
@@ -61,12 +64,14 @@ if TYPE_CHECKING:
 __all__ = [
     "ALREADY_GRANTED_MESSAGE",
     "UNKNOWN_APPLICATION_MESSAGE",
+    "ApplicationStatus",
     "ApplicationView",
     "Conflict",
     "NotFound",
     "OrganizerView",
     "Relation",
     "UnknownApplication",
+    "application_status",
     "grant_application",
     "list_organizer_applications",
     "organizers_for_application",
@@ -103,6 +108,35 @@ class Relation(StrEnum):
     GRANT = "grant"
 
 
+class ApplicationStatus(StrEnum):
+    """Whether an application may act now (#517).
+
+    ``revoked`` and ``suspended`` follow ``revoked_at`` and
+    ``suspended_at``. ``active`` is ``PartnerApplication.is_approved``:
+    approved, and out of the sandbox unless this is a sandbox
+    deployment. ``pending`` is every other application, which may not
+    act yet: never approved, its first approval pending or rejected, or
+    an approved row still marked as a sandbox one outside a sandbox
+    deployment.
+    """
+
+    PENDING = "pending"
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+    REVOKED = "revoked"
+
+
+def application_status(application: PartnerApplication) -> ApplicationStatus:
+    """The ``ApplicationStatus`` of ``application``, as loaded."""
+    if application.revoked_at is not None:
+        return ApplicationStatus.REVOKED
+    if application.suspended_at is not None:
+        return ApplicationStatus.SUSPENDED
+    if application.is_approved:
+        return ApplicationStatus.ACTIVE
+    return ApplicationStatus.PENDING
+
+
 @dataclass(frozen=True)
 class ApplicationView:
     """An application as the Organizer's members see it."""
@@ -110,6 +144,7 @@ class ApplicationView:
     application: str
     name: str
     relation: Relation
+    status: ApplicationStatus
     granted_at: datetime | None
 
 
@@ -127,7 +162,8 @@ def list_organizer_applications(
     organizer_id: int, *, actor: "_User"
 ) -> list[ApplicationView]:
     """The applications the Organizer owns, then the ones it granted, each
-    by ``client_id``. ``NotFound`` unless ``actor`` is a member."""
+    by ``client_id`` with its status, suspended and revoked ones
+    included. ``NotFound`` unless ``actor`` is a member."""
     if not is_organizer_member(actor, organizer_id):
         raise NotFound
     owned = PartnerApplication.objects.filter(organizer_id=organizer_id).order_by(
@@ -143,6 +179,7 @@ def list_organizer_applications(
             application=application.client_id,
             name=application.name,
             relation=Relation.OWNER,
+            status=application_status(application),
             granted_at=None,
         )
         for application in owned
@@ -152,6 +189,7 @@ def list_organizer_applications(
             application=grant.application.client_id,
             name=grant.application.name,
             relation=Relation.GRANT,
+            status=application_status(grant.application),
             granted_at=grant.created_at,
         )
         for grant in granted
@@ -220,6 +258,7 @@ def grant_application(
         application=application.client_id,
         name=application.name,
         relation=Relation.GRANT,
+        status=application_status(application),
         granted_at=grant.created_at,
     )
 
