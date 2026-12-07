@@ -74,6 +74,7 @@ from apps.ratings.engine_adapter import (
 )
 from apps.ratings.models import (
     EngineSnapshot,
+    LiveUpdateRefusal,
     RatingChangeKind,
     RatingHistory,
     RatingReplay,
@@ -577,6 +578,9 @@ def _record_and_apply(
             match.public_code,
             update.reason,
         )
+        # The public rating status leaves a refused Match out of the
+        # pending age (ADR 0069): it waits for the next replay by design.
+        LiveUpdateRefusal.objects.get_or_create(snapshot=row, match=match)
         return LiveUpdateOutcome.REJECTED
     if update.late:
         schedule_replay(players, earliest_date=match.played_on)
@@ -614,7 +618,8 @@ def update_ratings_for_match(match_id: int) -> LiveUpdateOutcome:
     longer counts (``not_counted``), that the stored snapshot already holds
     (``unchanged``: a redelivery, or a Match a replay counted; checked
     before the checks below), or that the engine does not count
-    (``rejected``; the snapshot is not saved, so its id stays free).
+    (``rejected``; the snapshot is not saved, so its id stays free, and a
+    ``LiveUpdateRefusal`` records the refusal for the public rating status).
 
     The cases below change no rating or snapshot; each stores a replay
     request through ``schedule_replay()``. A Match rated live that the

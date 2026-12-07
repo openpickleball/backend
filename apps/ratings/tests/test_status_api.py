@@ -35,6 +35,7 @@ from apps.ratings.engine_adapter import engine_version, live_config
 from apps.ratings.freshness import rating_freshness
 from apps.ratings.models import (
     EngineSnapshot,
+    LiveUpdateRefusal,
     RatingReplayRequest,
     ReplayReason,
 )
@@ -271,25 +272,61 @@ def test_an_age_exactly_at_the_threshold_is_ok(monkeypatch: pytest.MonkeyPatch) 
     assert _body()["status"] == "delayed"
 
 
-def test_a_match_the_engine_rejects_stays_pending_until_the_next_write() -> None:
-    # A known limit (ADR 0069): the engine keeps no trace of a Match it
-    # refuses in a live update, so it waits for the next snapshot write.
-    _rated_match()
-    _snapshot_written_at(_ago(THRESHOLD * 2))
-    # Self-reported and confirmed by one team only (ADR 0024).
+def _refused_match(created_at: datetime) -> Match:
+    # Self-reported and confirmed by one team only (ADR 0024): the engine
+    # refuses it in a live update.
     match, _ = saved_match(
         match_format=MatchFormat.SINGLES,
         divisions={Team.A: ("mens",), Team.B: ("mens",)},
         confirm=[(Team.A, 0)],
     )
-    raw_update(match, created_at=_ago(THRESHOLD + 60))
+    raw_update(match, created_at=created_at)
     assert update_ratings_for_match(match.pk) == LiveUpdateOutcome.REJECTED
+    return match
+
+
+def test_a_match_the_engine_refused_is_not_pending() -> None:
+    # The engine refused it, so it waits for the next replay by design,
+    # not on a stopped pipeline (#424).
+    raw_update(_rated_match(), created_at=_ago(THRESHOLD * 20))
+    _snapshot_written_at(_ago(THRESHOLD * 2))
+    _refused_match(_ago(THRESHOLD + 60))
+
+    body = _body()
+
+    assert body["status"] == "ok"
+    assert body["oldest_pending_age_seconds"] is None
+
+
+def test_a_match_the_engine_has_not_tried_still_delays_next_to_a_refused_one() -> None:
+    _rated_match()
+    _snapshot_written_at(_ago(THRESHOLD * 5))
+    _refused_match(_ago(THRESHOLD * 3))
+    untried = _match()
+    raw_update(untried, created_at=_ago(THRESHOLD + 60))
+
+    body = _body()
+
+    assert body["status"] == "delayed"
+    assert THRESHOLD + 59 <= body["oldest_pending_age_seconds"] <= THRESHOLD + 120
+
+
+def test_a_refusal_on_another_config_does_not_hide_a_match() -> None:
+    # With no snapshot row for the loaded config (an engine upgrade before
+    # the recompute), every counted Match is pending, refused or not.
+    match = _refused_match(_ago(THRESHOLD + 60))
+    other = EngineSnapshot.objects.create(
+        parameter_fingerprint="another-fingerprint",
+        config_fingerprint="another-config",
+        config_version="another",
+        engine_version="0.0.0",
+    )
+    LiveUpdateRefusal.objects.filter(match=match).update(snapshot=other)
+    QuerySet(model=EngineSnapshot).filter(
+        parameter_fingerprint=live_config().parameter_fingerprint
+    ).delete()
+
     assert _body()["status"] == "delayed"
-
-    request_replay(date(2026, 3, 1), ReplayReason.REPLAY_NEEDED)
-    assert replay_ratings() == ReplayOutcome.REPLAYED
-
-    assert _body()["status"] == "ok"
 
 
 # Replay provenance
