@@ -43,7 +43,9 @@ Suspension can be undone; revocation is permanent. Both end every token
 of the application at once (``revoke_tokens``), and ``is_approved`` turns
 false, so ``PartnerAuth``, the token endpoint, and
 ``apps.matches.permissions`` refuse it. Revocation also clears the Log in
-with OPEN approval.
+with OPEN approval. Both also delete the application's remembered Link
+Consents (#76, ADR 0116), so after an unsuspension every player is asked
+again.
 
 Log in with OPEN (#75) needs its own approval (``LINKING_FIELDS``), at the
 same bar as production approval: ``approve_linking`` needs the rules of
@@ -54,7 +56,8 @@ a verified owning Organizer that the owner still administers) and the
 same actor rules. A platform needs two different moderators, as for
 production approval; an Organizer-owned application needs one.
 ``withdraw_linking`` clears it and ends every token the application holds
-for a player (``revoke_player_tokens``). Each records one Audit Event
+for a player (``revoke_player_tokens``) and deletes its Link Consents.
+Each records one Audit Event
 (``oauth_app.linking_approve`` and ``oauth_app.linking_withdraw``) with
 ``before`` and ``after`` holding only the linking fields.
 """
@@ -86,6 +89,7 @@ from apps.partners.models import (
     LINKING_FIELDS,
     REQUEST_FIELDS,
     REVIEW_PERMISSION,
+    LinkConsent,
     PartnerApplication,
 )
 from apps.partners.scopes import SCOPE_SETS, ScopeSet
@@ -381,8 +385,8 @@ def suspend_application(
     reason: str,
 ) -> bool:
     """Suspend an approved application: end every token, block new ones,
-    and clear any pending first approval. False, recording nothing, when
-    it is already suspended."""
+    clear any pending first approval, and delete its Link Consents (#76).
+    False, recording nothing, when it is already suspended."""
     reason = _check_reason(reason)
     account = _check_actor(actor)
     with transaction.atomic():
@@ -398,6 +402,7 @@ def suspend_application(
         _clear_first(locked)
         locked.save(update_fields=["suspended_at", *_FIRST_FIELDS])
         ended = revoke_tokens(locked)
+        delete_link_consents(locked)
         _record(
             AuditAction.OAUTH_APP_SUSPEND,
             locked,
@@ -462,8 +467,9 @@ def revoke_application(
 ) -> bool:
     """Revoke the application for good: clear approval, the Scope Set, any
     first approval, suspension, an open production access request, and
-    the Log in with OPEN approval, and end every token. False, recording
-    nothing, when it is already revoked."""
+    the Log in with OPEN approval, end every token, and delete its Link
+    Consents (#76). False, recording nothing, when it is already
+    revoked."""
     reason = _check_reason(reason)
     account = _check_actor(actor)
     with transaction.atomic():
@@ -492,6 +498,7 @@ def revoke_application(
             ]
         )
         ended = revoke_tokens(locked)
+        delete_link_consents(locked)
         record_event(
             action=AuditAction.OAUTH_APP_REVOKE,
             target=locked,
@@ -618,8 +625,9 @@ def withdraw_linking(
 
     When an approval was in force, every token the application holds for
     a player ends in the same transaction (``revoke_player_tokens``);
-    client credentials tokens stay. False, recording nothing, when there
-    is nothing to clear.
+    client credentials tokens stay. Every player's Link Consent to it is
+    deleted (#76). False, recording nothing, when there is nothing to
+    clear.
     """
     reason = _check_reason(reason)
     account = _check_actor(actor)
@@ -635,6 +643,7 @@ def withdraw_linking(
         _clear_linking(locked)
         locked.save(update_fields=_LINKING_SNAPSHOT_FIELDS)
         ended = revoke_player_tokens(locked) if was_approved else 0
+        delete_link_consents(locked)
         record_event(
             action=AuditAction.OAUTH_APP_LINKING_WITHDRAW,
             target=locked,
@@ -676,6 +685,17 @@ def revoke_tokens(application: PartnerApplication) -> int:
     so a refresh token never outlives its revocation.
     """
     return _end_tokens(application, players_only=False)
+
+
+def delete_link_consents(application: PartnerApplication) -> None:
+    """Delete every player's remembered Link Consent to ``application``
+    (#76, ADR 0116), so the next request asks again.
+
+    Call only inside the caller's transaction, under the application's
+    row lock: the approval of a Link Request holds the application
+    ``FOR SHARE`` before it reads or writes a consent, so it waits.
+    """
+    LinkConsent.objects.filter(application_id=application.pk).delete()
 
 
 def revoke_player_tokens(application: PartnerApplication) -> int:

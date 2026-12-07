@@ -194,13 +194,15 @@ class AuthorizeView(_Throttled, View):
        approve_remembered_link_request``, which checks the consent again
        under the locks, runs the same Account and Player checks as the
        consent page, and records ``oauth_link.authorize``; the browser
-       goes straight to the redirect URI with the code. Otherwise, or
-       when that approval declines, the browser goes to the PWA's consent
-       route (``OAUTH_CONSENT_URL``) with the handle in ``request``.
+       goes straight to the redirect URI with the code, or with
+       oauthlib's error when the application changed so it refuses the
+       request. Otherwise, or when that approval declines, the browser
+       goes to the PWA's consent route (``OAUTH_CONSENT_URL``) with the
+       handle in ``request``.
 
-    Nothing is stored before step 4, and a code is issued here only for a
-    remembered consent. Every answer has ``Cache-Control: no-store`` and ``Referrer-Policy:
-    no-referrer``.
+    Nothing is stored before step 4, and a code is issued here only for
+    a remembered consent. Every answer has ``Cache-Control: no-store``
+    and ``Referrer-Policy: no-referrer``.
     """
 
     http_method_names = ["get"]  # noqa: RUF012

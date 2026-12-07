@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from django.conf import settings
 from django.core.cache import cache
+from django.db.models import QuerySet
 from django.test import Client
 from django.utils import timezone
 from oauth2_provider.models import get_access_token_model, get_grant_model
@@ -485,6 +486,73 @@ def test_consent_covers_reads_only_the_accounts_own_record(
     assert not linking.consent_covers(account, application, [PROFILE, "ratings:read"])
     assert not linking.consent_covers(other, application, [PROFILE])
     assert not linking.consent_covers(account, application, [])
+
+
+# The guards under the locks
+
+
+def test_a_consent_that_stops_covering_after_the_precheck_asks_again(
+    application: PartnerApplication,
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _consent(client, application)
+    Grant.objects.all().delete()
+    precheck = linking.consent_covers
+
+    def covers_then_reapproved(*args: Any) -> bool:
+        covered = precheck(*args)
+        # A new linking approval commits right after the view's precheck.
+        PartnerApplication.objects.filter(pk=application.pk).update(
+            linking_approved_at=timezone.now()
+        )
+        return covered
+
+    monkeypatch.setattr(linking, "consent_covers", covers_then_reapproved)
+
+    handle = _goes_to_consent(client.get(authorize_url(application)))
+
+    assert not Grant.objects.exists()
+    assert len(_authorize_events()) == 1
+    assert LinkRequest.objects.filter(handle_hash=linking.hash_handle(handle)).exists()
+
+
+def test_a_consent_created_meanwhile_is_merged(
+    application: PartnerApplication,
+    client: Client,
+    account: "_User",
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another approval by the same Account inserts the consent between
+    the read and the insert: the insert fails on the unique constraint and
+    the stored row gets the union."""
+    handle = consent_handle(client.get(authorize_url(application, scope=PROFILE)))
+    earlier = timezone.now()
+    original_first = QuerySet.first
+    raced: list[bool] = []
+
+    def first(self: QuerySet[Any]) -> Any:
+        if self.model is LinkConsent and not raced:
+            raced.append(True)
+            LinkConsent.objects.create(
+                account=account,
+                application=application,
+                scope="ratings:read",
+                first_granted_at=earlier,
+                granted_at=earlier,
+            )
+            return None
+        return original_first(self)
+
+    monkeypatch.setattr(QuerySet, "first", first)
+
+    assert approve(client, handle).status_code == 200
+
+    assert raced == [True]
+    consent = LinkConsent.objects.get()
+    assert consent.scope == BOTH
+    assert consent.first_granted_at == earlier
+    assert consent.granted_at > earlier
 
 
 # Criterion 9: deletion and export

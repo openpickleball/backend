@@ -707,14 +707,16 @@ LINK_REQUEST_PKCE_METHOD = "S256"
 
 class LinkRequest(models.Model):
     """A pending Log in with OPEN request (#75), between the authorize
-    step and the player's approval or denial on the PWA's consent page.
+    step and the player's approval or denial on the PWA's consent page,
+    or its approval at the authorize step for a remembered Link Consent
+    (#76).
 
     ``/oauth/authorize/`` stores one for a signed-in Account after it
     checked the client, the exact redirect URI, the S256 PKCE challenge,
     and the linking scopes; the consent API (``apps.partners.
-    linking_api``) reads it, and approval or denial deletes it. The opaque
-    handle the PWA carries is never stored: ``handle_hash`` is its
-    SHA-256. Each row lives ``OAUTH_LINK_REQUEST_SECONDS``; an Account
+    linking_api``) reads it, and approval (either kind) or denial deletes
+    it. The opaque handle the PWA carries is never stored:
+    ``handle_hash`` is its SHA-256. Each row lives ``OAUTH_LINK_REQUEST_SECONDS``; an Account
     keeps at most ``apps.partners.linking.MAX_LINK_REQUESTS_PER_ACCOUNT``.
     Create and read rows only through ``apps.partners.linking``. No admin.
     """
@@ -768,9 +770,13 @@ class LinkConsent(models.Model):
     authorize request only while ``granted_at`` is after the application's
     ``linking_approved_at`` and every requested scope is in ``scope``; then
     the authorize step issues the code with no consent page, after the
-    same Account and Player checks. Denying never changes it. Account
-    deletion and deleting the application delete it. Write and read rows
-    only through ``apps.partners.linking``. No admin.
+    same Account and Player checks, with the application row held ``FOR
+    SHARE``. A consent page opened before the current linking approval
+    writes none. Denying never changes it. Suspension, revocation, and
+    withdrawal of the linking approval delete the application's consents
+    (``apps.partners.approval.delete_link_consents``); Account deletion
+    and deleting the application delete them too. Write and read rows
+    only through ``apps.partners.linking`` and that function. No admin.
     """
 
     account = models.ForeignKey(

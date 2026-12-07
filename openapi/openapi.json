@@ -11156,7 +11156,7 @@
     },
     "/api/v1/me/link-requests/{handle}/approve": {
       "post": {
-        "description": "Approve a pending Log in with OPEN request of yours. Returns the URL\nto send the browser to, with the authorization code. A player under\n18, or without a Player, gets 403 ``link_not_allowed`` and may deny\ninstead. Works once; then, or for another Account's, an expired, or\nan unknown handle, a 404.",
+        "description": "Approve a pending Log in with OPEN request of yours. Returns the URL\nto send the browser to, with the authorization code. Also stores your\nconsent to the app, so its later requests for the same or fewer\nscopes skip this page. A player under 18, or without a Player, gets\n403 ``link_not_allowed`` and may deny instead. Works once; then, or\nfor another Account's, an expired, or an unknown handle, a 404.",
         "operationId": "approve_link_request",
         "parameters": [
           {

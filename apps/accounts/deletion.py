@@ -6,9 +6,11 @@
 - the Account's sessions (each ``UserSession`` row and the Django session
   it names, the app client's token session included), allauth's
   ``EmailAddress`` rows, MFA authenticators, accepted agreement rows,
-  its stored signup details (``SignupHold``, #476), OAuth tokens and grants issued to it, the security contact address and
-  purpose of each Partner Application it owns (#29; the applications
-  stay), its data export (ADR 0051), its
+  its stored signup details (``SignupHold``, #476), OAuth tokens and
+  grants issued to it, its pending Log in with OPEN requests
+  (``LinkRequest``, #75) and remembered consents (``LinkConsent``, #76),
+  the security contact address and purpose of each Partner Application
+  it owns (#29; the applications stay), its data export (ADR 0051), its
   in-app notifications and push subscriptions (ADR 0075), the
   Organizer Reports it filed (an open one is closed first, with an Audit
   Event), the Organizer and Club Invites addressed to its addresses or
