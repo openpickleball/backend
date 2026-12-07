@@ -1,9 +1,11 @@
 # The OPEN partner sandbox: the backend on your own machine, with made-up
 # data (#74, ADR 0114). Not for production. See docs/partners/sandbox.md.
 #
-# Needs Docker only: no clone of the repository and no uv.
+# Needs Docker only: no clone of the repository and no uv. Images are
+# tagged only with a full commit SHA: use the commit the latest v* release
+# tag points to (docs/partners/sandbox.md says where to find it).
 #
-# Start:  OPEN_SANDBOX_IMAGE=ghcr.io/openpickleball/backend:<tag> docker compose -f compose.yaml up -d --wait
+# Start:  OPEN_SANDBOX_IMAGE=ghcr.io/openpickleball/backend:<commit> docker compose -f compose.yaml up -d --wait
 # Logs (credentials and OPEN Codes):  docker compose -f compose.yaml logs setup
 # Reset:  docker compose -f compose.yaml down -v && docker compose -f compose.yaml up -d --wait
 #
@@ -16,7 +18,7 @@
 # values. Lower one for a run, for example:
 #   API_PARTNER_THROTTLE_PER_MINUTE=2 docker compose -f compose.yaml up -d --wait
 
-x-image: &image "${OPEN_SANDBOX_IMAGE:?Set OPEN_SANDBOX_IMAGE to a published ghcr.io/openpickleball/backend image, such as ghcr.io/openpickleball/backend:<tag> (see docs/partners/sandbox.md)}"
+x-image: &image "${OPEN_SANDBOX_IMAGE:?Set OPEN_SANDBOX_IMAGE to a published ghcr.io/openpickleball/backend image, tagged with the full commit SHA of the latest v* release, such as ghcr.io/openpickleball/backend:<commit> (see docs/partners/sandbox.md)}"
 
 x-app: &app
   image: *image

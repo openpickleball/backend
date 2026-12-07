@@ -8,14 +8,14 @@ This page is the source for the partner docs page (#184).
 
 - Docker with Docker Compose v2.
 - The file `sandbox/compose.yaml` from the OPEN backend repository. You do not need a clone of the repository or any Python tools: save that one file as `compose.yaml` in an empty folder.
-- The name of a published backend image, `ghcr.io/openpickleball/backend:<tag>`. Use the tag of the latest release.
+- The name of a published backend image, `ghcr.io/openpickleball/backend:<commit>`. Images are tagged only with a full 40-character commit SHA, never a version. Use the commit of the latest release: on the backend repository's Releases page (`https://github.com/openpickleball/backend/releases`), the latest `v*` release names the commit its tag points to. Without a browser, `git ls-remote --tags https://github.com/openpickleball/backend` lists each tag; use the SHA on the `v*` line ending in `^{}`, which is the commit itself. Use the full SHA, not the short one.
 
 ## Start the sandbox
 
 From the folder that holds `compose.yaml`:
 
 ```bash
-OPEN_SANDBOX_IMAGE=ghcr.io/openpickleball/backend:<tag> docker compose up -d --wait
+OPEN_SANDBOX_IMAGE=ghcr.io/openpickleball/backend:<commit> docker compose up -d --wait
 ```
 
 The first start pulls the images, creates the database, and seeds the made-up data. It then serves the API at `http://localhost:8000`. Nothing listens on any other address: the database and Valkey are reachable only inside Docker.
@@ -45,7 +45,7 @@ Two players show what a partner must handle:
 - `sandbox-player-9` is under 18. Partners never see players under 18, so reads of this player answer 404.
 - `sandbox-player-10` is an adult whose ratings are not shared with partners. A ratings lookup answers `found: false` for this player.
 
-The data also holds Event matches your application already submitted (external IDs starting `sandbox-seed-`), one of them disputed and one voided.
+The data also holds Event matches your application already submitted (external IDs starting `sandbox-seed-`), one of them disputed and one voided. That prefix is reserved for the seed: do not give your own matches external IDs that start with `sandbox-seed-`, or the check below will not count them.
 
 ## Get a token and make a request
 
@@ -95,7 +95,7 @@ docker compose exec web python manage.py sandbox_check --client-id open-sandbox-
 It reports, one line each, `[pass]` or `[not yet]`:
 
 - your application submitted matches of its own (not the seeded ones);
-- it got a 409 `duplicate_match` (submit the same match twice);
+- it got a 409 `duplicate_match`. Only the single-match submit (`POST /api/v1/partner/matches`) answers 409: the bulk endpoint reports a duplicate inside its 200 answer, in `failed`, and that is not counted. Submit one match twice to see it;
 - it got a 429, and after the latest 429 it waited for `Retry-After` before its next request (an early request counts against that wait only, so a later 429 waited out passes);
 - it got a new token after an earlier one expired.
 
