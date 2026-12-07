@@ -92,7 +92,7 @@ from typing import TYPE_CHECKING, Any, cast
 from django.db import IntegrityError, connection, models, transaction
 from django.db.models import Q
 from django.utils import timezone
-from oauth2_provider.models import get_access_token_model, get_application_model
+from oauth2_provider.models import get_application_model
 
 from apps.accounts.locks import hold_active_account
 from apps.audit.models import AuditAction
@@ -104,6 +104,7 @@ from apps.matches.permissions import (
     can_remove_platform_links,
 )
 from apps.matches.submission_format import PlatformPlayerResolver
+from apps.partners.player_tokens import holds_live_player_token
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.players.models import Player
 from apps.players.sharing import shares_with_partners
@@ -762,7 +763,7 @@ def link_by_player_token(
     account: "_User",
     platform_player_id: str,
     *,
-    access_token_id: int | None = None,
+    recheck_token: bool = False,
 ) -> tuple[PlatformPlayerLink, bool]:
     """Link ``application``'s own ``platform_player_id`` to the Player of
     ``account``, the Account a Log in with OPEN token was issued for (#75).
@@ -783,10 +784,14 @@ def link_by_player_token(
     recorded (``platform_player_link.supersede``), and never resolves
     again. An Organizer's link to the same Player is left as it is.
 
-    ``access_token_id`` is the token the request was accepted with
-    (``PartnerAuth``), read again after the Account hold: a token deleted
-    meanwhile (the player removed the app, #77, under the Account ``FOR
-    UPDATE``) is ``PlayerNotLinkable`` and nothing is written.
+    With ``recheck_token`` (the API, whose ``PartnerAuth`` accepted the
+    token before this holds the Account), the Account must still hold a
+    live player token from ``application`` after the hold
+    (``apps.partners.player_tokens.holds_live_player_token``): a player
+    who removed the app meanwhile (#77, under the Account ``FOR UPDATE``)
+    ended every one, so that is ``PlayerNotLinkable`` and nothing is
+    written. A refresh that rotated the request's own token meanwhile
+    left a new live one, so the link is made.
 
     Lock order: the Account, the Player ``FOR KEY SHARE``, the platform
     player ID (``_hold_platform_id``), then the link rows.
@@ -794,12 +799,7 @@ def link_by_player_token(
     with transaction.atomic():
         if not hold_active_account(account.pk):
             raise PlayerNotLinkable
-        if (
-            access_token_id is not None
-            and not get_access_token_model()
-            .objects.filter(pk=access_token_id, user_id=account.pk)
-            .exists()
-        ):
+        if recheck_token and not holds_live_player_token(account.pk, application.pk):
             raise PlayerNotLinkable
         player_id = (
             Player.objects.filter(account_id=account.pk)

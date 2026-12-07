@@ -1,25 +1,29 @@
 """A player's linked apps: the list and removing one (issue #77, ADR 0117).
 
 A Partner Application is linked to an Account when the Account has a Link
-Consent for it (#76), a live player token from it (an access token not
-expired, or a refresh token not revoked whose access token is still
-there and within the refresh lifetime), or the Account's Player has an
-``oauth_linked`` platform player link with it (#75). Client credentials
-tokens have no Account and never count.
+Consent for it (#76), a live player token from it
+(``apps.partners.player_tokens.live_player_tokens``), an unexpired
+authorization code from it not yet exchanged (a consent page whose
+request predates the current linking approval issues one with no
+consent, ADR 0116), or the Account's Player has an ``oauth_linked``
+platform player link with it (#75). Client credentials tokens have no
+Account and never count.
 
 - ``linked_apps`` lists them for one Account, oldest first: the
   ``client_id``, the name, the owning Organizer (or none, a platform),
-  the scopes (the consent's, else the union of the live tokens'), when it
-  was linked (the earliest of the consent's ``first_granted_at``, the
-  link's ``created_at``, and the oldest live token's ``created``), and
-  when it was last used (the newest ``created`` of any access or refresh
+  the scopes (the consent's, else the union of the live tokens' and the
+  unexpired codes'), when it was linked (the earliest of the consent's
+  ``first_granted_at``, the link's ``created_at``, and the ``created`` of
+  every access token, refresh token, revoked ones included, and code the
+  Account holds from it, so a rotation never moves it), and when it was
+  last used (the newest ``created`` of any access or refresh
   token row the Account holds from it, ended ones included). Never
   another Account's, never a row id, never a platform player ID.
 - ``revoke_linked_app`` removes one, in one transaction: every token,
   grant, ID token, and device grant the application holds for the
   Account (``apps.partners.approval.revoke_account_tokens``: refresh
   tokens revoked and kept, the rest deleted), the Account's Link Consent
-  and pending Link Requests for it, and the Player's own link
+  and pending Link Requests for it, then the Player's own link
   (``apps.platform_links.services.remove_player_link``, which records
   ``platform_player_link.remove``), and records one ``oauth_link.revoke``
   Audit Event: the Account as actor, the Player as target (the Account
@@ -38,24 +42,31 @@ then find the code, the refresh token, the request, or the token gone;
 then the application ``FOR KEY SHARE``, which waits for a moderator's
 suspension, revocation, or change of the linking approval (``FOR
 UPDATE``) and does not block other players' token saves; then the
-Player and the link rows, in ``apps.platform_links.services``' order.
+Account's token, code, consent, and request rows, which it ends; then
+the Player ``FOR KEY SHARE``, the platform player ID, and the link row,
+in ``apps.platform_links.services``' order (the platform player ID lock
+comes after every other row lock but the link row's).
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import connection, models, transaction
-from django.db.models import Max, Q
+from django.db.models import Max, Min
 from django.utils import timezone
-from oauth2_provider.models import get_access_token_model, get_refresh_token_model
+from oauth2_provider.models import (
+    get_access_token_model,
+    get_grant_model,
+    get_refresh_token_model,
+)
 
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.partners.approval import revoke_account_tokens
 from apps.partners.models import LinkConsent, LinkRequest, PartnerApplication
+from apps.partners.player_tokens import live_player_tokens
 from apps.partners.registration import is_client_id
 from apps.platform_links.services import player_link_dates, remove_player_link
 from apps.players.models import Player
@@ -82,19 +93,34 @@ class LinkedApp:
     last_used_at: datetime | None
 
 
-def _live_tokens(account_id: Any, now: datetime) -> "models.QuerySet[Any]":
-    """The Account's live player tokens, as access token rows: unexpired,
-    or with a refresh token not revoked and within its lifetime."""
-    refreshable = Q(refresh_token__isnull=False, refresh_token__revoked__isnull=True)
-    days = settings.OAUTH_REFRESH_TOKEN_EXPIRE_DAYS
-    if days:
-        refreshable &= Q(expires__gt=now - timedelta(days=days))
-    tokens: models.QuerySet[Any] = (
-        get_access_token_model()
-        .objects.filter(user_id=account_id, application_id__isnull=False)
-        .filter(Q(expires__gt=now) | refreshable)
+def _live_codes(account_id: Any, now: datetime) -> "models.QuerySet[Any]":
+    """The Account's unexpired authorization codes from an application."""
+    codes: models.QuerySet[Any] = get_grant_model().objects.filter(
+        user_id=account_id, application_id__isnull=False, expires__gt=now
     )
-    return tokens
+    return codes
+
+
+def _by_application(
+    account_id: Any, ids: set[int], aggregate: type[Max] | type[Min], row_models: Any
+) -> dict[int, datetime]:
+    """The newest (``Max``) or oldest (``Min``) ``created`` of the
+    Account's rows of ``row_models`` per application in ``ids``."""
+    found: dict[int, datetime] = {}
+    pick = max if aggregate is Max else min
+    for model in row_models:
+        for application_id, value in (
+            model._default_manager.filter(user_id=account_id, application_id__in=ids)
+            .values("application_id")
+            .annotate(value=aggregate("created"))
+            .values_list("application_id", "value")
+        ):
+            found[application_id] = (
+                value
+                if application_id not in found
+                else pick(found[application_id], value)
+            )
+    return found
 
 
 def _player_id(account_id: Any) -> int | None:
@@ -116,27 +142,18 @@ def linked_apps(account: "_User") -> list[LinkedApp]:
             "application_id", "scope", "first_granted_at"
         )
     }
-    live: dict[int, tuple[set[str], datetime]] = {}
-    for application_id, scope, created in _live_tokens(account.pk, now).values_list(
-        "application_id", "scope", "created"
-    ):
-        scopes, oldest = live.get(application_id, (set(), created))
-        live[application_id] = (scopes | set(scope.split()), min(oldest, created))
+    live: dict[int, set[str]] = {}
+    for rows in (live_player_tokens(account.pk, now), _live_codes(account.pk, now)):
+        for application_id, scope in rows.values_list("application_id", "scope"):
+            live[application_id] = live.get(application_id, set()) | set(scope.split())
     player_id = _player_id(account.pk)
     links = player_link_dates(player_id) if player_id is not None else {}
     ids = set(consents) | set(live) | set(links)
     if not ids:
         return []
-    last_used: dict[int, datetime] = {}
-    for model in (get_access_token_model(), get_refresh_token_model()):
-        for application_id, newest in (
-            model._default_manager.filter(user_id=account.pk, application_id__in=ids)
-            .values("application_id")
-            .annotate(newest=Max("created"))
-            .values_list("application_id", "newest")
-        ):
-            if application_id not in last_used or newest > last_used[application_id]:
-                last_used[application_id] = newest
+    tokens = (get_access_token_model(), get_refresh_token_model())
+    last_used = _by_application(account.pk, ids, Max, tokens)
+    first = _by_application(account.pk, ids, Min, (*tokens, get_grant_model()))
     items: list[LinkedApp] = []
     for application in PartnerApplication.objects.filter(pk__in=ids).select_related(
         "organizer"
@@ -146,10 +163,10 @@ def linked_apps(account: "_User") -> list[LinkedApp]:
         if consent is not None:
             scopes = sorted(set(consent.scope.split()))
         else:
-            scopes = sorted(live[pk][0]) if pk in live else []
+            scopes = sorted(live.get(pk, set()))
         dates = [
             *([consent.first_granted_at] if consent is not None else []),
-            *([live[pk][1]] if pk in live else []),
+            *([first[pk]] if pk in first else []),
             *([links[pk]] if pk in links else []),
         ]
         organizer = application.organizer
@@ -199,7 +216,10 @@ def _is_linked(
         LinkConsent.objects.filter(
             account_id=account_id, application_id=application_id
         ).exists()
-        or _live_tokens(account_id, now).filter(application_id=application_id).exists()
+        or live_player_tokens(account_id, now)
+        .filter(application_id=application_id)
+        .exists()
+        or _live_codes(account_id, now).filter(application_id=application_id).exists()
         or (player_id is not None and application_id in player_link_dates(player_id))
     )
 
@@ -228,7 +248,6 @@ def revoke_linked_app(account: "_User", client_id: str) -> None:
             .first()
         )
         scopes = sorted(set(consent.scope.split())) if consent is not None else []
-        remove_player_link(application, account)
         ended = revoke_account_tokens(application, account.pk)
         LinkConsent.objects.filter(
             account_id=account.pk, application_id=application.pk
@@ -236,6 +255,7 @@ def revoke_linked_app(account: "_User", client_id: str) -> None:
         LinkRequest.objects.filter(
             account_id=account.pk, application_id=application.pk
         ).delete()
+        remove_player_link(application, account)
         target: models.Model = (
             Player.objects.only("pk").get(pk=player_id)
             if player_id is not None

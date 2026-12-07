@@ -50,6 +50,20 @@ class LinkedAppOut(Schema):
     last_used_at: datetime | None
 
 
+# For a stored scope that is not a linking scope; a player's token holds
+# linking scopes only, so this should never show.
+UNKNOWN_SCOPE_DESCRIPTION = "Another permission OPEN gave this app."
+
+
+def _description(name: str) -> str:
+    """The plain-language description of a scope, or a fixed one for a
+    scope that has none."""
+    try:
+        return CONSENT_DESCRIPTIONS[Scope(name)]
+    except (KeyError, ValueError):
+        return UNKNOWN_SCOPE_DESCRIPTION
+
+
 def _out(item: linked_apps.LinkedApp) -> LinkedAppOut:
     owner = (
         LinkOwnerOut(kind="platform", organizer=None, name=None)
@@ -63,7 +77,7 @@ def _out(item: linked_apps.LinkedApp) -> LinkedAppOut:
         name=item.name,
         owner=owner,
         scopes=[
-            LinkScopeOut(scope=name, description=CONSENT_DESCRIPTIONS[Scope(name)])
+            LinkScopeOut(scope=name, description=_description(name))
             for name in item.scopes
         ],
         linked_at=item.linked_at,

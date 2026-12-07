@@ -150,7 +150,7 @@ def set_platform_link(
             partner_application(request),
             account,
             payload.platform_player_id,
-            access_token_id=request.auth.pk,  # type: ignore[attr-defined]
+            recheck_token=True,
         )
     except services.PlayerNotLinkable:
         raise PlayerTokenRequired from None
