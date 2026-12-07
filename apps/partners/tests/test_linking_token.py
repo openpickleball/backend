@@ -502,8 +502,12 @@ def test_a_refresh_by_a_public_client_is_refused(
 # The validator.
 
 
-def _oauth_request(application: PartnerApplication | None, **values: Any) -> Any:
-    request = OAuthRequest("https://api.example.com/oauth/token/")
+def _oauth_request(
+    application: PartnerApplication | None,
+    uri: str = "https://api.example.com/oauth/token/",
+    **values: Any,
+) -> Any:
+    request = OAuthRequest(uri)
     request.client = application
     for name, value in values.items():
         setattr(request, name, value)
@@ -596,7 +600,10 @@ def test_a_public_client_is_unknown_at_authorize(
 def test_authorize_scopes_are_linking_scopes(
     application: PartnerApplication, scopes: list[str], allowed: bool
 ) -> None:
-    request = _oauth_request(application, response_type="code")
+    # The endpoint picks the rules, never a parameter (review round 2).
+    request = _oauth_request(
+        application, "https://api.example.com/oauth/authorize/", response_type="code"
+    )
 
     assert (
         PartnerOAuth2Validator().validate_scopes(

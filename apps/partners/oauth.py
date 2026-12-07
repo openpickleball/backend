@@ -18,9 +18,11 @@ consent request (``apps.partners.linking``):
   grants also need the Log in with OPEN approval and a confidential
   client (``apps.partners.scopes.linking_scopes_for``); that approval,
   not the grant type the application was registered for, is their gate.
-  ``code`` is the only response type, through the same gate. A token
-  request is judged by its grant type alone, whatever ``response_type``
-  it also carries.
+  ``code`` is the only response type, through the same gate. Which
+  rules apply is told by the endpoint the request came to, never by a
+  parameter: at the token endpoint the grant type alone, whatever
+  ``response_type`` it carries; at authorize and consent approval the
+  linking rules always (the authorize view refuses a ``grant_type``).
 - A redirect URI matches only as the exact string of a registered one:
   no case folding of the scheme or host, and no other normalizing.
 - Public clients are refused everywhere (#75, owner decision 5): unknown
@@ -39,8 +41,11 @@ consent request (``apps.partners.linking``):
   to, for an Account that is still active, and only when its scopes are
   linking scopes the application holds; otherwise 400 ``invalid_grant``
   (``invalid_request`` for a missing verifier or a changed redirect URI).
-  The exchange runs in one transaction that locks the code's row, so two
-  exchanges of one code never both get a token.
+  The exchange runs in one transaction that locks the code's Account and
+  application ``FOR KEY SHARE``, then the code's row ``FOR UPDATE``
+  (parents first, as the reviews and Account deletion lock), so two
+  exchanges of one code never both get a token and none deadlocks.
+  The redirect URI must be the code's stored one as the exact string.
 - A refreshed token keeps only the original scopes the application still
   holds: the linking scopes for a player's token, the Scope Set
   otherwise. When it holds none of them, or the refresh names a scope
@@ -83,8 +88,10 @@ before the application lost a scope reaches nothing it lost.
 import copy
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from django.db import connection
+from django.urls import reverse
 from django.utils import timezone
 from oauth2_provider.models import get_grant_model
 from oauth2_provider.oauth2_validators import OAuth2Validator
@@ -94,6 +101,7 @@ from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
     InvalidScopeError,
 )
 
+from apps.accounts.locks import hold_active_account
 from apps.partners.scopes import SCOPE_DESCRIPTIONS, linking_scopes_for, scopes_for
 
 if TYPE_CHECKING:
@@ -163,14 +171,25 @@ def _player_client(application: "PartnerApplication | None") -> bool:
     return bool(linking_scopes_for(application))
 
 
+def _at_token_endpoint(request: Any) -> bool:
+    """Whether ``request`` came to ``/oauth/token/``, told by the path it
+    was sent to, never by a parameter."""
+    try:
+        path = urlsplit(str(getattr(request, "uri", "") or "")).path
+    except ValueError:
+        return False
+    return path == reverse("oauth2_provider:token")
+
+
 def _for_player(request: Any) -> bool:
-    """Whether ``request`` asks for a token for a player: one of the
-    player grants at the token endpoint, judged by its grant type alone;
-    without a grant type (authorize), ``response_type=code``."""
-    grant_type = getattr(request, "grant_type", None)
-    if grant_type:
-        return grant_type in _PLAYER_GRANTS
-    return getattr(request, "response_type", None) == "code"
+    """Whether ``request`` asks for a token for a player. At the token
+    endpoint, one of the player grants, by its grant type alone.
+    Anywhere else (authorize, and a player's consent approval) always:
+    only ``code`` is served there, and a ``grant_type`` parameter never
+    picks the rules (the authorize view refuses one)."""
+    if _at_token_endpoint(request):
+        return getattr(request, "grant_type", None) in _PLAYER_GRANTS
+    return True
 
 
 def _saves_player_token(request: Any) -> bool:
@@ -448,18 +467,22 @@ class PartnerOAuth2Validator(OAuth2Validator):
         active Account, and scopes, each named once, that are linking
         scopes the application holds now.
 
-        The code's row is locked first (``FOR UPDATE``) until the token
-        view's transaction ends, so a second exchange of the same code
-        waits, then finds it deleted.
+        Locks parents first, the order a withdrawal, suspension,
+        revocation, and Account deletion take before they delete grants:
+        the code's Account ``FOR KEY SHARE`` (``hold_active_account``),
+        then its application ``FOR KEY SHARE``, then the code's row ``FOR
+        UPDATE``, all until the token view's transaction ends. A second
+        exchange of the same code waits on the row, then finds it deleted.
         """
-        grant = (
-            get_grant_model()
-            .objects.select_for_update(of=("self",))
-            .select_related("user")
-            .filter(code=code, application=client)
-            .first()
-        )
-        if grant is None:
+        application = _application(client)
+        grants = get_grant_model().objects.filter(code=code, application=client)
+        account_id = grants.values_list("user_id", flat=True).first()
+        if application is None or account_id is None:
+            return False
+        if not hold_active_account(account_id) or _stored(application) is None:
+            return False
+        grant = grants.select_for_update(of=("self",)).select_related("user").first()
+        if grant is None or grant.user_id != account_id:
             return False
         if not super().validate_code(client_id, code, client, request, *args, **kwargs):
             return False
@@ -474,6 +497,25 @@ class PartnerOAuth2Validator(OAuth2Validator):
             and len(set(scopes)) == len(scopes)
             and all(scope in held for scope in scopes)
         )
+
+    def confirm_redirect_uri(
+        self,
+        client_id: str,
+        code: str,
+        redirect_uri: str,
+        client: Any,
+        *args: Any,
+        **kwargs: Any,
+    ) -> bool:
+        """The token request's redirect URI must be the code's stored one,
+        as the exact string (#75)."""
+        stored = (
+            get_grant_model()
+            .objects.filter(code=code, application=client)
+            .values_list("redirect_uri", flat=True)
+            .first()
+        )
+        return stored is not None and redirect_uri == stored
 
     def validate_refresh_token(
         self,

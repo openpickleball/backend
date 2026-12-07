@@ -198,7 +198,8 @@ _MAX_TEXT: Final = 16384
 
 
 def scrub_text(text: str) -> str:
-    """Replace emails, tokens, named secrets, and IP addresses in text."""
+    """Replace emails, tokens, named secrets, IP addresses, and Log in
+    with OPEN consent handles in text."""
     if len(text) > _MAX_TEXT:
         text = text[:_MAX_TEXT] + " [truncated]"
     # Emails first: an address on an IP host goes whole. IPv4 before
@@ -211,6 +212,7 @@ def scrub_text(text: str) -> str:
     text = _DETAIL.sub(f"DETAIL: {FILTERED}", text)
     text = _INPUT_VALUE.sub(f"input_value={FILTERED}", text)
     text = _KEY_DETAIL.sub(lambda match: f"{match.group(1)}=({FILTERED})", text)
+    text = without_link_handle(text)
     return _IPV6.sub(_ipv6, text)
 
 

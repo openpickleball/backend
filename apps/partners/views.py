@@ -45,6 +45,7 @@ from oauth2_provider.views import RevokeTokenView as BaseRevokeTokenView
 from oauth2_provider.views import TokenView as BaseTokenView
 from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
     FatalClientError,
+    InvalidRequestError,
     OAuth2Error,
 )
 
@@ -177,7 +178,8 @@ class AuthorizeView(_Throttled, View):
        whose redirect URIs no linking review has vetted. Any other
        error goes to the redirect URI with ``error``, the ``state``, and
        ``iss``.
-    2. The challenge method must be ``S256`` and the challenge its shape,
+    2. No ``grant_type`` parameter (it belongs to the token endpoint),
+       the challenge method must be ``S256`` and the challenge its shape,
        and the ``state`` at most 500 characters with no control
        character (``invalid_request``).
     3. Only the browser session counts: no signed-in Account, or one that
@@ -219,12 +221,20 @@ class AuthorizeView(_Throttled, View):
         except FatalClientError:
             return _refused()
         except OAuth2Error as error:
+            if "grant_type" in request.GET:
+                # The grant type parameter is refused first, whatever
+                # else oauthlib found.
+                refused = InvalidRequestError(state=error.state)
+                refused.client_id = error.client_id
+                refused.redirect_uri = error.redirect_uri
+                error = refused
             return self._error(error, iss)
 
         redirect_uri: str = credentials["redirect_uri"]
         state: str | None = credentials.get("state")
         if (
-            credentials.get("code_challenge_method") != "S256"
+            "grant_type" in request.GET
+            or credentials.get("code_challenge_method") != "S256"
             or not linking.is_s256_challenge(credentials.get("code_challenge"))
             or not linking.is_state(state)
         ):
