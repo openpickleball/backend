@@ -11,8 +11,17 @@ An application holds the scopes of its Scope Set
 otherwise (``scopes_for``). The token endpoint never issues a scope
 outside that set, and ``PartnerAuth`` checks the set again on every
 request, so a narrowed set takes effect at once. A later set (a player's
-read scope, #250; account linking, #75) is one more entry in
-``SCOPE_SETS``.
+read scope, #250) is one more entry in ``SCOPE_SETS``.
+
+Log in with OPEN (#75) issues tokens for a player through the
+authorization code grant. Such a token holds only ``LINKING_SCOPES``, and
+only while its application is approved, linking-approved
+(``linking_approved_at``), and a confidential client
+(``linking_scopes_for``). The linking scopes come from the linking
+approval, not the Scope Set, so a read-only platform can link; the Scope
+Set still governs client credentials tokens (``scopes_for``).
+``CONSENT_DESCRIPTIONS`` tells the player, in plain language, what each
+linking scope lets the platform see.
 
 This module imports no models: settings import it.
 """
@@ -52,6 +61,25 @@ SCOPE_DESCRIPTIONS: Mapping[Scope, str] = MappingProxyType(
 )
 
 
+# The only scopes a token issued for a player may hold (#75). Never a
+# write or webhook scope.
+LINKING_SCOPES: frozenset[Scope] = frozenset({Scope.PROFILE_READ, Scope.RATINGS_READ})
+
+# What the player sees on the consent screen, for each linking scope.
+CONSENT_DESCRIPTIONS: Mapping[Scope, str] = MappingProxyType(
+    {
+        Scope.PROFILE_READ: (
+            "See your OPEN player ID and the link to your OPEN profile."
+        ),
+        Scope.RATINGS_READ: "See OPEN ratings, yours included, as any partner can.",
+    }
+)
+
+# django-oauth-toolkit's AbstractApplication.CLIENT_CONFIDENTIAL. This
+# module imports no models, so the value is repeated here.
+_CONFIDENTIAL = "confidential"
+
+
 class ScopeSet(TextChoices):
     """The named set of scopes an approved application may hold."""
 
@@ -82,3 +110,20 @@ def scopes_for(application: "PartnerApplication | None") -> frozenset[Scope]:
     except ValueError:
         return frozenset()
     return SCOPE_SETS.get(scope_set, frozenset())
+
+
+def linking_scopes_for(application: "PartnerApplication | None") -> frozenset[Scope]:
+    """The scopes a token ``application`` holds for a player may hold now.
+
+    ``LINKING_SCOPES`` while the application is approved (``is_approved``:
+    not suspended or revoked either), linking-approved, and a confidential
+    client. None otherwise, and for no application.
+    """
+    if (
+        application is None
+        or not application.is_approved
+        or application.linking_approved_at is None
+        or application.client_type != _CONFIDENTIAL
+    ):
+        return frozenset()
+    return LINKING_SCOPES

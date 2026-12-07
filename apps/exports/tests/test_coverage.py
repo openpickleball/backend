@@ -61,6 +61,15 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "A platform's pending first approval by a moderator, shown as the "
         "Account's own oauth_app.approve event in audit_events."
     ),
+    ("partners.PartnerApplication", "linking_approved_by"): (
+        "A moderator's Log in with OPEN approval (#75), shown as the "
+        "Account's own oauth_app.linking_approve event in audit_events."
+    ),
+    ("partners.PartnerApplication", "linking_first_approved_by"): (
+        "A platform's pending first Log in with OPEN approval by a moderator "
+        "(#75), shown as the Account's own oauth_app.linking_approve event "
+        "in audit_events."
+    ),
     ("exports.DataExport", "account"): "The export itself.",
     ("ratings.RatingPercentile", "player"): (
         "A stat derived from other players' ratings and recomputed every "
