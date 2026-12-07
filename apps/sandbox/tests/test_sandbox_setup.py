@@ -1,0 +1,247 @@
+"""``manage.py sandbox_setup`` (#74, ADR 0114).
+
+It refuses unless the deployment is a sandbox (``OPEN_SANDBOX`` and DEBUG
+on), and writes nothing then. In a sandbox it seeds one fixed, made-up
+data set with plain model and service code, prints the published sandbox
+credentials and the OPEN Codes, and writes nothing on a second run.
+"""
+
+import base64
+from collections.abc import Iterator
+from io import StringIO
+
+import pytest
+from django.contrib.auth import get_user_model
+from django.core.management import CommandError, call_command
+from django.test import Client, override_settings
+
+from apps.clubs.models import MemberRole, Organizer, OrganizerMember
+from apps.events.models import Event
+from apps.matches.models import Match, MatchFormat, MatchStatus
+from apps.partners.models import PartnerApplication
+from apps.partners.scopes import SCOPE_SETS, ScopeSet
+from apps.platform_links.models import PlatformPlayerLink
+from apps.players.age import ADULT_AGE, age_limit_date, age_on
+from apps.players.models import Player
+from apps.players.sharing import ratings_shared_with_partners, shared_with_partners
+from apps.ratings.models import RatingState
+from apps.sandbox import seed
+
+pytestmark = pytest.mark.django_db
+
+SANDBOX = {"OPEN_SANDBOX": True, "DEBUG": True}
+
+
+def _setup() -> str:
+    out = StringIO()
+    call_command("sandbox_setup", stdout=out)
+    return out.getvalue()
+
+
+def _counts() -> dict[str, int]:
+    return {
+        "accounts": get_user_model().objects.count(),
+        "players": Player.objects.count(),
+        "organizers": Organizer.objects.count(),
+        "events": Event.objects.count(),
+        "applications": PartnerApplication.objects.count(),
+        "links": PlatformPlayerLink.objects.count(),
+        "matches": Match.objects.count(),
+        "ratings": RatingState.objects.count(),
+    }
+
+
+@pytest.fixture
+def sandbox() -> Iterator[None]:
+    with override_settings(**SANDBOX):
+        yield
+
+
+@pytest.fixture
+def seeded(sandbox: None) -> str:
+    return _setup()
+
+
+# Refusals.
+
+
+@override_settings(OPEN_SANDBOX=False, DEBUG=True)
+def test_refuses_outside_a_sandbox_and_writes_nothing() -> None:
+    with pytest.raises(CommandError, match="OPEN_SANDBOX"):
+        _setup()
+    assert set(_counts().values()) == {0}
+
+
+@override_settings(OPEN_SANDBOX=True, DEBUG=False)
+def test_refuses_with_debug_off_and_writes_nothing() -> None:
+    with pytest.raises(CommandError, match="DJANGO_DEBUG"):
+        _setup()
+    assert set(_counts().values()) == {0}
+
+
+# The seeded data set.
+
+
+def test_the_application_is_approved_with_every_scope(seeded: str) -> None:
+    application = PartnerApplication.objects.get(client_id=seed.SANDBOX_CLIENT_ID)
+
+    assert application.is_sandbox is True
+    assert application.is_approved is True
+    assert application.scope_set == ScopeSet.SUBMITTER
+    assert application.client_type == PartnerApplication.CLIENT_CONFIDENTIAL
+    assert (
+        application.authorization_grant_type
+        == PartnerApplication.GRANT_CLIENT_CREDENTIALS
+    )
+    # Stored hashed, never as plain text.
+    assert application.client_secret != seed.SANDBOX_CLIENT_SECRET
+
+
+def test_the_owner_administers_the_verified_organizer(seeded: str) -> None:
+    application = PartnerApplication.objects.get(client_id=seed.SANDBOX_CLIENT_ID)
+    organizer = application.organizer
+    assert organizer is not None
+    owner = application.user
+    assert owner is not None
+
+    assert organizer.verified_at is not None
+    assert organizer.trial_ended_at is not None
+    assert owner.email.endswith("@sandbox.invalid")
+    assert not owner.has_usable_password()
+    assert OrganizerMember.objects.filter(
+        organizer=organizer, account=owner, role=MemberRole.ADMIN
+    ).exists()
+    assert Event.objects.filter(organizer=organizer).count() == 1
+
+
+def test_every_player_has_a_confirmed_link(seeded: str) -> None:
+    links = PlatformPlayerLink.objects.filter(
+        application__client_id=seed.SANDBOX_CLIENT_ID
+    ).select_related("player__account")
+
+    assert sorted(link.platform_player_id for link in links) == sorted(
+        player.platform_player_id for player in seed.SANDBOX_PLAYERS
+    )
+    assert all(link.confirmed_at is not None for link in links)
+    assert all(link.player.account.email.endswith("@sandbox.invalid") for link in links)
+    assert all(not link.player.account.has_usable_password() for link in links)
+
+
+def test_the_players_are_the_fixed_made_up_set(seeded: str) -> None:
+    by_id = {
+        link.platform_player_id: link.player
+        for link in PlatformPlayerLink.objects.select_related(
+            "player__account", "player__privacy"
+        )
+    }
+    adults = [
+        spec for spec in seed.SANDBOX_PLAYERS if spec.kind == seed.PlayerKind.SHARED
+    ]
+    assert len(adults) >= 8
+    for spec in seed.SANDBOX_PLAYERS:
+        player = by_id[spec.platform_player_id]
+        assert (player.first_name, player.last_name) == (
+            spec.first_name,
+            spec.last_name,
+        )
+        age = age_on(player.birth_year, player.birth_month, age_limit_date())
+        if spec.kind == seed.PlayerKind.UNDER_18:
+            assert age == 15
+            assert shared_with_partners(player) is False
+        elif spec.kind == seed.PlayerKind.NOT_SHARED:
+            assert age >= ADULT_AGE
+            assert ratings_shared_with_partners(player) is False
+        else:
+            assert age >= ADULT_AGE
+            assert ratings_shared_with_partners(player) is True
+
+
+def test_the_matches_were_submitted_by_the_application(seeded: str) -> None:
+    application = PartnerApplication.objects.get(client_id=seed.SANDBOX_CLIENT_ID)
+    matches = Match.objects.filter(submitted_by_application=application)
+
+    assert matches.count() == Match.objects.count() > 0
+    assert all(match.external_id.startswith("sandbox-seed-") for match in matches)
+    assert all(match.event_id is not None for match in matches)
+    assert {match.format for match in matches} == {
+        MatchFormat.SINGLES,
+        MatchFormat.DOUBLES,
+    }
+    statuses = [match.status for match in matches]
+    assert statuses.count(MatchStatus.DISPUTED) == 1
+    assert statuses.count(MatchStatus.VOIDED) == 1
+    assert statuses.count(MatchStatus.CONFIRMED) == len(statuses) - 2
+
+
+def test_ratings_are_computed_before_the_command_returns(seeded: str) -> None:
+    rated = set(RatingState.objects.values_list("player_id", flat=True))
+    shared = [
+        spec for spec in seed.SANDBOX_PLAYERS if spec.kind == seed.PlayerKind.SHARED
+    ]
+    linked = dict(
+        PlatformPlayerLink.objects.values_list("platform_player_id", "player_id")
+    )
+
+    assert {linked[spec.platform_player_id] for spec in shared} <= rated
+
+
+def test_the_output_names_the_credentials_and_codes(seeded: str) -> None:
+    application = PartnerApplication.objects.get(client_id=seed.SANDBOX_CLIENT_ID)
+    organizer = application.organizer
+    assert organizer is not None
+    event = Event.objects.get(organizer=organizer)
+
+    assert seed.SANDBOX_CLIENT_ID in seeded
+    assert seed.SANDBOX_CLIENT_SECRET in seeded
+    assert "http://localhost:8000" in seeded
+    assert organizer.public_code in seeded
+    assert event.public_code in seeded
+    for scope in SCOPE_SETS[ScopeSet.SUBMITTER]:
+        assert scope.value in seeded
+    for link in PlatformPlayerLink.objects.select_related("player"):
+        line = next(
+            line
+            for line in seeded.splitlines()
+            if link.platform_player_id + " " in line
+        )
+        assert link.player.public_code in line
+    assert "under 18" in seeded
+    assert "not shared" in seeded
+
+
+# A second run.
+
+
+def test_a_second_run_writes_nothing_and_prints_the_same(seeded: str) -> None:
+    before = _counts()
+
+    again = _setup()
+
+    assert _counts() == before
+    # Only the first line differs: it says nothing was written.
+    assert again.splitlines()[1:] == seeded.splitlines()[1:]
+    assert seeded.splitlines()[0] == "Seeded the OPEN partner sandbox."
+    assert "Nothing was written" in again.splitlines()[0]
+
+
+# Using it.
+
+
+def test_the_printed_credentials_get_a_token_with_every_scope(seeded: str) -> None:
+    every = sorted(scope.value for scope in SCOPE_SETS[ScopeSet.SUBMITTER])
+    pair = f"{seed.SANDBOX_CLIENT_ID}:{seed.SANDBOX_CLIENT_SECRET}".encode()
+
+    response = Client().post(
+        "/oauth/token/",
+        {"grant_type": "client_credentials", "scope": " ".join(every)},
+        headers={"Authorization": f"Basic {base64.b64encode(pair).decode()}"},
+    )
+
+    assert response.status_code == 200, response.content
+    assert sorted(response.json()["scope"].split()) == every
+    token = response.json()["access_token"]
+    listed = Client().get(
+        "/api/v1/partner/matches", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert listed.status_code == 200, listed.content
+    assert listed.json()["items"]
