@@ -17,7 +17,15 @@ from apps.clubs.tests.factories import OrganizerFactory
 from apps.partners.models import LinkConsent, PartnerApplication
 from apps.partners.scopes import CONSENT_DESCRIPTIONS, Scope
 from apps.partners.tests.factories import linking_application
-from apps.partners.tests.linking_flow import player_tokens, refresh, signed_in
+from apps.partners.tests.linking_flow import (
+    approve,
+    authorize_url,
+    consent_handle,
+    link_request,
+    player_tokens,
+    refresh,
+    signed_in,
+)
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 
@@ -181,3 +189,17 @@ def test_removing_needs_the_csrf_token_in_the_browser(
 
 def test_removing_needs_a_signed_in_account(application: PartnerApplication) -> None:
     assert Client().delete(f"{LINKED_APPS}/{application.client_id}").status_code == 401
+
+
+def test_a_pending_request_made_before_removal_is_gone_after_it(
+    application: PartnerApplication, account: "_User", client: Client
+) -> None:
+    player_tokens(application, account, scope="profile:read")
+    # A scope the consent does not cover goes to the consent page.
+    handle = consent_handle(client.get(authorize_url(application)))
+    assert link_request(client, handle).status_code == 200
+
+    assert _remove(client, application.client_id).status_code == 204
+
+    assert link_request(client, handle).status_code == 404
+    assert approve(client, handle).status_code == 404
