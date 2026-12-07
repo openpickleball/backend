@@ -256,33 +256,32 @@ def test_a_public_client_gets_a_400_page(player_client: Client) -> None:
     _refused_page(player_client.get(authorize_url(application)))
 
 
-def test_an_application_without_linking_approval_is_refused(
+# An application that may not link has redirect URIs nobody vetted (any
+# Account registers one), so its errors are never redirected (review
+# finding 1).
+
+
+def test_an_application_without_linking_approval_gets_a_400_page(
     player_client: Client,
 ) -> None:
     application = approved_application(redirect_uris=LINKING_REDIRECT_URI)
 
-    _error_redirect(
-        player_client.get(authorize_url(application)), "unauthorized_client"
-    )
+    _refused_page(player_client.get(authorize_url(application)))
 
 
-def test_an_unapproved_application_is_refused(player_client: Client) -> None:
+def test_an_unapproved_application_gets_a_400_page(player_client: Client) -> None:
     application = PartnerApplicationFactory.create(redirect_uris=LINKING_REDIRECT_URI)
 
-    _error_redirect(
-        player_client.get(authorize_url(application)), "unauthorized_client"
-    )
+    _refused_page(player_client.get(authorize_url(application)))
 
 
-def test_a_suspended_application_is_refused(
+def test_a_suspended_application_gets_a_400_page(
     application: PartnerApplication, player_client: Client
 ) -> None:
     application.suspended_at = timezone.now()
     application.save(update_fields=["suspended_at"])
 
-    _error_redirect(
-        player_client.get(authorize_url(application)), "unauthorized_client"
-    )
+    _refused_page(player_client.get(authorize_url(application)))
 
 
 @pytest.mark.parametrize("response_type", ["token", "code token", "id_token"])
