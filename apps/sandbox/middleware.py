@@ -1,0 +1,64 @@
+"""Record the partner API's 409 and 429 answers in a sandbox (#74).
+
+Settings add this middleware, last, only when ``OPEN_SANDBOX`` is on, so
+production never runs it. It acts only on ``/api/v1/partner/`` answers to
+a request that ``PartnerAuth`` accepted (``request.auth`` is the access
+token), and writes only counts and a time per ``client_id``
+(``apps.sandbox.activity``), never anything from the request or a player.
+"""
+
+import json
+from collections.abc import Callable
+
+from django.http import HttpRequest, HttpResponse
+from oauth2_provider.models import get_access_token_model
+
+from apps.sandbox import activity
+
+PARTNER_PREFIX = "/api/v1/partner/"
+DUPLICATE_MATCH = "duplicate_match"
+
+
+def _client_id(request: HttpRequest) -> str | None:
+    token = getattr(request, "auth", None)
+    if not isinstance(token, get_access_token_model()):
+        return None
+    application = token.application
+    return None if application is None else str(application.client_id)
+
+
+def _is_duplicate(response: HttpResponse) -> bool:
+    try:
+        body = json.loads(response.content)
+    except (ValueError, UnicodeDecodeError):
+        return False
+    return isinstance(body, dict) and body.get("code") == DUPLICATE_MATCH
+
+
+def _retry_after(response: HttpResponse) -> int | None:
+    try:
+        return int(response.headers.get("Retry-After", ""))
+    except ValueError:
+        return None
+
+
+class SandboxActivityMiddleware:
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        response = self.get_response(request)
+        if not request.path.startswith(PARTNER_PREFIX):
+            return response
+        client_id = _client_id(request)
+        if client_id is None:
+            return response
+        activity.record_request(
+            client_id,
+            status=response.status_code,
+            duplicate=response.status_code == 409 and _is_duplicate(response),
+            retry_after_seconds=(
+                _retry_after(response) if response.status_code == 429 else None
+            ),
+        )
+        return response

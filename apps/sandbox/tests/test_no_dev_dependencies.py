@@ -14,7 +14,10 @@ DEV_PACKAGES = ("factory", "faker")
 MODULES = (
     "apps.sandbox.seed",
     "apps.sandbox.checks",
+    "apps.sandbox.activity",
+    "apps.sandbox.middleware",
     "apps.sandbox.management.commands.sandbox_setup",
+    "apps.sandbox.management.commands.sandbox_check",
 )
 
 IMPORT_WITHOUT_DEV_PACKAGES = f"""
