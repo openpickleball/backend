@@ -45,7 +45,8 @@ consent request (``apps.partners.linking``):
   application ``FOR KEY SHARE``, then the code's row ``FOR UPDATE``
   (parents first, as the reviews and Account deletion lock), so two
   exchanges of one code never both get a token and none deadlocks.
-  The redirect URI must be the code's stored one as the exact string.
+  The redirect URI must be named and be the code's stored one as the
+  exact string. A refresh locks its Account and application first too.
 - A refreshed token keeps only the original scopes the application still
   holds: the linking scopes for a player's token, the Scope Set
   otherwise. When it holds none of them, or the refresh names a scope
@@ -467,11 +468,15 @@ class PartnerOAuth2Validator(OAuth2Validator):
         active Account, and scopes, each named once, that are linking
         scopes the application holds now.
 
-        Locks parents first, the order a withdrawal, suspension,
-        revocation, and Account deletion take before they delete grants:
-        the code's Account ``FOR KEY SHARE`` (``hold_active_account``),
-        then its application ``FOR KEY SHARE``, then the code's row ``FOR
-        UPDATE``, all until the token view's transaction ends. A second
+        Locks parents first: the code's Account ``FOR KEY SHARE``
+        (``hold_active_account``), then its application ``FOR KEY
+        SHARE``, then the code's row ``FOR UPDATE``, all until the token
+        view's transaction ends. Account deletion locks the Account ``FOR
+        UPDATE`` before it deletes the Account's grants and tokens (and
+        only then its own applications); a withdrawal, suspension, or
+        revocation locks the application ``FOR UPDATE`` before it deletes
+        the application's grants. Either way this waits at its first
+        parent lock, so neither deadlocks with it. A second
         exchange of the same code waits on the row, then finds it deleted.
         """
         application = _application(client)
@@ -526,14 +531,34 @@ class PartnerOAuth2Validator(OAuth2Validator):
         **kwargs: Any,
     ) -> bool:
         """django-oauth-toolkit's check (rotation and reuse detection
-        included), and an Account that is still active (#75)."""
+        included), and an Account that is still active (#75).
+
+        Then locks parents first, as ``validate_code`` does: the token's
+        Account ``FOR KEY SHARE`` (``hold_active_account``, whose answer
+        is the active check), then its application ``FOR KEY SHARE``,
+        before django-oauth-toolkit locks the token rows ``FOR UPDATE``
+        when it saves. Account deletion locks the Account first and then
+        deletes its tokens, so the two never deadlock.
+        """
         valid: bool = super().validate_refresh_token(
             refresh_token, client, request, *args, **kwargs
         )
         if not valid:
             return False
         account = getattr(request, "user", None)
-        return account is None or bool(account.is_active)
+        if account is not None and not hold_active_account(account.pk):
+            return False
+        application = _application(client if client is not None else request.client)
+        return application is None or _stored(application) is not None
+
+    def get_default_redirect_uri(
+        self, client_id: str, request: Any, *args: Any, **kwargs: Any
+    ) -> None:
+        """None: a redirect URI is never filled in for the client (#75).
+        The authorize view refuses a request without one, so the token
+        request must name it too (RFC 6749, section 4.1.3); oauthlib then
+        answers ``invalid_request`` and nothing is stored."""
+        return None
 
     def get_default_scopes(
         self, client_id: str, request: Any, *args: Any, **kwargs: Any
