@@ -96,7 +96,7 @@ It reports, one line each, `[pass]` or `[not yet]`:
 
 - your application submitted matches of its own (not the seeded ones);
 - it got a 409 `duplicate_match` (submit the same match twice);
-- it got a 429, and its next request waited for `Retry-After`;
+- it got a 429, and after the latest 429 it waited for `Retry-After` before its next request (an early request counts against that wait only, so a later 429 waited out passes);
 - it got a new token after an earlier one expired.
 
 The report is advisory. The sandbox runs on your machine, so it proves nothing to production. You may attach it to your production access request, and moderators read it as a help, not as a condition.

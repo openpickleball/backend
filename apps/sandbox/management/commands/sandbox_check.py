@@ -3,11 +3,12 @@
 It runs only in a sandbox deployment, like ``sandbox_setup``, and reads
 the activity record (``apps.sandbox.activity``) and the database. Each
 line passes or is not yet done: matches the application submitted itself,
-a 409 ``duplicate_match`` seen, a 429 seen and the next request waiting
-for ``Retry-After``, and a new token after an earlier one expired. The
-report is advisory: the partner holds the whole stack, so it proves
-nothing to production (ADR 0114 defers ADR 0064's gate). It always exits
-0; an unknown ``client_id`` is a ``CommandError``.
+a 409 ``duplicate_match`` seen, the latest 429's wait ended by a request
+at or after ``Retry-After`` with none early, and a new token after an
+earlier one expired. The report is advisory: the partner holds the whole
+stack, so it proves nothing to production (ADR 0114 defers ADR 0064's
+gate). It always exits 0; an unknown ``client_id`` is a
+``CommandError``.
 """
 
 from argparse import ArgumentParser
@@ -78,17 +79,23 @@ class Command(BaseCommand):
         )
         if record.throttled == 0:
             throttle = _line(False, "Handled a 429: no 429 seen yet.")
-        elif record.waited == 0 or record.early > 0:
+        elif record.early > 0:
             throttle = _line(
                 False,
-                f"Handled a 429: {record.throttled} seen, {record.early} "
-                "requests came before Retry-After allowed them.",
+                f"Handled a 429: {record.throttled} seen; during the latest wait, "
+                f"{record.early} requests came before Retry-After allowed them.",
+            )
+        elif not record.handled_latest_429:
+            throttle = _line(
+                False,
+                f"Handled a 429: {record.throttled} seen; no request after the "
+                "wait yet.",
             )
         else:
             throttle = _line(
                 True,
-                f"Handled a 429: {record.throttled} seen, and the next request "
-                "waited for Retry-After.",
+                f"Handled a 429: {record.throttled} seen, and the request after "
+                "the latest wait waited for Retry-After.",
             )
         lines = [
             f"Sandbox check for {client_id}",
