@@ -681,6 +681,38 @@ class EngineSnapshot(models.Model):
         raise EngineSnapshotWriteRefused
 
 
+class LiveUpdateRefusal(models.Model):
+    """A Match the engine refused in a live update (#424, ADR 0069).
+
+    Inserted only by ``update_ratings_for_match()`` when the engine does not
+    count the Match (outcome ``rejected``), in the live update's transaction
+    under the snapshot row's lock. It records the refusal the engine
+    reported and nothing else: no reason text and no rating. One row per
+    snapshot row and Match, so a redelivery adds none. The public rating
+    status leaves a Match with a refusal on the loaded config's row out of
+    the pending age: it waits for the next replay by design. Names no
+    Player and holds no personal data.
+    """
+
+    snapshot = models.ForeignKey(
+        EngineSnapshot, on_delete=models.PROTECT, related_name="refusals"
+    )
+    match = models.ForeignKey(
+        "matches.Match", on_delete=models.CASCADE, related_name="live_update_refusals"
+    )
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["snapshot", "match"], name="ratings_refusal_snapshot_match_uniq"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Live update refusal {self.pk}"
+
+
 class ReplayReason(models.TextChoices):
     """Why a replay was requested.
 

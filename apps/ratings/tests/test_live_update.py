@@ -29,6 +29,7 @@ from apps.ratings.engine_adapter import (
 )
 from apps.ratings.models import (
     EngineSnapshot,
+    LiveUpdateRefusal,
     RatingChangeKind,
     RatingHistory,
     RatingState,
@@ -283,6 +284,34 @@ def test_a_match_the_engine_rejects_saves_no_snapshot() -> None:
     assert _rating_events() == 0
     # The id is not reserved: the stored snapshot does not name it.
     assert not _stored_snapshot()
+
+
+def test_a_refused_match_is_recorded_once_on_its_snapshot_row() -> None:
+    # Self-reported and confirmed by one team only (ADR 0024).
+    match, _ = saved_match(
+        match_format=MatchFormat.SINGLES,
+        divisions=MENS_SINGLES,
+        confirm=[(Team.A, 0)],
+    )
+
+    assert update_ratings_for_match(match.pk) == LiveUpdateOutcome.REJECTED
+    # A redelivery writes no second row.
+    assert update_ratings_for_match(match.pk) == LiveUpdateOutcome.REJECTED
+
+    refusal = LiveUpdateRefusal.objects.get()
+    assert refusal.match_id == match.pk
+    assert refusal.snapshot == EngineSnapshot.objects.get(
+        parameter_fingerprint=live_config().parameter_fingerprint
+    )
+    assert str(refusal) == f"Live update refusal {refusal.pk}"
+
+
+def test_a_counted_match_records_no_refusal() -> None:
+    match, _ = _singles()
+
+    assert update_ratings_for_match(match.pk) == LiveUpdateOutcome.UPDATED
+
+    assert not LiveUpdateRefusal.objects.exists()
 
 
 def test_a_failure_rolls_back_ratings_and_snapshot(
