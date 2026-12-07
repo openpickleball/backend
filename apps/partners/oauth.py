@@ -218,6 +218,8 @@ _REREAD_COLUMNS = (
     "approved_at",
     "suspended_at",
     "revoked_at",
+    # Part of is_approved's rule outside a sandbox deployment (ADR 0114).
+    "is_sandbox",
     "client_type",
     "linking_approved_at",
 )
