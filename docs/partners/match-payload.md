@@ -4,7 +4,7 @@ This page describes the one schema a partner uses to send OPEN a match (#80). A 
 
 The code is `apps/matches/submission_format.py`. This page and that module change together.
 
-The single endpoint (#32) is live at `POST /api/v1/partner/matches`, with reads, corrections, and voids of your own matches (see "Endpoints" below). The bulk endpoint (#72) is live at `POST /api/v1/partner/matches/bulk` (see "Bulk requests" below), with a check of a bulk request that records nothing at `POST /api/v1/partner/matches/bulk/check` (#296, see "Checking a bulk request" below). This page moves to the partner docs site (#184) after the legal review (#81).
+The single endpoint (#32) is live at `POST /api/v1/partner/matches`, with reads, corrections, and voids of your own matches (see "Endpoints" below). The bulk endpoint (#72) is live at `POST /api/v1/partner/matches/bulk` (see "Bulk requests" below), with a check of a bulk request that records nothing at `POST /api/v1/partner/matches/bulk/check` (#296, see "Checking a bulk request" below). The partner docs site (#184) publishes this format as an API specification under Apache-2.0, apart from the integration guides it holds for the owner's sign-off.
 
 ## Version
 
