@@ -34,10 +34,20 @@ doctl databases backups <pg-cluster-id>
 Fork the cluster to a new one, at a time inside the last seven days (UTC), or leave out `--restore-from-timestamp` for the latest backup (the flags and the time format are from `doctl databases fork --help`):
 
 ```bash
-doctl databases fork open-restore-<yyyymmdd> --restore-from-cluster-id <pg-cluster-id> --restore-from-timestamp "2026-12-03 02:00:00 +0000 UTC" --wait
+doctl databases fork open-restore-<yyyymmdd> --restore-from-cluster-id <pg-cluster-id> --restore-from-timestamp "2026-12-03 02:00:00 +0000 UTC" --wait -o json | jq -r '.[] | [.id, .name, .size, .region, .status] | join(" ")'
 ```
 
-DigitalOcean does not document whether the new cluster keeps the users (`open_app`, and `open_backup` once the off-platform copy is on), the pool (`open-pool`), and the trusted sources. Check each with `doctl databases user list`, `doctl databases pool list`, and `doctl databases firewalls list` on the new cluster, and recreate what is missing as `docs/runbooks/data-store-access.md` describes. Add your address to the new cluster's trusted sources for the drill, and remove it after.
+The fork takes the source cluster's size and region: the command has no size, region, or tag flag. Its JSON output holds the `doadmin` connection string with its password, so filter it as above, and do not add `--format`, which `fork` refuses.
+
+DigitalOcean does not document what a fork keeps. The 2026-12-07 drill found that it keeps the users (`doadmin`, `open`, `open_app`), the pool (`open-pool`), and the trusted sources, so the new cluster trusts the production app. Still check each with `doctl databases user list`, `doctl databases pool list`, and `doctl databases firewalls list` on the new cluster, and recreate what is missing as `docs/runbooks/data-store-access.md` describes.
+
+For a drill, replace the trusted sources at once so that only your own address remains, and the production app cannot reach the throwaway cluster:
+
+```bash
+doctl databases firewalls replace <new-cluster-id> --rule ip_addr:<your address>
+```
+
+For a real restore, keep the app's rule (section 4). Tagging the cluster (`doctl compute tag apply`) needs a token with the tag scope; without it, the name alone marks the cluster.
 
 Then check it, from the checkout, with the new cluster's connection string as `open`, its `sslmode` changed to `verify-full` and its CA certificate added (see What a restore needs):
 
@@ -102,4 +112,10 @@ Run the point-in-time recovery drill before the first players (#68, after #62). 
 4. Delete each throwaway cluster, remove your trusted source, and delete the downloaded file.
 5. Record on #67, as a comment: the date, which drill, the backup's date, the cluster size, the times the script printed, and whether every check passed. Record no data, no counts that could identify a player, and no connection string.
 
-Recovery times measured: none yet. The first drill records them here.
+Recovery times measured:
+
+| Date | Drill | Backup | Cluster size | Fork | Check |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-07 | Point-in-time recovery, one hour back | 2026-12-07 02:40 UTC | `db-s-1vcpu-1gb`, about 50 MB | 465 s | 5.1 s |
+
+Run the check from a checkout of the commit production runs (its release tag), not main: main may hold migrations production has not applied yet, and the migrations check would fail.
