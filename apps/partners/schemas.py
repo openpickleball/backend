@@ -1,5 +1,5 @@
 """The API's request and response schemas for self-serve Partner
-Applications (#430).
+Applications (#430) and Organizer Application Grants (#231).
 
 No schema carries a row id. An application is named by its
 ``client_id``, its owning Organizer by its OPEN Code. Only the
@@ -19,6 +19,7 @@ from pydantic_core import PydanticCustomError
 from apps.accounts.validators import EMAIL_MAX_LENGTH
 from apps.clubs.invites import InvalidInviteEmail, normalized_invite_email
 from apps.clubs.verification_requests import NOTE_ALLOWED, has_refused_characters
+from apps.partners.grants import UNKNOWN_APPLICATION_MESSAGE, Relation
 from apps.partners.models import PartnerApplication
 from apps.partners.registration import (
     NAME_MAX_LENGTH,
@@ -26,6 +27,7 @@ from apps.partners.registration import (
     ORGANIZER_UNKNOWN,
     PURPOSE_MAX_LENGTH,
     REDIRECT_URIS_MAX,
+    is_client_id,
     redirect_uri,
 )
 from apps.partners.scopes import ScopeSet
@@ -291,3 +293,50 @@ def _fields(
         "created": application.created,
         "previous_secret_expires_at": application.previous_secret_expires_at,
     }
+
+
+class OrganizerApplicationOut(Schema):
+    """A Partner Application that acts for the Organizer (#231).
+
+    ``application`` is its client_id and ``name`` the name its owner gave
+    it. ``relation`` is ``owner`` when the Organizer owns it and
+    ``grant`` when the Organizer granted it an Organizer Application
+    Grant; an application both owned and granted appears once for each.
+    ``granted_at`` is when the grant was made, null for ``owner``.
+    """
+
+    application: str = Field(description="The application's client_id.")
+    name: str
+    relation: Relation
+    granted_at: datetime | None
+
+
+class ApplicationGrantIn(Schema):
+    """The application to grant, by its client_id (#231). Any client_id
+    that cannot be granted gets the same 422, which never says why."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    application: str = Field(description="The application's client_id.")
+
+    @field_validator("application", mode="before")
+    @classmethod
+    def _application(cls, value: object) -> str:
+        # Refused before any query, with the text an unknown one gets.
+        if not is_client_id(value):
+            raise PydanticCustomError("invalid", UNKNOWN_APPLICATION_MESSAGE)
+        assert isinstance(value, str)
+        return value
+
+
+class PartnerOrganizerOut(Schema):
+    """An Organizer your application acts for (#231): one that owns it
+    (``relation`` ``owner``) or granted it (``grant``), by OPEN Code.
+    ``verified`` is whether the Organizer is verified now: only a
+    verified Organizer's Events take your submissions. ``granted_at`` is
+    when the grant was made, null for ``owner``."""
+
+    organizer: str = Field(description="The Organizer's OPEN Code.")
+    relation: Relation
+    verified: bool
+    granted_at: datetime | None

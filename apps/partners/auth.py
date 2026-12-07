@@ -52,14 +52,18 @@ token:
   (``PlayerTokenRequired``), one answer whatever the reason, never an
   age. The operation raises it, not ``PartnerAuth``.
 
-The declared scopes are all required. A request with no bearer token
+The declared scopes are all required. ``PartnerAuth(any_of=[[a], [b]])``
+instead accepts a token that holds every scope of at least one
+alternative (#231, ADR 0118), with every other check the same; its 403
+names every scope of every alternative, and the OpenAPI document lists
+one security requirement per alternative. A request with no bearer token
 returns None, and so does an invalid token, so ``PartnerAuth`` can share
 an auth list with ``config.auth.account_auth`` and the other methods
 still get their turn. The challenge is left on the request and added only
 to the 401 that ninja raises when every method in the list refused. A
 missing scope raises at once, which ends the list: put ``PartnerAuth``
 last, after ``account_auth``, so a signed-in session is tried first, and
-never list two ``PartnerAuth`` to mean "either scope".
+never list two ``PartnerAuth`` to mean "either scope": use ``any_of``.
 
 Pass ``throttle=config.throttling.partner_throttle`` with it, which
 counts per Partner Application (#119). Never pass
@@ -198,10 +202,31 @@ class PartnerAuth(HttpOAuth2):
         "operation lists the scopes its token must hold."
     )
 
-    def __init__(self, *, scopes: Iterable[Scope | str]) -> None:
-        declared = _declared_scopes(scopes)
+    def __init__(
+        self,
+        *,
+        scopes: Iterable[Scope | str] | None = None,
+        any_of: Iterable[Iterable[Scope | str]] | None = None,
+    ) -> None:
+        if scopes is None and any_of is None:
+            raise ImproperlyConfigured("PartnerAuth needs scopes or any_of.")
+        if scopes is not None and any_of is not None:
+            raise ImproperlyConfigured("PartnerAuth takes scopes or any_of, not both.")
+        if scopes is not None:
+            alternatives: tuple[tuple[Scope, ...], ...] = (_declared_scopes(scopes),)
+        else:
+            assert any_of is not None
+            alternatives = tuple(_declared_scopes(each) for each in any_of)
+            if not alternatives:
+                raise ImproperlyConfigured("PartnerAuth needs at least one scope.")
+        declared = tuple(
+            dict.fromkeys(scope for each in alternatives for scope in each)
+        )
         super().__init__(scopes=[str(scope) for scope in declared])
+        # Every scope any alternative names, for the 403's challenge.
         self.declared_scopes = declared
+        # A token passes with every scope of at least one of these.
+        self.alternatives = alternatives
 
     def __call__(self, request: HttpRequest) -> Any | None:
         token = _bearer_token(request)
@@ -245,7 +270,10 @@ class PartnerAuth(HttpOAuth2):
             else linking_scopes_for(application)
         )
         granted = set(access_token.scope.split()) & held
-        if not set(self.scopes) <= granted:
+        if not any(
+            {str(scope) for scope in alternative} <= granted
+            for alternative in self.alternatives
+        ):
             raise InsufficientScope(self.scopes)
         request.user = account if account is not None else AnonymousUser()
         return access_token

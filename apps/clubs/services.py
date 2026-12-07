@@ -38,8 +38,10 @@ from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.db.models.functions import Now
 from django.utils import timezone
+from oauth2_provider.models import get_application_model
 
 from apps.audit.access import save_access_row
 from apps.audit.admin_actions import REASON_MAX_LENGTH
@@ -245,6 +247,19 @@ def unverify_organizer(
     return _set_verified(organizer, actor=actor, reason=reason, verified=False)
 
 
+def _owns_acting_application(organizer: Organizer, account: "_User") -> bool:
+    """True when ``account`` owns an application ``organizer`` owns or
+    granted an Organizer Application Grant. Read from the database."""
+    application_model = get_application_model()
+    return bool(
+        application_model._default_manager.filter(
+            Q(organizer_id=organizer.pk)
+            | Q(organizer_grants__organizer_id=organizer.pk),
+            user_id=account.pk,
+        ).exists()
+    )
+
+
 def _set_verified(
     organizer: Organizer,
     *,
@@ -268,6 +283,15 @@ def _set_verified(
         if OrganizerMember.objects.filter(organizer=locked, account=actor).exists():
             raise NotAllowedToVerify(
                 "A member of an organizer cannot verify or unverify it."
+            )
+        if verified and _owns_acting_application(locked, actor):
+            # The verifier never acts for the Organizer through an
+            # application it owns (#231, ADR 0118). Only verify: an admin
+            # grants any approved application without its owner's
+            # consent, so an unverify by its owner is never refused.
+            raise NotAllowedToVerify(
+                "The owner of an application that acts for an organizer "
+                "cannot verify it."
             )
         # After every actor check, before any write.
         if verified:

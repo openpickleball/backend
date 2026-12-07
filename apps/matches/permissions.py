@@ -70,7 +70,10 @@ Event now, and, for an Account, no Player in the match's correction
 chain. A disputed Match is voided only by ``resolve_dispute`` (which
 ``void_match`` calls for one), ``edit_match``, expiry, or the bulk void,
 and an Organizer settling it needs ``settles_dispute`` and a reason. An
-application may change only a match it submitted, while it is approved.
+application may change only a match it submitted, while it is approved
+and has event authority over the stored match's Event now: removing its
+Organizer Application Grant, or unverifying the Organizer, ends the right
+(ADR 0118, amending ADR 0021).
 An Account may change a match whose Event's verified Organizer it is a
 member of. A Club admin, a self-submitter, a participant, and a
 moderator (as such) may not. An edit also needs ``can_create_match`` for
@@ -422,16 +425,21 @@ def can_change_match(actor: Actor, match: Match) -> bool:
 
     See the module docstring for the rules.
     """
+    if match.pk is None:
+        return False
     application = _application(actor)
     if application is not None:
-        return (
-            match.pk is not None
-            and Match.objects.filter(
+        submitted_event_id: int | None = (
+            Match.objects.filter(
                 pk=match.pk, submitted_by_application_id=application.pk
-            ).exists()
+            )
+            .values_list("event_id", flat=True)
+            .first()
         )
+        # A removed grant or an unverify ends the right (ADR 0118).
+        return _application_event_authority(application, submitted_event_id)
     account = _account(actor)
-    if account is None or match.pk is None:
+    if account is None:
         return False
     event_id: int | None = (
         Match.objects.filter(pk=match.pk).values_list("event_id", flat=True).first()
@@ -508,6 +516,17 @@ def can_link_platform_players(
     if application is None:
         return False
     return _application_acts_for(cast("PartnerApplication", application), organizer_id)
+
+
+def is_organizer_member(actor: Actor, organizer_id: int) -> bool:
+    """True when ``actor`` is an active Account with MFA that is a member
+    (either role) of ``organizer_id``, with no New Member Hold in force,
+    verified or not. Who may read the Organizer's Partner Applications
+    (#231). Read from the database by id."""
+    account = _account(actor)
+    if account is None:
+        return False
+    return _account_acts_for(account, organizer_id)
 
 
 def can_remove_platform_links(actor: Actor, organizer_id: int) -> bool:

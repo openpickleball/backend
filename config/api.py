@@ -31,7 +31,12 @@ submissions (`apps.matches.api.partner_router`, #32) are at
 /api/v1/partner/matches, its correction and void of one of them (#33)
 at /api/v1/partner/matches/{code}, and its rating reads
 (`apps.ratings.api.partner_router`, #83) at /api/v1/partner/ratings and
-/api/v1/partner/players/{code}/ratings and .../rating-history.
+/api/v1/partner/players/{code}/ratings and .../rating-history, and the
+Organizers it acts for (`apps.partners.api.partner_router`, #231) at
+/api/v1/partner/organizers. An Organizer's Partner Applications and its
+Organizer Application Grants (`apps.partners.organizer_api.organizer_router`,
+#231) are at /api/v1/organizer/organizers/{code}/partner-applications
+and .../application-grants.
 
 Adding an app's endpoints (usually one router per app):
 
@@ -74,7 +79,8 @@ signed-in player's own match lists and is mounted at `me/`.
 shared the same way, by the players router and the ratings router
 (`apps.ratings.api.router`), and `organizer/` by the events router,
 `apps.matches.api.organizer_router`, `apps.clubs.api.organizer_router`,
-and `apps.platform_links.api.organizer_router`.
+`apps.platform_links.api.organizer_router`, and
+`apps.partners.organizer_api.organizer_router`.
 
 Every operation needs an explicit `operation_id`: it names the method in the
 generated client, so it must not change when a view is renamed. Building the
@@ -163,11 +169,13 @@ from apps.matches.submission_format import (
 from apps.notifications.api import me_router as notifications_me_router
 from apps.notifications.api import push_router
 from apps.partners.api import me_router as partners_me_router
+from apps.partners.api import partner_router as partners_partner_router
 from apps.partners.auth import PartnerAuth
 from apps.partners.linked_apps_api import (
     linked_apps_router as partners_linked_apps_router,
 )
 from apps.partners.linking_api import link_router as partners_link_router
+from apps.partners.organizer_api import organizer_router as partners_organizer_router
 from apps.platform_links.api import organizer_router as platform_links_router
 from apps.platform_links.player_api import linked_player_router
 from apps.players.api import me_router as players_me_router
@@ -270,18 +278,28 @@ def _wire_location(error: dict[str, Any], single_attr: str | None) -> dict[str, 
     return error
 
 
-def _bearer_scopes(target: NinjaAPI) -> dict[str, list[list[str] | None]]:
+# One security requirement's scopes per alternative of a ``PartnerAuth``.
+BearerAlternatives = list[list[str]]
+
+
+def _bearer_scopes(target: NinjaAPI) -> dict[str, list[BearerAlternatives | None]]:
     """For each operation with a ``PartnerAuth`` (or a subclass), by
     operation id: one entry per security requirement ninja writes for it,
-    in order, holding a ``PartnerAuth``'s scopes or None for another
-    method."""
-    result: dict[str, list[list[str] | None]] = {}
+    in order, holding a ``PartnerAuth``'s alternatives (each a list of
+    scopes; one alternative unless it takes ``any_of``, #231) or None for
+    another method."""
+    result: dict[str, list[BearerAlternatives | None]] = {}
     for bound_router in target._get_bound_routers():
         for path_view in bound_router.path_operations.values():
             for operation in path_view.operations:
                 # ninja writes one requirement per auth with a security schema.
-                entries: list[list[str] | None] = [
-                    list(auth.scopes) if isinstance(auth, PartnerAuth) else None
+                entries: list[BearerAlternatives | None] = [
+                    [
+                        [str(scope) for scope in alternative]
+                        for alternative in auth.alternatives
+                    ]
+                    if isinstance(auth, PartnerAuth)
+                    else None
                     for auth in operation.auth_callbacks
                     if hasattr(auth, "openapi_security_schema")
                 ]
@@ -426,7 +444,7 @@ def _document_security(
     operation: dict[str, Any],
     error_ref: dict[str, str],
     unauthorized: dict[str, Any],
-    bearer: Sequence[Sequence[str] | None],
+    bearer: Sequence[BearerAlternatives | None],
     held: bool,
 ) -> None:
     """Document the 401 and 403 of an operation that takes auth.
@@ -435,8 +453,9 @@ def _document_security(
     operation whose Account auth holds for new agreement versions.
     ``bearer`` is the operation's ``_bearer_scopes`` entry (empty for an
     operation without ``PartnerAuth``): each ``PartnerAuth``'s scopes fill
-    its security requirement, whose scopes ninja leaves empty, and the 401
-    and 403 also document the challenge header.
+    its security requirement, whose scopes ninja leaves empty, one
+    requirement per alternative (``any_of``, #231), and the 401 and 403
+    also document the challenge header.
     """
     security = operation["security"]
     entries = bearer or [None] * len(security)
@@ -447,11 +466,17 @@ def _document_security(
             "lists each PartnerAuth's scopes itself."
         )
     partner = []
-    for requirement, scopes in zip(security, entries, strict=True):
-        if scopes is not None:
-            (name,) = requirement
-            requirement[name] = list(scopes)
-            partner.append(requirement)
+    requirements: list[dict[str, list[str]]] = []
+    for requirement, alternatives in zip(security, entries, strict=True):
+        if alternatives is None:
+            requirements.append(requirement)
+            continue
+        (name,) = requirement
+        for scopes in alternatives:
+            partner_requirement = {name: list(scopes)}
+            requirements.append(partner_requirement)
+            partner.append(partner_requirement)
+    security[:] = requirements
     responses = operation.setdefault("responses", {})
     account_descriptions = [_MFA_REQUIRED_DESCRIPTION]
     if held:
@@ -561,7 +586,7 @@ def _add_component_schemas(
 def _document_errors(
     schema: OpenAPISchema,
     throttled: set[str],
-    bearer: Mapping[str, Sequence[Sequence[str] | None]],
+    bearer: Mapping[str, Sequence[BearerAlternatives | None]],
     held: set[str],
 ) -> None:
     """Add `ErrorResponse`, a 422 response to every operation with input, a
@@ -669,9 +694,11 @@ api.add_router("organizer/", events_router)
 api.add_router("organizer/", matches_organizer_router)
 api.add_router("organizer/", clubs_organizer_router)
 api.add_router("organizer/", platform_links_router)
+api.add_router("organizer/", partners_organizer_router)
 api.add_router("organizers/", organizers_router)
 api.add_router("partner/", matches_partner_router)
 api.add_router("partner/", ratings_partner_router)
+api.add_router("partner/", partners_partner_router)
 # No trailing slash: the create is POST /api/v1/clubs, and a "clubs/"
 # prefix would make it /api/v1/clubs/ (the bare path then redirects).
 api.add_router("clubs", club_router)
