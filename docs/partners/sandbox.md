@@ -42,8 +42,10 @@ The credentials and platform player IDs are fixed. OPEN Codes are random, so the
 
 Two players show what a partner must handle:
 
-- `sandbox-player-9` is under 18. Partners never see players under 18, so reads of this player answer 404.
+- `sandbox-player-9` is under 18. Partners never see players under 18, so reads of this player by OPEN Code (`/api/v1/partner/players/<code>/ratings` and `/rating-history`) answer 404, and a ratings lookup answers `found: false`.
 - `sandbox-player-10` is an adult whose ratings are not shared with partners. A ratings lookup answers `found: false` for this player.
+
+A ratings lookup by platform player ID also needs the Organizer's OPEN Code, for example `/api/v1/partner/ratings?organizer=<Organizer code>&platform_player_id=sandbox-player-1`. Without `organizer` it answers 422.
 
 The data also holds Event matches your application already submitted (external IDs starting `sandbox-seed-`), one of them disputed and one voided. That prefix is reserved for the seed: do not give your own matches external IDs that start with `sandbox-seed-`, or the check below will not count them.
 
@@ -95,7 +97,7 @@ docker compose exec web python manage.py sandbox_check --client-id open-sandbox-
 It reports, one line each, `[pass]` or `[not yet]`:
 
 - your application submitted matches of its own (not the seeded ones);
-- it got a 409 `duplicate_match`. The single-match submit (`POST /api/v1/partner/matches`) and a correction (`PATCH /api/v1/partner/matches/{code}`) answer 409: the bulk endpoint reports a duplicate inside its 200 answer, in `failed`, and that is not counted. Submit one match twice to see it;
+- it got a 409 `duplicate_match`. The single-match submit (`POST /api/v1/partner/matches`) and a correction (`PATCH /api/v1/partner/matches/{code}`) answer 409. The bulk endpoint reports a duplicate inside its 200 answer, in `failed`, and that is not counted. Submit one match twice to see it;
 - it got a 429, and after the latest 429 it waited for `Retry-After` before its next request (an early request fails only the wait it came during; a new 429 that comes after a completed wait starts a fresh count);
 - it got a new token after an earlier one expired.
 
