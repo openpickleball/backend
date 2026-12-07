@@ -1,4 +1,4 @@
-"""Background tasks for ratings (#46, #47, ADR 0027).
+"""Background tasks for ratings (#46, #47, ADR 0027) and percentiles (#57).
 
 Tasks here route to the ``ratings`` queue (``CELERY_TASK_ROUTES``). Each
 is safe to run twice: tasks are acknowledged late, so a crash redelivers
@@ -15,7 +15,7 @@ from django.utils import timezone
 from sentry_sdk.crons import monitor
 
 from apps.matches.models import Match
-from apps.ratings import services
+from apps.ratings import percentiles, services
 from apps.ratings.models import ReplayReason
 from config.sentry import REPLAY_MONITOR_CONFIG, REPLAY_MONITOR_SLUG
 
@@ -180,3 +180,55 @@ decay_reliability: "Task[..., str]" = shared_task(
     soft_time_limit=240,
     time_limit=300,
 )(_decay_reliability)
+
+
+class PercentileRefreshFailed(Exception):
+    """A percentile refresh failed in a worker, without the error's text.
+
+    Holds only the error's class, so Celery's worker log never prints the
+    original text, which can quote values.
+    """
+
+    def __init__(self, error_class: str) -> None:
+        super().__init__(f"Percentile refresh failed ({error_class}).")
+        self.error_class = error_class
+
+
+def _refresh_percentiles(self: "Task[..., dict[str, int]]") -> dict[str, int]:
+    """Store every player's rating percentile (#57, ADR 0109).
+
+    Takes no arguments and returns only counts, so no personal data passes
+    through the broker or the worker log. Safe to run twice: a refresh
+    with nothing changed writes nothing, and two runs serialize on the
+    refresh's lock.
+
+    In a worker, any error is logged once with the error class, and
+    replaced by a fixed-text ``PercentileRefreshFailed`` with no context,
+    as in the replay task. In eager mode (tests, local development) the
+    original error propagates. The task is not retried: the next beat run
+    refreshes again, and the stored values stay until then.
+    """
+    try:
+        outcome = percentiles.refresh_percentiles()
+    except Exception as exc:
+        if self.request.is_eager:
+            raise
+        error_class = type(exc).__name__
+        logger.error("Percentile refresh task failed (%s).", error_class)
+        raise PercentileRefreshFailed(error_class) from None
+    return {
+        "stored": outcome.stored,
+        "changed": outcome.changed,
+        "removed": outcome.removed,
+    }
+
+
+# Named explicitly, like the other rating tasks. It reads two indexed
+# queries per format and writes only changes, so short limits, well under
+# the broker's visibility timeout.
+refresh_percentiles: "Task[..., dict[str, int]]" = shared_task(
+    bind=True,
+    name="apps.ratings.tasks.refresh_percentiles",
+    soft_time_limit=240,
+    time_limit=300,
+)(_refresh_percentiles)

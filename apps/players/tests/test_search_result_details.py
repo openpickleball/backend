@@ -72,6 +72,12 @@ def results(client: Client, q: str, **params: Any) -> dict[str, dict[str, Any]]:
     return {item["code"]: item for item in response.json()["items"]}
 
 
+def without_percentile(rating: dict[str, Any]) -> dict[str, Any]:
+    """A lookup rating without its percentile, which search never carries."""
+    assert "percentile" not in rating or rating["percentile"] is None
+    return {key: value for key, value in rating.items() if key != "percentile"}
+
+
 def set_privacy(player: Player, **changes: str) -> None:
     update_privacy(player=player, actor=player.account, changes=changes)
 
@@ -126,8 +132,9 @@ def test_ratings_match_the_rating_lookup(viewer: Client) -> None:
     lookup = viewer.get(f"/api/v1/players/{player.public_code}/ratings")
 
     assert lookup.status_code == 200
+    # The lookup adds a percentile, which search never carries (#57).
     shared = {
-        key: value
+        key: without_percentile(value)
         for key, value in lookup.json()["ratings"].items()
         if key in {"singles", "doubles"}
     }
@@ -259,7 +266,10 @@ def test_the_player_sees_their_own_doubles_categories() -> None:
     )
 
     assert set(item["ratings"]) == {"singles", "doubles", "mixed_doubles"}
-    assert item["ratings"] == lookup.json()["ratings"]
+    assert item["ratings"] == {
+        key: without_percentile(value)
+        for key, value in lookup.json()["ratings"].items()
+    }
 
 
 def test_own_and_other_results_on_one_page() -> None:

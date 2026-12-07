@@ -86,6 +86,8 @@ def rating_json(state: RatingState) -> dict[str, Any]:
         "updated_at": encoded(state.updated_at),
         "matches_played": state.matches_played,
         "last_played": encoded(state.last_played),
+        # No refresh has run in these tests (#57).
+        "percentile": None,
     }
 
 
@@ -282,6 +284,7 @@ def test_the_answer_holds_no_personal_or_internal_field(
             "updated_at",
             "matches_played",
             "last_played",
+            "percentile",
         }
     assert player.display_name not in json.dumps(body)
 

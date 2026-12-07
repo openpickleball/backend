@@ -8,6 +8,9 @@ produces it. ``RatingReplay`` holds one replay's provenance (hard rule 4).
 ``RatingReplayRequest`` asks for a replay (#47): a change to what counts,
 or a match a live update could not take, stores one, and the replay
 deletes the requests it took. ADR 0025 records these decisions.
+``RatingPercentile`` is a stat, not a rating (#57, ADR 0109): a Player's
+percentile in singles or doubles, written only by
+``apps.ratings.percentiles`` (the refresh, and Account deletion's step).
 
 The values are what the engine returned (``engine_adapter.RatingSummary``,
 hard rule 2): the backend stores them and never computes or rounds a
@@ -43,7 +46,7 @@ from django.utils import timezone
 
 from apps.clubs.models import _LinkMessagesModel
 from apps.events.models import CHOICE_MESSAGES
-from apps.matches.models import RatingFormat
+from apps.matches.models import OfficialRatingFormat, RatingFormat
 
 # Messages never include the submitted value (CLAUDE.md, API). Django's
 # defaults for these keys do.
@@ -731,3 +734,61 @@ class RatingReplayRequest(models.Model):
 
     def __str__(self) -> str:
         return f"{self.reason} from {self.earliest_date.isoformat()}"
+
+
+_PERCENTILE_RANGE = "A percentile is from 0 to 100."
+
+
+class RatingPercentile(models.Model):
+    """A Player's percentile in one official rating (#57, ADR 0109).
+
+    A stat, not a rating: the share of the other players in the format's
+    population (``apps.ratings.percentiles.percentile_population``) whose
+    stored rating is strictly lower, a whole number from 0 to 100. One row
+    per Player and official format, only while the Player is in a
+    population of at least the minimum size. Written only by
+    ``apps.ratings.percentiles``: ``refresh_percentiles()`` stores the
+    changed values and deletes the rest, and
+    ``delete_percentiles_for_player()`` deletes a Player's rows for
+    Account deletion. Nothing here computes or changes a rating (hard rule
+    2). ``refreshed_at`` is when the value was stored.
+    """
+
+    player = models.ForeignKey(
+        "players.Player",
+        on_delete=models.CASCADE,
+        related_name="rating_percentiles",
+        error_messages=_PLAYER_MESSAGES,
+    )
+    rating_format = models.CharField(
+        max_length=16, choices=OfficialRatingFormat, error_messages=CHOICE_MESSAGES
+    )
+    percentile = models.PositiveSmallIntegerField(
+        validators=[
+            MinValueValidator(0, message=_PERCENTILE_RANGE),
+            MaxValueValidator(100, message=_PERCENTILE_RANGE),
+        ],
+        error_messages=_NUMBER_MESSAGES,
+    )
+    refreshed_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=("player", "rating_format"),
+                name="ratings_ratingpercentile_one_per_player_and_format",
+            ),
+            models.CheckConstraint(
+                condition=Q(percentile__gte=0, percentile__lte=100),
+                name="ratings_ratingpercentile_percentile_range",
+                violation_error_message=_PERCENTILE_RANGE,
+            ),
+            models.CheckConstraint(
+                condition=Q(rating_format__in=OfficialRatingFormat.values),
+                name="ratings_ratingpercentile_official_format",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The row id and format, never the Player.
+        return f"Percentile {self.pk} {self.rating_format}"

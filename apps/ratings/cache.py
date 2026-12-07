@@ -10,7 +10,9 @@ under a key built from:
   request from the same rules the uncached read applies, so one viewer
   class's answer is never served to another;
 - the current generation token of every scope the response depends on,
-  such as one player (``player_scope``).
+  such as one player (``player_scope``), or every stored percentile
+  (``PERCENTILES_SCOPE``, #57, ADR 0109), which the percentile refresh
+  clears when it changes any.
 
 Clearing a scope (``invalidate_scope``) deletes its generation token. The
 next read makes a new random token, so every entry built under the old
@@ -47,15 +49,23 @@ from redis.exceptions import RedisError
 logger = logging.getLogger(__name__)
 
 # Bump when a cached response's shape changes, or the rules that decide
-# what a viewer class sees in it (``rating_out``, ``SHARED_KEYS``), so old
-# entries are never read after the deploy.
-KEY_VERSION: Final = 2
+# what a viewer class sees in it (``rating_out``, ``SHARED_KEYS``), or the
+# percentile rules that decide what a cached answer holds
+# (``percentile_population``, ``with_shown_percentile``), so old entries
+# are never read after the deploy. 2: the items carry ``reliability_level``
+# (#488). 3: the lookup's items carry ``percentile`` (#57).
+KEY_VERSION: Final = 3
 # How long a cached response lives. Clearing is the main way an entry
 # goes stale; this bounds an entry whose clear failed.
 RESPONSE_SECONDS: Final = 300
 # A generation token outlives every entry built under it, so a token
 # that expires only orphans entries that already expired.
 GENERATION_SECONDS: Final = 24 * 60 * 60
+
+
+# Every stored percentile (#57, ADR 0109): a refresh can move any player's
+# value, so it clears this one scope instead of one per player.
+PERCENTILES_SCOPE: Final = "ratings:percentiles"
 
 
 def player_scope(code: str) -> str:

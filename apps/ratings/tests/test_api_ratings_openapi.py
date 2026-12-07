@@ -63,7 +63,7 @@ def test_the_lookup_is_documented_with_sign_in(document: dict[str, Any]) -> None
         assert content["schema"] == ERROR_REF, status
     assert "Retry-After" in operation["responses"]["429"]["headers"]
     assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
-        "$ref": "#/components/schemas/PlayerRatingsOut"
+        "$ref": "#/components/schemas/PlayerRatingLookupOut"
     }
 
 
@@ -96,7 +96,9 @@ def test_the_history_documents_its_paging_bounds(document: dict[str, Any]) -> No
     }
 
 
-@pytest.mark.parametrize("name", ["RatingOut", "RatingHistoryItemOut"])
+@pytest.mark.parametrize(
+    "name", ["RatingOut", "LookupRatingOut", "RatingHistoryItemOut"]
+)
 def test_reliability_is_required_and_never_null(
     document: dict[str, Any], name: str
 ) -> None:
@@ -111,7 +113,14 @@ def test_reliability_is_required_and_never_null(
 
 
 @pytest.mark.parametrize(
-    "name", ["RatingOut", "RatingHistoryItemOut", "PlayerRatingsOut"]
+    "name",
+    [
+        "RatingOut",
+        "LookupRatingOut",
+        "RatingHistoryItemOut",
+        "PlayerRatingsOut",
+        "PlayerRatingLookupOut",
+    ],
 )
 def test_demonstration_is_required_and_always_true(
     document: dict[str, Any], name: str
@@ -126,11 +135,17 @@ def test_demonstration_is_required_and_always_true(
 def test_the_ratings_object_is_keyed_by_rating_format(
     document: dict[str, Any],
 ) -> None:
-    ratings = _schema(document, "PlayerRatingsOut")["properties"]["ratings"]
+    for name, item in (
+        ("PlayerRatingsOut", "RatingOut"),
+        ("PlayerRatingLookupOut", "LookupRatingOut"),
+    ):
+        ratings = _schema(document, name)["properties"]["ratings"]
 
-    assert ratings["type"] == "object"
-    assert ratings["additionalProperties"] == {"$ref": "#/components/schemas/RatingOut"}
-    assert ratings["propertyNames"] == {"$ref": "#/components/schemas/RatingFormat"}
+        assert ratings["type"] == "object"
+        assert ratings["additionalProperties"] == {
+            "$ref": f"#/components/schemas/{item}"
+        }
+        assert ratings["propertyNames"] == {"$ref": "#/components/schemas/RatingFormat"}
     assert _schema(document, "RatingFormat")["enum"] == RATING_FORMATS
 
 
@@ -155,7 +170,12 @@ def test_operation_descriptions_name_reliability_and_demonstration(
 def test_no_rating_schema_holds_an_id_a_delta_or_a_match(
     document: dict[str, Any],
 ) -> None:
-    for name in ("RatingOut", "PlayerRatingsOut"):
+    for name in (
+        "RatingOut",
+        "LookupRatingOut",
+        "PlayerRatingsOut",
+        "PlayerRatingLookupOut",
+    ):
         fields = set(_schema(document, name)["properties"])
         assert not fields & {"id", "delta", "match", "match_code", "replay"}, name
         assert not fields & {"display_name", "gender_division", "rd"}, name

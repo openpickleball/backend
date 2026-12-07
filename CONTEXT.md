@@ -207,6 +207,10 @@ The engine's label for a Rating whose Reliability has reached the engine's thres
 A list of the established current Ratings in one Official Rating (`singles` or `doubles`), best first, optionally in one region and city, shown to signed-in Accounts with each player's OPEN Code, Display Name, and Reliability (ADR 0074). Ranks count only the players shown. There is no Ranking of a Category Stat (ADR 0103). A player appears only while they have not left that kind of Ranking with its Privacy Setting (ADR 0077); a player aged 13 to 17 starts out of every Ranking and cannot join one before 18, so never appears (ADR 0097). It sorts the engine's stored values and computes nothing. Backend: `GET /api/v1/rankings`, `apps.ratings.rankings`.
 _Avoid_: leaderboard, ladder, standings.
 
+**Percentile**:
+The share of the other players in an Official Rating's Ranking population whose current Rating is lower, a whole number from 0 to 100 (ADR 0109). The population is the players who could appear in that Ranking, with no area, whose Rating is not provisional, and it needs at least 5 players. A player outside it (a player who left Rankings, every player aged 13 to 17, a Rating that is not established or is provisional) has none, and no Category Stat has one. It is a stat, not a Rating: it counts the engine's stored values and computes nothing, and it never shows a rank or a position. Backend: `ratings.RatingPercentile`, `apps.ratings.percentiles`, `percentile` in the rating lookup.
+_Avoid_: rank, position, standing.
+
 **Seed**:
 A Player's starting Rating before any OPEN matches, either provisional or imported from an External Rating Snapshot.
 

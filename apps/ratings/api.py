@@ -24,7 +24,11 @@ row. Each rating carries the stored
 ``matches_played`` and ``last_played`` (issue #405): another Account gets
 them only on ``singles`` and ``doubles``, null on a doubles category, whose
 count or date could be tied to the player's matches and name their
-category (ADR 0024, ADR 0073).
+category (ADR 0024, ADR 0073). Each singles and doubles rating also
+carries a ``percentile`` (issue #57, ADR 0109), from
+``apps.ratings.percentiles``: the stored value, only while the player is
+in the population now, the same for every viewer; null otherwise and on a
+doubles category.
 
 A player's rating history (``list_player_rating_history``) is shown the
 same way as the rating lookup and match history
@@ -148,7 +152,7 @@ from apps.players.sharing import (
 )
 from apps.public_ids.api import PublicCodePath, get_by_public_code
 from apps.public_ids.codes import CodeType
-from apps.ratings.cache import cached_schema, player_scope
+from apps.ratings.cache import PERCENTILES_SCOPE, cached_schema, player_scope
 from apps.ratings.freshness import rating_freshness
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
 from apps.ratings.pagination import (
@@ -161,6 +165,7 @@ from apps.ratings.partner_reads import (
     partner_players,
     partner_ratings,
 )
+from apps.ratings.percentiles import SHOWN_PERCENTILE, with_shown_percentile
 from apps.ratings.rankings import ranking_page
 from apps.ratings.records import head_to_head, partner_records
 from apps.ratings.schemas import (
@@ -173,6 +178,7 @@ from apps.ratings.schemas import (
     PartnerRatingsLookupIn,
     PartnerRatingsOut,
     PlayerPartnerStatsOut,
+    PlayerRatingLookupOut,
     PlayerRatingsOut,
     PlayerStatsOut,
     RankingOut,
@@ -181,6 +187,7 @@ from apps.ratings.schemas import (
     RatingStatusOut,
     format_stats_out,
     head_to_head_out,
+    lookup_rating_out,
     partner_ratings_count_problem,
     partner_record_out,
     ranking_out,
@@ -244,12 +251,12 @@ _VIEW_AS_QUERY = QueryParam(None, description=VIEW_AS_DESCRIPTION)
 
 @router.get(
     "/{code}/ratings",
-    response={200: PlayerRatingsOut, 404: ErrorResponse},
+    response={200: PlayerRatingLookupOut, 404: ErrorResponse},
     operation_id="get_player_ratings",
 )
 def get_player_ratings(
     request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
-) -> PlayerRatingsOut:
+) -> PlayerRatingLookupOut:
     """A player's current Ratings, one per rating format the player has.
 
     Singles and doubles are the two official OPEN ratings. Mixed, men's,
@@ -273,6 +280,16 @@ def get_player_ratings(
     women's doubles. An unknown or malformed code and a player whose Account
     is inactive get the same 404. With ``view_as=signed_in``, the player
     sees their own ratings as another signed-in player sees them.
+
+    Singles and doubles also carry a percentile: the share of the other
+    players in that rating's population rated lower, from 0 to 100: 100
+    only when the rating is above every other player's in the population,
+    0 when no other rating is lower; equal ratings get the same value. It is
+    a stat, not a rating, refreshed every 15 minutes, and the same for
+    every viewer. It is null on mixed, men's, and women's doubles, and
+    whenever the player is not in the population: a rating that is not
+    established or is provisional, a player who left rankings, every
+    player aged 13 to 17, or fewer than 5 players in the rating format.
     """
     viewer = read_viewer(request_account(request), code, view_as)
     player = get_by_public_code(
@@ -283,16 +300,20 @@ def get_player_ratings(
     own = viewer.pk == player.account_id
     shown_formats = _shown_formats(player, viewer)
 
-    def build() -> PlayerRatingsOut:
-        states = RatingState.objects.filter(player=player, **shown_formats).order_by(
-            "rating_format"
-        )
-        return PlayerRatingsOut(
+    def build() -> PlayerRatingLookupOut:
+        # The percentile is read in the same query, and shown only while
+        # the player is in the population now (#57, ADR 0109).
+        states = with_shown_percentile(
+            RatingState.objects.filter(player=player, **shown_formats)
+        ).order_by("rating_format")
+        return PlayerRatingLookupOut(
             code=player.public_code,
             profile_url=f"{settings.OPEN_PUBLIC_PROFILE_URL}{player.public_code}",
             demonstration=DEMONSTRATION_RATINGS,
             ratings={
-                RatingFormat(state.rating_format): rating_out(state, own=own)
+                RatingFormat(state.rating_format): lookup_rating_out(
+                    state, own=own, percentile=getattr(state, SHOWN_PERCENTILE)
+                )
                 for state in states
             },
         )
@@ -300,7 +321,9 @@ def get_player_ratings(
     # Cached only after the visibility check, which runs on every request.
     # The viewer class names everything else that changes the answer: the
     # player's own view, another Account shown every format, or another
-    # Account shown only SHARED_KEYS (ADR 0108).
+    # Account shown only SHARED_KEYS (ADR 0108). Every stored percentile
+    # shares one scope, which the percentile refresh clears when it
+    # changes any (#57); the same value goes to every viewer class.
     if own:
         variant = "own"
     elif shown_formats:
@@ -309,9 +332,9 @@ def get_player_ratings(
         variant = "every-format"
     response = cached_schema(
         namespace="player-ratings",
-        scopes=(player_scope(player.public_code),),
+        scopes=(player_scope(player.public_code), PERCENTILES_SCOPE),
         variant=variant,
-        schema=PlayerRatingsOut,
+        schema=PlayerRatingLookupOut,
         build=build,
     )
     # From settings, so never from an entry stored before a change to them.

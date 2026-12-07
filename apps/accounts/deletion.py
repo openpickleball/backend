@@ -24,6 +24,8 @@
   blanked;
 - its Player's platform player ID links (#82, ``delete_links_for_player``),
   with no event of their own;
+- its Player's stored rating percentiles (#57, ADR 0109,
+  ``delete_percentiles_for_player``), with no event of their own;
 - the Picture Reports it filed (an open one is closed first, with an
   Audit Event), and its Player's profile picture (#169, ADR 0107): every
   open report on it is closed with rule ``player_deleted``, its key and
@@ -68,7 +70,14 @@ wait and then see the Account inactive), then every Organizer of its memberships
 of its reports by id (``FOR UPDATE``, as ``unverify_organizer`` and
 ``apps.audit.access`` take an Organizer before its report or membership
 rows), then the membership and report rows, then the Account's Partner
-Applications by id (``FOR UPDATE``).
+Applications by id (``FOR UPDATE``). The Player's rating percentiles are
+deleted under the Player lock, locked by row id first. The percentile
+refresh (#57) takes each Player whose rows it writes ``FOR KEY SHARE``
+before any write, so it never writes this Player's rows while deletion
+holds the Player. Its deletes take no Player lock and may hold this
+Player's rows while deletion waits on them; that is safe because both
+lock percentile rows in row id order and neither then needs the other's
+Player lock.
 """
 
 import secrets
@@ -137,6 +146,7 @@ from apps.players.picture_reports import (
 from apps.players.pictures import clear_for_removal as clear_picture_for_removal
 from apps.players.pictures import close_open_reports as close_open_picture_reports
 from apps.ratings.cache import invalidate_on_commit, player_scope
+from apps.ratings.percentiles import delete_percentiles_for_player
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
@@ -276,6 +286,11 @@ def delete_account(
             # Platform player IDs are identifying (ADR 0009, #82). Under
             # the Player lock, so no link lands on the Player meanwhile.
             delete_links_for_player(player.pk)
+            # Rating percentiles (#57, ADR 0109), under the Player lock: a
+            # refresh that would write this Player's rows waits for it in
+            # its own Player lock, before any write, and its final delete
+            # then drops what it wrote.
+            delete_percentiles_for_player(player.pk)
             # The profile picture (#169, ADR 0107): open reports on it
             # close, with no actor so no export shows them, and its
             # objects are deleted after commit.

@@ -11,6 +11,7 @@
 - Date: 2026-11-26
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: each rating and history item carries `official`; the privacy object no longer holds `division_ranking_visibility`, so `format_version` is `"3"`)
 - Amended by: [ADR 0107](0107-profile-pictures-behind-a-setting.md) (#169: a `profile_picture` section holds the player's 512 pixel picture as base64 WebP, null when there is none or the storage fails, and a `picture_reports` section lists the Picture Reports the Account filed; `format_version` stays `"3"`)
+- Amended by: [ADR 0109](0109-rating-percentiles.md) (#57: stored rating percentiles are left out; they are derived from other players' ratings and recomputed every refresh)
 
 ## Context
 
