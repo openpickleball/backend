@@ -54,7 +54,9 @@ consent request (``apps.partners.linking``):
   oauthlib's refresh grant never calls ``validate_scopes``. A refresh
   token of an Account that is no longer active gets ``invalid_grant``.
   Refresh tokens rotate, and a replayed one revokes its family
-  (``REFRESH_TOKEN_REUSE_PROTECTION``).
+  (``REFRESH_TOKEN_REUSE_PROTECTION``). The refresh token is read again
+  after the Account hold, so one revoked meanwhile (a player who removed
+  the app, #77) gets ``invalid_grant`` and no token.
 
 - After the owner rotates the client secret (#118,
   ``apps.partners.secrets``), the previous secret also authenticates the
@@ -94,7 +96,7 @@ from urllib.parse import urlsplit
 from django.db import connection
 from django.urls import reverse
 from django.utils import timezone
-from oauth2_provider.models import get_grant_model
+from oauth2_provider.models import get_grant_model, get_refresh_token_model
 from oauth2_provider.oauth2_validators import OAuth2Validator
 from oauth2_provider.scopes import BaseScopes
 from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
@@ -539,6 +541,12 @@ class PartnerOAuth2Validator(OAuth2Validator):
         before django-oauth-toolkit locks the token rows ``FOR UPDATE``
         when it saves. Account deletion locks the Account first and then
         deletes its tokens, so the two never deadlock.
+
+        django-oauth-toolkit's check ran before the hold, and its save
+        does not check ``revoked`` again, so the token row is read again
+        after the hold: a refresh token revoked or deleted meanwhile (a
+        player who removed the app, #77, holds the Account ``FOR
+        UPDATE`` while it revokes) is refused with ``invalid_grant``.
         """
         valid: bool = super().validate_refresh_token(
             refresh_token, client, request, *args, **kwargs
@@ -547,6 +555,14 @@ class PartnerOAuth2Validator(OAuth2Validator):
             return False
         account = getattr(request, "user", None)
         if account is not None and not hold_active_account(account.pk):
+            return False
+        checked = getattr(request, "refresh_token_instance", None)
+        if (
+            checked is None
+            or not get_refresh_token_model()
+            .objects.filter(pk=checked.pk, revoked__isnull=True)
+            .exists()
+        ):
             return False
         application = _application(client if client is not None else request.client)
         return application is None or _stored(application) is not None

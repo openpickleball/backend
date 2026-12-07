@@ -147,7 +147,10 @@ def set_platform_link(
     account = token_account(request)
     try:
         link, created = services.link_by_player_token(
-            partner_application(request), account, payload.platform_player_id
+            partner_application(request),
+            account,
+            payload.platform_player_id,
+            access_token_id=request.auth.pk,  # type: ignore[attr-defined]
         )
     except services.PlayerNotLinkable:
         raise PlayerTokenRequired from None
