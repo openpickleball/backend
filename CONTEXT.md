@@ -123,7 +123,7 @@ A player's approval of one Partner Application for Log in with OPEN, with the sc
 _Avoid_: grant (an OAuth authorization code), authorization, permission.
 
 **Linked App**:
-A Partner Application a player linked through Log in with OPEN, as the player's connected apps page shows it (#77, ADR 0117): one the player has a **Link Consent** for, a live token from, or their own **Platform Player Link** with. The player sees only their own and may remove one, which ends its tokens and codes for the player, deletes the Link Consent, and removes the player's own link. Backend: `apps.partners.linked_apps`.
+A Partner Application a player linked through Log in with OPEN, as the player's connected apps page shows it (#77, ADR 0117): one the player has a **Link Consent** for, a live token or an unexchanged code from, or their own **Platform Player Link** with. The player sees only their own and may remove one, which ends its tokens and codes for the player, deletes the Link Consent, and removes the player's own link. Backend: `apps.partners.linked_apps`.
 _Avoid_: connected app (that is the page's name), integration, authorization.
 
 **Notification**:

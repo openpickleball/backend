@@ -13187,7 +13187,7 @@
                 }
               }
             },
-            "description": "Code `player_token_required`: the access token was not issued for a player through Log in with OPEN (a client credentials token), or OPEN does not share that player with partners. It never says which. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "description": "Code `player_token_required`: the access token was not issued for a player through Log in with OPEN (a client credentials token), OPEN does not share that player with partners, or the player removed your application while the request ran. It never says which. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
             "headers": {
               "WWW-Authenticate": {
                 "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",

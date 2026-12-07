@@ -138,9 +138,10 @@ PLAYER_TOKEN_REQUIRED_MESSAGE = (
 
 class PlayerTokenRequired(Exception):
     """403 ``player_token_required``: the token has no player this
-    operation can name. Fixed text: never whether there is no Account, no
-    Player, or a Player OPEN does not share with partners, and never an
-    age."""
+    operation can name, or (the player's own link, #77) the player removed
+    the application while the request ran. Fixed text: never which of
+    these (no Account, no Player, a Player OPEN does not share with
+    partners, or a removed app), and never an age."""
 
     def __init__(self) -> None:
         super().__init__(PLAYER_TOKEN_REQUIRED_MESSAGE)

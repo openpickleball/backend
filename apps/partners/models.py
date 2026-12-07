@@ -715,7 +715,8 @@ class LinkRequest(models.Model):
     checked the client, the exact redirect URI, the S256 PKCE challenge,
     and the linking scopes; the consent API (``apps.partners.
     linking_api``) reads it, and approval (either kind) or denial deletes
-    it. The opaque handle the PWA carries is never stored:
+    it, as does the player removing the app (``apps.partners.linked_apps``,
+    #77). The opaque handle the PWA carries is never stored:
     ``handle_hash`` is its SHA-256. Each row lives ``OAUTH_LINK_REQUEST_SECONDS``; an Account
     keeps at most ``apps.partners.linking.MAX_LINK_REQUESTS_PER_ACCOUNT``.
     Create and read rows only through ``apps.partners.linking``. No admin.
