@@ -329,6 +329,15 @@ def test_reliability_says_self_reported_matches_count_less(
         assert TIGHTEN_LATER in text, name
 
 
+def test_reliability_level_says_the_rules_will_tighten(
+    document: dict[str, Any],
+) -> None:
+    """Issue #418, ADR 0099: the level describes reliability to players too."""
+    for name, schema in _rating_schemas(document).items():
+        text = _flat(schema["properties"]["reliability_level"]["description"])
+        assert TIGHTEN_LATER in text, name
+
+
 @pytest.mark.parametrize(
     ("path", "method"),
     [

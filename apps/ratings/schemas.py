@@ -7,12 +7,13 @@ shown as provisional. Confirmed self-reported matches count, at a lower
 weight than matches from an organized event, and never make a rating
 established on their own (openpickleball/.github#14 as amended, issue
 #418). Counting them toward reliability is temporary (ADR 0099), so
-every ``reliability`` field's description says the rules will tighten
-later. Each rating and history item also carries ``reliability_level``
-(issue #488, ADR 0110), a label for that row's stored reliability and
-``established``, so every app shows the same level. Every rating is a
-demonstration rating while the engine is a demonstration package, so
-every entry, and the lookup's answer, carries ``demonstration: true``.
+the description of every ``reliability`` and ``reliability_level``
+field says the rules will tighten later. Each rating and history item
+also carries ``reliability_level`` (issue #488, ADR 0110), a label for
+that row's stored reliability and ``established``, so every app shows
+the same level. Every rating is a demonstration rating while the
+engine is a demonstration package, so every entry, and the lookup's
+answer, carries ``demonstration: true``.
 Values are returned as stored, never rounded (hard rule 2). No row id or
 replay id is returned.
 
@@ -135,7 +136,7 @@ _RELIABILITY_LEVEL = (
     "reliability as is, never rounded, so 59.6 is building. The OPEN "
     "standard requires any app that shows an OPEN rating to show its "
     "reliability next to it. Apps should show this level rather than "
-    "their own thresholds."
+    "their own thresholds. " + _TIGHTEN_LATER
 )
 _IMPORTED_RELIABILITY = (
     "The reliability carried from an external rating, 0 to 100, shown apart "
