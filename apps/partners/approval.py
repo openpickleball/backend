@@ -37,7 +37,9 @@ rejection clears the first approval and closes the request, and the owner
 asks again). When the owner raises the requested Scope Set, the request
 clears a pending first approval (``clear_pending_first_approval``). On an approved
 application, approval only widens its Scope Set, by the same rule; the
-application keeps its current set meanwhile. The sandbox check (#74) is not a condition yet.
+application keeps its current set meanwhile. The sandbox check is not a
+condition: ADR 0114 defers it until a hosted sandbox exists, and a local
+sandbox report is advisory.
 
 Suspension can be undone; revocation is permanent. Both end every token
 of the application at once (``revoke_tokens``), and ``is_approved`` turns

@@ -316,7 +316,7 @@ def test_the_approval_check_of_a_reviewable_application() -> None:
     assert isinstance(model_admin, PartnerApplicationAdmin)
 
     assert model_admin.approval_check(_owned()) == (
-        "Meets the approval rules (the sandbox check comes with #74)."
+        "Meets the approval rules (the sandbox check is deferred, ADR 0114)."
     )
 
 
