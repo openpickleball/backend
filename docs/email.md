@@ -20,7 +20,7 @@ The `openpb.org` DNS zone is on Cloudflare. Before this setup, none of the sendi
 4. Set up the DMARC report mailbox (see [The report mailbox](#the-report-mailbox)), then add the DMARC record.
 5. In the Resend dashboard, verify the domain. DNS changes can take a few minutes to a few hours to show up. Use [Verify with dig](#verify-with-dig) to check them yourself.
 6. Keep open tracking and click tracking off for `mail.openpb.org`, and add no tracking subdomain CNAME. Click tracking rewrites every link through Resend's tracking host, including the verification and reset links that carry keys. Both kinds of tracking also report player behavior to a third party. The Resend row of `docs/privacy/personal-data-inventory.md` requires both to stay off.
-7. Create an API key with sending access only, limited to `mail.openpb.org`. Store it only in the deploy environment (see [App settings](#app-settings)). Never commit it, paste it in an issue, or put it in `.env.example`.
+7. Create an API key with sending access only, limited to `mail.openpb.org`. Store it only in the deploy environment (see [App settings](#app-settings)). Never commit it, paste it in an issue, or put it in `.env.example`. The status page (ADR 0112) gets its own send-only key, kept only in the `openpickleball/status` repository's secrets; never reuse this one there.
 
 ## DNS records
 
