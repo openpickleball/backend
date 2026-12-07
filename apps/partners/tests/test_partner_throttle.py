@@ -28,7 +28,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.partners.auth import PartnerAuth
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import Scope, ScopeSet
-from apps.partners.tests.factories import approved_application
+from apps.partners.tests.factories import approved_application, linking_application
 from config.api import OpenNinjaAPI
 from config.auth import account_auth
 from config.throttling import (
@@ -310,7 +310,8 @@ def test_an_account_on_a_mixed_operation_spends_its_account_budget() -> None:
 )
 def test_an_application_and_an_account_never_share_a_budget() -> None:
     account = UserFactory.create()
-    application = approved_application()
+    # A token for a player holds the linking scopes (#75).
+    application = linking_application()
     raw, _ = _token(application, user=account)
     assert _statuses(EITHER, raw, 3) == [200, 200, 429]
 
@@ -327,7 +328,7 @@ def test_an_application_and_an_account_never_share_a_budget() -> None:
 )
 def test_a_token_is_never_counted_against_its_account() -> None:
     account = UserFactory.create()
-    raw, _ = _token(approved_application(), user=account)
+    raw, _ = _token(linking_application(), user=account)
     assert _statuses(READ, raw, 5) == [200] * 5
 
     client = Client()

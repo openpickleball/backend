@@ -27,6 +27,7 @@ from apps.partners.scopes import Scope, ScopeSet
 from apps.partners.tests.factories import (
     PartnerApplicationFactory,
     approved_application,
+    linking_application,
 )
 from config.api import OpenNinjaAPI
 from config.auth import AGREEMENTS_REQUIRED_MESSAGE, account_auth
@@ -180,9 +181,10 @@ def test_the_bearer_scheme_is_case_insensitive() -> None:
 
 def test_a_token_with_an_active_account_sets_request_user() -> None:
     account = UserFactory.create()
-    raw, _ = _token(approved_application(), "matches:read", user=account)
+    # A token for a player holds the linking scopes only (#75).
+    raw, _ = _token(linking_application(), "ratings:read", user=account)
 
-    response = _get(READ, raw)
+    response = _get("/partner-test/ratings-read", raw)
 
     assert response.status_code == 200
     assert response.json()["anonymous"] is False
@@ -510,7 +512,7 @@ def test_with_account_auth_a_token_is_not_held_for_agreements() -> None:
     """A partner token is not an Account session, so the hold does not
     apply, even when the token names an Account that is held."""
     held = UserFactory.create(agreements=False)
-    raw, _ = _token(approved_application(), "ratings:read", user=held)
+    raw, _ = _token(linking_application(), "ratings:read", user=held)
 
     response = _get(EITHER, raw)
 

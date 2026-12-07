@@ -11,14 +11,17 @@ operation's or router's ``auth``. It accepts a request only when:
 - the token belongs to a Partner Application, and that application is
   approved and neither suspended nor revoked
   (``PartnerApplication.is_approved``, #29),
-- the token's Account, when it has one, is active, and
-- the token holds every scope the operation declares, and the
-  application's Scope Set (``apps.partners.scopes.scopes_for``) still
-  holds each of them, so a token issued before the set narrowed reaches
-  nothing the application lost (#28).
-
-It checks nothing about how the token was issued, so it works the same
-for client credentials tokens (#28) and authorization code tokens (#75).
+- the token's Account, when it has one, is active, and its application is
+  still a confidential client (#75), and
+- the token holds every scope the operation declares, and its application
+  still holds each of them, so a token issued before the application lost
+  a scope reaches nothing it lost. For a token without an Account (client
+  credentials, #28) that is the Scope Set
+  (``apps.partners.scopes.scopes_for``); for a token issued for a player
+  (Log in with OPEN, #75) it is the linking scopes
+  (``apps.partners.scopes.linking_scopes_for``), so a player token never
+  reaches a write or webhook scope, and stops at once when the linking
+  approval is withdrawn.
 The scopes are ``apps.partners.scopes.Scope`` names. An operation must
 declare at least one, and a name that is not a ``Scope`` is refused when
 the operation is defined, so no operation is reachable with a token for
@@ -67,7 +70,7 @@ from ninja.errors import HttpError
 from oauth2_provider.contrib.ninja.security import HttpOAuth2
 from oauth2_provider.oauth2_backends import get_oauthlib_core
 
-from apps.partners.scopes import Scope, scopes_for
+from apps.partners.scopes import Scope, linking_scopes_for, scopes_for
 
 if TYPE_CHECKING:
     from apps.partners.models import PartnerApplication
@@ -203,10 +206,19 @@ class PartnerAuth(HttpOAuth2):
         if application is None or not application.is_approved:
             return self._refuse(request, "invalid_token")
         account = access_token.user
-        if account is not None and not account.is_active:
+        if account is not None and (
+            not account.is_active
+            or application.client_type != application.CLIENT_CONFIDENTIAL
+        ):
             return self._refuse(request, "invalid_token")
-        # The token's scopes, capped by what the application holds now.
-        granted = set(access_token.scope.split()) & scopes_for(application)
+        # The token's scopes, capped by what the application holds now: the
+        # linking scopes for a player's token, the Scope Set otherwise.
+        held = (
+            scopes_for(application)
+            if account is None
+            else linking_scopes_for(application)
+        )
+        granted = set(access_token.scope.split()) & held
         if not set(self.scopes) <= granted:
             raise InsufficientScope(self.scopes)
         request.user = account if account is not None else AnonymousUser()

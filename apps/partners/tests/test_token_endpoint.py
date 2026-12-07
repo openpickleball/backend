@@ -25,13 +25,13 @@ from oauth2_provider.models import (
 )
 
 from apps.accounts.tests.factories import UserFactory
-from apps.partners import oauth
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import Scope, ScopeSet
 from apps.partners.tests.factories import (
     PartnerApplicationFactory,
     approve,
     approved_application,
+    linking_application,
 )
 from apps.partners.views import RevokeTokenView, TokenView
 
@@ -81,6 +81,13 @@ def _assert_refused(
 @pytest.fixture
 def submitter() -> PartnerApplication:
     return approved_application(scope_set=ScopeSet.SUBMITTER, client_secret=SECRET)
+
+
+@pytest.fixture
+def linking() -> PartnerApplication:
+    """Approved for Log in with OPEN (#75), so it may refresh a player's
+    token."""
+    return linking_application(scope_set=ScopeSet.SUBMITTER, client_secret=SECRET)
 
 
 @pytest.fixture
@@ -209,18 +216,17 @@ def test_a_scope_named_twice_is_refused(
     _assert_refused(_request(read_only, scope=scope), 400, "invalid_scope")
 
 
-@pytest.mark.usefixtures("refresh_grant")
 @pytest.mark.parametrize(
-    "scope", ["ratings:read ratings:read", "ratings:read matches:read ratings:read"]
+    "scope", ["ratings:read ratings:read", "ratings:read profile:read ratings:read"]
 )
 def test_a_refresh_naming_a_scope_twice_is_refused(
-    submitter: PartnerApplication, scope: str
+    linking: PartnerApplication, scope: str
 ) -> None:
-    raw = _issued_pair(submitter, "ratings:read matches:read")
+    raw = _issued_pair(linking, "ratings:read profile:read")
     old = RefreshToken.objects.get()
 
     response = _request(
-        submitter, grant_type="refresh_token", refresh_token=raw, scope=scope
+        linking, grant_type="refresh_token", refresh_token=raw, scope=scope
     )
 
     assert response.status_code == 400
@@ -375,14 +381,8 @@ def test_an_application_not_registered_for_client_credentials_is_refused() -> No
     )
 
 
-# Refresh tokens (#75 turns the grant on; here only for the test).
-
-
-@pytest.fixture
-def refresh_grant(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        oauth, "ISSUED_GRANT_TYPES", frozenset({"client_credentials", "refresh_token"})
-    )
+# Refresh tokens: issued for a player only, to an application approved for
+# Log in with OPEN (#75).
 
 
 def _issued_pair(application: PartnerApplication, scope: str) -> str:
@@ -416,7 +416,7 @@ def _refresh(application: PartnerApplication, raw: str) -> "Response":
     return _request(application, grant_type="refresh_token", refresh_token=raw)
 
 
-def test_a_refresh_token_is_refused_while_the_grant_is_off(
+def test_a_refresh_token_is_refused_without_the_linking_approval(
     submitter: PartnerApplication,
 ) -> None:
     raw = _issued_pair(submitter, "ratings:read")
@@ -428,17 +428,16 @@ def test_a_refresh_token_is_refused_while_the_grant_is_off(
     assert AccessToken.objects.count() == 1
 
 
-@pytest.mark.usefixtures("refresh_grant")
 def test_a_reused_refresh_token_revokes_what_it_issued(
-    submitter: PartnerApplication,
+    linking: PartnerApplication,
 ) -> None:
-    raw = _issued_pair(submitter, "ratings:read")
-    first = _refresh(submitter, raw)
+    raw = _issued_pair(linking, "ratings:read")
+    first = _refresh(linking, raw)
     assert first.status_code == 200
     rotated = first.json()["access_token"]
     assert first.json()["refresh_token"] != raw
 
-    again = _refresh(submitter, raw)
+    again = _refresh(linking, raw)
 
     assert again.status_code == 400
     assert again.json()["error"] == "invalid_grant"
@@ -447,14 +446,13 @@ def test_a_reused_refresh_token_revokes_what_it_issued(
     assert not RefreshToken.objects.filter(revoked__isnull=True).exists()
 
 
-@pytest.mark.usefixtures("refresh_grant")
 def test_an_issued_refresh_token_is_stored_hashed(
-    submitter: PartnerApplication,
+    linking: PartnerApplication,
 ) -> None:
-    old = _issued_pair(submitter, "ratings:read")
+    old = _issued_pair(linking, "ratings:read")
     before = set(RefreshToken.objects.values_list("pk", flat=True))
 
-    response = _refresh(submitter, old)
+    response = _refresh(linking, old)
 
     assert response.status_code == 200
     raw = response.json()["refresh_token"]
@@ -465,16 +463,13 @@ def test_an_issued_refresh_token_is_stored_hashed(
         assert all(raw not in str(value) for value in row.values())
 
 
-@pytest.mark.usefixtures("refresh_grant")
-def test_a_refresh_keeps_only_the_scopes_the_application_still_holds() -> None:
-    application = approved_application(
-        scope_set=ScopeSet.SUBMITTER, client_secret=SECRET
-    )
-    raw = _issued_pair(application, "matches:write ratings:read")
-    application.scope_set = ScopeSet.READ_ONLY
-    application.save(update_fields=["scope_set"])
+def test_a_refresh_keeps_only_the_scopes_the_application_still_holds(
+    linking: PartnerApplication,
+) -> None:
+    # A player's token holds the linking scopes only, whatever the Scope Set.
+    raw = _issued_pair(linking, "matches:write ratings:read")
 
-    response = _refresh(application, raw)
+    response = _refresh(linking, raw)
 
     assert response.status_code == 200
     assert response.json()["scope"] == "ratings:read"
@@ -483,17 +478,13 @@ def test_a_refresh_keeps_only_the_scopes_the_application_still_holds() -> None:
     assert newest.scope == "ratings:read"
 
 
-@pytest.mark.usefixtures("refresh_grant")
-def test_a_refresh_is_refused_when_the_application_holds_none_of_its_scopes() -> None:
-    application = approved_application(
-        scope_set=ScopeSet.SUBMITTER, client_secret=SECRET
-    )
-    raw = _issued_pair(application, "matches:write matches:read")
+def test_a_refresh_is_refused_when_the_application_holds_none_of_its_scopes(
+    linking: PartnerApplication,
+) -> None:
+    raw = _issued_pair(linking, "matches:write matches:read")
     old = RefreshToken.objects.get()
-    application.scope_set = ScopeSet.READ_ONLY
-    application.save(update_fields=["scope_set"])
 
-    response = _refresh(application, raw)
+    response = _refresh(linking, raw)
 
     assert response.status_code == 400
     assert response.json()["error"] == "invalid_scope"
@@ -504,17 +495,13 @@ def test_a_refresh_is_refused_when_the_application_holds_none_of_its_scopes() ->
     assert old.revoked is None
 
 
-@pytest.mark.usefixtures("refresh_grant")
-def test_a_refresh_cannot_ask_for_a_scope_the_application_lost() -> None:
-    application = approved_application(
-        scope_set=ScopeSet.SUBMITTER, client_secret=SECRET
-    )
-    raw = _issued_pair(application, "matches:write ratings:read")
-    application.scope_set = ScopeSet.READ_ONLY
-    application.save(update_fields=["scope_set"])
+def test_a_refresh_cannot_ask_for_a_scope_the_application_lost(
+    linking: PartnerApplication,
+) -> None:
+    raw = _issued_pair(linking, "matches:write ratings:read")
 
     response = _request(
-        application,
+        linking,
         grant_type="refresh_token",
         refresh_token=raw,
         scope="matches:write",

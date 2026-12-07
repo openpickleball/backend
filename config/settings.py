@@ -976,11 +976,12 @@ OAUTH2_PROVIDER_APPLICATION_MODEL = "partners.PartnerApplication"
 # refresh token replay revokes the family, https redirect URIs only. The
 # config gates make a later insecure value fail `check --deploy`.
 #
-# Scopes, lifetimes, and grant types (#28, ADR 0068): only client
-# credentials tokens are issued (apps.partners.oauth.ISSUED_GRANT_TYPES),
-# each with scopes from its application's Scope Set. An access token
-# lives OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS (60 to 3600, default 3600). A
-# refresh token (none is issued until #75) lives
+# Scopes, lifetimes, and grant types (#28, ADR 0068): client credentials
+# tokens, each with scopes from its application's Scope Set, and, for Log
+# in with OPEN (#75), authorization code and refresh tokens for a player,
+# with the linking scopes only (apps.partners.oauth.ISSUED_GRANT_TYPES).
+# An access token lives OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS (60 to 3600,
+# default 3600). A refresh token lives
 # OAUTH_REFRESH_TOKEN_EXPIRE_DAYS (default 30) after its access token
 # expires, so `cleartokens` removes it. The grace period stays 0, fixed
 # here: django-oauth-toolkit's check oauth2_provider.E001 refuses any
@@ -1076,6 +1077,12 @@ OAUTH2_PROVIDER = {
     "REFRESH_TOKEN_EXPIRE_SECONDS": OAUTH_REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
     "REFRESH_TOKEN_GRACE_PERIOD_SECONDS": 0,
     "ROTATE_REFRESH_TOKEN": True,
+    # Log in with OPEN (#75): every authorization code needs a PKCE
+    # challenge (S256 only: the plain method is refused by the RFC 9700
+    # gate above and by apps.partners.oauth), and a code lives 60 seconds,
+    # fixed here, never read from the environment.
+    "PKCE_REQUIRED": True,
+    "AUTHORIZATION_CODE_EXPIRE_SECONDS": 60,
 }
 
 MIDDLEWARE = [
