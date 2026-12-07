@@ -93,6 +93,7 @@ SETTINGS_VARS = (
     "PROFILE_PICTURES_ENDPOINT_URL",
     "PROFILE_PICTURES_ACCESS_KEY_ID",
     "PROFILE_PICTURES_SECRET_ACCESS_KEY",
+    "OPEN_SANDBOX",
 )
 
 DEPLOY_CHECK = "uv run python manage.py check --deploy --fail-level WARNING"

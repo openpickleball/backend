@@ -1,0 +1,147 @@
+# The OPEN partner sandbox: the backend on your own machine, with made-up
+# data (#74, ADR 0114). Not for production. See docs/partners/sandbox.md.
+#
+# Needs Docker only: no clone of the repository and no uv. Images are
+# tagged only with a full commit SHA: use the commit the latest v* release
+# tag points to (docs/partners/sandbox.md says where to find it).
+#
+# Start:  OPEN_SANDBOX_IMAGE=ghcr.io/openpickleball/backend:<commit> docker compose -f compose.yaml up -d --wait
+# Logs (credentials and OPEN Codes):  docker compose -f compose.yaml logs setup
+# Reset:  docker compose -f compose.yaml down -v && docker compose -f compose.yaml up -d --wait
+#
+# The API listens on http://localhost:8000 only. The database and Valkey
+# publish no port. The client secret setup prints is a published,
+# sandbox-only value, not a secret. The field encryption key is generated
+# on first start into the keys volume, so none is written here.
+#
+# The partner limits and the token lifetime default to production's
+# values. Lower one for a run, for example:
+#   API_PARTNER_THROTTLE_PER_MINUTE=2 docker compose -f compose.yaml up -d --wait
+
+x-image: &image "${OPEN_SANDBOX_IMAGE:?Set OPEN_SANDBOX_IMAGE to a published ghcr.io/openpickleball/backend image, tagged with the full commit SHA of the latest v* release, such as ghcr.io/openpickleball/backend:<commit> (see docs/partners/sandbox.md)}"
+
+x-app: &app
+  image: *image
+  environment:
+    OPEN_SANDBOX: "true"
+    DJANGO_DEBUG: "true"
+    DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
+    DATABASE_URL: postgres://open@db:5432/open
+    DIRECT_DATABASE_URL: ""
+    DATABASE_POOLED: ""
+    REDIS_URL: redis://cache:6379/0
+    FRONTEND_URL: http://localhost:5173
+    WEBAUTHN_RP_ID: localhost
+    # Production's defaults. Set the variable in your shell to lower one.
+    API_PARTNER_THROTTLE_PER_MINUTE: ${API_PARTNER_THROTTLE_PER_MINUTE:-120}
+    API_PARTNER_THROTTLE_PER_DAY: ${API_PARTNER_THROTTLE_PER_DAY:-10000}
+    OAUTH_TOKEN_THROTTLE_PER_MINUTE: ${OAUTH_TOKEN_THROTTLE_PER_MINUTE:-30}
+    OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS: ${OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS:-3600}
+  volumes:
+    - keys:/keys:ro
+
+services:
+  # One-shot: writes a new field encryption key into the keys volume on
+  # first start, readable by the app user only. It runs as root only to
+  # hand the file to that user.
+  keys:
+    image: *image
+    user: "0:0"
+    volumes:
+      - keys:/keys
+    command:
+      - sh
+      - -c
+      - |
+        if [ ! -s /keys/field-encryption-key ]; then
+          python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())" > /keys/field-encryption-key
+        fi
+        chown 10001:10001 /keys/field-encryption-key
+        chmod 0400 /keys/field-encryption-key
+
+  db:
+    image: postgres:18
+    environment:
+      # Trust authentication, safe only because no port is published.
+      POSTGRES_USER: open
+      POSTGRES_DB: open
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U open -d open"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  cache:
+    image: valkey/valkey:8
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # One-shot: migrates, then seeds the made-up data and prints the
+  # credentials and OPEN Codes. On a seeded database it writes nothing.
+  setup:
+    <<: *app
+    command:
+      - sh
+      - -c
+      - |
+        export FIELD_ENCRYPTION_KEYS="$$(cat /keys/field-encryption-key)"
+        python manage.py migrate --noinput && exec python manage.py sandbox_setup
+    depends_on:
+      keys:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+
+  web:
+    <<: *app
+    command:
+      - sh
+      - -c
+      - |
+        export FIELD_ENCRYPTION_KEYS="$$(cat /keys/field-encryption-key)"
+        exec gunicorn
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import socket; socket.create_connection(('127.0.0.1', 8000), timeout=4).close()"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+  # The Celery worker, consuming every queue. Emails print to its log.
+  worker:
+    <<: *app
+    command:
+      - sh
+      - -c
+      - |
+        export FIELD_ENCRYPTION_KEYS="$$(cat /keys/field-encryption-key)"
+        exec celery -A config worker -Q ratings,email,webhooks,default -l info
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+volumes:
+  keys:
+  postgres-data:
+  valkey-data:

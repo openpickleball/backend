@@ -379,16 +379,23 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
 
     @property
     def is_approved(self) -> bool:
-        """True while it may act: approved, not suspended, not revoked.
+        """True while it may act: approved, not suspended, not revoked,
+        and, for an application still marked ``is_sandbox``, only in a
+        sandbox deployment (``settings.OPEN_SANDBOX``, #74, ADR 0114).
 
+        The approval service sets ``is_sandbox`` to False, so a production
+        application is unaffected; a row still marked as a sandbox one never
+        gets or uses a token outside a sandbox, even with an approval.
         Every check of whether an application may get a token or use one
         (``PartnerAuth``, the authorize and token endpoints, ``scopes_for``,
         and ``linking_scopes_for``) reads this.
+        ``apps.matches.permissions`` reads the same rule from the database.
         """
         return (
             self.approved_at is not None
             and self.suspended_at is None
             and self.revoked_at is None
+            and (not self.is_sandbox or settings.OPEN_SANDBOX)
         )
 
     def redirect_uri_registered(self, uri: str) -> bool:

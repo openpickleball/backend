@@ -73,6 +73,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | Variable | Purpose | Required | Secret | Example | Production |
 | --- | --- | --- | --- | --- | --- |
 | `DJANGO_DEBUG` | Debug mode. Off unless a true value. | no | no | `false` | spec |
+| `OPEN_SANDBOX` | A local partner sandbox (#74, ADR 0114, `docs/partners/sandbox.md`). Off unless a true value. With `DJANGO_DEBUG` off it stops startup. | no | no | `false` | never |
 | `DJANGO_SECRET_KEY` | Django's signing key. With DEBUG on and empty, a development-only key is used. | DEBUG off | yes | `<long random key>` | console |
 | `DJANGO_ALLOWED_HOSTS` | Hosts Django answers on, comma-separated. Empty answers none with DEBUG off. | no | no | `api.example.org,app.example.org` | spec |
 | `ADMIN_URL` | The admin's private path (ADR 0045). Empty with DEBUG on means `admin/`. | DEBUG off | yes | `<private-path>/` | console |
@@ -511,6 +512,10 @@ Cron monitors report scheduled work that stops. Each entry in `CELERY_BEAT_SCHED
 ## Test data
 
 Use only made-up or properly de-identified data. Do not put real player names, contact details, or match histories in this repository, including in test fixtures and screenshots. To build test records, prefer the factory_boy factories, such as `UserFactory` in `apps/accounts/tests/factories.py`, which fill in made-up Faker data on example domains.
+
+### Partner sandbox
+
+Partners run the backend on their own machine with `sandbox/compose.yaml`, the published image, and a fixed set of made-up data (#74, ADR 0114). `docs/partners/sandbox.md` is the guide: start it, get the published credentials, lower the limits, run the advisory `sandbox_check`, and reset. The `sandbox_setup` and `sandbox_check` commands run only with `OPEN_SANDBOX` and `DJANGO_DEBUG` on, and settings refuse `OPEN_SANDBOX` with `DJANGO_DEBUG` off.
 
 ### Seed a development database
 

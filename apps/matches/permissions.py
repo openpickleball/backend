@@ -5,8 +5,9 @@ decide who may put a match in the ledger and who may change one.
 
 An actor is an Account or a Partner Application. An Account counts only
 when it is saved and active. An application counts only when it is
-approved and neither suspended nor revoked (#29). Sandbox status (#74)
-and scopes (#28) are not checked here.
+approved and neither suspended nor revoked (#29), and, while still
+marked ``is_sandbox``, only in a sandbox deployment (``OPEN_SANDBOX``,
+#74, ADR 0114). Scopes (#28) are not checked here.
 Anything else (an anonymous user, another type) is refused.
 
 A verified Organizer is the only trusted submitter (ADR 0021, amending
@@ -149,6 +150,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, cast
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.db.models import Q, QuerySet
@@ -215,7 +217,9 @@ def _account(actor: object) -> "_User | None":
 
 def _application(actor: object) -> "PartnerApplication | None":
     """The actor as an approved application that may act now, else None:
-    approved, not suspended, and not revoked (#29).
+    approved, not suspended, and not revoked (#29), and not marked
+    ``is_sandbox`` unless the deployment is a sandbox (#74, ADR 0114), the
+    rule of ``PartnerApplication.is_approved``.
 
     Approval is read from the database, not from the instance.
     """
@@ -229,6 +233,8 @@ def _application(actor: object) -> "PartnerApplication | None":
         suspended_at__isnull=True,
         revoked_at__isnull=True,
     )
+    if not settings.OPEN_SANDBOX:
+        stored = stored.filter(is_sandbox=False)
     return application if stored.exists() else None
 
 

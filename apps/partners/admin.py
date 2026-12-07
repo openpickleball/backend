@@ -57,7 +57,7 @@ _ALWAYS_EXCLUDED: tuple[str, ...] = ("hash_client_secret",)
 # Fixed texts, never a submitted value or an application's name.
 BLANK_REVIEW_REASON = "Give a reason to review partner applications."
 SCOPE_SET_PROBLEM = "Choose the Scope Set: read only or submitter."
-MEETS_RULES = "Meets the approval rules (the sandbox check comes with #74)."
+MEETS_RULES = "Meets the approval rules (the sandbox check is deferred, ADR 0114)."
 MEETS_LINKING_RULES = "Meets the Log in with OPEN rules."
 LINKING_APPROVED = "Approved for Log in with OPEN."
 # An approved application needs a request only to widen (#430).

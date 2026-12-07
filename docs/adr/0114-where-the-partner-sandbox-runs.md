@@ -5,7 +5,7 @@
 
 This answers the decision issue #74 asks for, and records the owner's decisions of 2026-12-06 in that issue: the sandbox runs locally for now, and a hosted sandbox is the planned upgrade.
 
-This amends [ADR 0064](0064-organizer-and-application-vetting.md) (the sandbox check gate is deferred until the sandbox is hosted), [ADR 0010](0010-partner-application-model.md) (what `is_sandbox` means in production), and [ADR 0067](0067-partner-bearer-authentication.md) (it left the token endpoint's sandbox rules to #74).
+This amends [ADR 0064](0064-organizer-and-application-vetting.md) (the sandbox check gate is deferred until the sandbox is hosted), [ADR 0010](0010-partner-application-model.md) (what `is_sandbox` means in production), [ADR 0067](0067-partner-bearer-authentication.md) (it left the token endpoint's sandbox rules to #74), and [ADR 0012](0012-match-submission-permissions.md) (match permissions now check sandbox status, see Implementation).
 
 ## Context
 
@@ -136,9 +136,18 @@ Questions to settle when it is built, because they touch the isolation rule:
 - Whether sandbox signup asks for the player details ADR 0094 keeps in a `SignupHold`. Sandbox Accounts only own applications, so it should not. Open signup also needs the throttles and email limits production has.
 - The sandbox's own database, Valkey, users, and secrets, with nothing shared with production.
 
+## Implementation (#74)
+
+The rule "no production application with `is_sandbox` true gets a token" is enforced in code, not only by approval clearing the flag:
+
+- A setting, `OPEN_SANDBOX`, marks a sandbox deployment. Settings refuse it with DEBUG off, so a production deployment can never be one. `sandbox_setup` and `sandbox_check` refuse to run unless it and DEBUG are both on.
+- `PartnerApplication.is_approved` is false for an application with `is_sandbox` true unless `OPEN_SANDBOX` is on. Every token and bearer check reads it, and `apps.matches.permissions` applies the same rule from the database, so such an application gets no token and submits or changes no Match in production, even with `approved_at` set.
+- The setup command's application keeps `is_sandbox` true. In a sandbox deployment the flag is ignored, as the Decision says (the deployment marks it). If its row ever reached production, it would still get no token.
+- A row approved before #29 that still has `is_sandbox` true loses token access. That is this ADR's rule; no migration flips it, and approval is not changed for it. Re-approving it with the same Scope Set changes nothing, and the admin shows `is_sandbox` read-only, so such a row needs a moderator's manual fix in the database (a wider Scope Set also clears the flag, at its final approval, after a production access request).
+
 ## Consequences
 
-- Production gets no new code path for the sandbox now. The isolation rule rests on the setup command's refusal and on separate deployments.
+- Production gets no new sandbox feature now. The isolation rule rests on the setup command's refusal, on separate deployments, and on the checks in code above (Implementation).
 - Partners need Docker to try OPEN. The quick start (#97), request collection (#522), and example integration (#524) target `localhost` and the fixed seeded data.
 - Account linking (#75) and the rating card (#121) need the player app's sign-in page and an embedding origin to work against a local backend. Their guides must say how, or leave those steps to production after approval.
 - Production approval relies on moderators' review alone until the sandbox is hosted. The local report helps them but proves nothing.

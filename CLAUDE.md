@@ -33,6 +33,7 @@ The detailed rules for each area live in `.claude/rules/`, one file per section,
 - "Ratings": `.claude/rules/ratings.md`
 - "Partner applications": `.claude/rules/partner-applications.md`
 - "Platform player links": `.claude/rules/platform-links.md`
+- "Partner sandbox": `.claude/rules/sandbox.md`
 - "API": `.claude/rules/api.md`
 - "Outbound HTTP": `.claude/rules/outbound-http.md`
 - "Settings": `.claude/rules/settings.md`
@@ -105,6 +106,8 @@ docker compose up -d --wait               # local Postgres and Valkey, healthy
 uv run python manage.py migrate
 uv run python manage.py runserver
 DJANGO_DEBUG=true uv run python manage.py seed_dev_data --players 20   # made-up dev data; DEBUG only; reset with down -v
+OPEN_SANDBOX=true DJANGO_DEBUG=true uv run python manage.py sandbox_setup   # partner sandbox data and credentials; sandbox only (docs/partners/sandbox.md)
+OPEN_SANDBOX=true DJANGO_DEBUG=true uv run python manage.py sandbox_check --client-id open-sandbox-client   # advisory sandbox report
 uv run celery -A config worker -Q ratings,email,webhooks,default -l info   # background tasks, every queue
 uv run celery -A config beat -l info      # periodic tasks; run one beat only, after migrate
 uv run python manage.py collectstatic --noinput   # before serving with DEBUG off
@@ -143,6 +146,7 @@ uv run pre-commit run --all-files
 - `docs/runbook.md`: when something breaks in production: the health checks, App Platform insights and runtime logs (search by request ID), Sentry issues and Crons, the staff Operations page, App Platform alerts, and the log retention check.
 - `docs/runbooks/restore.md`: managed backups and point-in-time recovery, the off-platform copy (ADR 0089; deferred until the first real player data, then run on a Droplet in the backup account), restoring either into a new cluster, `check_restore`, and the restore drill.
 - `docs/security/incident-response.md`: what OPEN does after a security report or breach: roles, first steps, notices, and timelines (#105). How to report a problem is the organization's `SECURITY.md`; never add a repository-level `SECURITY.md`, which would replace it here.
+- `docs/partners/sandbox.md`: the local partner sandbox (#74, ADR 0114): run `sandbox/compose.yaml`, the published credentials, lowering the limits, the advisory check, and reset.
 - `docs/partners/match-payload.md`: the open submission format, version 1 (#80): the one match payload every partner path uses, its fields, errors, and the CSV column map. `apps/matches/submission_format.py` is its code.
 - `docs/csv-format.md`: the CSV results format organizers upload (#70, #71), with its column-to-field map and common errors. `docs/csv-results-template.csv` is its template, with made-up players.
 - GitHub issue #1: the backend plan's decisions (Q1 to Q16, F1 to F11) and checked package versions.

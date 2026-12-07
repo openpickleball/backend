@@ -13,7 +13,8 @@ consent request (``apps.partners.linking``):
   is registered for, and the password grant never checks an Account's
   password.
 - Only an approved Partner Application gets a token: an unapproved,
-  suspended, or revoked one (``is_approved``, #29) gets 400
+  suspended, or revoked one (``is_approved``, #29), and one still marked
+  ``is_sandbox`` outside a sandbox deployment (#74, ADR 0114), gets 400
   ``unauthorized_client``. The authorization code and refresh token
   grants also need the Log in with OPEN approval and a confidential
   client (``apps.partners.scopes.linking_scopes_for``); that approval,
@@ -217,6 +218,8 @@ _REREAD_COLUMNS = (
     "approved_at",
     "suspended_at",
     "revoked_at",
+    # Part of is_approved's rule outside a sandbox deployment (ADR 0114).
+    "is_sandbox",
     "client_type",
     "linking_approved_at",
 )
