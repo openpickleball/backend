@@ -208,7 +208,9 @@ class PartnerAuth(HttpOAuth2):
         scopes: Iterable[Scope | str] | None = None,
         any_of: Iterable[Iterable[Scope | str]] | None = None,
     ) -> None:
-        if (scopes is None) == (any_of is None):
+        if scopes is None and any_of is None:
+            raise ImproperlyConfigured("PartnerAuth needs scopes or any_of.")
+        if scopes is not None and any_of is not None:
             raise ImproperlyConfigured("PartnerAuth takes scopes or any_of, not both.")
         if scopes is not None:
             alternatives: tuple[tuple[Scope, ...], ...] = (_declared_scopes(scopes),)
