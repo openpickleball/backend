@@ -70,6 +70,7 @@ from apps.platform_links.services import confirm_link, create_link
 from apps.players.age import age_limit_date
 from apps.players.models import GenderDivision, Player, PlayerPrivacy, Visibility
 from apps.players.services import create_player
+from apps.ratings.models import RatingReplay
 from apps.ratings.services import recompute_ratings
 
 if TYPE_CHECKING:
@@ -404,12 +405,17 @@ def seed() -> SandboxSummary:
     """Seed the sandbox once, and return what it holds.
 
     On a seeded database (the sandbox application exists) it writes
-    nothing. Otherwise it writes the whole set in one transaction, so a
-    failed run leaves nothing behind, then rebuilds every rating with a
-    full replay (``recompute_ratings``) before it returns, so the ratings
-    are there without a worker.
+    nothing, except a full replay when none was ever stored (a first run
+    that failed after its seed committed). Otherwise it writes the whole
+    set in one transaction, so a failed run leaves nothing behind, then
+    rebuilds every rating with a full replay (``recompute_ratings``)
+    before it returns, so the ratings are there without a worker.
     """
     if is_seeded():
+        # A first run that committed the seed but died before its replay
+        # stored one: compute the ratings now.
+        if not RatingReplay.objects.exists():
+            recompute_ratings()
         return _summary(created=False)
     with transaction.atomic():
         _seed()
