@@ -284,12 +284,14 @@ def _set_verified(
             raise NotAllowedToVerify(
                 "A member of an organizer cannot verify or unverify it."
             )
-        if _owns_acting_application(locked, actor):
+        if verified and _owns_acting_application(locked, actor):
             # The verifier never acts for the Organizer through an
-            # application it owns (#231, ADR 0118).
+            # application it owns (#231, ADR 0118). Only verify: an admin
+            # grants any approved application without its owner's
+            # consent, so an unverify by its owner is never refused.
             raise NotAllowedToVerify(
                 "The owner of an application that acts for an organizer "
-                "cannot verify or unverify it."
+                "cannot verify it."
             )
         # After every actor check, before any write.
         if verified:

@@ -2,8 +2,9 @@
 application it owns (#231, ADR 0118).
 
 A grant to an application owned by the Organizer's verifier is refused,
-and so is a verify or unverify by an Account that owns an application
-the Organizer owns or granted. Made-up data only.
+and so is a verify by an Account that owns an application the Organizer
+owns or granted; an unverify by that owner is not refused. Made-up data
+only.
 """
 
 import pytest
@@ -143,18 +144,17 @@ def test_verify_is_refused_to_the_owner_of_an_owned_application() -> None:
     assert not organizer.is_verified
 
 
-def test_unverify_is_refused_to_the_owner_of_a_granted_application() -> None:
+def test_unverify_by_the_owner_of_a_granted_application_is_allowed() -> None:
     organizer = verified_organizer()
     actor = _verifier()
     OrganizerApplicationGrantFactory.create(
         organizer=organizer, application=PartnerApplicationFactory.create(user=actor)
     )
 
-    with pytest.raises(NotAllowedToVerify):
-        unverify_organizer(organizer, actor=actor)
+    unverify_organizer(organizer, actor=actor)
 
     organizer.refresh_from_db()
-    assert organizer.is_verified
+    assert not organizer.is_verified
 
 
 def test_another_verifier_still_verifies() -> None:
