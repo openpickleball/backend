@@ -147,7 +147,7 @@ The rule "no production application with `is_sandbox` true gets a token" is enfo
 
 ## Consequences
 
-- Production gets no new sandbox feature now. The isolation rule rests on the setup command's refusal, on separate deployments, and on the one check in code below (Implementation).
+- Production gets no new sandbox feature now. The isolation rule rests on the setup command's refusal, on separate deployments, and on the checks in code above (Implementation).
 - Partners need Docker to try OPEN. The quick start (#97), request collection (#522), and example integration (#524) target `localhost` and the fixed seeded data.
 - Account linking (#75) and the rating card (#121) need the player app's sign-in page and an embedding origin to work against a local backend. Their guides must say how, or leave those steps to production after approval.
 - Production approval relies on moderators' review alone until the sandbox is hosted. The local report helps them but proves nothing.

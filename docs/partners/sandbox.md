@@ -95,8 +95,8 @@ docker compose exec web python manage.py sandbox_check --client-id open-sandbox-
 It reports, one line each, `[pass]` or `[not yet]`:
 
 - your application submitted matches of its own (not the seeded ones);
-- it got a 409 `duplicate_match`. Only the single-match submit (`POST /api/v1/partner/matches`) answers 409: the bulk endpoint reports a duplicate inside its 200 answer, in `failed`, and that is not counted. Submit one match twice to see it;
-- it got a 429, and after the latest 429 it waited for `Retry-After` before its next request (an early request counts against that wait only, so a later 429 waited out passes);
+- it got a 409 `duplicate_match`. The single-match submit (`POST /api/v1/partner/matches`) and a correction (`PATCH /api/v1/partner/matches/{code}`) answer 409: the bulk endpoint reports a duplicate inside its 200 answer, in `failed`, and that is not counted. Submit one match twice to see it;
+- it got a 429, and after the latest 429 it waited for `Retry-After` before its next request (an early request fails only the wait it came during; a new 429 that comes after a completed wait starts a fresh count);
 - it got a new token after an earlier one expired.
 
 The report is advisory. The sandbox runs on your machine, so it proves nothing to production. You may attach it to your production access request, and moderators read it as a help, not as a condition.
