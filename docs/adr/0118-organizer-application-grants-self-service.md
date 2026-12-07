@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-06
 
-This answers issue #231. It amends ADR 0021, ADR 0057 (Organizer Application Grants are no longer made only in the admin), and ADR 0067 (`PartnerAuth` can accept either of two scope lists).
+This answers issue #231. It amends ADR 0021, ADR 0057 (Organizer Application Grants are no longer made only in the admin), and ADR 0067 (`PartnerAuth` can accept any one of several scope lists).
 
 ## Context
 
@@ -11,7 +11,7 @@ ADR 0021 made the Organizer Application Grant the way a platform acts for an Org
 
 Who may submit trusted matches is security-sensitive (CLAUDE.md, hard rule 8). A grant gives a platform the same submission authority a member has, so making one needs the same care as adding a member (ADR 0057).
 
-ADR 0021's rule in `can_change_match` also let an application change a match it submitted for as long as it stayed approved, even after its grant was removed. The partner edit and void paths already checked current authority (`can_create_match`, #33), so only the permission rule itself was out of step.
+ADR 0021's rule in `can_change_match` also let an application change a match it submitted for as long as it stayed approved, even after its grant was removed. The partner edit and void paths already checked current authority (edit through `can_create_match`, void through `can_void_match`'s event authority check, #33), so only the permission rule itself was out of step.
 
 ## Decision
 
