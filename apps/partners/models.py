@@ -31,14 +31,14 @@ from typing import Any, ClassVar, NoReturn
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, identify_hasher
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q
 from django.utils import timezone
 from oauth2_provider.models import AbstractApplication
 
 from apps.audit.access import AccessChange, Actor, AuditedAccessModel
 from apps.audit.models import AuditAction
-from apps.clubs.models import _LinkMessagesModel
+from apps.clubs.models import Organizer, _LinkMessagesModel
 from apps.partners.scopes import ScopeSet
 
 # Written only through update_fields, by the approval service (#29).
@@ -105,6 +105,12 @@ _HASH_SHAPED_SECRET = (
 _ORGANIZER_MESSAGES = {"invalid": "Choose an existing organizer."}
 _ACCOUNT_MESSAGES = {"invalid": "Choose an existing account."}
 _APPLICATION_MESSAGES = {"invalid": "Choose an existing partner application."}
+# The verifier never acts for its Organizer through an application it
+# owns (#231, ADR 0114), as it may never be a member.
+VERIFIER_APPLICATION_MESSAGE = (
+    "The account that verified this organizer cannot own an application "
+    "that acts for it."
+)
 _STARTS_UNAPPROVED = (
     "A new partner application starts unapproved: approve it "
     "through the approval service."
@@ -515,6 +521,21 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         if errors:
             raise ValidationError(errors)
 
+    def clean(self) -> None:
+        """Refuse an owning Organizer whose verifier is the owner Account
+        (#231, ADR 0114): the staff admin path, since registration already
+        needs an admin member and the verifier cannot be a member."""
+        super().clean()
+        if self.organizer_id is None or self.user_id is None:
+            return
+        verified_by = (
+            Organizer.objects.filter(pk=self.organizer_id)
+            .values_list("verified_by_id", flat=True)
+            .first()
+        )
+        if verified_by is not None and verified_by == self.user_id:
+            raise ValidationError({"organizer": VERIFIER_APPLICATION_MESSAGE})
+
     def save(self, *args: Any, **kwargs: Any) -> None:
         """Save, without writing the review fields on a full save.
 
@@ -645,6 +666,49 @@ class OrganizerApplicationGrant(_LinkMessagesModel, AuditedAccessModel):
     def __str__(self) -> str:
         # Codes, never a name (CLAUDE.md, Personal data).
         return f"{self.organizer.public_code} {self.application.client_id}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Save, refusing an application the Organizer's verifier owns.
+
+        The Organizer row is locked first, as ``OrganizerMember.save()``
+        and the verify services lock it, so a verify and this save run in
+        turn and the rule holds either way (#231, ADR 0114).
+        """
+        with transaction.atomic():
+            if self._verifier_owns_application(lock=True):
+                raise ValidationError({"application": VERIFIER_APPLICATION_MESSAGE})
+            super().save(*args, **kwargs)
+
+    def clean(self) -> None:
+        super().clean()
+        if self._verifier_owns_application(lock=False):
+            raise ValidationError({"application": VERIFIER_APPLICATION_MESSAGE})
+
+    def _verifier_owns_application(self, *, lock: bool) -> bool:
+        """True when the application's owner Account is the Organizer's
+        ``verified_by``. Read from the database by ids."""
+        if self.organizer_id is None or self.application_id is None:
+            # Field validation reports a missing link.
+            return False
+        organizer_field = self._meta.get_field("organizer")
+        application_field = self._meta.get_field("application")
+        assert isinstance(organizer_field, models.ForeignKey)
+        assert isinstance(application_field, models.ForeignKey)
+        try:
+            organizer_id = organizer_field.to_python(self.organizer_id)
+            application_id = application_field.to_python(self.application_id)
+        except ValidationError:
+            # An id of the wrong type: field validation reports it.
+            return False
+        organizers = Organizer.objects.filter(pk=organizer_id)
+        if lock:
+            organizers = organizers.select_for_update()
+        verified_by = organizers.values_list("verified_by_id", flat=True).first()
+        if verified_by is None:
+            return False
+        return PartnerApplication.objects.filter(
+            pk=application_id, user_id=verified_by
+        ).exists()
 
     def audit_values(self) -> dict[str, Any]:
         # The Organizer's OPEN Code, never its name, and the client id,
