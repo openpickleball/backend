@@ -1,6 +1,6 @@
 # 0114. Where the partner sandbox runs
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 
 This answers the decision issue #74 asks for, and records the owner's decisions of 2026-12-06 in that issue: the sandbox runs locally for now, and a hosted sandbox is the planned upgrade.
@@ -93,7 +93,7 @@ A generic mock answers each documented operation with an example response.
 
 ## Decision
 
-**Local only, for now: option (b).** The hosted sandbox, option (c), is the planned upgrade.
+**Local only, for now: option (b).** The sandbox is the backend run on the partner's own machine with Docker Compose. The hosted sandbox, option (c), is the planned upgrade.
 
 - (a) is rejected as too risky under hard rules 3 and 8: isolation would depend on every read path, and a reset would need an exception to the append-only Ledger.
 - (c) is rejected on cost until OPEN has more funding.
@@ -108,7 +108,7 @@ A generic mock answers each documented operation with an example response.
 - **Approval.** The setup command creates an Account and an application that is already approved with every scope. No moderator.
 - **Refusal outside a sandbox.** The setup command refuses to run unless the deployment is a sandbox: DEBUG on, as `seed_dev_data` requires, or a dedicated setting production never sets. A test pins the refusal. This is what keeps sandbox data out of production.
 - **Same behavior as production.** The same throttles (with a documented way to lower the limits so a 429 is easy to trigger), token lifetimes, error codes (#520), and idempotency. A dedicated setting does this better than DEBUG, which changes other behavior.
-- **Reset.** `docker compose down -v`, then up again, documented as one line. Every reset returns the same seeded state.
+- **Reset.** One command wipes the sandbox and reseeds the same fixed set of made-up data, so every partner starts from the same data: `docker compose down -v`, then up again, documented as one line.
 - **Local check.** A command (for example `manage.py sandbox_check --client-id ...`) reads what the application did in the sandbox and reports whether it submitted matches, handled a 409 and a 429, and refreshed its token. The report is advisory.
 - **Docs page.** One page on the partner docs site (#184): run the sandbox, get credentials, reset it, and run the check. A developer with Docker and no OPEN checkout gets a working token by following only that page.
 - **Webhooks.** Test events (#88) must reach a receiver on the partner's machine. #88 decides how the outbound HTTP guard (ADR 0065) allows that in the sandbox only.
