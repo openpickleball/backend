@@ -12,10 +12,13 @@ Account and never count.
 - ``linked_apps`` lists them for one Account, oldest first: the
   ``client_id``, the name, the owning Organizer (or none, a platform),
   the scopes (the consent's, else the union of the live tokens' and the
-  unexpired codes'), when it was linked (the earliest of the consent's
-  ``first_granted_at``, the link's ``created_at``, and the ``created`` of
-  every access token, refresh token, revoked ones included, and code the
-  Account holds from it, so a rotation never moves it), and when it was
+  unexpired codes'), when it was linked (the consent's
+  ``first_granted_at``; without a consent, the player's own link's
+  ``created_at``; without either, the earliest ``created`` of every
+  access token, refresh token, revoked ones included, and code the
+  Account holds from it, so a rotation never moves it, and the refresh
+  tokens a removal revoked and kept never date a link made again with a
+  new consent), and when it was
   last used (the newest ``created`` of any access or refresh
   token row the Account holds from it, ended ones included). Never
   another Account's, never a row id, never a platform player ID.
@@ -164,11 +167,14 @@ def linked_apps(account: "_User") -> list[LinkedApp]:
             scopes = sorted(set(consent.scope.split()))
         else:
             scopes = sorted(live.get(pk, set()))
-        dates = [
-            *([consent.first_granted_at] if consent is not None else []),
-            *([first[pk]] if pk in first else []),
-            *([links[pk]] if pk in links else []),
-        ]
+        # The consent, else the link, else the token and code rows: the
+        # rows a removal revoked and kept never date a new link.
+        if consent is not None:
+            linked_at = consent.first_granted_at
+        elif pk in links:
+            linked_at = links[pk]
+        else:
+            linked_at = first[pk]
         organizer = application.organizer
         items.append(
             LinkedApp(
@@ -177,7 +183,7 @@ def linked_apps(account: "_User") -> list[LinkedApp]:
                 owner_organizer=None if organizer is None else organizer.public_code,
                 owner_name=None if organizer is None else organizer.name,
                 scopes=scopes,
-                linked_at=min(dates),
+                linked_at=linked_at,
                 last_used_at=last_used.get(pk),
             )
         )
