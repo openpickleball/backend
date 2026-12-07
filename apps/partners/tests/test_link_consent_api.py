@@ -198,6 +198,7 @@ def test_approve_issues_one_code_and_returns_the_redirect(
     assert event.after == {
         "client_id": application.client_id,
         "scopes": ["profile:read", "ratings:read"],
+        "consent": "given",
     }
 
 

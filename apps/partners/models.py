@@ -753,3 +753,50 @@ class LinkRequest(models.Model):
 
     def __str__(self) -> str:
         return f"Link request {self.pk}"
+
+
+class LinkConsent(models.Model):
+    """A player's remembered consent to one Partner Application (#76, ADR
+    0116): the scopes the Account allowed it on the consent page.
+
+    Approving a Link Request on the consent page writes it, in the same
+    transaction as the code and the ``oauth_link.authorize`` Audit Event,
+    and only when a code was issued. ``scope`` is the sorted,
+    space-separated union of the scopes allowed since the application's
+    current linking approval; a consent given after a new linking approval
+    replaces an older one (and resets ``first_granted_at``). It covers an
+    authorize request only while ``granted_at`` is after the application's
+    ``linking_approved_at`` and every requested scope is in ``scope``; then
+    the authorize step issues the code with no consent page, after the
+    same Account and Player checks. Denying never changes it. Account
+    deletion and deleting the application delete it. Write and read rows
+    only through ``apps.partners.linking``. No admin.
+    """
+
+    account = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        editable=False,
+    )
+    application = models.ForeignKey(
+        settings.OAUTH2_PROVIDER_APPLICATION_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        editable=False,
+    )
+    # Sorted and space separated, as django-oauth-toolkit stores scopes.
+    scope = models.TextField(editable=False)
+    first_granted_at = models.DateTimeField(editable=False)
+    granted_at = models.DateTimeField(editable=False)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["account", "application"],
+                name="partners_linkconsent_one_per_application",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Link consent {self.pk}"

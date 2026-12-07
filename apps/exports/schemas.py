@@ -315,6 +315,18 @@ class ExportOAuthRecordOut(Schema):
     revoked: datetime | None = Field(description="When a refresh token was revoked.")
 
 
+class ExportLinkConsentOut(Schema):
+    """The player's remembered consent to one Partner Application (#76,
+    ADR 0116): the scopes it may get without the consent page again."""
+
+    application: str = Field(description="The application's client_id.")
+    scope: str = Field(description="The allowed scopes, sorted, space separated.")
+    first_granted_at: datetime = Field(
+        description="When the player first allowed it since its current approval."
+    )
+    granted_at: datetime = Field(description="When the player last allowed it.")
+
+
 class ExportMatchOut(MatchOut):
     """A match the player played: ``MatchOut`` as match responses show it
     to the player, plus the match's own details. Never its rating format,
@@ -461,6 +473,7 @@ class DataExportOut(Schema):
     partner_applications: list[ExportPartnerApplicationOut]
     platform_player_links: list[ExportPlatformPlayerLinkOut]
     oauth: list[ExportOAuthRecordOut]
+    link_consents: list[ExportLinkConsentOut]
     notifications: list[ExportNotificationOut]
     push_subscriptions: list[ExportPushSubscriptionOut]
     audit_events: list[ExportAuditEventOut]

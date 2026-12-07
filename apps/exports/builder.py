@@ -70,6 +70,7 @@ from apps.exports.schemas import (
     ExportClubRoleOut,
     ExportConfirmationOut,
     ExportEmailAddressOut,
+    ExportLinkConsentOut,
     ExportMatchOut,
     ExportMFAMethodOut,
     ExportNotificationOut,
@@ -107,6 +108,7 @@ from apps.matches.models import (
 )
 from apps.matches.schemas import match_out, with_match_details
 from apps.notifications.models import Notification, PushSubscription
+from apps.partners.models import LinkConsent
 from apps.platform_links.services import links_of_player
 from apps.players import pictures
 from apps.players.models import (
@@ -167,6 +169,7 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         partner_applications=_partner_applications(account),
         platform_player_links=_platform_player_links(player),
         oauth=_oauth(account),
+        link_consents=_link_consents(account),
         notifications=_notifications(account),
         push_subscriptions=_push_subscriptions(account),
         audit_events=_audit_events(account, player),
@@ -693,6 +696,24 @@ def _push_subscriptions(account: "_User") -> list[ExportPushSubscriptionOut]:
             service_host=urlsplit(row.endpoint).hostname or "",
             created_at=row.created_at,
             last_used_at=row.last_used_at,
+        )
+        for row in rows
+    ]
+
+
+def _link_consents(account: "_User") -> list[ExportLinkConsentOut]:
+    rows = (
+        LinkConsent.objects.filter(account_id=account.pk)
+        .select_related("application")
+        .only("scope", "first_granted_at", "granted_at", "application__client_id")
+        .order_by("first_granted_at", "pk")
+    )
+    return [
+        ExportLinkConsentOut(
+            application=row.application.client_id,
+            scope=row.scope,
+            first_granted_at=row.first_granted_at,
+            granted_at=row.granted_at,
         )
         for row in rows
     ]

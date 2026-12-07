@@ -459,6 +459,13 @@
             "title": "Generated At",
             "type": "string"
           },
+          "link_consents": {
+            "items": {
+              "$ref": "#/components/schemas/ExportLinkConsentOut"
+            },
+            "title": "Link Consents",
+            "type": "array"
+          },
           "matches": {
             "items": {
               "$ref": "#/components/schemas/ExportMatchOut"
@@ -640,6 +647,7 @@
           "partner_applications",
           "platform_player_links",
           "oauth",
+          "link_consents",
           "notifications",
           "push_subscriptions",
           "audit_events"
@@ -1160,6 +1168,41 @@
           "primary"
         ],
         "title": "ExportEmailAddressOut",
+        "type": "object"
+      },
+      "ExportLinkConsentOut": {
+        "description": "The player's remembered consent to one Partner Application (#76,\nADR 0116): the scopes it may get without the consent page again.",
+        "properties": {
+          "application": {
+            "description": "The application's client_id.",
+            "title": "Application",
+            "type": "string"
+          },
+          "first_granted_at": {
+            "description": "When the player first allowed it since its current approval.",
+            "format": "date-time",
+            "title": "First Granted At",
+            "type": "string"
+          },
+          "granted_at": {
+            "description": "When the player last allowed it.",
+            "format": "date-time",
+            "title": "Granted At",
+            "type": "string"
+          },
+          "scope": {
+            "description": "The allowed scopes, sorted, space separated.",
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "application",
+          "scope",
+          "first_granted_at",
+          "granted_at"
+        ],
+        "title": "ExportLinkConsentOut",
         "type": "object"
       },
       "ExportMFAMethodOut": {
