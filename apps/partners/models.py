@@ -522,19 +522,30 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
             raise ValidationError(errors)
 
     def clean(self) -> None:
-        """Refuse an owning Organizer whose verifier is the owner Account
-        (#231, ADR 0118): the staff admin path, since registration already
-        needs an admin member and the verifier cannot be a member."""
+        """Refuse an owner Account that verified an Organizer acting
+        through this application (#231, ADR 0118): the staff admin path,
+        since registration already needs an admin member and the verifier
+        cannot be a member. On ``organizer`` for the owning Organizer, and
+        on ``user`` for an Organizer that granted the application (an
+        owner changed in the admin before review)."""
         super().clean()
-        if self.organizer_id is None or self.user_id is None:
+        if self.user_id is None:
             return
-        verified_by = (
-            Organizer.objects.filter(pk=self.organizer_id)
-            .values_list("verified_by_id", flat=True)
-            .first()
-        )
-        if verified_by is not None and verified_by == self.user_id:
-            raise ValidationError({"organizer": VERIFIER_APPLICATION_MESSAGE})
+        if self.organizer_id is not None:
+            verified_by = (
+                Organizer.objects.filter(pk=self.organizer_id)
+                .values_list("verified_by_id", flat=True)
+                .first()
+            )
+            if verified_by is not None and verified_by == self.user_id:
+                raise ValidationError({"organizer": VERIFIER_APPLICATION_MESSAGE})
+        if (
+            self.pk is not None
+            and OrganizerApplicationGrant.objects.filter(
+                application_id=self.pk, organizer__verified_by_id=self.user_id
+            ).exists()
+        ):
+            raise ValidationError({"user": VERIFIER_APPLICATION_MESSAGE})
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         """Save, without writing the review fields on a full save.
