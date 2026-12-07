@@ -19,7 +19,8 @@ which calls ``approve_link_request`` or ``deny_link_request``.
   application row ``FOR SHARE`` and reads its ``linking_approved_at``
   again, so a suspension, revocation, or change of the linking approval
   (which lock it ``FOR UPDATE``) cannot land while it runs. Every Link
-  Consent read and write below uses that fresh value. The Account must have a
+  Consent read and write inside the approval uses that fresh value; the
+  view's precheck (``consent_covers``) does not, and is only a precheck. The Account must have a
   Player that may be shared with partners (``apps.players.sharing.
   shared_with_partners``: 18 or older, birth year and month present,
   Account active); otherwise ``LinkNotAllowed`` with fixed text, and the
@@ -38,8 +39,8 @@ which calls ``approve_link_request`` or ``deny_link_request``.
 - Approval on the consent page also writes the Account's Link Consent
   for the application (``LinkConsent``, #76, ADR 0116) in the same
   transaction, only when a code was issued and the request was made
-  after the application's current linking approval (a consent page
-  opened before it records nothing): the union of the scopes the player
+  after the application's current linking approval (a consent page for
+  a request made at or before it records nothing): the union of the scopes the player
   allowed since that approval, or a fresh record when the stored one was
   given before it. Suspension, revocation, and withdrawal of the linking
   approval delete the application's consents
@@ -402,7 +403,7 @@ def _record_consent(
     transaction and under its application hold (``approved_at`` is the
     value read there): the union with the stored scopes while the stored
     consent is current (given after the linking approval), else a fresh
-    one. Nothing when the request was made before the current linking
+    one. Nothing when the request was made at or before the current linking
     approval: the player saw a page from before it."""
     if approved_at is None or link.created_at <= approved_at:
         return

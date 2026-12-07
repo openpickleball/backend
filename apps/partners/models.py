@@ -771,8 +771,8 @@ class LinkConsent(models.Model):
     ``linking_approved_at`` and every requested scope is in ``scope``; then
     the authorize step issues the code with no consent page, after the
     same Account and Player checks, with the application row held ``FOR
-    SHARE``. A consent page opened before the current linking approval
-    writes none. Denying never changes it. Suspension, revocation, and
+    SHARE``. A consent page whose request was made at or before the
+    current linking approval writes none. Denying never changes it. Suspension, revocation, and
     withdrawal of the linking approval delete the application's consents
     (``apps.partners.approval.delete_link_consents``); Account deletion
     and deleting the application delete them too. Write rows only through
