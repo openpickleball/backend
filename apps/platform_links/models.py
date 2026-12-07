@@ -27,7 +27,6 @@ class LinkSource(models.TextChoices):
     # A member of a verified Organizer confirmed it (#82).
     ORGANIZER_CONFIRMED = "organizer_confirmed", "Confirmed by an organizer"
     # The player linked their own Account through Log in with OPEN (#75).
-    # Nothing writes it yet.
     OAUTH_LINKED = "oauth_linked", "Linked by the player"
 
 
@@ -40,7 +39,8 @@ class PlatformPlayerLink(models.Model):
     an application keeps its own links (decision on #82). An
     ``oauth_linked`` link (#75) is unique per application and platform
     player ID, and per application and Player. A link counts only once
-    ``confirmed_at`` is set.
+    ``confirmed_at`` is set, and an ``organizer_confirmed`` link only
+    while ``superseded_at`` is not set.
     """
 
     # PROTECT on every link: a link is removed only through the services,
@@ -73,6 +73,11 @@ class PlatformPlayerLink(models.Model):
         related_name="+",
     )
     confirmed_at = models.DateTimeField(null=True, blank=True)
+    # Set when a player's own ``oauth_linked`` link names the same
+    # application and platform player ID for another Player (#75): the
+    # player-proven link wins, and this one is kept, flagged, and never
+    # resolves again. Only on an ``organizer_confirmed`` link.
+    superseded_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -114,6 +119,11 @@ class PlatformPlayerLink(models.Model):
             models.CheckConstraint(
                 condition=~Q(platform_player_id=""),
                 name="platform_link_platform_id_not_empty",
+            ),
+            models.CheckConstraint(
+                condition=Q(superseded_at__isnull=True)
+                | Q(source=LinkSource.ORGANIZER_CONFIRMED),
+                name="platform_link_superseded_only_organizer",
             ),
         ]
 

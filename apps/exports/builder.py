@@ -657,6 +657,7 @@ def _platform_player_links(
             organizer=row.organizer,
             confirmed_at=row.confirmed_at,
             created_at=row.created_at,
+            superseded_at=row.superseded_at,
         )
         for row in links_of_player(player.pk)
     ]

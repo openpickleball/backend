@@ -43,7 +43,12 @@ token:
   Set no longer holds one: 403 ``insufficient_scope``,
   with ``error="insufficient_scope"`` and the operation's scopes in the
   header (RFC 6750, section 3.1);
-- a query string oauthlib cannot parse: 400 ``bad_request``.
+- a query string oauthlib cannot parse: 400 ``bad_request``;
+- on an operation about the token's player (``token_player``, #75), a
+  token without an Account (client credentials) or whose Account has no
+  Player OPEN shares with partners: 403 ``player_token_required``
+  (``PlayerTokenRequired``), one answer whatever the reason, never an
+  age.
 
 The declared scopes are all required. A request with no bearer token
 returns None, and so does an invalid token, so ``PartnerAuth`` can share
@@ -61,7 +66,7 @@ counts per Partner Application (#119). Never pass
 """
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ImproperlyConfigured
@@ -73,6 +78,8 @@ from oauth2_provider.oauth2_backends import get_oauthlib_core
 from apps.partners.scopes import Scope, linking_scopes_for, scopes_for
 
 if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
+
     from apps.partners.models import PartnerApplication
 
 REALM = "OPEN"
@@ -120,6 +127,22 @@ class InsufficientScope(HttpError):
     def __init__(self, scopes: Iterable[str]) -> None:
         super().__init__(INSUFFICIENT_SCOPE_STATUS, INSUFFICIENT_SCOPE_MESSAGE)
         self.challenge = bearer_challenge("insufficient_scope", scopes)
+
+
+PLAYER_TOKEN_REQUIRED_MESSAGE = (
+    "This operation needs an access token a player issued to your"
+    " application through Log in with OPEN."
+)
+
+
+class PlayerTokenRequired(Exception):
+    """403 ``player_token_required``: the token has no player this
+    operation can name. Fixed text: never whether there is no Account, no
+    Player, or a Player OPEN does not share with partners, and never an
+    age."""
+
+    def __init__(self) -> None:
+        super().__init__(PLAYER_TOKEN_REQUIRED_MESSAGE)
 
 
 def _declared_scopes(scopes: Iterable[Scope | str]) -> tuple[Scope, ...]:
@@ -227,6 +250,16 @@ class PartnerAuth(HttpOAuth2):
     @staticmethod
     def _refuse(request: HttpRequest, error: str | None) -> None:
         setattr(request, _CHALLENGE_ATTRIBUTE, bearer_challenge(error))
+
+
+def token_account(request: HttpRequest) -> "_User":
+    """The Account a request's ``PartnerAuth`` token was issued for, or
+    ``PlayerTokenRequired`` for a token without one (client
+    credentials)."""
+    account = request.auth.user  # type: ignore[attr-defined]
+    if account is None:
+        raise PlayerTokenRequired
+    return cast("_User", account)
 
 
 def partner_application(request: HttpRequest) -> "PartnerApplication":

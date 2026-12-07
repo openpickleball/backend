@@ -77,6 +77,7 @@ def _out(view: services.LinkView) -> PlatformPlayerLinkOut:
         confirmed=view.confirmed_at is not None,
         confirmed_at=view.confirmed_at,
         created_at=view.created_at,
+        superseded=view.superseded_at is not None,
     )
 
 
@@ -88,6 +89,7 @@ def _view(link: services.PlatformPlayerLink) -> services.LinkView:
         source=link.source,
         confirmed_at=link.confirmed_at,
         created_at=link.created_at,
+        superseded_at=link.superseded_at,
     )
 
 

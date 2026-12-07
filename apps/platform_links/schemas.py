@@ -60,7 +60,7 @@ class PlatformPlayerLinkConfirmIn(Schema):
 
 class PlatformPlayerLinkOut(Schema):
     """One of the Organizer's links. It counts for a submission only once
-    ``confirmed`` is true."""
+    ``confirmed`` is true, and only while ``superseded`` is false."""
 
     application: str = Field(description="The application's client_id.")
     player: str = Field(description="The Player's OPEN Code.")
@@ -69,3 +69,10 @@ class PlatformPlayerLinkOut(Schema):
     confirmed: bool
     confirmed_at: datetime | None
     created_at: datetime
+    superseded: bool = Field(
+        description=(
+            "True once the player linked this platform player ID to their own"
+            " OPEN account through Log in with OPEN and it names another"
+            " player. The link is kept for review but no longer counts."
+        )
+    )

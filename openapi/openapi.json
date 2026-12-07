@@ -1824,6 +1824,19 @@
           "source": {
             "title": "Source",
             "type": "string"
+          },
+          "superseded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the player's own link for the same platform player ID replaced this Organizer's link (#75); it then no longer counts.",
+            "title": "Superseded At"
           }
         },
         "required": [
@@ -1832,7 +1845,8 @@
           "source",
           "organizer",
           "confirmed_at",
-          "created_at"
+          "created_at",
+          "superseded_at"
         ],
         "title": "ExportPlatformPlayerLinkOut",
         "type": "object"
@@ -3033,6 +3047,27 @@
         ],
         "title": "LinkSource",
         "type": "string"
+      },
+      "LinkedPlayerOut": {
+        "description": "The player who linked their OPEN account to your application.",
+        "properties": {
+          "player": {
+            "description": "The player's OPEN Code.",
+            "title": "Player",
+            "type": "string"
+          },
+          "profile_url": {
+            "description": "The player's public profile page.",
+            "title": "Profile Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player",
+          "profile_url"
+        ],
+        "title": "LinkedPlayerOut",
+        "type": "object"
       },
       "LiveOut": {
         "properties": {
@@ -5874,6 +5909,42 @@
         "title": "PictureReportReason",
         "type": "string"
       },
+      "PlatformLinkIn": {
+        "description": "Your application's own player ID for the linked player.",
+        "properties": {
+          "platform_player_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Platform Player Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform_player_id"
+        ],
+        "title": "PlatformLinkIn",
+        "type": "object"
+      },
+      "PlatformLinkOut": {
+        "description": "The link: the player's OPEN Code and your own ID for them.",
+        "properties": {
+          "platform_player_id": {
+            "title": "Platform Player Id",
+            "type": "string"
+          },
+          "player": {
+            "description": "The player's OPEN Code.",
+            "title": "Player",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player",
+          "platform_player_id"
+        ],
+        "title": "PlatformLinkOut",
+        "type": "object"
+      },
       "PlatformPlayerLinkConfirmIn": {
         "description": "Names one of the Organizer's links to confirm: the application's\n``client_id`` and the platform player ID the member checked. The\nPlayer is in the path. A link with another ID is not confirmed.",
         "properties": {
@@ -5927,7 +5998,7 @@
         "type": "object"
       },
       "PlatformPlayerLinkOut": {
-        "description": "One of the Organizer's links. It counts for a submission only once\n``confirmed`` is true.",
+        "description": "One of the Organizer's links. It counts for a submission only once\n``confirmed`` is true, and only while ``superseded`` is false.",
         "properties": {
           "application": {
             "description": "The application's client_id.",
@@ -5966,6 +6037,11 @@
           },
           "source": {
             "$ref": "#/components/schemas/LinkSource"
+          },
+          "superseded": {
+            "description": "True once the player linked this platform player ID to their own OPEN account through Log in with OPEN and it names another player. The link is kept for review but no longer counts.",
+            "title": "Superseded",
+            "type": "boolean"
           }
         },
         "required": [
@@ -5975,7 +6051,8 @@
           "source",
           "confirmed",
           "confirmed_at",
-          "created_at"
+          "created_at",
+          "superseded"
         ],
         "title": "PlatformPlayerLinkOut",
         "type": "object"
@@ -10667,6 +10744,91 @@
         ]
       }
     },
+    "/api/v1/me": {
+      "get": {
+        "description": "The player who linked their OPEN account to your application\nthrough Log in with OPEN: their OPEN Code and public profile URL, and\nnothing else. Needs a token the player issued, with `profile:read`.",
+        "operationId": "get_linked_player",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkedPlayerOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `player_token_required`: the access token was not issued for a player through Log in with OPEN (a client credentials token), or OPEN does not share that player with partners. It never says which. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "profile:read"
+            ]
+          }
+        ],
+        "summary": "Get Linked Player",
+        "tags": [
+          "log in with open"
+        ]
+      }
+    },
     "/api/v1/me/export": {
       "post": {
         "description": "Ask for a copy of your data.\n\nReauthenticate first, through allauth's `auth/reauthenticate` (your\npassword) or `auth/2fa/reauthenticate` (a two-factor code); without a\nrecent one you get 403 with code `reauthentication_required`. A new\nrequest replaces any earlier export. Once the export is built, an\nemail to your login address links to the web app's download page,\nwhich calls `download_data_export` with the key. The link works once\nand lasts 24 hours. Limited per Account to a few requests a day; past\nthat the answer is 429 with a Retry-After header; a request without a\nrecent reauthentication counts against the Account's general limits\ninstead. 404 when the Account was deleted while the request ran.",
@@ -12629,6 +12791,134 @@
         "summary": "Request Partner Production Access",
         "tags": [
           "partner applications"
+        ]
+      }
+    },
+    "/api/v1/me/platform-link": {
+      "put": {
+        "description": "Link your own player ID to the player who linked their OPEN account\nto your application, with the token they issued (`profile:read`).\nSend it after the token exchange, from your server.\n\n201 when the link is made, 200 when this player already has it. A\nplayer has one ID per application, and an ID names one player: 409\n`platform_link_taken` for another ID for this player, or an ID\nanother player linked; nothing changes then. The player's own link\nreplaces an organizer's link for the same ID to another player in\nyour match submissions and rating lookups, for every organizer.",
+        "operationId": "set_platform_link",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformLinkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformLinkOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformLinkOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `player_token_required`: the access token was not issued for a player through Log in with OPEN (a client credentials token), or OPEN does not share that player with partners. It never says which. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `platform_link_taken`: the player already links another platform player ID for your application, or another player links this one.",
+            "x-error-codes": [
+              "platform_link_taken"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "profile:read"
+            ]
+          }
+        ],
+        "summary": "Set Platform Link",
+        "tags": [
+          "log in with open"
         ]
       }
     },

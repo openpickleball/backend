@@ -283,6 +283,12 @@ class ExportPlatformPlayerLinkOut(Schema):
     )
     confirmed_at: datetime | None
     created_at: datetime
+    superseded_at: datetime | None = Field(
+        description=(
+            "When the player's own link for the same platform player ID"
+            " replaced this Organizer's link (#75); it then no longer counts."
+        )
+    )
 
 
 class OAuthRecordKind(StrEnum):

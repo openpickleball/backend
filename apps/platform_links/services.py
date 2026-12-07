@@ -21,13 +21,22 @@ security-sensitive (CLAUDE.md, hard rule 8).
   which is an identifying field (ADR 0009): only the application's
   ``client_id``, the Organizer's OPEN Code, the source, and whether the
   link is confirmed.
+- ``link_by_player_token`` (#75) makes the player's own confirmed
+  ``oauth_linked`` link, for the Account a Log in with OPEN token was
+  issued for, with the platform player ID the application sends. It wins
+  over an Organizer's: every ``organizer_confirmed`` link of the
+  application with that ID to another Player gets ``superseded_at``, is
+  kept, and is recorded (``platform_player_link.supersede``, no actor, the
+  application), and an Organizer's link made later for that ID is made
+  superseded. A superseded link never counts again.
 - ``platform_player_resolver`` is the ``PlatformPlayerResolver`` the
   open submission format's ``resolve_submission`` takes (#80, #32, #72).
   ``resolve_submission`` calls it with the Organizer of the submission's
-  Event, never one the caller picks. It finds a Player only through a
-  confirmed ``organizer_confirmed`` link of that application made by
-  that Organizer, and only
-  while the Player's Account is active. An unconfirmed link, another
+  Event, never one the caller picks. It finds a Player only through the
+  player's own confirmed ``oauth_linked`` link of that application, for
+  any Organizer, or a confirmed ``organizer_confirmed`` link of that
+  application made by that Organizer and not superseded, the player's
+  own link first, and only while the Player's Account is active. An unconfirmed link, another
   Organizer's link, and a removed link resolve nothing, so the
   submission fails with ``unmapped_player`` at the reference's field
   path. Removing a link changes no past Match: a Match stores its
@@ -47,8 +56,10 @@ security-sensitive (CLAUDE.md, hard rule 8).
   ``delete_links_for_player`` is Account deletion's step (ADR 0048).
 
 Lock order: the acting Account (``hold_active_account``), then the
-Player ``FOR KEY SHARE`` (create and confirm), then the Organizer
-``FOR KEY SHARE`` (create and confirm), then the link row ``FOR UPDATE``.
+Player ``FOR KEY SHARE`` (create, confirm, and the player's own link),
+then the Organizer ``FOR KEY SHARE`` (create and confirm), then the
+application's platform player ID (a transaction advisory lock, create
+and the player's own link), then the link rows ``FOR UPDATE``.
 Account deletion takes the Account and the Player ``FOR UPDATE`` before
 any Organizer, and verify and unverify take only the Organizer, so
 neither cycles with these. The Organizer lock serializes the re-check
@@ -70,6 +81,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from django.db import IntegrityError, connection, models, transaction
+from django.db.models import Q
 from django.utils import timezone
 from oauth2_provider.models import get_application_model
 
@@ -99,19 +111,23 @@ __all__ = [
     "LinkView",
     "LinkWriteFailed",
     "NotFound",
+    "PlatformLinkTaken",
     "PlatformPlayerLink",
     "PlayerLinkView",
+    "PlayerNotLinkable",
     "UnknownApplication",
     "UnknownPlayer",
     "confirm_link",
     "create_link",
     "delete_links_for_player",
+    "link_by_player_token",
     "links_of_player",
     "list_links",
     "platform_player_resolver",
     "players_for_platform_player_ids",
     "remove_link",
     "shared_platform_player_ids",
+    "shared_platform_player_ids_by_organizer",
 ]
 
 # Fixed texts, never a submitted value.
@@ -122,6 +138,10 @@ UNKNOWN_PLAYER_MESSAGE = "No player has this OPEN Code."
 CONFLICT_MESSAGE = (
     "This organizer already links this platform player ID or this player"
     " for this application."
+)
+PLATFORM_LINK_TAKEN_MESSAGE = (
+    "This player already links another platform player ID for your"
+    " application, or another player links this one."
 )
 
 
@@ -157,9 +177,28 @@ class Conflict(Exception):
         super().__init__(CONFLICT_MESSAGE)
 
 
+class PlatformLinkTaken(Exception):
+    """The player already has an ``oauth_linked`` link to the application
+    with another platform player ID, or another Player has one with this
+    ID (the API's 409). Nothing is written. Fixed text."""
+
+    code = ConflictCode.PLATFORM_LINK_TAKEN
+
+    def __init__(self) -> None:
+        super().__init__(PLATFORM_LINK_TAKEN_MESSAGE)
+
+
+class PlayerNotLinkable(Exception):
+    """The token's Account has no Player, or one not shared with partners
+    (under 18, birth year and month removed, or an inactive Account). One
+    answer, never which."""
+
+
 @dataclass(frozen=True)
 class LinkView:
-    """A link as an Organizer member sees it."""
+    """A link as an Organizer member sees it. ``superseded_at`` is set
+    once a player's own link for the same platform player ID names
+    another Player (#75): the link then never resolves."""
 
     application: str
     player: str
@@ -167,6 +206,7 @@ class LinkView:
     source: str
     confirmed_at: Any
     created_at: Any
+    superseded_at: Any = None
 
 
 def _application_for(organizer_id: int, client_id: str) -> "PartnerApplication":
@@ -230,6 +270,20 @@ def _hold_organizer(organizer_id: int) -> None:
         raise NotFound
 
 
+def _hold_platform_id(application_id: int, platform_player_id: str) -> None:
+    """Serialize every link write for one application and platform player
+    ID until the transaction ends (a transaction advisory lock), so a
+    player's own link and an Organizer's link made at the same time never
+    both miss the other, and the superseded flag always holds. Taken
+    after every row lock but the link rows; nothing waits on it while
+    holding a link row. The key is a hash, never the ID itself."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(%s, hashtext(%s))",
+            [application_id, platform_player_id],
+        )
+
+
 def _audit_values(link: PlatformPlayerLink) -> dict[str, Any]:
     """The values an event records: never the platform player ID."""
     stored = (
@@ -274,6 +328,18 @@ def create_link(
         _hold_organizer(organizer_id)
         if not can_link_platform_players(actor, organizer_id, application.pk):
             raise NotFound
+        _hold_platform_id(application.pk, platform_player_id)
+        # A player's own link for this ID to another Player wins (#75): the
+        # new link is made already superseded.
+        superseded = (
+            PlatformPlayerLink.objects.filter(
+                application_id=application.pk,
+                source=LinkSource.OAUTH_LINKED,
+                platform_player_id=platform_player_id,
+            )
+            .exclude(player_id=player.pk)
+            .exists()
+        )
         try:
             with transaction.atomic():
                 link = PlatformPlayerLink.objects.create(
@@ -282,6 +348,7 @@ def create_link(
                     player=player,
                     source=LinkSource.ORGANIZER_CONFIRMED,
                     organizer_id=organizer_id,
+                    superseded_at=timezone.now() if superseded else None,
                 )
         except IntegrityError as error:
             if _constraint_name(error) in _UNIQUE_CONSTRAINTS:
@@ -296,6 +363,8 @@ def create_link(
             before=None,
             after=_audit_values(link),
         )
+        if superseded:
+            _record_supersede(link, application)
         return _with_related(link.pk)
 
 
@@ -454,6 +523,7 @@ def list_links(actor: "_User", organizer_id: int) -> list[LinkView]:
             "source",
             "confirmed_at",
             "created_at",
+            "superseded_at",
         )
         .order_by("created_at", "pk")
     )
@@ -465,9 +535,36 @@ def list_links(actor: "_User", organizer_id: int) -> list[LinkView]:
             source=row["source"],
             confirmed_at=row["confirmed_at"],
             created_at=row["created_at"],
+            superseded_at=row["superseded_at"],
         )
         for row in rows
     ]
+
+
+def _counting_links(
+    application: "PartnerApplication", organizer_ids: Collection[int]
+) -> "models.QuerySet[PlatformPlayerLink]":
+    """The links of ``application`` that count for ``organizer_ids``: a
+    confirmed ``oauth_linked`` link counts for every Organizer, a
+    confirmed ``organizer_confirmed`` link only for its own Organizer and
+    only while it is not superseded (#75). Only Players whose Account is
+    active."""
+    return PlatformPlayerLink.objects.filter(
+        Q(source=LinkSource.OAUTH_LINKED)
+        | Q(
+            source=LinkSource.ORGANIZER_CONFIRMED,
+            organizer_id__in=organizer_ids,
+            superseded_at__isnull=True,
+        ),
+        application_id=application.pk,
+        confirmed_at__isnull=False,
+        player__account__is_active=True,
+    )
+
+
+def _oauth_first(link: PlatformPlayerLink) -> int:
+    """Sort key: a player's own link before an Organizer's."""
+    return 0 if link.source == LinkSource.OAUTH_LINKED else 1
 
 
 def platform_player_resolver(
@@ -476,28 +573,26 @@ def platform_player_resolver(
     """The resolver for submissions by ``application``.
 
     ``resolve_submission`` calls it with the Organizer of the Event it
-    found, so one resolver serves every Event of a bulk request. Only a
-    confirmed ``organizer_confirmed`` link of this application made by
-    that Organizer, to a Player whose Account is active, resolves. It does
-    not check that the Organizer is still verified or still acts for the
-    application: the caller (#32, #72) checks the application's authority
-    for the Event. One query per reference.
+    found, so one resolver serves every Event of a bulk request. A
+    confirmed ``oauth_linked`` link of this application (the player's own,
+    #75) resolves for every Organizer; otherwise only a confirmed
+    ``organizer_confirmed`` link of this application made by that
+    Organizer and not superseded. Either way only to a Player whose
+    Account is active, and the player's own link wins when both name the
+    ID. It does not check that the Organizer is still verified or still
+    acts for the application: the caller (#32, #72) checks the
+    application's authority for the Event. One query per reference.
     """
 
     def resolve(organizer_id: int, platform_player_id: str) -> Player | None:
-        link = (
-            PlatformPlayerLink.objects.filter(
-                application_id=application.pk,
-                organizer_id=organizer_id,
-                source=LinkSource.ORGANIZER_CONFIRMED,
-                confirmed_at__isnull=False,
-                platform_player_id=platform_player_id,
-                player__account__is_active=True,
-            )
+        links = list(
+            _counting_links(application, [organizer_id])
+            .filter(platform_player_id=platform_player_id)
             .select_related("player")
-            .first()
         )
-        return None if link is None else link.player
+        if not links:
+            return None
+        return min(links, key=_oauth_first).player
 
     return resolve
 
@@ -510,26 +605,26 @@ def players_for_platform_player_ids(
     """The Players ``application``'s own IDs name for ``organizer_id``, by
     platform player ID, in one query.
 
-    The resolver's rules: only a confirmed ``organizer_confirmed`` link of
-    this application made by this Organizer, to a Player whose Account is
-    active. An ID with no such link is left out. Each Player comes with
-    its Account and privacy row loaded. It does not check that the
-    Organizer acts for the application or apply the partner sharing rule:
-    the caller does both (#83). No IDs runs no query.
+    The resolver's rules: a confirmed ``oauth_linked`` link of this
+    application, or a confirmed ``organizer_confirmed`` link of this
+    application made by this Organizer and not superseded, to a Player
+    whose Account is active; the player's own link wins. An ID with no
+    such link is left out. Each Player comes with its Account and privacy
+    row loaded. It does not check that the Organizer acts for the
+    application or apply the partner sharing rule: the caller does both
+    (#83). No IDs runs no query.
     """
     if not platform_player_ids:
         return {}
-    links = PlatformPlayerLink.objects.filter(
-        application_id=application.pk,
-        organizer_id=organizer_id,
-        source=LinkSource.ORGANIZER_CONFIRMED,
-        confirmed_at__isnull=False,
-        platform_player_id__in=set(platform_player_ids),
-        player__account__is_active=True,
-    ).select_related("player__account", "player__privacy")
+    links = (
+        _counting_links(application, [organizer_id])
+        .filter(platform_player_id__in=set(platform_player_ids))
+        .select_related("player__account", "player__privacy")
+    )
     # Only the columns the partner sharing rule reads: no name is decrypted.
     links = links.only(
         "platform_player_id",
+        "source",
         "player",
         "player__public_code",
         "player__birth_year",
@@ -539,7 +634,11 @@ def players_for_platform_player_ids(
         "player__privacy__rating_visibility",
         "player__privacy__rating_history_visibility",
     )
-    return {link.platform_player_id: link.player for link in links}
+    found: dict[str, Player] = {}
+    for link in sorted(links, key=_oauth_first, reverse=True):
+        # The player's own links come last, so they win.
+        found[link.platform_player_id] = link.player
+    return found
 
 
 def shared_platform_player_ids(
@@ -551,12 +650,13 @@ def shared_platform_player_ids(
     Player row id, for a response to that application about an Event of
     ``organizer_id``.
 
-    Only that Organizer's confirmed ``organizer_confirmed`` links count,
-    as in ``platform_player_resolver``: another Organizer on the same
-    application may link a Player under another ID. A Player under 18,
-    one whose birth year and month were removed, and one whose Account is
-    inactive are left out (ADR 0009, ``apps.players.sharing``), so the
-    response shows no platform player ID for them. One query
+    The links that count are the resolver's: the player's own
+    ``oauth_linked`` link (#75), which wins, or that Organizer's confirmed
+    ``organizer_confirmed`` link that is not superseded: another Organizer
+    on the same application may link a Player under another ID. A Player
+    under 18, one whose birth year and month were removed, and one whose
+    Account is inactive are left out (ADR 0009, ``apps.players.sharing``),
+    so the response shows no platform player ID for them. One query
     (``shared_platform_player_ids_by_organizer``).
     """
     shared = shared_platform_player_ids_by_organizer(
@@ -572,11 +672,13 @@ def shared_platform_player_ids_by_organizer(
     """``shared_platform_player_ids`` for several Organizers at once, keyed
     by (Organizer row id, Player row id), in one query.
 
-    Each Organizer's own confirmed links count only for the Players listed
-    under it, so a page of matches from many Organizers never shows one
-    Organizer's link on another Organizer's match. The same Players are
-    left out, by ``apps.players.sharing.shares_with_partners`` applied to
-    the values this query reads.
+    Each Organizer's own links count only for the Players listed under
+    it, so a page of matches from many Organizers never shows one
+    Organizer's link on another Organizer's match. A player's own link
+    counts under every Organizer that lists the Player, and wins over an
+    Organizer's. The same Players are left out, by
+    ``apps.players.sharing.shares_with_partners`` applied to the values
+    this query reads.
     """
     wanted = {
         (organizer_id, player.pk)
@@ -586,33 +688,164 @@ def shared_platform_player_ids_by_organizer(
     if not wanted:
         return {}
     # One query, so a Player deleted meanwhile never leaves a half-read row.
-    rows = PlatformPlayerLink.objects.filter(
-        application_id=application.pk,
-        organizer_id__in={organizer_id for organizer_id, _ in wanted},
-        source=LinkSource.ORGANIZER_CONFIRMED,
-        player_id__in={player_id for _, player_id in wanted},
-        confirmed_at__isnull=False,
-        player__account__is_active=True,
-        player__birth_year__isnull=False,
-        player__birth_month__isnull=False,
-    ).values_list(
-        "organizer_id",
-        "player_id",
-        "platform_player_id",
-        "player__account__is_active",
-        "player__birth_year",
-        "player__birth_month",
+    rows = (
+        _counting_links(application, {organizer_id for organizer_id, _ in wanted})
+        .filter(
+            player_id__in={player_id for _, player_id in wanted},
+            player__birth_year__isnull=False,
+            player__birth_month__isnull=False,
+        )
+        .values_list(
+            "source",
+            "organizer_id",
+            "player_id",
+            "platform_player_id",
+            "player__account__is_active",
+            "player__birth_year",
+            "player__birth_month",
+        )
     )
+    organizers_of: dict[int, set[int]] = {}
+    for organizer_id, player_id in wanted:
+        organizers_of.setdefault(player_id, set()).add(organizer_id)
     shared: dict[tuple[int, int], str] = {}
-    for organizer_id, player_id, platform_player_id, active, year, month in rows:
-        if organizer_id is None or (organizer_id, player_id) not in wanted:
-            continue
+    own: dict[int, str] = {}
+    for source, organizer_id, player_id, value, active, year, month in rows:
         if not shares_with_partners(
             account_is_active=active, birth_year=year, birth_month=month
         ):
             continue
-        shared[(organizer_id, player_id)] = platform_player_id
+        if source == LinkSource.OAUTH_LINKED:
+            own[player_id] = value
+        elif organizer_id is not None and (organizer_id, player_id) in wanted:
+            shared[(organizer_id, player_id)] = value
+    # The player's own link wins, under every Organizer that lists them.
+    for player_id, value in own.items():
+        for organizer_id in organizers_of.get(player_id, ()):
+            shared[(organizer_id, player_id)] = value
     return shared
+
+
+def _record_supersede(
+    link: PlatformPlayerLink, application: "PartnerApplication"
+) -> None:
+    """Record that ``link`` (an Organizer's) was superseded: no actor, the
+    application, and the link's Player as target. Never the ID."""
+    after = _audit_values(link)
+    record_event(
+        action=AuditAction.PLATFORM_PLAYER_LINK_SUPERSEDE,
+        target=Player.objects.only("pk").get(pk=link.player_id),
+        actor_application=application,
+        before={**after, "superseded": False},
+        after={**after, "superseded": True},
+    )
+
+
+def link_by_player_token(
+    application: "PartnerApplication",
+    account: "_User",
+    platform_player_id: str,
+) -> tuple[PlatformPlayerLink, bool]:
+    """Link ``application``'s own ``platform_player_id`` to the Player of
+    ``account``, the Account a Log in with OPEN token was issued for (#75).
+    Returns the link and whether it was made now.
+
+    The link is ``oauth_linked`` and confirmed at once, by the player's
+    own Account: the token proves the player approved the application.
+    The same link again changes nothing and records nothing. Raises
+    ``PlayerNotLinkable`` for an Account with no Player, or one not shared
+    with partners (under 18, birth year and month removed, inactive), and
+    ``PlatformLinkTaken`` when the Player already has an ``oauth_linked``
+    link to the application with another ID, or another Player has one
+    with this ID; nothing is written then.
+
+    Precedence (owner's decision on #75, point 3): every
+    ``organizer_confirmed`` link of the application with this ID to
+    another Player, confirmed or not, is marked superseded, kept, and
+    recorded (``platform_player_link.supersede``), and never resolves
+    again. An Organizer's link to the same Player is left as it is.
+
+    Lock order: the Account, the Player ``FOR KEY SHARE``, the platform
+    player ID (``_hold_platform_id``), then the link rows.
+    """
+    with transaction.atomic():
+        if not hold_active_account(account.pk):
+            raise PlayerNotLinkable
+        player_id = (
+            Player.objects.filter(account_id=account.pk)
+            .values_list("pk", flat=True)
+            .first()
+        )
+        if player_id is None or _share_lock(Player, player_id) is None:
+            raise PlayerNotLinkable
+        player = Player.objects.select_related("account").get(pk=player_id)
+        if not shares_with_partners(
+            account_is_active=player.account.is_active,
+            birth_year=player.birth_year,
+            birth_month=player.birth_month,
+        ):
+            raise PlayerNotLinkable
+        _hold_platform_id(application.pk, platform_player_id)
+        existing = list(
+            PlatformPlayerLink.objects.select_for_update()
+            .filter(application_id=application.pk, source=LinkSource.OAUTH_LINKED)
+            .filter(Q(player_id=player.pk) | Q(platform_player_id=platform_player_id))
+        )
+        for found in existing:
+            if (
+                found.player_id == player.pk
+                and found.platform_player_id == platform_player_id
+            ):
+                return _with_related(found.pk), False
+        if existing:
+            raise PlatformLinkTaken
+        try:
+            with transaction.atomic():
+                link = PlatformPlayerLink.objects.create(
+                    application=application,
+                    platform_player_id=platform_player_id,
+                    player=player,
+                    source=LinkSource.OAUTH_LINKED,
+                    confirmed_by_id=account.pk,
+                    confirmed_at=timezone.now(),
+                )
+        except IntegrityError as error:
+            if _constraint_name(error) in _OAUTH_UNIQUE_CONSTRAINTS:
+                raise PlatformLinkTaken from None
+            raise LinkWriteFailed from None
+        record_event(
+            action=AuditAction.PLATFORM_PLAYER_LINK_CREATE,
+            target=player,
+            actor=account,
+            actor_application=application,
+            before=None,
+            after=_audit_values(link),
+        )
+        superseded = list(
+            PlatformPlayerLink.objects.select_for_update()
+            .filter(
+                application_id=application.pk,
+                source=LinkSource.ORGANIZER_CONFIRMED,
+                platform_player_id=platform_player_id,
+                superseded_at__isnull=True,
+            )
+            .exclude(player_id=player.pk)
+            .order_by("pk")
+        )
+        now = timezone.now()
+        for other in superseded:
+            other.superseded_at = now
+            other.save(update_fields=["superseded_at"])
+            _record_supersede(other, application)
+        return _with_related(link.pk), True
+
+
+_OAUTH_UNIQUE_CONSTRAINTS = frozenset(
+    {
+        "platform_link_oauth_unique_platform_id",
+        "platform_link_oauth_unique_player",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -626,6 +859,7 @@ class PlayerLinkView:
     organizer: str | None
     confirmed_at: Any
     created_at: Any
+    superseded_at: Any = None
 
 
 def links_of_player(player_id: int) -> list[PlayerLinkView]:
@@ -639,6 +873,7 @@ def links_of_player(player_id: int) -> list[PlayerLinkView]:
             "organizer__public_code",
             "confirmed_at",
             "created_at",
+            "superseded_at",
         )
         .order_by("created_at", "pk")
     )
@@ -650,6 +885,7 @@ def links_of_player(player_id: int) -> list[PlayerLinkView]:
             organizer=row["organizer__public_code"],
             confirmed_at=row["confirmed_at"],
             created_at=row["created_at"],
+            superseded_at=row["superseded_at"],
         )
         for row in rows
     ]

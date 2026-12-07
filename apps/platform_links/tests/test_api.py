@@ -12,6 +12,7 @@ from django.test import Client
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory, enroll_totp
 from apps.clubs.tests.factories import verified_organizer
+from apps.platform_links import services
 from apps.platform_links.models import PlatformPlayerLink
 from apps.platform_links.services import (
     CONFLICT_MESSAGE,
@@ -83,7 +84,9 @@ def test_create_confirm_list_and_remove(setup: Setup) -> None:
         "confirmed",
         "confirmed_at",
         "created_at",
+        "superseded",
     }
+    assert row["superseded"] is False
 
     removed = client.delete(
         _url(setup, f"/{setup.player.public_code}")
@@ -211,3 +214,15 @@ def test_another_organizers_member_gets_404_on_confirm_and_delete(
 
     assert confirm.status_code == delete.status_code == 404
     assert PlatformPlayerLink.objects.get().confirmed_at is None
+
+
+def test_the_list_shows_a_link_a_players_own_link_superseded(setup: Setup) -> None:
+    client = _client(setup.member)
+    assert _create(client, setup).status_code == 201
+    other = PlayerFactory.create()
+    services.link_by_player_token(setup.application, other.account, PLATFORM_ID)
+
+    (row,) = client.get(_url(setup)).json()
+
+    assert row["player"] == setup.player.public_code
+    assert row["superseded"] is True

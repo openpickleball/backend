@@ -176,6 +176,10 @@ class AuditAction(models.TextChoices):
         "platform_player_link.remove",
         "Platform player link removed",
     )
+    PLATFORM_PLAYER_LINK_SUPERSEDE = (
+        "platform_player_link.supersede",
+        "Platform player link superseded by the player's own link",
+    )
 
 
 class AuditEventImmutable(RuntimeError):
