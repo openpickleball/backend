@@ -13,8 +13,9 @@ handle from ``/oauth/authorize/`` and answers it here, through
   stores the player's consent to the application (a Link Consent, ADR
   0116), so later requests from the application for scopes the player
   has allowed it get their code at ``/oauth/authorize/`` without this
-  page, until a moderator suspends or revokes the application or
-  withdraws its linking approval. A
+  page, until the player removes the app (``/me/linked-apps``, #77) or
+  a moderator suspends or revokes the application or withdraws its
+  linking approval. A
   player under 18, one whose birth year and month were removed, and an
   Account with no Player get 403 ``link_not_allowed`` (fixed text, never
   sent to the platform); the request stays, so the player can deny it.

@@ -775,9 +775,11 @@ class LinkConsent(models.Model):
     current linking approval writes none. Denying never changes it. Suspension, revocation, and
     withdrawal of the linking approval delete the application's consents
     (``apps.partners.approval.delete_link_consents``); Account deletion
-    and deleting the application delete them too. Write rows only through
-    ``apps.partners.linking`` and ``delete_link_consents``; besides them,
-    only Account deletion and the data export read or delete rows. No
+    and deleting the application delete them too, and so does the player
+    removing the app (``apps.partners.linked_apps.revoke_linked_app``, #77,
+    ADR 0117). Write rows only through ``apps.partners.linking`` and
+    ``delete_link_consents``; besides them, only Account deletion, the
+    linked apps service, and the data export read or delete rows. No
     admin.
     """
 

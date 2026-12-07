@@ -44,7 +44,8 @@ which calls ``approve_link_request`` or ``deny_link_request``.
   allowed since that approval, or a fresh record when the stored one was
   given before it. Suspension, revocation, and withdrawal of the linking
   approval delete the application's consents
-  (``apps.partners.approval.delete_link_consents``).
+  (``apps.partners.approval.delete_link_consents``), and the player
+  removing the app deletes theirs (``apps.partners.linked_apps``, #77).
 - A remembered consent (``consent_covers``: every requested scope stored,
   given after the current ``linking_approved_at``) lets the authorize step
   approve the request itself (``approve_remembered_link_request``). It is
