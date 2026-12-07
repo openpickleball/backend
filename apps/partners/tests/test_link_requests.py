@@ -91,7 +91,8 @@ def test_live_finds_the_accounts_own_unexpired_request() -> None:
 
     assert found is not None
     assert linking.live_link_request(UserFactory.create(), handle) is None
-    assert linking.live_link_request(account, handle[:-1] + "A") is None
+    changed = handle[:-1] + ("B" if handle[-1] == "A" else "A")
+    assert linking.live_link_request(account, changed) is None
 
 
 def test_live_never_finds_an_expired_request() -> None:
