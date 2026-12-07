@@ -6,7 +6,7 @@ other ``client_id`` is the same 404. Tokens come from the real Log in
 with OPEN flow. Made-up data only.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from django.core.cache import cache
@@ -55,7 +55,7 @@ def client(account: "_User") -> Client:
     return signed_in(account)
 
 
-def _remove(client: Client, client_id: str) -> object:
+def _remove(client: Client, client_id: str) -> Any:
     return client.delete(f"{LINKED_APPS}/{client_id}", headers=csrf_header(client))
 
 

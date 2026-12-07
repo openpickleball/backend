@@ -483,6 +483,7 @@ def test_removing_records_events_without_the_platform_id(
         "client_id": application.client_id,
         "scopes": ["profile:read", "ratings:read"],
     }
+    assert event.after is not None
     assert event.after["client_id"] == application.client_id
     assert event.after["credentials_ended"] >= 2
     for row in AuditEvent.objects.all():

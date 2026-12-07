@@ -89,11 +89,12 @@ def _live_tokens(account_id: Any, now: datetime) -> "models.QuerySet[Any]":
     days = settings.OAUTH_REFRESH_TOKEN_EXPIRE_DAYS
     if days:
         refreshable &= Q(expires__gt=now - timedelta(days=days))
-    return (
+    tokens: models.QuerySet[Any] = (
         get_access_token_model()
         .objects.filter(user_id=account_id, application_id__isnull=False)
         .filter(Q(expires__gt=now) | refreshable)
     )
+    return tokens
 
 
 def _player_id(account_id: Any) -> int | None:
