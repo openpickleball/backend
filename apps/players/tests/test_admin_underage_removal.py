@@ -30,7 +30,7 @@ from apps.ratings.tests.builders import saved_match
 pytestmark = pytest.mark.django_db
 
 DISPLAY_NAME = "Wrenna Madeup"
-LEGAL_NAME = "Wrenna Made-up Legalname"
+FIRST_NAME, LAST_NAME = "Wrenna", "Made-up Lastname"
 BUTTON = "Remove personal data (under 13)"
 
 
@@ -49,9 +49,8 @@ def _moderator() -> User:
 
 
 def _player(*, played: bool = True) -> Player:
-    first, last = LEGAL_NAME.split(" ", 1)
     player: Player = PlayerFactory.create(
-        display_name=DISPLAY_NAME, first_name=first, last_name=last
+        display_name=DISPLAY_NAME, first_name=FIRST_NAME, last_name=LAST_NAME
     )
     if played:
         others = [PlayerFactory.create() for _ in range(3)]
@@ -117,7 +116,7 @@ def test_the_confirmation_page_names_only_the_open_code(client: Client) -> None:
     text = response.content.decode()
     assert player.public_code in text
     assert DISPLAY_NAME not in text
-    assert LEGAL_NAME not in text
+    assert LAST_NAME not in text
     assert player.account.email not in text
     assert 'method="post"' in text
     assert not _events()
@@ -138,7 +137,6 @@ def test_a_post_removes_a_kept_player_and_returns_to_its_page(client: Client) ->
     player.refresh_from_db()
     assert player.display_name == DELETED_PLAYER_NAME
     assert (player.first_name, player.last_name) == (None, None)
-    assert player.legal_name == ""
     assert player.account.is_active is False
     [event] = _events()
     assert event.actor_user_id == moderator.pk

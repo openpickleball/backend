@@ -210,7 +210,7 @@ def test_no_player_is_named() -> None:
         for part in _parts(message):
             for player in everyone:
                 assert player.display_name not in part
-                assert player.legal_name not in part
+                assert f"{player.first_name} {player.last_name}" not in part
                 assert player.account.email not in part
 
 

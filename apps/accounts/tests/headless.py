@@ -34,7 +34,7 @@ ADULT_BIRTH = {"birth_year": 1990, "birth_month": 6}
 SIGNUP_GENDER_DIVISION = "womens"
 SIGNUP_NAMES = {"first_name": "Robin", "last_name": "Quillfeather"}
 SIGNUP_LOCATION = {"city": "Lakeview", "region": "Oregon"}
-# The legal name and starting display name SIGNUP_NAMES give.
+# The full name and starting display name SIGNUP_NAMES give.
 SIGNUP_FULL_NAME = "Robin Quillfeather"
 SIGNUP_DETAILS = {
     **ADULT_BIRTH,

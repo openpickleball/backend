@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Amended by: [ADR 0094](0094-keep-signup-details-until-the-player-exists.md) (a create for an Account that already has a Player answers 200 with it, not 409, and the stored signup hold is removed with the session hold)
+- Amended by: [ADR 0119](0119-no-derived-legal-name.md) (no legal name is derived either: the property, the own profile's `legal_name`, the export's `profile.legal_name`, and the `set_once` refusal are gone; the admin reveal shows the first and last name, and its event names them)
 - Date: 2026-11-29
 
 This amends [ADR 0062](0062-display-name-from-signup-names.md), [ADR 0046](0046-encrypt-personal-data-fields.md), [ADR 0022](0022-name-and-place-at-signup.md) (the signup hold), and [ADR 0048](0048-account-deletion.md) (Account deletion), and answers issue #389.

@@ -73,7 +73,11 @@ def test_a_second_create_returns_the_existing_player() -> None:
 
     assert response.status_code == 200, response.json()
     assert response.json()["code"] == str(player.public_code)
-    assert response.json()["legal_name"] == "Robin Quill"
+    assert "legal_name" not in response.json()
+    assert (response.json()["first_name"], response.json()["last_name"]) == (
+        "Robin",
+        "Quill",
+    )
     assert Player.objects.count() == 1
     _unchanged(player)
 

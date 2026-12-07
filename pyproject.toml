@@ -95,6 +95,14 @@ mypy_path = "typings"
 exclude_gitignore = true
 
 [[tool.mypy.overrides]]
+# This applied migration reads the dropped legal_name column through its
+# historical model, which the plugin types as the current Player: the
+# column went in ADR 0070 and the property in ADR 0119. Applied
+# migrations are never edited.
+module = ["apps.players.migrations.0012_fill_player_names"]
+disable_error_code = ["attr-defined"]
+
+[[tool.mypy.overrides]]
 # django-environ ships no type information.
 module = ["environ", "environ.*"]
 ignore_missing_imports = true

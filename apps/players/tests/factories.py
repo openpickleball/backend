@@ -48,8 +48,7 @@ class PlayerFactory(DjangoModelFactory[Player]):
     starts with every privacy setting private.
 
     The display name is built from ``first_name`` and ``last_name``, as
-    ``create_player`` builds it (ADR 0062), and the legal name is derived
-    from them (ADR 0070). A test may still pass ``display_name``: the
+    ``create_player`` builds it (ADR 0062). A test may still pass ``display_name``: the
     factory then saves that value over the built one, a shortcut for tests
     only, since no player can set it.
     """

@@ -183,7 +183,8 @@ def test_the_held_details_win_over_the_body(base: str) -> None:
     body = response.json()
     assert (body["birth_year"], body["birth_month"]) == HELD
     assert body["gender_division"] == SIGNUP_GENDER_DIVISION
-    assert body["display_name"] == body["legal_name"] == SIGNUP_FULL_NAME
+    assert body["display_name"] == SIGNUP_FULL_NAME
+    assert "legal_name" not in body
     assert (body["city"], body["region"]) == (
         SIGNUP_LOCATION["city"],
         SIGNUP_LOCATION["region"],
@@ -372,7 +373,7 @@ def test_a_player_aged_13_to_17_starts_with_every_setting_private() -> None:
     assert privacy.pop("name_format") == "first_last_initial"
     assert set(privacy.values()) == {Visibility.PRIVATE}
     assert body["display_name"] == "Robin Q."
-    assert body["legal_name"] == "Robin Quill"
+    assert (body["first_name"], body["last_name"]) == ("Robin", "Quill")
     assert body["name_format_locked"] is True
 
 
@@ -394,7 +395,7 @@ def test_create_takes_the_optional_profile_fields() -> None:
 
     assert response.status_code == 201
     body = response.json()
-    assert body["legal_name"] == body["display_name"] == "Robin Quill"
+    assert body["display_name"] == "Robin Quill"
     assert (body["first_name"], body["last_name"]) == ("Robin", "Quill")
     assert body["gender_division"] == "womens"
     assert (body["city"], body["region"]) == ("Springfield", "Ohio")
@@ -451,6 +452,7 @@ def test_a_non_string_name_gets_422_without_the_value(field: str) -> None:
 
 @pytest.mark.parametrize("field", ["display_name", "legal_name"])
 def test_the_body_takes_no_display_or_legal_name(field: str) -> None:
+    # ``legal_name`` is an unknown key since ADR 0119, still a 422.
     client = signed_in(verified_account())
 
     response = post(
@@ -688,7 +690,6 @@ def test_get_returns_the_own_profile(mine: Player) -> None:
     assert response.json() == {
         "code": mine.public_code,
         "display_name": "Robin Quill",
-        "legal_name": "Robin Quill",
         "first_name": "Robin",
         "last_name": "Quill",
         "birth_year": 1985,
@@ -748,7 +749,7 @@ def test_patch_changes_only_the_profile_fields_sent(mine: Player) -> None:
     assert body["display_name"] == "Robin Quill"
     assert body["city"] == "Shelbyville"
     assert body["region"] == "Ohio"
-    assert body["legal_name"] == "Robin Quill"
+    assert "legal_name" not in body
     mine.refresh_from_db()
     assert (mine.display_name, mine.city, mine.region) == (
         "Robin Quill",

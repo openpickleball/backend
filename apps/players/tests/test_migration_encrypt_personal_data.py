@@ -6,6 +6,7 @@ Postgres runs schema changes inside a transaction.
 """
 
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
@@ -73,14 +74,13 @@ def _migrate(executor: MigrationExecutor, target: list[tuple[str, str]]) -> None
     executor.migrate(target)
 
 
-def _old_model(
-    executor: MigrationExecutor, target: list[tuple[str, str]]
-) -> type[Player]:
-    """The Player model as it was at ``target``."""
-    model: type[Player] = executor.loader.project_state(target).apps.get_model(
-        "players", "Player"
-    )
-    return model
+def _old_model(executor: MigrationExecutor, target: list[tuple[str, str]]) -> Any:
+    """The Player model as it was at ``target``.
+
+    Typed loosely: it still has ``legal_name``, which the current model
+    has neither as a column (ADR 0070) nor as a property (ADR 0119).
+    """
+    return executor.loader.project_state(target).apps.get_model("players", "Player")
 
 
 def _set_legal_names(

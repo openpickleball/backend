@@ -3,9 +3,9 @@
 Only the player changes their own Player (ADR 0009). The birth year and
 month and the gender division are set once, when the Player is created:
 ``update_profile`` refuses them (ADR 0023). So are the first and last
-name, and the display name is built from them (the legal name is derived
-from them, ADR 0070): the player changes only ``name_format``, through ``update_privacy``, which rebuilds the
-display name (issue #354, ADR 0062). ``update_profile`` and
+name, and the display name is built from them: the player changes only
+``name_format``, through ``update_privacy``, which rebuilds the display
+name (issue #354, ADR 0062). ``update_profile`` and
 ``update_privacy`` refuse any other actor before writing anything. Each
 change records one Audit Event in the same transaction. A profile change
 records only the changed field names, never a value, because these are
@@ -46,8 +46,7 @@ if TYPE_CHECKING:
 
 # Every profile field. ``update_profile`` refuses the set-once ones among
 # them (``SET_ONCE_FIELDS``, which hold the display name too) before
-# anything else (ADR 0023, ADR 0062). The legal name is not a field: it is
-# derived from the first and last name (ADR 0070).
+# anything else (ADR 0023, ADR 0062).
 PROFILE_FIELDS: tuple[str, ...] = (
     "display_name",
     "birth_year",
@@ -165,9 +164,8 @@ def create_player(
     player under 13 on the age limit date (``apps.players.age``), when
     the Account already has a Player, or when the stored Account is gone
     or inactive (read under its lock). ``first_name`` and ``last_name``
-    are required (issue #354, ADR 0062): the legal name is derived from
-    them ("First Last", ADR 0070), and the display name is built from them and the starting
-    ``name_format``. ``gender_division`` is required, ``mens`` or
+    are required (issue #354, ADR 0062): the display name is built from
+    them and the starting ``name_format``. ``gender_division`` is required, ``mens`` or
     ``womens`` (issue #215). None for an optional text field means empty.
     A player aged 13 to 17 starts with every privacy setting ``PRIVATE``
     and ``name_format`` ``first_last_initial`` ("First L."), so out of
@@ -417,7 +415,7 @@ def _rebuild_display_name(player: Player, name_format: str) -> None:
 
     Call inside ``update_privacy``'s transaction, with the locked Player.
     A Player with no stored first or last name (stored before them, and
-    its legal name did not split, ADR 0062) keeps its display name.
+    its old legal name did not split, ADR 0062) keeps its display name.
     """
     first, last = player.first_name, player.last_name
     if not first or not last:

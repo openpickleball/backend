@@ -165,3 +165,4 @@ Add each record here when it merges.
 - [0116. Remembered Log in with OPEN consent, per application and scope](0116-remembered-link-consent.md) (issue #76)
 - [0117. A player lists and removes the apps they linked](0117-player-removes-a-linked-app.md) (issue #77)
 - [0118. Organizers grant a platform's application themselves](0118-organizer-application-grants-self-service.md) (issue #231)
+- [0119. No derived legal name: the first and last name only](0119-no-derived-legal-name.md) (issue #507)

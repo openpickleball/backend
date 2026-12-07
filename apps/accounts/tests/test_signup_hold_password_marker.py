@@ -138,7 +138,7 @@ def test_an_empty_create_confirms_the_stored_details(base: str) -> None:
     response = _create(session, {})
 
     assert response.status_code == 201, response.json()
-    assert response.json()["legal_name"] == SIGNUP_FULL_NAME
+    assert response.json()["display_name"] == SIGNUP_FULL_NAME
     assert not SignupHold.objects.exists()
     assert _get(session, SIGNUP_DETAILS).status_code == 404
 
@@ -151,7 +151,7 @@ def test_a_create_with_a_body_replaces_the_stored_details(base: str) -> None:
 
     assert response.status_code == 201, response.json()
     player = Player.objects.get()
-    assert player.legal_name == "Owner Truename"
+    assert (player.first_name, player.last_name) == ("Owner", "Truename")
     assert (player.birth_year, player.birth_month) == (1979, 12)
     assert player.gender_division == "mens"
     assert (player.city, player.region) == ("Hillcrest", "Maine")
@@ -186,7 +186,8 @@ def test_a_squatter_cannot_set_the_owners_details() -> None:
     response = _create(owner, OWN_BODY)
 
     assert response.status_code == 201, response.json()
-    assert Player.objects.get().legal_name == "Owner Truename"
+    player = Player.objects.get()
+    assert (player.first_name, player.last_name) == ("Owner", "Truename")
     assert not SignupHold.objects.exists()
 
 

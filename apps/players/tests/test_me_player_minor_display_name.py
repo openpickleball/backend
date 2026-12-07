@@ -1,8 +1,7 @@
 """A player aged 13 to 17 starts with the display name "First L." (#221).
 
 The age is judged with ``apps.players.age`` when the Player is created. An
-adult starts with "First Last". The legal name is "First Last" for both,
-and either can change the display name later (ADR 0022). Made-up names
+adult starts with "First Last" (ADR 0022). Made-up names
 only.
 """
 
@@ -97,12 +96,13 @@ def test_a_player_aged_13_to_17_starts_with_first_name_and_initial(
     assert response.status_code == 201, response.json()
     player = Player.objects.get()
     assert player.display_name == "Avery N."
-    assert player.legal_name == "Avery Nightjar"
     body = response.json()
-    assert (body["display_name"], body["legal_name"]) == (
+    assert (body["display_name"], body["first_name"], body["last_name"]) == (
         "Avery N.",
-        "Avery Nightjar",
+        "Avery",
+        "Nightjar",
     )
+    assert "legal_name" not in body
 
 
 @pytest.mark.parametrize("base", CLIENTS)
@@ -114,7 +114,7 @@ def test_an_adult_starts_with_first_and_last_name(base: str, age: int) -> None:
 
     assert response.status_code == 201, response.json()
     player = Player.objects.get()
-    assert player.display_name == player.legal_name == "Avery Nightjar"
+    assert player.display_name == "Avery Nightjar"
 
 
 @pytest.mark.parametrize("base", CLIENTS)
@@ -128,7 +128,7 @@ def test_the_initial_is_the_last_names_first_character(base: str) -> None:
     assert response.status_code == 201, response.json()
     player = Player.objects.get()
     assert player.display_name == "Mary Ann Ø."
-    assert player.legal_name == "Mary Ann Østby Lee"
+    assert (player.first_name, player.last_name) == ("Mary Ann", "Østby Lee")
 
 
 @pytest.mark.parametrize("base", CLIENTS)

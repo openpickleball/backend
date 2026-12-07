@@ -13,6 +13,7 @@
 - Amended by: [ADR 0107](0107-profile-pictures-behind-a-setting.md) (#169: a `profile_picture` section holds the player's 512 pixel picture as base64 WebP, null when there is none or the storage fails, and a `picture_reports` section lists the Picture Reports the Account filed; `format_version` stays `"3"`)
 - Amended by: [ADR 0109](0109-rating-percentiles.md) (#57: stored rating percentiles are left out; they are derived from other players' ratings and recomputed every refresh)
 - Amended by: [ADR 0116](0116-remembered-link-consent.md) (#76: a `link_consents` section lists the player's remembered Log in with OPEN consents; the key is new, so `format_version` stays `"3"`)
+- Amended by: [ADR 0119](0119-no-derived-legal-name.md) (#507: the profile no longer holds `legal_name`, so `format_version` is `"4"`)
 
 ## Context
 

@@ -95,7 +95,7 @@ def test_a_fresh_session_creates_the_player_from_the_row(
     response = _create(fresh, {})
 
     assert response.status_code == 201, response.json()
-    assert response.json()["legal_name"] == SIGNUP_FULL_NAME
+    assert response.json()["display_name"] == SIGNUP_FULL_NAME
     assert not SignupHold.objects.exists()
 
 

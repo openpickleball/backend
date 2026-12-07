@@ -144,7 +144,7 @@ def _assert_signup_player(session: HeadlessSession) -> None:
     assert response.status_code == 200, response.content
     body = response.json()
     assert body["display_name"] == SIGNUP_FULL_NAME
-    assert body["legal_name"] == SIGNUP_FULL_NAME
+    assert "legal_name" not in body
     assert (body["birth_year"], body["birth_month"]) == (1990, 6)
     assert body["gender_division"] == SIGNUP_GENDER_DIVISION
     assert (body["city"], body["region"]) == (
