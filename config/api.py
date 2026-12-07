@@ -59,7 +59,10 @@ application, and the production access request) are at
 /api/v1/me/partner-applications. The Log in with OPEN consent API
 (`apps.partners.linking_api.link_router`, #75: a pending request, its
 approval, and its denial) is at /api/v1/me/link-requests, signed in by
-the browser session only. The linked player for a platform's Log in with
+the browser session only. The signed-in player's linked apps
+(`apps.partners.linked_apps_api.linked_apps_router`, #77: the list and
+removing one) are at /api/v1/me/linked-apps. The linked player for a
+platform's Log in with
 OPEN token (`apps.platform_links.player_api.linked_player_router`, #75)
 is at /api/v1/me and /api/v1/me/platform-link, with `PartnerAuth`.
 
@@ -161,6 +164,9 @@ from apps.notifications.api import me_router as notifications_me_router
 from apps.notifications.api import push_router
 from apps.partners.api import me_router as partners_me_router
 from apps.partners.auth import PartnerAuth
+from apps.partners.linked_apps_api import (
+    linked_apps_router as partners_linked_apps_router,
+)
 from apps.partners.linking_api import link_router as partners_link_router
 from apps.platform_links.api import organizer_router as platform_links_router
 from apps.platform_links.player_api import linked_player_router
@@ -657,6 +663,7 @@ api.add_router("me/", exports_me_router)
 api.add_router("me/", notifications_me_router)
 api.add_router("me/", partners_me_router)
 api.add_router("me/", partners_link_router)
+api.add_router("me/", partners_linked_apps_router)
 api.add_router("push/", push_router)
 api.add_router("organizer/", events_router)
 api.add_router("organizer/", matches_organizer_router)

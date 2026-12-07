@@ -466,6 +466,13 @@
             "title": "Link Consents",
             "type": "array"
           },
+          "linked_apps": {
+            "items": {
+              "$ref": "#/components/schemas/ExportLinkedAppOut"
+            },
+            "title": "Linked Apps",
+            "type": "array"
+          },
           "matches": {
             "items": {
               "$ref": "#/components/schemas/ExportMatchOut"
@@ -648,6 +655,7 @@
           "platform_player_links",
           "oauth",
           "link_consents",
+          "linked_apps",
           "notifications",
           "push_subscriptions",
           "audit_events"
@@ -1203,6 +1211,54 @@
           "granted_at"
         ],
         "title": "ExportLinkConsentOut",
+        "type": "object"
+      },
+      "ExportLinkedAppOut": {
+        "description": "An app the player linked through Log in with OPEN (#77, ADR 0117),\nas the connected apps page lists it.",
+        "properties": {
+          "application": {
+            "description": "The application's client_id.",
+            "title": "Application",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it last got a token for the player; null for never.",
+            "title": "Last Used At"
+          },
+          "linked_at": {
+            "description": "When the player linked it.",
+            "format": "date-time",
+            "title": "Linked At",
+            "type": "string"
+          },
+          "name": {
+            "description": "The application's name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "scope": {
+            "description": "The scopes it holds, sorted, space separated; empty for none.",
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "application",
+          "name",
+          "scope",
+          "linked_at",
+          "last_used_at"
+        ],
+        "title": "ExportLinkedAppOut",
         "type": "object"
       },
       "ExportMFAMethodOut": {
@@ -3090,6 +3146,56 @@
         ],
         "title": "LinkSource",
         "type": "string"
+      },
+      "LinkedAppOut": {
+        "description": "An app the player linked through Log in with OPEN.",
+        "properties": {
+          "application": {
+            "title": "Application",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "linked_at": {
+            "format": "date-time",
+            "title": "Linked At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/LinkOwnerOut"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/LinkScopeOut"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "application",
+          "name",
+          "owner",
+          "scopes",
+          "linked_at",
+          "last_used_at"
+        ],
+        "title": "LinkedAppOut",
+        "type": "object"
       },
       "LinkedPlayerOut": {
         "description": "The player who linked their OPEN account to your application.",
@@ -11353,6 +11459,173 @@
           }
         ],
         "summary": "Deny Link Request",
+        "tags": [
+          "log in with open"
+        ]
+      }
+    },
+    "/api/v1/me/linked-apps": {
+      "get": {
+        "description": "The apps you linked to your OPEN account through Log in with OPEN,\noldest first: who owns each, what it may see, when you linked it, and\nwhen it last got a token for you.",
+        "operationId": "list_linked_apps",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LinkedAppOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Linked Apps",
+        "tags": [
+          "log in with open"
+        ]
+      }
+    },
+    "/api/v1/me/linked-apps/{client_id}": {
+      "delete": {
+        "description": "Remove an app you linked. Its tokens and codes for you stop working\nat once, your consent is forgotten, so it must ask you again, and its\nown player ID for you is removed. An app not linked to you, or an\nunknown client ID, is a 404.",
+        "operationId": "revoke_linked_app",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_id",
+            "required": true,
+            "schema": {
+              "title": "Client Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Revoke Linked App",
         "tags": [
           "log in with open"
         ]

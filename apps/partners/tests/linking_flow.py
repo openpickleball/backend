@@ -1,7 +1,8 @@
 """Helpers for the Log in with OPEN browser flow tests (issue #75).
 
-The authorize URL, a PKCE pair, signed-in browser clients, and the
-consent API paths. Made-up data only.
+The authorize URL, a PKCE pair, signed-in browser clients, the consent
+API paths, and a player's token pair through the whole flow. Made-up data
+only.
 """
 
 import base64
@@ -16,13 +17,14 @@ from django.test import Client
 
 from apps.accounts.tests.headless import browser_client, csrf_header, pass_mfa
 from apps.partners.models import PartnerApplication
-from apps.partners.tests.factories import LINKING_REDIRECT_URI
+from apps.partners.tests.factories import LINKING_REDIRECT_URI, LINKING_SECRET
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
 AUTHORIZE_URL = "/oauth/authorize/"
 LINK_REQUESTS = "/api/v1/me/link-requests"
+TOKEN_URL = "/oauth/token/"
 # The issuer django-oauth-toolkit derives for the test server (RFC 9207).
 ISSUER = "http://testserver"
 STATE = "made-up-state-value"
@@ -114,3 +116,66 @@ def deny(client: Client, handle: str, **headers: str) -> Any:
 
 def link_request(client: Client, handle: str) -> Any:
     return client.get(f"{LINK_REQUESTS}/{handle}")
+
+
+def basic_auth(client_id: str, secret: str = LINKING_SECRET) -> str:
+    """The HTTP Basic header value for a client's secret."""
+    pair = f"{client_id}:{secret}".encode()
+    return f"Basic {base64.b64encode(pair).decode()}"
+
+
+def approved_code(
+    client: Client,
+    application: PartnerApplication,
+    scope: str = "profile:read ratings:read",
+) -> tuple[str, str]:
+    """Authorize in ``client``'s browser session and, when the consent page
+    is shown, approve there; the code and its PKCE verifier."""
+    verifier, challenge = pkce()
+    response = client.get(authorize_url(application, challenge, scope=scope))
+    assert response.status_code == 302, response.content
+    location = response["Location"]
+    if base(location) == settings.OAUTH_CONSENT_URL:
+        approved = approve(client, consent_handle(response))
+        assert approved.status_code == 200, approved.content
+        location = approved.json()["redirect_to"]
+    assert base(location) == LINKING_REDIRECT_URI, location
+    return query(location)["code"][0], verifier
+
+
+def exchange(application: PartnerApplication, code: str, verifier: str) -> Any:
+    """The token endpoint's answer to exchanging ``code``."""
+    return Client().post(
+        TOKEN_URL,
+        {
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": LINKING_REDIRECT_URI,
+            "code_verifier": verifier,
+        },
+        headers={"Authorization": basic_auth(application.client_id)},
+    )
+
+
+def refresh(application: PartnerApplication, refresh_token: str) -> Any:
+    """The token endpoint's answer to refreshing ``refresh_token``."""
+    return Client().post(
+        TOKEN_URL,
+        {"grant_type": "refresh_token", "refresh_token": refresh_token},
+        headers={"Authorization": basic_auth(application.client_id)},
+    )
+
+
+def player_tokens(
+    application: PartnerApplication,
+    account: "_User",
+    scope: str = "profile:read ratings:read",
+) -> dict[str, Any]:
+    """A player's token pair for ``application``, through the real flow:
+    sign in, authorize, approve on the consent page (or a remembered
+    consent), and exchange the code. The token endpoint's JSON."""
+    code, verifier = approved_code(signed_in(account), application, scope)
+    issued = exchange(application, code, verifier)
+    assert issued.status_code == 200, issued.content
+    tokens: dict[str, Any] = issued.json()
+    return tokens
