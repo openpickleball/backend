@@ -11,14 +11,17 @@ operation's or router's ``auth``. It accepts a request only when:
 - the token belongs to a Partner Application, and that application is
   approved and neither suspended nor revoked
   (``PartnerApplication.is_approved``, #29),
-- the token's Account, when it has one, is active, and
-- the token holds every scope the operation declares, and the
-  application's Scope Set (``apps.partners.scopes.scopes_for``) still
-  holds each of them, so a token issued before the set narrowed reaches
-  nothing the application lost (#28).
-
-It checks nothing about how the token was issued, so it works the same
-for client credentials tokens (#28) and authorization code tokens (#75).
+- the token's Account, when it has one, is active, and its application is
+  still a confidential client (#75), and
+- the token holds every scope the operation declares, and its application
+  still holds each of them, so a token issued before the application lost
+  a scope reaches nothing it lost. For a token without an Account (client
+  credentials, #28) that is the Scope Set
+  (``apps.partners.scopes.scopes_for``); for a token issued for a player
+  (Log in with OPEN, #75) it is the linking scopes
+  (``apps.partners.scopes.linking_scopes_for``), so a player token never
+  reaches a write or webhook scope, and stops at once when the linking
+  approval is withdrawn.
 The scopes are ``apps.partners.scopes.Scope`` names. An operation must
 declare at least one, and a name that is not a ``Scope`` is refused when
 the operation is defined, so no operation is reachable with a token for
@@ -36,11 +39,17 @@ token:
   realm="OPEN"``;
 - a token that fails any check but the scope check: the same 401, with
   ``error="invalid_token"`` in the header, whatever the reason;
-- a valid token without a declared scope, or whose application's Scope
-  Set no longer holds one: 403 ``insufficient_scope``,
+- a valid token without a declared scope, or whose application no
+  longer holds one (its Scope Set, or for a player's token its linking
+  scopes): 403 ``insufficient_scope``,
   with ``error="insufficient_scope"`` and the operation's scopes in the
   header (RFC 6750, section 3.1);
-- a query string oauthlib cannot parse: 400 ``bad_request``.
+- a query string oauthlib cannot parse: 400 ``bad_request``;
+- on an operation about the token's player (#75), a token without an
+  Account (client credentials, ``token_account``) or whose Account has
+  no Player OPEN shares with partners: 403 ``player_token_required``
+  (``PlayerTokenRequired``), one answer whatever the reason, never an
+  age. The operation raises it, not ``PartnerAuth``.
 
 The declared scopes are all required. A request with no bearer token
 returns None, and so does an invalid token, so ``PartnerAuth`` can share
@@ -58,7 +67,7 @@ counts per Partner Application (#119). Never pass
 """
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ImproperlyConfigured
@@ -67,9 +76,11 @@ from ninja.errors import HttpError
 from oauth2_provider.contrib.ninja.security import HttpOAuth2
 from oauth2_provider.oauth2_backends import get_oauthlib_core
 
-from apps.partners.scopes import Scope, scopes_for
+from apps.partners.scopes import Scope, linking_scopes_for, scopes_for
 
 if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
+
     from apps.partners.models import PartnerApplication
 
 REALM = "OPEN"
@@ -117,6 +128,22 @@ class InsufficientScope(HttpError):
     def __init__(self, scopes: Iterable[str]) -> None:
         super().__init__(INSUFFICIENT_SCOPE_STATUS, INSUFFICIENT_SCOPE_MESSAGE)
         self.challenge = bearer_challenge("insufficient_scope", scopes)
+
+
+PLAYER_TOKEN_REQUIRED_MESSAGE = (
+    "This operation needs an access token a player issued to your"
+    " application through Log in with OPEN."
+)
+
+
+class PlayerTokenRequired(Exception):
+    """403 ``player_token_required``: the token has no player this
+    operation can name. Fixed text: never whether there is no Account, no
+    Player, or a Player OPEN does not share with partners, and never an
+    age."""
+
+    def __init__(self) -> None:
+        super().__init__(PLAYER_TOKEN_REQUIRED_MESSAGE)
 
 
 def _declared_scopes(scopes: Iterable[Scope | str]) -> tuple[Scope, ...]:
@@ -203,10 +230,19 @@ class PartnerAuth(HttpOAuth2):
         if application is None or not application.is_approved:
             return self._refuse(request, "invalid_token")
         account = access_token.user
-        if account is not None and not account.is_active:
+        if account is not None and (
+            not account.is_active
+            or application.client_type != application.CLIENT_CONFIDENTIAL
+        ):
             return self._refuse(request, "invalid_token")
-        # The token's scopes, capped by what the application holds now.
-        granted = set(access_token.scope.split()) & scopes_for(application)
+        # The token's scopes, capped by what the application holds now: the
+        # linking scopes for a player's token, the Scope Set otherwise.
+        held = (
+            scopes_for(application)
+            if account is None
+            else linking_scopes_for(application)
+        )
+        granted = set(access_token.scope.split()) & held
         if not set(self.scopes) <= granted:
             raise InsufficientScope(self.scopes)
         request.user = account if account is not None else AnonymousUser()
@@ -215,6 +251,16 @@ class PartnerAuth(HttpOAuth2):
     @staticmethod
     def _refuse(request: HttpRequest, error: str | None) -> None:
         setattr(request, _CHALLENGE_ATTRIBUTE, bearer_challenge(error))
+
+
+def token_account(request: HttpRequest) -> "_User":
+    """The Account a request's ``PartnerAuth`` token was issued for, or
+    ``PlayerTokenRequired`` for a token without one (client
+    credentials)."""
+    account = request.auth.user  # type: ignore[attr-defined]
+    if account is None:
+        raise PlayerTokenRequired
+    return cast("_User", account)
 
 
 def partner_application(request: HttpRequest) -> "PartnerApplication":

@@ -976,11 +976,12 @@ OAUTH2_PROVIDER_APPLICATION_MODEL = "partners.PartnerApplication"
 # refresh token replay revokes the family, https redirect URIs only. The
 # config gates make a later insecure value fail `check --deploy`.
 #
-# Scopes, lifetimes, and grant types (#28, ADR 0068): only client
-# credentials tokens are issued (apps.partners.oauth.ISSUED_GRANT_TYPES),
-# each with scopes from its application's Scope Set. An access token
-# lives OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS (60 to 3600, default 3600). A
-# refresh token (none is issued until #75) lives
+# Scopes, lifetimes, and grant types (#28, ADR 0068): client credentials
+# tokens, each with scopes from its application's Scope Set, and, for Log
+# in with OPEN (#75), authorization code and refresh tokens for a player,
+# with the linking scopes only (apps.partners.oauth.ISSUED_GRANT_TYPES).
+# An access token lives OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS (60 to 3600,
+# default 3600). A refresh token lives
 # OAUTH_REFRESH_TOKEN_EXPIRE_DAYS (default 30) after its access token
 # expires, so `cleartokens` removes it. The grace period stays 0, fixed
 # here: django-oauth-toolkit's check oauth2_provider.E001 refuses any
@@ -989,10 +990,14 @@ OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS = _seconds(
     "OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS", 3600, minimum=60, maximum=3600
 )
 OAUTH_REFRESH_TOKEN_EXPIRE_DAYS = _days("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", 30)
-# Requests per client IP to /oauth/token/ and /oauth/revoke_token/
-# together (apps.partners.views), read on each request.
+# Requests per client IP to /oauth/token/, /oauth/revoke_token/, and
+# /oauth/authorize/ together (apps.partners.views), read on each request.
 OAUTH_TOKEN_THROTTLE_PER_MINUTE = _rate("OAUTH_TOKEN_THROTTLE_PER_MINUTE", 30)
 OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
+# Seconds a pending Log in with OPEN request lives between the authorize
+# step and the player's approval or denial on the consent page (#75,
+# apps.partners.linking). Fixed here, never read from the environment.
+OAUTH_LINK_REQUEST_SECONDS = 600
 # Partner Applications an Account may own that are not revoked before
 # registering another is refused (409, #430). Unset or empty gives 5.
 PARTNER_APPLICATIONS_PER_ACCOUNT = _version("PARTNER_APPLICATIONS_PER_ACCOUNT", 5)
@@ -1076,6 +1081,12 @@ OAUTH2_PROVIDER = {
     "REFRESH_TOKEN_EXPIRE_SECONDS": OAUTH_REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
     "REFRESH_TOKEN_GRACE_PERIOD_SECONDS": 0,
     "ROTATE_REFRESH_TOKEN": True,
+    # Log in with OPEN (#75): every authorization code needs a PKCE
+    # challenge (S256 only: the plain method is refused by the RFC 9700
+    # gate above and by apps.partners.oauth), and a code lives 60 seconds,
+    # fixed here, never read from the environment.
+    "PKCE_REQUIRED": True,
+    "AUTHORIZATION_CODE_EXPIRE_SECONDS": 60,
 }
 
 MIDDLEWARE = [
@@ -2017,6 +2028,15 @@ HEADLESS_FRONTEND_URLS = {
     ),
     "account_signup": f"{FRONTEND_URL}/account/signup",
 }
+# The web app's routes the Log in with OPEN authorize step
+# (/oauth/authorize/, #75) sends the browser to. Both are fixed, derived
+# from FRONTEND_URL, never read from the environment. The sign-in route
+# takes a `next` query parameter, a relative path on this origin to open
+# after sign-in (and two-factor). The consent route takes a `request`
+# query parameter, the pending request's handle, which it reads and
+# answers through /api/v1/me/link-requests/{handle}.
+OAUTH_SIGN_IN_URL = f"{FRONTEND_URL}/account/login"
+OAUTH_CONSENT_URL = f"{FRONTEND_URL}/link/consent"
 
 
 # Two-factor authentication (allauth.mfa, issue #99, ADR 0043)

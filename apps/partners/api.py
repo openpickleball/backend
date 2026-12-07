@@ -195,7 +195,10 @@ def register_partner_application(
     """Register a Partner Application that you own.
 
     Your login address must be verified (403 otherwise). The application
-    is a confidential client that gets tokens with client credentials. It
+    is a confidential client that gets tokens with client credentials,
+    and, once separately approved for Log in with OPEN, tokens for
+    players who approve it, sent to one of its `redirect_uris` (at least
+    one, all https, needed for that approval). It
     starts unapproved, in the sandbox: it gets no token until an OPEN
     moderator approves it, after you ask for production access with
     `request_partner_production_access`. The answer holds the client

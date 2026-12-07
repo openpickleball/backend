@@ -8,10 +8,11 @@ The client secret is shown only on the add form, as the generated value
 to copy before saving; it is stored hashed and never shown again. The
 purpose and security contact are read-only once given (#430), and
 the open production access request is shown read-only and filtered.
-Approval, the Scope Set, and the rest of the review state are read-only:
-six actions change them through the approval service
-(``apps.partners.approval``, #29), each with a typed reason, shown only
-to an Account with ``partners.review_partnerapplication``.
+Approval, the Scope Set, the Log in with OPEN approval (#75), and the
+rest of the review state are read-only: eight actions change them through
+the approval service (``apps.partners.approval``, #29), each with a typed
+reason, shown only to an Account with
+``partners.review_partnerapplication``.
 """
 
 from collections.abc import Callable
@@ -33,13 +34,17 @@ from apps.partners.approval import (
     NotAllowedToReview,
     approval_problem,
     approve_application,
+    approve_linking,
+    linking_problem,
     reject_application,
     revoke_application,
     set_scope_set,
     suspend_application,
     unsuspend_application,
+    withdraw_linking,
 )
 from apps.partners.models import (
+    LINKING_FIELDS,
     REVIEW_PERMISSION,
     OrganizerApplicationGrant,
     PartnerApplication,
@@ -53,11 +58,17 @@ _ALWAYS_EXCLUDED: tuple[str, ...] = ("hash_client_secret",)
 BLANK_REVIEW_REASON = "Give a reason to review partner applications."
 SCOPE_SET_PROBLEM = "Choose the Scope Set: read only or submitter."
 MEETS_RULES = "Meets the approval rules (the sandbox check comes with #74)."
+MEETS_LINKING_RULES = "Meets the Log in with OPEN rules."
+LINKING_APPROVED = "Approved for Log in with OPEN."
 # An approved application needs a request only to widen (#430).
 APPROVED_NO_REQUEST = "Approved. No production access request is open."
 _GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 # Read-only once reviewed (get_readonly_fields).
 _REVIEWED_LINKS = ("user", "organizer")
+# Read-only once an application has a Log in with OPEN approval or a
+# pending first one (#75): the linking review vetted where codes go and
+# that the client keeps a secret.
+_LINKING_REVIEWED = ("redirect_uris", "client_type")
 # Registration data, read-only once given (#430, the owner's decision 3);
 # staff may fill an empty one on an application made before #430 while
 # its owner is active, never after Account deletion cleared it. The requested Scope Set stays editable (see
@@ -146,6 +157,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "suspended_at",
         "revoked_at",
         "production_requested_at",
+        "linking_check",
+        *LINKING_FIELDS,
     )
     actions = (
         "approve_selected",
@@ -154,6 +167,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "unsuspend_selected",
         "revoke_selected",
         "set_scope_set_selected",
+        "approve_linking_selected",
+        "withdraw_linking_selected",
     )
     action_form = PartnerApplicationActionForm
 
@@ -180,6 +195,9 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         #28 or widen a request: approval and set Scope Set check it again
         under the row lock, and approval needs an open production access
         request, so an edit grants nothing by itself.
+
+        The redirect URIs and client type too, once the application has a
+        Log in with OPEN approval or a pending first one (#75).
         """
         fields = tuple(super().get_readonly_fields(request, obj))
         if obj is not None:
@@ -195,6 +213,12 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
                     if owner_gone or getattr(obj, name)
                 ),
             )
+        if obj is not None and (
+            obj.linking_approved_at is not None
+            or obj.linking_first_approved_at is not None
+        ):
+            # The Log in with OPEN review relied on them (#75).
+            fields = (*fields, *_LINKING_REVIEWED)
         if obj is not None and (
             obj.approved_at is not None
             or obj.first_approved_at is not None
@@ -217,6 +241,16 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             return APPROVED_NO_REQUEST
         problem = approval_problem(application, application.requested_scope_set)
         return MEETS_RULES if problem is None else problem
+
+    @admin.display(description="Linking check")
+    def linking_check(self, application: PartnerApplication) -> str:
+        """The Log in with OPEN rules (#75), as fixed text."""
+        if application.pk is None:
+            return "-"
+        if application.linking_approved_at is not None:
+            return LINKING_APPROVED
+        problem = linking_problem(application)
+        return MEETS_LINKING_RULES if problem is None else problem
 
     @audited_by_service
     @admin.action(
@@ -299,6 +333,44 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         count = changed.count(True)
         if count:
             self.message_user(request, f"Scope Set changed on {count} application(s).")
+
+    @audited_by_service
+    @admin.action(
+        permissions=["review"],
+        description="Approve Log in with OPEN (first approval for a platform)",
+    )
+    def approve_linking_selected(
+        self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
+    ) -> None:
+        outcomes = self._apply(
+            request,
+            queryset,
+            lambda app, actor, reason: approve_linking(app, actor=actor, reason=reason),
+        )
+        approved = outcomes.count(ApprovalOutcome.APPROVED)
+        first = outcomes.count(ApprovalOutcome.FIRST_RECORDED)
+        if first:
+            self.message_user(
+                request,
+                f"{first} first Log in with OPEN approval(s) recorded. A second "
+                "moderator must approve.",
+            )
+        if approved:
+            self.message_user(
+                request, f"{approved} application(s) approved for Log in with OPEN."
+            )
+
+    @audited_by_service
+    @admin.action(
+        permissions=["review"],
+        description="Withdraw Log in with OPEN (ends their player tokens)",
+    )
+    def withdraw_linking_selected(
+        self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
+    ) -> None:
+        self._apply_and_count(
+            request, queryset, withdraw_linking, "withdrawn from Log in with OPEN"
+        )
 
     def _apply_and_count(
         self,

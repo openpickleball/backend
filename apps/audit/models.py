@@ -59,6 +59,18 @@ class AuditAction(models.TextChoices):
     OAUTH_APP_SUSPEND = "oauth_app.suspend", "OAuth application suspension"
     OAUTH_APP_UNSUSPEND = "oauth_app.unsuspend", "OAuth application unsuspension"
     OAUTH_APP_SCOPE_SET = "oauth_app.scope_set", "OAuth application Scope Set change"
+    OAUTH_APP_LINKING_APPROVE = (
+        "oauth_app.linking_approve",
+        "OAuth application Log in with OPEN approval",
+    )
+    OAUTH_APP_LINKING_WITHDRAW = (
+        "oauth_app.linking_withdraw",
+        "OAuth application Log in with OPEN approval withdrawn",
+    )
+    OAUTH_LINK_AUTHORIZE = (
+        "oauth_link.authorize",
+        "Log in with OPEN request approved by the player",
+    )
     OAUTH_APP_SECRET_ROTATE = (
         "oauth_app.secret_rotate",
         "OAuth application client secret rotated",
@@ -163,6 +175,10 @@ class AuditAction(models.TextChoices):
     PLATFORM_PLAYER_LINK_REMOVE = (
         "platform_player_link.remove",
         "Platform player link removed",
+    )
+    PLATFORM_PLAYER_LINK_SUPERSEDE = (
+        "platform_player_link.supersede",
+        "Platform player link superseded by the player's own link",
     )
 
 

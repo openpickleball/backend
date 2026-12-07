@@ -1,24 +1,60 @@
-"""OPEN's rules for the token endpoint (issue #28, ADR 0068).
+"""OPEN's OAuth rules (issue #28, ADR 0068; Log in with OPEN, #75).
 
 Settings name these classes in ``OAUTH2_PROVIDER``
 (``SCOPES_BACKEND_CLASS`` and ``OAUTH2_VALIDATOR_CLASS``), so
-django-oauth-toolkit applies them at ``/oauth/token/``:
+django-oauth-toolkit applies them at ``/oauth/token/``, and oauthlib
+applies them at ``/oauth/authorize/`` and when a player approves a
+consent request (``apps.partners.linking``):
 
-- Only the grant types in ``ISSUED_GRANT_TYPES`` are issued, today only
-  client credentials. Any other grant is refused before
+- Only the grant types in ``ISSUED_GRANT_TYPES`` are issued: client
+  credentials, and, for Log in with OPEN (#75), the authorization code
+  and refresh token grants. Any other grant is refused before
   django-oauth-toolkit's own check, whatever grant type the application
   is registered for, and the password grant never checks an Account's
-  password. #75 adds the authorization code and refresh token grants.
+  password.
 - Only an approved Partner Application gets a token: an unapproved,
   suspended, or revoked one (``is_approved``, #29) gets 400
-  ``unauthorized_client``.
-- A token request must name its scopes, none of them twice, and every
-  one must be in the application's Scope Set (``apps.partners.scopes.scopes_for``), or it
-  gets 400 ``invalid_scope``. No scope is given by default.
+  ``unauthorized_client``. The authorization code and refresh token
+  grants also need the Log in with OPEN approval and a confidential
+  client (``apps.partners.scopes.linking_scopes_for``); that approval,
+  not the grant type the application was registered for, is their gate.
+  ``code`` is the only response type, through the same gate. Which
+  rules apply is told by the endpoint the request came to, never by a
+  parameter: at the token endpoint the grant type alone, whatever
+  ``response_type`` it carries; at authorize and consent approval the
+  linking rules always (the authorize view refuses a ``grant_type``).
+- A redirect URI matches only as the exact string of a registered one:
+  no case folding of the scheme or host, and no other normalizing.
+- Public clients are refused everywhere (#75, owner decision 5): unknown
+  at authorize, and never authenticated at the token or revoke endpoint,
+  with or without a secret. Every token request authenticates the client
+  with its secret.
+- A client credentials request must name its scopes, none of them twice,
+  and every one must be in the application's Scope Set
+  (``apps.partners.scopes.scopes_for``), or it gets 400 ``invalid_scope``.
+  No scope is given by default. An authorization request (#75) must name
+  linking scopes only, by the same rules.
+- An authorization code (#75) is exchanged only with its PKCE S256
+  verifier (no challenge, a ``plain`` one, or a wrong or missing verifier
+  is refused), within ``AUTHORIZATION_CODE_EXPIRE_SECONDS``, once
+  (django-oauth-toolkit deletes it), by the application it was issued
+  to, for an Account that is still active, and only when its scopes are
+  linking scopes the application holds; otherwise 400 ``invalid_grant``
+  (``invalid_request`` for a missing verifier or a changed redirect URI).
+  The exchange runs in one transaction that locks the code's Account and
+  application ``FOR KEY SHARE``, then the code's row ``FOR UPDATE``
+  (parents first, as the reviews and Account deletion lock), so two
+  exchanges of one code never both get a token and none deadlocks.
+  The redirect URI must be named and be the code's stored one as the
+  exact string. A refresh locks its Account and application first too.
 - A refreshed token keeps only the original scopes the application still
-  holds. When it holds none of them, or the refresh names a scope twice,
-  it gets 400 ``invalid_scope`` and nothing is issued or rotated:
-  oauthlib's refresh grant never calls ``validate_scopes``.
+  holds: the linking scopes for a player's token, the Scope Set
+  otherwise. When it holds none of them, or the refresh names a scope
+  twice, it gets 400 ``invalid_scope`` and nothing is issued or rotated:
+  oauthlib's refresh grant never calls ``validate_scopes``. A refresh
+  token of an Account that is no longer active gets ``invalid_grant``.
+  Refresh tokens rotate, and a replayed one revokes its family
+  (``REFRESH_TOKEN_REUSE_PROTECTION``).
 
 - After the owner rotates the client secret (#118,
   ``apps.partners.secrets``), the previous secret also authenticates the
@@ -36,17 +72,29 @@ django-oauth-toolkit applies them at ``/oauth/token/``:
   ended. Otherwise the client gets 401 ``invalid_client`` and no token,
   so a revocation that raced the request never leaves a token behind; a
   revocation that comes later waits for the save and then ends the
-  token.
+  token. A token save for a request that matched no secret at all, or
+  whose client is not a Partner Application, is refused the same way
+  (#75): every issued grant authenticates the client with its secret.
+  The same locked read also rereads the approval: a token for a player
+  is stored only while the application may still link
+  (``linking_scopes_for``), and a client credentials token only while it
+  is approved, so a withdrawal, suspension, or revocation that commits
+  after validation leaves no token either (401 ``invalid_client``).
 
-``PartnerAuth`` checks the Scope Set again on every request, so a token
-issued before a set narrowed reaches nothing the application lost.
+``PartnerAuth`` checks the held scopes again on every request (the Scope
+Set, or the linking scopes for a player's token), so a token issued
+before the application lost a scope reaches nothing it lost.
 """
 
+import copy
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from django.db import connection
+from django.urls import reverse
 from django.utils import timezone
+from oauth2_provider.models import get_grant_model
 from oauth2_provider.oauth2_validators import OAuth2Validator
 from oauth2_provider.scopes import BaseScopes
 from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
@@ -54,13 +102,22 @@ from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
     InvalidScopeError,
 )
 
-from apps.partners.scopes import SCOPE_DESCRIPTIONS, scopes_for
+from apps.accounts.locks import hold_active_account
+from apps.partners.scopes import SCOPE_DESCRIPTIONS, linking_scopes_for, scopes_for
 
 if TYPE_CHECKING:
     from apps.partners.models import PartnerApplication
 
 # The grant types the token endpoint issues. Read on each request.
-ISSUED_GRANT_TYPES = frozenset({"client_credentials"})
+ISSUED_GRANT_TYPES = frozenset(
+    {"client_credentials", "authorization_code", "refresh_token"}
+)
+# The grants that issue a token for a player (Log in with OPEN, #75).
+_PLAYER_GRANTS = frozenset({"authorization_code", "refresh_token"})
+# The only PKCE method a code is exchanged with (RFC 9700).
+_PKCE_METHOD = "S256"
+# django-oauth-toolkit's AbstractApplication.CLIENT_CONFIDENTIAL.
+_CONFIDENTIAL = "confidential"
 
 # The oauthlib request being authenticated, for ``_check_secret``, which
 # django-oauth-toolkit calls with only the two secrets. Set only around
@@ -72,11 +129,12 @@ _authenticating: ContextVar[Any] = ContextVar("partner_authenticating", default=
 _MATCHED_HASH = "open_matched_secret_hash"
 
 
-class PreviousSecretEnded(InvalidClientError):  # type: ignore[misc]
-    """401 ``invalid_client`` for a request whose previous secret ended
-    before its token was saved. Raised from the save, where
-    django-oauth-toolkit answers with only the error's own headers, so it
-    carries the headers oauthlib gives every token error response."""
+class ClientNotAuthenticated(InvalidClientError):  # type: ignore[misc]
+    """401 ``invalid_client`` raised from a token save for a request whose
+    client is no longer authenticated by a secret. Raised from the save,
+    where django-oauth-toolkit answers with only the error's own headers,
+    so it carries the headers oauthlib gives every token error response.
+    """
 
     @property
     def headers(self) -> dict[str, str]:
@@ -89,6 +147,18 @@ class PreviousSecretEnded(InvalidClientError):  # type: ignore[misc]
         }
 
 
+class PreviousSecretEnded(ClientNotAuthenticated):
+    """The secret the request matched ended before its token was saved
+    (#118): a revocation, a rotation with no overlap, or a second rotation.
+    """
+
+
+class ApplicationNoLongerAllowed(ClientNotAuthenticated):
+    """The application lost what the token needs before it was saved
+    (#75): its Log in with OPEN approval, for a player's token, or its
+    approval (a suspension or revocation), for any token."""
+
+
 def _application(client: Any) -> "PartnerApplication | None":
     """``client`` when it is a Partner Application, else None."""
     from apps.partners.models import PartnerApplication
@@ -96,31 +166,90 @@ def _application(client: Any) -> "PartnerApplication | None":
     return client if isinstance(client, PartnerApplication) else None
 
 
-def _still_matches(application_id: int | None, matched: str) -> bool:
-    """Whether ``matched`` is still the application's stored client
-    secret, or its previous secret with the overlap not ended, read under
-    ``FOR KEY SHARE``. Call inside the token's save transaction. Django
-    has no share modes, so this is raw SQL, as in
-    ``apps.accounts.locks.hold_active_account``."""
-    from apps.partners.models import PartnerApplication
+def _player_client(application: "PartnerApplication | None") -> bool:
+    """Whether ``application`` may hold tokens for players now: approved,
+    approved for Log in with OPEN, and a confidential client."""
+    return bool(linking_scopes_for(application))
 
-    table = connection.ops.quote_name(PartnerApplication._meta.db_table)
+
+def _at_token_endpoint(request: Any) -> bool:
+    """Whether ``request`` came to ``/oauth/token/``, told by the path it
+    was sent to, never by a parameter."""
+    try:
+        path = urlsplit(str(getattr(request, "uri", "") or "")).path
+    except ValueError:
+        return False
+    return path == reverse("oauth2_provider:token")
+
+
+def _for_player(request: Any) -> bool:
+    """Whether ``request`` asks for a token for a player. At the token
+    endpoint, one of the player grants, by its grant type alone.
+    Anywhere else (authorize, and a player's consent approval) always:
+    only ``code`` is served there, and a ``grant_type`` parameter never
+    picks the rules (the authorize view refuses one)."""
+    if _at_token_endpoint(request):
+        return getattr(request, "grant_type", None) in _PLAYER_GRANTS
+    return True
+
+
+def _saves_player_token(request: Any) -> bool:
+    """Whether the token being saved is for a player: a player grant, or
+    any token with an Account."""
+    return (
+        getattr(request, "grant_type", None) in _PLAYER_GRANTS
+        or getattr(request, "user", None) is not None
+    )
+
+
+def _is_confidential(client: Any) -> bool:
+    application = _application(client)
+    return application is not None and application.client_type == _CONFIDENTIAL
+
+
+# The columns a token save reads again under the row's share lock.
+_REREAD_COLUMNS = (
+    "client_secret",
+    "previous_client_secret",
+    "previous_client_secret_expires_at",
+    "approved_at",
+    "suspended_at",
+    "revoked_at",
+    "client_type",
+    "linking_approved_at",
+)
+
+
+def _stored(application: "PartnerApplication") -> "PartnerApplication | None":
+    """A copy of ``application`` with ``_REREAD_COLUMNS`` as stored now,
+    read under ``FOR KEY SHARE``; None when the row is gone. Call inside
+    the token's save transaction. Django has no share modes, so this is
+    raw SQL, as in ``apps.accounts.locks.hold_active_account``."""
+    table = connection.ops.quote_name(application._meta.db_table)
+    columns = ", ".join(connection.ops.quote_name(c) for c in _REREAD_COLUMNS)
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT client_secret, previous_client_secret, "
-            "previous_client_secret_expires_at "
-            f"FROM {table} WHERE id = %s FOR KEY SHARE",
-            [application_id],
+            f"SELECT {columns} FROM {table} WHERE id = %s FOR KEY SHARE",
+            [application.pk],
         )
         row = cursor.fetchone()
     if row is None:
-        return False
-    current, previous, expires = row
-    if matched == current:
+        return None
+    current = copy.copy(application)
+    for column, value in zip(_REREAD_COLUMNS, row, strict=True):
+        setattr(current, column, value)
+    return current
+
+
+def _still_matches(stored: "PartnerApplication", matched: str) -> bool:
+    """Whether ``matched`` is still the stored client secret, or the
+    stored previous secret with its overlap not ended."""
+    if matched == stored.client_secret:
         return True
+    expires = stored.previous_client_secret_expires_at
     return (
-        bool(previous)
-        and matched == previous
+        bool(stored.previous_client_secret)
+        and matched == stored.previous_client_secret
         and expires is not None
         and expires > timezone.now()
     )
@@ -154,7 +283,30 @@ class PartnerOAuth2Validator(OAuth2Validator):
             authenticated: bool = super().authenticate_client(request, *args, **kwargs)
         finally:
             _authenticating.reset(token)
-        return authenticated
+        # Public clients are refused, with or without a secret (#75).
+        return authenticated and _is_confidential(request.client)
+
+    def client_authentication_required(
+        self, request: Any, *args: Any, **kwargs: Any
+    ) -> bool:
+        """Always: every issued grant authenticates the client with its
+        secret, so a public client never gets a token by its client id
+        alone (#75, owner decision 5)."""
+        return True
+
+    def authenticate_client_id(
+        self, client_id: str, request: Any, *args: Any, **kwargs: Any
+    ) -> bool:
+        """Never: no client is authenticated by its client id alone."""
+        return False
+
+    def validate_client_id(
+        self, client_id: str, request: Any, *args: Any, **kwargs: Any
+    ) -> bool:
+        """At authorize, a confidential Partner Application only: a public
+        client is as unknown as a client id that does not exist (#75)."""
+        loaded: bool = super().validate_client_id(client_id, request, *args, **kwargs)
+        return loaded and _is_confidential(request.client)
 
     def _check_secret(self, provided_secret: Any, stored_secret: Any) -> bool:
         """True for the current secret, or, while its overlap lasts, the
@@ -182,23 +334,47 @@ class PartnerOAuth2Validator(OAuth2Validator):
     ) -> Any:
         """Save the token, after checking the matched secret again (#118).
 
-        Runs in ``save_bearer_token``'s transaction. For a request that
-        authenticated with a secret, the application row is read again
-        ``FOR KEY SHARE`` (it waits for a rotation or revocation holding
-        it ``FOR UPDATE``, not for other token saves), and the hash the
-        request matched must still be the stored client secret, or the
-        stored previous secret with its overlap not ended; otherwise
+        Runs in ``save_bearer_token``'s transaction. A request whose client
+        is not a Partner Application, or that matched no client secret
+        (every issued grant authenticates with one, #75), gets
+        ``ClientNotAuthenticated`` (401 ``invalid_client``) and nothing is
+        stored. Otherwise the application row is read again ``FOR KEY
+        SHARE`` (it waits for a rotation or revocation holding it ``FOR
+        UPDATE``, not for other token saves), and the hash the request
+        matched must still be the stored client secret, or the stored
+        previous secret with its overlap not ended; otherwise
         ``PreviousSecretEnded`` (401 ``invalid_client``) and nothing is
-        stored. A revocation that comes later waits for this commit and
-        then ends the token.
+        stored. The same read rereads the approval: a player's token
+        needs the application to hold linking scopes still
+        (``linking_scopes_for``), any other token needs ``is_approved``;
+        otherwise ``ApplicationNoLongerAllowed`` (401 ``invalid_client``)
+        and nothing is stored. A revocation, suspension, or withdrawal
+        that comes later waits for this commit and then ends the token.
         """
         matched = getattr(request, _MATCHED_HASH, None)
         application = _application(request.client)
-        if matched is not None and (
-            application is None or not _still_matches(application.pk, matched)
-        ):
+        if application is None or matched is None:
+            raise ClientNotAuthenticated(request=request)
+        stored = _stored(application)
+        if stored is None or not _still_matches(stored, matched):
             raise PreviousSecretEnded(request=request)
+        if _saves_player_token(request):
+            if not linking_scopes_for(stored):
+                raise ApplicationNoLongerAllowed(request=request)
+        elif not stored.is_approved:
+            raise ApplicationNoLongerAllowed(request=request)
         return super()._save_bearer_token(token, request, *args, **kwargs)
+
+    def validate_redirect_uri(
+        self, client_id: str, redirect_uri: str, request: Any, *args: Any, **kwargs: Any
+    ) -> bool:
+        """Only the exact string of a registered redirect URI (#75):
+        django-oauth-toolkit's own match folds the scheme's and host's
+        case."""
+        application = _application(request.client)
+        return application is not None and application.redirect_uri_registered(
+            redirect_uri
+        )
 
     def validate_grant_type(
         self,
@@ -214,6 +390,12 @@ class PartnerOAuth2Validator(OAuth2Validator):
         application = _application(request.client)
         if application is None or not application.is_approved:
             return False
+        if grant_type in _PLAYER_GRANTS:
+            # The Log in with OPEN approval is the gate (#75), not the
+            # grant type the application was registered for: registration
+            # makes every application a client credentials one, and a
+            # moderator approves linking separately.
+            return _player_client(application)
         allowed: bool = super().validate_grant_type(
             client_id, grant_type, client, request, *args, **kwargs
         )
@@ -245,14 +427,138 @@ class PartnerOAuth2Validator(OAuth2Validator):
         *args: Any,
         **kwargs: Any,
     ) -> bool:
-        """True when at least one scope is named, none twice, and all are held."""
+        """True when at least one scope is named, none twice, and all are
+        held: linking scopes for an authorization request (#75), the Scope
+        Set's otherwise."""
         requested = list(scopes or [])
         if not requested or len(set(requested)) != len(requested):
             return False
-        held = scopes_for(
-            _application(client if client is not None else request.client)
+        application = _application(client if client is not None else request.client)
+        held = (
+            linking_scopes_for(application)
+            if _for_player(request)
+            else scopes_for(application)
         )
         return all(scope in held for scope in requested)
+
+    def validate_response_type(
+        self,
+        client_id: str,
+        response_type: str,
+        client: Any,
+        request: Any,
+        *args: Any,
+        **kwargs: Any,
+    ) -> bool:
+        """``code`` only, and only for an application that may hold tokens
+        for players (#75). Never an implicit or hybrid response type."""
+        return response_type == "code" and _player_client(_application(client))
+
+    def validate_code(
+        self,
+        client_id: str,
+        code: str,
+        client: Any,
+        request: Any,
+        *args: Any,
+        **kwargs: Any,
+    ) -> bool:
+        """django-oauth-toolkit's check (the code exists for this client and
+        has not expired), and OPEN's (#75): an S256 PKCE challenge, an
+        active Account, and scopes, each named once, that are linking
+        scopes the application holds now.
+
+        Locks parents first: the code's Account ``FOR KEY SHARE``
+        (``hold_active_account``), then its application ``FOR KEY
+        SHARE``, then the code's row ``FOR UPDATE``, all until the token
+        view's transaction ends. Account deletion locks the Account ``FOR
+        UPDATE`` before it deletes the Account's grants and tokens (and
+        only then its own applications); a withdrawal, suspension, or
+        revocation locks the application ``FOR UPDATE`` before it deletes
+        the application's grants. Either way this waits at its first
+        parent lock, so neither deadlocks with it. A second
+        exchange of the same code waits on the row, then finds it deleted.
+        """
+        application = _application(client)
+        grants = get_grant_model().objects.filter(code=code, application=client)
+        account_id = grants.values_list("user_id", flat=True).first()
+        if application is None or account_id is None:
+            return False
+        if not hold_active_account(account_id) or _stored(application) is None:
+            return False
+        grant = grants.select_for_update(of=("self",)).select_related("user").first()
+        if grant is None or grant.user_id != account_id:
+            return False
+        if not super().validate_code(client_id, code, client, request, *args, **kwargs):
+            return False
+        if grant.code_challenge_method != _PKCE_METHOD or not grant.code_challenge:
+            return False
+        if grant.user is None or not grant.user.is_active:
+            return False
+        scopes = grant.scope.split()
+        held = linking_scopes_for(_application(client))
+        return (
+            bool(scopes)
+            and len(set(scopes)) == len(scopes)
+            and all(scope in held for scope in scopes)
+        )
+
+    def confirm_redirect_uri(
+        self,
+        client_id: str,
+        code: str,
+        redirect_uri: str,
+        client: Any,
+        *args: Any,
+        **kwargs: Any,
+    ) -> bool:
+        """The token request's redirect URI must be the code's stored one,
+        as the exact string (#75)."""
+        stored = (
+            get_grant_model()
+            .objects.filter(code=code, application=client)
+            .values_list("redirect_uri", flat=True)
+            .first()
+        )
+        return stored is not None and redirect_uri == stored
+
+    def validate_refresh_token(
+        self,
+        refresh_token: str,
+        client: Any,
+        request: Any,
+        *args: Any,
+        **kwargs: Any,
+    ) -> bool:
+        """django-oauth-toolkit's check (rotation and reuse detection
+        included), and an Account that is still active (#75).
+
+        Then locks parents first, as ``validate_code`` does: the token's
+        Account ``FOR KEY SHARE`` (``hold_active_account``, whose answer
+        is the active check), then its application ``FOR KEY SHARE``,
+        before django-oauth-toolkit locks the token rows ``FOR UPDATE``
+        when it saves. Account deletion locks the Account first and then
+        deletes its tokens, so the two never deadlock.
+        """
+        valid: bool = super().validate_refresh_token(
+            refresh_token, client, request, *args, **kwargs
+        )
+        if not valid:
+            return False
+        account = getattr(request, "user", None)
+        if account is not None and not hold_active_account(account.pk):
+            return False
+        application = _application(client if client is not None else request.client)
+        return application is None or _stored(application) is not None
+
+    def get_default_redirect_uri(
+        self, client_id: str, request: Any, *args: Any, **kwargs: Any
+    ) -> None:
+        """None: a redirect URI is never filled in for the client (#75).
+        The authorize view refuses a request without one, so the token
+        request must name it too (RFC 6749, section 4.1.3); oauthlib then
+        answers ``invalid_request`` and nothing is stored."""
+        return None
 
     def get_default_scopes(
         self, client_id: str, request: Any, *args: Any, **kwargs: Any
@@ -262,7 +568,9 @@ class PartnerOAuth2Validator(OAuth2Validator):
     def get_original_scopes(
         self, refresh_token: str, request: Any, *args: Any, **kwargs: Any
     ) -> list[str]:
-        """The refreshed token's scopes that the application still holds.
+        """The refreshed token's scopes that the application still holds:
+        the linking scopes for a player's token (#75), the Scope Set's
+        otherwise.
 
         Raises ``InvalidScopeError`` (400 ``invalid_scope``) when it holds
         none of them, or when the request names a scope twice, before
@@ -275,7 +583,13 @@ class PartnerOAuth2Validator(OAuth2Validator):
             raise InvalidScopeError(request=request)
         original = super().get_original_scopes(refresh_token, request, *args, **kwargs)
         names = original.split() if isinstance(original, str) else list(original)
-        held = scopes_for(_application(request.client))
+        application = _application(request.client)
+        instance = getattr(request, "refresh_token_instance", None)
+        held = (
+            linking_scopes_for(application)
+            if getattr(instance, "user_id", None) is not None
+            else scopes_for(application)
+        )
         kept = [scope for scope in names if scope in held]
         if not kept:
             raise InvalidScopeError(request=request)

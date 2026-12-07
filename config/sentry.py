@@ -198,7 +198,8 @@ _MAX_TEXT: Final = 16384
 
 
 def scrub_text(text: str) -> str:
-    """Replace emails, tokens, named secrets, and IP addresses in text."""
+    """Replace emails, tokens, named secrets, IP addresses, and Log in
+    with OPEN consent handles in text."""
     if len(text) > _MAX_TEXT:
         text = text[:_MAX_TEXT] + " [truncated]"
     # Emails first: an address on an IP host goes whole. IPv4 before
@@ -211,6 +212,7 @@ def scrub_text(text: str) -> str:
     text = _DETAIL.sub(f"DETAIL: {FILTERED}", text)
     text = _INPUT_VALUE.sub(f"input_value={FILTERED}", text)
     text = _KEY_DETAIL.sub(lambda match: f"{match.group(1)}=({FILTERED})", text)
+    text = without_link_handle(text)
     return _IPV6.sub(_ipv6, text)
 
 
@@ -254,12 +256,25 @@ def _scrub(value: Any) -> Any:
     return f"<{type(value).__name__}>"
 
 
+# The consent handle in a Log in with OPEN consent path (#75): a bearer
+# value for its Account's pending request while it lives.
+_LINK_HANDLE: Final = re.compile(r"(/me/link-requests/)[^/?#\s\"]+")
+
+
+def without_link_handle(text: str) -> str:
+    """``text`` with the handle of every consent path
+    (``/api/v1/me/link-requests/<handle>``) replaced."""
+    return _LINK_HANDLE.sub(lambda match: f"{match.group(1)}{FILTERED}", text)
+
+
 def _without_query(url: str) -> str:
     try:
         parts = urlsplit(url)
     except ValueError:
         return FILTERED
-    return f"{parts.scheme}://{parts.netloc}{parts.path}" if parts.scheme else url
+    if not parts.scheme:
+        return without_link_handle(url)
+    return without_link_handle(f"{parts.scheme}://{parts.netloc}{parts.path}")
 
 
 def _origin(url: str) -> str:
@@ -329,6 +344,8 @@ def _span_attribute(
         if str(attributes.get("sentry.op") or "").startswith("http.client"):
             return True, _origin(value)
         return True, _without_query(value)
+    if key == "url.path" and isinstance(value, str):
+        return True, without_link_handle(value)
     return True, _scrub(value)
 
 

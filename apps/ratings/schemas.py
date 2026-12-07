@@ -413,8 +413,10 @@ _LOOKUP_PLAYER = (
     "total, repeats counted. Any case, spaces, and hyphens are accepted."
 )
 _LOOKUP_PLATFORM_PLAYER_ID = (
-    "Your own platform player IDs, linked to OPEN players by the organizer "
-    f"you name in `organizer`. Up to {PARTNER_RATINGS_MAX} `player` and "
+    "Your own platform player IDs, linked to OPEN players by the players "
+    "through Log in with OPEN, or by the organizer you name in `organizer` "
+    "(a link a player's own replaced never counts). Up to "
+    f"{PARTNER_RATINGS_MAX} `player` and "
     "`platform_player_id` values in total, repeats counted."
 )
 _LOOKUP_ORGANIZER = (

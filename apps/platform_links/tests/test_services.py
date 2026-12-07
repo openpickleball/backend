@@ -660,8 +660,9 @@ def test_an_oauth_linked_link_fits_the_model_and_stays_out_of_organizer_paths(
     setup: Setup,
 ) -> None:
     """#75 reuses the model: a player's own link has no Organizer. No
-    Organizer lists, confirms, removes, or resolves it; the export lists
-    it and Account deletion deletes it."""
+    Organizer lists, confirms, or removes it, but it resolves for every
+    Organizer (the player's own link wins, owner's decision on #75); the
+    export lists it and Account deletion deletes it."""
     link = PlatformPlayerLink.objects.create(
         application=setup.application,
         platform_player_id=PLATFORM_ID,
@@ -673,7 +674,7 @@ def test_an_oauth_linked_link_fits_the_model_and_stays_out_of_organizer_paths(
     )
 
     assert services.list_links(setup.member, setup.organizer.pk) == []
-    assert _resolve(setup) is None
+    assert _resolve(setup) == setup.player
     with pytest.raises(services.NotFound):
         services.remove_link(
             setup.member,

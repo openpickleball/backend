@@ -15,7 +15,8 @@ two values computed in SQL:
 
 A Player is named by OPEN Code only when ``shared_with_partners`` allows
 it, and by the application's own platform player ID only when that also
-holds and the Organizer of the match's Event has a confirmed link.
+holds and the player linked the ID through Log in with OPEN (#75) or the
+Organizer of the match's Event has a confirmed, unsuperseded link.
 No rating, name, or birth date is ever shown. A page of matches reads
 every platform ID with one ``shared_platform_player_ids_by_organizer``
 query, keyed by Organizer and Player, whatever its matches, players, and

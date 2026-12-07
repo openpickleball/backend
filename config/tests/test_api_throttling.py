@@ -37,6 +37,7 @@ from apps.clubs.api import OrganizerInviteThrottle, OrganizerReportThrottle
 from apps.clubs.club_api import ClubInviteThrottle
 from apps.exports.api import DataExportThrottle
 from apps.partners.auth import PartnerAuth
+from apps.partners.linking_api import browser_auth
 from apps.partners.scopes import Scope
 from apps.players.api import SearchThrottle
 from apps.ratings.api import RankingThrottle
@@ -67,6 +68,13 @@ OWN_THROTTLE_OPERATIONS = {
     "list_rankings",
     "upload_my_player_picture",
     "report_player_picture",
+}
+# Signed in by the browser session only (Log in with OPEN consent, #75):
+# the app client's session token must not answer a link request.
+BROWSER_ONLY_OPERATIONS = {
+    "get_link_request",
+    "approve_link_request",
+    "deny_link_request",
 }
 THROTTLED = {"code": "throttled", "message": "Too many requests.", "errors": []}
 
@@ -121,9 +129,13 @@ def test_every_signed_in_operation_shares_the_account_throttle() -> None:
             or _is_partner(operation)
         ):
             continue
-        expected = (
-            account_auth_unheld if operation_id in UNHELD_OPERATIONS else account_auth
-        )
+        expected: list[object]
+        if operation_id in BROWSER_ONLY_OPERATIONS:
+            expected = list(browser_auth)
+        elif operation_id in UNHELD_OPERATIONS:
+            expected = list(account_auth_unheld)
+        else:
+            expected = list(account_auth)
         assert operation.auth_callbacks == expected, operation_id
         assert operation.throttle_objects == [account_throttle], operation_id
         assert operation.throttle_objects[0] is account_throttle, operation_id

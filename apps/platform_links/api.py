@@ -1,10 +1,11 @@
-"""The Organizer's interim platform player ID links (#82), on
+"""The Organizer's platform player ID links (#82), on
 ``organizer_router``, mounted at /api/v1/organizer/.
 
 A member of a verified Organizer links a Partner Application's own player
 ID to an OPEN Player, for an application that Organizer owns or granted,
-then confirms the link. Only a confirmed link resolves a platform player
-ID in a submission from that application for that Organizer's Events
+then confirms the link. Only a confirmed link that no player's own Log
+in with OPEN link (#75) superseded resolves a platform player ID in a
+submission from that application for that Organizer's Events
 (``apps.platform_links.services``; ADR 0083 records the decisions).
 A member removes a link at any time. A Partner Application can do none
 of this.
@@ -77,6 +78,7 @@ def _out(view: services.LinkView) -> PlatformPlayerLinkOut:
         confirmed=view.confirmed_at is not None,
         confirmed_at=view.confirmed_at,
         created_at=view.created_at,
+        superseded=view.superseded_at is not None,
     )
 
 
@@ -88,6 +90,7 @@ def _view(link: services.PlatformPlayerLink) -> services.LinkView:
         source=link.source,
         confirmed_at=link.confirmed_at,
         created_at=link.created_at,
+        superseded_at=link.superseded_at,
     )
 
 
@@ -172,7 +175,9 @@ def confirm_platform_player_link(
     payload: PlatformPlayerLinkConfirmIn,
 ) -> PlatformPlayerLinkOut:
     """Confirm the Organizer's link for the application and Player, so it
-    resolves in submissions for the Organizer's Events.
+    resolves in submissions for the Organizer's Events. A superseded link
+    (the player linked that ID to their own Account through Log in with
+    OPEN) never resolves, confirmed or not.
 
     The body names the platform player ID you checked: a link with
     another ID gets 404, so a link removed and made again meanwhile is

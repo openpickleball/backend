@@ -33,8 +33,8 @@ to twice a limit across a window edge. Accepted.
   unverified until the deploy-time check on #61 passes. The one public
   operation is the rating status (ADR 0069); no public operation may go
   live until that check passes.
-  The OAuth token and revoke endpoints' throttle (``apps.partners.views``,
-  ADR 0068) already keys on ``client_ip_bucket``, so it relies on the
+  The OAuth token, revoke, and authorize endpoints' throttle
+  (``apps.partners.views``, ADR 0068) already keys on ``client_ip_bucket``, so it relies on the
   same unverified header trust.
 - ``PartnerThrottle`` keys a partner operation's request by its Partner
   Application's primary key (``request.auth.application_id``, #119), so

@@ -1,6 +1,7 @@
 # 0068. Client credentials tokens: scopes, Scope Sets, and lifetimes
 
 - Status: Proposed
+- Amended by: [ADR 0115](0115-log-in-with-open.md) (#75: the authorization code and refresh token grants, for applications with the Log in with OPEN approval)
 - Date: 2026-11-28
 
 ## Context

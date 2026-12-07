@@ -1824,6 +1824,19 @@
           "source": {
             "title": "Source",
             "type": "string"
+          },
+          "superseded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the player's own link for the same platform player ID replaced this Organizer's link (#75); it then no longer counts.",
+            "title": "Superseded At"
           }
         },
         "required": [
@@ -1832,7 +1845,8 @@
           "source",
           "organizer",
           "confirmed_at",
-          "created_at"
+          "created_at",
+          "superseded_at"
         ],
         "title": "ExportPlatformPlayerLinkOut",
         "type": "object"
@@ -2918,6 +2932,113 @@
         "type": "object"
       },
       "JsonValue": {},
+      "LinkOwnerOut": {
+        "description": "Who owns the application: an Organizer, by OPEN Code and name, or\na platform (both null).",
+        "properties": {
+          "kind": {
+            "enum": [
+              "organizer",
+              "platform"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "organizer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organizer"
+          }
+        },
+        "required": [
+          "kind",
+          "organizer",
+          "name"
+        ],
+        "title": "LinkOwnerOut",
+        "type": "object"
+      },
+      "LinkRedirectOut": {
+        "description": "Where to send the browser: the application's redirect URI with the\nauthorization code or an OAuth error, the ``state``, and ``iss``.",
+        "properties": {
+          "redirect_to": {
+            "title": "Redirect To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_to"
+        ],
+        "title": "LinkRedirectOut",
+        "type": "object"
+      },
+      "LinkRequestOut": {
+        "description": "A pending Log in with OPEN request, as the consent page shows it.",
+        "properties": {
+          "application": {
+            "title": "Application",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/LinkOwnerOut"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/LinkScopeOut"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "application",
+          "owner",
+          "scopes",
+          "expires_at"
+        ],
+        "title": "LinkRequestOut",
+        "type": "object"
+      },
+      "LinkScopeOut": {
+        "description": "One scope the application asks for, with what it lets it see.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "description"
+        ],
+        "title": "LinkScopeOut",
+        "type": "object"
+      },
       "LinkSource": {
         "description": "How a link was made.",
         "enum": [
@@ -2926,6 +3047,27 @@
         ],
         "title": "LinkSource",
         "type": "string"
+      },
+      "LinkedPlayerOut": {
+        "description": "The player who linked their OPEN account to your application.",
+        "properties": {
+          "player": {
+            "description": "The player's OPEN Code.",
+            "title": "Player",
+            "type": "string"
+          },
+          "profile_url": {
+            "description": "The player's public profile page.",
+            "title": "Profile Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player",
+          "profile_url"
+        ],
+        "title": "LinkedPlayerOut",
+        "type": "object"
       },
       "LiveOut": {
         "properties": {
@@ -4978,7 +5120,7 @@
       },
       "PartnerApplicationRegisterIn": {
         "additionalProperties": false,
-        "description": "A new Partner Application, owned by the signed-in Account.\n\n- ``name``: 1 to 255 characters after trimming, no control characters.\n  Shown to OPEN staff and to you.\n- ``purpose``: what the application is for, 1 to 1000 characters,\n  line breaks and tabs allowed. Moderators read it.\n- ``requested_scope_set``: ``read_only`` or ``submitter``. Approval\n  grants it or a narrower one.\n- ``security_contact_email``: where OPEN writes about a security\n  problem with the application.\n- ``redirect_uris``: optional, up to 10 https links with no fragment.\n  Tokens are issued with client credentials, which need none.\n- ``organizer``: optional, the OPEN Code of a verified Organizer you\n  are an admin of, which then owns the application. Without one the\n  application is a platform, which acts only for Organizers that\n  grant it, and needs two moderators to approve it.\n- ``sharing_rules_accepted``: must be ``true``: you accept OPEN's\n  partner sharing rules (no players aged 13 to 17, none whose data\n  was removed).",
+        "description": "A new Partner Application, owned by the signed-in Account.\n\n- ``name``: 1 to 255 characters after trimming, no control characters.\n  Shown to OPEN staff and to you.\n- ``purpose``: what the application is for, 1 to 1000 characters,\n  line breaks and tabs allowed. Moderators read it.\n- ``requested_scope_set``: ``read_only`` or ``submitter``. Approval\n  grants it or a narrower one.\n- ``security_contact_email``: where OPEN writes about a security\n  problem with the application.\n- ``redirect_uris``: optional, up to 10 https links with no fragment.\n  Client credentials need none. Log in with OPEN needs at least one\n  at its approval, every one https, and sends the player's browser\n  only to one of them, matched as the exact string.\n- ``organizer``: optional, the OPEN Code of a verified Organizer you\n  are an admin of, which then owns the application. Without one the\n  application is a platform, which acts only for Organizers that\n  grant it, and needs two moderators to approve it.\n- ``sharing_rules_accepted``: must be ``true``: you accept OPEN's\n  partner sharing rules (no players aged 13 to 17, none whose data\n  was removed).",
         "properties": {
           "name": {
             "maxLength": 255,
@@ -5639,7 +5781,7 @@
             "title": "Organizer"
           },
           "platform_player_id": {
-            "description": "Your own platform player IDs, linked to OPEN players by the organizer you name in `organizer`. Up to 100 `player` and `platform_player_id` values in total, repeats counted.",
+            "description": "Your own platform player IDs, linked to OPEN players by the players through Log in with OPEN, or by the organizer you name in `organizer` (a link a player's own replaced never counts). Up to 100 `player` and `platform_player_id` values in total, repeats counted.",
             "items": {
               "maxLength": 128,
               "minLength": 1,
@@ -5767,6 +5909,42 @@
         "title": "PictureReportReason",
         "type": "string"
       },
+      "PlatformLinkIn": {
+        "description": "Your application's own player ID for the linked player.",
+        "properties": {
+          "platform_player_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Platform Player Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform_player_id"
+        ],
+        "title": "PlatformLinkIn",
+        "type": "object"
+      },
+      "PlatformLinkOut": {
+        "description": "The link: the player's OPEN Code and your own ID for them.",
+        "properties": {
+          "platform_player_id": {
+            "title": "Platform Player Id",
+            "type": "string"
+          },
+          "player": {
+            "description": "The player's OPEN Code.",
+            "title": "Player",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player",
+          "platform_player_id"
+        ],
+        "title": "PlatformLinkOut",
+        "type": "object"
+      },
       "PlatformPlayerLinkConfirmIn": {
         "description": "Names one of the Organizer's links to confirm: the application's\n``client_id`` and the platform player ID the member checked. The\nPlayer is in the path. A link with another ID is not confirmed.",
         "properties": {
@@ -5820,7 +5998,7 @@
         "type": "object"
       },
       "PlatformPlayerLinkOut": {
-        "description": "One of the Organizer's links. It counts for a submission only once\n``confirmed`` is true.",
+        "description": "One of the Organizer's links. It counts for a submission only once\n``confirmed`` is true, and only while ``superseded`` is false.",
         "properties": {
           "application": {
             "description": "The application's client_id.",
@@ -5859,6 +6037,11 @@
           },
           "source": {
             "$ref": "#/components/schemas/LinkSource"
+          },
+          "superseded": {
+            "description": "True once the player linked this platform player ID to their own OPEN account through Log in with OPEN and it names another player. The link is kept for review but no longer counts.",
+            "title": "Superseded",
+            "type": "boolean"
           }
         },
         "required": [
@@ -5868,7 +6051,8 @@
           "source",
           "confirmed",
           "confirmed_at",
-          "created_at"
+          "created_at",
+          "superseded"
         ],
         "title": "PlatformPlayerLinkOut",
         "type": "object"
@@ -6205,7 +6389,7 @@
         "type": "object"
       },
       "PlayerRefIn": {
-        "description": "One player: exactly one of an OPEN player code (``code``) or the\nplatform's own player ID (``platform_player_id``). A platform ID finds\na player only through a confirmed mapping (#82); a name never finds or\ncreates a player (decision F5).",
+        "description": "One player: exactly one of an OPEN player code (``code``) or the\nplatform's own player ID (``platform_player_id``). A platform ID finds\na player only through the player's own Log in with OPEN link (#75) or\nan Organizer's confirmed link that it has not superseded (#82); a name\nnever finds or creates a player (decision F5).",
         "properties": {
           "code": {
             "anyOf": [
@@ -6236,7 +6420,7 @@
         "type": "object"
       },
       "PlayerRefOut": {
-        "description": "A player in a submitted match.\n\n``code`` is the player's OPEN Code, null when the player is hidden:\naged 13 to 17, with birth year and month removed, or with an inactive\nAccount (``apps.players.sharing.shared_with_partners``, #32).\n``platform_player_id`` is the application's own ID for the player when\nit has a confirmed link (#82) and may be shared\n(``shared_platform_player_ids``), else null.",
+        "description": "A player in a submitted match.\n\n``code`` is the player's OPEN Code, null when the player is hidden:\naged 13 to 17, with birth year and month removed, or with an inactive\nAccount (``apps.players.sharing.shared_with_partners``, #32).\n``platform_player_id`` is the application's own ID for the player when\nit has the player's own link (#75) or a confirmed, unsuperseded link\nof the Event's Organizer (#82), and may be shared\n(``shared_platform_player_ids``), else null.",
         "properties": {
           "code": {
             "anyOf": [
@@ -10560,6 +10744,91 @@
         ]
       }
     },
+    "/api/v1/me": {
+      "get": {
+        "description": "The player who linked their OPEN account to your application\nthrough Log in with OPEN: their OPEN Code and public profile URL, and\nnothing else. Needs a token the player issued, with `profile:read`.",
+        "operationId": "get_linked_player",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkedPlayerOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `player_token_required`: the access token was not issued for a player through Log in with OPEN (a client credentials token), or OPEN does not share that player with partners. It never says which. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "profile:read"
+            ]
+          }
+        ],
+        "summary": "Get Linked Player",
+        "tags": [
+          "log in with open"
+        ]
+      }
+    },
     "/api/v1/me/export": {
       "post": {
         "description": "Ask for a copy of your data.\n\nReauthenticate first, through allauth's `auth/reauthenticate` (your\npassword) or `auth/2fa/reauthenticate` (a two-factor code); without a\nrecent one you get 403 with code `reauthentication_required`. A new\nrequest replaces any earlier export. Once the export is built, an\nemail to your login address links to the web app's download page,\nwhich calls `download_data_export` with the key. The link works once\nand lasts 24 hours. Limited per Account to a few requests a day; past\nthat the answer is 429 with a Retry-After header; a request without a\nrecent reauthentication counts against the Account's general limits\ninstead. 404 when the Account was deleted while the request ran.",
@@ -10737,6 +11006,312 @@
         "summary": "Download Data Export",
         "tags": [
           "data export"
+        ]
+      }
+    },
+    "/api/v1/me/link-requests/{handle}": {
+      "get": {
+        "description": "A pending Log in with OPEN request of yours, by its handle: the\napplication, its owner, and the scopes it asks for. Another Account's,\nan expired, or an unknown handle is a 404.",
+        "operationId": "get_link_request",
+        "parameters": [
+          {
+            "description": "The consent handle from the consent page's URL.",
+            "in": "path",
+            "name": "handle",
+            "required": true,
+            "schema": {
+              "description": "The consent handle from the consent page's URL.",
+              "maxLength": 43,
+              "minLength": 43,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Handle",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkRequestOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Link Request",
+        "tags": [
+          "log in with open"
+        ]
+      }
+    },
+    "/api/v1/me/link-requests/{handle}/approve": {
+      "post": {
+        "description": "Approve a pending Log in with OPEN request of yours. Returns the URL\nto send the browser to, with the authorization code. A player under\n18, or without a Player, gets 403 ``link_not_allowed`` and may deny\ninstead. Works once; then, or for another Account's, an expired, or\nan unknown handle, a 404.",
+        "operationId": "approve_link_request",
+        "parameters": [
+          {
+            "description": "The consent handle from the consent page's URL.",
+            "in": "path",
+            "name": "handle",
+            "required": true,
+            "schema": {
+              "description": "The consent handle from the consent page's URL.",
+              "maxLength": 43,
+              "minLength": 43,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Handle",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkRedirectOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Approve Link Request",
+        "tags": [
+          "log in with open"
+        ]
+      }
+    },
+    "/api/v1/me/link-requests/{handle}/deny": {
+      "post": {
+        "description": "Deny a pending Log in with OPEN request of yours. Returns the URL to\nsend the browser to, with ``error=access_denied``. Works once; then,\nor for another Account's, an expired, or an unknown handle, a 404.",
+        "operationId": "deny_link_request",
+        "parameters": [
+          {
+            "description": "The consent handle from the consent page's URL.",
+            "in": "path",
+            "name": "handle",
+            "required": true,
+            "schema": {
+              "description": "The consent handle from the consent page's URL.",
+              "maxLength": 43,
+              "minLength": 43,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Handle",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkRedirectOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Deny Link Request",
+        "tags": [
+          "log in with open"
         ]
       }
     },
@@ -11662,7 +12237,7 @@
         ]
       },
       "post": {
-        "description": "Register a Partner Application that you own.\n\nYour login address must be verified (403 otherwise). The application\nis a confidential client that gets tokens with client credentials. It\nstarts unapproved, in the sandbox: it gets no token until an OPEN\nmoderator approves it, after you ask for production access with\n`request_partner_production_access`. The answer holds the client\nsecret, once: store it now, since OPEN keeps only its hash and never\nshows it again. Sent with Cache-Control: no-store. Naming an\n`organizer` needs two-factor authentication (403 `mfa_required`) and a\nrecent two-factor step (403 `reauthentication_required`), checked\nbefore the Organizer is looked up; its other admins get an email that\nan application was registered for it. 409 when you\nalready own as many applications that are not revoked as an Account\nmay register (5 by default).",
+        "description": "Register a Partner Application that you own.\n\nYour login address must be verified (403 otherwise). The application\nis a confidential client that gets tokens with client credentials,\nand, once separately approved for Log in with OPEN, tokens for\nplayers who approve it, sent to one of its `redirect_uris` (at least\none, all https, needed for that approval). It\nstarts unapproved, in the sandbox: it gets no token until an OPEN\nmoderator approves it, after you ask for production access with\n`request_partner_production_access`. The answer holds the client\nsecret, once: store it now, since OPEN keeps only its hash and never\nshows it again. Sent with Cache-Control: no-store. Naming an\n`organizer` needs two-factor authentication (403 `mfa_required`) and a\nrecent two-factor step (403 `reauthentication_required`), checked\nbefore the Organizer is looked up; its other admins get an email that\nan application was registered for it. 409 when you\nalready own as many applications that are not revoked as an Account\nmay register (5 by default).",
         "operationId": "register_partner_application",
         "parameters": [],
         "requestBody": {
@@ -12231,6 +12806,134 @@
         "summary": "Request Partner Production Access",
         "tags": [
           "partner applications"
+        ]
+      }
+    },
+    "/api/v1/me/platform-link": {
+      "put": {
+        "description": "Link your own player ID to the player who linked their OPEN account\nto your application, with the token they issued (`profile:read`).\nSend it after the token exchange, from your server.\n\n201 when the link is made, 200 when this player already has it. A\nplayer has one ID per application, and an ID names one player: 409\n`platform_link_taken` for another ID for this player, or an ID\nanother player linked; nothing changes then. The player's own link\nreplaces an organizer's link for the same ID to another player in\nyour match submissions and rating lookups, for every organizer.",
+        "operationId": "set_platform_link",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformLinkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformLinkOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformLinkOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `player_token_required`: the access token was not issued for a player through Log in with OPEN (a client credentials token), or OPEN does not share that player with partners. It never says which. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `platform_link_taken`: the player already links another platform player ID for your application, or another player links this one.",
+            "x-error-codes": [
+              "platform_link_taken"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "profile:read"
+            ]
+          }
+        ],
+        "summary": "Set Platform Link",
+        "tags": [
+          "log in with open"
         ]
       }
     },
@@ -15074,7 +15777,7 @@
     },
     "/api/v1/organizer/organizers/{code}/platform-player-links/{player}/confirm": {
       "post": {
-        "description": "Confirm the Organizer's link for the application and Player, so it\nresolves in submissions for the Organizer's Events.\n\nThe body names the platform player ID you checked: a link with\nanother ID gets 404, so a link removed and made again meanwhile is\nnever confirmed by mistake. By the same rule as create. Confirming a\nconfirmed link changes nothing. A two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again,\nthen retry.",
+        "description": "Confirm the Organizer's link for the application and Player, so it\nresolves in submissions for the Organizer's Events. A superseded link\n(the player linked that ID to their own Account through Log in with\nOPEN) never resolves, confirmed or not.\n\nThe body names the platform player ID you checked: a link with\nanother ID gets 404, so a link removed and made again meanwhile is\nnever confirmed by mistake. By the same rule as create. Confirming a\nconfirmed link changes nothing. A two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again,\nthen retry.",
         "operationId": "confirm_platform_player_link",
         "parameters": [
           {
@@ -17181,7 +17884,7 @@
             }
           },
           {
-            "description": "One of your own platform player IDs, linked to an OPEN player by the organizer you name in `organizer`. Repeat it to look up several players: up to 100 `player` and `platform_player_id` values in total, repeats counted.",
+            "description": "One of your own platform player IDs, linked to an OPEN player by the player through Log in with OPEN, or by the organizer you name in `organizer` (a link the player's own replaced never counts). Repeat it to look up several players: up to 100 `player` and `platform_player_id` values in total, repeats counted.",
             "in": "query",
             "name": "platform_player_id",
             "required": false,
@@ -17199,7 +17902,7 @@
                   "type": "null"
                 }
               ],
-              "description": "One of your own platform player IDs, linked to an OPEN player by the organizer you name in `organizer`. Repeat it to look up several players: up to 100 `player` and `platform_player_id` values in total, repeats counted.",
+              "description": "One of your own platform player IDs, linked to an OPEN player by the player through Log in with OPEN, or by the organizer you name in `organizer` (a link the player's own replaced never counts). Repeat it to look up several players: up to 100 `player` and `platform_player_id` values in total, repeats counted.",
               "title": "Platform Player Id"
             }
           },

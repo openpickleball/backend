@@ -51,6 +51,7 @@ class ConflictCode(StrEnum):
     EVENT_NOT_SAVED = "event_not_saved"
     PUSH_OFF = "push_off"
     LINK_EXISTS = "link_exists"
+    PLATFORM_LINK_TAKEN = "platform_link_taken"
     APPLICATION_REVOKED = "application_revoked"
     APPLICATION_SUSPENDED = "application_suspended"
     SCOPE_SET_HELD = "scope_set_held"
@@ -102,6 +103,10 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
     ConflictCode.LINK_EXISTS: (
         "the Organizer already links this platform player ID or this Player "
         "for the application."
+    ),
+    ConflictCode.PLATFORM_LINK_TAKEN: (
+        "the player already links another platform player ID for your "
+        "application, or another player links this one."
     ),
     ConflictCode.APPLICATION_REVOKED: "the application is revoked.",
     ConflictCode.APPLICATION_SUSPENDED: "the application is suspended.",

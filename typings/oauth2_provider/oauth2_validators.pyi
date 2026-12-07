@@ -1,5 +1,5 @@
-# The validator apps.partners.oauth subclasses (issue #28). Only the
-# methods it overrides or calls.
+# The validator apps.partners.oauth subclasses (issues #28 and #75). Only
+# the methods it overrides or calls.
 from typing import Any
 
 def authenticate(request: Any = None, **credentials: Any) -> Any: ...
@@ -43,3 +43,41 @@ class OAuth2Validator:
     def _save_bearer_token(
         self, token: Any, request: Any, *args: Any, **kwargs: Any
     ) -> Any: ...
+    def save_bearer_token(
+        self, token: Any, request: Any, *args: Any, **kwargs: Any
+    ) -> None: ...
+    def client_authentication_required(
+        self, request: Any, *args: Any, **kwargs: Any
+    ) -> bool: ...
+    def authenticate_client_id(
+        self, client_id: str, request: Any, *args: Any, **kwargs: Any
+    ) -> bool: ...
+    def validate_client_id(
+        self, client_id: str, request: Any, *args: Any, **kwargs: Any
+    ) -> bool: ...
+    def validate_response_type(
+        self,
+        client_id: str,
+        response_type: str,
+        client: Any,
+        request: Any,
+        *args: Any,
+        **kwargs: Any,
+    ) -> bool: ...
+    def validate_code(
+        self,
+        client_id: str,
+        code: str,
+        client: Any,
+        request: Any,
+        *args: Any,
+        **kwargs: Any,
+    ) -> bool: ...
+    def validate_refresh_token(
+        self,
+        refresh_token: str,
+        client: Any,
+        request: Any,
+        *args: Any,
+        **kwargs: Any,
+    ) -> bool: ...

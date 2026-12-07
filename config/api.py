@@ -56,7 +56,12 @@ push config (`apps.notifications.api.push_router`) at /api/v1/push/.
 The signed-in Account's own Partner Applications
 (`apps.partners.api.me_router`, #430: registration, its list and one
 application, and the production access request) are at
-/api/v1/me/partner-applications.
+/api/v1/me/partner-applications. The Log in with OPEN consent API
+(`apps.partners.linking_api.link_router`, #75: a pending request, its
+approval, and its denial) is at /api/v1/me/link-requests, signed in by
+the browser session only. The linked player for a platform's Log in with
+OPEN token (`apps.platform_links.player_api.linked_player_router`, #75)
+is at /api/v1/me and /api/v1/me/platform-link, with `PartnerAuth`.
 
 An app may add a second router when some of its operations belong under a
 different prefix. `apps.matches.api.me_router` does this: it holds the
@@ -156,7 +161,9 @@ from apps.notifications.api import me_router as notifications_me_router
 from apps.notifications.api import push_router
 from apps.partners.api import me_router as partners_me_router
 from apps.partners.auth import PartnerAuth
+from apps.partners.linking_api import link_router as partners_link_router
 from apps.platform_links.api import organizer_router as platform_links_router
+from apps.platform_links.player_api import linked_player_router
 from apps.players.api import me_router as players_me_router
 from apps.players.api import router as players_router
 from apps.ratings.api import partner_router as ratings_partner_router
@@ -649,6 +656,7 @@ api.add_router("me/", players_me_router)
 api.add_router("me/", exports_me_router)
 api.add_router("me/", notifications_me_router)
 api.add_router("me/", partners_me_router)
+api.add_router("me/", partners_link_router)
 api.add_router("push/", push_router)
 api.add_router("organizer/", events_router)
 api.add_router("organizer/", matches_organizer_router)
@@ -662,3 +670,6 @@ api.add_router("partner/", ratings_partner_router)
 api.add_router("clubs", club_router)
 # No trailing slash either: the ranking is GET /api/v1/rankings.
 api.add_router("rankings", rankings_router)
+# No trailing slash: the linked player is GET /api/v1/me (#75), and its
+# link PUT /api/v1/me/platform-link.
+api.add_router("me", linked_player_router)

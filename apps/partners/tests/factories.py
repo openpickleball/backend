@@ -13,6 +13,7 @@ from apps.clubs.models import MemberRole
 from apps.clubs.tests.factories import OrganizerFactory, OrganizerMemberFactory
 from apps.partners.models import (
     APPROVAL_FIELDS,
+    LINKING_FIELDS,
     REQUEST_FIELDS,
     OrganizerApplicationGrant,
     PartnerApplication,
@@ -23,6 +24,10 @@ if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
 _faker = Faker()
+
+# The raw client secret of every ``linking_application()``. Made up.
+LINKING_SECRET = "made-up-linking-client-secret-for-tests-only"
+LINKING_REDIRECT_URI = "https://partner.example.com/oauth/callback"
 
 
 class PartnerApplicationFactory(DjangoModelFactory[PartnerApplication]):
@@ -131,3 +136,32 @@ def open_request(application: PartnerApplication) -> PartnerApplication:
     application.production_requested_at = timezone.now()
     application.save(update_fields=list(REQUEST_FIELDS))
     return application
+
+
+def approve_linking(application: PartnerApplication) -> PartnerApplication:
+    """Approve a saved, approved application for Log in with OPEN (#75),
+    for tests only.
+
+    A test-only shortcut that skips the approval service: no actor check,
+    no rules, no Audit Event. It writes ``linking_approved_at`` and
+    ``linking_approved_by`` through ``update_fields``, the only write path
+    the model allows. The application must be approved (a check
+    constraint).
+    """
+    application.linking_approved_at = timezone.now()
+    application.linking_approved_by = UserFactory.create()
+    application.save(update_fields=list(LINKING_FIELDS))
+    return application
+
+
+def linking_application(
+    scope_set: ScopeSet = ScopeSet.SUBMITTER, **kwargs: Any
+) -> PartnerApplication:
+    """A new confidential application, approved with ``scope_set`` and
+    approved for Log in with OPEN through the test shortcuts, with one
+    https redirect URI (``LINKING_REDIRECT_URI``) and the raw client
+    secret ``LINKING_SECRET``. Made-up data only."""
+    kwargs.setdefault("client_secret", LINKING_SECRET)
+    kwargs.setdefault("redirect_uris", LINKING_REDIRECT_URI)
+    kwargs.setdefault("user", UserFactory.create(mfa=True))
+    return approve_linking(approved_application(scope_set, **kwargs))

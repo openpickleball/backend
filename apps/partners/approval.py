@@ -42,7 +42,21 @@ application keeps its current set meanwhile. The sandbox check (#74) is not a co
 Suspension can be undone; revocation is permanent. Both end every token
 of the application at once (``revoke_tokens``), and ``is_approved`` turns
 false, so ``PartnerAuth``, the token endpoint, and
-``apps.matches.permissions`` refuse it.
+``apps.matches.permissions`` refuse it. Revocation also clears the Log in
+with OPEN approval.
+
+Log in with OPEN (#75) needs its own approval (``LINKING_FIELDS``), at the
+same bar as production approval: ``approve_linking`` needs the rules of
+``linking_problem`` (production approval, not suspended or revoked, a
+confidential client, at least one redirect URI and all https, an owner
+Account that is active with MFA, and, for an Organizer-owned application,
+a verified owning Organizer that the owner still administers) and the
+same actor rules. A platform needs two different moderators, as for
+production approval; an Organizer-owned application needs one.
+``withdraw_linking`` clears it and ends every token the application holds
+for a player (``revoke_player_tokens``). Each records one Audit Event
+(``oauth_app.linking_approve`` and ``oauth_app.linking_withdraw``) with
+``before`` and ``after`` holding only the linking fields.
 """
 
 from enum import StrEnum
@@ -69,6 +83,7 @@ from apps.clubs.models import Organizer, OrganizerMember
 from apps.clubs.self_service import _is_admin
 from apps.partners.emails import send_approval_email
 from apps.partners.models import (
+    LINKING_FIELDS,
     REQUEST_FIELDS,
     REVIEW_PERMISSION,
     PartnerApplication,
@@ -88,14 +103,18 @@ __all__ = [
     "NotAllowedToReview",
     "approval_problem",
     "approve_application",
+    "approve_linking",
     "clear_pending_first_approval",
     "is_platform",
+    "linking_problem",
     "reject_application",
     "revoke_application",
+    "revoke_player_tokens",
     "revoke_tokens",
     "set_scope_set",
     "suspend_application",
     "unsuspend_application",
+    "withdraw_linking",
 ]
 
 
@@ -138,9 +157,16 @@ _SNAPSHOT_FIELDS = [
     "revoked_at",
     "production_requested_at",
 ]
+# The Log in with OPEN approval (#75): the only fields its events hold.
+_LINKING_SNAPSHOT_FIELDS = list(LINKING_FIELDS)
+_LINKING_APPROVE_FIELDS = ["linking_approved_at", "linking_approved_by"]
+_LINKING_FIRST_FIELDS = ["linking_first_approved_at", "linking_first_approved_by"]
 _FIRST_FIELDS = ["first_approved_at", "first_approved_by", "first_approved_scope_set"]
 _APPROVE_FIELDS = ["approved_at", "approved_by", "scope_set", "is_sandbox"]
 _GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
+# A revocation also clears the Log in with OPEN approval, so its event
+# holds the linking fields too.
+_REVOKE_SNAPSHOT_FIELDS = [*_SNAPSHOT_FIELDS, *_LINKING_SNAPSHOT_FIELDS]
 
 # Fixed texts, never a submitted value.
 REASON_MESSAGE = f"Give a reason of at most {REASON_MAX_LENGTH} characters."
@@ -189,6 +215,13 @@ REJECT_APPROVED = (
 NO_REQUEST = "The owner has not asked for production access."
 NOT_APPROVED = "Only an approved application can be changed this way."
 SCOPE_SET_WIDENS = "Set Scope Set only narrows a Scope Set. Approve to widen it."
+LINKING_NEEDS_APPROVAL = "Log in with OPEN needs production approval first."
+LINKING_NOT_CONFIDENTIAL = "Log in with OPEN needs a confidential client."
+LINKING_NO_REDIRECT_URI = "Log in with OPEN needs at least one redirect URI."
+LINKING_FIRST_STALE = (
+    "The first Log in with OPEN approval no longer counts. Withdraw it, "
+    "then two moderators approve again."
+)
 
 
 def is_platform(application: PartnerApplication) -> bool:
@@ -203,6 +236,27 @@ def approval_problem(application: PartnerApplication, scope_set: str) -> str | N
     return _approval_problem(
         application, scope_set, suspended_ok=False, needs_request=True
     )
+
+
+def linking_problem(application: PartnerApplication) -> str | None:
+    """Why ``application`` may not get the Log in with OPEN approval now,
+    as fixed text, or None. Every rule but the actor's. Reads only."""
+    if application.revoked_at is not None:
+        return REVOKED
+    if application.suspended_at is not None:
+        return SUSPENDED
+    if application.approved_at is None:
+        return LINKING_NEEDS_APPROVAL
+    if application.client_type != PartnerApplication.CLIENT_CONFIDENTIAL:
+        return LINKING_NOT_CONFIDENTIAL
+    uris = application.redirect_uris.split()
+    if not uris:
+        return LINKING_NO_REDIRECT_URI
+    if not all(_is_https(uri) for uri in uris):
+        return REDIRECT_NOT_HTTPS
+    if not _owner_ok(application):
+        return OWNER_PROBLEM
+    return _organizer_problem(application)
 
 
 def approve_application(
@@ -407,8 +461,8 @@ def revoke_application(
     reason: str,
 ) -> bool:
     """Revoke the application for good: clear approval, the Scope Set, any
-    first approval, suspension, and an open production access request,
-    and end every token. False, recording
+    first approval, suspension, an open production access request, and
+    the Log in with OPEN approval, and end every token. False, recording
     nothing, when it is already revoked."""
     reason = _check_reason(reason)
     account = _check_actor(actor)
@@ -416,7 +470,7 @@ def revoke_application(
         locked = _lock(application, account)
         if locked.revoked_at is not None:
             return False
-        before = snapshot(locked, _SNAPSHOT_FIELDS)
+        before = snapshot(locked, _REVOKE_SNAPSHOT_FIELDS)
         locked.revoked_at = timezone.now()
         locked.approved_at = None
         locked.approved_by = None
@@ -424,6 +478,7 @@ def revoke_application(
         locked.suspended_at = None
         locked.production_requested_at = None
         _clear_first(locked)
+        _clear_linking(locked)
         locked.save(
             update_fields=[
                 "revoked_at",
@@ -433,16 +488,20 @@ def revoke_application(
                 "suspended_at",
                 *_FIRST_FIELDS,
                 *REQUEST_FIELDS,
+                *_LINKING_SNAPSHOT_FIELDS,
             ]
         )
         ended = revoke_tokens(locked)
-        _record(
-            AuditAction.OAUTH_APP_REVOKE,
-            locked,
-            account,
-            before,
-            reason,
-            credentials_ended=ended,
+        record_event(
+            action=AuditAction.OAUTH_APP_REVOKE,
+            target=locked,
+            actor=account,
+            before=before,
+            after={
+                **snapshot(locked, _REVOKE_SNAPSHOT_FIELDS),
+                "credentials_ended": ended,
+            },
+            reason=reason,
         )
     _copy(locked, application)
     return True
@@ -489,6 +548,108 @@ def set_scope_set(
     return True
 
 
+def approve_linking(
+    application: PartnerApplication,
+    *,
+    actor: "_User | AnonymousUser",
+    reason: str,
+) -> ApprovalOutcome:
+    """Approve ``application`` for Log in with OPEN (#75), or record a
+    platform's first such approval. ``UNCHANGED``, recording nothing, when
+    it is already approved for it. See the module docstring."""
+    reason = _check_reason(reason)
+    account = _check_actor(actor)
+    with transaction.atomic():
+        locked = _lock(application, account, with_organizer=True)
+        if locked.revoked_at is not None:
+            raise ApprovalRefused(REVOKED)
+        if locked.suspended_at is not None:
+            raise ApprovalRefused(SUSPENDED)
+        if locked.linking_approved_at is not None:
+            return ApprovalOutcome.UNCHANGED
+        problem = linking_problem(locked)
+        if problem is not None:
+            raise ApprovalRefused(problem)
+        before = snapshot(locked, _LINKING_SNAPSHOT_FIELDS)
+        now = timezone.now()
+        if is_platform(locked) and locked.linking_first_approved_at is None:
+            locked.linking_first_approved_at = now
+            locked.linking_first_approved_by = account
+            locked.save(update_fields=_LINKING_FIRST_FIELDS)
+            stage = ApprovalStage.FIRST
+            outcome = ApprovalOutcome.FIRST_RECORDED
+        else:
+            if is_platform(locked):
+                if locked.linking_first_approved_by_id == account.pk:
+                    raise NotAllowedToReview(SAME_MODERATOR)
+                first = _reviewer(locked.linking_first_approved_by_id)
+                if first is None or _conflicts(locked, first):
+                    raise ApprovalRefused(LINKING_FIRST_STALE)
+                stage = ApprovalStage.FINAL
+            else:
+                stage = ApprovalStage.SINGLE
+            locked.linking_approved_at = now
+            locked.linking_approved_by = account
+            _clear_linking_first(locked)
+            locked.save(update_fields=_LINKING_SNAPSHOT_FIELDS)
+            outcome = ApprovalOutcome.APPROVED
+        record_event(
+            action=AuditAction.OAUTH_APP_LINKING_APPROVE,
+            target=locked,
+            actor=account,
+            before=before,
+            after={
+                **snapshot(locked, _LINKING_SNAPSHOT_FIELDS),
+                "stage": stage.value,
+            },
+            reason=reason,
+        )
+    _copy(locked, application)
+    return outcome
+
+
+def withdraw_linking(
+    application: PartnerApplication,
+    *,
+    actor: "_User | AnonymousUser",
+    reason: str,
+) -> bool:
+    """Withdraw the Log in with OPEN approval and any pending first one.
+
+    When an approval was in force, every token the application holds for
+    a player ends in the same transaction (``revoke_player_tokens``);
+    client credentials tokens stay. False, recording nothing, when there
+    is nothing to clear.
+    """
+    reason = _check_reason(reason)
+    account = _check_actor(actor)
+    with transaction.atomic():
+        locked = _lock(application, account)
+        if (
+            locked.linking_approved_at is None
+            and locked.linking_first_approved_at is None
+        ):
+            return False
+        before = snapshot(locked, _LINKING_SNAPSHOT_FIELDS)
+        was_approved = locked.linking_approved_at is not None
+        _clear_linking(locked)
+        locked.save(update_fields=_LINKING_SNAPSHOT_FIELDS)
+        ended = revoke_player_tokens(locked) if was_approved else 0
+        record_event(
+            action=AuditAction.OAUTH_APP_LINKING_WITHDRAW,
+            target=locked,
+            actor=account,
+            before=before,
+            after={
+                **snapshot(locked, _LINKING_SNAPSHOT_FIELDS),
+                "credentials_ended": ended,
+            },
+            reason=reason,
+        )
+    _copy(locked, application)
+    return True
+
+
 def clear_pending_first_approval(locked: PartnerApplication) -> bool:
     """Clear a platform's pending first approval, because the owner raised
     the requested Scope Set and the review starts again (#430). True when
@@ -514,11 +675,27 @@ def revoke_tokens(application: PartnerApplication) -> int:
     tokens, and device grants are deleted. Revoked first, then deleted,
     so a refresh token never outlives its revocation.
     """
+    return _end_tokens(application, players_only=False)
+
+
+def revoke_player_tokens(application: PartnerApplication) -> int:
+    """End every token ``application`` holds for a player (a token with an
+    Account: Log in with OPEN, #75) and return how many.
+
+    As ``revoke_tokens``, but client credentials tokens, which have no
+    Account, stay. Call only inside the caller's transaction, under the
+    application's row lock.
+    """
+    return _end_tokens(application, players_only=True)
+
+
+def _end_tokens(application: PartnerApplication, *, players_only: bool) -> int:
     refresh_model = get_refresh_token_model()
     now = timezone.now()
-    live = refresh_model.objects.filter(
-        application_id=application.pk, revoked__isnull=True
-    )
+    owned: dict[str, Any] = {"application_id": application.pk}
+    if players_only:
+        owned["user__isnull"] = False
+    live = refresh_model.objects.filter(**owned, revoked__isnull=True)
     try:
         with transaction.atomic():
             ended = live.update(revoked=now, updated=now)
@@ -531,20 +708,13 @@ def revoke_tokens(application: PartnerApplication) -> int:
             token.updated = token.revoked
             token.save(update_fields=["revoked", "updated"])
             ended += 1
-    ended += (
-        get_access_token_model()
-        .objects.filter(application_id=application.pk)
-        .delete()[0]
-    )
-    ended += (
-        get_id_token_model().objects.filter(application_id=application.pk).delete()[0]
-    )
-    ended += get_grant_model().objects.filter(application_id=application.pk).delete()[0]
-    ended += (
-        get_device_grant_model()
-        .objects.filter(client_id=application.client_id)
-        .delete()[0]
-    )
+    ended += get_access_token_model().objects.filter(**owned).delete()[0]
+    ended += get_id_token_model().objects.filter(**owned).delete()[0]
+    ended += get_grant_model().objects.filter(**owned).delete()[0]
+    devices = get_device_grant_model().objects.filter(client_id=application.client_id)
+    if players_only:
+        devices = devices.filter(user__isnull=False)
+    ended += devices.delete()[0]
     return int(ended)
 
 
@@ -568,11 +738,8 @@ def _approval_problem(
         return requested_problem
     if needs_request and application.production_requested_at is None:
         return NO_REQUEST
-    if (
-        application.organizer_id is not None
-        and not Organizer.objects.filter(
-            pk=application.organizer_id, verified_at__isnull=False
-        ).exists()
+    if application.organizer_id is not None and not _organizer_verified(
+        application.organizer_id
     ):
         return ORGANIZER_NOT_VERIFIED
     if not all(_is_https(uri) for uri in application.redirect_uris.split()):
@@ -583,12 +750,33 @@ def _approval_problem(
         return NO_SHARING_RULES
     if not _owner_ok(application):
         return OWNER_PROBLEM
-    if application.organizer_id is not None and (
-        application.user_id is None
-        or not _is_admin(application.user_id, application.organizer_id)
-    ):
-        # The owner still administers its owning Organizer (#430): admin
-        # role, active, MFA, no New Member Hold.
+    if application.organizer_id is not None and not _owner_is_admin(application):
+        return OWNER_NOT_ORGANIZER_ADMIN
+    return None
+
+
+def _organizer_verified(organizer_id: int) -> bool:
+    return Organizer.objects.filter(pk=organizer_id, verified_at__isnull=False).exists()
+
+
+def _owner_is_admin(application: PartnerApplication) -> bool:
+    """The owner still administers the owning Organizer (#430): admin
+    role, active, MFA, no New Member Hold."""
+    return (
+        application.user_id is not None
+        and application.organizer_id is not None
+        and _is_admin(application.user_id, application.organizer_id)
+    )
+
+
+def _organizer_problem(application: PartnerApplication) -> str | None:
+    """For an Organizer-owned application, a verified Organizer that the
+    owner still administers. None for a platform."""
+    if application.organizer_id is None:
+        return None
+    if not _organizer_verified(application.organizer_id):
+        return ORGANIZER_NOT_VERIFIED
+    if not _owner_is_admin(application):
         return OWNER_NOT_ORGANIZER_ADMIN
     return None
 
@@ -723,6 +911,17 @@ def _lock(
     return locked
 
 
+def _clear_linking_first(locked: PartnerApplication) -> None:
+    locked.linking_first_approved_at = None
+    locked.linking_first_approved_by = None
+
+
+def _clear_linking(locked: PartnerApplication) -> None:
+    locked.linking_approved_at = None
+    locked.linking_approved_by = None
+    _clear_linking_first(locked)
+
+
 def _clear_first(locked: PartnerApplication) -> None:
     locked.first_approved_at = None
     locked.first_approved_by = None
@@ -750,5 +949,5 @@ def _record(
 def _copy(locked: PartnerApplication, application: PartnerApplication) -> None:
     """Give the caller's instance the stored review state."""
     for field in PartnerApplication._meta.concrete_fields:
-        if field.name in _SNAPSHOT_FIELDS:
+        if field.name in _REVOKE_SNAPSHOT_FIELDS:
             setattr(application, field.attname, getattr(locked, field.attname))

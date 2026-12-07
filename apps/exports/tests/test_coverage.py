@@ -57,9 +57,23 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "A staff action on an application, shown as the Account's own "
         "events in audit_events."
     ),
+    ("partners.LinkRequest", "account"): (
+        "A pending Log in with OPEN request (#75) that lives at most ten "
+        "minutes, deleted when the player approves or denies it; the "
+        "approval is in audit_events (oauth_link.authorize)."
+    ),
     ("partners.PartnerApplication", "first_approved_by"): (
         "A platform's pending first approval by a moderator, shown as the "
         "Account's own oauth_app.approve event in audit_events."
+    ),
+    ("partners.PartnerApplication", "linking_approved_by"): (
+        "A moderator's Log in with OPEN approval (#75), shown as the "
+        "Account's own oauth_app.linking_approve event in audit_events."
+    ),
+    ("partners.PartnerApplication", "linking_first_approved_by"): (
+        "A platform's pending first Log in with OPEN approval by a moderator "
+        "(#75), shown as the Account's own oauth_app.linking_approve event "
+        "in audit_events."
     ),
     ("exports.DataExport", "account"): "The export itself.",
     ("ratings.RatingPercentile", "player"): (

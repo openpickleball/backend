@@ -11,6 +11,13 @@ through ``update_fields``, by the approval service
 application may hold (``apps.partners.scopes``, #28); an unapproved one
 holds none.
 
+Log in with OPEN (#75) needs its own approval (``LINKING_FIELDS``):
+``linking_approved_at`` and ``linking_approved_by``, with a platform's
+pending first linking approval, are written the same way, only by the
+approval service through ``update_fields``. While set, the application may
+hold the linking scopes for players (``apps.partners.scopes.
+linking_scopes_for``).
+
 A rotation of the client secret (#118, ``apps.partners.secrets``) keeps
 the old secret's stored hash in ``previous_client_secret`` until
 ``previous_client_secret_expires_at`` (``SECRET_ROTATION_FIELDS``),
@@ -47,6 +54,16 @@ REVIEW_FIELDS = (
     "suspended_at",
     "revoked_at",
 )
+# The Log in with OPEN approval (#75), and a platform's pending first
+# one: written only through update_fields, by the approval service
+# (approve_linking, withdraw_linking, and revocation, which clears it). A
+# full save never writes them, and a new application starts with none.
+LINKING_FIELDS = (
+    "linking_approved_at",
+    "linking_approved_by",
+    "linking_first_approved_at",
+    "linking_first_approved_by",
+)
 # The open production access request (#430): written only through
 # update_fields, by the request service (apps.partners.registration) and
 # the approval service, which closes it. A full save never writes it, and
@@ -67,6 +84,7 @@ SECRET_ROTATION_FIELDS = (
 # the owner's MFA rule in apps.accounts.mfa reads it).
 _NOT_IN_FULL_SAVE = (
     *REVIEW_FIELDS,
+    *LINKING_FIELDS,
     *REQUEST_FIELDS,
     *SECRET_ROTATION_FIELDS,
     "is_sandbox",
@@ -118,7 +136,10 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
     application with no owning Organizer is a platform, approved by two
     different moderators (``first_approved_*`` holds the first). A
     suspended application must be approved, and a revoked one holds no
-    approval, first approval, or suspension (check constraints). After a
+    approval, first approval, suspension, or Log in with OPEN approval
+    (check constraints). A Log in with OPEN approval, and a platform's
+    pending first one, need production approval and are each whole (check
+    constraints). After a
     rotation the previous secret's hash and its expiry are both set or
     both empty (a check constraint); the previous secret matches only
     before that expiry (``previous_secret_matches``).
@@ -207,6 +228,32 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
     production_requested_at = models.DateTimeField(
         null=True, blank=True, editable=False
     )
+    # The Log in with OPEN approval (#75): when, and which moderator (for a
+    # platform, the second). Only on a production-approved application.
+    linking_approved_at = models.DateTimeField(null=True, blank=True, editable=False)
+    linking_approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+        editable=False,
+        error_messages=_ACCOUNT_MESSAGES,
+    )
+    # A platform's pending first Log in with OPEN approval, by the first of
+    # its two moderators.
+    linking_first_approved_at = models.DateTimeField(
+        null=True, blank=True, editable=False
+    )
+    linking_first_approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+        editable=False,
+        error_messages=_ACCOUNT_MESSAGES,
+    )
     # The previous client secret's stored hash, kept by a rotation for an
     # overlap (#118): never raw, never shown. The database default lets
     # code from before the column insert rows.
@@ -273,8 +320,39 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
                     first_approved_at__isnull=True,
                     suspended_at__isnull=True,
                     production_requested_at__isnull=True,
+                    linking_approved_at__isnull=True,
+                    linking_first_approved_at__isnull=True,
                 ),
                 name="partners_application_revoked_is_clean",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    linking_approved_at__isnull=True, linking_approved_by__isnull=True
+                )
+                | Q(
+                    linking_approved_at__isnull=False,
+                    linking_approved_by__isnull=False,
+                ),
+                name="partners_application_linking_approved_pair",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    linking_first_approved_at__isnull=True,
+                    linking_first_approved_by__isnull=True,
+                )
+                | Q(
+                    linking_first_approved_at__isnull=False,
+                    linking_first_approved_by__isnull=False,
+                ),
+                name="partners_application_linking_first_approved_pair",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    linking_approved_at__isnull=True,
+                    linking_first_approved_at__isnull=True,
+                )
+                | Q(approved_at__isnull=False),
+                name="partners_application_linking_needs_approval",
             ),
             models.CheckConstraint(
                 condition=Q(
@@ -304,12 +382,22 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         """True while it may act: approved, not suspended, not revoked.
 
         Every check of whether an application may get a token or use one
-        (``PartnerAuth``, the token endpoint, ``scopes_for``) reads this.
+        (``PartnerAuth``, the authorize and token endpoints, ``scopes_for``,
+        and ``linking_scopes_for``) reads this.
         """
         return (
             self.approved_at is not None
             and self.suspended_at is None
             and self.revoked_at is None
+        )
+
+    def redirect_uri_registered(self, uri: str) -> bool:
+        """Whether ``uri`` is, as the exact string, one of the registered
+        redirect URIs, and django-oauth-toolkit allows it too. Its own
+        match (``redirect_uri_allowed``) folds the scheme's and host's
+        case, so Log in with OPEN (#75) checks with this instead."""
+        return uri in self.redirect_uris.split() and bool(
+            self.redirect_uri_allowed(uri)
         )
 
     @property
@@ -350,7 +438,8 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         raise AttributeError("A partner application has no page.")
 
     def _has_review_value(self) -> bool:
-        """True when any review field, the production access request, or
+        """True when any review field, linking field, the production access
+        request, or
         ``is_sandbox`` holds something but its default. A new application
         starts in the sandbox: only a completed approval takes it out, so
         Account deletion can read ``is_sandbox`` False as "ever approved"
@@ -366,6 +455,10 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
             or self.suspended_at is not None
             or self.revoked_at is not None
             or self.production_requested_at is not None
+            or self.linking_approved_at is not None
+            or self.linking_approved_by_id is not None
+            or self.linking_first_approved_at is not None
+            or self.linking_first_approved_by_id is not None
         )
 
     def _keeps_stored_secret(self) -> bool:
@@ -421,7 +514,8 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         A full save of an existing application writes every loaded field
         except the review fields (``REVIEW_FIELDS``: ``approved_at``,
         ``approved_by``, ``scope_set``, the first approval, suspension, and
-        revocation), the production access request (``REQUEST_FIELDS``),
+        revocation), the Log in with OPEN approval (``LINKING_FIELDS``,
+        #75), the production access request (``REQUEST_FIELDS``),
         the previous client secret (``SECRET_ROTATION_FIELDS``, #118), and
         ``is_sandbox``, which approval sets, so an instance
         loaded before a review cannot write the old value back (a stale
@@ -605,3 +699,57 @@ class OrganizerApplicationGrant(_LinkMessagesModel, AuditedAccessModel):
                 exclude=account_ids(actor),
             )
         )
+
+
+# The only PKCE method a link request is stored with (RFC 9700).
+LINK_REQUEST_PKCE_METHOD = "S256"
+
+
+class LinkRequest(models.Model):
+    """A pending Log in with OPEN request (#75), between the authorize
+    step and the player's approval or denial on the PWA's consent page.
+
+    ``/oauth/authorize/`` stores one for a signed-in Account after it
+    checked the client, the exact redirect URI, the S256 PKCE challenge,
+    and the linking scopes; the consent API (``apps.partners.
+    linking_api``) reads it, and approval or denial deletes it. The opaque
+    handle the PWA carries is never stored: ``handle_hash`` is its
+    SHA-256. Each row lives ``OAUTH_LINK_REQUEST_SECONDS``; an Account
+    keeps at most ``apps.partners.linking.MAX_LINK_REQUESTS_PER_ACCOUNT``.
+    Create and read rows only through ``apps.partners.linking``. No admin.
+    """
+
+    handle_hash = models.CharField(max_length=64, unique=True, editable=False)
+    account = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        editable=False,
+    )
+    application = models.ForeignKey(
+        settings.OAUTH2_PROVIDER_APPLICATION_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        editable=False,
+    )
+    redirect_uri = models.TextField(editable=False)
+    # Space separated, as django-oauth-toolkit stores a grant's scopes.
+    scope = models.TextField(editable=False)
+    state = models.CharField(max_length=500, blank=True, editable=False)
+    code_challenge = models.CharField(max_length=128, editable=False)
+    code_challenge_method = models.CharField(
+        max_length=10, default=LINK_REQUEST_PKCE_METHOD, editable=False
+    )
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    expires_at = models.DateTimeField(db_index=True, editable=False)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(code_challenge_method=LINK_REQUEST_PKCE_METHOD),
+                name="partners_linkrequest_s256_only",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Link request {self.pk}"

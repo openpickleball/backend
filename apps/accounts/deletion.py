@@ -127,6 +127,7 @@ from apps.exports.services import delete_exports_for
 from apps.notifications.services import (
     delete_for_account as delete_notifications_for,
 )
+from apps.partners.models import LinkRequest
 from apps.platform_links.services import delete_links_for_player
 from apps.players.models import (
     DEPRECATED_PRIVACY_SETTINGS,
@@ -434,7 +435,8 @@ def _remove_memberships(
 
 def _delete_oauth_rows(account: "_User") -> None:
     """Delete the OAuth tokens and grants issued to the Account, device
-    grants included."""
+    grants included, and its pending Log in with OPEN requests (#75)."""
+    LinkRequest.objects.filter(account_id=account.pk).delete()
     for model in (
         get_refresh_token_model(),
         get_access_token_model(),
