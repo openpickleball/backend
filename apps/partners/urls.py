@@ -9,11 +9,12 @@ views are left out, so their paths return 404.
 
 from django.urls import URLPattern, path
 
-from apps.partners.views import RevokeTokenView, TokenView
+from apps.partners.views import AuthorizeView, RevokeTokenView, TokenView
 
 app_name = "oauth2_provider"
 
 urlpatterns: list[URLPattern] = [
+    path("authorize/", AuthorizeView.as_view(), name="authorize"),
     path("token/", TokenView.as_view(), name="token"),
     path("revoke_token/", RevokeTokenView.as_view(), name="revoke-token"),
 ]

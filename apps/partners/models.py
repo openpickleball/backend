@@ -689,3 +689,57 @@ class OrganizerApplicationGrant(_LinkMessagesModel, AuditedAccessModel):
                 exclude=account_ids(actor),
             )
         )
+
+
+# The only PKCE method a link request is stored with (RFC 9700).
+LINK_REQUEST_PKCE_METHOD = "S256"
+
+
+class LinkRequest(models.Model):
+    """A pending Log in with OPEN request (#75), between the authorize
+    step and the player's approval or denial on the PWA's consent page.
+
+    ``/oauth/authorize/`` stores one for a signed-in Account after it
+    checked the client, the exact redirect URI, the S256 PKCE challenge,
+    and the linking scopes; the consent API (``apps.partners.
+    linking_api``) reads it, and approval or denial deletes it. The opaque
+    handle the PWA carries is never stored: ``handle_hash`` is its
+    SHA-256. Each row lives ``OAUTH_LINK_REQUEST_SECONDS``; an Account
+    keeps at most ``apps.partners.linking.MAX_LINK_REQUESTS_PER_ACCOUNT``.
+    Create and read rows only through ``apps.partners.linking``. No admin.
+    """
+
+    handle_hash = models.CharField(max_length=64, unique=True, editable=False)
+    account = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        editable=False,
+    )
+    application = models.ForeignKey(
+        settings.OAUTH2_PROVIDER_APPLICATION_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        editable=False,
+    )
+    redirect_uri = models.TextField(editable=False)
+    # Space separated, as django-oauth-toolkit stores a grant's scopes.
+    scope = models.TextField(editable=False)
+    state = models.CharField(max_length=500, blank=True, editable=False)
+    code_challenge = models.CharField(max_length=128, editable=False)
+    code_challenge_method = models.CharField(
+        max_length=10, default=LINK_REQUEST_PKCE_METHOD, editable=False
+    )
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    expires_at = models.DateTimeField(db_index=True, editable=False)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(code_challenge_method=LINK_REQUEST_PKCE_METHOD),
+                name="partners_linkrequest_s256_only",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Link request {self.pk}"

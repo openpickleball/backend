@@ -1,4 +1,5 @@
-"""Only django-oauth-toolkit's token and revoke views are routed."""
+"""Only the token and revoke views and OPEN's own authorize view (#75)
+are routed under /oauth/."""
 
 import base64
 
@@ -91,7 +92,6 @@ def test_revoke_token_is_routed(client: Client) -> None:
 @pytest.mark.parametrize(
     "path",
     [
-        "/oauth/authorize/",
         "/oauth/introspect/",
         "/oauth/applications/",
         "/oauth/applications/register/",

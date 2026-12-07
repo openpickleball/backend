@@ -1,10 +1,13 @@
-"""OPEN's token and revoke views, under ``/oauth/`` (issue #28, ADR 0068).
+"""OPEN's views under ``/oauth/``: token and revoke (issue #28, ADR 0068)
+and, for Log in with OPEN (#75), authorize.
 
-They are django-oauth-toolkit's views, with OPEN's rules for the token
-endpoint in ``apps.partners.oauth``, and one throttle.
+The token and revoke views are django-oauth-toolkit's, with OPEN's rules
+for the token endpoint in ``apps.partners.oauth``. The authorize view is
+OPEN's own (``AuthorizeView``, see its docstring), on the same rules
+through oauthlib. All three share one throttle.
 
-The throttle (``OAuthEndpointThrottle``) counts every request to either
-view against one budget per client IP (``config.throttling.
+The throttle (``OAuthEndpointThrottle``) counts every request to these
+views against one budget per client IP (``config.throttling.
 client_ip_bucket``, so the ``CLIENT_IP_HEADER`` rules apply), with a
 minute and a day window from ``OAUTH_TOKEN_THROTTLE_PER_MINUTE`` and
 ``OAUTH_TOKEN_THROTTLE_PER_DAY``, read on each request. It counts in
@@ -22,16 +25,31 @@ the client authenticates, then the grant type is refused.
 
 import math
 from typing import Any, Final
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
-from django.http import HttpRequest, HttpResponse, HttpResponseBase, JsonResponse
+from django.http import (
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBase,
+    HttpResponseRedirect,
+    JsonResponse,
+)
 from django.utils.decorators import method_decorator
+from django.views import View
 from django.views.decorators.csrf import csrf_exempt
+from oauth2_provider.oauth2_backends import get_oauthlib_core
 from oauth2_provider.views import RevokeTokenView as BaseRevokeTokenView
 from oauth2_provider.views import TokenView as BaseTokenView
+from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
+    FatalClientError,
+    OAuth2Error,
+)
 
-from apps.partners import oauth
+from apps.partners import linking, oauth
+from apps.partners.models import PartnerApplication
+from config.auth import AgreementsRequired, MFARequired, require_mfa
 from config.throttling import (
     DAY,
     MINUTE,
@@ -108,3 +126,146 @@ class TokenView(_Throttled, BaseTokenView):
 @method_decorator(login_not_required, name="dispatch")
 class RevokeTokenView(_Throttled, BaseRevokeTokenView):
     """The revoke endpoint, ``/oauth/revoke_token/``."""
+
+
+# The query parameters of the PWA routes the authorize view sends the
+# browser to (OAUTH_SIGN_IN_URL and OAUTH_CONSENT_URL in settings).
+SIGN_IN_NEXT_PARAMETER: Final = "next"
+CONSENT_REQUEST_PARAMETER: Final = "request"
+# The fixed page for a request that cannot be sent back to the client.
+REFUSED_PAGE: Final = (
+    "<!DOCTYPE html>\n"
+    '<html lang="en"><head><meta charset="utf-8">'
+    "<title>Link request not valid</title></head>"
+    "<body><p>This link request is not valid. Go back to the app you came "
+    "from and try again.</p></body></html>\n"
+)
+
+
+def _refused() -> HttpResponse:
+    return HttpResponse(
+        REFUSED_PAGE, status=400, content_type="text/html; charset=utf-8"
+    )
+
+
+# GET only: csrf_exempt so that any other method gets its 405, not a CSRF
+# refusal. The view changes nothing for a method it does not serve.
+@method_decorator(csrf_exempt, name="dispatch")
+@method_decorator(login_not_required, name="dispatch")
+class AuthorizeView(_Throttled, View):
+    """The Log in with OPEN authorize step, ``/oauth/authorize/`` (#75).
+
+    GET only. In order:
+
+    1. oauthlib checks the request with OPEN's validator: a confidential,
+       linking-approved client (``apps.partners.oauth``), a redirect URI
+       given and exactly registered, response type ``code``, a PKCE
+       challenge, and linking scopes only. A request that cannot be sent
+       back (no, an unknown, or a public client; a missing, repeated, or
+       unregistered redirect URI) gets a fixed 400 page and is never
+       redirected. Any other error goes to the redirect URI with
+       ``error``, the ``state``, and ``iss``.
+    2. The challenge method must be ``S256`` and the challenge its shape,
+       and the ``state`` at most 500 characters (``invalid_request``).
+    3. Only the browser session counts: no signed-in Account, or one that
+       ``config.auth.require_mfa`` refuses (two-factor not passed, or
+       required and not set up, or agreements to accept), goes to the
+       PWA's sign-in route (``OAUTH_SIGN_IN_URL``) with ``next`` set to
+       this path and query, relative.
+    4. The request is stored (``apps.partners.linking``) and the browser
+       goes to the PWA's consent route (``OAUTH_CONSENT_URL``) with the
+       handle in ``request``.
+
+    Nothing is stored before step 4, and no code is issued here. Every
+    answer has ``Cache-Control: no-store`` and ``Referrer-Policy:
+    no-referrer``.
+    """
+
+    http_method_names = ["get"]  # noqa: RUF012
+
+    def dispatch(
+        self, request: HttpRequest, *args: Any, **kwargs: Any
+    ) -> HttpResponseBase:
+        response = super().dispatch(request, *args, **kwargs)
+        response["Cache-Control"] = "no-store"
+        response["Referrer-Policy"] = "no-referrer"
+        return response
+
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        if not request.GET.get("redirect_uri"):
+            return _refused()
+        core: Any = get_oauthlib_core()
+        iss = linking.issuer(request)
+        try:
+            scopes, credentials = core.server.validate_authorization_request(
+                core._get_escaped_full_path(request),
+                http_method="GET",
+                body="",
+                headers=core.extract_headers(request),
+            )
+        except FatalClientError:
+            return _refused()
+        except OAuth2Error as error:
+            return self._error(error, iss)
+
+        redirect_uri: str = credentials["redirect_uri"]
+        state: str | None = credentials.get("state")
+        if (
+            credentials.get("code_challenge_method") != "S256"
+            or not linking.is_s256_challenge(credentials.get("code_challenge"))
+            or len(state or "") > linking.MAX_STATE_LENGTH
+        ):
+            return HttpResponseRedirect(
+                linking.error_redirect(redirect_uri, "invalid_request", state, iss)
+            )
+
+        account = self._signed_in(request)
+        if account is None:
+            query = urlencode({SIGN_IN_NEXT_PARAMETER: request.get_full_path()})
+            return HttpResponseRedirect(f"{settings.OAUTH_SIGN_IN_URL}?{query}")
+
+        handle = linking.create_link_request(
+            account=account,
+            application=credentials["request"].client,
+            redirect_uri=redirect_uri,
+            scopes=scopes,
+            state=state or "",
+            code_challenge=credentials["code_challenge"],
+        )
+        query = urlencode({CONSENT_REQUEST_PARAMETER: handle})
+        return HttpResponseRedirect(f"{settings.OAUTH_CONSENT_URL}?{query}")
+
+    def _error(self, error: Any, iss: str) -> HttpResponse:
+        """oauthlib's error at the redirect URI, only when that URI is
+        exactly registered for the confidential client named (oauthlib
+        checks both before any error it lets the client see; this checks
+        again, so a refusal never redirects anywhere else)."""
+        client_id = getattr(error, "client_id", None)
+        redirect_uri = getattr(error, "redirect_uri", None)
+        application = (
+            PartnerApplication.objects.filter(client_id=client_id).first()
+            if isinstance(client_id, str) and client_id
+            else None
+        )
+        if (
+            application is None
+            or application.client_type != PartnerApplication.CLIENT_CONFIDENTIAL
+            or not redirect_uri
+            or not application.redirect_uri_allowed(redirect_uri)
+        ):
+            return _refused()
+        return HttpResponseRedirect(
+            linking.redirect_with(redirect_uri, error.twotuples, iss)
+        )
+
+    def _signed_in(self, request: HttpRequest) -> Any | None:
+        """The browser session's Account when it may go on, else None."""
+        user = request.user
+        if not user.is_authenticated or not user.is_active:
+            return None
+        account = getattr(user, "_wrapped", user)
+        try:
+            require_mfa(account, request.session)
+        except (MFARequired, AgreementsRequired):
+            return None
+        return account

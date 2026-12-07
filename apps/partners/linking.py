@@ -1,0 +1,303 @@
+"""Log in with OPEN's pending requests and consent (issue #75).
+
+The authorize view (``apps.partners.views.AuthorizeView``) checks an
+authorization request through oauthlib and, for a signed-in browser
+session, stores it with ``create_link_request`` under an opaque handle
+(``secrets.token_urlsafe(32)``, 43 characters). Only the handle's SHA-256
+is stored (``LinkRequest.handle_hash``). The PWA's consent page reads it
+and answers it through the consent API (``apps.partners.linking_api``),
+which calls ``approve_link_request`` or ``deny_link_request``.
+
+- A request lives ``OAUTH_LINK_REQUEST_SECONDS`` (600, fixed). An Account
+  keeps at most ``MAX_LINK_REQUESTS_PER_ACCOUNT``: creating one deletes
+  its expired ones and, past the limit, its oldest.
+- Only the Account that started a request finds it (``live_link_request``);
+  another Account's, an expired, an unknown, and a malformed handle are
+  all the same ``LinkRequestNotFound``.
+- Approval holds the Account (``hold_active_account``) before it locks the
+  request row, the order Account deletion takes. The Account must have a
+  Player that may be shared with partners (``apps.players.sharing.
+  shared_with_partners``: 18 or older, birth year and month present,
+  Account active); otherwise ``LinkNotAllowed`` with fixed text, and the
+  request stays so the player can deny it. The platform never learns an
+  age: a refused player denies, and the platform sees ``access_denied``.
+  Then the row is deleted and oauthlib issues the code from the stored
+  values only (its checks of the client, redirect URI, PKCE, and linking
+  scopes run again), and one ``oauth_link.authorize`` Audit Event records
+  it: the Account as actor, the Player as target, the ``client_id`` and
+  the sorted scopes, nothing else. An application that changed so oauthlib
+  refuses the request gets its error at the stored redirect URI; a
+  redirect URI no longer registered is never redirected to
+  (``LinkRequestNotFound``, the row deleted).
+- Denial deletes the row and sends ``error=access_denied`` with the
+  ``state``, never a description. No Audit Event.
+
+Every answer that goes back to the client carries ``iss`` (RFC 9207), the
+issuer django-oauth-toolkit puts on its own authorization responses.
+"""
+
+import hashlib
+import re
+import secrets
+from collections.abc import Sequence
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any, Final
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from django.conf import settings
+from django.db import transaction
+from django.http import HttpRequest
+from django.utils import timezone
+from oauth2_provider.oauth2_backends import get_oauthlib_core
+from oauth2_provider.settings import oauth2_settings
+from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
+    FatalClientError,
+    OAuth2Error,
+)
+
+from apps.accounts.locks import hold_active_account
+from apps.audit.models import AuditAction
+from apps.audit.services import record_event
+from apps.partners.models import LINK_REQUEST_PKCE_METHOD, LinkRequest
+from apps.players.models import Player
+from apps.players.sharing import shared_with_partners
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
+
+    from apps.partners.models import PartnerApplication
+
+MAX_LINK_REQUESTS_PER_ACCOUNT: Final = 10
+# secrets.token_urlsafe(32): 43 characters of the URL-safe base64 alphabet.
+_HANDLE = re.compile(r"[A-Za-z0-9_-]{43}")
+# An S256 challenge is the unpadded URL-safe base64 of a SHA-256: 43
+# characters (RFC 7636).
+_S256_CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
+MAX_STATE_LENGTH: Final = 500
+
+LINK_NOT_ALLOWED_AGE: Final = (
+    "Players under 18 cannot link an account to a partner app."
+)
+LINK_NOT_ALLOWED_NO_PLAYER: Final = (
+    "Create your OPEN player profile before you link an account to a partner app."
+)
+
+
+class LinkRequestNotFound(Exception):
+    """No live request of this Account has the handle. Fixed text; the
+    API answers it with its one 404."""
+
+
+class LinkNotAllowed(Exception):
+    """The Account may not link (403 ``link_not_allowed``): no Player, or
+    one that is not shared with partners. Fixed text, never an age."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+def hash_handle(handle: str) -> str:
+    """The stored form of a handle: its SHA-256, in hex."""
+    return hashlib.sha256(handle.encode("ascii")).hexdigest()
+
+
+def is_handle(value: str) -> bool:
+    """Whether ``value`` has a handle's shape; anything else is never
+    looked up."""
+    return bool(_HANDLE.fullmatch(value))
+
+
+def is_s256_challenge(value: str | None) -> bool:
+    """Whether ``value`` has the shape of an S256 PKCE challenge."""
+    return value is not None and bool(_S256_CHALLENGE.fullmatch(value))
+
+
+def create_link_request(
+    *,
+    account: "_User",
+    application: "PartnerApplication",
+    redirect_uri: str,
+    scopes: Sequence[str],
+    state: str,
+    code_challenge: str,
+) -> str:
+    """Store a pending request for ``account`` and return its handle.
+
+    The caller checked every value through oauthlib. Deletes the Account's
+    expired requests and, past ``MAX_LINK_REQUESTS_PER_ACCOUNT``, its
+    oldest live ones.
+    """
+    handle = secrets.token_urlsafe(32)
+    now = timezone.now()
+    with transaction.atomic():
+        own = LinkRequest.objects.filter(account_id=account.pk)
+        own.filter(expires_at__lte=now).delete()
+        LinkRequest.objects.create(
+            handle_hash=hash_handle(handle),
+            account=account,
+            application=application,
+            redirect_uri=redirect_uri,
+            scope=" ".join(scopes),
+            state=state,
+            code_challenge=code_challenge,
+            code_challenge_method=LINK_REQUEST_PKCE_METHOD,
+            created_at=now,
+            expires_at=now + timedelta(seconds=settings.OAUTH_LINK_REQUEST_SECONDS),
+        )
+        kept = list(
+            own.order_by("-pk").values_list("pk", flat=True)[
+                :MAX_LINK_REQUESTS_PER_ACCOUNT
+            ]
+        )
+        own.exclude(pk__in=kept).delete()
+    return handle
+
+
+def live_link_request(
+    account: "_User", handle: str, *, lock: bool = False
+) -> LinkRequest | None:
+    """The Account's own unexpired request with ``handle``, or None.
+
+    With ``lock``, the row is locked ``FOR UPDATE`` (only the row, not its
+    application); call it inside a transaction.
+    """
+    if not is_handle(handle):
+        return None
+    rows = LinkRequest.objects.filter(
+        handle_hash=hash_handle(handle),
+        account_id=account.pk,
+        expires_at__gt=timezone.now(),
+    )
+    if lock:
+        rows = rows.select_for_update(of=("self",))
+    return rows.select_related("application").first()
+
+
+def delete_expired_link_requests() -> None:
+    """Delete every expired request (the daily token sweep)."""
+    LinkRequest.objects.filter(expires_at__lte=timezone.now()).delete()
+
+
+def issuer(request: HttpRequest) -> str:
+    """The RFC 9207 issuer django-oauth-toolkit puts on its authorization
+    responses, for ``request``."""
+    value: str = oauth2_settings.oauth2_authorization_server_issuer(request)
+    return value
+
+
+def redirect_with(
+    uri: str, params: Sequence[tuple[str, str]], iss: str | None = None
+) -> str:
+    """``uri`` with ``params`` added to its query and, when given, ``iss``
+    (any ``iss`` already there is replaced)."""
+    parts = urlsplit(uri)
+    query = [
+        (key, value)
+        for key, value in parse_qsl(parts.query, keep_blank_values=True)
+        if iss is None or key != "iss"
+    ]
+    query.extend(params)
+    if iss is not None:
+        query.append(("iss", iss))
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
+def error_redirect(redirect_uri: str, error: str, state: str | None, iss: str) -> str:
+    """The redirect URI with ``error``, the ``state`` when there is one,
+    and ``iss``."""
+    params = [("error", error)]
+    if state:
+        params.append(("state", state))
+    return redirect_with(redirect_uri, params, iss)
+
+
+def approve_link_request(request: HttpRequest, account: "_User", handle: str) -> str:
+    """Approve the Account's request with ``handle``; the URL to send the
+    browser to, with the code (or oauthlib's error).
+
+    Raises ``LinkRequestNotFound`` or ``LinkNotAllowed``. See the module
+    docstring for the rules.
+    """
+    iss = issuer(request)
+    with transaction.atomic():
+        if not hold_active_account(account.pk):
+            raise LinkRequestNotFound
+        link = live_link_request(account, handle, lock=True)
+        if link is None:
+            raise LinkRequestNotFound
+        player = (
+            Player.objects.select_related("account")
+            .filter(account_id=account.pk)
+            .first()
+        )
+        if player is None:
+            raise LinkNotAllowed(LINK_NOT_ALLOWED_NO_PLAYER)
+        if not shared_with_partners(player):
+            raise LinkNotAllowed(LINK_NOT_ALLOWED_AGE)
+        link.delete()
+        location = _authorization_response(request, account, link)
+        if location is not None and "code" in dict(parse_qsl(urlsplit(location).query)):
+            record_event(
+                action=AuditAction.OAUTH_LINK_AUTHORIZE,
+                target=player,
+                actor=account,
+                after={
+                    "client_id": link.application.client_id,
+                    "scopes": sorted(link.scope.split()),
+                },
+            )
+    if location is None:
+        raise LinkRequestNotFound
+    return redirect_with(location, [], iss)
+
+
+def deny_link_request(request: HttpRequest, account: "_User", handle: str) -> str:
+    """Deny the Account's request with ``handle``; the URL to send the
+    browser to, with ``error=access_denied``. Raises
+    ``LinkRequestNotFound``, also for a redirect URI no longer registered
+    (the row is deleted either way)."""
+    with transaction.atomic():
+        link = live_link_request(account, handle, lock=True)
+        if link is None:
+            raise LinkRequestNotFound
+        link.delete()
+    if not link.application.redirect_uri_allowed(link.redirect_uri):
+        raise LinkRequestNotFound
+    return error_redirect(
+        link.redirect_uri, "access_denied", link.state or None, issuer(request)
+    )
+
+
+def _authorization_response(
+    request: HttpRequest, account: "_User", link: LinkRequest
+) -> str | None:
+    """oauthlib's authorization response for ``link``, built from the
+    stored values only (never the HTTP request's query or body): the
+    redirect with the code or with oauthlib's error, or None when oauthlib
+    will not redirect (the client or redirect URI is no longer valid)."""
+    core: Any = get_oauthlib_core()
+    credentials: dict[str, Any] = {
+        "client_id": link.application.client_id,
+        "redirect_uri": link.redirect_uri,
+        "response_type": "code",
+        "state": link.state or None,
+        "code_challenge": link.code_challenge,
+        "code_challenge_method": link.code_challenge_method,
+        "user": account,
+    }
+    try:
+        headers, _body, _status = core.server.create_authorization_response(
+            uri=request.build_absolute_uri(request.path),
+            http_method="POST",
+            body="",
+            headers=core.extract_headers(request),
+            scopes=link.scope.split(),
+            credentials=credentials,
+        )
+    except FatalClientError:
+        return None
+    except OAuth2Error as error:
+        return redirect_with(link.redirect_uri, error.twotuples)
+    location: str | None = headers.get("Location")
+    return location

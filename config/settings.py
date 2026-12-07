@@ -994,6 +994,10 @@ OAUTH_REFRESH_TOKEN_EXPIRE_DAYS = _days("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", 30)
 # together (apps.partners.views), read on each request.
 OAUTH_TOKEN_THROTTLE_PER_MINUTE = _rate("OAUTH_TOKEN_THROTTLE_PER_MINUTE", 30)
 OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
+# Seconds a pending Log in with OPEN request lives between the authorize
+# step and the player's approval or denial on the consent page (#75,
+# apps.partners.linking). Fixed here, never read from the environment.
+OAUTH_LINK_REQUEST_SECONDS = 600
 # Partner Applications an Account may own that are not revoked before
 # registering another is refused (409, #430). Unset or empty gives 5.
 PARTNER_APPLICATIONS_PER_ACCOUNT = _version("PARTNER_APPLICATIONS_PER_ACCOUNT", 5)
@@ -2024,6 +2028,15 @@ HEADLESS_FRONTEND_URLS = {
     ),
     "account_signup": f"{FRONTEND_URL}/account/signup",
 }
+# The web app's routes the Log in with OPEN authorize step
+# (/oauth/authorize/, #75) sends the browser to. Both are fixed, derived
+# from FRONTEND_URL, never read from the environment. The sign-in route
+# takes a `next` query parameter, a relative path on this origin to open
+# after sign-in (and two-factor). The consent route takes a `request`
+# query parameter, the pending request's handle, which it reads and
+# answers through /api/v1/me/link-requests/{handle}.
+OAUTH_SIGN_IN_URL = f"{FRONTEND_URL}/account/login"
+OAUTH_CONSENT_URL = f"{FRONTEND_URL}/link/consent"
 
 
 # Two-factor authentication (allauth.mfa, issue #99, ADR 0043)

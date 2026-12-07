@@ -54,6 +54,10 @@ declares (`apps.partners.auth.InsufficientScope`) gets 403 with code
 "insufficient_scope", fixed text, no items, and a `WWW-Authenticate`
 challenge naming the operation's scopes.
 
+A player who may not link an account to a partner app through Log in
+with OPEN (`apps.partners.linking.LinkNotAllowed`, #75) gets 403 with
+code "link_not_allowed", its fixed text, and no items.
+
 An Account that must set up two-factor authentication and has not
 (`config.auth.MFARequired`, ADR 0043) gets 403 with code "mfa_required",
 fixed text, and no items, on every signed-in operation.
@@ -120,6 +124,7 @@ from apps.partners.auth import (
     InsufficientScope,
     challenge_for,
 )
+from apps.partners.linking import LinkNotAllowed
 from config.auth import (
     AGREEMENTS_REQUIRED_STATUS,
     MFA_REQUIRED_STATUS,
@@ -367,6 +372,12 @@ def install_error_handlers(api: NinjaAPI) -> None:
         response = _respond(api, request, INSUFFICIENT_SCOPE_STATUS, body)
         response["WWW-Authenticate"] = exc.challenge
         return response
+
+    @api.exception_handler(LinkNotAllowed)
+    def on_link_not_allowed(request: HttpRequest, exc: LinkNotAllowed) -> HttpResponse:
+        # Fixed text: never the player's age.
+        body = ErrorResponse(code="link_not_allowed", message=exc.message, errors=[])
+        return _respond(api, request, FORBIDDEN_STATUS, body)
 
     @api.exception_handler(Http404)
     def on_not_found(request: HttpRequest, exc: Http404) -> HttpResponse:

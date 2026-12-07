@@ -67,6 +67,10 @@ class AuditAction(models.TextChoices):
         "oauth_app.linking_withdraw",
         "OAuth application Log in with OPEN approval withdrawn",
     )
+    OAUTH_LINK_AUTHORIZE = (
+        "oauth_link.authorize",
+        "Log in with OPEN request approved by the player",
+    )
     OAUTH_APP_SECRET_ROTATE = (
         "oauth_app.secret_rotate",
         "OAuth application client secret rotated",
