@@ -143,7 +143,7 @@ The rule "no production application with `is_sandbox` true gets a token" is enfo
 - A setting, `OPEN_SANDBOX`, marks a sandbox deployment. Settings refuse it with DEBUG off, so a production deployment can never be one. `sandbox_setup` and `sandbox_check` refuse to run unless it and DEBUG are both on.
 - `PartnerApplication.is_approved` is false for an application with `is_sandbox` true unless `OPEN_SANDBOX` is on. Every token and bearer check reads it, and `apps.matches.permissions` applies the same rule from the database, so such an application gets no token and submits or changes no Match in production, even with `approved_at` set.
 - The setup command's application keeps `is_sandbox` true. In a sandbox deployment the flag is ignored, as the Decision says (the deployment marks it). If its row ever reached production, it would still get no token.
-- A row approved before #29 that still has `is_sandbox` true loses token access. That is this ADR's rule; no migration flips it, and approval is not changed for it. Re-approving it with the same Scope Set changes nothing, and the admin shows `is_sandbox` read-only, so such a row needs a moderator's manual fix in the database (approving a wider Scope Set also clears the flag).
+- A row approved before #29 that still has `is_sandbox` true loses token access. That is this ADR's rule; no migration flips it, and approval is not changed for it. Re-approving it with the same Scope Set changes nothing, and the admin shows `is_sandbox` read-only, so such a row needs a moderator's manual fix in the database (a wider Scope Set also clears the flag, at its final approval, after a production access request).
 
 ## Consequences
 
