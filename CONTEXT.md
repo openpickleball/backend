@@ -119,8 +119,12 @@ A Partner Application's own ID for one Player, so the application can name that 
 _Avoid_: mapping (in code), external ID (that is another system's ID for a Player, keyed by source).
 
 **Link Consent**:
-A player's approval of one Partner Application for Log in with OPEN, with the scopes the player allowed it (#76, ADR 0116). While it holds every scope an application asks for, and was given since the application's latest linking approval, the player is not asked again. A new scope, or a new linking approval, asks again. Denying never changes it. A consent page for a request made before the application's latest linking approval records none. It ends when the Account or the application is deleted, and when a moderator suspends or revokes the application or withdraws its linking approval. Backend: `partners.LinkConsent`.
+A player's approval of one Partner Application for Log in with OPEN, with the scopes the player allowed it (#76, ADR 0116). While it holds every scope an application asks for, and was given since the application's latest linking approval, the player is not asked again. A new scope, or a new linking approval, asks again. Denying never changes it. A consent page for a request made before the application's latest linking approval records none. It ends when the player removes the app (a **Linked App**), when the Account or the application is deleted, and when a moderator suspends or revokes the application or withdraws its linking approval. Backend: `partners.LinkConsent`.
 _Avoid_: grant (an OAuth authorization code), authorization, permission.
+
+**Linked App**:
+A Partner Application a player linked through Log in with OPEN, as the player's connected apps page shows it (#77, ADR 0117): one the player has a **Link Consent** for, a live token or an unexchanged code from, or their own **Platform Player Link** with. The player sees only their own and may remove one, which ends its tokens and codes for the player, deletes the Link Consent, and removes the player's own link. Backend: `apps.partners.linked_apps`.
+_Avoid_: connected app (that is the page's name), integration, authorization.
 
 **Notification**:
 An in-app notice to one Account about one match event (a confirmation request, a dispute, a hold, a recorded match) or a ready data export (ADR 0075). It goes to exactly the Accounts the matching email goes to, one per match, and holds only a kind and a pointer: the app builds the wording. Security notices, invites, and account emails get none. Backend: `notifications.Notification`.

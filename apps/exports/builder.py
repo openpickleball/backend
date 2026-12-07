@@ -71,6 +71,7 @@ from apps.exports.schemas import (
     ExportConfirmationOut,
     ExportEmailAddressOut,
     ExportLinkConsentOut,
+    ExportLinkedAppOut,
     ExportMatchOut,
     ExportMFAMethodOut,
     ExportNotificationOut,
@@ -170,6 +171,7 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         platform_player_links=_platform_player_links(player),
         oauth=_oauth(account),
         link_consents=_link_consents(account),
+        linked_apps=_linked_apps(account),
         notifications=_notifications(account),
         push_subscriptions=_push_subscriptions(account),
         audit_events=_audit_events(account, player),
@@ -716,6 +718,24 @@ def _link_consents(account: "_User") -> list[ExportLinkConsentOut]:
             granted_at=row.granted_at,
         )
         for row in rows
+    ]
+
+
+def _linked_apps(account: "_User") -> list[ExportLinkedAppOut]:
+    # Imported here: the linked apps service imports the approval service,
+    # whose approval email imports Account deletion, which imports this
+    # module.
+    from apps.partners.linked_apps import linked_apps
+
+    return [
+        ExportLinkedAppOut(
+            application=item.application,
+            name=item.name,
+            scope=" ".join(item.scopes),
+            linked_at=item.linked_at,
+            last_used_at=item.last_used_at,
+        )
+        for item in linked_apps(account)
     ]
 
 

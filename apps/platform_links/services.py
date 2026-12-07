@@ -54,6 +54,12 @@ hard rule 8).
   application. The caller applies the partner sharing rule
   (``apps.players.sharing.ratings_shared_with_partners``) to every Player
   it returns.
+- ``player_link_dates`` and ``remove_player_link`` (#77, ADR 0117) are
+  the player's linked apps: when each of the player's own links was made,
+  and the removal of one when the player removes the app. The removal
+  records ``platform_player_link.remove`` like ``remove_link``, with the
+  player's Account as actor. An Organizer's link it superseded stays as
+  it is: never restored, never removed.
 - ``links_of_player`` is the data export's section (ADR 0051), and
   ``delete_links_for_player`` is Account deletion's step (ADR 0048).
 
@@ -98,6 +104,7 @@ from apps.matches.permissions import (
     can_remove_platform_links,
 )
 from apps.matches.submission_format import PlatformPlayerResolver
+from apps.partners.player_tokens import holds_live_player_token
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.players.models import Player
 from apps.players.sharing import shares_with_partners
@@ -123,12 +130,17 @@ __all__ = [
     "confirm_link",
     "create_link",
     "delete_links_for_player",
+    # The Account hold every write here takes first; named so a test can
+    # wrap it to land a change just before it.
+    "hold_active_account",
     "link_by_player_token",
     "links_of_player",
     "list_links",
     "platform_player_resolver",
+    "player_link_dates",
     "players_for_platform_player_ids",
     "remove_link",
+    "remove_player_link",
     "shared_platform_player_ids",
     "shared_platform_player_ids_by_organizer",
 ]
@@ -750,6 +762,8 @@ def link_by_player_token(
     application: "PartnerApplication",
     account: "_User",
     platform_player_id: str,
+    *,
+    recheck_token: bool = False,
 ) -> tuple[PlatformPlayerLink, bool]:
     """Link ``application``'s own ``platform_player_id`` to the Player of
     ``account``, the Account a Log in with OPEN token was issued for (#75).
@@ -770,11 +784,22 @@ def link_by_player_token(
     recorded (``platform_player_link.supersede``), and never resolves
     again. An Organizer's link to the same Player is left as it is.
 
+    With ``recheck_token`` (the API, whose ``PartnerAuth`` accepted the
+    token before this holds the Account), the Account must still hold a
+    live player token from ``application`` after the hold
+    (``apps.partners.player_tokens.holds_live_player_token``): a player
+    who removed the app meanwhile (#77, under the Account ``FOR UPDATE``)
+    ended every one, so that is ``PlayerNotLinkable`` and nothing is
+    written. A refresh that rotated the request's own token meanwhile
+    left a new live one, so the link is made.
+
     Lock order: the Account, the Player ``FOR KEY SHARE``, the platform
     player ID (``_hold_platform_id``), then the link rows.
     """
     with transaction.atomic():
         if not hold_active_account(account.pk):
+            raise PlayerNotLinkable
+        if recheck_token and not holds_live_player_token(account.pk, application.pk):
             raise PlayerNotLinkable
         player_id = (
             Player.objects.filter(account_id=account.pk)
@@ -843,6 +868,60 @@ def link_by_player_token(
             other.save(update_fields=["superseded_at"])
             _record_supersede(other, application)
         return _with_related(link.pk), True
+
+
+def player_link_dates(player_id: int) -> dict[int, Any]:
+    """When each of the Player's own ``oauth_linked`` links was made, by
+    application row id (#77). Never a platform player ID."""
+    return dict(
+        PlatformPlayerLink.objects.filter(
+            player_id=player_id, source=LinkSource.OAUTH_LINKED
+        ).values_list("application_id", "created_at")
+    )
+
+
+def remove_player_link(application: "PartnerApplication", account: "_User") -> bool:
+    """Delete the player's own ``oauth_linked`` link to ``application``,
+    when the player removes the app (#77, ADR 0117); whether there was
+    one.
+
+    Call inside the removal's transaction, after it locked the Account
+    ``FOR UPDATE`` (``apps.partners.linked_apps``), so
+    ``link_by_player_token`` waits for it. Then, in this module's lock
+    order, the Player ``FOR KEY SHARE``, the platform player ID, and the
+    link row. Records ``platform_player_link.remove`` before the delete:
+    the Account as actor, the Player as target, never the ID. An
+    Organizer's link this link superseded is left as it is (restoring one
+    is an open question on #77).
+    """
+    player_id = (
+        Player.objects.filter(account_id=account.pk)
+        .values_list("pk", flat=True)
+        .first()
+    )
+    if player_id is None or _share_lock(Player, player_id) is None:
+        return False
+    rows = PlatformPlayerLink.objects.filter(
+        application_id=application.pk,
+        player_id=player_id,
+        source=LinkSource.OAUTH_LINKED,
+    )
+    platform_player_id = rows.values_list("platform_player_id", flat=True).first()
+    if platform_player_id is None:
+        return False
+    _hold_platform_id(application.pk, platform_player_id)
+    link = rows.select_for_update().first()
+    if link is None:
+        return False
+    record_event(
+        action=AuditAction.PLATFORM_PLAYER_LINK_REMOVE,
+        target=Player.objects.only("pk").get(pk=player_id),
+        actor=account,
+        before=_audit_values(link),
+        after=None,
+    )
+    link.delete()
+    return True
 
 
 _OAUTH_UNIQUE_CONSTRAINTS = frozenset(

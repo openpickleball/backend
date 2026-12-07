@@ -57,6 +57,9 @@ same actor rules. A platform needs two different moderators, as for
 production approval; an Organizer-owned application needs one.
 ``withdraw_linking`` clears it and ends every token the application holds
 for a player (``revoke_player_tokens``) and deletes its Link Consents.
+A player who removes a linked app (#77, ADR 0117,
+``apps.partners.linked_apps``) ends only their own tokens for it
+(``revoke_account_tokens``).
 Each records one Audit Event
 (``oauth_app.linking_approve`` and ``oauth_app.linking_withdraw``) with
 ``before`` and ``after`` holding only the linking fields.
@@ -112,6 +115,7 @@ __all__ = [
     "is_platform",
     "linking_problem",
     "reject_application",
+    "revoke_account_tokens",
     "revoke_application",
     "revoke_player_tokens",
     "revoke_tokens",
@@ -709,12 +713,33 @@ def revoke_player_tokens(application: PartnerApplication) -> int:
     return _end_tokens(application, players_only=True)
 
 
-def _end_tokens(application: PartnerApplication, *, players_only: bool) -> int:
+def revoke_account_tokens(application: PartnerApplication, account_id: Any) -> int:
+    """End every token ``application`` holds for one Account (a player
+    removing a linked app, #77, ADR 0117) and return how many.
+
+    As ``revoke_tokens``, but only the Account's tokens, grants, ID
+    tokens, and device grants; other players' and the application's
+    client credentials tokens stay. Call only inside the caller's
+    transaction, under the removal's locks (the Account ``FOR UPDATE``,
+    then the application ``FOR KEY SHARE``; see
+    ``apps.partners.linked_apps``).
+    """
+    return _end_tokens(application, players_only=True, account_id=account_id)
+
+
+def _end_tokens(
+    application: PartnerApplication,
+    *,
+    players_only: bool,
+    account_id: Any = None,
+) -> int:
     refresh_model = get_refresh_token_model()
     now = timezone.now()
     owned: dict[str, Any] = {"application_id": application.pk}
     if players_only:
         owned["user__isnull"] = False
+    if account_id is not None:
+        owned["user_id"] = account_id
     live = refresh_model.objects.filter(**owned, revoked__isnull=True)
     try:
         with transaction.atomic():
@@ -734,6 +759,8 @@ def _end_tokens(application: PartnerApplication, *, players_only: bool) -> int:
     devices = get_device_grant_model().objects.filter(client_id=application.client_id)
     if players_only:
         devices = devices.filter(user__isnull=False)
+    if account_id is not None:
+        devices = devices.filter(user_id=account_id)
     ended += devices.delete()[0]
     return int(ended)
 

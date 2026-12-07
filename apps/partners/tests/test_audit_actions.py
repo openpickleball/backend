@@ -15,3 +15,7 @@ def test_the_review_actions_exist() -> None:
 def test_the_secret_rotation_actions_exist() -> None:
     assert AuditAction("oauth_app.secret_rotate").name == "OAUTH_APP_SECRET_ROTATE"
     assert AuditAction("oauth_app.secret_revoke").name == "OAUTH_APP_SECRET_REVOKE"
+
+
+def test_the_linked_app_removal_action_exists() -> None:
+    assert AuditAction("oauth_link.revoke").name == "OAUTH_LINK_REVOKE"

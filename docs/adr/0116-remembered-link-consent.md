@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-07
+- Amended by: [ADR 0117](0117-player-removes-a-linked-app.md) (#77: the player removing a linked app deletes its Link Consent)
 
 This answers issue #76. It records the points the issue settled, the project owner's notes for this change, and the details this change derived from them. It amends [ADR 0115](0115-log-in-with-open.md) (the authorize step now issues a code itself when a remembered consent covers the request, and `oauth_link.authorize` records which kind of consent it was), [ADR 0048](0048-account-deletion.md) (Account deletion deletes the Account's consents), and [ADR 0051](0051-player-data-export.md) (the export gains `link_consents`).
 
@@ -25,7 +26,7 @@ ADR 0115 put the consent page in the PWA and records each approval as an `oauth_
 7. **What is stored.** The union of the scopes the player allowed since the current linking approval. A consent given while the stored one predates that approval replaces it, and `first_granted_at` starts again. A consent page whose Link Request was made at or before the current linking approval records no consent: the code is still issued and the `oauth_link.authorize` Audit Event still records it, but the player saw a page from before the approval, so it is not remembered. This narrows decision 1 for that case only.
 8. **Denying** never changes or removes a consent, and records nothing.
 9. **One approval path.** The remembered approval is the consent page's approval code: the Account hold, the request row lock, the Player checks, oauthlib's issuance from the stored values (which checks the client, the redirect URI, PKCE, and the linking scopes again), and the Audit Event. After the request row lock it holds the application row `FOR SHARE` and reads `linking_approved_at` again, and every consent read and write inside the approval uses that value (the view's precheck, `consent_covers`, reads the application as the view loaded it and is only a precheck), so a suspension, revocation, or change of the linking approval (which lock the row `FOR UPDATE`) cannot land in between. The event's `after` gains `consent`: `given` or `remembered`.
-10. **Ending a consent.** Account deletion deletes it explicitly (the Account row may be kept), and deleting the application cascades. Suspension, revocation, and withdrawal of the linking approval delete the application's consents; a revoked application is often kept (its Audit Events and submissions can protect it), so revocation, not deletion, is what reliably ends its consents. Ending it when the player removes a linked app is #77's. It has no expiry.
+10. **Ending a consent.** Account deletion deletes it explicitly (the Account row may be kept), and deleting the application cascades. Suspension, revocation, and withdrawal of the linking approval delete the application's consents; a revoked application is often kept (its Audit Events and submissions can protect it), so revocation, not deletion, is what reliably ends its consents. Ending it when the player removes a linked app is #77's (done in ADR 0117). It has no expiry.
 11. **The player's data.** The export gains `link_consents` (`application`, `scope`, `first_granted_at`, `granted_at`). The change only adds a key, so `format_version` stays `"3"`.
 12. **No admin.** `__str__` returns the row id only.
 

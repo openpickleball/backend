@@ -715,7 +715,8 @@ class LinkRequest(models.Model):
     checked the client, the exact redirect URI, the S256 PKCE challenge,
     and the linking scopes; the consent API (``apps.partners.
     linking_api``) reads it, and approval (either kind) or denial deletes
-    it. The opaque handle the PWA carries is never stored:
+    it, as does the player removing the app (``apps.partners.linked_apps``,
+    #77). The opaque handle the PWA carries is never stored:
     ``handle_hash`` is its SHA-256. Each row lives ``OAUTH_LINK_REQUEST_SECONDS``; an Account
     keeps at most ``apps.partners.linking.MAX_LINK_REQUESTS_PER_ACCOUNT``.
     Create and read rows only through ``apps.partners.linking``. No admin.
@@ -775,9 +776,11 @@ class LinkConsent(models.Model):
     current linking approval writes none. Denying never changes it. Suspension, revocation, and
     withdrawal of the linking approval delete the application's consents
     (``apps.partners.approval.delete_link_consents``); Account deletion
-    and deleting the application delete them too. Write rows only through
-    ``apps.partners.linking`` and ``delete_link_consents``; besides them,
-    only Account deletion and the data export read or delete rows. No
+    and deleting the application delete them too, and so does the player
+    removing the app (``apps.partners.linked_apps.revoke_linked_app``, #77,
+    ADR 0117). Write rows only through ``apps.partners.linking`` and
+    ``delete_link_consents``; besides them, only Account deletion, the
+    linked apps service, and the data export read or delete rows. No
     admin.
     """
 

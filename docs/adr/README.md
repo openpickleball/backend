@@ -163,3 +163,4 @@ Add each record here when it merges.
 - [0114. Where the partner sandbox runs](0114-where-the-partner-sandbox-runs.md) (issue #74)
 - [0115. Log in with OPEN: authorization code with PKCE, consent in the PWA, and player-proven links](0115-log-in-with-open.md) (issue #75)
 - [0116. Remembered Log in with OPEN consent, per application and scope](0116-remembered-link-consent.md) (issue #76)
+- [0117. A player lists and removes the apps they linked](0117-player-removes-a-linked-app.md) (issue #77)

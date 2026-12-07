@@ -19,8 +19,10 @@ server to server with the player's access token (``PartnerAuth`` with
 
 A client credentials token has no player: 403 ``player_token_required``,
 also for an Account with no Player or one OPEN does not share with
-partners (under 18, birth year and month removed), one answer that
-never says which (``apps.partners.auth.PlayerTokenRequired``). No answer
+partners (under 18, birth year and month removed), and, for
+``set_platform_link``, a player who removed the app while the request
+ran (#77), one answer that never says which
+(``apps.partners.auth.PlayerTokenRequired``). No answer
 repeats a submitted platform player ID but the 200 or 201 body, which
 echoes the ID the platform sent for its own player.
 """
@@ -56,6 +58,13 @@ _PLAYER_TOKEN_REQUIRED = (
     " OPEN does not share that player with partners. It never says which."
 )
 _FORBIDDEN_OPENAPI = {"responses": {403: {"description": _PLAYER_TOKEN_REQUIRED}}}
+_LINK_TOKEN_REQUIRED = (
+    "Code `player_token_required`: the access token was not issued for a"
+    " player through Log in with OPEN (a client credentials token), OPEN"
+    " does not share that player with partners, or the player removed your"
+    " application while the request ran. It never says which."
+)
+_LINK_FORBIDDEN_OPENAPI = {"responses": {403: {"description": _LINK_TOKEN_REQUIRED}}}
 
 
 class LinkedPlayerOut(Schema):
@@ -126,7 +135,7 @@ def get_linked_player(request: HttpRequest) -> LinkedPlayerOut:
     throttle=partner_throttle,
     operation_id="set_platform_link",
     openapi_extra=conflict_responses(
-        ConflictCode.PLATFORM_LINK_TAKEN, extra=_FORBIDDEN_OPENAPI
+        ConflictCode.PLATFORM_LINK_TAKEN, extra=_LINK_FORBIDDEN_OPENAPI
     ),
 )
 @decorate_view(never_cache)
@@ -147,7 +156,10 @@ def set_platform_link(
     account = token_account(request)
     try:
         link, created = services.link_by_player_token(
-            partner_application(request), account, payload.platform_player_id
+            partner_application(request),
+            account,
+            payload.platform_player_id,
+            recheck_token=True,
         )
     except services.PlayerNotLinkable:
         raise PlayerTokenRequired from None

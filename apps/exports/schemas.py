@@ -327,6 +327,21 @@ class ExportLinkConsentOut(Schema):
     granted_at: datetime = Field(description="When the player last allowed it.")
 
 
+class ExportLinkedAppOut(Schema):
+    """An app the player linked through Log in with OPEN (#77, ADR 0117),
+    as the connected apps page lists it."""
+
+    application: str = Field(description="The application's client_id.")
+    name: str = Field(description="The application's name.")
+    scope: str = Field(
+        description="The scopes it holds, sorted, space separated; empty for none."
+    )
+    linked_at: datetime = Field(description="When the player linked it.")
+    last_used_at: datetime | None = Field(
+        description="When it last got a token for the player; null for never."
+    )
+
+
 class ExportMatchOut(MatchOut):
     """A match the player played: ``MatchOut`` as match responses show it
     to the player, plus the match's own details. Never its rating format,
@@ -474,6 +489,7 @@ class DataExportOut(Schema):
     platform_player_links: list[ExportPlatformPlayerLinkOut]
     oauth: list[ExportOAuthRecordOut]
     link_consents: list[ExportLinkConsentOut]
+    linked_apps: list[ExportLinkedAppOut]
     notifications: list[ExportNotificationOut]
     push_subscriptions: list[ExportPushSubscriptionOut]
     audit_events: list[ExportAuditEventOut]
