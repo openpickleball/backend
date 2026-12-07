@@ -105,7 +105,7 @@ _Avoid_: access level, plan, tier.
 
 **Organizer Application Grant**:
 An Organizer's permission for one Partner Application to act for it: once the application is approved and while the Organizer is verified, the application may submit and confirm matches for the Organizer's Events, and correct or void the ones it submitted (ADR 0090), as an application the Organizer owns may. During the Organizer's trial, the matches it submits wait for the players or a moderator's Release, and it never confirms a trial match (ADR 0064). A platform that serves many Organizers holds one grant from each. It replaced the Club Application Grant (ADR 0021). Backend: `partners.OrganizerApplicationGrant`.
-_Avoid_: authorization, Club Application Grant (removed), consent (that is a player's approval of a linked app, #76).
+_Avoid_: authorization, Club Application Grant (removed), consent (that is a **Link Consent**, a player's approval of a linked app).
 
 **Club Organizer Grant**:
 A Club's consent for one Organizer to name it on its Events and matches (ADR 0021). It gives consent, not trust: the Organizer must still be verified. A Club that removes a grant stops new matches and Events under its name; matches already recorded stay in the Ledger. Backend: `clubs.ClubOrganizerGrant`.
@@ -119,7 +119,7 @@ A Partner Application's own ID for one Player, so the application can name that 
 _Avoid_: mapping (in code), external ID (that is another system's ID for a Player, keyed by source).
 
 **Link Consent**:
-A player's approval of one Partner Application for Log in with OPEN, with the scopes the player allowed it (#76, ADR 0116). While it holds every scope an application asks for, and was given since the application's latest linking approval, the player is not asked again. A new scope, or a new linking approval, asks again. Denying never changes it. A consent page shown before the application's latest linking approval records none. It ends with the Account or the application, and when a moderator suspends or revokes the application or withdraws its linking approval. Backend: `partners.LinkConsent`.
+A player's approval of one Partner Application for Log in with OPEN, with the scopes the player allowed it (#76, ADR 0116). While it holds every scope an application asks for, and was given since the application's latest linking approval, the player is not asked again. A new scope, or a new linking approval, asks again. Denying never changes it. A consent page for a request made before the application's latest linking approval records none. It ends when the Account or the application is deleted, and when a moderator suspends or revokes the application or withdraws its linking approval. Backend: `partners.LinkConsent`.
 _Avoid_: grant (an OAuth authorization code), authorization, permission.
 
 **Notification**:

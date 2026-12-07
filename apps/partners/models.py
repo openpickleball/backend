@@ -793,7 +793,8 @@ class LinkConsent(models.Model):
         related_name="+",
         editable=False,
     )
-    # Sorted and space separated, as django-oauth-toolkit stores scopes.
+    # Sorted and space separated (django-oauth-toolkit also separates scopes
+    # with spaces).
     scope = models.TextField(editable=False)
     first_granted_at = models.DateTimeField(editable=False)
     granted_at = models.DateTimeField(editable=False)
