@@ -189,6 +189,14 @@ def _suspended() -> PartnerApplication:
     return application
 
 
+def _sandbox() -> PartnerApplication:
+    """Approved, but still marked ``is_sandbox`` (approval clears it)."""
+    application = approved_application()
+    application.is_sandbox = True
+    application.save(update_fields=["is_sandbox"])
+    return application
+
+
 def _revoked() -> PartnerApplication:
     application = PartnerApplicationFactory.create()
     application.revoked_at = timezone.now()
@@ -201,7 +209,7 @@ def _revoked() -> PartnerApplication:
     [
         lambda organizer: "unknown-client-id",
         lambda organizer: PartnerApplicationFactory.create().client_id,
-        lambda organizer: approved_application().client_id,  # still in the sandbox
+        lambda organizer: _sandbox().client_id,
         lambda organizer: _suspended().client_id,
         lambda organizer: _revoked().client_id,
         lambda organizer: _production(user=organizer.verified_by).client_id,

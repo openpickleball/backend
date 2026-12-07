@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from allauth.account.authentication import AUTHENTICATION_METHODS_SESSION_KEY
 from allauth.mfa.models import Authenticator
-from django.test import Client
+from django.test import Client, override_settings
 from django.utils import timezone
 from oauth2_provider.models import get_access_token_model, set_token_value
 
@@ -27,12 +27,14 @@ from apps.clubs.tests.factories import (
 )
 from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match
+from apps.partners.approval import revoke_application
 from apps.partners.grants import ALREADY_GRANTED_MESSAGE, UNKNOWN_APPLICATION_MESSAGE
 from apps.partners.models import OrganizerApplicationGrant, PartnerApplication
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
     PartnerApplicationFactory,
     approved_application,
+    reviewer,
 )
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
@@ -208,6 +210,29 @@ def test_an_admin_grants_and_records_the_event(
     assert event.actor_user == admin
 
 
+def test_grant_and_remove_events_hold_no_identifying_value(
+    organizer: Organizer, admin: User
+) -> None:
+    application = _production(name="Made-up Platform Name")
+    client = _client(admin)
+
+    assert _grant(client, organizer, application.client_id).status_code == 201
+    assert _remove(client, organizer, application.client_id).status_code == 204
+
+    events = AuditEvent.objects.filter(
+        action__in=[
+            AuditAction.ORGANIZER_APPLICATION_GRANT_ADD,
+            AuditAction.ORGANIZER_APPLICATION_GRANT_REMOVE,
+        ]
+    ).order_by("id")
+    assert [event.actor_user for event in events] == [admin, admin]
+    for event in events:
+        stored = f"{event.before} {event.after} {event.reason}"
+        assert application.name not in stored
+        assert organizer.name not in stored
+        assert admin.email not in stored
+
+
 def test_a_match_manager_gets_404_on_grant_and_remove(organizer: Organizer) -> None:
     application = _production()
     grant = OrganizerApplicationGrantFactory.create(
@@ -266,13 +291,29 @@ def _suspended() -> PartnerApplication:
     return application
 
 
+def _revoked() -> PartnerApplication:
+    application = _production()
+    revoke_application(application, actor=reviewer(), reason="Made-up reason.")
+    return application
+
+
+def _sandbox() -> PartnerApplication:
+    """Approved, but still marked ``is_sandbox``, as ``sandbox_setup``
+    leaves its application (or a row approved before #29)."""
+    application = approved_application()
+    application.is_sandbox = True
+    application.save(update_fields=["is_sandbox"])
+    return application
+
+
 @pytest.mark.parametrize(
     "build",
     [
         lambda organizer: "made-up-unknown-client-id",
         lambda organizer: PartnerApplicationFactory.create().client_id,
-        lambda organizer: approved_application().client_id,
+        lambda organizer: _sandbox().client_id,
         lambda organizer: _suspended().client_id,
+        lambda organizer: _revoked().client_id,
         lambda organizer: _production(user=organizer.verified_by).client_id,
         lambda organizer: "",
         lambda organizer: "x" * 256,
@@ -286,6 +327,7 @@ def _suspended() -> PartnerApplication:
         "unapproved",
         "sandbox",
         "suspended",
+        "revoked",
         "verifier_owned",
         "empty",
         "too_long",
@@ -316,6 +358,29 @@ def test_every_refused_client_id_gets_the_same_422(
     }
     if isinstance(value, str) and value:
         assert value not in response.content.decode()
+    assert not OrganizerApplicationGrant.objects.exists()
+
+
+@pytest.mark.parametrize("sandbox", [False, True])
+def test_a_sandbox_application_gets_the_same_422_in_every_deployment(
+    organizer: Organizer, admin: User, sandbox: bool
+) -> None:
+    application = _sandbox()
+
+    with override_settings(OPEN_SANDBOX=sandbox):
+        # In a sandbox deployment the row counts as approved (ADR 0114),
+        # and the grant still refuses it.
+        assert application.is_approved is sandbox
+        response = _grant(_client(admin), organizer, application.client_id)
+
+    assert response.status_code == 422
+    assert response.json()["errors"] == [
+        {
+            "field": "body.application",
+            "code": "invalid",
+            "message": UNKNOWN_APPLICATION_MESSAGE,
+        }
+    ]
     assert not OrganizerApplicationGrant.objects.exists()
 
 

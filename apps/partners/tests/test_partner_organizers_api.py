@@ -10,6 +10,8 @@ from django.test import Client
 from django.utils import timezone
 from oauth2_provider.models import get_access_token_model, set_token_value
 
+from apps.accounts.models import User
+from apps.accounts.tests.factories import UserFactory
 from apps.clubs.tests.factories import OrganizerFactory, verified_organizer
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import ScopeSet
@@ -18,6 +20,7 @@ from apps.partners.tests.factories import (
     PartnerApplicationFactory,
     approve,
     approved_application,
+    linking_application,
 )
 from config.api import api
 
@@ -28,10 +31,13 @@ URL = "/api/v1/partner/organizers"
 AccessToken = get_access_token_model()
 
 
-def _token(application: PartnerApplication, scope: str) -> str:
+def _token(
+    application: PartnerApplication, scope: str, *, user: User | None = None
+) -> str:
     raw = secrets.token_urlsafe(32)
     token = AccessToken(
         application=application,
+        user=user,
         scope=scope,
         expires=timezone.now() + timedelta(hours=1),
     )
@@ -85,6 +91,27 @@ def test_a_token_with_neither_scope_gets_403(scope: str) -> None:
 
     assert response.status_code == 403
     assert response.json()["code"] == "insufficient_scope"
+
+
+@pytest.mark.django_db
+def test_a_players_token_gets_403_even_when_it_names_both_scopes() -> None:
+    # A Log in with OPEN token (#75) holds only the linking scopes, even
+    # for a granted submitter application.
+    application = linking_application(scope_set=ScopeSet.SUBMITTER)
+    OrganizerApplicationGrantFactory.create(
+        organizer=verified_organizer(), application=application
+    )
+    raw = _token(
+        application,
+        "profile:read matches:write matches:read",
+        user=UserFactory.create(),
+    )
+
+    response = _get(raw)
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "insufficient_scope"
+    assert _get(_token(application, "matches:read")).status_code == 200
 
 
 @pytest.mark.django_db
