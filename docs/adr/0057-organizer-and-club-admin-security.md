@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#430: registering a Partner Application that names an owning Organizer also needs the step-up, and sends the Organizer's other admins a security notice)
+- Amended by: [ADR 0118](0118-organizer-application-grants-self-service.md) (#231: an admin of a verified Organizer makes and removes Organizer Application Grants through the API, with MFA and the step-up, not only staff in the admin)
 - Date: 2026-11-27
 
 This amends [ADR 0054](0054-organizer-self-service.md) (a new member of a verified Organizer no longer gets authority at once), [ADR 0055](0055-club-self-service.md) (the last Club admin must have MFA), [ADR 0047](0047-account-security-limits-and-sessions.md) (shorter sessions for members and Club admins), and [ADR 0021](0021-organizers-are-the-trusted-submitters.md)'s threat model (a taken-over admin Account is now named and bounded).
