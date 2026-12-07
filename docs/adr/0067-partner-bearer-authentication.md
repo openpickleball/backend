@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-28
 - Amended by: [ADR 0068](0068-client-credentials-scopes-and-token-lifetime.md) (the token endpoint issues the `Scope` names, within each application's Scope Set, and `PartnerAuth` also checks the Scope Set)
+- Amended by: [ADR 0114](0114-where-the-partner-sandbox-runs.md) (#74: no production application gets a sandbox token; sandbox credentials come only from a sandbox deployment)
 
 ## Context
 

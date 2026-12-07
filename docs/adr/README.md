@@ -160,3 +160,4 @@ Add each record here when it merges.
 - [0111. SLSA provenance for release assets, with the generator called by tag](0111-slsa-provenance-for-release-assets.md) (issue #399)
 - [0112. A coarse public status page, and detailed monitoring for maintainers only](0112-public-status-page-and-internal-monitoring.md) (issue #139)
 - [0113. Partners rotate their own client secret, with a short overlap](0113-partner-client-secret-rotation.md) (issue #118)
+- [0114. Where the partner sandbox runs](0114-where-the-partner-sandbox-runs.md) (issue #74)
