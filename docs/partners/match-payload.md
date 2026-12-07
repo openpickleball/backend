@@ -92,6 +92,12 @@ Every error body is an `ErrorResponse`: `code`, `message`, and `errors`, a list 
 - **403, `forbidden`.** Your application may not submit this match, for example for this Event. The message never says which rule refused it. An unknown Event, Club, or player code is a 422. See "Order of checks" below.
 - **Bulk (#72).** Each match that fails is reported as a `SubmissionFailureOut`: your `external_id` (null when the item had none that passes the `external_id` rules) and the same `code`, `message`, and `errors` the single endpoint would return for that match, with each body field path under the match's place in the request (`body.matches.3.games.1` for the fourth match). A duplicate's item keeps its field, `match` or `external_id`. Each match is recorded on its own, so one failure does not stop the others. See "Bulk requests" below.
 
+## Which Organizers your application acts for
+
+Your application submits matches only for the Events of a verified Organizer that owns it or granted it. An Organizer grants your application from its own side: give its admin your application's `client_id`, and the admin pastes it in. Only an approved application out of the sandbox can be granted. The admin can remove the grant at any time. Your matches already recorded stay, but from then on your application cannot submit, correct, or void matches for that Organizer's Events.
+
+`GET /api/v1/partner/organizers` (scope `matches:write` or `matches:read`, either is enough) lists the Organizers your application acts for: the one that owns it, then each that granted it. Each item has `organizer` (the OPEN Code), `relation` (`owner` or `grant`), `verified` (whether its Events take your submissions now), and `granted_at` (null for `owner`). It never shows an Organizer's name.
+
 ## Endpoints
 
 Each endpoint takes an access token from `/oauth/token/` in the `Authorization: Bearer` header. A missing or unusable token gets 401. A token without the scope an endpoint needs gets 403 with code `insufficient_scope`.
