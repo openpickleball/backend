@@ -775,8 +775,10 @@ class LinkConsent(models.Model):
     writes none. Denying never changes it. Suspension, revocation, and
     withdrawal of the linking approval delete the application's consents
     (``apps.partners.approval.delete_link_consents``); Account deletion
-    and deleting the application delete them too. Write and read rows
-    only through ``apps.partners.linking`` and that function. No admin.
+    and deleting the application delete them too. Write rows only through
+    ``apps.partners.linking`` and ``delete_link_consents``; besides them,
+    only Account deletion and the data export read or delete rows. No
+    admin.
     """
 
     account = models.ForeignKey(
