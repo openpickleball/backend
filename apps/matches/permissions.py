@@ -518,6 +518,17 @@ def can_link_platform_players(
     return _application_acts_for(cast("PartnerApplication", application), organizer_id)
 
 
+def is_organizer_member(actor: Actor, organizer_id: int) -> bool:
+    """True when ``actor`` is an active Account with MFA that is a member
+    (either role) of ``organizer_id``, with no New Member Hold in force,
+    verified or not. Who may read the Organizer's Partner Applications
+    (#231). Read from the database by id."""
+    account = _account(actor)
+    if account is None:
+        return False
+    return _account_acts_for(account, organizer_id)
+
+
 def can_remove_platform_links(actor: Actor, organizer_id: int) -> bool:
     """True when ``actor`` may remove the Organizer's platform player ID
     links (#82, interim): an active Account with MFA that is a member

@@ -81,7 +81,10 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
         "the member's Account cannot be an admin (inactive, or its login "
         "address is not verified)."
     ),
-    ConflictCode.ALREADY_GRANTED: "the Club already allows this Organizer.",
+    ConflictCode.ALREADY_GRANTED: (
+        "the Club already allows this Organizer, or the Organizer already owns "
+        "or granted this partner application."
+    ),
     ConflictCode.ALREADY_VERIFIED: "the Organizer is already verified.",
     ConflictCode.REQUEST_OPEN: "the Organizer already has an open request.",
     ConflictCode.NO_OPEN_QUESTION: (

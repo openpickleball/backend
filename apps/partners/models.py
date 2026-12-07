@@ -654,6 +654,9 @@ class OrganizerApplicationGrant(_LinkMessagesModel, AuditedAccessModel):
     AUDIT_CHANGE = AuditAction.ORGANIZER_APPLICATION_GRANT_CHANGE
     AUDIT_REMOVE = AuditAction.ORGANIZER_APPLICATION_GRANT_REMOVE
     AUDIT_RELATED = ("organizer", "application")
+    # save() locks the Organizer first (the verifier rule), so the audited
+    # save takes it before the grant row too.
+    AUDIT_LOCK_FIRST = ("organizer",)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
