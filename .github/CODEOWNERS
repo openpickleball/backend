@@ -62,5 +62,10 @@
 # requests to URLs a browser gives, through the outbound client (ADR 0075).
 /apps/notifications/ @openpickleball/maintainers
 
+# The partner sandbox (#74, ADR 0114): its seed approves an application
+# with no review, and its refusal keeps it out of production.
+/apps/sandbox/ @openpickleball/maintainers
+/sandbox/ @openpickleball/maintainers
+
 # CI, the DCO check, and this file.
 /.github/ @openpickleball/maintainers

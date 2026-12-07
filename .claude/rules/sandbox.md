@@ -1,0 +1,22 @@
+---
+paths:
+  - "apps/sandbox/**"
+  - "sandbox/**"
+  - "docs/partners/sandbox.md"
+  - "apps/partners/models.py"
+  - "apps/matches/permissions.py"
+---
+
+## Partner sandbox
+
+- The partner sandbox is the backend on the partner's own machine (#74, ADR 0114): `sandbox/compose.yaml` runs the published image with Postgres, Valkey, a worker, and a one-shot `setup` (migrate, then `sandbox_setup`). There is no sandbox in production, and no production code path serves it.
+- `OPEN_SANDBOX` (a `_flag()`, default off) marks a sandbox deployment. Settings raise `ImproperlyConfigured` when it is on with DEBUG off, so a production deployment (DEBUG off) is never a sandbox (`config/tests/test_settings_sandbox.py`). Never let it start with DEBUG off, and never set it in `.do/production.yaml` (its README row says `never`).
+- Sandbox status in production (ADR 0114 amends ADR 0010): `is_sandbox` means "never approved for production". `PartnerApplication.is_approved` is false for an `is_sandbox` row unless `settings.OPEN_SANDBOX`, so such a row never gets or uses a token outside a sandbox, even with an approval; `apps.matches.permissions._application` reads the same rule from the database, so it never submits or changes a Match there. The approval service sets `is_sandbox` False, and the test helper `approve()` does too. Applications approved before #29 that still carry `is_sandbox` true lose token access: never flip them with a data migration (that would be an approval by migration). Never narrow this rule away.
+- `_approval_problem` has no sandbox rule: ADR 0114 defers ADR 0064's sandbox check gate until a hosted sandbox exists. The local check is advisory.
+- `sandbox_setup` and `sandbox_check` (`apps/sandbox/management/commands/`) refuse with `CommandError`, writing nothing, unless `OPEN_SANDBOX` and DEBUG are both on (`apps/sandbox/checks.py`, `require_sandbox`).
+- `apps/sandbox/seed.py` seeds one fixed, made-up data set (names on the reserved `sandbox.invalid` domain, fixed platform player IDs `sandbox-player-1` to `-10`) with plain model and service code. The production image holds no development package, so nothing under `apps/sandbox` outside its tests imports factory_boy, Faker, or a test module; `apps/sandbox/tests/test_no_dev_dependencies.py` checks the sources and imports the modules with those packages blocked. The seed's test-setup steps (ending the trial, approving the application with every scope, one adult's stored rating sharing made private) use `update_fields` or a filtered `update()` as the test helpers do; never add a bypass to a production service for it. A seeded database (the application `SANDBOX_CLIENT_ID` exists) is never written again. The seed runs in one transaction, then `recompute_ratings()`, so ratings exist without a worker.
+- `SANDBOX_CLIENT_ID` and `SANDBOX_CLIENT_SECRET` are published, sandbox-only module constants, not secrets. The compose file commits no field encryption key: the one-shot `keys` service generates one into the `keys` volume on first start.
+- `apps.sandbox.middleware.SandboxActivityMiddleware` is appended to `MIDDLEWARE` only when `OPEN_SANDBOX`. For `/api/v1/partner/` answers to a request `PartnerAuth` accepted, it records per `client_id` in the cache (`apps/sandbox/activity.py`) the count of 409 `duplicate_match` and 429 answers, the time a 429 allowed the next request, and whether later requests came before it (`early`) or at or after it (`waited`). Counts and one time only, never a request, body, token, or player.
+- `sandbox_check --client-id` prints an advisory report, always exiting 0 (an unknown `client_id` is a `CommandError`): matches the application submitted itself (not `sandbox-seed-`), a 409 duplicate, a 429 handled with `Retry-After` (any early request fails it), and a new client credentials token created after an earlier one expired.
+- Same behavior as production: no throttle, token lifetime, error code, or idempotency setting changes for the sandbox. The compose file passes `API_PARTNER_THROTTLE_PER_MINUTE`, `API_PARTNER_THROTTLE_PER_DAY`, `OAUTH_TOKEN_THROTTLE_PER_MINUTE`, and `OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS` through with production's defaults. `config/tests/test_sandbox_compose.py` pins the compose file: the published image through the required `OPEN_SANDBOX_IMAGE`, no `build:`, only `127.0.0.1:8000` published, no host path mounted, no committed key, and `OPEN_SANDBOX` and DEBUG on in every app service.
+- Webhook test events to the partner's machine are #88's.

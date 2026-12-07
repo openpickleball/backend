@@ -513,6 +513,10 @@ Cron monitors report scheduled work that stops. Each entry in `CELERY_BEAT_SCHED
 
 Use only made-up or properly de-identified data. Do not put real player names, contact details, or match histories in this repository, including in test fixtures and screenshots. To build test records, prefer the factory_boy factories, such as `UserFactory` in `apps/accounts/tests/factories.py`, which fill in made-up Faker data on example domains.
 
+### Partner sandbox
+
+Partners run the backend on their own machine with `sandbox/compose.yaml`, the published image, and a fixed set of made-up data (#74, ADR 0114). `docs/partners/sandbox.md` is the guide: start it, get the published credentials, lower the limits, run the advisory `sandbox_check`, and reset. The `sandbox_setup` and `sandbox_check` commands run only with `OPEN_SANDBOX` and `DJANGO_DEBUG` on, and settings refuse `OPEN_SANDBOX` with `DJANGO_DEBUG` off.
+
 ### Seed a development database
 
 To fill a local database with made-up records, run the seed command with `DJANGO_DEBUG` on:
