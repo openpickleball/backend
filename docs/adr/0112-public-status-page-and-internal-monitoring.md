@@ -5,6 +5,8 @@
 
 This answers issue #139.
 
+Amended in place on 2026-12-06, by the owner's decisions on openpickleball/status#1: Partner docs is left off the page until its site is served, maintainer alerts go by email only through Resend SMTP from `mail.openpb.org`, and the status repository is licensed Apache-2.0.
+
 ## Context
 
 Partners, organizers, and players need one place to see whether OPEN is working. That place must keep working while OPEN is down, so it cannot run on OPEN's App Platform apps or call the backend when someone opens it.
@@ -25,8 +27,9 @@ OPEN already has detailed monitoring for maintainers: App Platform insights and 
   | Ratings API | `https://api.openpb.org/api/v1/health/ready` | not 200 |
   | Rating updates | `https://api.openpb.org/api/v1/status/ratings` (ADR 0069) | not 200 |
   | Web app | `https://app.openpb.org` | not a 2xx or 3xx answer |
-  | Partner docs | `https://partner.openpb.org` (#184) | not a 2xx or 3xx answer |
   | Developer site | `https://dev.openpb.org` | not a 2xx or 3xx answer |
+
+  Partner docs (`https://partner.openpb.org`) is left off the page until that site is served (#184, #304). Then it is added back, checked like the Web app.
 
   Rating updates is degraded when its `status` is `delayed`. Any component is degraded when its check takes longer than 60 seconds, Upptime's default.
 
@@ -34,7 +37,8 @@ OPEN already has detailed monitoring for maintainers: App Platform insights and 
 - **The tools for maintainers.** App Platform alerts on deploys, domains, CPU, memory, and restarts (ADR 0088). Sentry for errors and for beat and worker cron monitors (#65). The staff Operations page for ratings, replays, moderation, and queues (ADR 0066). The runbook (`docs/runbook.md`) starts from the status page and narrows down through these.
 - **Incidents.** Upptime opens an issue in `openpickleball/status` when a check fails and closes it when the component recovers. That issue is the public incident. A maintainer posts an incident by hand, for a problem the checks cannot see, as an issue with the `status` label and the component's label, and posts a maintenance notice as an issue with the `maintenance` label. The steps are in that repository's `docs/operations.md`.
 - **Who may post incidents.** Only people with write access to `openpickleball/status`: the organization owners and the `maintainers` team (Write role). No other team gets any role there, not even triage, because adding a label is enough to publish an incident. For a security incident, the incident response plan's disclosure decision (`docs/security/incident-response.md`) decides what is posted and when.
-- **Alerts.** When a check fails, Upptime's incident issue notifies everyone watching the repository, and Upptime can also send email or a chat message. Those channels' secrets live only in the status repository's secrets, never in a file.
+- **Alerts.** When a check fails, Upptime's incident issue notifies everyone watching the repository, and Upptime emails the maintainers. The email goes through Resend SMTP from the sending domain `mail.openpb.org` (`docs/email.md`), with a separate send-only Resend key for the status repository, never the backend's key. No alert goes to a chat service. The key and the SMTP settings live only in the status repository's secrets, never in a file.
+- **License.** The status repository is licensed Apache-2.0. Upptime's MIT notice is kept in its `LICENSE-MIT`.
 - **Not yet launched.** Until production opens to players (#68), the page is public and labeled "not yet launched". The label comes off when OPEN opens.
 
 ## Consequences
@@ -43,7 +47,8 @@ OPEN already has detailed monitoring for maintainers: App Platform insights and 
 - A down component shows within one check interval, about 5 minutes, but GitHub Actions can start a scheduled run late, so it can take longer. The page is not a pager: maintainers still rely on App Platform alerts and Sentry for speed.
 - The readiness check and the rating status are probed from GitHub's runners every 5 minutes. The rating status is a public operation behind the per client IP throttle (ADR 0030), so, as ADR 0069 says, it is relied on only after the client IP header check (README, "Check the client IP header") passes on production.
 - The two API components cannot yet tell a results outage from a ratings outage. A finer split needs a coarse public signal for each, which is new work.
-- A component whose site does not exist yet (Partner docs, until #184) shows down until it does.
+- A component is listed only once its site is served, so the page never shows a site that does not exist yet as down. Partner docs waits for #184 and #304.
+- The status repository holds its own Resend key. It can be rotated or revoked without touching the backend's email.
 - The status page and its incident text are public and permanent, so they follow the same rule as the rest of OPEN's public writing: no hostnames, versions, error details, or player data.
 - The status repository's own workflows commit to its `main` and publish its `gh-pages` branch with the repository's token. A branch rule there must let GitHub Actions push, which is a setting the owners keep.
 
@@ -52,4 +57,5 @@ OPEN already has detailed monitoring for maintainers: App Platform insights and 
 - **A status page served by OPEN itself** (a page in the web app, or an endpoint on the backend): it goes down with OPEN, exactly when it is needed.
 - **A hosted status page service**: it costs money or adds a vendor's terms, while a free, open source tool running on GitHub does the same job.
 - **Publishing the detailed monitoring** (App Platform insights, Sentry, or the Operations page): it names OPEN's infrastructure and its weak points, and a player cannot act on it.
+- **Alerts in a chat service**: it adds another vendor and another secret, while email reuses the Resend sending domain OPEN already runs.
 - **Keeping the page private until launch**: the issue allows it, but incidents are meant to be public GitHub issues that anyone can follow, so the repository is public from the start, and the "not yet launched" label says the page is a preview.
