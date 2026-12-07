@@ -11,7 +11,6 @@ import pytest
 from django.core.management import call_command
 from django.test import override_settings
 
-from apps.events.models import Event
 from apps.matches.models import Match
 from apps.matches.services import record_match
 from apps.partners.models import PartnerApplication
@@ -42,7 +41,7 @@ def test_a_partner_match_does_not_change_the_seeded_count() -> None:
     ]
     record_match(
         submitted_by_application=application,
-        event=Event.objects.get(pk=existing.event_id),
+        event=existing.event,
         played_on=existing.played_on,
         format=existing.format,
         team_a=[players[0]],
