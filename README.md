@@ -73,6 +73,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | Variable | Purpose | Required | Secret | Example | Production |
 | --- | --- | --- | --- | --- | --- |
 | `DJANGO_DEBUG` | Debug mode. Off unless a true value. | no | no | `false` | spec |
+| `OPEN_SANDBOX` | A local partner sandbox (#74, ADR 0114, `docs/partners/sandbox.md`). Off unless a true value. With `DJANGO_DEBUG` off it stops startup. | no | no | `false` | never |
 | `DJANGO_SECRET_KEY` | Django's signing key. With DEBUG on and empty, a development-only key is used. | DEBUG off | yes | `<long random key>` | console |
 | `DJANGO_ALLOWED_HOSTS` | Hosts Django answers on, comma-separated. Empty answers none with DEBUG off. | no | no | `api.example.org,app.example.org` | spec |
 | `ADMIN_URL` | The admin's private path (ADR 0045). Empty with DEBUG on means `admin/`. | DEBUG off | yes | `<private-path>/` | console |

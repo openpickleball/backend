@@ -766,6 +766,19 @@ for _name in (
 # Off unless DJANGO_DEBUG is a true value.
 DEBUG = environ.Env.parse_value(_raw("DJANGO_DEBUG"), bool)
 
+# A sandbox deployment: the backend a partner runs on their own machine
+# with sandbox/compose.yaml (#74, ADR 0114). Off unless set. With DEBUG
+# off it stops startup, so a production deployment (DEBUG off) is never a
+# sandbox. In a sandbox, an approved application marked is_sandbox may get
+# and use tokens (PartnerApplication.is_approved), the sandbox commands
+# run, and the sandbox activity middleware records 409 and 429 answers.
+OPEN_SANDBOX = _flag("OPEN_SANDBOX", False)
+if OPEN_SANDBOX and not DEBUG:
+    raise ImproperlyConfigured(
+        "OPEN_SANDBOX is only for a local sandbox, which runs with DJANGO_DEBUG "
+        "on. Unset OPEN_SANDBOX, or turn DJANGO_DEBUG on (see ADR 0114)."
+    )
+
 # libpq reads these from the environment, and each can send a connection
 # somewhere other than the URL's host, past the TLS check below (ADR
 # 0087). With DEBUG off they are refused. The error names the variable,
@@ -951,6 +964,10 @@ INSTALLED_APPS = [
     "apps.outbound_http",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
+    # The partner sandbox's sandbox_setup and sandbox_check commands and
+    # its activity middleware (#74, ADR 0114). Installed everywhere so the
+    # commands refuse outside a sandbox. No models.
+    "apps.sandbox",
     # Its migrate command runs on the direct connection when
     # DIRECT_DATABASE_URL is set, and from the command line refuses pooled
     # mode without it (ADR 0038). App commands win over Django's own. No
@@ -1139,6 +1156,11 @@ MIDDLEWARE = [
     "apps.accounts.middleware.DeviceMarkerMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
 ]
+if OPEN_SANDBOX:
+    # Records the partner API's 409 duplicate_match and 429 answers per
+    # application in the cache, for sandbox_check (#74). Last, so it sees
+    # the view's response and the request's partner auth.
+    MIDDLEWARE.append("apps.sandbox.middleware.SandboxActivityMiddleware")
 
 ROOT_URLCONF = "config.urls"
 
