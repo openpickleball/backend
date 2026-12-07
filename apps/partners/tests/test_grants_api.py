@@ -130,6 +130,7 @@ def test_the_list_starts_empty_then_shows_the_grant_with_its_name(
         "application": application.client_id,
         "name": application.name,
         "relation": "grant",
+        "status": "active",
     }
     assert created.json() == listed.json()[0]
     assert len(listed.json()) == 1
@@ -156,6 +157,7 @@ def test_a_match_manager_lists_owned_and_granted_applications(
         "application": owned.client_id,
         "name": owned.name,
         "relation": "owner",
+        "status": "pending",
         "granted_at": None,
     }
 
@@ -193,6 +195,114 @@ def test_a_member_without_mfa_gets_mfa_required(organizer: Organizer) -> None:
 
     assert response.status_code == 403
     assert response.json()["code"] == "mfa_required"
+
+
+# #517: each application's status, and nothing filtered out.
+
+
+def _status_by_client_id(client: Client, organizer: Organizer) -> dict[str, str]:
+    response = _list(client, organizer)
+    assert response.status_code == 200
+    return {item["application"]: item["status"] for item in response.json()}
+
+
+@pytest.mark.parametrize(
+    ("build", "status"),
+    [
+        (lambda: PartnerApplicationFactory.create(), "pending"),
+        (lambda: _sandbox(), "pending"),
+        (lambda: _production(), "active"),
+        (lambda: _suspended(), "suspended"),
+        (lambda: _revoked(), "revoked"),
+    ],
+    ids=["unapproved", "sandbox", "active", "suspended", "revoked"],
+)
+def test_each_owned_and_granted_application_shows_its_status(
+    organizer: Organizer, admin: User, build: Any, status: str
+) -> None:
+    owned = build()
+    owned.organizer = organizer
+    owned.save(update_fields=["organizer"])
+    granted = build()
+    OrganizerApplicationGrantFactory.create(organizer=organizer, application=granted)
+
+    listed = _status_by_client_id(_client(admin), organizer)
+
+    assert listed == {owned.client_id: status, granted.client_id: status}
+
+
+def test_an_approved_sandbox_application_is_active_in_a_sandbox_deployment(
+    organizer: Organizer, admin: User
+) -> None:
+    application = _sandbox()
+    OrganizerApplicationGrantFactory.create(
+        organizer=organizer, application=application
+    )
+
+    with override_settings(OPEN_SANDBOX=True):
+        listed = _status_by_client_id(_client(admin), organizer)
+
+    assert listed == {application.client_id: "active"}
+
+
+def test_a_revoked_application_stays_listed_with_its_grant_until_removed(
+    organizer: Organizer, admin: User
+) -> None:
+    application = _production()
+    client = _client(admin)
+    assert _grant(client, organizer, application.client_id).status_code == 201
+    grant = OrganizerApplicationGrant.objects.get()
+    revoke_application(application, actor=reviewer(), reason="Made-up reason.")
+
+    body = _list(client, organizer).json()
+
+    assert len(body) == 1
+    granted_at = datetime.fromisoformat(body[0].pop("granted_at"))
+    assert abs(granted_at - grant.created_at) < timedelta(milliseconds=1)
+    assert body[0] == {
+        "application": application.client_id,
+        "name": application.name,
+        "relation": "grant",
+        "status": "revoked",
+    }
+    assert _remove(client, organizer, application.client_id).status_code == 204
+    assert _list(client, organizer).json() == []
+
+
+def test_the_list_holds_no_secret_or_owner_data_and_no_other_organizers_apps(
+    organizer: Organizer, admin: User
+) -> None:
+    other = verified_organizer()
+    owner: User = UserFactory.create()
+    raw_secret = "made-up-raw-secret-" + secrets.token_hex(8)
+    owned = PartnerApplicationFactory.create(
+        organizer=organizer,
+        user=owner,
+        client_secret=raw_secret,
+        purpose="Made-up purpose.",
+        security_contact_email="contact@example.test",
+    )
+    granted = _suspended()
+    OrganizerApplicationGrantFactory.create(organizer=organizer, application=granted)
+    PartnerApplicationFactory.create(organizer=other)
+    OrganizerApplicationGrantFactory.create(organizer=other, application=_production())
+
+    response = _list(_client(admin), organizer)
+
+    body = response.json()
+    assert {item["application"] for item in body} == {
+        owned.client_id,
+        granted.client_id,
+    }
+    for item in body:
+        assert set(item) == {"application", "name", "relation", "status", "granted_at"}
+    text = response.content.decode()
+    assert raw_secret not in text
+    for application in (owned, granted):
+        assert application.client_secret not in text
+    assert owner.email not in text
+    assert "Made-up purpose." not in text
+    assert "contact@example.test" not in text
 
 
 # A2: a grant.

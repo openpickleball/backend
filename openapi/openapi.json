@@ -93,6 +93,17 @@
         "title": "ApplicationGrantIn",
         "type": "object"
       },
+      "ApplicationStatus": {
+        "description": "Whether an application may act now (#517).\n\n``revoked`` and ``suspended`` follow ``revoked_at`` and\n``suspended_at``. ``active`` is ``PartnerApplication.is_approved``:\napproved, and out of the sandbox unless this is a sandbox\ndeployment. ``pending`` is every other application, which may not\nact yet: never approved, its first approval pending or rejected, or\nan approved row still marked as a sandbox one outside a sandbox\ndeployment.",
+        "enum": [
+          "pending",
+          "active",
+          "suspended",
+          "revoked"
+        ],
+        "title": "ApplicationStatus",
+        "type": "string"
+      },
       "AuditActor": {
         "description": "Who acted, without naming another Account.",
         "enum": [
@@ -4325,7 +4336,7 @@
         "type": "string"
       },
       "OrganizerApplicationOut": {
-        "description": "A Partner Application that acts for the Organizer (#231).\n\n``application`` is its client_id and ``name`` the name its owner gave\nit. ``relation`` is ``owner`` when the Organizer owns it and\n``grant`` when the Organizer granted it an Organizer Application\nGrant; an application both owned and granted appears once for each.\n``granted_at`` is when the grant was made, null for ``owner``.",
+        "description": "A Partner Application that acts for the Organizer (#231).\n\n``application`` is its client_id and ``name`` the name its owner gave\nit. ``relation`` is ``owner`` when the Organizer owns it and\n``grant`` when the Organizer granted it an Organizer Application\nGrant; an application both owned and granted appears once for each.\n``status`` says whether it may act now (#517). ``granted_at`` is when\nthe grant was made, null for ``owner``.",
         "properties": {
           "application": {
             "description": "The application's client_id.",
@@ -4350,12 +4361,17 @@
           },
           "relation": {
             "$ref": "#/components/schemas/Relation"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApplicationStatus",
+            "description": "`active`: approved and not suspended or revoked; it acts for the Organizer while the Organizer is verified, within its scopes. `pending`: it may not act yet: not approved, its approval was rejected, or it is still in the sandbox. `suspended`: approved, but suspended by a moderator, so it may not act. `revoked`: revoked by a moderator; it never acts again. A suspended or revoked application stays listed, with its grant, until the grant is removed."
           }
         },
         "required": [
           "application",
           "name",
           "relation",
+          "status",
           "granted_at"
         ],
         "title": "OrganizerApplicationOut",
@@ -16059,7 +16075,7 @@
     },
     "/api/v1/organizer/organizers/{code}/partner-applications": {
       "get": {
-        "description": "The Partner Applications that act for the Organizer: the ones it\nowns, then the ones it granted, each by client_id.\n\nFor a member (either role) with two-factor authentication, verified\nor not.",
+        "description": "The Partner Applications that act for the Organizer: the ones it\nowns, then the ones it granted, each by client_id.\n\nSuspended and revoked applications stay listed, with their grants,\nso an admin can still remove a grant. Only an `active` one may act.\n\nFor a member (either role) with two-factor authentication, verified\nor not.",
         "operationId": "list_organizer_partner_applications",
         "parameters": [
           {
