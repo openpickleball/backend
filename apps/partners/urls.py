@@ -1,10 +1,12 @@
 """The django-oauth-toolkit views OPEN serves, under ``/oauth/``.
 
-Only the token and revoke endpoints, OPEN's versions of them
-(``apps.partners.views``): partners use client credentials, with scopes
-from their application's Scope Set (#28). DOT's authorize, application
-management, introspection, device, OpenID Connect, and registration
-views are left out, so their paths return 404.
+The token and revoke endpoints, OPEN's versions of them
+(``apps.partners.views``): client credentials, with scopes from the
+application's Scope Set (#28), and the Log in with OPEN code and refresh
+grants (#75). The authorize endpoint is OPEN's own view for Log in with
+OPEN (``AuthorizeView``), not DOT's. DOT's application management,
+introspection, device, OpenID Connect, and registration views are left
+out, so their paths return 404.
 """
 
 from django.urls import URLPattern, path

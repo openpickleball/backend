@@ -990,8 +990,8 @@ OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS = _seconds(
     "OAUTH_ACCESS_TOKEN_EXPIRE_SECONDS", 3600, minimum=60, maximum=3600
 )
 OAUTH_REFRESH_TOKEN_EXPIRE_DAYS = _days("OAUTH_REFRESH_TOKEN_EXPIRE_DAYS", 30)
-# Requests per client IP to /oauth/token/ and /oauth/revoke_token/
-# together (apps.partners.views), read on each request.
+# Requests per client IP to /oauth/token/, /oauth/revoke_token/, and
+# /oauth/authorize/ together (apps.partners.views), read on each request.
 OAUTH_TOKEN_THROTTLE_PER_MINUTE = _rate("OAUTH_TOKEN_THROTTLE_PER_MINUTE", 30)
 OAUTH_TOKEN_THROTTLE_PER_DAY = _rate("OAUTH_TOKEN_THROTTLE_PER_DAY", 1000)
 # Seconds a pending Log in with OPEN request lives between the authorize

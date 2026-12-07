@@ -39,16 +39,17 @@ token:
   realm="OPEN"``;
 - a token that fails any check but the scope check: the same 401, with
   ``error="invalid_token"`` in the header, whatever the reason;
-- a valid token without a declared scope, or whose application's Scope
-  Set no longer holds one: 403 ``insufficient_scope``,
+- a valid token without a declared scope, or whose application no
+  longer holds one (its Scope Set, or for a player's token its linking
+  scopes): 403 ``insufficient_scope``,
   with ``error="insufficient_scope"`` and the operation's scopes in the
   header (RFC 6750, section 3.1);
 - a query string oauthlib cannot parse: 400 ``bad_request``;
-- on an operation about the token's player (``token_player``, #75), a
-  token without an Account (client credentials) or whose Account has no
-  Player OPEN shares with partners: 403 ``player_token_required``
+- on an operation about the token's player (#75), a token without an
+  Account (client credentials, ``token_account``) or whose Account has
+  no Player OPEN shares with partners: 403 ``player_token_required``
   (``PlayerTokenRequired``), one answer whatever the reason, never an
-  age.
+  age. The operation raises it, not ``PartnerAuth``.
 
 The declared scopes are all required. A request with no bearer token
 returns None, and so does an invalid token, so ``PartnerAuth`` can share

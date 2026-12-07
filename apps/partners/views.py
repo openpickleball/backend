@@ -29,6 +29,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
+from django.db import transaction
 from django.http import (
     HttpRequest,
     HttpResponse,
@@ -49,6 +50,7 @@ from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
 
 from apps.partners import linking, oauth
 from apps.partners.models import PartnerApplication
+from apps.partners.scopes import linking_scopes_for
 from config.auth import AgreementsRequired, MFARequired, require_mfa
 from config.throttling import (
     DAY,
@@ -63,7 +65,8 @@ THROTTLED_MESSAGE: Final = "Too many requests."
 
 
 class OAuthEndpointThrottle(FixedWindowThrottle):
-    """Per client IP limits for the token and revoke endpoints together."""
+    """Per client IP limits for the token, revoke, and authorize endpoints
+    together."""
 
     def bucket(self, request: HttpRequest) -> str | None:
         return client_ip_bucket(request)
@@ -75,7 +78,7 @@ class OAuthEndpointThrottle(FixedWindowThrottle):
         )
 
 
-# One instance, so both views share the budget.
+# One instance, so the three views share the budget.
 oauth_endpoint_throttle = OAuthEndpointThrottle("oauth")
 
 
@@ -108,18 +111,24 @@ class _Throttled:
 @method_decorator(csrf_exempt, name="dispatch")
 @method_decorator(login_not_required, name="dispatch")
 class TokenView(_Throttled, BaseTokenView):
-    """The token endpoint, ``/oauth/token/``."""
+    """The token endpoint, ``/oauth/token/``.
+
+    Each request runs in one transaction (the throttle counts before it),
+    so the code row ``validate_code`` locks stays locked until the token
+    is saved and the code deleted (#75).
+    """
 
     def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-        grant_type = request.POST.get("grant_type")
-        if (
-            grant_type == DEVICE_CODE_GRANT
-            and grant_type not in oauth.ISSUED_GRANT_TYPES
-        ):
-            response: HttpResponse = self.authorization_flow_token_response(request)
+        with transaction.atomic():
+            grant_type = request.POST.get("grant_type")
+            if (
+                grant_type == DEVICE_CODE_GRANT
+                and grant_type not in oauth.ISSUED_GRANT_TYPES
+            ):
+                response: HttpResponse = self.authorization_flow_token_response(request)
+                return response
+            response = super().post(request, *args, **kwargs)
             return response
-        response = super().post(request, *args, **kwargs)
-        return response
 
 
 @method_decorator(csrf_exempt, name="dispatch")
@@ -159,14 +168,18 @@ class AuthorizeView(_Throttled, View):
 
     1. oauthlib checks the request with OPEN's validator: a confidential,
        linking-approved client (``apps.partners.oauth``), a redirect URI
-       given and exactly registered, response type ``code``, a PKCE
-       challenge, and linking scopes only. A request that cannot be sent
-       back (no, an unknown, or a public client; a missing, repeated, or
-       unregistered redirect URI) gets a fixed 400 page and is never
-       redirected. Any other error goes to the redirect URI with
-       ``error``, the ``state``, and ``iss``.
+       given and registered as that exact string, response type
+       ``code``, a PKCE challenge, and linking scopes only. A request
+       that cannot be sent back gets a fixed 400 page and is never
+       redirected: no, an unknown, or a public client; a missing,
+       repeated, or unregistered redirect URI; and any error for a
+       client that may not link now (``linking_scopes_for`` is empty),
+       whose redirect URIs no linking review has vetted. Any other
+       error goes to the redirect URI with ``error``, the ``state``, and
+       ``iss``.
     2. The challenge method must be ``S256`` and the challenge its shape,
-       and the ``state`` at most 500 characters (``invalid_request``).
+       and the ``state`` at most 500 characters with no control
+       character (``invalid_request``).
     3. Only the browser session counts: no signed-in Account, or one that
        ``config.auth.require_mfa`` refuses (two-factor not passed, or
        required and not set up, or agreements to accept), goes to the
@@ -213,7 +226,7 @@ class AuthorizeView(_Throttled, View):
         if (
             credentials.get("code_challenge_method") != "S256"
             or not linking.is_s256_challenge(credentials.get("code_challenge"))
-            or len(state or "") > linking.MAX_STATE_LENGTH
+            or not linking.is_state(state)
         ):
             return HttpResponseRedirect(
                 linking.error_redirect(redirect_uri, "invalid_request", state, iss)
@@ -236,10 +249,12 @@ class AuthorizeView(_Throttled, View):
         return HttpResponseRedirect(f"{settings.OAUTH_CONSENT_URL}?{query}")
 
     def _error(self, error: Any, iss: str) -> HttpResponse:
-        """oauthlib's error at the redirect URI, only when that URI is
-        exactly registered for the confidential client named (oauthlib
-        checks both before any error it lets the client see; this checks
-        again, so a refusal never redirects anywhere else)."""
+        """oauthlib's error at the redirect URI, only for a client that may
+        link now (``linking_scopes_for``: approved, linking-approved, and
+        confidential) and a redirect URI registered as that exact string.
+        Anything else gets the 400 page: any Account registers an
+        application with any https redirect URI, so redirecting for one
+        no linking review vetted would be an open redirect."""
         client_id = getattr(error, "client_id", None)
         redirect_uri = getattr(error, "redirect_uri", None)
         application = (
@@ -249,9 +264,9 @@ class AuthorizeView(_Throttled, View):
         )
         if (
             application is None
-            or application.client_type != PartnerApplication.CLIENT_CONFIDENTIAL
-            or not redirect_uri
-            or not application.redirect_uri_allowed(redirect_uri)
+            or not linking_scopes_for(application)
+            or not isinstance(redirect_uri, str)
+            or not application.redirect_uri_registered(redirect_uri)
         ):
             return _refused()
         return HttpResponseRedirect(

@@ -679,7 +679,9 @@ _PLAYER_DESCRIPTION = (
 )
 _PLATFORM_PLAYER_ID_DESCRIPTION = (
     "One of your own platform player IDs, linked to an OPEN player by the "
-    "organizer you name in `organizer`. Repeat it to look up several "
+    "player through Log in with OPEN, or by the organizer you name in "
+    "`organizer` (a link the player's own replaced never counts). Repeat it "
+    "to look up several "
     f"players: up to {PARTNER_RATINGS_MAX} `player` and `platform_player_id` "
     "values in total, repeats counted."
 )

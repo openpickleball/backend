@@ -254,12 +254,25 @@ def _scrub(value: Any) -> Any:
     return f"<{type(value).__name__}>"
 
 
+# The consent handle in a Log in with OPEN consent path (#75): a bearer
+# value for its Account's pending request while it lives.
+_LINK_HANDLE: Final = re.compile(r"(/me/link-requests/)[^/?#\s\"]+")
+
+
+def without_link_handle(text: str) -> str:
+    """``text`` with the handle of every consent path
+    (``/api/v1/me/link-requests/<handle>``) replaced."""
+    return _LINK_HANDLE.sub(lambda match: f"{match.group(1)}{FILTERED}", text)
+
+
 def _without_query(url: str) -> str:
     try:
         parts = urlsplit(url)
     except ValueError:
         return FILTERED
-    return f"{parts.scheme}://{parts.netloc}{parts.path}" if parts.scheme else url
+    if not parts.scheme:
+        return without_link_handle(url)
+    return without_link_handle(f"{parts.scheme}://{parts.netloc}{parts.path}")
 
 
 def _origin(url: str) -> str:
@@ -329,6 +342,8 @@ def _span_attribute(
         if str(attributes.get("sentry.op") or "").startswith("http.client"):
             return True, _origin(value)
         return True, _without_query(value)
+    if key == "url.path" and isinstance(value, str):
+        return True, without_link_handle(value)
     return True, _scrub(value)
 
 

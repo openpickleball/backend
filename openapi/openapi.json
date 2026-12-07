@@ -5120,7 +5120,7 @@
       },
       "PartnerApplicationRegisterIn": {
         "additionalProperties": false,
-        "description": "A new Partner Application, owned by the signed-in Account.\n\n- ``name``: 1 to 255 characters after trimming, no control characters.\n  Shown to OPEN staff and to you.\n- ``purpose``: what the application is for, 1 to 1000 characters,\n  line breaks and tabs allowed. Moderators read it.\n- ``requested_scope_set``: ``read_only`` or ``submitter``. Approval\n  grants it or a narrower one.\n- ``security_contact_email``: where OPEN writes about a security\n  problem with the application.\n- ``redirect_uris``: optional, up to 10 https links with no fragment.\n  Tokens are issued with client credentials, which need none.\n- ``organizer``: optional, the OPEN Code of a verified Organizer you\n  are an admin of, which then owns the application. Without one the\n  application is a platform, which acts only for Organizers that\n  grant it, and needs two moderators to approve it.\n- ``sharing_rules_accepted``: must be ``true``: you accept OPEN's\n  partner sharing rules (no players aged 13 to 17, none whose data\n  was removed).",
+        "description": "A new Partner Application, owned by the signed-in Account.\n\n- ``name``: 1 to 255 characters after trimming, no control characters.\n  Shown to OPEN staff and to you.\n- ``purpose``: what the application is for, 1 to 1000 characters,\n  line breaks and tabs allowed. Moderators read it.\n- ``requested_scope_set``: ``read_only`` or ``submitter``. Approval\n  grants it or a narrower one.\n- ``security_contact_email``: where OPEN writes about a security\n  problem with the application.\n- ``redirect_uris``: optional, up to 10 https links with no fragment.\n  Client credentials need none. Log in with OPEN needs at least one\n  at its approval, every one https, and sends the player's browser\n  only to one of them, matched as the exact string.\n- ``organizer``: optional, the OPEN Code of a verified Organizer you\n  are an admin of, which then owns the application. Without one the\n  application is a platform, which acts only for Organizers that\n  grant it, and needs two moderators to approve it.\n- ``sharing_rules_accepted``: must be ``true``: you accept OPEN's\n  partner sharing rules (no players aged 13 to 17, none whose data\n  was removed).",
         "properties": {
           "name": {
             "maxLength": 255,
@@ -5781,7 +5781,7 @@
             "title": "Organizer"
           },
           "platform_player_id": {
-            "description": "Your own platform player IDs, linked to OPEN players by the organizer you name in `organizer`. Up to 100 `player` and `platform_player_id` values in total, repeats counted.",
+            "description": "Your own platform player IDs, linked to OPEN players by the players through Log in with OPEN, or by the organizer you name in `organizer` (a link a player's own replaced never counts). Up to 100 `player` and `platform_player_id` values in total, repeats counted.",
             "items": {
               "maxLength": 128,
               "minLength": 1,
@@ -6389,7 +6389,7 @@
         "type": "object"
       },
       "PlayerRefIn": {
-        "description": "One player: exactly one of an OPEN player code (``code``) or the\nplatform's own player ID (``platform_player_id``). A platform ID finds\na player only through a confirmed mapping (#82); a name never finds or\ncreates a player (decision F5).",
+        "description": "One player: exactly one of an OPEN player code (``code``) or the\nplatform's own player ID (``platform_player_id``). A platform ID finds\na player only through the player's own Log in with OPEN link (#75) or\nan Organizer's confirmed link that it has not superseded (#82); a name\nnever finds or creates a player (decision F5).",
         "properties": {
           "code": {
             "anyOf": [
@@ -6420,7 +6420,7 @@
         "type": "object"
       },
       "PlayerRefOut": {
-        "description": "A player in a submitted match.\n\n``code`` is the player's OPEN Code, null when the player is hidden:\naged 13 to 17, with birth year and month removed, or with an inactive\nAccount (``apps.players.sharing.shared_with_partners``, #32).\n``platform_player_id`` is the application's own ID for the player when\nit has a confirmed link (#82) and may be shared\n(``shared_platform_player_ids``), else null.",
+        "description": "A player in a submitted match.\n\n``code`` is the player's OPEN Code, null when the player is hidden:\naged 13 to 17, with birth year and month removed, or with an inactive\nAccount (``apps.players.sharing.shared_with_partners``, #32).\n``platform_player_id`` is the application's own ID for the player when\nit has the player's own link (#75) or a confirmed, unsuperseded link\nof the Event's Organizer (#82), and may be shared\n(``shared_platform_player_ids``), else null.",
         "properties": {
           "code": {
             "anyOf": [
@@ -11015,10 +11015,15 @@
         "operationId": "get_link_request",
         "parameters": [
           {
+            "description": "The consent handle from the consent page's URL.",
             "in": "path",
             "name": "handle",
             "required": true,
             "schema": {
+              "description": "The consent handle from the consent page's URL.",
+              "maxLength": 43,
+              "minLength": 43,
+              "pattern": "^[A-Za-z0-9_-]+$",
               "title": "Handle",
               "type": "string"
             }
@@ -11112,10 +11117,15 @@
         "operationId": "approve_link_request",
         "parameters": [
           {
+            "description": "The consent handle from the consent page's URL.",
             "in": "path",
             "name": "handle",
             "required": true,
             "schema": {
+              "description": "The consent handle from the consent page's URL.",
+              "maxLength": 43,
+              "minLength": 43,
+              "pattern": "^[A-Za-z0-9_-]+$",
               "title": "Handle",
               "type": "string"
             }
@@ -11209,10 +11219,15 @@
         "operationId": "deny_link_request",
         "parameters": [
           {
+            "description": "The consent handle from the consent page's URL.",
             "in": "path",
             "name": "handle",
             "required": true,
             "schema": {
+              "description": "The consent handle from the consent page's URL.",
+              "maxLength": 43,
+              "minLength": 43,
+              "pattern": "^[A-Za-z0-9_-]+$",
               "title": "Handle",
               "type": "string"
             }
@@ -12222,7 +12237,7 @@
         ]
       },
       "post": {
-        "description": "Register a Partner Application that you own.\n\nYour login address must be verified (403 otherwise). The application\nis a confidential client that gets tokens with client credentials. It\nstarts unapproved, in the sandbox: it gets no token until an OPEN\nmoderator approves it, after you ask for production access with\n`request_partner_production_access`. The answer holds the client\nsecret, once: store it now, since OPEN keeps only its hash and never\nshows it again. Sent with Cache-Control: no-store. Naming an\n`organizer` needs two-factor authentication (403 `mfa_required`) and a\nrecent two-factor step (403 `reauthentication_required`), checked\nbefore the Organizer is looked up; its other admins get an email that\nan application was registered for it. 409 when you\nalready own as many applications that are not revoked as an Account\nmay register (5 by default).",
+        "description": "Register a Partner Application that you own.\n\nYour login address must be verified (403 otherwise). The application\nis a confidential client that gets tokens with client credentials,\nand, once separately approved for Log in with OPEN, tokens for\nplayers who approve it, sent to one of its `redirect_uris` (at least\none, all https, needed for that approval). It\nstarts unapproved, in the sandbox: it gets no token until an OPEN\nmoderator approves it, after you ask for production access with\n`request_partner_production_access`. The answer holds the client\nsecret, once: store it now, since OPEN keeps only its hash and never\nshows it again. Sent with Cache-Control: no-store. Naming an\n`organizer` needs two-factor authentication (403 `mfa_required`) and a\nrecent two-factor step (403 `reauthentication_required`), checked\nbefore the Organizer is looked up; its other admins get an email that\nan application was registered for it. 409 when you\nalready own as many applications that are not revoked as an Account\nmay register (5 by default).",
         "operationId": "register_partner_application",
         "parameters": [],
         "requestBody": {
@@ -15762,7 +15777,7 @@
     },
     "/api/v1/organizer/organizers/{code}/platform-player-links/{player}/confirm": {
       "post": {
-        "description": "Confirm the Organizer's link for the application and Player, so it\nresolves in submissions for the Organizer's Events.\n\nThe body names the platform player ID you checked: a link with\nanother ID gets 404, so a link removed and made again meanwhile is\nnever confirmed by mistake. By the same rule as create. Confirming a\nconfirmed link changes nothing. A two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again,\nthen retry.",
+        "description": "Confirm the Organizer's link for the application and Player, so it\nresolves in submissions for the Organizer's Events. A superseded link\n(the player linked that ID to their own Account through Log in with\nOPEN) never resolves, confirmed or not.\n\nThe body names the platform player ID you checked: a link with\nanother ID gets 404, so a link removed and made again meanwhile is\nnever confirmed by mistake. By the same rule as create. Confirming a\nconfirmed link changes nothing. A two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again,\nthen retry.",
         "operationId": "confirm_platform_player_link",
         "parameters": [
           {
@@ -17869,7 +17884,7 @@
             }
           },
           {
-            "description": "One of your own platform player IDs, linked to an OPEN player by the organizer you name in `organizer`. Repeat it to look up several players: up to 100 `player` and `platform_player_id` values in total, repeats counted.",
+            "description": "One of your own platform player IDs, linked to an OPEN player by the player through Log in with OPEN, or by the organizer you name in `organizer` (a link the player's own replaced never counts). Repeat it to look up several players: up to 100 `player` and `platform_player_id` values in total, repeats counted.",
             "in": "query",
             "name": "platform_player_id",
             "required": false,
@@ -17887,7 +17902,7 @@
                   "type": "null"
                 }
               ],
-              "description": "One of your own platform player IDs, linked to an OPEN player by the organizer you name in `organizer`. Repeat it to look up several players: up to 100 `player` and `platform_player_id` values in total, repeats counted.",
+              "description": "One of your own platform player IDs, linked to an OPEN player by the player through Log in with OPEN, or by the organizer you name in `organizer` (a link the player's own replaced never counts). Repeat it to look up several players: up to 100 `player` and `platform_player_id` values in total, repeats counted.",
               "title": "Platform Player Id"
             }
           },

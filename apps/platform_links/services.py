@@ -1,14 +1,16 @@
-"""Interim platform player ID links (#82).
+"""Platform player ID links (#82, #75).
 
-These links are interim. They let the first platform pilot name OPEN
-players by the platform's own player IDs before "Log in with OPEN" (#75)
-exists. Every other module reads and changes links only through this
-one, so it can be replaced later without touching its callers.
+They name OPEN players by a Partner Application's own player IDs. Every
+other module reads and changes links only through this one.
 
-A link counts only once a member of a verified Organizer confirms it.
-A Partner Application never makes or confirms one, and nothing matches
-players by name or email (ADR 0002, decision F5). Identity linking is
-security-sensitive (CLAUDE.md, hard rule 8).
+An Organizer's link (``organizer_confirmed``) counts only once a member
+of a verified Organizer confirms it, and only while no player's own link
+supersedes it. A player's own link (``oauth_linked``) is made by the
+application only with a Log in with OPEN token the player approved, and
+is confirmed at once. A Partner Application never makes or confirms an
+Organizer's link, and nothing matches players by name or email (ADR
+0002, decision F5). Identity linking is security-sensitive (CLAUDE.md,
+hard rule 8).
 
 - ``create_link`` makes an unconfirmed ``organizer_confirmed`` link for
   an Organizer whose member may link players for the application
@@ -76,6 +78,7 @@ linked it. ``oauth_linked`` links (#75) stay unique per application. The
 member who created a link may also confirm it.
 """
 
+import hashlib
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
@@ -276,12 +279,14 @@ def _hold_platform_id(application_id: int, platform_player_id: str) -> None:
     player's own link and an Organizer's link made at the same time never
     both miss the other, and the superseded flag always holds. Taken
     after every row lock but the link rows; nothing waits on it while
-    holding a link row. The key is a hash, never the ID itself."""
+    holding a link row. The key is one signed 64-bit value from a SHA-256
+    of both, never the ID itself."""
+    digest = hashlib.sha256(
+        f"platform-link:{application_id}:{platform_player_id}".encode()
+    ).digest()
+    key = int.from_bytes(digest[:8], "big", signed=True)
     with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT pg_advisory_xact_lock(%s, hashtext(%s))",
-            [application_id, platform_player_id],
-        )
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [key])
 
 
 def _audit_values(link: PlatformPlayerLink) -> dict[str, Any]:

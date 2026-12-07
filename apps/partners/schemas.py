@@ -84,7 +84,9 @@ class PartnerApplicationRegisterIn(Schema):
     - ``security_contact_email``: where OPEN writes about a security
       problem with the application.
     - ``redirect_uris``: optional, up to 10 https links with no fragment.
-      Tokens are issued with client credentials, which need none.
+      Client credentials need none. Log in with OPEN needs at least one
+      at its approval, every one https, and sends the player's browser
+      only to one of them, matched as the exact string.
     - ``organizer``: optional, the OPEN Code of a verified Organizer you
       are an admin of, which then owns the application. Without one the
       application is a platform, which acts only for Organizers that

@@ -243,8 +243,9 @@ BracketLabelText = Annotated[
 class PlayerRefIn(Schema):
     """One player: exactly one of an OPEN player code (``code``) or the
     platform's own player ID (``platform_player_id``). A platform ID finds
-    a player only through a confirmed mapping (#82); a name never finds or
-    creates a player (decision F5)."""
+    a player only through the player's own Log in with OPEN link (#75) or
+    an Organizer's confirmed link that it has not superseded (#82); a name
+    never finds or creates a player (decision F5)."""
 
     code: str | None = None
     platform_player_id: PlatformPlayerId | None = None
@@ -339,8 +340,9 @@ class PartnerMatchVoidIn(Schema):
 
 # Called with the row id of the submission's Event's Organizer, and the
 # platform player ID. ``resolve_submission`` takes the Organizer from the
-# Event it found, never from the caller, so a link only ever resolves for
-# the Events of the Organizer that made it (ADR 0083).
+# Event it found, never from the caller, so an Organizer's link only ever
+# resolves for the Events of the Organizer that made it (ADR 0083); the
+# player's own Log in with OPEN link (#75) resolves for every Organizer.
 PlatformPlayerResolver = Callable[[int, str], Player | None]
 
 
@@ -378,8 +380,9 @@ def resolve_submission(
     endpoint, the item's place for bulk).
 
     An OPEN code no active Account's Player has is ``unknown_player``
-    (ADR 0048); a platform ID with no confirmed link of the Event's
-    Organizer, or one linked to a Player whose Account is inactive, is
+    (ADR 0048); a platform ID with neither the player's own link (#75)
+    nor a confirmed, unsuperseded link of the Event's Organizer, or one
+    linked to a Player whose Account is inactive, is
     ``unmapped_player``. With an unknown Event, platform IDs are not
     looked up and get no issue: ``unknown_event`` fails the match.
 
@@ -654,7 +657,8 @@ class PlayerRefOut(Schema):
     aged 13 to 17, with birth year and month removed, or with an inactive
     Account (``apps.players.sharing.shared_with_partners``, #32).
     ``platform_player_id`` is the application's own ID for the player when
-    it has a confirmed link (#82) and may be shared
+    it has the player's own link (#75) or a confirmed, unsuperseded link
+    of the Event's Organizer (#82), and may be shared
     (``shared_platform_player_ids``), else null.
     """
 

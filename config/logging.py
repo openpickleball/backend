@@ -18,7 +18,8 @@ Logs must never hold personal data or secrets (ADR 0009):
   a library puts in a message is only scrubbed;
 - ``QueryStringFilter`` drops query strings from ``django.server`` lines
   (and gunicorn's error log, ``config/gunicorn_logging.py``);
-- the private admin path (``ADMIN_URL``, ADR 0045) becomes ``/[admin]``.
+- the private admin path (``ADMIN_URL``, ADR 0045) becomes ``/[admin]``,
+  and a Log in with OPEN consent handle in a path (#75) is filtered.
 
 The request ID comes from ``config.request_id.RequestIdMiddleware`` and
 the task context from the Celery signal receivers in ``config/celery.py``.
@@ -38,7 +39,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TextIO
 
-from config.sentry import FILTERED, scrub_text
+from config.sentry import FILTERED, scrub_text, without_link_handle
 
 
 @dataclass(frozen=True)
@@ -68,7 +69,9 @@ class JsonFormatter(logging.Formatter):
             ),
             "level": record.levelname,
             "logger": record.name,
-            "message": scrub_text(_without_admin_path(_message(record))),
+            "message": scrub_text(
+                without_link_handle(_without_admin_path(_message(record)))
+            ),
         }
         current_request = request_id.get()
         if current_request:

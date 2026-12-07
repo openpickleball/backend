@@ -65,6 +65,10 @@ APPROVED_NO_REQUEST = "Approved. No production access request is open."
 _GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 # Read-only once reviewed (get_readonly_fields).
 _REVIEWED_LINKS = ("user", "organizer")
+# Read-only once an application has a Log in with OPEN approval or a
+# pending first one (#75): the linking review vetted where codes go and
+# that the client keeps a secret.
+_LINKING_REVIEWED = ("redirect_uris", "client_type")
 # Registration data, read-only once given (#430, the owner's decision 3);
 # staff may fill an empty one on an application made before #430 while
 # its owner is active, never after Account deletion cleared it. The requested Scope Set stays editable (see
@@ -191,6 +195,9 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         #28 or widen a request: approval and set Scope Set check it again
         under the row lock, and approval needs an open production access
         request, so an edit grants nothing by itself.
+
+        The redirect URIs and client type too, once the application has a
+        Log in with OPEN approval or a pending first one (#75).
         """
         fields = tuple(super().get_readonly_fields(request, obj))
         if obj is not None:
@@ -206,6 +213,12 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
                     if owner_gone or getattr(obj, name)
                 ),
             )
+        if obj is not None and (
+            obj.linking_approved_at is not None
+            or obj.linking_first_approved_at is not None
+        ):
+            # The Log in with OPEN review relied on them (#75).
+            fields = (*fields, *_LINKING_REVIEWED)
         if obj is not None and (
             obj.approved_at is not None
             or obj.first_approved_at is not None

@@ -26,12 +26,13 @@ request. The router takes the Account throttle. Every answer is
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from django.http import Http404, HttpRequest
 from django.views.decorators.cache import never_cache
-from ninja import Router, Schema
+from ninja import Path, Router, Schema
 from ninja.decorators import decorate_view
+from pydantic import WithJsonSchema
 
 from apps.matches.api import request_account
 from apps.partners import linking
@@ -43,6 +44,23 @@ from config.throttling import account_throttle
 # The browser session only: the consent page is served from OPEN's own
 # origin, and the app client's session token must not answer a request.
 browser_auth = [SessionAuth()]
+
+# The handle's shape, shown in the OpenAPI document only: ninja would
+# answer a malformed handle with a 422, and every handle that finds
+# nothing, malformed ones included, gets the same 404 (``is_handle``).
+Handle = Annotated[
+    str,
+    Path(description="The consent handle from the consent page's URL."),
+    WithJsonSchema(
+        {
+            "type": "string",
+            "minLength": 43,
+            "maxLength": 43,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "The consent handle from the consent page's URL.",
+        }
+    ),
+]
 
 link_router = Router(
     tags=["log in with open"], auth=browser_auth, throttle=account_throttle
@@ -91,7 +109,7 @@ def _not_found() -> Http404:
     operation_id="get_link_request",
 )
 @decorate_view(never_cache)
-def get_link_request(request: HttpRequest, handle: str) -> LinkRequestOut:
+def get_link_request(request: HttpRequest, handle: Handle) -> LinkRequestOut:
     """A pending Log in with OPEN request of yours, by its handle: the
     application, its owner, and the scopes it asks for. Another Account's,
     an expired, or an unknown handle is a 404."""
@@ -124,7 +142,7 @@ def get_link_request(request: HttpRequest, handle: str) -> LinkRequestOut:
     operation_id="approve_link_request",
 )
 @decorate_view(never_cache)
-def approve_link_request(request: HttpRequest, handle: str) -> LinkRedirectOut:
+def approve_link_request(request: HttpRequest, handle: Handle) -> LinkRedirectOut:
     """Approve a pending Log in with OPEN request of yours. Returns the URL
     to send the browser to, with the authorization code. A player under
     18, or without a Player, gets 403 ``link_not_allowed`` and may deny
@@ -145,7 +163,7 @@ def approve_link_request(request: HttpRequest, handle: str) -> LinkRedirectOut:
     operation_id="deny_link_request",
 )
 @decorate_view(never_cache)
-def deny_link_request(request: HttpRequest, handle: str) -> LinkRedirectOut:
+def deny_link_request(request: HttpRequest, handle: Handle) -> LinkRedirectOut:
     """Deny a pending Log in with OPEN request of yours. Returns the URL to
     send the browser to, with ``error=access_denied``. Works once; then,
     or for another Account's, an expired, or an unknown handle, a 404."""

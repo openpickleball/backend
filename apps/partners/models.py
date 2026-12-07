@@ -382,12 +382,22 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         """True while it may act: approved, not suspended, not revoked.
 
         Every check of whether an application may get a token or use one
-        (``PartnerAuth``, the token endpoint, ``scopes_for``) reads this.
+        (``PartnerAuth``, the authorize and token endpoints, ``scopes_for``,
+        and ``linking_scopes_for``) reads this.
         """
         return (
             self.approved_at is not None
             and self.suspended_at is None
             and self.revoked_at is None
+        )
+
+    def redirect_uri_registered(self, uri: str) -> bool:
+        """Whether ``uri`` is, as the exact string, one of the registered
+        redirect URIs, and django-oauth-toolkit allows it too. Its own
+        match (``redirect_uri_allowed``) folds the scheme's and host's
+        case, so Log in with OPEN (#75) checks with this instead."""
+        return uri in self.redirect_uris.split() and bool(
+            self.redirect_uri_allowed(uri)
         )
 
     @property

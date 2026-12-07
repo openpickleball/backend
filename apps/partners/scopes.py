@@ -8,9 +8,10 @@ names.
 
 An application holds the scopes of its Scope Set
 (``PartnerApplication.scope_set``) while it is approved, and none
-otherwise (``scopes_for``). The token endpoint never issues a scope
-outside that set, and ``PartnerAuth`` checks the set again on every
-request, so a narrowed set takes effect at once. A later set (a player's
+otherwise (``scopes_for``). A client credentials token never holds a
+scope outside that set, and ``PartnerAuth`` checks the set again on every
+request, so a narrowed set takes effect at once (a player's token is
+held to the linking scopes instead, below). A later set (a player's
 read scope, #250) is one more entry in ``SCOPE_SETS``.
 
 Log in with OPEN (#75) issues tokens for a player through the

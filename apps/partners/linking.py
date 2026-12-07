@@ -24,16 +24,19 @@ which calls ``approve_link_request`` or ``deny_link_request``.
   Then the row is deleted and oauthlib issues the code from the stored
   values only (its checks of the client, redirect URI, PKCE, and linking
   scopes run again), and one ``oauth_link.authorize`` Audit Event records
-  it: the Account as actor, the Player as target, the ``client_id`` and
-  the sorted scopes, nothing else. An application that changed so oauthlib
+  it, only when oauthlib's answer added a code and no error: the Account
+  as actor, the Player as target, the ``client_id`` and the sorted
+  scopes, nothing else. An application that changed so oauthlib
   refuses the request gets its error at the stored redirect URI; a
-  redirect URI no longer registered is never redirected to
-  (``LinkRequestNotFound``, the row deleted).
+  redirect URI no longer registered as that exact string is never
+  redirected to (``LinkRequestNotFound``, the row deleted).
 - Denial deletes the row and sends ``error=access_denied`` with the
   ``state``, never a description. No Audit Event.
 
 Every answer that goes back to the client carries ``iss`` (RFC 9207), the
-issuer django-oauth-toolkit puts on its own authorization responses.
+issuer django-oauth-toolkit puts on its own authorization responses. Its
+parameters are appended to the registered redirect URI's own query,
+which is kept exactly as registered.
 """
 
 import hashlib
@@ -74,6 +77,8 @@ _HANDLE = re.compile(r"[A-Za-z0-9_-]{43}")
 # characters (RFC 7636).
 _S256_CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
 MAX_STATE_LENGTH: Final = 500
+# C0 controls and DEL; a NUL cannot be stored in Postgres text at all.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 LINK_NOT_ALLOWED_AGE: Final = (
     "Players under 18 cannot link an account to a partner app."
@@ -106,6 +111,14 @@ def is_handle(value: str) -> bool:
     """Whether ``value`` has a handle's shape; anything else is never
     looked up."""
     return bool(_HANDLE.fullmatch(value))
+
+
+def is_state(value: str | None) -> bool:
+    """Whether ``value`` may be stored as a request's ``state``: none, or
+    at most ``MAX_STATE_LENGTH`` characters with no control character."""
+    return value is None or (
+        len(value) <= MAX_STATE_LENGTH and not _CONTROL.search(value)
+    )
 
 
 def is_s256_challenge(value: str | None) -> bool:
@@ -189,18 +202,13 @@ def issuer(request: HttpRequest) -> str:
 def redirect_with(
     uri: str, params: Sequence[tuple[str, str]], iss: str | None = None
 ) -> str:
-    """``uri`` with ``params`` added to its query and, when given, ``iss``
-    (any ``iss`` already there is replaced)."""
+    """``uri`` with ``params`` and, when given, ``iss`` appended to its
+    query. The registered query is kept exactly as registered, never
+    decoded or encoded again."""
     parts = urlsplit(uri)
-    query = [
-        (key, value)
-        for key, value in parse_qsl(parts.query, keep_blank_values=True)
-        if iss is None or key != "iss"
-    ]
-    query.extend(params)
-    if iss is not None:
-        query.append(("iss", iss))
-    return urlunsplit(parts._replace(query=urlencode(query)))
+    added = urlencode([*params, *([("iss", iss)] if iss is not None else [])])
+    query = "&".join(part for part in (parts.query, added) if part)
+    return urlunsplit(parts._replace(query=query))
 
 
 def error_redirect(redirect_uri: str, error: str, state: str | None, iss: str) -> str:
@@ -236,8 +244,9 @@ def approve_link_request(request: HttpRequest, account: "_User", handle: str) ->
         if not shared_with_partners(player):
             raise LinkNotAllowed(LINK_NOT_ALLOWED_AGE)
         link.delete()
-        location = _authorization_response(request, account, link)
-        if location is not None and "code" in dict(parse_qsl(urlsplit(location).query)):
+        added = _authorization_response(request, account, link)
+        issued = added is not None and _issued_code(added)
+        if issued:
             record_event(
                 action=AuditAction.OAUTH_LINK_AUTHORIZE,
                 target=player,
@@ -247,9 +256,9 @@ def approve_link_request(request: HttpRequest, account: "_User", handle: str) ->
                     "scopes": sorted(link.scope.split()),
                 },
             )
-    if location is None:
+    if added is None:
         raise LinkRequestNotFound
-    return redirect_with(location, [], iss)
+    return redirect_with(link.redirect_uri, added, iss)
 
 
 def deny_link_request(request: HttpRequest, account: "_User", handle: str) -> str:
@@ -262,20 +271,27 @@ def deny_link_request(request: HttpRequest, account: "_User", handle: str) -> st
         if link is None:
             raise LinkRequestNotFound
         link.delete()
-    if not link.application.redirect_uri_allowed(link.redirect_uri):
+    if not link.application.redirect_uri_registered(link.redirect_uri):
         raise LinkRequestNotFound
     return error_redirect(
         link.redirect_uri, "access_denied", link.state or None, issuer(request)
     )
 
 
+def _issued_code(added: Sequence[tuple[str, str]]) -> bool:
+    """Whether the parameters oauthlib added carry a code, not an error."""
+    names = {name for name, _ in added}
+    return "code" in names and "error" not in names
+
+
 def _authorization_response(
     request: HttpRequest, account: "_User", link: LinkRequest
-) -> str | None:
-    """oauthlib's authorization response for ``link``, built from the
-    stored values only (never the HTTP request's query or body): the
-    redirect with the code or with oauthlib's error, or None when oauthlib
-    will not redirect (the client or redirect URI is no longer valid)."""
+) -> list[tuple[str, str]] | None:
+    """The parameters oauthlib's authorization response for ``link`` adds
+    to the redirect URI, built from the stored values only (never the HTTP
+    request's query or body): the code and ``state``, or oauthlib's error.
+    None when oauthlib will not redirect (the client or redirect URI is no
+    longer valid)."""
     core: Any = get_oauthlib_core()
     credentials: dict[str, Any] = {
         "client_id": link.application.client_id,
@@ -298,6 +314,12 @@ def _authorization_response(
     except FatalClientError:
         return None
     except OAuth2Error as error:
-        return redirect_with(link.redirect_uri, error.twotuples)
+        return list(error.twotuples)
     location: str | None = headers.get("Location")
-    return location
+    if location is None:
+        return None
+    # oauthlib appends its parameters after the registered query's own,
+    # each parsed the same way (parse_qsl, blank values kept).
+    registered = parse_qsl(urlsplit(link.redirect_uri).query, keep_blank_values=True)
+    sent = parse_qsl(urlsplit(location).query, keep_blank_values=True)
+    return sent[len(registered) :]

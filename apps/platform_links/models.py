@@ -1,11 +1,12 @@
-"""The interim platform player ID link (#82).
+"""The platform player ID link (#82, #75).
 
 A ``PlatformPlayerLink`` says which OPEN Player a Partner Application's
-own player ID names. It is interim: it lets the first platform pilot
-name players before "Log in with OPEN" (#75) exists, and #75 reuses it
-with source ``oauth_linked``. Change one only through
-``apps.platform_links.services``, the one module the rest of the code
-uses, so the links can be replaced later.
+own player ID names. An Organizer's member makes and confirms an
+``organizer_confirmed`` link (#82); the player's own Log in with OPEN
+token makes an ``oauth_linked`` one, confirmed at once (#75), which
+supersedes an Organizer's link of that ID to another Player. Change one
+only through ``apps.platform_links.services``, the one module the rest
+of the code uses.
 
 The platform player ID is identifying personal data (ADR 0009): no Audit
 Event, log line, error message, or ``__str__`` holds it.

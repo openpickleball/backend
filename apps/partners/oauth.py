@@ -1,8 +1,10 @@
-"""OPEN's rules for the token endpoint (issue #28, ADR 0068).
+"""OPEN's OAuth rules (issue #28, ADR 0068; Log in with OPEN, #75).
 
 Settings name these classes in ``OAUTH2_PROVIDER``
 (``SCOPES_BACKEND_CLASS`` and ``OAUTH2_VALIDATOR_CLASS``), so
-django-oauth-toolkit applies them at ``/oauth/token/``:
+django-oauth-toolkit applies them at ``/oauth/token/``, and oauthlib
+applies them at ``/oauth/authorize/`` and when a player approves a
+consent request (``apps.partners.linking``):
 
 - Only the grant types in ``ISSUED_GRANT_TYPES`` are issued: client
   credentials, and, for Log in with OPEN (#75), the authorization code
@@ -16,7 +18,11 @@ django-oauth-toolkit applies them at ``/oauth/token/``:
   grants also need the Log in with OPEN approval and a confidential
   client (``apps.partners.scopes.linking_scopes_for``); that approval,
   not the grant type the application was registered for, is their gate.
-  ``code`` is the only response type, through the same gate.
+  ``code`` is the only response type, through the same gate. A token
+  request is judged by its grant type alone, whatever ``response_type``
+  it also carries.
+- A redirect URI matches only as the exact string of a registered one:
+  no case folding of the scheme or host, and no other normalizing.
 - Public clients are refused everywhere (#75, owner decision 5): unknown
   at authorize, and never authenticated at the token or revoke endpoint,
   with or without a secret. Every token request authenticates the client
@@ -33,6 +39,8 @@ django-oauth-toolkit applies them at ``/oauth/token/``:
   to, for an Account that is still active, and only when its scopes are
   linking scopes the application holds; otherwise 400 ``invalid_grant``
   (``invalid_request`` for a missing verifier or a changed redirect URI).
+  The exchange runs in one transaction that locks the code's row, so two
+  exchanges of one code never both get a token.
 - A refreshed token keeps only the original scopes the application still
   holds: the linking scopes for a player's token, the Scope Set
   otherwise. When it holds none of them, or the refresh names a scope
@@ -61,11 +69,18 @@ django-oauth-toolkit applies them at ``/oauth/token/``:
   token. A token save for a request that matched no secret at all, or
   whose client is not a Partner Application, is refused the same way
   (#75): every issued grant authenticates the client with its secret.
+  The same locked read also rereads the approval: a token for a player
+  is stored only while the application may still link
+  (``linking_scopes_for``), and a client credentials token only while it
+  is approved, so a withdrawal, suspension, or revocation that commits
+  after validation leaves no token either (401 ``invalid_client``).
 
-``PartnerAuth`` checks the Scope Set again on every request, so a token
-issued before a set narrowed reaches nothing the application lost.
+``PartnerAuth`` checks the held scopes again on every request (the Scope
+Set, or the linking scopes for a player's token), so a token issued
+before the application lost a scope reaches nothing it lost.
 """
 
+import copy
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
@@ -129,6 +144,12 @@ class PreviousSecretEnded(ClientNotAuthenticated):
     """
 
 
+class ApplicationNoLongerAllowed(ClientNotAuthenticated):
+    """The application lost what the token needs before it was saved
+    (#75): its Log in with OPEN approval, for a player's token, or its
+    approval (a suspension or revocation), for any token."""
+
+
 def _application(client: Any) -> "PartnerApplication | None":
     """``client`` when it is a Partner Application, else None."""
     from apps.partners.models import PartnerApplication
@@ -143,11 +164,21 @@ def _player_client(application: "PartnerApplication | None") -> bool:
 
 
 def _for_player(request: Any) -> bool:
-    """Whether ``request`` asks for a token for a player: an authorization
-    request (``response_type=code``) or one of the player grants."""
+    """Whether ``request`` asks for a token for a player: one of the
+    player grants at the token endpoint, judged by its grant type alone;
+    without a grant type (authorize), ``response_type=code``."""
+    grant_type = getattr(request, "grant_type", None)
+    if grant_type:
+        return grant_type in _PLAYER_GRANTS
+    return getattr(request, "response_type", None) == "code"
+
+
+def _saves_player_token(request: Any) -> bool:
+    """Whether the token being saved is for a player: a player grant, or
+    any token with an Account."""
     return (
         getattr(request, "grant_type", None) in _PLAYER_GRANTS
-        or getattr(request, "response_type", None) == "code"
+        or getattr(request, "user", None) is not None
     )
 
 
@@ -156,31 +187,49 @@ def _is_confidential(client: Any) -> bool:
     return application is not None and application.client_type == _CONFIDENTIAL
 
 
-def _still_matches(application_id: int | None, matched: str) -> bool:
-    """Whether ``matched`` is still the application's stored client
-    secret, or its previous secret with the overlap not ended, read under
-    ``FOR KEY SHARE``. Call inside the token's save transaction. Django
-    has no share modes, so this is raw SQL, as in
-    ``apps.accounts.locks.hold_active_account``."""
-    from apps.partners.models import PartnerApplication
+# The columns a token save reads again under the row's share lock.
+_REREAD_COLUMNS = (
+    "client_secret",
+    "previous_client_secret",
+    "previous_client_secret_expires_at",
+    "approved_at",
+    "suspended_at",
+    "revoked_at",
+    "client_type",
+    "linking_approved_at",
+)
 
-    table = connection.ops.quote_name(PartnerApplication._meta.db_table)
+
+def _stored(application: "PartnerApplication") -> "PartnerApplication | None":
+    """A copy of ``application`` with ``_REREAD_COLUMNS`` as stored now,
+    read under ``FOR KEY SHARE``; None when the row is gone. Call inside
+    the token's save transaction. Django has no share modes, so this is
+    raw SQL, as in ``apps.accounts.locks.hold_active_account``."""
+    table = connection.ops.quote_name(application._meta.db_table)
+    columns = ", ".join(connection.ops.quote_name(c) for c in _REREAD_COLUMNS)
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT client_secret, previous_client_secret, "
-            "previous_client_secret_expires_at "
-            f"FROM {table} WHERE id = %s FOR KEY SHARE",
-            [application_id],
+            f"SELECT {columns} FROM {table} WHERE id = %s FOR KEY SHARE",
+            [application.pk],
         )
         row = cursor.fetchone()
     if row is None:
-        return False
-    current, previous, expires = row
-    if matched == current:
+        return None
+    current = copy.copy(application)
+    for column, value in zip(_REREAD_COLUMNS, row, strict=True):
+        setattr(current, column, value)
+    return current
+
+
+def _still_matches(stored: "PartnerApplication", matched: str) -> bool:
+    """Whether ``matched`` is still the stored client secret, or the
+    stored previous secret with its overlap not ended."""
+    if matched == stored.client_secret:
         return True
+    expires = stored.previous_client_secret_expires_at
     return (
-        bool(previous)
-        and matched == previous
+        bool(stored.previous_client_secret)
+        and matched == stored.previous_client_secret
         and expires is not None
         and expires > timezone.now()
     )
@@ -275,16 +324,37 @@ class PartnerOAuth2Validator(OAuth2Validator):
         matched must still be the stored client secret, or the stored
         previous secret with its overlap not ended; otherwise
         ``PreviousSecretEnded`` (401 ``invalid_client``) and nothing is
-        stored. A revocation that comes later waits for this commit and
-        then ends the token.
+        stored. The same read rereads the approval: a player's token
+        needs the application to hold linking scopes still
+        (``linking_scopes_for``), any other token needs ``is_approved``;
+        otherwise ``ApplicationNoLongerAllowed`` (401 ``invalid_client``)
+        and nothing is stored. A revocation, suspension, or withdrawal
+        that comes later waits for this commit and then ends the token.
         """
         matched = getattr(request, _MATCHED_HASH, None)
         application = _application(request.client)
         if application is None or matched is None:
             raise ClientNotAuthenticated(request=request)
-        if not _still_matches(application.pk, matched):
+        stored = _stored(application)
+        if stored is None or not _still_matches(stored, matched):
             raise PreviousSecretEnded(request=request)
+        if _saves_player_token(request):
+            if not linking_scopes_for(stored):
+                raise ApplicationNoLongerAllowed(request=request)
+        elif not stored.is_approved:
+            raise ApplicationNoLongerAllowed(request=request)
         return super()._save_bearer_token(token, request, *args, **kwargs)
+
+    def validate_redirect_uri(
+        self, client_id: str, redirect_uri: str, request: Any, *args: Any, **kwargs: Any
+    ) -> bool:
+        """Only the exact string of a registered redirect URI (#75):
+        django-oauth-toolkit's own match folds the scheme's and host's
+        case."""
+        application = _application(request.client)
+        return application is not None and application.redirect_uri_registered(
+            redirect_uri
+        )
 
     def validate_grant_type(
         self,
@@ -376,16 +446,22 @@ class PartnerOAuth2Validator(OAuth2Validator):
         """django-oauth-toolkit's check (the code exists for this client and
         has not expired), and OPEN's (#75): an S256 PKCE challenge, an
         active Account, and scopes, each named once, that are linking
-        scopes the application holds now."""
-        if not super().validate_code(client_id, code, client, request, *args, **kwargs):
-            return False
+        scopes the application holds now.
+
+        The code's row is locked first (``FOR UPDATE``) until the token
+        view's transaction ends, so a second exchange of the same code
+        waits, then finds it deleted.
+        """
         grant = (
             get_grant_model()
-            .objects.select_related("user")
+            .objects.select_for_update(of=("self",))
+            .select_related("user")
             .filter(code=code, application=client)
             .first()
         )
         if grant is None:
+            return False
+        if not super().validate_code(client_id, code, client, request, *args, **kwargs):
             return False
         if grant.code_challenge_method != _PKCE_METHOD or not grant.code_challenge:
             return False

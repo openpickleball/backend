@@ -38,15 +38,21 @@ def clear_expired_tokens() -> None:
     tokens while ``REFRESH_TOKEN_REUSE_PROTECTION`` is on and no refresh
     token lifetime is set, since they let a reused token revoke its
     family. It also deletes expired Log in with OPEN link requests
-    (``apps.partners.linking``, #75). Beat runs it daily. Takes no arguments and
+    (``apps.partners.linking``, #75), even when ``clear_expired()``
+    failed. Beat runs it daily. Takes no arguments and
     returns nothing, so nothing personal reaches the worker log. Safe to
     run twice. An error is logged by class only and replaced by a
     fixed-text ``ClearTokensFailed``; the next daily run tries again.
     """
+    failed: str | None = None
     try:
         clear_expired()
+    except Exception as exc:
+        failed = type(exc).__name__
+    try:
         delete_expired_link_requests()
     except Exception as exc:
-        error_class = type(exc).__name__
-        logger.error("Clearing expired tokens failed (%s).", error_class)
-        raise ClearTokensFailed(error_class) from None
+        failed = failed or type(exc).__name__
+    if failed is not None:
+        logger.error("Clearing expired tokens failed (%s).", failed)
+        raise ClearTokensFailed(failed) from None
