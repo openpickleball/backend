@@ -1,5 +1,5 @@
 """The Organizers a Partner Application acts for, at
-GET /api/v1/partner/organizers (#231, ADR 0114). Made-up data only."""
+GET /api/v1/partner/organizers (#231, ADR 0118). Made-up data only."""
 
 import secrets
 from datetime import datetime, timedelta

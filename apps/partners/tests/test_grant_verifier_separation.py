@@ -1,5 +1,5 @@
 """The Account that verified an Organizer never acts for it through an
-application it owns (#231, ADR 0114).
+application it owns (#231, ADR 0118).
 
 A grant to an application owned by the Organizer's verifier is refused,
 and so is a verify or unverify by an Account that owns an application

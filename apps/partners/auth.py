@@ -54,7 +54,7 @@ token:
 
 The declared scopes are all required. ``PartnerAuth(any_of=[[a], [b]])``
 instead accepts a token that holds every scope of at least one
-alternative (#231, ADR 0114), with every other check the same; its 403
+alternative (#231, ADR 0118), with every other check the same; its 403
 names every scope of every alternative, and the OpenAPI document lists
 one security requirement per alternative. A request with no bearer token
 returns None, and so does an invalid token, so ``PartnerAuth`` can share

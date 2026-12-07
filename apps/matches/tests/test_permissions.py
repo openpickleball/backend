@@ -374,7 +374,7 @@ def test_submitting_application_changes_its_match_only_while_approved(
         shape, submitted_by_user=None, submitted_by_application=application
     )
 
-    # ADR 0114: only while it acts for the Event's verified Organizer, so
+    # ADR 0118: only while it acts for the Event's verified Organizer, so
     # never for a match with no Event.
     assert can_change_match(application, match) is (
         approved and shape in (EVENT, EVENT_CLUB)

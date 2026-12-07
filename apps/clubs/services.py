@@ -286,7 +286,7 @@ def _set_verified(
             )
         if _owns_acting_application(locked, actor):
             # The verifier never acts for the Organizer through an
-            # application it owns (#231, ADR 0114).
+            # application it owns (#231, ADR 0118).
             raise NotAllowedToVerify(
                 "The owner of an application that acts for an organizer "
                 "cannot verify or unverify it."

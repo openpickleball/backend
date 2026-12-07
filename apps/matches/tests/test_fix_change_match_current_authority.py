@@ -1,5 +1,5 @@
 """An application changes a match it submitted only while it still acts
-for the Event's verified Organizer (#231, ADR 0114 amending ADR 0021).
+for the Event's verified Organizer (#231, ADR 0118 amending ADR 0021).
 
 Removing an Organizer Application Grant, or unverifying the Organizer,
 must end the application's right to edit or void the matches it

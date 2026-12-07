@@ -1,4 +1,4 @@
-"""Organizer Application Grants through self-service (#231, ADR 0114).
+"""Organizer Application Grants through self-service (#231, ADR 0118).
 
 ``apps.partners.grants``: an Organizer's members list the applications it
 owns and granted, its admins grant an approved application by client_id

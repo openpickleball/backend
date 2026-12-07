@@ -106,7 +106,7 @@ _ORGANIZER_MESSAGES = {"invalid": "Choose an existing organizer."}
 _ACCOUNT_MESSAGES = {"invalid": "Choose an existing account."}
 _APPLICATION_MESSAGES = {"invalid": "Choose an existing partner application."}
 # The verifier never acts for its Organizer through an application it
-# owns (#231, ADR 0114), as it may never be a member.
+# owns (#231, ADR 0118), as it may never be a member.
 VERIFIER_APPLICATION_MESSAGE = (
     "The account that verified this organizer cannot own an application "
     "that acts for it."
@@ -523,7 +523,7 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
 
     def clean(self) -> None:
         """Refuse an owning Organizer whose verifier is the owner Account
-        (#231, ADR 0114): the staff admin path, since registration already
+        (#231, ADR 0118): the staff admin path, since registration already
         needs an admin member and the verifier cannot be a member."""
         super().clean()
         if self.organizer_id is None or self.user_id is None:
@@ -675,7 +675,7 @@ class OrganizerApplicationGrant(_LinkMessagesModel, AuditedAccessModel):
 
         The Organizer row is locked first, as ``OrganizerMember.save()``
         and the verify services lock it, so a verify and this save run in
-        turn and the rule holds either way (#231, ADR 0114).
+        turn and the rule holds either way (#231, ADR 0118).
         """
         with transaction.atomic():
             if self._verifier_owns_application(lock=True):

@@ -43,7 +43,7 @@ accepted, ADR 0082) and the router's Account throttle.
 
 ``partner_router`` (mounted at /api/v1/partner/) holds
 ``GET /partner/organizers`` (``list_partner_organizers``, #231, ADR
-0114): the Organizers the calling application acts for, the one that
+0118): the Organizers the calling application acts for, the one that
 owns it and each that granted it, by OPEN Code, never by name. A token
 with ``matches:write`` or ``matches:read`` (either is enough;
 ``PartnerAuth(any_of=...)``) and the per application throttle.

@@ -1,4 +1,4 @@
-"""PartnerAuth with alternative scopes (#231, ADR 0114).
+"""PartnerAuth with alternative scopes (#231, ADR 0118).
 
 ``PartnerAuth(any_of=[[a], [b]])`` accepts a token that holds every scope
 of at least one alternative, with every other check unchanged. A token

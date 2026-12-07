@@ -1,4 +1,4 @@
-"""Organizer Application Grants through self-service (#231, ADR 0114).
+"""Organizer Application Grants through self-service (#231, ADR 0118).
 
 An Organizer Application Grant lets an approved Partner Application
 submit and change matches for the Organizer's Events while the Organizer

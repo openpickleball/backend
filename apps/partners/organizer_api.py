@@ -1,5 +1,5 @@
 """An Organizer's Partner Applications and its Organizer Application
-Grants (#231, ADR 0114), on ``organizer_router``, mounted at
+Grants (#231, ADR 0118), on ``organizer_router``, mounted at
 /api/v1/organizer/.
 
 Through ``apps.partners.grants``:

@@ -73,7 +73,7 @@ and an Organizer settling it needs ``settles_dispute`` and a reason. An
 application may change only a match it submitted, while it is approved
 and has event authority over the stored match's Event now: removing its
 Organizer Application Grant, or unverifying the Organizer, ends the right
-(ADR 0114, amending ADR 0021).
+(ADR 0118, amending ADR 0021).
 An Account may change a match whose Event's verified Organizer it is a
 member of. A Club admin, a self-submitter, a participant, and a
 moderator (as such) may not. An edit also needs ``can_create_match`` for
@@ -436,7 +436,7 @@ def can_change_match(actor: Actor, match: Match) -> bool:
             .values_list("event_id", flat=True)
             .first()
         )
-        # A removed grant or an unverify ends the right (ADR 0114).
+        # A removed grant or an unverify ends the right (ADR 0118).
         return _application_event_authority(application, submitted_event_id)
     account = _account(actor)
     if account is None:

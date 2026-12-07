@@ -1,5 +1,5 @@
 """The Organizer's Partner Applications and its grants, at
-/api/v1/organizer/organizers/{code}/... (#231, ADR 0114).
+/api/v1/organizer/organizers/{code}/... (#231, ADR 0118).
 
 Requests go through Django's test client and the full middleware. Made-up
 data only.
