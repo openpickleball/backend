@@ -7,6 +7,7 @@
 - Amended: 2026-11-29, by the maintainer's decisions on #394 (see Stale requests and re-review)
 - Amended: 2026-11-30, by the owner's decisions on #29 (see Partner Application approval)
 - Amended: 2026-12-01, by the owner's decisions on #430 (see Partner Application approval)
+- Amended by: [ADR 0114](0114-where-the-partner-sandbox-runs.md) (#74: the sandbox check gate is deferred until the sandbox is hosted; until then a local check's report is advisory)
 - Amended by: [ADR 0102](0102-stable-409-codes-and-the-verification-request-form.md) (#470: the Organizer's admin members with MFA read the open request's form, whether it names a website, and the website host)
 
 This amends [ADR 0010](0010-partner-application-model.md) (approval review rules), [ADR 0013](0013-match-confirmation-and-changes.md) and [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (a new Organizer's matches are created pending during its trial), [ADR 0041](0041-recorded-match-notices.md) (a trial match's notice asks the players to confirm it), [ADR 0049](0049-flag-unusual-submissions.md) (the trial is the hold that the `first_matches` rule does not apply), and [ADR 0054](0054-organizer-self-service.md) (the Verification Request becomes a structured form).
@@ -78,10 +79,11 @@ The maintainer's decisions on #394, and the details the implementation set:
 - Approval stays a moderator action (ADR 0010), with a reason and an Audit Event. The approver is never a member of the application's owning Organizer.
 - An application is eligible for approval only with an owning verified Organizer, or as a platform acting only through grants, with HTTPS redirect URIs, scopes limited to those it declared, a security contact address, and acceptance of the partner sharing rules.
 - It must first pass a scripted sandbox check (#74): submit matches, handle a 409 and a 429, and refresh its token. A pass makes it eligible. It never approves it.
+  - Deferred by ADR 0114 (#74): the sandbox runs on the partner's own machine for now, and a local run proves nothing to production. Until a hosted sandbox exists, approval does not depend on the check; the owner may attach the local check's report, which moderators treat as advisory.
 - A platform serving many Organizers needs approval by two different moderators.
 - Amendment (#29, the owner's decisions of 2026-11-30):
-  - #29 ships approval without the sandbox check gate. #74 adds it, as a further approval rule.
-  - Approval for production sets `is_sandbox` to false. An unapproved application gets no token; sandbox tokens for unapproved applications come with #74.
+  - #29 ships approval without the sandbox check gate. #74 adds it, as a further approval rule. (Deferred by ADR 0114 until the sandbox is hosted.)
+  - Approval for production sets `is_sandbox` to false. An unapproved application gets no token; sandbox tokens for unapproved applications come with #74. (ADR 0114: no production application gets a sandbox token; sandbox credentials come only from a sandbox deployment.)
   - An application with no owning Organizer is a platform. A first moderator records a first approval, with an Audit Event. A second, different moderator, naming the same Scope Set, completes it, while the first moderator still may review it; otherwise the second approval is refused: a moderator rejects the first approval, then the review starts again. Only then are `approved_at`, `approved_by`, and `scope_set` written. An Organizer-owned application is approved by one moderator.
   - The approver is never the application's owner Account, nor a member, in any role, of its owning Organizer. The same rule covers every review action.
   - An application records its purpose, a security contact address, when the partner accepted the sharing rules, and the Scope Set it requested. Approval needs all of them, an owner Account that is active and has MFA, an owning Organizer that is verified (if any), and https redirect URIs. It grants only the requested Scope Set or a narrower one.
