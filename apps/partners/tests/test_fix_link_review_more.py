@@ -73,7 +73,7 @@ def test_a_pending_first_linking_approval_locks_them_too() -> None:
 @pytest.fixture
 def lines(capsys: pytest.CaptureFixture[str]) -> Any:
     def read() -> str:
-        return cast(str, capsys.readouterr().out)
+        return capsys.readouterr().out
 
     capsys.readouterr()
     return read
@@ -103,7 +103,7 @@ def test_a_sentry_event_url_has_no_handle() -> None:
     scrubbed = open_sentry.scrub_event(cast(Event, event))
 
     assert HANDLE not in json.dumps(scrubbed)
-    assert scrubbed["request"]["url"].startswith(
+    assert str(cast(dict[str, Any], scrubbed)["request"]["url"]).startswith(
         "https://api.example.org/api/v1/me/link-requests/"
     )
 
@@ -126,7 +126,8 @@ def test_a_sentry_span_has_no_handle() -> None:
     scrubbed = open_sentry.before_send_span(cast(SpanJSON, span), {})
 
     assert HANDLE not in json.dumps(scrubbed)
-    assert scrubbed["attributes"]["url.path"].startswith("/api/v1/me/link-requests/")
+    path = str(cast(dict[str, Any], scrubbed)["attributes"]["url.path"])
+    assert path.startswith("/api/v1/me/link-requests/")
 
 
 # Finding 10: the sweep does not depend on clear_expired
