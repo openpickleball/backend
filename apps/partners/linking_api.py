@@ -1,4 +1,4 @@
-"""The Log in with OPEN consent API, at /api/v1/me/link-requests (#75).
+"""The Log in with OPEN consent API, at /api/v1/me/link-requests (#75, #76).
 
 The PWA's consent page (``OAUTH_CONSENT_URL``) gets a pending request's
 handle from ``/oauth/authorize/`` and answers it here, through
@@ -9,7 +9,12 @@ handle from ``/oauth/authorize/`` and answers it here, through
   Organizer, with its OPEN Code and name, or a platform), each scope with
   its plain-language description, and when the request ends.
 - ``POST .../{handle}/approve`` (``approve_link_request``): issues the
-  authorization code and returns the URL to send the browser to. A
+  authorization code and returns the URL to send the browser to. It also
+  stores the player's consent to the application (a Link Consent, ADR
+  0116), so later requests from the application for scopes the player
+  has allowed it get their code at ``/oauth/authorize/`` without this
+  page, until a moderator suspends or revokes the application or
+  withdraws its linking approval. A
   player under 18, one whose birth year and month were removed, and an
   Account with no Player get 403 ``link_not_allowed`` (fixed text, never
   sent to the platform); the request stays, so the player can deny it.
@@ -144,10 +149,11 @@ def get_link_request(request: HttpRequest, handle: Handle) -> LinkRequestOut:
 @decorate_view(never_cache)
 def approve_link_request(request: HttpRequest, handle: Handle) -> LinkRedirectOut:
     """Approve a pending Log in with OPEN request of yours. Returns the URL
-    to send the browser to, with the authorization code. A player under
-    18, or without a Player, gets 403 ``link_not_allowed`` and may deny
-    instead. Works once; then, or for another Account's, an expired, or
-    an unknown handle, a 404."""
+    to send the browser to, with the authorization code. Also stores your
+    consent to the app, so its later requests for scopes you have allowed
+    it skip this page. A player under 18, or without a Player, gets
+    403 ``link_not_allowed`` and may deny instead. Works once; then, or
+    for another Account's, an expired, or an unknown handle, a 404."""
     try:
         redirect_to = linking.approve_link_request(
             request, request_account(request), handle

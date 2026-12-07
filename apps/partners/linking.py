@@ -1,4 +1,4 @@
-"""Log in with OPEN's pending requests and consent (issue #75).
+"""Log in with OPEN's pending requests and consent (issues #75 and #76).
 
 The authorize view (``apps.partners.views.AuthorizeView``) checks an
 authorization request through oauthlib and, for a signed-in browser
@@ -15,7 +15,12 @@ which calls ``approve_link_request`` or ``deny_link_request``.
   another Account's, an expired, an unknown, and a malformed handle are
   all the same ``LinkRequestNotFound``.
 - Approval holds the Account (``hold_active_account``) before it locks the
-  request row, the order Account deletion takes. The Account must have a
+  request row, the order Account deletion takes, and then holds the
+  application row ``FOR SHARE`` and reads its ``linking_approved_at``
+  again, so a suspension, revocation, or change of the linking approval
+  (which lock it ``FOR UPDATE``) cannot land while it runs. Every Link
+  Consent read and write inside the approval uses that fresh value; the
+  view's precheck (``consent_covers``) does not, and is only a precheck. The Account must have a
   Player that may be shared with partners (``apps.players.sharing.
   shared_with_partners``: 18 or older, birth year and month present,
   Account active); otherwise ``LinkNotAllowed`` with fixed text, and the
@@ -25,13 +30,35 @@ which calls ``approve_link_request`` or ``deny_link_request``.
   values only (its checks of the client, redirect URI, PKCE, and linking
   scopes run again), and one ``oauth_link.authorize`` Audit Event records
   it, only when oauthlib's answer added a code and no error: the Account
-  as actor, the Player as target, the ``client_id`` and the sorted
-  scopes, nothing else. An application that changed so oauthlib
-  refuses the request gets its error at the stored redirect URI; a
-  redirect URI no longer registered as that exact string is never
-  redirected to (``LinkRequestNotFound``, the row deleted).
+  as actor, the Player as target, the ``client_id``, the sorted scopes,
+  and ``consent`` (``given`` or ``remembered``), nothing else. An
+  application that changed so oauthlib refuses the request gets its
+  error at the stored redirect URI; a redirect URI no longer registered
+  as that exact string is never redirected to (``LinkRequestNotFound``,
+  the row deleted).
+- Approval on the consent page also writes the Account's Link Consent
+  for the application (``LinkConsent``, #76, ADR 0116) in the same
+  transaction, only when a code was issued and the request was made
+  after the application's current linking approval (a consent page for
+  a request made at or before it records nothing): the union of the scopes the player
+  allowed since that approval, or a fresh record when the stored one was
+  given before it. Suspension, revocation, and withdrawal of the linking
+  approval delete the application's consents
+  (``apps.partners.approval.delete_link_consents``).
+- A remembered consent (``consent_covers``: every requested scope stored,
+  given after the current ``linking_approved_at``) lets the authorize step
+  approve the request itself (``approve_remembered_link_request``). It is
+  the same approval: the Account hold, the row lock, the application
+  hold, the Player checks, oauthlib's issuance, and the Audit Event, with
+  the coverage read again under the locks. It never writes the consent.
+  When the consent no longer covers the request or the Player may not
+  link, it returns None and the request stays for the consent page. When
+  oauthlib will not redirect at all (the client or the redirect URI is no
+  longer valid), the row is already deleted and it returns None too, so
+  the consent page then finds no request (404).
 - Denial deletes the row and sends ``error=access_denied`` with the
-  ``state``, never a description. No Audit Event.
+  ``state``, never a description. No Audit Event, and a Link Consent is
+  never changed.
 
 Every answer that goes back to the client carries ``iss`` (RFC 9207), the
 issuer django-oauth-toolkit puts on its own authorization responses. Its
@@ -43,12 +70,12 @@ import hashlib
 import re
 import secrets
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, connection, transaction
 from django.http import HttpRequest
 from django.utils import timezone
 from oauth2_provider.oauth2_backends import get_oauthlib_core
@@ -61,14 +88,17 @@ from oauthlib.oauth2.rfc6749.errors import (  # type: ignore[import-untyped]
 from apps.accounts.locks import hold_active_account
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
-from apps.partners.models import LINK_REQUEST_PKCE_METHOD, LinkRequest
+from apps.partners.models import (
+    LINK_REQUEST_PKCE_METHOD,
+    LinkConsent,
+    LinkRequest,
+    PartnerApplication,
+)
 from apps.players.models import Player
 from apps.players.sharing import shared_with_partners
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
-
-    from apps.partners.models import PartnerApplication
 
 MAX_LINK_REQUESTS_PER_ACCOUNT: Final = 10
 # secrets.token_urlsafe(32): 43 characters of the URL-safe base64 alphabet.
@@ -86,6 +116,10 @@ LINK_NOT_ALLOWED_AGE: Final = (
 LINK_NOT_ALLOWED_NO_PLAYER: Final = (
     "Create your OPEN player profile before you link an account to a partner app."
 )
+
+# ``after.consent`` on an ``oauth_link.authorize`` Audit Event (#76).
+CONSENT_GIVEN: Final = "given"
+CONSENT_REMEMBERED: Final = "remembered"
 
 
 class LinkRequestNotFound(Exception):
@@ -221,12 +255,100 @@ def error_redirect(redirect_uri: str, error: str, state: str | None, iss: str) -
 
 
 def approve_link_request(request: HttpRequest, account: "_User", handle: str) -> str:
-    """Approve the Account's request with ``handle``; the URL to send the
-    browser to, with the code (or oauthlib's error).
+    """Approve the Account's request with ``handle`` on the consent page;
+    the URL to send the browser to, with the code (or oauthlib's error).
 
-    Raises ``LinkRequestNotFound`` or ``LinkNotAllowed``. See the module
+    Records the Link Consent when a code is issued. Raises
+    ``LinkRequestNotFound`` or ``LinkNotAllowed``. See the module
     docstring for the rules.
     """
+    url = _approve(request, account, handle, remembered=False)
+    if url is None:  # Only the remembered approval returns None.
+        raise LinkRequestNotFound
+    return url
+
+
+def approve_remembered_link_request(
+    request: HttpRequest, account: "_User", handle: str
+) -> str | None:
+    """Approve the Account's request with ``handle`` at the authorize step,
+    because a Link Consent covers it; the URL to send the browser to, with
+    the code (or oauthlib's error).
+
+    None when no current consent covers it under the locks, or the Account
+    may not link: the request then stays for the consent page. None too
+    when oauthlib will not redirect at all (the client or the redirect URI
+    is no longer valid): the request is already deleted then, so the
+    consent page finds none. Never writes the consent. See the module
+    docstring.
+    """
+    try:
+        return _approve(request, account, handle, remembered=True)
+    except (LinkRequestNotFound, LinkNotAllowed):
+        return None
+
+
+def consent_covers(
+    account: "_User", application: "PartnerApplication", scopes: Sequence[str]
+) -> bool:
+    """Whether the Account's Link Consent for ``application`` covers
+    ``scopes``: given after the application's linking approval as
+    ``application`` holds it, and holding every one of them. Never for no
+    scopes. Only a precheck: the approval reads it again under its locks.
+    """
+    return _covers(account.pk, application.pk, application.linking_approved_at, scopes)
+
+
+def _covers(
+    account_id: Any,
+    application_id: Any,
+    approved_at: datetime | None,
+    scopes: Sequence[str],
+) -> bool:
+    if not scopes or approved_at is None:
+        return False
+    consent = (
+        LinkConsent.objects.filter(
+            account_id=account_id,
+            application_id=application_id,
+            granted_at__gt=approved_at,
+        )
+        .only("scope")
+        .first()
+    )
+    return consent is not None and set(scopes) <= set(consent.scope.split())
+
+
+def _hold_application(application_id: Any) -> datetime | None:
+    """Lock the application row ``FOR SHARE`` and return its current
+    ``linking_approved_at``.
+
+    Call inside the approval's transaction, after the request row lock and
+    before any Link Consent is read or written. Suspension, revocation,
+    and the linking approval lock the row ``FOR UPDATE``, so they wait for
+    the approval, and an approval that waited on one reads its committed
+    value. Django has no share modes, so this is raw SQL.
+    """
+    table = connection.ops.quote_name(PartnerApplication._meta.db_table)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT linking_approved_at FROM {table} WHERE id = %s FOR SHARE",
+            [application_id],
+        )
+        row = cursor.fetchone()
+    if row is None:
+        raise LinkRequestNotFound
+    approved_at: datetime | None = row[0]
+    return approved_at
+
+
+def _approve(
+    request: HttpRequest, account: "_User", handle: str, *, remembered: bool
+) -> str | None:
+    """Both approvals: the consent page's (``remembered`` False, which
+    records the consent) and the authorize step's (True, which needs a
+    consent that covers the request, read again under the locks, and
+    returns None without one)."""
     iss = issuer(request)
     with transaction.atomic():
         if not hold_active_account(account.pk):
@@ -234,6 +356,7 @@ def approve_link_request(request: HttpRequest, account: "_User", handle: str) ->
         link = live_link_request(account, handle, lock=True)
         if link is None:
             raise LinkRequestNotFound
+        approved_at = _hold_application(link.application_id)
         player = (
             Player.objects.select_related("account")
             .filter(account_id=account.pk)
@@ -243,22 +366,73 @@ def approve_link_request(request: HttpRequest, account: "_User", handle: str) ->
             raise LinkNotAllowed(LINK_NOT_ALLOWED_NO_PLAYER)
         if not shared_with_partners(player):
             raise LinkNotAllowed(LINK_NOT_ALLOWED_AGE)
+        scopes = link.scope.split()
+        if remembered and not _covers(
+            account.pk, link.application_id, approved_at, scopes
+        ):
+            return None
         link.delete()
         added = _authorization_response(request, account, link)
         issued = added is not None and _issued_code(added)
         if issued:
+            if not remembered:
+                _record_consent(account, link, approved_at, scopes)
             record_event(
                 action=AuditAction.OAUTH_LINK_AUTHORIZE,
                 target=player,
                 actor=account,
                 after={
                     "client_id": link.application.client_id,
-                    "scopes": sorted(link.scope.split()),
+                    "scopes": sorted(scopes),
+                    "consent": CONSENT_REMEMBERED if remembered else CONSENT_GIVEN,
                 },
             )
     if added is None:
         raise LinkRequestNotFound
     return redirect_with(link.redirect_uri, added, iss)
+
+
+def _record_consent(
+    account: "_User",
+    link: LinkRequest,
+    approved_at: datetime | None,
+    scopes: Sequence[str],
+) -> None:
+    """Write the Account's Link Consent for the request's application
+    after the player approved ``scopes``, inside the approval's
+    transaction and under its application hold (``approved_at`` is the
+    value read there): the union with the stored scopes while the stored
+    consent is current (given after the linking approval), else a fresh
+    one. Nothing when the request was made at or before the current linking
+    approval: the player saw a page from before it."""
+    if approved_at is None or link.created_at <= approved_at:
+        return
+    now = timezone.now()
+    rows = LinkConsent.objects.select_for_update().filter(
+        account_id=account.pk, application_id=link.application_id
+    )
+    consent = rows.first()
+    if consent is None:
+        try:
+            with transaction.atomic():
+                LinkConsent.objects.create(
+                    account=account,
+                    application_id=link.application_id,
+                    scope=" ".join(sorted(set(scopes))),
+                    first_granted_at=now,
+                    granted_at=now,
+                )
+            return
+        except IntegrityError:
+            # Another approval by the same Account created it meanwhile.
+            consent = rows.get()
+    current = consent.granted_at > approved_at
+    kept = set(consent.scope.split()) if current else set()
+    consent.scope = " ".join(sorted(kept | set(scopes)))
+    if not current:
+        consent.first_granted_at = now
+    consent.granted_at = now
+    consent.save(update_fields=["scope", "first_granted_at", "granted_at"])
 
 
 def deny_link_request(request: HttpRequest, account: "_User", handle: str) -> str:

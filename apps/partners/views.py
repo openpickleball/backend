@@ -1,5 +1,5 @@
 """OPEN's views under ``/oauth/``: token and revoke (issue #28, ADR 0068)
-and, for Log in with OPEN (#75), authorize.
+and, for Log in with OPEN (#75, #76), authorize.
 
 The token and revoke views are django-oauth-toolkit's, with OPEN's rules
 for the token endpoint in ``apps.partners.oauth``. The authorize view is
@@ -187,13 +187,22 @@ class AuthorizeView(_Throttled, View):
        required and not set up, or agreements to accept), goes to the
        PWA's sign-in route (``OAUTH_SIGN_IN_URL``) with ``next`` set to
        this path and query, relative.
-    4. The request is stored (``apps.partners.linking``) and the browser
+    4. The request is stored (``apps.partners.linking``). When the
+       Account's Link Consent for the application covers it (#76, ADR
+       0116: every requested scope allowed since the current linking
+       approval), it is approved here through ``linking.
+       approve_remembered_link_request``, which checks the consent again
+       under the locks, runs the same Account and Player checks as the
+       consent page, and records ``oauth_link.authorize``; the browser
+       goes straight to the redirect URI with the code, or with
+       oauthlib's error when the application changed so it refuses the
+       request. Otherwise, or when that approval declines, the browser
        goes to the PWA's consent route (``OAUTH_CONSENT_URL``) with the
        handle in ``request``.
 
-    Nothing is stored before step 4, and no code is issued here. Every
-    answer has ``Cache-Control: no-store`` and ``Referrer-Policy:
-    no-referrer``.
+    Nothing is stored before step 4, and a code is issued here only for
+    a remembered consent. Every answer has ``Cache-Control: no-store``
+    and ``Referrer-Policy: no-referrer``.
     """
 
     http_method_names = ["get"]  # noqa: RUF012
@@ -247,14 +256,21 @@ class AuthorizeView(_Throttled, View):
             query = urlencode({SIGN_IN_NEXT_PARAMETER: request.get_full_path()})
             return HttpResponseRedirect(f"{settings.OAUTH_SIGN_IN_URL}?{query}")
 
+        application = credentials["request"].client
         handle = linking.create_link_request(
             account=account,
-            application=credentials["request"].client,
+            application=application,
             redirect_uri=redirect_uri,
             scopes=scopes,
             state=state or "",
             code_challenge=credentials["code_challenge"],
         )
+        if linking.consent_covers(account, application, scopes):
+            remembered = linking.approve_remembered_link_request(
+                request, account, handle
+            )
+            if remembered is not None:
+                return HttpResponseRedirect(remembered)
         query = urlencode({CONSENT_REQUEST_PARAMETER: handle})
         return HttpResponseRedirect(f"{settings.OAUTH_CONSENT_URL}?{query}")
 

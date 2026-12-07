@@ -6,9 +6,11 @@
 - the Account's sessions (each ``UserSession`` row and the Django session
   it names, the app client's token session included), allauth's
   ``EmailAddress`` rows, MFA authenticators, accepted agreement rows,
-  its stored signup details (``SignupHold``, #476), OAuth tokens and grants issued to it, the security contact address and
-  purpose of each Partner Application it owns (#29; the applications
-  stay), its data export (ADR 0051), its
+  its stored signup details (``SignupHold``, #476), OAuth tokens and
+  grants issued to it, its pending Log in with OPEN requests
+  (``LinkRequest``, #75) and remembered consents (``LinkConsent``, #76),
+  the security contact address and purpose of each Partner Application
+  it owns (#29; the applications stay), its data export (ADR 0051), its
   in-app notifications and push subscriptions (ADR 0075), the
   Organizer Reports it filed (an open one is closed first, with an Audit
   Event), the Organizer and Club Invites addressed to its addresses or
@@ -127,7 +129,7 @@ from apps.exports.services import delete_exports_for
 from apps.notifications.services import (
     delete_for_account as delete_notifications_for,
 )
-from apps.partners.models import LinkRequest
+from apps.partners.models import LinkConsent, LinkRequest
 from apps.platform_links.services import delete_links_for_player
 from apps.players.models import (
     DEPRECATED_PRIVACY_SETTINGS,
@@ -435,8 +437,10 @@ def _remove_memberships(
 
 def _delete_oauth_rows(account: "_User") -> None:
     """Delete the OAuth tokens and grants issued to the Account, device
-    grants included, and its pending Log in with OPEN requests (#75)."""
+    grants included, its pending Log in with OPEN requests (#75), and its
+    remembered Link Consents (#76)."""
     LinkRequest.objects.filter(account_id=account.pk).delete()
+    LinkConsent.objects.filter(account_id=account.pk).delete()
     for model in (
         get_refresh_token_model(),
         get_access_token_model(),

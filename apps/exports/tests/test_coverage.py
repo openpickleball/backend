@@ -39,6 +39,7 @@ EXPORTED: dict[tuple[str, str], str] = {
     ("oauth2_provider.IDToken", "user"): "oauth",
     ("oauth2_provider.Grant", "user"): "oauth",
     ("oauth2_provider.DeviceGrant", "user"): "oauth",
+    ("partners.LinkConsent", "account"): "link_consents",
     ("notifications.Notification", "account"): "notifications",
     ("notifications.PushSubscription", "account"): "push_subscriptions",
 }
@@ -59,8 +60,9 @@ EXCLUDED: dict[tuple[str, str], str] = {
     ),
     ("partners.LinkRequest", "account"): (
         "A pending Log in with OPEN request (#75) that lives at most ten "
-        "minutes, deleted when the player approves or denies it; the "
-        "approval is in audit_events (oauth_link.authorize)."
+        "minutes, deleted when the player approves or denies it, or when a "
+        "remembered consent approves it at authorize (#76); the approval "
+        "is in audit_events (oauth_link.authorize)."
     ),
     ("partners.PartnerApplication", "first_approved_by"): (
         "A platform's pending first approval by a moderator, shown as the "

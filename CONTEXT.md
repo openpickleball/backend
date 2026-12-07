@@ -105,7 +105,7 @@ _Avoid_: access level, plan, tier.
 
 **Organizer Application Grant**:
 An Organizer's permission for one Partner Application to act for it: once the application is approved and while the Organizer is verified, the application may submit and confirm matches for the Organizer's Events, and correct or void the ones it submitted (ADR 0090), as an application the Organizer owns may. During the Organizer's trial, the matches it submits wait for the players or a moderator's Release, and it never confirms a trial match (ADR 0064). A platform that serves many Organizers holds one grant from each. It replaced the Club Application Grant (ADR 0021). Backend: `partners.OrganizerApplicationGrant`.
-_Avoid_: authorization, Club Application Grant (removed), consent (that is a player's approval of a linked app, #76).
+_Avoid_: authorization, Club Application Grant (removed), consent (that is a **Link Consent**, a player's approval of a linked app).
 
 **Club Organizer Grant**:
 A Club's consent for one Organizer to name it on its Events and matches (ADR 0021). It gives consent, not trust: the Organizer must still be verified. A Club that removes a grant stops new matches and Events under its name; matches already recorded stay in the Ledger. Backend: `clubs.ClubOrganizerGrant`.
@@ -117,6 +117,10 @@ A Player's identifier in another system, keyed by source. Used for identity matc
 **Platform Player Link**:
 A Partner Application's own ID for one Player, so the application can name that Player in a Submission (ADR 0002). Two kinds exist. A player's own link comes from Log in with OPEN: the player approves the link, and the application then records its ID with the player's token (#75, ADR 0115); it counts for every Organizer the application acts for. An Organizer's link is made and confirmed by a member of a verified Organizer that owns or granted the application, and counts only for the Events of the Organizer that made it, or in a rating lookup that names that Organizer, which must own or grant the application (ADR 0086). Nothing matches players by name or email. Only a confirmed link counts. When the two kinds give one ID to different Players, the player's own link wins and the Organizer's link is superseded: kept, but never counted. Each Organizer keeps its own links: one per application, Organizer, and platform player ID, and one per application, Organizer, and Player (an OAuth link from #75 is one per application). Removing one changes no Match. The platform player ID is identifying personal data (ADR 0009). Backend: `platform_links.PlatformPlayerLink`.
 _Avoid_: mapping (in code), external ID (that is another system's ID for a Player, keyed by source).
+
+**Link Consent**:
+A player's approval of one Partner Application for Log in with OPEN, with the scopes the player allowed it (#76, ADR 0116). While it holds every scope an application asks for, and was given since the application's latest linking approval, the player is not asked again. A new scope, or a new linking approval, asks again. Denying never changes it. A consent page for a request made before the application's latest linking approval records none. It ends when the Account or the application is deleted, and when a moderator suspends or revokes the application or withdraws its linking approval. Backend: `partners.LinkConsent`.
+_Avoid_: grant (an OAuth authorization code), authorization, permission.
 
 **Notification**:
 An in-app notice to one Account about one match event (a confirmation request, a dispute, a hold, a recorded match) or a ready data export (ADR 0075). It goes to exactly the Accounts the matching email goes to, one per match, and holds only a kind and a pointer: the app builds the wording. Security notices, invites, and account emails get none. Backend: `notifications.Notification`.

@@ -707,14 +707,16 @@ LINK_REQUEST_PKCE_METHOD = "S256"
 
 class LinkRequest(models.Model):
     """A pending Log in with OPEN request (#75), between the authorize
-    step and the player's approval or denial on the PWA's consent page.
+    step and the player's approval or denial on the PWA's consent page,
+    or its approval at the authorize step for a remembered Link Consent
+    (#76).
 
     ``/oauth/authorize/`` stores one for a signed-in Account after it
     checked the client, the exact redirect URI, the S256 PKCE challenge,
     and the linking scopes; the consent API (``apps.partners.
-    linking_api``) reads it, and approval or denial deletes it. The opaque
-    handle the PWA carries is never stored: ``handle_hash`` is its
-    SHA-256. Each row lives ``OAUTH_LINK_REQUEST_SECONDS``; an Account
+    linking_api``) reads it, and approval (either kind) or denial deletes
+    it. The opaque handle the PWA carries is never stored:
+    ``handle_hash`` is its SHA-256. Each row lives ``OAUTH_LINK_REQUEST_SECONDS``; an Account
     keeps at most ``apps.partners.linking.MAX_LINK_REQUESTS_PER_ACCOUNT``.
     Create and read rows only through ``apps.partners.linking``. No admin.
     """
@@ -753,3 +755,57 @@ class LinkRequest(models.Model):
 
     def __str__(self) -> str:
         return f"Link request {self.pk}"
+
+
+class LinkConsent(models.Model):
+    """A player's remembered consent to one Partner Application (#76, ADR
+    0116): the scopes the Account allowed it on the consent page.
+
+    Approving a Link Request on the consent page writes it, in the same
+    transaction as the code and the ``oauth_link.authorize`` Audit Event,
+    and only when a code was issued. ``scope`` is the sorted,
+    space-separated union of the scopes allowed since the application's
+    current linking approval; a consent given after a new linking approval
+    replaces an older one (and resets ``first_granted_at``). It covers an
+    authorize request only while ``granted_at`` is after the application's
+    ``linking_approved_at`` and every requested scope is in ``scope``; then
+    the authorize step issues the code with no consent page, after the
+    same Account and Player checks, with the application row held ``FOR
+    SHARE``. A consent page whose request was made at or before the
+    current linking approval writes none. Denying never changes it. Suspension, revocation, and
+    withdrawal of the linking approval delete the application's consents
+    (``apps.partners.approval.delete_link_consents``); Account deletion
+    and deleting the application delete them too. Write rows only through
+    ``apps.partners.linking`` and ``delete_link_consents``; besides them,
+    only Account deletion and the data export read or delete rows. No
+    admin.
+    """
+
+    account = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        editable=False,
+    )
+    application = models.ForeignKey(
+        settings.OAUTH2_PROVIDER_APPLICATION_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+        editable=False,
+    )
+    # Sorted and space separated (django-oauth-toolkit also separates scopes
+    # with spaces).
+    scope = models.TextField(editable=False)
+    first_granted_at = models.DateTimeField(editable=False)
+    granted_at = models.DateTimeField(editable=False)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["account", "application"],
+                name="partners_linkconsent_one_per_application",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Link consent {self.pk}"
