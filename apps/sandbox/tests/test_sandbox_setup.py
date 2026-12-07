@@ -245,3 +245,54 @@ def test_the_printed_credentials_get_a_token_with_every_scope(seeded: str) -> No
     )
     assert listed.status_code == 200, listed.content
     assert listed.json()["items"]
+
+
+def _partner(seeded: str) -> Client:
+    pair = f"{seed.SANDBOX_CLIENT_ID}:{seed.SANDBOX_CLIENT_SECRET}".encode()
+    response = Client().post(
+        "/oauth/token/",
+        {"grant_type": "client_credentials", "scope": "ratings:read"},
+        headers={"Authorization": f"Basic {base64.b64encode(pair).decode()}"},
+    )
+    assert response.status_code == 200, response.content
+    return Client(
+        headers={"Authorization": f"Bearer {response.json()['access_token']}"}
+    )
+
+
+def _code(platform_player_id: str) -> str:
+    return (
+        PlatformPlayerLink.objects.select_related("player")
+        .get(platform_player_id=platform_player_id)
+        .player.public_code
+    )
+
+
+def test_the_partner_api_hides_the_under_18_and_not_shared_players(
+    seeded: str,
+) -> None:
+    partner = _partner(seeded)
+    application = PartnerApplication.objects.get(client_id=seed.SANDBOX_CLIENT_ID)
+    assert application.organizer is not None
+
+    shown = partner.get(f"/api/v1/partner/players/{_code('sandbox-player-1')}/ratings")
+    under_18 = partner.get(
+        f"/api/v1/partner/players/{_code('sandbox-player-9')}/ratings"
+    )
+    lookup = partner.post(
+        "/api/v1/partner/ratings/lookup",
+        {
+            "organizer": application.organizer.public_code,
+            "platform_player_id": ["sandbox-player-1", "sandbox-player-10"],
+        },
+        content_type="application/json",
+    )
+
+    assert shown.status_code == 200, shown.content
+    assert under_18.status_code == 404, under_18.content
+    assert lookup.status_code == 200, lookup.content
+    found = {
+        result["platform_player_id"]: result["found"]
+        for result in lookup.json()["results"]
+    }
+    assert found == {"sandbox-player-1": True, "sandbox-player-10": False}
