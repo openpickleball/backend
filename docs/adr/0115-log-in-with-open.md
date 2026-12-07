@@ -66,4 +66,4 @@ Before this change only client credentials tokens were issued (ADR 0068), the au
 - **A Django-rendered consent page.** Not chosen: the owner put the consent page in the PWA.
 - **The platform's player ID as an authorize parameter.** Rejected by the owner: it travels through the player's browser.
 - **The Organizer's link winning, or deleting it on conflict.** Not chosen: the owner decided the player-proven link wins and the Organizer's link is kept.
-- **Adding `profile:read` to the Scope Sets.** Not chosen in this change: client credentials tokens have no player, and the owner decided a separate approval for linking.
+- **Letting the Scope Set decide a player's scopes** (the submitter set already holds `profile:read`, the read-only set does not). Not chosen: the owner decided a separate approval for linking, and a client credentials token has no player, so `profile:read` on one reaches nothing (`player_token_required`).
