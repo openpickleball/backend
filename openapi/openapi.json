@@ -77,6 +77,22 @@
         "title": "AgreementsOut",
         "type": "object"
       },
+      "ApplicationGrantIn": {
+        "additionalProperties": false,
+        "description": "The application to grant, by its client_id (#231). Any client_id\nthat cannot be granted gets the same 422, which never says why.",
+        "properties": {
+          "application": {
+            "description": "The application's client_id.",
+            "title": "Application",
+            "type": "string"
+          }
+        },
+        "required": [
+          "application"
+        ],
+        "title": "ApplicationGrantIn",
+        "type": "object"
+      },
       "AuditActor": {
         "description": "Who acted, without naming another Account.",
         "enum": [
@@ -4308,6 +4324,43 @@
         "title": "OfficialRatingFormat",
         "type": "string"
       },
+      "OrganizerApplicationOut": {
+        "description": "A Partner Application that acts for the Organizer (#231).\n\n``application`` is its client_id and ``name`` the name its owner gave\nit. ``relation`` is ``owner`` when the Organizer owns it and\n``grant`` when the Organizer granted it an Organizer Application\nGrant; an application both owned and granted appears once for each.\n``granted_at`` is when the grant was made, null for ``owner``.",
+        "properties": {
+          "application": {
+            "description": "The application's client_id.",
+            "title": "Application",
+            "type": "string"
+          },
+          "granted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Granted At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          }
+        },
+        "required": [
+          "application",
+          "name",
+          "relation",
+          "granted_at"
+        ],
+        "title": "OrganizerApplicationOut",
+        "type": "object"
+      },
       "OrganizerClubGrantOut": {
         "description": "A Club that allows the Organizer to name it, as the Organizer's\nadmin members see it: the Club's OPEN Code, name, city, and region,\nand when it allowed it.",
         "properties": {
@@ -5734,6 +5787,43 @@
           }
         },
         "title": "PartnerMatchVoidIn",
+        "type": "object"
+      },
+      "PartnerOrganizerOut": {
+        "description": "An Organizer your application acts for (#231): one that owns it\n(``relation`` ``owner``) or granted it (``grant``), by OPEN Code.\n``verified`` is whether the Organizer is verified now: only a\nverified Organizer's Events take your submissions. ``granted_at`` is\nwhen the grant was made, null for ``owner``.",
+        "properties": {
+          "granted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Granted At"
+          },
+          "organizer": {
+            "description": "The Organizer's OPEN Code.",
+            "title": "Organizer",
+            "type": "string"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "organizer",
+          "relation",
+          "verified",
+          "granted_at"
+        ],
+        "title": "PartnerOrganizerOut",
         "type": "object"
       },
       "PartnerRatingHistoryItemOut": {
@@ -7686,6 +7776,15 @@
         "title": "RecordOut",
         "type": "object"
       },
+      "Relation": {
+        "description": "How an application acts for an Organizer: the Organizer owns it,\nor granted it an Organizer Application Grant.",
+        "enum": [
+          "owner",
+          "grant"
+        ],
+        "title": "Relation",
+        "type": "string"
+      },
       "ReliabilityLevel": {
         "description": "The label for a rating's OPEN-earned reliability.",
         "enum": [
@@ -9561,7 +9660,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer.",
+            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, or the Organizer already owns or granted this partner application.",
             "x-error-codes": [
               "already_granted"
             ]
@@ -15066,6 +15165,251 @@
         ]
       }
     },
+    "/api/v1/organizer/organizers/{code}/application-grants": {
+      "post": {
+        "description": "Let a Partner Application submit matches for the Organizer's\nEvents, by its client_id. For an admin of a verified Organizer with\ntwo-factor authentication.\n\nOnly an approved application out of the sandbox can be granted; any\nother client_id gets the same 422. 409 when the Organizer already\nowns or granted it.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "operationId": "grant_organizer_application",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationGrantIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizerApplicationOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, or the Organizer already owns or granted this partner application.",
+            "x-error-codes": [
+              "already_granted"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Grant Organizer Application",
+        "tags": [
+          "partner applications"
+        ]
+      }
+    },
+    "/api/v1/organizer/organizers/{code}/application-grants/{application}": {
+      "delete": {
+        "description": "Stop a Partner Application from acting for the Organizer.\n``application`` is its client_id. For an admin with two-factor\nauthentication, verified or not.\n\nMatches already recorded stay. The application's next submission,\ncorrection, or void for the Organizer's Events is refused. An\napplication the Organizer owns has no grant to remove: 404, as for\nan unknown one.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "operationId": "remove_organizer_application_grant",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "application",
+            "required": true,
+            "schema": {
+              "title": "Application",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Remove Organizer Application Grant",
+        "tags": [
+          "partner applications"
+        ]
+      }
+    },
     "/api/v1/organizer/organizers/{code}/club-grants": {
       "get": {
         "description": "The Clubs that allow the Organizer to name them on its Events and\nmatches. For an admin member with MFA.\n\nEach with its OPEN Code, name, city, region, and when it allowed the\nOrganizer, ordered by Club code. A Club decides this; the Organizer\ncannot add or remove one.",
@@ -15710,6 +16054,120 @@
         "summary": "Change Organizer Member Role",
         "tags": [
           "organizers"
+        ]
+      }
+    },
+    "/api/v1/organizer/organizers/{code}/partner-applications": {
+      "get": {
+        "description": "The Partner Applications that act for the Organizer: the ones it\nowns, then the ones it granted, each by client_id.\n\nFor a member (either role) with two-factor authentication, verified\nor not.",
+        "operationId": "list_organizer_partner_applications",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrganizerApplicationOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Organizer Partner Applications",
+        "tags": [
+          "partner applications"
         ]
       }
     },
@@ -17894,6 +18352,100 @@
           }
         ],
         "summary": "Update Partner Match",
+        "tags": [
+          "partner"
+        ]
+      }
+    },
+    "/api/v1/partner/organizers": {
+      "get": {
+        "description": "The Organizers your application acts for: the one that owns it,\nthen each that granted it, by OPEN Code.\n\nYour application submits matches only for the Events of a verified\nOrganizer in this list. An Organizer grants your application from\nits own side, with your client_id. The token needs `matches:write` or\n`matches:read`.",
+        "operationId": "list_partner_organizers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PartnerOrganizerOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "matches:write"
+            ]
+          },
+          {
+            "PartnerAuth": [
+              "matches:read"
+            ]
+          }
+        ],
+        "summary": "List Partner Organizers",
         "tags": [
           "partner"
         ]

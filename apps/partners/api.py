@@ -40,6 +40,13 @@ application a 409:
 
 Every operation takes ``account_auth`` (held until the agreements are
 accepted, ADR 0082) and the router's Account throttle.
+
+``partner_router`` (mounted at /api/v1/partner/) holds
+``GET /partner/organizers`` (``list_partner_organizers``, #231, ADR
+0114): the Organizers the calling application acts for, the one that
+owns it and each that granted it, by OPEN Code, never by name. A token
+with ``matches:write`` or ``matches:read`` (either is enough;
+``PartnerAuth(any_of=...)``) and the per application throttle.
 """
 
 from collections.abc import Callable
@@ -59,21 +66,24 @@ from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.accounts.mfa import has_mfa
 from apps.matches.api import request_account
-from apps.partners import registration, secrets
+from apps.partners import grants, registration, secrets
+from apps.partners.auth import PartnerAuth, partner_application
 from apps.partners.models import PartnerApplication
 from apps.partners.schemas import (
     PartnerApplicationOut,
     PartnerApplicationRegisteredOut,
     PartnerApplicationRegisterIn,
     PartnerClientSecretOut,
+    PartnerOrganizerOut,
     ProductionRequestIn,
     application_out,
     registered_out,
 )
+from apps.partners.scopes import Scope
 from config.api_errors import ErrorResponse
 from config.auth import MFARequired, account_auth, require_step_up
 from config.conflicts import Conflict, ConflictCode, conflict_responses
-from config.throttling import account_throttle
+from config.throttling import account_throttle, partner_throttle
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -446,3 +456,34 @@ def revoke_previous_partner_client_secret(
     except registration.Conflict as error:
         raise Conflict(error.code, str(error)) from None
     return _out(_one(account, client_id))
+
+
+partner_router = Router(tags=["partner"])
+
+
+@partner_router.get(
+    "/organizers",
+    response={200: list[PartnerOrganizerOut]},
+    auth=PartnerAuth(any_of=[[Scope.MATCHES_WRITE], [Scope.MATCHES_READ]]),
+    throttle=partner_throttle,
+    operation_id="list_partner_organizers",
+)
+def list_partner_organizers(request: HttpRequest) -> list[PartnerOrganizerOut]:
+    """The Organizers your application acts for: the one that owns it,
+    then each that granted it, by OPEN Code.
+
+    Your application submits matches only for the Events of a verified
+    Organizer in this list. An Organizer grants your application from
+    its own side, with your client_id. The token needs `matches:write` or
+    `matches:read`.
+    """
+    views = grants.organizers_for_application(partner_application(request))
+    return [
+        PartnerOrganizerOut(
+            organizer=view.organizer,
+            relation=view.relation,
+            verified=view.verified,
+            granted_at=view.granted_at,
+        )
+        for view in views
+    ]

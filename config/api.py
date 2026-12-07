@@ -31,7 +31,12 @@ submissions (`apps.matches.api.partner_router`, #32) are at
 /api/v1/partner/matches, its correction and void of one of them (#33)
 at /api/v1/partner/matches/{code}, and its rating reads
 (`apps.ratings.api.partner_router`, #83) at /api/v1/partner/ratings and
-/api/v1/partner/players/{code}/ratings and .../rating-history.
+/api/v1/partner/players/{code}/ratings and .../rating-history, and the
+Organizers it acts for (`apps.partners.api.partner_router`, #231) at
+/api/v1/partner/organizers. An Organizer's Partner Applications and its
+Organizer Application Grants (`apps.partners.organizer_api.organizer_router`,
+#231) are at /api/v1/organizer/organizers/{code}/partner-applications
+and .../application-grants.
 
 Adding an app's endpoints (usually one router per app):
 
@@ -74,7 +79,8 @@ signed-in player's own match lists and is mounted at `me/`.
 shared the same way, by the players router and the ratings router
 (`apps.ratings.api.router`), and `organizer/` by the events router,
 `apps.matches.api.organizer_router`, `apps.clubs.api.organizer_router`,
-and `apps.platform_links.api.organizer_router`.
+`apps.platform_links.api.organizer_router`, and
+`apps.partners.organizer_api.organizer_router`.
 
 Every operation needs an explicit `operation_id`: it names the method in the
 generated client, so it must not change when a view is renamed. Building the
@@ -163,11 +169,13 @@ from apps.matches.submission_format import (
 from apps.notifications.api import me_router as notifications_me_router
 from apps.notifications.api import push_router
 from apps.partners.api import me_router as partners_me_router
+from apps.partners.api import partner_router as partners_partner_router
 from apps.partners.auth import PartnerAuth
 from apps.partners.linked_apps_api import (
     linked_apps_router as partners_linked_apps_router,
 )
 from apps.partners.linking_api import link_router as partners_link_router
+from apps.partners.organizer_api import organizer_router as partners_organizer_router
 from apps.platform_links.api import organizer_router as platform_links_router
 from apps.platform_links.player_api import linked_player_router
 from apps.players.api import me_router as players_me_router
@@ -686,9 +694,11 @@ api.add_router("organizer/", events_router)
 api.add_router("organizer/", matches_organizer_router)
 api.add_router("organizer/", clubs_organizer_router)
 api.add_router("organizer/", platform_links_router)
+api.add_router("organizer/", partners_organizer_router)
 api.add_router("organizers/", organizers_router)
 api.add_router("partner/", matches_partner_router)
 api.add_router("partner/", ratings_partner_router)
+api.add_router("partner/", partners_partner_router)
 # No trailing slash: the create is POST /api/v1/clubs, and a "clubs/"
 # prefix would make it /api/v1/clubs/ (the bare path then redirects).
 api.add_router("clubs", club_router)
