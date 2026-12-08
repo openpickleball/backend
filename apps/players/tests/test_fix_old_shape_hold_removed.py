@@ -103,7 +103,8 @@ def test_a_create_from_the_body_removes_an_old_shape_hold(base: str) -> None:
     response = _create(session, BODY)
 
     assert response.status_code == 201
-    assert response.json()["legal_name"] == "Sam Quillfeather"
+    body = response.json()
+    assert (body["first_name"], body["last_name"]) == ("Sam", "Quillfeather")
     assert SIGNUP_DETAILS_SESSION_KEY not in session.store()
 
 

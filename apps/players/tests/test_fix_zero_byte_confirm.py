@@ -30,5 +30,6 @@ def test_a_create_with_no_body_confirms_the_row() -> None:
     response = client.post("/api/v1/me/player", b"", content_type="application/json")
 
     assert response.status_code == 201, response.content
-    assert Player.objects.get().legal_name == "Made Upnorth"
+    player = Player.objects.get()
+    assert (player.first_name, player.last_name) == ("Made", "Upnorth")
     assert not SignupHold.objects.exists()

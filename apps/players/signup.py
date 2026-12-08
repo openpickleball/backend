@@ -10,10 +10,10 @@ already has one (``drop_signup_details``), whether or not it parsed.
 ``take_signup_details`` reads and removes in one call. The session never holds a
 day of birth or a raw gender (ADR 0009). The names are held as the first
 and last name, so the Player create endpoint can start a player aged 13
-to 17 with the display name "First L." (ADR 0022); the legal name is
-derived from them (ADR 0070). A hold in the shape used before that (one
-legal name and the first name) is refused like a malformed one, so the
-Player create endpoint takes every value from its body. The hold also carries the version of each legal agreement the
+to 17 with the display name "First L." (ADR 0022). A hold in the shape
+used before ADR 0070 (one legal name and the first name) is refused like a
+malformed one, so the Player create endpoint takes every value from its
+body. The hold also carries the version of each legal agreement the
 signup accepted (ADR 0026), which the signup view records for the new
 Account.
 
@@ -109,7 +109,7 @@ def profile_from_details(details: SignupDetails) -> NewProfile:
     """``create_player``'s values from the details given at signup.
 
     ``create_player`` builds the display name from the first and last
-    name (the legal name is derived from them, ADR 0070): "First Last"
+    name: "First Last"
     for an adult, "First L." for a player aged 13 to 17 (ADR 0062).
     """
     return {

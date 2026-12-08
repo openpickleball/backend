@@ -54,7 +54,7 @@ profile field (``GET /api/v1/me/signup-details`` shows them), from the
 body when it sends one, and, without stored details, from the details
 the signup held in the session (ADR 0017, ADR 0019, ADR 0022,
 ``auth_session`` for either headless client), then the body. The first
-and last name make the legal name ("First Last") and the display name,
+and last name make the display name,
 "First Last" for an adult and "First L." for a player aged 13 to 17 (ADR
 0062). Read from the body, the first and last name, birth year and month,
 and gender division are required, and the names get signup's checks.
@@ -63,7 +63,7 @@ An under-13 or future age refuses the session as signup does (issues
 create in that session gets the same fixed 422, whatever its body. PATCH
 refuses the birth year and month and the gender division: they are set
 once, when the Player is created (ADR 0023). It refuses the display name
-and the legal name too: they are built from the names given at signup,
+too: it is built from the names given at signup,
 and the player chooses only ``privacy.name_format`` (ADR 0062).
 
 The profile and the match history take ``view_as=signed_in``: with the
@@ -733,7 +733,7 @@ def create_my_player(
     ADR 0022). Read from the body, the first and last name, birth year
     and month, and gender division are required, the names with signup's
     checks. ``home_club``, an optional Club OPEN Code, is read from the
-    body either way. The legal name is "First Last", and the display name
+    body either way. The display name
     is built from the names: "First Last" for an adult, "First L." for a
     player aged 13 to 17 (ADR 0062). The stored and held details are
     removed once the Player exists (on a 200 too), so a create refused
@@ -896,8 +896,8 @@ def update_my_player(request: HttpRequest, payload: PlayerUpdateIn) -> MyPlayerO
 
     Only the fields sent change. The birth year and month and the gender
     division are set once, when the Player is created: sending any of
-    them gets a 422, whatever the value (ADR 0023). So do the display name
-    and the legal name, which are built from the first and last name given
+    them gets a 422, whatever the value (ADR 0023). So does the display name,
+    which is built from the first and last name given
     at signup: ``privacy.name_format`` chooses "First Last" or "First L."
     and rebuilds the display name, and ``full`` is refused while the
     player is 13 to 17 (``name_format_locked``, ADR 0062). ``home_club``

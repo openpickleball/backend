@@ -1,10 +1,9 @@
 """The Player created after signup gets the signup's name and place (#221).
 
-The held first and last name become the Player's names, its legal name
-("First Last", derived, ADR 0070), and its starting display name, with
-the held city and region, and the body's values are not used (ADR 0022).
-With nothing held, the body's first and last name are required. The
-legal name never reaches an Audit Event or a log. Made-up names only.
+The held first and last name become the Player's names and its starting
+display name, with the held city and region, and the body's values are
+not used (ADR 0022). With nothing held, the body's first and last name
+are required. The full name never reaches an Audit Event or a log. Made-up names only.
 """
 
 import json
@@ -83,10 +82,12 @@ def test_the_player_gets_the_signup_name_and_place(base: str) -> None:
 
     assert response.status_code == 201, response.json()
     player = Player.objects.get()
-    assert player.legal_name == player.display_name == "Avery Nightjar"
+    assert player.display_name == "Avery Nightjar"
+    assert (player.first_name, player.last_name) == ("Avery", "Nightjar")
     assert (player.city, player.region) == ("Riverbend", "Ohio")
     body = response.json()
-    assert body["legal_name"] == body["display_name"] == "Avery Nightjar"
+    assert body["display_name"] == "Avery Nightjar"
+    assert (body["first_name"], body["last_name"]) == ("Avery", "Nightjar")
     assert (body["city"], body["region"]) == ("Riverbend", "Ohio")
     assert SIGNUP_DETAILS_SESSION_KEY not in session.store()
 
@@ -119,7 +120,7 @@ def test_the_held_name_and_place_win_over_the_body(base: str) -> None:
 
     assert response.status_code == 201
     player = Player.objects.get()
-    assert player.display_name == player.legal_name == SIGNUP_FULL_NAME
+    assert player.display_name == SIGNUP_FULL_NAME
     assert "Body" not in f"{player.city} {player.region}"
 
 
@@ -152,12 +153,16 @@ def test_an_adult_can_show_and_hide_the_full_last_name(base: str) -> None:
     assert full.status_code == 200, full.json()
     assert full.json()["display_name"] == "Avery Nightjar"
     player = Player.objects.get()
-    assert player.display_name == player.legal_name == "Avery Nightjar"
+    assert player.display_name == "Avery Nightjar"
 
 
 @pytest.mark.parametrize("base", CLIENTS)
-@pytest.mark.parametrize("field", ["display_name", "legal_name"])
-def test_the_player_cannot_type_a_name(base: str, field: str) -> None:
+@pytest.mark.parametrize(
+    ("field", "code"),
+    # ``legal_name`` is no field at all since ADR 0119: an unknown key.
+    [("display_name", "set_once"), ("legal_name", "extra_forbidden")],
+)
+def test_the_player_cannot_type_a_name(base: str, field: str, code: str) -> None:
     session = _verified_session(base)
     _create(session, {})
     if base == BROWSER:
@@ -174,14 +179,14 @@ def test_the_player_cannot_type_a_name(base: str, field: str) -> None:
 
     assert response.status_code == 422
     [error] = response.json()["errors"]
-    assert (error["field"], error["code"]) == (f"body.{field}", "set_once")
+    assert (error["field"], error["code"]) == (f"body.{field}", code)
     assert "Robin Q." not in response.content.decode()
     player = Player.objects.get()
-    assert player.display_name == player.legal_name == SIGNUP_FULL_NAME
+    assert player.display_name == SIGNUP_FULL_NAME
 
 
 @pytest.mark.parametrize("base", CLIENTS)
-def test_the_legal_name_reaches_no_audit_event_or_log(
+def test_the_full_name_reaches_no_audit_event_or_log(
     base: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
@@ -190,7 +195,7 @@ def test_the_legal_name_reaches_no_audit_event_or_log(
     _create(session, {})
     _create(session, {})
 
-    assert Player.objects.get().legal_name == "Avery Nightjar"
+    assert Player.objects.get().display_name == "Avery Nightjar"
     for event in AuditEvent.objects.all():
         values = json.dumps([event.before, event.after, event.reason])
         assert "Nightjar" not in values
@@ -301,9 +306,10 @@ def test_with_no_hold_the_body_gives_the_name_and_place() -> None:
 
     assert response.status_code == 201, response.json()
     player = Player.objects.get()
-    assert (player.display_name, player.legal_name) == (
+    assert (player.display_name, player.first_name, player.last_name) == (
         "Robin Quillfeather",
-        "Robin Quillfeather",
+        "Robin",
+        "Quillfeather",
     )
     assert (player.first_name, player.last_name) == ("Robin", "Quillfeather")
     assert (player.city, player.region) == ("Lakeview", "")

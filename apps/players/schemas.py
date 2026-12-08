@@ -6,7 +6,7 @@ row id. Another Account's view of a player
 (``PlayerProfileOut``) holds only the OPEN Code, the display name, and the
 city and region, the home club, the gender division, and the age group
 when the player's privacy settings let the viewer see them: never the
-legal name, the birth year or month, or the age (ADR 0009). The age group
+first or last name, the birth year or month, or the age (ADR 0009). The age group
 is a band computed here from the birth year and month (issue #404), so the
 age never leaves the server.
 """
@@ -21,7 +21,6 @@ from pydantic_core import PydanticCustomError
 
 from apps.players.age import age_group
 from apps.players.models import (
-    LEGAL_NAME_SET_ONCE_MESSAGE,
     SET_ONCE_CODE,
     SET_ONCE_MESSAGES,
     NameFormat,
@@ -71,12 +70,11 @@ class PlayerCreateIn(Schema):
     ``gender_division`` are required, and the names get the same checks
     as at signup. Otherwise the stored or held details are used instead of
     every field here. When the Account already has a Player, only
-    ``home_club`` is read. Either way the legal name is
-    "First Last", and the display name is built from the names: "First
-    Last" for an adult, "First L." for a player aged 13 to 17 (ADR 0062).
+    ``home_club`` is read. Either way the display name is built from the
+    names: "First Last" for an adult, "First L." for a player aged 13 to 17 (ADR 0062).
     ``gender_division`` is ``mens`` or ``womens``. Optional text fields
     left out or null are empty. Unknown keys are refused, ``display_name``
-    and ``legal_name`` included.
+    included.
 
     ``home_club`` is not a signup detail, so it is read from the body
     whether or not the session holds details (issue #157). Left out or
@@ -218,14 +216,6 @@ class PrivacyIn(Schema):
     name_format: NameFormat | None = Field(None, description=_NAME_FORMAT)
 
 
-# The legal name is derived from the first and last name, not stored
-# (ADR 0070), but PATCH still refuses it as set once.
-_SET_ONCE_BODY_MESSAGES = {
-    **SET_ONCE_MESSAGES,
-    "legal_name": LEGAL_NAME_SET_ONCE_MESSAGE,
-}
-
-
 def _refuse_set_once(name: str) -> BeforeValidator:
     """Refuse any value sent for ``name``, a field set once, at create.
 
@@ -234,14 +224,13 @@ def _refuse_set_once(name: str) -> BeforeValidator:
     """
 
     def refuse(value: object) -> object:
-        raise PydanticCustomError(SET_ONCE_CODE, _SET_ONCE_BODY_MESSAGES[name])
+        raise PydanticCustomError(SET_ONCE_CODE, SET_ONCE_MESSAGES[name])
 
     return BeforeValidator(refuse)
 
 
 # Left out of the OpenAPI document, since no value is accepted.
 SetOnceDisplayName = SkipJsonSchema[Annotated[object, _refuse_set_once("display_name")]]
-SetOnceLegalName = SkipJsonSchema[Annotated[object, _refuse_set_once("legal_name")]]
 SetOnceBirthYear = SkipJsonSchema[Annotated[object, _refuse_set_once("birth_year")]]
 SetOnceBirthMonth = SkipJsonSchema[Annotated[object, _refuse_set_once("birth_month")]]
 SetOnceGenderDivision = SkipJsonSchema[
@@ -255,16 +244,15 @@ class PlayerUpdateIn(Schema):
     Only the fields sent change. Null clears an optional text field
     (``city``, ``region``) and the home club. The birth year and month and the gender
     division are set once, when the Player is created, and cannot be sent
-    here (ADR 0023). Neither can the display name or the legal name: both
-    are built from the first and last name given at signup, and the
-    player changes only ``privacy.name_format`` (ADR 0062). ``privacy``
-    changes the settings it names. Unknown keys are refused.
+    here (ADR 0023). Neither can the display name: it is built from the
+    first and last name given at signup, and the player changes only
+    ``privacy.name_format`` (ADR 0062). ``privacy`` changes the settings it
+    names. Unknown keys are refused.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     display_name: SetOnceDisplayName = None
-    legal_name: SetOnceLegalName = None
     birth_year: SetOnceBirthYear = None
     birth_month: SetOnceBirthMonth = None
     gender_division: SetOnceGenderDivision = None
@@ -373,15 +361,13 @@ class MyPlayerOut(Schema):
     ``gender_division`` is ``""`` only for a Player stored before it was
     required (issue #215). ``first_name`` and ``last_name`` are the names
     given at signup, ``""`` only for a Player stored before them whose
-    legal name did not split (ADR 0062). ``legal_name`` is not stored: it
-    is derived from them, "First Last", and ``""`` when they are not
-    known (ADR 0070). ``home_club`` is null when the player has none
-    (issue #157).
+    stored name did not split (ADR 0062). A client that needs the full
+    name joins the two (ADR 0119). ``home_club`` is null when the player
+    has none (issue #157).
     """
 
     code: str
     display_name: str
-    legal_name: str
     first_name: str
     last_name: str
     birth_year: int
@@ -406,7 +392,6 @@ def my_player_out(player: Player, privacy: PlayerPrivacy) -> MyPlayerOut:
     return MyPlayerOut(
         code=player.public_code,
         display_name=player.display_name,
-        legal_name=player.legal_name,
         first_name=player.first_name or "",
         last_name=player.last_name or "",
         birth_year=player.birth_year,

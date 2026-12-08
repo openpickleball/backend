@@ -22,7 +22,7 @@ from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
 
-LEGAL_NAME = "Odalys Made-up Legalname"
+FIRST_NAME, LAST_NAME = "Odalys", "Made-up Lastname"
 BIRTH_YEAR = 1941
 REMOVE_BUTTON = "Remove personal data (under 13)"
 REVEAL_BUTTON = "Reveal personal data"
@@ -36,11 +36,10 @@ def _moderator() -> User:
 
 
 def _player() -> Player:
-    first, last = LEGAL_NAME.split(" ", 1)
     player: Player = PlayerFactory.create(
-        first_name=first,
-        last_name=last,
-        # Shown on the pages, so not the legal name.
+        first_name=FIRST_NAME,
+        last_name=LAST_NAME,
+        # Shown on the pages, so not the last name.
         display_name="Odalys M.",
         birth_year=BIRTH_YEAR,
         birth_month=11,
@@ -50,7 +49,7 @@ def _player() -> Player:
 
 
 def _assert_no_values(text: str) -> None:
-    assert LEGAL_NAME not in text
+    assert LAST_NAME not in text
     assert str(BIRTH_YEAR) not in text
     assert "Women's" not in text
     assert escape("Women's") not in text

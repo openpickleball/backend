@@ -134,7 +134,7 @@ def test_the_profile_never_shows_other_personal_fields(
 ) -> None:
     body = profile(viewer, player.public_code).json()
 
-    # The age group and gender division (issue #404), never the legal name,
+    # The age group and gender division (issue #404), never the first or last name,
     # the birth year or month, or the age.
     assert set(body) == {
         "code",

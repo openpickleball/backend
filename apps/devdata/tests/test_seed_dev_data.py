@@ -207,7 +207,7 @@ def test_missing_dev_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.usefixtures("debug_on")
 def test_players_get_made_up_personal_data_stored_encrypted() -> None:
     # The factories set these (issue #115): a made-up first and last name
-    # (ADR 0062), from which the legal name is derived (ADR 0070), and a
+    # (ADR 0062), and a
     # made-up adult birth year and month and division. The columns hold
     # tokens.
     call_command("seed_dev_data", "--players", "8")

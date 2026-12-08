@@ -8,7 +8,7 @@ Keep it short. In an incident, read it top to bottom and do the steps in order.
 
 Any of these, confirmed or strongly suspected:
 
-- **Personal data exposed.** Anyone saw, copied, or could reach personal data they should not have: an Account's email, a Player's legal name, birth year and month, gender division, or city and region, a data export, or anything else listed in `docs/privacy/personal-data-inventory.md`.
+- **Personal data exposed.** Anyone saw, copied, or could reach personal data they should not have: an Account's email, a Player's first and last name, birth year and month, gender division, or city and region, a data export, or anything else listed in `docs/privacy/personal-data-inventory.md`.
 - **Unauthorized rating or match changes.** A match was recorded, confirmed, disputed, corrected, or voided by someone without the right to do it, or a rating changed through any path other than the ledger and a replay. This includes bypasses of score confirmation, organizer verification, duplicate detection, or identity linking.
 - **Leaked credentials or tokens.** A secret left its store: `DJANGO_SECRET_KEY`, a `FIELD_ENCRYPTION_KEYS` key, `VAPID_PRIVATE_KEY`, database or Valkey credentials, `RESEND_API_KEY`, a partner client secret, an OAuth access or refresh token, a session token, or a staff Account's password or MFA secret.
 - **Service compromise.** Someone ran code, read the database, or changed the deployment without permission, on App Platform, in GitHub, or in a dependency.

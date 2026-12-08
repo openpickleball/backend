@@ -201,7 +201,7 @@ def test_the_email_names_no_player(
         for part in (str(message.subject), str(message.body), _html(message)):
             for player in everyone:
                 assert player.display_name not in part
-                assert player.legal_name not in part
+                assert f"{player.first_name} {player.last_name}" not in part
                 assert player.account.email not in part
             assert member.email not in part
             assert event.name not in part

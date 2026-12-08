@@ -118,7 +118,6 @@ def test_a_player_in_the_ledger_is_kept_with_its_personal_data_cleared() -> None
     kept = Player.objects.get(pk=player.pk)
     assert kept.public_code == code
     assert kept.display_name == DELETED_PLAYER_NAME
-    assert kept.legal_name == ""
     assert (kept.first_name, kept.last_name) == (None, None)
     assert kept.birth_year is None
     assert kept.birth_month is None
@@ -156,7 +155,7 @@ def test_no_audit_event_holds_the_deleted_values() -> None:
         account=account, first_name="Made", last_name="Up Name"
     )
     _played(player)
-    values = [account.email, player.display_name, player.legal_name, player.city]
+    values = [account.email, player.display_name, "Up Name", player.city]
 
     delete_account(account, actor=account)
 

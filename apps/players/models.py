@@ -50,9 +50,6 @@ SET_ONCE_MESSAGES = {
 }
 SET_ONCE_FIELDS: tuple[str, ...] = tuple(SET_ONCE_MESSAGES)
 SET_ONCE_CODE = "set_once"
-# The legal name is not stored: it is "First Last" from the stored names
-# (``Player.legal_name``, ADR 0070). The PATCH body still refuses it.
-LEGAL_NAME_SET_ONCE_MESSAGE = "Your legal name can't be changed."
 # Messages never include the submitted value (CLAUDE.md, API). Django's
 # defaults for these keys do.
 _CHOICE_MESSAGES = {"invalid_choice": "Choose one of the listed options."}
@@ -87,8 +84,7 @@ TEXT_FIELDS = (
 )
 # The first and last name given at signup (issue #354, ADR 0062). Required
 # for every new Player; NULL only for a Player stored before them whose
-# legal name did not split, or after a removal (#190, #116). The legal
-# name is derived from them (ADR 0070).
+# old legal name did not split, or after a removal (#190, #116).
 NAME_FIELDS = ("first_name", "last_name")
 # Optional text fields where None means cleared, stored as "".
 OPTIONAL_TEXT_FIELDS = ("city", "region")
@@ -225,9 +221,8 @@ class Player(_LinkMessagesModel, PublicCodeModel):
     # save() applies their rules (_check_encrypted_fields).
     # The first and last name given at signup (issue #354, ADR 0062), set
     # once, when the Player is created: the display name is built from them
-    # and ``PlayerPrivacy.name_format``, and the legal name is derived from
-    # them (``legal_name``, ADR 0070). NULL only for a Player stored before
-    # them whose legal name did not split at a space, or after a removal
+    # and ``PlayerPrivacy.name_format``. NULL only for a Player stored before
+    # them whose old legal name did not split at a space, or after a removal
     # (#190, #116): the column then needs no key to add.
     first_name = EncryptedCharField(
         max_length=DISPLAY_NAME_MAX_LENGTH,
@@ -301,8 +296,8 @@ class Player(_LinkMessagesModel, PublicCodeModel):
         permissions = (
             (
                 "view_personal_data",
-                "Can view a player's legal name, birth year and month, "
-                "and gender division",
+                "Can view a player's first and last name, birth year and "
+                "month, and gender division",
             ),
             (
                 "remove_underage_player",
@@ -317,21 +312,6 @@ class Player(_LinkMessagesModel, PublicCodeModel):
     def __str__(self) -> str:
         # The OPEN Code, never a name (ADR 0009).
         return self.public_code
-
-    @property
-    def legal_name(self) -> str:
-        """The legal name, "First Last", from the stored names (ADR 0070).
-
-        Not stored. Empty when either name is NULL or empty: a Player
-        stored before the names whose legal name did not split, or after
-        a removal (#190, #116).
-        """
-        # apps.players.names imports this module, so import it here.
-        from apps.players.names import full_name
-
-        if not self.first_name or not self.last_name:
-            return ""
-        return full_name(self.first_name, self.last_name)
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         """Check the encrypted fields, then save.

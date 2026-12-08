@@ -13,8 +13,6 @@ pytestmark = pytest.mark.django_db
 ENCRYPTED = ("first_name", "last_name", "birth_year", "birth_month", "gender_division")
 FIRST_NAME = "Zyqworth"
 LAST_NAME = "Made-up Legalname"
-# Not stored: derived from the names (ADR 0070).
-LEGAL_NAME = f"{FIRST_NAME} {LAST_NAME}"
 
 
 def _player() -> Player:
@@ -63,7 +61,6 @@ def test_the_orm_reads_back_the_python_values() -> None:
     stored = Player.objects.get(pk=player.pk)
 
     assert (stored.first_name, stored.last_name) == (FIRST_NAME, LAST_NAME)
-    assert stored.legal_name == LEGAL_NAME
     assert stored.birth_year == 1987
     assert isinstance(stored.birth_year, int)
     assert stored.birth_month == 11

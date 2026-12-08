@@ -60,7 +60,7 @@ def test_an_adult_starts_with_the_full_name() -> None:
     player = _create(UserFactory.create(), 1990, 6)
 
     assert player.display_name == "Quenby Marlowfield"
-    assert player.legal_name == "Quenby Marlowfield"
+    assert (player.first_name, player.last_name) == ("Quenby", "Marlowfield")
     assert player.privacy.name_format == NameFormat.FULL
     assert not is_name_format_locked(player)
 
@@ -72,7 +72,7 @@ def test_a_minor_starts_with_the_last_initial(
     player = _create(UserFactory.create(), 2011, 1)
 
     assert player.display_name == "Quenby M."
-    assert player.legal_name == "Quenby Marlowfield"
+    assert (player.first_name, player.last_name) == ("Quenby", "Marlowfield")
     assert player.privacy.name_format == NameFormat.FIRST_LAST_INITIAL
     assert is_name_format_locked(player)
 

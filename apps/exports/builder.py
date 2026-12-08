@@ -2,9 +2,9 @@
 
 ``build_export(account)`` only reads. It gathers every record that
 belongs to the Account (``docs/data-export.md`` lists the sections) and
-returns a ``DataExportOut``. Decrypted values (the first and last name
-and the legal name derived from them, birth year and month, and gender
-division) are the Account's own Player's only.
+returns a ``DataExportOut``. Decrypted values (the first and last name,
+birth year and month, and gender division) are the Account's own Player's
+only.
 Other players appear only in matches, through ``match_out`` with this
 Account as the viewer, so another player's private data never appears:
 an inactive Account's Player shows as a private player.

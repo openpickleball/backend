@@ -1,10 +1,15 @@
-"""The legal name is derived from the first and last name (issue #389, ADR 0070).
+"""A Player has no legal name, only a first and last name (#389, #507).
 
-A Player stores no legal name. ``Player.legal_name`` is "First Last" from
-the stored names, or empty when either is NULL. The signup hold keeps the
-first and last name, and a hold in the old shape (the legal name and the
-first name) is refused. Made-up names only.
+ADR 0070 dropped the stored legal name; ADR 0119 dropped the derived one
+too. No property, response field, export field, or admin value joins the
+two names. Sending ``legal_name`` to the Player create or PATCH endpoint
+gets a 422, as an unknown key. The admin reveal shows the first and last
+name, and its Audit Event names them. The signup hold keeps the first and
+last name, and a hold in the old shape (the legal name and the first
+name) is refused. Made-up names only.
 """
+
+import json
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -17,6 +22,7 @@ from apps.accounts.deletion import delete_account
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
+from apps.audit.services import record_event
 from apps.matches.models import Team
 from apps.players.models import Player
 from apps.players.services import update_profile
@@ -38,20 +44,9 @@ def _null_names(player: Player) -> Player:
     return Player.objects.get(pk=player.pk)
 
 
-def test_no_legal_name_column() -> None:
-    assert "legal_name" not in {f.name for f in Player._meta.concrete_fields}
-
-
-@pytest.mark.django_db
-def test_the_legal_name_is_first_and_last() -> None:
-    player = PlayerFactory.create(first_name="Wren", last_name="Tallowmere")
-
-    assert Player.objects.get(pk=player.pk).legal_name == "Wren Tallowmere"
-
-
-@pytest.mark.django_db
-def test_the_legal_name_is_empty_without_the_names() -> None:
-    assert _null_names(PlayerFactory.create()).legal_name == ""
+def test_no_legal_name_column_or_property() -> None:
+    assert "legal_name" not in {f.name for f in Player._meta.get_fields()}
+    assert not hasattr(Player, "legal_name")
 
 
 @pytest.mark.django_db
@@ -71,7 +66,7 @@ def test_update_profile_refuses_the_legal_name_before_any_write() -> None:
 
 
 @pytest.mark.django_db
-def test_account_deletion_leaves_no_legal_name() -> None:
+def test_account_deletion_clears_the_names() -> None:
     # In a Match, so the Player is kept, cleared (ADR 0048).
     player = PlayerFactory.create()
     others = PlayerFactory.create_batch(3)
@@ -81,7 +76,6 @@ def test_account_deletion_leaves_no_legal_name() -> None:
 
     kept = Player.objects.get(pk=player.pk)
     assert (kept.first_name, kept.last_name) == (None, None)
-    assert kept.legal_name == ""
 
 
 def _account(pk: int) -> User:
@@ -142,9 +136,20 @@ def test_a_hold_without_a_last_name_is_refused(last_name: object) -> None:
 
 
 @pytest.mark.django_db
-def test_the_own_profile_shows_an_empty_legal_name_without_the_names(
-    client: Client,
-) -> None:
+def test_the_own_profile_has_no_legal_name(client: Client) -> None:
+    player = PlayerFactory.create(first_name="Wren", last_name="Tallowmere")
+    client.force_login(player.account)
+
+    response = client.get(ME_PLAYER)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "legal_name" not in body
+    assert (body["first_name"], body["last_name"]) == ("Wren", "Tallowmere")
+
+
+@pytest.mark.django_db
+def test_the_own_profile_shows_empty_names_without_them(client: Client) -> None:
     player = _null_names(PlayerFactory.create())
     client.force_login(player.account)
 
@@ -152,7 +157,31 @@ def test_the_own_profile_shows_an_empty_legal_name_without_the_names(
 
     assert response.status_code == 200
     body = response.json()
-    assert (body["legal_name"], body["first_name"], body["last_name"]) == ("", "", "")
+    assert "legal_name" not in body
+    assert (body["first_name"], body["last_name"]) == ("", "")
+
+
+@pytest.mark.django_db
+def test_patch_refuses_a_legal_name_as_an_unknown_key(client: Client) -> None:
+    player = PlayerFactory.create(first_name="Wren", last_name="Tallowmere")
+    client.force_login(player.account)
+
+    response = client.patch(
+        ME_PLAYER,
+        json.dumps({"legal_name": "Other Madeup", "city": "Madeupton"}),
+        content_type="application/json",
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()["errors"]
+    assert (error["field"], error["code"]) == ("body.legal_name", "extra_forbidden")
+    assert "Other Madeup" not in response.content.decode()
+    stored = Player.objects.get(pk=player.pk)
+    assert (stored.first_name, stored.last_name) == ("Wren", "Tallowmere")
+    assert stored.city != "Madeupton"
+    assert not AuditEvent.objects.filter(
+        action=AuditAction.PLAYER_PROFILE_CHANGE
+    ).exists()
 
 
 def _revealer() -> User:
@@ -174,23 +203,63 @@ def _reveal(client: Client, player: Player) -> list[tuple[str, object]]:
     assert response.status_code == 200
     [event] = AuditEvent.objects.filter(action=AuditAction.PLAYER_PERSONAL_DATA_VIEW)
     assert event.after == {
-        "fields": ["birth_month", "birth_year", "gender_division", "legal_name"]
+        "fields": [
+            "birth_month",
+            "birth_year",
+            "first_name",
+            "gender_division",
+            "last_name",
+        ]
     }
     values: list[tuple[str, object]] = response.context["values"]
     return values
 
 
 @pytest.mark.django_db
-def test_the_reveal_shows_the_derived_legal_name(client: Client) -> None:
+def test_the_reveal_shows_the_first_and_last_name(client: Client) -> None:
     player = PlayerFactory.create(first_name="Wren", last_name="Tallowmere")
 
-    assert ("Legal name", "Wren Tallowmere") in _reveal(client, player)
+    values = _reveal(client, player)
+
+    assert ("First name", "Wren") in values
+    assert ("Last name", "Tallowmere") in values
+    assert "Legal name" not in dict(values)
 
 
 @pytest.mark.django_db
-def test_the_reveal_shows_an_empty_legal_name_without_the_names(
-    client: Client,
-) -> None:
+def test_the_reveal_shows_no_names_without_them(client: Client) -> None:
     player = _null_names(PlayerFactory.create())
 
-    assert ("Legal name", "") in _reveal(client, player)
+    values = _reveal(client, player)
+
+    assert ("First name", None) in values
+    assert ("Last name", None) in values
+
+
+@pytest.mark.django_db
+def test_an_old_reveal_event_keeps_its_fields(client: Client) -> None:
+    """The audit log is append-only: an event naming ``legal_name`` stays."""
+    player = PlayerFactory.create()
+    old = record_event(
+        action=AuditAction.PLAYER_PERSONAL_DATA_VIEW,
+        actor=_revealer(),
+        target=player,
+        after={
+            "fields": ["birth_month", "birth_year", "gender_division", "legal_name"]
+        },
+    )
+
+    client.force_login(_revealer())
+    response = client.post(
+        reverse("admin:players_player_personal_data", args=[player.pk])
+    )
+
+    assert response.status_code == 200
+    assert (
+        AuditEvent.objects.filter(action=AuditAction.PLAYER_PERSONAL_DATA_VIEW).count()
+        == 2
+    )
+    old.refresh_from_db()
+    assert old.after == {
+        "fields": ["birth_month", "birth_year", "gender_division", "legal_name"]
+    }

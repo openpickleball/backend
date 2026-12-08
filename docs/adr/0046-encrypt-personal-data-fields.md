@@ -4,6 +4,7 @@
 - Amended by: [ADR 0059](0059-moderator-removal-of-an-under-13-player.md) (the Player admin is read-only except a moderator's removal of an under-13 player's personal data, and the Moderator group holds `players.view_player`, still not `players.view_personal_data`)
 - Amended by: [ADR 0070](0070-derive-the-legal-name.md) (`players.Player.legal_name` is no longer stored: it is derived from the encrypted first and last name, and the signup hold keeps the first and last name)
 - Amended by: [ADR 0089](0089-off-platform-backups-pull-model.md) (a retired key is kept offline until the last backup that needs it has expired, then destroyed)
+- Amended by: [ADR 0119](0119-no-derived-legal-name.md) (the reveal shows the first and last name, and its event names `first_name` and `last_name`; the permission text names them)
 - Date: 2026-11-26
 
 ## Context

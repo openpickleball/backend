@@ -2,9 +2,8 @@
 and an under-13 removal (issue #190, ADR 0059).
 
 Staff with ``players.view_player`` see a Player's OPEN Code, display
-name, and city and region. The legal name (derived from the stored first
-and last name, ADR 0070), birth year and month, and gender division show
-only as "Hidden": they are never listed, searched,
+name, and city and region. The first and last name, birth year and
+month, and gender division show only as "Hidden": they are never listed, searched,
 filtered, or sorted on. The Account (shown as its email) shows only to
 an Account with ``players.view_personal_data``, and "Hidden" to anyone
 else, moderators included (ADR 0059). An Account that also has
@@ -64,10 +63,16 @@ from apps.players.underage import (
 
 VIEW_PERSONAL_DATA_PERMISSION = "players.view_personal_data"
 HIDDEN = "Hidden"
-# The fields a reveal shows, as the Audit Event names them. ``legal_name``
-# is not stored: the reveal shows it derived from the first and last name
-# (ADR 0070), and the event keeps its name.
-REVEALED_FIELDS = ("birth_month", "birth_year", "gender_division", "legal_name")
+# The fields a reveal shows, as the Audit Event names them. Events recorded
+# before ADR 0119 name ``legal_name`` instead of the first and last name;
+# the audit log is append-only, so they keep it.
+REVEALED_FIELDS = (
+    "birth_month",
+    "birth_year",
+    "first_name",
+    "gender_division",
+    "last_name",
+)
 # The encrypted fields the list and detail pages never load: the reveal
 # reads them on access.
 _DEFERRED_ENCRYPTED_FIELDS = (
@@ -95,7 +100,8 @@ class PlayerAdmin(admin.ModelAdmin[Player]):
         "account",
         "city",
         "region",
-        "hidden_legal_name",
+        "hidden_first_name",
+        "hidden_last_name",
         "hidden_birth_year",
         "hidden_birth_month",
         "hidden_gender_division",
@@ -153,8 +159,12 @@ class PlayerAdmin(admin.ModelAdmin[Player]):
     def hidden_account(self, player: Player) -> str:
         return HIDDEN
 
-    @admin.display(description="Legal name")
-    def hidden_legal_name(self, player: Player) -> str:
+    @admin.display(description="First name")
+    def hidden_first_name(self, player: Player) -> str:
+        return HIDDEN
+
+    @admin.display(description="Last name")
+    def hidden_last_name(self, player: Player) -> str:
         return HIDDEN
 
     @admin.display(description="Birth year")
@@ -268,7 +278,7 @@ class PlayerAdmin(admin.ModelAdmin[Player]):
         return HttpResponseRedirect(changelist_url)
 
     def personal_data_view(self, request: HttpRequest, object_id: str) -> HttpResponse:
-        """Record one Audit Event, then show the four values in this response."""
+        """Record one Audit Event, then show the five values in this response."""
         if request.method != "POST":
             return HttpResponseNotAllowed(["POST"])
         if not self.may_reveal(request):
@@ -292,7 +302,8 @@ class PlayerAdmin(admin.ModelAdmin[Player]):
             "opts": self.opts,
             "original": player,
             "values": [
-                ("Legal name", player.legal_name),
+                ("First name", player.first_name),
+                ("Last name", player.last_name),
                 ("Birth year", player.birth_year),
                 ("Birth month", player.birth_month),
                 ("Gender division", player.get_gender_division_display()),

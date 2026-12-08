@@ -219,7 +219,6 @@ def test_full_clean_strips_text_fields() -> None:
 
     assert player.display_name == "Made-up Player"
     assert (player.first_name, player.last_name) == ("Made-up", "Legal")
-    assert player.legal_name == "Made-up Legal"
     assert player.city == "Madeupville"
     assert player.region == "Made-up Region"
 

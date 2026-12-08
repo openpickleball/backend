@@ -51,8 +51,8 @@ from apps.ratings.tests.factories import make_history, make_state
 
 pytestmark = pytest.mark.django_db
 
-LEGAL_NAME = "Quorrin Made-up Legal"
-OTHER_LEGAL_NAME = "Zephyrine Made-up Stranger"
+FIRST_NAME, LAST_NAME = "Quorrin", "Made-up Last"
+OTHER_FULL_NAME = "Zephyrine Made-up Stranger"
 OTHER_CITY = "Brindlewick-Madeup"
 OTHER_REGION = "Harrowmere-Madeup"
 SESSION_KEY = "plantedsessionkeyvexmoor0123456789"
@@ -83,7 +83,7 @@ def test_an_account_with_no_player_still_builds() -> None:
 
     data = _json(build_export(account))
 
-    assert data["format_version"] == "3"
+    assert data["format_version"] == "4"
     assert data["account"]["email"] == account.email
     assert data["profile"] is None
     assert data["matches"] == []
@@ -132,13 +132,15 @@ def test_account_addresses_sessions_mfa_and_agreements() -> None:
 
 
 def test_the_profile_has_the_players_own_decrypted_fields() -> None:
-    first, last = LEGAL_NAME.split(" ", 1)
-    player = PlayerFactory.create(first_name=first, last_name=last, birth_month=4)
+    player = PlayerFactory.create(
+        first_name=FIRST_NAME, last_name=LAST_NAME, birth_month=4
+    )
 
     profile = _json(build_export(player.account))["profile"]
 
     assert profile["code"] == player.public_code
-    assert profile["legal_name"] == LEGAL_NAME
+    # No joined legal name since ADR 0119: the first and last name only.
+    assert "legal_name" not in profile
     assert profile["birth_year"] == player.birth_year
     assert profile["birth_month"] == 4
     assert profile["gender_division"] == player.gender_division
@@ -154,34 +156,29 @@ def test_the_profile_has_the_players_own_decrypted_fields() -> None:
     assert profile["privacy"]["ranking_visibility"] == "signed_in"
     assert profile["privacy"]["area_ranking_visibility"] == "signed_in"
     # The names and the name format (ADR 0062).
-    assert profile["first_name"] == player.first_name
-    assert profile["last_name"] == player.last_name
+    assert profile["first_name"] == FIRST_NAME
+    assert profile["last_name"] == LAST_NAME
     assert profile["privacy"]["name_format"] == "full"
     assert profile["name_format_locked"] is False
 
 
-def test_the_profile_legal_name_is_empty_without_the_names() -> None:
-    # A Player stored before the names, or after a removal: the legal name
-    # is derived from them, so it is empty too (ADR 0070).
+def test_the_profile_names_are_empty_without_the_names() -> None:
+    # A Player stored before the names, or after a removal (ADR 0062).
     player = PlayerFactory.create()
     Player.objects.filter(pk=player.pk).update(first_name=None, last_name=None)
 
     profile = _json(build_export(player.account))["profile"]
 
-    assert (profile["legal_name"], profile["first_name"], profile["last_name"]) == (
-        "",
-        "",
-        "",
-    )
+    assert (profile["first_name"], profile["last_name"]) == ("", "")
 
 
 def test_matches_show_other_players_only_as_match_responses_do() -> None:
     player = PlayerFactory.create()
-    first, last = OTHER_LEGAL_NAME.split(" ", 1)
+    first, last = OTHER_FULL_NAME.split(" ", 1)
     other = PlayerFactory.create(
         first_name=first,
         last_name=last,
-        # Shown in matches, so not the legal name.
+        # Shown in matches, so not the full name.
         display_name="Zephyrine M.",
         city=OTHER_CITY,
         region=OTHER_REGION,
@@ -211,7 +208,8 @@ def test_matches_show_other_players_only_as_match_responses_do() -> None:
         {"code": None, "display_name": PRIVATE_PLAYER_NAME}
     ]
     for leaked in (
-        OTHER_LEGAL_NAME,
+        OTHER_FULL_NAME,
+        last,
         OTHER_CITY,
         OTHER_REGION,
         other.account.email,
@@ -365,6 +363,8 @@ def test_audit_events_follow_the_selection_and_redaction_rules() -> None:
         action=AuditAction.PLAYER_PERSONAL_DATA_VIEW,
         target=player,
         actor=staff,
+        # An event recorded before ADR 0119 names ``legal_name``: the
+        # audit log is append-only, so it is exported as stored.
         after={"fields": ["legal_name"]},
         reason=EVENT_REASON,
     )

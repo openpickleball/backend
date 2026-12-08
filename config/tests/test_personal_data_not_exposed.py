@@ -2,9 +2,9 @@
 data, except the Account's own Player operations (issue #115, ADR 0009,
 ADR 0046).
 
-The legal name, birth year and month, and gender division are returned
-only by ``create_my_player``, ``get_my_player``, ``update_my_player``,
-and ``upload_my_player_picture`` (#169),
+The first and last name, birth year and month, and gender division are
+returned only by ``create_my_player``, ``get_my_player``,
+``update_my_player``, and ``upload_my_player_picture`` (#169),
 the Account's own waiting signup details (``get_my_signup_details``,
 #476), and in the Account's own data export (``download_data_export``,
 #39).
@@ -36,6 +36,7 @@ from config.api import api
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 PERSONAL = frozenset(
     {
+        # No operation returns it since ADR 0119; kept so none adds it back.
         "legal_name",
         "first_name",
         "last_name",
@@ -63,7 +64,7 @@ OWN_PLAYER_OPERATIONS = frozenset(
 PROFILE_OPERATION = "get_player"
 PROFILE_ALLOWED = frozenset({"gender_division", "age_group"})
 FIRST_NAME, LAST_NAME = "Orvanthe", "Made-up Legal"
-LEGAL_NAME = f"{FIRST_NAME} {LAST_NAME}"
+FULL_NAME = f"{FIRST_NAME} {LAST_NAME}"
 
 
 def _documents() -> list[dict[str, Any]]:
@@ -163,7 +164,7 @@ def test_a_profile_returns_no_personal_data(
     # The gender division and the age group only, while their settings let
     # the viewer (#404).
     assert _found(response.json()) == PROFILE_ALLOWED
-    assert LEGAL_NAME not in response.content.decode()
+    assert FULL_NAME not in response.content.decode()
     assert LAST_NAME not in response.content.decode()
 
 
@@ -178,7 +179,7 @@ def test_search_returns_no_personal_data(
     assert response.status_code == 200
     assert code in response.content.decode()
     assert not _found(response.json())
-    assert LEGAL_NAME not in response.content.decode()
+    assert FULL_NAME not in response.content.decode()
     assert LAST_NAME not in response.content.decode()
 
 
@@ -199,5 +200,5 @@ def test_allauth_session_payload_has_no_personal_data(kind: str) -> None:
     assert current.status_code == 200
     for response in (login, current):
         assert not _found(response.json())
-        assert LEGAL_NAME not in response.content.decode()
+        assert FULL_NAME not in response.content.decode()
         assert LAST_NAME not in response.content.decode()

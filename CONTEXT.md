@@ -16,9 +16,9 @@ _Avoid_: profile (a profile is the view of a Player that others see behind authe
 The name a Player shows to others. As ADR 0002 sets out, once Ratings are published, the Display Name of a Player whose Account is active is visible to every signed-in Account. Partners see it too, except for players aged 13 to 17 (ADR 0009). While a Player's Account is inactive, match responses show "Private player" in place of the Display Name and OPEN Code (ADR 0015). Signed-in Accounts can find a Player whose Account is active by the start of a word in their Display Name, before Ratings are published too, unless the player left search with its Privacy Setting; a player aged 13 to 17 starts out of search and cannot join it before 18 (ADR 0018).
 _Avoid_: username, nickname.
 
-**Legal Name**:
-A Player's full legal name, private, used only for identity checks and Organizer verification. Not stored: it is "First Last", derived from the Player's encrypted first and last name (ADR 0046, ADR 0070), and never returned to Partners (ADR 0009).
-_Avoid_: real name.
+**First and Last Name**:
+The two names a Player gives at signup, private, used for identity checks and Organizer verification, and the source of the Display Name. Stored encrypted (ADR 0046), set once (ADR 0062), and never returned to Partners (ADR 0009). OPEN keeps no separate legal name, stored or derived (ADR 0070, ADR 0119): where the full name is needed, it is the two joined.
+_Avoid_: legal name, real name.
 
 **Age Group**:
 A band derived from a Player's birth year and month, shown in their place: `18+`, `35+`, `50+`, or `65+`, the age divisions organizers use. A player under 18 has none, so a player aged 13 to 17 never shows one (ADR 0080). OPEN stores birth year and month, never the day, and applies age limits as if the player were born on the last day of the month (ADR 0009).

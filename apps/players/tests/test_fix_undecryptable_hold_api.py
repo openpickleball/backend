@@ -92,7 +92,8 @@ def test_a_replacing_body_creates_the_player_and_deletes_the_row(
         response = _post(account, BODY)
 
     assert response.status_code == 201, response.content
-    assert Player.objects.get().legal_name == "Owner Truename"
+    player = Player.objects.get()
+    assert (player.first_name, player.last_name) == ("Owner", "Truename")
     assert not SignupHold.objects.exists()
     for message in _warnings(caplog):
         assert account.email not in message

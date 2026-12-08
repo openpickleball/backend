@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Amended by: [ADR 0070](0070-derive-the-legal-name.md) (the legal name is no longer stored: it is derived "First Last" from the stored first and last name, and the signup hold keeps the two names)
+- Amended by: [ADR 0119](0119-no-derived-legal-name.md) (PATCH refuses `legal_name` as an unknown key, not `set_once`; the own profile has no `legal_name`)
 - Date: 2026-11-27
 
 This amends [ADR 0009](0009-personal-data.md) and [ADR 0022](0022-name-and-place-at-signup.md), and answers item 2 of #323 (and the name part of item 3).
