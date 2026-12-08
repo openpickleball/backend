@@ -448,24 +448,24 @@ There is no staging environment. The production app and the sites app cost $45.1
 
 It holds only static sites, so it stays on the free tier (see [Monthly cost](#monthly-cost)). It must never hold a service, worker, job, or database. The partner docs build checks each release listed in their `site.toml` with slsa-verifier, so that build reaches github.com and Sigstore. The status page stays on GitHub Pages, outside DigitalOcean (#139).
 
-Each source is `git`, not `github`: the repositories are public, so App Platform needs no access to the organization, and a merge in any of its repositories never deploys the sites app. A site change goes live with a deploy of the sites app. Each deploy builds every repository at the head of `main`, so a `main` that fails its build fails the whole deploy. The sites keep loading while the production app is stopped.
+Each source is `git`, not `github`: the repositories are public, so App Platform needs no access to the organization, and a merge in any of its repositories never deploys the sites app. A site change goes live with a deploy of the sites app. Each deploy builds every repository at the head of `main`, so a `main` that fails its build fails the whole deploy. The sites app has no dependency on the production app, so the sites should keep loading while production is stopped. This has not been tested yet (#304).
 
 The public site's build copies `/.well-known/funding-manifest-urls` from the frontend repository's root into its output. Files outside `source_dir` are there during the build, not at run time. Each site answers a missing path with its own `404.html`.
 
-DNS stays at the openpb.org DNS provider. The apex needs CNAME flattening there, or App Platform's A records for the app; it does not need DigitalOcean nameservers. Lower the TTLs before the move, so pointing DNS back at GitHub Pages is quick.
+DNS stays at the openpb.org DNS provider; the sites app needs no DigitalOcean nameservers. Since 2026-12-08, `openpb.org`, `www`, `dev`, and `partner` point at the sites app's `ondigitalocean.app` host: the apex with a flattened CNAME, the other three with CNAMEs, all with the proxy off (DNS only). `partner.openpb.org` had no record before and is new on the sites app. Until GitHub Pages is turned off (#304), rolling back `openpb.org`, `www`, and `dev` is pointing their DNS back at GitHub Pages.
 
 Static sites cannot set response headers, in this app or in the production app's `app`. So the spec cannot set Cache-Control (for `index.html`, the PWA's `service-worker.js`, and its manifest), the service worker's own policy, or framing protection (`frame-ancestors`, `X-Frame-Options`). Whatever App Platform sends by default applies, and its CDN cache cannot be turned off.
 
-Check on the first deploy:
+What the first deploy found (2026-12-07 and 2026-12-08, #304):
 
-- No rule routes the app's `ondigitalocean.app` host, so the redirect, well-known file, and 404 checks below can run only once DNS points at the app. Lower the TTLs first, as above.
-- Which Node version the public site's build uses. Without `engines.node` in `site/package.json`, the buildpack uses its default (22.x at the time of writing), not the repository's `.nvmrc`. The fix belongs in the frontend.
-- Which pnpm version it uses: the one in `packageManager`, through Corepack.
-- That the devDependencies (Tailwind among them) are still installed when `build_command` runs.
-- That the Python buildpack builds the developer site with uv (it needs `pyproject.toml`, `uv.lock`, and `.python-version`, and no other package manager file). DigitalOcean does not document this for a static site. `zensical` must also be on `PATH` when `build_command` runs; the developers repository's CI runs `uv run zensical build --strict`. If either fails, build the site in GitHub Actions and deploy the output instead, and record which on #304.
-- That `www.openpb.org/some/path` redirects to `openpb.org/some/path`, keeping the path.
-- That `openpb.org/.well-known/funding-manifest-urls` serves the copied file.
-- That a missing path on each host gets that site's 404 page.
+- No rule routes the app's `ondigitalocean.app` host, so the redirect, well-known file, and 404 checks run only on the custom domains.
+- The public site builds on the buildpack's default Node (22.x), because `site/package.json` has no `engines.node`. The buildpack does not read `.nvmrc`. The fix belongs in the frontend.
+- The public site uses the pnpm version in `packageManager`.
+- The developer and partner sites build with the Python buildpack. It installs Python from `.python-version` and uv, and runs `uv sync --locked --no-default-groups`. `zensical` is on `PATH` for the developer site's build. No GitHub Actions fallback is needed.
+- `www.openpb.org` redirects 301 to `openpb.org`, keeping the path and query.
+- `openpb.org/.well-known/funding-manifest-urls` serves the copied file.
+- A missing path on each host gets that site's own 404 page.
+- The app reports no certificate expiry for the apex, although a certificate is served. Check again at renewal.
 
 ### CORS
 
