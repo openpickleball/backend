@@ -669,6 +669,11 @@ api = OpenNinjaAPI(
     description=(
         "The free and open API of OPEN, the Open Pickleball Evaluation Network. "
         "No OPEN rating is live yet: any rating it serves is a demonstration rating. "
+        "The partner contract is the operations that accept PartnerAuth, with "
+        "/oauth/token/. Once a partner is in production, a breaking change to it "
+        "is announced at least six months ahead, except a security or privacy fix "
+        "(ADR 0121). The other operations serve the OPEN app and may change "
+        "without notice. "
         "Account sign-up, login, and email verification: see /_allauth/openapi.html."
     ),
     urls_namespace="api-v1",

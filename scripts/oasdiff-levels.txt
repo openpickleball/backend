@@ -1,0 +1,4 @@
+response-property-enum-value-added info
+response-mediatype-enum-value-added info
+response-success-status-added err
+response-non-success-status-added err
