@@ -1,10 +1,10 @@
 # 0121. Partner API versioning, deprecation, and changelog
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 - Extends: [ADR 0005](0005-api-versioning-and-error-format.md)
 
-This record is a proposal. The owner has not made the decision yet. Each question below lists its options and a recommendation. Nothing here is built until the record is accepted.
+The owner decided on #521 on 2026-12-07. The decision below follows that comment. The tooling it names (the CI check, the changelog, the headers) is built in later pull requests.
 
 ## Context
 
@@ -24,89 +24,68 @@ The committed `openapi/openapi.json` at each tag was compared by hand (a short s
 - **Partner operations (12 to 14, counted by `PartnerAuth`): additive only.** Three new operations: `list_partner_organizers` (`GET /api/v1/partner/organizers`), and the two Log in with OPEN operations above (ADR 0115). Two new response fields, `official` and `reliability_level`, on `RatingOut` and `PartnerRatingHistoryItemOut`. The 409s on `submit_partner_match`, `update_partner_match`, and `void_partner_match` now list their codes (`duplicate_match`, `conflict`). A platform player ID in the rating lookup now also finds a player through the player's own Log in with OPEN link (ADR 0115), not only through an organizer's link. No operation, field, or enum value was removed or renamed, no input became required, and no status was added.
 - **First-party operations: breaking changes.** `legal_name` left `MyPlayerOut` (ADR 0119). Four visibility fields left `PrivacyIn` and `PrivacyOut`. These operations serve the player app (the PWA), which changed with them.
 
-So the partner contract has held so far without a written rule, and the first-party operations have needed to change freely. The policy should keep both true.
+So the partner contract has held so far without a written rule, and the first-party operations have needed to change freely. The policy keeps both true.
 
-## Questions, options, and recommendations
+## Decision
 
-### 1. What does the promise cover?
+### Scope
 
-- **Option A: all of `/api/v1/`.** Simple to state. But the PWA's operations change with the PWA, as the comparison above shows, and holding them to a partner window would slow player features for no partner's benefit.
-- **Option B: the partner contract only.** The operations that accept `PartnerAuth`, under `/api/v1/partner/` and the two Log in with OPEN operations under `/api/v1/me`, `/oauth/token/`, the error codes they return (`docs/partners/error-codes.md`), and the match submission format (`docs/partners/match-payload.md`). First-party operations may change with the PWA, and the OpenAPI document and the partner guide say so.
+- The promise covers the partner contract: the partner operations (those that accept `PartnerAuth`), `/oauth/token/`, the error codes they return (`docs/partners/error-codes.md`), and the match submission format (`docs/partners/match-payload.md`).
+- The owner's comment names "the operations under `/api/v1/partner/` (the ones that accept `PartnerAuth`)" as if the two were the same set. They are not: `get_linked_player` (`GET /api/v1/me`) and `set_platform_link` (`PUT /api/v1/me/platform-link`) also accept `PartnerAuth`. The comment does not settle these two. This record counts by `PartnerAuth`, so both are inside the promise, because partners call them. Revisit if the owner meant the path prefix only.
+- First-party operations used by the PWA are outside the promise and may change with the PWA. The OpenAPI document and the partner guide say so.
 
-**Recommendation: B.** The issue's wording names only `/api/v1/partner/`. Counting by `PartnerAuth` instead keeps the Log in with OPEN operations, which partners call, inside the promise. The owner should confirm which is meant.
+### When it binds
 
-### 2. When does the promise start to bind?
+- From the first Partner Application approved for production (#430). Before that, a breaking change needs only a changelog entry. The policy states this.
 
-- **Option A: now.** Every change already waits out a window, even with no platform in production.
-- **Option B: from the first Partner Application approved for production (#430).** Before that, a breaking change needs only a changelog entry.
-- **Option C: from a `v1.0.0` release.** Ties the promise to a number, but the number has no other meaning yet.
-
-**Recommendation: B.** The policy states the rule, so a platform in the sandbox knows the contract can still move.
-
-### 3. What is a breaking change?
-
-**Recommendation:**
+### What is breaking
 
 - Breaking: removing or renaming an operation, field, or enum value; a new required input field; tightening validation; changing a field's meaning; a new HTTP status on an operation; changing an existing error code's status, meaning, or retry rule.
 - Not breaking: a new optional input field, a new response field, a new operation, a new response enum value, loosening validation, and a new error code under a status the operation already documents.
 - Partners must tolerate unknown response fields and enum values, and handle an unknown error code by its HTTP status. The partner guide says so. This extends the rule `docs/partners/error-codes.md` already states.
 
-The main alternative is to count a new response enum value as breaking. That is safer for strict clients, but it would force a deprecation cycle for every new status a match or rating can take. Requiring tolerance is the common rule for public APIs.
+### Notice
 
-### 4. How long does a deprecated field or operation keep working?
+- A deprecated partner field or operation keeps working at least 6 months from the deprecation notice to its Sunset date.
+- Most changes deprecate in place inside `/api/v1/`: add the new field or operation beside the old one. `/api/v2/` is only for a change to the shape of many operations at once, such as the auth model or the error format. After `/api/v2/` ships, `/api/v1/` stays up at least 12 months.
+- Security exception: a security or privacy fix may break the contract with no window. OPEN emails production partners as soon as disclosure is safe and records the change in the changelog, following `docs/security/incident-response.md`.
 
-- **Option A: 3 months.** Short for a volunteer-run platform that ships on its own schedule.
-- **Option B: 6 months** from the deprecation notice to the Sunset date.
-- **Option C: 12 months.** Generous, but OPEN would carry old code for a year on every change.
+### How partners hear
 
-**Recommendation: B, at least 6 months.** One exception: a security or privacy fix may break the contract with no window. OPEN then emails production partners as soon as disclosure is safe and records the change in the changelog, following `docs/security/incident-response.md`.
+- A `Deprecation` header (RFC 9745) and a `Sunset` header (RFC 8594) on responses from deprecated operations.
+- `deprecated: true` in the OpenAPI document.
+- A changelog entry.
+- An email to the owner and the security contact of every production Partner Application.
+- No per-operation usage tracking. The issue's first idea, mailing only applications that called the operation in the last 90 days, is dropped while partners are few.
 
-### 5. How are partners told?
+### Changelog and CI check
 
-- **Headers.** A `Deprecation` header (RFC 9745) and a `Sunset` header (RFC 8594) on every response from a deprecated operation. A platform's logs show them without anyone reading docs.
-- **The OpenAPI document.** `deprecated: true` on the operation or field, so generated clients warn at build time.
-- **The changelog.** An entry in the release that deprecates it (question 7).
-- **Email.** The issue first proposed mailing the security contact of each application that called the operation in the last 90 days. That needs per-operation usage tracking, which OPEN does not have.
+- oasdiff, as a pinned binary whose checksum is verified before it runs, the way `secrets.yml` installs gitleaks (#103). The supply chain rules of #104 apply: actions pinned by SHA, read-only top-level `permissions:`, and `config/tests/test_supply_chain.py` covering it.
+- It compares `openapi/openapi.json` with the last release's copy (the latest `v*` tag, today `v0.1.2`), limited to the partner contract. CI fails on a breaking change unless the pull request carries a label that records the decision.
+- The release workflow generates `changelog.md` from oasdiff and attaches it to the GitHub release beside `openapi.json`, with provenance (ADR 0120). A maintainer writes a short plain-language note in the release notes. partner.openpb.org renders both for each release it lists, a follow-up in openpickleball/partner-docs.
 
-**Recommendation: all four, with the email going to the owner and the security contact of every production Partner Application.** No per-operation usage tracking while partners are few. Revisit when the list is long enough that a broad email becomes noise.
+Notes for whoever builds the check:
 
-### 6. When is `/api/v2/` cut, and how long does `/api/v1/` stay?
-
-- **Option A: a new version for every breaking change.** Clean for clients, but each version is a second API to run, test, and document.
-- **Option B: deprecate in place.** Add the new field or operation beside the old one inside `/api/v1/`, and remove the old one after its Sunset date. Cut `/api/v2/` only for a change to the shape of many operations at once, such as the auth model or the error format.
-
-**Recommendation: B.** After `/api/v2/` ships, `/api/v1/` stays up at least 12 months.
-
-### 7. How is the changelog kept, and how is a breaking change caught?
-
-- **Option A: by hand.** A maintainer writes `CHANGELOG.md` in the repository. Readable, but it drifts from the schema and every pull request that touches the API conflicts on the same file.
-- **Option B: generated.** A tool compares `openapi/openapi.json` between release tags and writes the entry. Always matches the schema, but reads like a diff.
-- **Option C: both, split by job.** The generated file lists every change. A maintainer adds a short plain-language note to the release notes.
-
-**Recommendation: C, plus a CI check, both built in a later pull request.**
-
-- **The tool.** oasdiff, as a pinned binary whose checksum is verified before it runs, the way `secrets.yml` installs gitleaks (#103). The supply chain rules of #104 apply: actions pinned by SHA, read-only top-level `permissions:`, and `config/tests/test_supply_chain.py` extended to cover it.
-- **The CI check.** On each pull request, compare `openapi/openapi.json` with the copy at the latest `v*` tag (today `v0.1.2`; read with `git show <tag>:openapi/openapi.json`, so the job fetches tags). Limit it to the partner contract. `--match-path` takes one regular expression over paths, which can name `/api/v1/partner/` and the two `/api/v1/me` paths. The alternative is to mark each `PartnerAuth` operation with an OpenAPI extension and filter on that, so a new partner operation outside the prefix is never missed. Then fail on a breaking change (`oasdiff breaking --fail-on ERR`) unless the pull request carries a label that records the decision. The label's name is chosen when the check is built. The job reruns when a label is added or removed. oasdiff can also require a sunset date at least 180 days out on anything deprecated (`--deprecation-days-stable=180`), which would enforce question 4 in the same step.
-- **What the check cannot see.** `/oauth/token/` and the error codes' meanings are not in the document's schema. The generated `docs/partners/error-codes.md` check (`export_error_codes --check` in CI) and the token endpoint tests (`apps/partners/tests/test_token_endpoint.py`) keep covering them, and a reviewer reads any change to `config/error_codes.py`.
-- **The changelog file.** `release.yml` generates `changelog.md` with oasdiff against the previous tag and attaches it to the GitHub release beside `openapi.json`, with provenance like the document (ADR 0120). Nothing is committed to the repository for it. partner.openpb.org renders the file and the maintainer's note for each release it lists, as a follow-up in openpickleball/partner-docs.
-
-## Decision
-
-None yet. If the owner accepts the recommendations above, this section will state them as the decision and the status will change to Accepted.
+- Read the base with `git show <tag>:openapi/openapi.json`, so the job must fetch tags. Rerun the job when a label is added or removed.
+- `--match-path` takes one regular expression over paths. Because the scope counts by `PartnerAuth`, it must also name the two `/api/v1/me` paths above. Marking each `PartnerAuth` operation with an OpenAPI extension and filtering on that would also catch a future partner operation outside the prefix.
+- oasdiff can require a sunset date at least 180 days out on anything deprecated (`--deprecation-days-stable=180`), which would enforce the 6-month window in the same step.
+- `/oauth/token/` and the error codes' meanings are not in the document's schema. The `export_error_codes --check` step in CI and the token endpoint tests (`apps/partners/tests/test_token_endpoint.py`) keep covering them, and a reviewer reads any change to `config/error_codes.py`.
 
 ## Consequences
 
-If accepted:
-
 - A platform knows what can change under it, how much notice it gets (6 months, or 12 for `/api/v1/` after `/api/v2/`), and where it hears about it.
-- The PWA keeps changing first-party operations without a window. The OpenAPI document and the guide must say which operations are outside the promise.
+- The PWA keeps changing first-party operations without a window.
 - Follow-up work, each in its own pull request: the oasdiff CI check and its label, the generated `changelog.md` release asset, the `Deprecation` and `Sunset` headers on deprecated operations, the policy in `CONTRIBUTING.md` and the partner guide, and the rendering on partner.openpb.org.
 - `info.version` stays `0.1.0` today. A platform comparing releases should use the release tag until the document's version follows it.
 - A breaking partner change becomes slower and more visible: a label, a changelog entry, an email, and a 6-month wait. That is the point.
 
 ## Alternatives considered
 
-- **Version every breaking change** (question 6, option A): rejected above. It multiplies the APIs a small team runs.
+- **The promise covers all of `/api/v1/`:** the PWA's operations change with the PWA, as the comparison above shows. Holding them to a partner window would slow player features for no partner's benefit.
+- **Bind now, or from a `v1.0.0` release:** binding now makes every change wait with no platform in production. A `v1.0.0` number has no other meaning yet.
+- **Count a new response enum value as breaking:** safer for strict clients, but every new status a match or rating can take would need a deprecation cycle.
+- **A 3-month or 12-month window:** 3 months is short for a platform that ships on its own schedule. 12 months would make OPEN carry old code for a year on every change.
+- **A new API version for every breaking change:** each version is a second API to run, test, and document.
 - **Versioning by header or date** instead of the URL prefix: ADR 0005 already chose the URL prefix.
-- **A hand-written `CHANGELOG.md` only** (question 7, option A): drifts from the schema and conflicts on every API pull request.
-- **Email only the applications that used an operation** (question 5): needs per-operation usage tracking OPEN does not have, and the list of production partners is short.
+- **A hand-written `CHANGELOG.md` only:** drifts from the schema, and every API pull request conflicts on it. A generated file alone reads like a diff, hence the maintainer's note.
+- **Email only the applications that used an operation:** needs per-operation usage tracking OPEN does not have, and the list of production partners is short.
