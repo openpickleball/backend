@@ -99,8 +99,9 @@ Only when production's own cluster is lost or wrong. This changes production: do
 3. In the live spec, point the `pg` database component at the restored cluster (its `cluster_name`), or set the `migrate` job's `DIRECT_DATABASE_URL` to its own connection string. Either way, set the secret `DATABASE_URL` to the restored cluster's pool connection string: it is not bound, so it still names the old pool. Keep `FIELD_ENCRYPTION_KEYS` the keys the backup was taken with.
 4. Deploy. `migrate` applies any migration newer than the backup. Check `/api/v1/health/ready` and the Operations page.
 5. Run again every Account deletion made after the restore point (above).
-6. Only when the off-platform copy is on: on the backup Droplet, update `BACKUP_DATABASE_URL` in `/etc/open-backup/backup.env` to the restored cluster, and replace `/etc/open-backup/ca.pem` with the restored cluster's CA certificate (both stay root-only, mode 600). In production's team, not the backup account, add the Droplet's `ip_addr` rule to the restored cluster's trusted sources. Then check the next scheduled backup's heartbeat.
-7. Delete the old cluster only once the restored one has served for a while, and never before the next off-platform copy exists.
+6. Create the three Postgres alert policies (CPU, memory, and disk above 80%) on the restored cluster: the old cluster's policies do not move with it ([runbook](../runbook.md#5-alerts), Alerts).
+7. Only when the off-platform copy is on: on the backup Droplet, update `BACKUP_DATABASE_URL` in `/etc/open-backup/backup.env` to the restored cluster, and replace `/etc/open-backup/ca.pem` with the restored cluster's CA certificate (both stay root-only, mode 600). In production's team, not the backup account, add the Droplet's `ip_addr` rule to the restored cluster's trusted sources. Then check the next scheduled backup's heartbeat.
+8. Delete the old cluster only once the restored one has served for a while, and never before the next off-platform copy exists.
 
 ## 5. The drill
 

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-03
+- Amended by: issue #66, 2026-12-08 (the owner settled log retention by amending ADR 0009: runtime logs are kept at most 30 days and not forwarded; and added DigitalOcean monitoring alert policies for the database clusters, listed in the runbook's Alerts section)
 
 This answers the rest of issue #66.
 
