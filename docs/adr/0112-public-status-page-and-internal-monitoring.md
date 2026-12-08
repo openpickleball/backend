@@ -7,6 +7,8 @@ This answers issue #139.
 
 Amended in place on 2026-12-06, by the owner's decisions on openpickleball/status#1: Partner docs is left off the page until its site is served, maintainer alerts go by email only through Resend SMTP from `mail.openpb.org`, and the status repository is licensed Apache-2.0.
 
+Amended in place on 2026-12-07, by the owner's decision on #139: the status repository publishes its page with GitHub's own Pages actions (`actions/upload-pages-artifact` and `actions/deploy-pages`), not with a third-party action that pushes a `gh-pages` branch.
+
 ## Context
 
 Partners, organizers, and players need one place to see whether OPEN is working. That place must keep working while OPEN is down, so it cannot run on OPEN's App Platform apps or call the backend when someone opens it.
@@ -18,7 +20,7 @@ OPEN already has detailed monitoring for maintainers: App Platform insights and 
 - **Two views.** A coarse public status page for everyone, and the existing detailed monitoring for maintainers only. Nothing moves from one to the other.
 - **What is public.** For each component, only up, degraded, or down. Incidents and maintenance notices, as plain text about the effect on players, organizers, and partners. Response times and uptime percentages, which Upptime shows for every component, are allowed.
 - **What stays off the page.** Per-dependency results (database, cache), queue depths, worker heartbeats, versions, hosts, regions, capacity and resource use, error details, stack traces, and anything about a player. The page never names a database, Valkey, a worker, a host, or a region, and never shows a URL other than the public ones it checks. The readiness check itself stays public and still returns its per-dependency result (ADR 0088); restricting it is out of scope here (#139). The page only reads its status code.
-- **The tool for the public page.** Upptime, in the public repository `openpickleball/status`, at `https://status.openpb.org` (ADR 0061's domain layout, #182). It checks each component from GitHub Actions every 5 minutes, the shortest GitHub Actions schedule, stores the results in the repository, and publishes a static page on GitHub Pages. Visitors read the stored results and never reach a check. It costs nothing and runs outside DigitalOcean.
+- **The tool for the public page.** Upptime, in the public repository `openpickleball/status`, at `https://status.openpb.org` (ADR 0061's domain layout, #182). It checks each component from GitHub Actions every 5 minutes, the shortest GitHub Actions schedule, stores the results in the repository, and publishes a static page on GitHub Pages. The page is published with GitHub's own Pages actions (`actions/upload-pages-artifact`, then `actions/deploy-pages` through the `github-pages` environment), with GitHub Actions as the Pages source. There is no `gh-pages` branch. Visitors read the stored results and never reach a check. It costs nothing and runs outside DigitalOcean.
 - **The components.**
 
   | Component | Checks | Down when |
@@ -50,7 +52,8 @@ OPEN already has detailed monitoring for maintainers: App Platform insights and 
 - A component is listed only once its site is served, so the page never shows a site that does not exist yet as down. Partner docs waits for #184 and #304.
 - The status repository holds its own Resend key. It can be rotated or revoked without touching the backend's email.
 - The status page and its incident text are public and permanent, so they follow the same rule as the rest of OPEN's public writing: no hostnames, versions, error details, or player data.
-- The status repository's own workflows commit to its `main` and publish its `gh-pages` branch with the repository's token. A branch rule there must let GitHub Actions push, which is a setting the owners keep.
+- The status repository's own workflows commit to its `main` with the repository's token. A branch rule there must let GitHub Actions push, which is a setting the owners keep.
+- Only the deploy jobs hold `pages: write` and `id-token: write`, and they publish an uploaded build, so the job that builds the page needs no write access. The organization already allows GitHub-owned actions, so only `upptime/uptime-monitor` needs adding to its allowed list.
 
 ## Alternatives considered
 
@@ -58,4 +61,5 @@ OPEN already has detailed monitoring for maintainers: App Platform insights and 
 - **A hosted status page service**: it costs money or adds a vendor's terms, while a free, open source tool running on GitHub does the same job.
 - **Publishing the detailed monitoring** (App Platform insights, Sentry, or the Operations page): it names OPEN's infrastructure and its weak points, and a player cannot act on it.
 - **Alerts in a chat service**: it adds another vendor and another secret, while email reuses the Resend sending domain OPEN already runs.
+- **Upptime's default publisher, `peaceiris/actions-gh-pages`**, which pushes the built page to a `gh-pages` branch: it is one more third-party action on the organization's allowed list, and it needs `contents: write` in the job that builds the page. GitHub's own Pages actions are already allowed and keep write access out of the build.
 - **Keeping the page private until launch**: the issue allows it, but incidents are meant to be public GitHub issues that anyone can follow, so the repository is public from the start, and the "not yet launched" label says the page is a preview.
