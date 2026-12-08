@@ -146,7 +146,7 @@ uv run pre-commit run --all-files
 - `docs/engine.md`: the engine pin, how to read the installed engine version, and the upgrade procedure.
 - `docs/email.md`: the sending domain `mail.openpb.org`, its Resend setup and DNS records (SPF, DKIM, DMARC), and the DMARC rollout.
 - `docs/data-export.md`: the player data export format (#39, ADR 0051), the file `download_data_export` returns.
-- `docs/runbook.md`: when something breaks in production: the health checks, App Platform insights and runtime logs (search by request ID), Sentry issues and Crons, the staff Operations page, App Platform alerts, and the log retention check.
+- `docs/runbook.md`: when something breaks in production: the health checks, App Platform insights and runtime logs (search by request ID), Sentry issues and Crons, the staff Operations page, App Platform and database alerts, and log retention.
 - `docs/runbooks/restore.md`: managed backups and point-in-time recovery, the off-platform copy (ADR 0089; deferred until the first real player data, then run on a Droplet in the backup account), restoring either into a new cluster, `check_restore`, and the restore drill.
 - `docs/security/incident-response.md`: what OPEN does after a security report or breach: roles, first steps, notices, and timelines (#105). How to report a problem is the organization's `SECURITY.md`; never add a repository-level `SECURITY.md`, which would replace it here.
 - `docs/partners/sandbox.md`: the local partner sandbox (#74, ADR 0114): run `sandbox/compose.yaml`, the published credentials, lowering the limits, the advisory check, and reset.

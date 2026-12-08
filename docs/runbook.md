@@ -58,9 +58,32 @@ App Platform alerts (`.do/production.yaml`, ADR 0088):
 
 The alerts go to the destinations the owner set with doctl (README, [After the app exists](../README.md#after-the-app-exists)). DigitalOcean documents that an alert with no destinations emails the team's default address; this is unchecked here, so the owner sets destinations. Each email must belong to a DigitalOcean team member with access to the app. `doctl apps list-alerts <app-id> --format ID,Spec.Rule,ComponentName,Emails,SlackWebhooks` shows each alert's destinations. That shows the setting, not delivery: the first real alert confirms delivery, and until one arrives treat delivery as unconfirmed. Run it again after any spec update: whether an update keeps the destinations is unchecked. The alerts do not cover stopped scheduled work: set alerts for the cron monitors in Sentry, and check the Operations page after each deploy.
 
+Database alerts are DigitalOcean monitoring alert policies, not part of the app spec, so they are not in the repository. Each sends to the same maintainer email as the app alerts:
+
+| Cluster | Metric | Threshold |
+| --- | --- | --- |
+| `open-production-pg` | CPU | above 80% |
+| `open-production-pg` | memory | above 80% |
+| `open-production-pg` | disk | above 80% |
+| `open-production-valkey` | memory | above 80% |
+
+- CPU or memory high on `open-production-pg`: check Insights for a busy component (step 2) and slow requests in Sentry. The pool queues requests when every connection is busy.
+- Disk high on `open-production-pg`: the database is filling up. Add storage to the cluster in the console before it fills.
+- Memory high on `open-production-valkey`: Valkey holds the cache and the Celery queues. Check the Operations page's queue lengths (step 4): a stopped worker lets the queues grow.
+
+A cluster created again (after a restore into a new cluster, for example) has no alert policies. Create the four again, in the console (Databases, the cluster, Insights, Create alert) or with doctl (its token needs monitoring read and write), using the cluster's id from `doctl databases list`, the window five minutes like the app alerts, and the maintainer address only on the command line, never in the repository:
+
+```bash
+doctl monitoring alert create --type v1/dbaas/alerts/cpu_alerts --compare GreaterThan --value 80 --window 5m --entities <cluster-id> --emails <maintainer-email> --description "open-production-pg CPU above 80%"
+```
+
+The other types are `v1/dbaas/alerts/memory_utilization_alerts` (Postgres and Valkey) and `v1/dbaas/alerts/disk_utilization_alerts` (Postgres). `doctl monitoring alert list` shows each policy, its entities, and its emails. As with the app alerts, the first real alert confirms delivery.
+
 ### Log retention
 
-ADR 0009 says logs are kept 30 days. DigitalOcean's docs say App Platform keeps runtime logs only when they are forwarded to an external provider, and keeps build and deploy logs 90 days. Check what the app keeps in the console. If runtime logs are not kept 30 days, forward them to a provider that keeps them 30 days and no longer, or change ADR 0009. Logs are meant to hold no personal data either way (ADR 0009, step 2).
+ADR 0009 keeps runtime logs at most 30 days, and OPEN does not forward them to an outside provider. So App Platform keeps a component's runtime logs only until the next deployment: a deploy, a rollback, or a spec or environment variable change that redeploys starts a new one, and the earlier logs are gone. Build and deploy logs, on the Activity tab, are kept 90 days (DigitalOcean's retention). Logs hold no personal data either way (ADR 0009, step 2).
+
+For an incident, the evidence beyond the current deployment's runtime logs is the audit log (staff admin) and Sentry's issues (step 3). Forwarding logs would need a processor review first (ADR 0009); revisit it only if real traffic or an incident shows the need.
 
 ### Data store access
 
