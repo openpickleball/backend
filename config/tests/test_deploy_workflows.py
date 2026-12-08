@@ -3,7 +3,8 @@
 `publish-image.yml` builds and pushes the image for each green CI run on
 main. `deploy.yml` deploys a `v*` tag's image to production, by digest,
 after a reviewer approves. `release.yml` attaches the OpenAPI document
-and its SLSA provenance to each published release (ADR 0111). These
+and its build provenance attestation to each published release (ADR
+0120). These
 tests pin what keeps them safe: when they run, what they may write,
 where the token comes from, and that no `${{ }}` expression is ever
 pasted into a shell script.
@@ -297,16 +298,13 @@ def test_no_uv_and_no_cache(path: Path) -> None:
 
 # Release -----------------------------------------------------------------
 
-SLSA_GENERATOR = (
-    "slsa-framework/slsa-github-generator/.github/workflows/"
-    "generator_generic_slsa3.yml@v"
-)
+ATTEST = "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8"
 
 
 def _release_jobs() -> dict[str, Any]:
     jobs = _load(RELEASE)["jobs"]
     assert isinstance(jobs, dict)
-    assert set(jobs) == {"build", "provenance", "attach"}
+    assert set(jobs) == {"build", "attest", "attach"}
     return jobs
 
 
@@ -323,11 +321,11 @@ def test_release_grants_write_access_per_job_only() -> None:
     jobs = _release_jobs()
     # The build reads only: it checks and hashes the document.
     assert "permissions" not in jobs["build"]
-    # id-token: write is granted to the generator's call alone.
-    assert jobs["provenance"]["permissions"] == {
-        "actions": "read",
+    # id-token: write is granted to the signing job alone.
+    assert jobs["attest"]["permissions"] == {
+        "contents": "read",
         "id-token": "write",
-        "contents": "write",
+        "attestations": "write",
     }
     assert jobs["attach"]["permissions"] == {"contents": "write"}
 
@@ -338,7 +336,7 @@ def test_release_checks_the_document_before_hashing_it() -> None:
     check = runs.index("uv run python manage.py export_openapi_schema --check")
     (hash_step,) = [step for step in steps if step.get("id") == "hash"]
     assert steps.index(hash_step) > check
-    # The subject is named openapi.json, as the release asset is.
+    # The line names openapi.json, as the downloaded copy is named.
     assert hash_step["working-directory"] == "openapi"
     assert "sha256sum openapi.json | base64 -w0" in hash_step["run"]
     # A signed asset is built without a restored cache.
@@ -347,25 +345,40 @@ def test_release_checks_the_document_before_hashing_it() -> None:
     assert "actions/cache" not in RELEASE.read_text(encoding="utf-8")
 
 
-def test_release_provenance_comes_from_the_slsa_generator() -> None:
-    job = _release_jobs()["provenance"]
+def test_release_signs_in_a_job_that_runs_no_project_code() -> None:
+    job = _release_jobs()["attest"]
     assert job["needs"] == "build"
-    assert job["uses"].startswith(SLSA_GENERATOR)
-    inputs = job["with"]
-    assert inputs["base64-subjects"] == "${{ needs.build.outputs.subjects }}"
-    assert inputs["provenance-name"] == "openapi.intoto.jsonl"
-    # A dry run uploads nothing to a release.
-    assert inputs["upload-assets"] == "${{ github.event_name == 'release' }}"
-    assert inputs["upload-tag-name"] == "${{ github.event.release.tag_name }}"
-    # The repository is public, so the generator's opt-in for private ones
-    # stays off, and a failure fails the release run.
-    assert "private-repository" not in inputs
-    assert "continue-on-error" not in inputs
+    assert "if" not in job
+    text = yaml.safe_dump(job)
+    # The job that can sign never checks out, installs, or runs the code.
+    assert "checkout" not in text
+    assert "setup-uv" not in text
+    assert "manage.py" not in text
 
 
-def test_release_attaches_the_document_only_after_its_provenance() -> None:
+def test_release_attests_the_file_the_build_checked() -> None:
+    download, check, attest, copy, upload = _release_jobs()["attest"]["steps"]
+    assert "download-artifact" in download["uses"]
+    assert download["with"] == {"name": "openapi", "path": "release-assets"}
+    assert check["working-directory"] == "release-assets"
+    assert "--check --strict" in check["run"]
+    assert check["env"]["SUBJECTS"] == "${{ needs.build.outputs.subjects }}"
+    assert attest["uses"] == ATTEST
+    assert attest["with"] == {"subject-path": "release-assets/openapi.json"}
+    assert attest["id"] == "attest"
+    assert copy["env"]["BUNDLE"] == "${{ steps.attest.outputs.bundle-path }}"
+    assert copy["run"] == 'cp "$BUNDLE" release-assets/openapi.sigstore.json'
+    assert "upload-artifact" in upload["uses"]
+    assert upload["with"]["path"].split() == [
+        "release-assets/openapi.json",
+        "release-assets/openapi.sigstore.json",
+    ]
+    assert upload["with"]["if-no-files-found"] == "error"
+
+
+def test_release_attaches_the_document_only_after_its_attestation() -> None:
     job = _release_jobs()["attach"]
-    assert job["needs"] == ["build", "provenance"]
+    assert job["needs"] == ["build", "attest"]
     assert job["if"] == "github.event_name == 'release'"
     runs = [step.get("run", "") for step in job["steps"]]
     (check,) = [index for index, run in enumerate(runs) if "sha256sum" in run]
@@ -377,20 +390,19 @@ def test_release_attaches_the_document_only_after_its_provenance() -> None:
     )
 
 
-def test_release_attaches_the_file_the_build_kept() -> None:
+def test_release_attaches_the_files_the_attest_job_kept() -> None:
     jobs = _release_jobs()
     (upload,) = [
         step
-        for step in jobs["build"]["steps"]
+        for step in jobs["attest"]["steps"]
         if "upload-artifact" in step.get("uses", "")
     ]
     download, check, attach = jobs["attach"]["steps"]
     assert "download-artifact" in download["uses"]
     assert download["with"]["name"] == upload["with"]["name"]
-    assert upload["with"]["path"] == "openapi/openapi.json"
     folder = download["with"]["path"]
     assert check["working-directory"] == folder
-    assert f" {folder}/openapi.json " in attach["run"]
+    assert f" {folder}/openapi.json {folder}/openapi.sigstore.json " in attach["run"]
 
 
 def test_release_jobs_that_run_on_a_runner_have_a_timeout() -> None:
