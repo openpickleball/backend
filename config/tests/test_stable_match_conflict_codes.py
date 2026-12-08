@@ -33,7 +33,13 @@ MATCH_OPERATIONS = {
     "withdraw_match_dispute",
 }
 # The only first-party modules that may name the code.
-_USERS = {"config/conflicts.py", "apps/matches/api.py", "apps/matches/workflow.py"}
+# config/error_codes.py documents the code for partners (#520); it raises nothing.
+_USERS = {
+    "config/conflicts.py",
+    "config/error_codes.py",
+    "apps/matches/api.py",
+    "apps/matches/workflow.py",
+}
 
 
 def _raise(exc: Exception) -> dict[str, Any]:
