@@ -18,6 +18,9 @@ domains:
   - domain: dev.openpb.org
     type: ALIAS
     minimum_tls_version: "1.2"
+  - domain: partner.openpb.org
+    type: ALIAS
+    minimum_tls_version: "1.2"
 
 # Every rule names its host, and each host has one rule, so the order App
 # Platform tries them in does not matter.
@@ -46,6 +49,13 @@ ingress:
           prefix: /
       component:
         name: developers
+    - match:
+        authority:
+          exact: partner.openpb.org
+        path:
+          prefix: /
+      component:
+        name: partner
 
 # Every source is git, not github: the repositories are public, so App
 # Platform needs no access to the organization, and a git source never
@@ -76,6 +86,15 @@ static_sites:
     build_command: zensical build --strict
     output_dir: site
     error_document: 404.html
-  # The partner docs (openpickleball/partner-docs, partner.openpb.org)
-  # join as a component named partner, with its domain and rule, once
-  # #184 creates the repository.
+  # The partner docs (openpickleball/partner-docs, #184), built with uv
+  # by the repository's own builder. Its build verifies each listed
+  # release's OpenAPI document with slsa-verifier, so it needs outbound
+  # access to github.com and Sigstore once a release is listed.
+  - name: partner
+    git:
+      repo_clone_url: https://github.com/openpickleball/partner-docs.git
+      branch: main
+    environment_slug: python
+    build_command: uv run --locked python -m builder
+    output_dir: site
+    error_document: 404.html

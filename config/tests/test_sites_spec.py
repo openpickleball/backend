@@ -1,11 +1,11 @@
 """Tests for the App Platform app spec .do/sites.yaml (issue #304).
 
 The sites app serves OPEN's static sites that need no API: the public
-site on openpb.org and the developer site on dev.openpb.org. It holds
+site on openpb.org, the developer site on dev.openpb.org, and the
+partner docs on partner.openpb.org (#184). It holds
 static sites only, so it stays on App Platform's free tier.
 """
 
-import re
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +17,7 @@ SPEC_PATH = BASE_DIR / ".do" / "sites.yaml"
 APEX = "openpb.org"
 WWW = "www.openpb.org"
 DEV = "dev.openpb.org"
+PARTNER = "partner.openpb.org"
 
 SITE = {
     "name": "site",
@@ -41,6 +42,17 @@ DEVELOPERS = {
     },
     "environment_slug": "python",
     "build_command": "zensical build --strict",
+    "output_dir": "site",
+    "error_document": "404.html",
+}
+PARTNER_DOCS = {
+    "name": "partner",
+    "git": {
+        "repo_clone_url": "https://github.com/openpickleball/partner-docs.git",
+        "branch": "main",
+    },
+    "environment_slug": "python",
+    "build_command": "uv run --locked python -m builder",
     "output_dir": "site",
     "error_document": "404.html",
 }
@@ -70,7 +82,11 @@ def test_the_sites_app_holds_only_static_sites() -> None:
     assert spec["name"] == "open-sites"
     # Any other component would take the app off the free tier.
     assert set(spec) == {"name", "static_sites", "domains", "ingress"}
-    assert [s["name"] for s in spec["static_sites"]] == ["site", "developers"]
+    assert [s["name"] for s in spec["static_sites"]] == [
+        "site",
+        "developers",
+        "partner",
+    ]
 
 
 def test_the_sites_app_has_no_secrets_bindings_or_region() -> None:
@@ -94,28 +110,20 @@ def test_the_developer_site_builds_with_zensical() -> None:
     assert _spec()["static_sites"][1] == DEVELOPERS
 
 
-def test_the_partner_component_waits_for_its_repository() -> None:
-    # partner-docs does not exist yet (#184); the spec only notes it.
-    names = [s["name"] for s in _spec()["static_sites"]]
-    text = SPEC_PATH.read_text()
-
-    assert "partner" not in names
-    # A comment names the planned component and the issue it waits for.
-    assert re.search(
-        r"^\s*# The partner docs \(openpickleball/partner-docs, partner\.openpb\.org\)$",
-        text,
-        re.MULTILINE,
-    )
-    assert re.search(r"^\s*#.*#184", text, re.MULTILINE)
+def test_the_partner_docs_build_with_their_builder() -> None:
+    # partner-docs (#184) builds itself; the build verifies each listed
+    # release's OpenAPI document with slsa-verifier.
+    assert _spec()["static_sites"][2] == PARTNER_DOCS
 
 
-def test_the_sites_app_answers_on_the_three_hosts() -> None:
+def test_the_sites_app_answers_on_its_hosts() -> None:
     domains = _spec()["domains"]
 
     assert [(d["domain"], d["type"]) for d in domains] == [
         (APEX, "PRIMARY"),
         (WWW, "ALIAS"),
         (DEV, "ALIAS"),
+        (PARTNER, "ALIAS"),
     ]
     for domain in domains:
         assert domain["minimum_tls_version"] == "1.2", domain["domain"]
@@ -139,9 +147,11 @@ def test_each_host_goes_to_its_site_and_www_redirects() -> None:
     # Exact keys, so an added redirect or cors on any rule fails.
     assert set(by_host[APEX]) == {"match", "component"}
     assert set(by_host[DEV]) == {"match", "component"}
+    assert set(by_host[PARTNER]) == {"match", "component"}
     assert set(by_host[WWW]) == {"match", "redirect"}
     assert by_host[APEX]["component"] == {"name": "site"}
     assert by_host[DEV]["component"] == {"name": "developers"}
+    assert by_host[PARTNER]["component"] == {"name": "partner"}
     assert by_host[WWW]["redirect"] == {
         "authority": APEX,
         "scheme": "https",
