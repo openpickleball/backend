@@ -2,8 +2,8 @@
 # README.md, "App Platform", explains how to deploy it and what is still
 # set by hand. This file holds no secret values: DATABASE_URL,
 # DJANGO_SECRET_KEY, FIELD_ENCRYPTION_KEYS, VAPID_PRIVATE_KEY,
-# VAPID_SUBJECT, RESEND_API_KEY, ADMIN_URL, and SENTRY_DSN are set in the
-# App Platform console.
+# VAPID_SUBJECT, RESEND_API_KEY, ADMIN_URL, SENTRY_DSN, and the two
+# PROFILE_PICTURES_* keys are set in the App Platform console.
 name: open-backend-production
 
 # Set once here, so every component gets them (ADR 0038). Every one is
@@ -80,6 +80,29 @@ envs:
     scope: RUN_TIME
   # Sentry (#65). Opt-in: empty, Sentry stays off. Set in the console.
   - key: SENTRY_DSN
+    type: SECRET
+    scope: RUN_TIME
+  # Player profile pictures (#169, ADR 0107), in the private Space
+  # open-storage. Keep all five storage variables set even if pictures are
+  # turned off again: removed pictures are deleted only while the Space is
+  # reachable. The two keys, a Spaces key limited to this bucket, are set
+  # in the console.
+  - key: PROFILE_PICTURES_ENABLED
+    value: "true"
+    scope: RUN_TIME
+  - key: PROFILE_PICTURES_BUCKET
+    value: open-storage
+    scope: RUN_TIME
+  - key: PROFILE_PICTURES_REGION
+    value: sfo3
+    scope: RUN_TIME
+  - key: PROFILE_PICTURES_ENDPOINT_URL
+    value: https://sfo3.digitaloceanspaces.com
+    scope: RUN_TIME
+  - key: PROFILE_PICTURES_ACCESS_KEY_ID
+    type: SECRET
+    scope: RUN_TIME
+  - key: PROFILE_PICTURES_SECRET_ACCESS_KEY
     type: SECRET
     scope: RUN_TIME
 

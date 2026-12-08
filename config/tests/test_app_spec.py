@@ -150,6 +150,9 @@ SECRETS = {
     "RESEND_API_KEY",
     "ADMIN_URL",
     "SENTRY_DSN",
+    # A Spaces key limited to the pictures bucket (ADR 0107).
+    "PROFILE_PICTURES_ACCESS_KEY_ID",
+    "PROFILE_PICTURES_SECRET_ACCESS_KEY",
 }
 BINDINGS = {
     "REDIS_URL": "${valkey.DATABASE_URL}",
@@ -166,6 +169,11 @@ LITERALS = {
     "DEFAULT_FROM_EMAIL": "OPEN <noreply@mail.openpb.org>",
     # The two hosts (#183, ADR 0063), never ${APP_DOMAIN}.
     "DJANGO_ALLOWED_HOSTS": "api.openpb.org,app.openpb.org",
+    # Profile pictures on, in the private Space (ADR 0107).
+    "PROFILE_PICTURES_ENABLED": "true",
+    "PROFILE_PICTURES_BUCKET": "open-storage",
+    "PROFILE_PICTURES_REGION": "sfo3",
+    "PROFILE_PICTURES_ENDPOINT_URL": "https://sfo3.digitaloceanspaces.com",
 }
 FRONTEND_URL = "https://app.openpb.org"
 API_HOST = "api.openpb.org"
@@ -452,6 +460,9 @@ def _bound_env(envs: dict[str, dict[str, Any]] | None = None) -> dict[str, str]:
     values["VAPID_SUBJECT"] = PRODUCTION_LIKE["VAPID_SUBJECT"]
     values["RESEND_API_KEY"] = PRODUCTION_LIKE["RESEND_API_KEY"]
     values["ADMIN_URL"] = PRODUCTION_LIKE["ADMIN_URL"]
+    # Made up: the real Spaces key is set in the console (ADR 0107).
+    values["PROFILE_PICTURES_ACCESS_KEY_ID"] = "made-up-spaces-key-id"
+    values["PROFILE_PICTURES_SECRET_ACCESS_KEY"] = "made-up-spaces-secret"
     return values
 
 
