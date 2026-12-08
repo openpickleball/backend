@@ -2,9 +2,9 @@
 
 `publish-image.yml` builds and pushes the image for each green CI run on
 main. `deploy.yml` deploys a `v*` tag's image to production, by digest,
-after a reviewer approves. `release.yml` attaches the OpenAPI document
-and its build provenance attestation to each published release (ADR
-0120). These
+after a reviewer approves. `release.yml` attaches the OpenAPI document,
+the partner contract's changelog (ADR 0121), and their build provenance
+attestation to each published release (ADR 0120). These
 tests pin what keeps them safe: when they run, what they may write,
 where the token comes from, and that no `${{ }}` expression is ever
 pasted into a shell script.
@@ -336,9 +336,12 @@ def test_release_checks_the_document_before_hashing_it() -> None:
     check = runs.index("uv run python manage.py export_openapi_schema --check")
     (hash_step,) = [step for step in steps if step.get("id") == "hash"]
     assert steps.index(hash_step) > check
-    # The line names openapi.json, as the downloaded copy is named.
+    # The changelog is written before the hash, so it is signed too.
+    (changelog,) = [i for i, run in enumerate(runs) if "partner_contract.py" in run]
+    assert check < changelog < steps.index(hash_step)
+    # The lines name the files as the downloaded copies are named.
     assert hash_step["working-directory"] == "openapi"
-    assert "sha256sum openapi.json | base64 -w0" in hash_step["run"]
+    assert "sha256sum openapi.json changelog.md | base64 -w0" in hash_step["run"]
     # A signed asset is built without a restored cache.
     (uv,) = [step for step in steps if "setup-uv" in step.get("uses", "")]
     assert uv["with"]["enable-cache"] is False
@@ -364,13 +367,17 @@ def test_release_attests_the_file_the_build_checked() -> None:
     assert "--check --strict" in check["run"]
     assert check["env"]["SUBJECTS"] == "${{ needs.build.outputs.subjects }}"
     assert attest["uses"] == ATTEST
-    assert attest["with"] == {"subject-path": "release-assets/openapi.json"}
+    assert attest["with"]["subject-path"].split() == [
+        "release-assets/openapi.json",
+        "release-assets/changelog.md",
+    ]
     assert attest["id"] == "attest"
     assert copy["env"]["BUNDLE"] == "${{ steps.attest.outputs.bundle-path }}"
     assert copy["run"] == 'cp "$BUNDLE" release-assets/openapi.sigstore.json'
     assert "upload-artifact" in upload["uses"]
     assert upload["with"]["path"].split() == [
         "release-assets/openapi.json",
+        "release-assets/changelog.md",
         "release-assets/openapi.sigstore.json",
     ]
     assert upload["with"]["if-no-files-found"] == "error"
@@ -402,7 +409,9 @@ def test_release_attaches_the_files_the_attest_job_kept() -> None:
     assert download["with"]["name"] == upload["with"]["name"]
     folder = download["with"]["path"]
     assert check["working-directory"] == folder
-    assert f" {folder}/openapi.json {folder}/openapi.sigstore.json " in attach["run"]
+    assert (
+        f" {folder}/openapi.json {folder}/changelog.md {folder}/openapi.sigstore.json "
+    ) in attach["run"]
 
 
 def test_release_jobs_that_run_on_a_runner_have_a_timeout() -> None:
@@ -432,23 +441,33 @@ def _bash(script: str, cwd: Path, env: dict[str, str]) -> str:
     return result.stdout
 
 
-def _hash_and_check(tmp_path: Path, attached: bytes) -> int:
+CHANGELOG = b"# Partner API changes in v9.9.9\n"
+
+
+def _hash_and_check(
+    tmp_path: Path, attached: bytes, changelog: bytes = CHANGELOG
+) -> int:
     """Run the build's hash step, then the attach job's check, as CI would."""
     built = tmp_path / "openapi"
     built.mkdir()
     (built / "openapi.json").write_bytes(
         (BASE_DIR / "openapi" / "openapi.json").read_bytes()
     )
+    (built / "changelog.md").write_bytes(CHANGELOG)
     output = tmp_path / "github_output"
     hash_step = _release_run("build", "hash")
     _bash(hash_step["run"], built, {"GITHUB_OUTPUT": str(output)})
     (line,) = output.read_text(encoding="utf-8").splitlines()
     name, subjects = line.split("=", 1)
     assert name == "subjects"
-    assert base64.b64decode(subjects).decode().endswith("  openapi.json\n")
+    named = [
+        row.split("  ")[1] for row in base64.b64decode(subjects).decode().splitlines()
+    ]
+    assert named == ["openapi.json", "changelog.md"]
     downloaded = tmp_path / "release-assets"
     downloaded.mkdir()
     (downloaded / "openapi.json").write_bytes(attached)
+    (downloaded / "changelog.md").write_bytes(changelog)
     check = _release_run("attach", "sha256sum")
     return subprocess.run(
         ["bash", "-euo", "pipefail", "-c", check["run"]],
@@ -467,6 +486,23 @@ def test_release_hash_names_the_asset_and_checks_it(tmp_path: Path) -> None:
 def test_release_refuses_a_changed_document(tmp_path: Path) -> None:
     document = (BASE_DIR / "openapi" / "openapi.json").read_bytes()
     assert _hash_and_check(tmp_path, document + b"\n") != 0
+
+
+def test_release_refuses_a_changed_changelog(tmp_path: Path) -> None:
+    document = (BASE_DIR / "openapi" / "openapi.json").read_bytes()
+    assert _hash_and_check(tmp_path, document, CHANGELOG + b"- more\n") != 0
+
+
+def test_release_changelog_names_the_release_tag_through_env() -> None:
+    step = _release_run("build", "partner_contract.py changelog")
+    assert step["env"] == {"TAG": "${{ github.event.release.tag_name }}"}
+    assert "--tag=$TAG" in step["run"]
+    assert "--output openapi/changelog.md" in step["run"]
+    (checkout,) = [
+        s for s in _release_jobs()["build"]["steps"] if "checkout" in s.get("uses", "")
+    ]
+    # The earlier release tags, for the comparison.
+    assert checkout["with"]["fetch-depth"] == 0
 
 
 # Review fixes ------------------------------------------------------------
