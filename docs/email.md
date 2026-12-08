@@ -10,12 +10,12 @@ This page tells a maintainer how to set up the domain OPEN sends email from. It 
 
 OPEN sends from a subdomain, not from `openpb.org`. Mailbox providers track sender reputation per domain. If the sending domain ever has a deliverability problem (a bounce spike, spam complaints, a block list entry), it stays on `mail.openpb.org` and does not affect `openpb.org`, which is the project's website. The subdomain also gets its own DMARC policy, so it can be tightened without touching the root domain.
 
-The `openpb.org` DNS zone is on Cloudflare. Before this setup, none of the sending records under `mail.openpb.org` below existed.
+The `openpb.org` DNS zone is on Cloudflare. The records below were added and verified in Resend on 2026-12-08. Resend gave `mail.openpb.org` the CNAME layout (see [DNS records](#dns-records)).
 
 ## Resend setup
 
 1. In the Resend dashboard, add the domain `mail.openpb.org`.
-2. Pick the region. The default is `us-east-1` (North Virginia). The others are `eu-west-1`, `sa-east-1`, and `ap-northeast-1`. The region sets the bounce host in the records, so pick it before you add them.
+2. Pick the region. The default is `us-east-1` (North Virginia). The others are `eu-west-1`, `sa-east-1`, and `ap-northeast-1`. In the older layout the region sets the bounce host in the records, so pick it before you add them.
 3. Resend shows the records for the domain in its Records tab. Add exactly those records in Cloudflare, as described in [DNS records](#dns-records). Resend may show CNAME records for sending instead of the MX and TXT pair. For the sending records and DKIM, where the dashboard and this page differ, the dashboard is right: update this page. The DMARC record is the exception: always use this page's value, with `rua=mailto:dmarc@openpb.org`, even if the dashboard suggests another.
 4. Set up the DMARC report mailbox (see [The report mailbox](#the-report-mailbox)), then add the DMARC record.
 5. In the Resend dashboard, verify the domain. DNS changes can take a few minutes to a few hours to show up. Use [Verify with dig](#verify-with-dig) to check them yourself.
@@ -30,26 +30,23 @@ Add the records in Cloudflare, in the `openpb.org` zone. Each record has three f
 - The Cloudflare name is the full name minus `.openpb.org`, such as `send.mail`. Cloudflare takes names relative to the zone, so enter this one.
 - The `dig` checks below use the full name.
 
-Add exactly the sending and DKIM records the Resend dashboard shows. The DMARC record always uses the value in the table below, even if the dashboard suggests another (for example one with no `rua`), because the rollout needs the reports. For the sending records, expect one of two layouts:
+Add exactly the sending and DKIM records the Resend dashboard shows. The DMARC record always uses the value in the table below, even if the dashboard suggests another (for example one with no `rua`), because the rollout needs the reports. For the sending records, Resend uses one of two layouts:
 
-- The older layout: an MX record and an SPF TXT record on `send.mail.openpb.org`, as in the table below.
-- The CNAME layout: Resend may give CNAME records for sending instead. Resend says this can happen for domains created after August 2026, which includes `mail.openpb.org`. Add each CNAME with the target the dashboard shows, under its Cloudflare name (see the name forms above). With CNAMEs, add no MX or TXT record at the same name: a CNAME cannot share its name with any other record. Each CNAME verifies on its own, so the domain can show `partially_verified` until all of them resolve. Resend says a partially verified domain can still send, but without a fallback sending server, so wait until every CNAME verifies before production use.
+- The CNAME layout, which `mail.openpb.org` has: one CNAME for sending, as in the table below. Resend says it gives this layout to domains created after August 2026. If the domain is ever added again, add each CNAME with the target the dashboard shows, under its Cloudflare name (see the name forms above). With CNAMEs, add no MX or TXT record at the same name: a CNAME cannot share its name with any other record. Each CNAME verifies on its own, so the domain can show `partially_verified` until all of them resolve. Resend says a partially verified domain can still send, but without a fallback sending server, so wait until every CNAME verifies before production use.
+- The older layout: an MX record (`feedback-smtp.<region>.amazonses.com`, priority `10`, where `<region>` is the region picked in Resend, such as `us-east-1`) and an SPF TXT record (`v=spf1 include:amazonses.com ~all`), both on `send.mail.openpb.org`. `mail.openpb.org` does not use it. Use it only if the dashboard shows it.
 
 Every record must be DNS only. Cloudflare never proxies MX or TXT records. It proxies a new CNAME by default, and a proxied CNAME never verifies, so set every CNAME to DNS only (grey cloud) when you add it.
 
-`<region>` is the region picked in Resend, such as `us-east-1`.
-
 | Purpose | Type | Full name | Cloudflare name | Value |
 | --- | --- | --- | --- | --- |
-| Bounces and feedback (older layout) | MX | `send.mail.openpb.org` | `send.mail` | `feedback-smtp.<region>.amazonses.com`, priority `10` |
-| SPF (older layout) | TXT | `send.mail.openpb.org` | `send.mail` | `v=spf1 include:amazonses.com ~all` |
+| Sending: return path, bounces, and SPF | CNAME, DNS only | `send.mail.openpb.org` | `send.mail` | `send.forge.rmta.net` |
 | DKIM | TXT | `resend._domainkey.mail.openpb.org` | `resend._domainkey.mail` | The public key from the Resend dashboard |
 | DMARC | TXT | `_dmarc.mail.openpb.org` | `_dmarc.mail` | `v=DMARC1; p=none; rua=mailto:dmarc@openpb.org` |
 
 Notes:
 
 - The DKIM value is a public key that Resend makes for this domain. Copy it from the dashboard exactly, in one piece. This page does not hold it, and the private key never leaves Resend.
-- In the older layout, the MX and SPF records are on `send.mail.openpb.org`, the return path Resend uses for bounces. In the CNAME layout, the dashboard shows the names. Either way, no record is on `mail.openpb.org` itself, so `mail.openpb.org` does not receive mail.
+- `send.mail.openpb.org` is the return path Resend uses for bounces. Its CNAME points at a Resend host that holds the bounce MX record and the SPF record, so Resend can change them without a DNS change here. No record is on `mail.openpb.org` itself, so `mail.openpb.org` does not receive mail.
 - If the dashboard shows the DKIM record as a CNAME, add it as a CNAME, DNS only, with the target the dashboard shows.
 - Leave TTL on Auto.
 
@@ -58,7 +55,7 @@ Notes:
 DMARC passes when SPF or DKIM passes and is aligned with the From domain, `mail.openpb.org`.
 
 - DKIM: Resend signs each message with `d=mail.openpb.org`. That is the From domain itself, so DKIM is aligned under strict or relaxed alignment. This is the check DMARC relies on.
-- SPF: SPF is checked on the return path, `send.mail.openpb.org` in the older layout (in the CNAME layout, a name under `mail.openpb.org` that the dashboard shows). It shares the organizational domain `openpb.org` with the From domain, so SPF is aligned under relaxed alignment, the DMARC default. Do not add `aspf=s` to the DMARC record: strict SPF alignment would fail.
+- SPF: SPF is checked on the return path, `send.mail.openpb.org`. It shares the organizational domain `openpb.org` with the From domain, so SPF is aligned under relaxed alignment, the DMARC default. Do not add `aspf=s` to the DMARC record: strict SPF alignment would fail.
 
 ### The report mailbox
 
@@ -68,7 +65,7 @@ The report address is on `openpb.org`, the same organizational domain as `mail.o
 
 ## DMARC rollout
 
-1. Start with `p=none`, as in the table above. Receivers then send reports but do not act on failures.
+1. Start with `p=none`, as in the table above. Receivers then send reports but do not act on failures. `p=none` was published on 2026-12-08, so the earliest move to `p=quarantine` is 2027-01-05.
 2. Read the reports for at least four weeks, and through at least one stretch of normal sending. Free DMARC report viewers can turn the XML reports into a summary.
 3. Move on only when the reports show that every message from Resend passes DKIM aligned with `mail.openpb.org`, and every source that fails is one that should not send as OPEN. If a real sender fails, fix it first and wait for a clean week.
 4. Change the record to `v=DMARC1; p=quarantine; rua=mailto:dmarc@openpb.org`. Do not ramp up with `pct`: the successor to RFC 7489 (DMARCbis) removes it, so receivers that follow it ignore `pct` and apply the policy to all mail.
@@ -80,27 +77,25 @@ The root domain `openpb.org` has no DMARC record, and its SPF record comes from 
 
 Run each command after adding the records. Before setup, each command for a record under `mail.openpb.org` prints nothing.
 
-For the older layout:
+```bash
+dig +short send.mail.openpb.org CNAME
+```
+
+Expected: `send.forge.rmta.net.` Empty output means the record is missing or proxied: a proxied CNAME returns no CNAME answer. To tell them apart, run `dig +short send.mail.openpb.org` (no type). If that returns addresses, the record is proxied: switch it to DNS only.
 
 ```bash
 dig +short send.mail.openpb.org MX
 ```
 
-Expected: `10 feedback-smtp.us-east-1.amazonses.com.` (with your region).
+Expected: `send.forge.rmta.net.` (the CNAME), then a bounce MX record on a Resend host, such as `10 feedback.forge.rmta.net.`
 
 ```bash
 dig +short send.mail.openpb.org TXT
 ```
 
-Expected: `"v=spf1 include:amazonses.com ~all"`
+Expected: `send.forge.rmta.net.`, then a quoted `v=spf1 ... ~all` string. Resend owns its contents.
 
-For the CNAME layout, run this for each CNAME the dashboard shows, with its full name (see the name forms in [DNS records](#dns-records)):
-
-```bash
-dig +short <full name> CNAME
-```
-
-Expected: the target the dashboard shows for that name, with a trailing dot. Empty output means the record is missing or proxied: a proxied CNAME returns no CNAME answer. To tell them apart, run `dig +short <full name>` (no type). If that returns addresses, the record is proxied: switch it to DNS only.
+If a resolver times out or returns nothing for every name, try another, such as `dig +short @1.1.1.1 ...`, or Cloudflare's DNS over HTTPS: `curl -s -H 'accept: application/dns-json' 'https://cloudflare-dns.com/dns-query?name=_dmarc.mail.openpb.org&type=TXT'`.
 
 For the DKIM record (if it is a CNAME, use `dig +short resend._domainkey.mail.openpb.org CNAME` and expect the dashboard's target):
 
