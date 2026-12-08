@@ -35,18 +35,6 @@ def _load(path: Path) -> dict[Any, Any]:
     return data
 
 
-# The one reference not pinned to a commit SHA (ADR 0111). The SLSA
-# generator's reusable workflow must be called by its exact vX.Y.Z tag:
-# slsa-verifier checks that tag to trust the workflow that signed the
-# provenance, and a call by SHA fails. It is allowed only as the
-# `provenance` job of release.yml, never as a step or anywhere else.
-SLSA_GENERATOR = re.compile(
-    r"slsa-framework/slsa-github-generator/\.github/workflows/"
-    r"generator_generic_slsa3\.yml@v\d+\.\d+\.\d+"
-)
-SLSA_GENERATOR_JOB = ("release.yml", "provenance")
-
-
 def _uses(workflow: dict[str, Any]) -> list[str]:
     found = []
     for job in workflow["jobs"].values():
@@ -56,17 +44,6 @@ def _uses(workflow: dict[str, Any]) -> list[str]:
     return found
 
 
-def _tag_exception(path: Path) -> str | None:
-    """The SLSA generator reference this workflow may hold, if any."""
-    workflow_name, job_name = SLSA_GENERATOR_JOB
-    if path.name != workflow_name:
-        return None
-    reference = _load(path)["jobs"][job_name]["uses"]
-    assert isinstance(reference, str)
-    assert SLSA_GENERATOR.fullmatch(reference), reference
-    return reference
-
-
 def test_there_are_workflows() -> None:
     names = {path.name for path in WORKFLOWS}
     assert {"ci.yml", "audit.yml"} <= names
@@ -74,54 +51,12 @@ def test_there_are_workflows() -> None:
 
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: path.name)
 def test_actions_are_pinned_to_commit_shas(path: Path) -> None:
-    exception = _tag_exception(path)
     for action in _uses(_load(path)):
-        if action == exception:
-            continue
         assert PINNED_ACTION.fullmatch(action), action
     # Each pin carries the version it stands for, which Dependabot updates.
     for line in path.read_text(encoding="utf-8").splitlines():
-        if exception is not None and line.strip() == f"uses: {exception}":
-            continue
         if re.match(r"\s*(- )?uses:", line):
             assert re.search(r"@[0-9a-f]{40} # v\d", line), line
-
-
-def test_only_the_release_provenance_job_calls_the_slsa_generator() -> None:
-    workflow_name, job_name = SLSA_GENERATOR_JOB
-    for path in WORKFLOWS:
-        workflow = _load(path)
-        for name, job in workflow["jobs"].items():
-            references = [job.get("uses", "")] + [
-                step.get("uses", "") for step in job.get("steps", [])
-            ]
-            for reference in references:
-                if "slsa-github-generator" in reference:
-                    assert (path.name, name) == (workflow_name, job_name)
-                    assert reference == job.get("uses"), "a step, not the job"
-        text = path.read_text(encoding="utf-8")
-        expected = 1 if path.name == workflow_name else 0
-        assert text.count("slsa-github-generator/") == expected, path.name
-
-
-@pytest.mark.parametrize(
-    "reference",
-    [
-        "slsa-framework/slsa-github-generator/.github/workflows/"
-        "generator_generic_slsa3.yml@v2",
-        "slsa-framework/slsa-github-generator/.github/workflows/"
-        "generator_generic_slsa3.yml@v2.1",
-        "slsa-framework/slsa-github-generator/.github/workflows/"
-        "generator_generic_slsa3.yml@main",
-        "slsa-framework/slsa-github-generator/.github/workflows/"
-        "generator_container_slsa3.yml@v2.1.0",
-        "someone/slsa-github-generator/.github/workflows/"
-        "generator_generic_slsa3.yml@v2.1.0",
-    ],
-)
-def test_slsa_generator_exception_is_narrow(reference: str) -> None:
-    assert not SLSA_GENERATOR.fullmatch(reference)
-    assert not PINNED_ACTION.fullmatch(reference)
 
 
 @pytest.mark.parametrize("path", WORKFLOWS, ids=lambda path: path.name)

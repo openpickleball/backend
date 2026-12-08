@@ -1,6 +1,6 @@
 # 0111. SLSA provenance for release assets, with the generator called by tag
 
-- Status: Accepted
+- Status: Replaced by [ADR 0120](0120-github-attestations-for-release-assets.md)
 - Date: 2026-12-06
 
 This answers issue #399. It adds one exception to the supply chain rule of #104 (every action pinned to a full commit SHA).

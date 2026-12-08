@@ -157,7 +157,7 @@ Add each record here when it merges.
 - [0108. A cache for the rating lookup, keyed by viewer class and cleared after commit](0108-rating-lookup-cache.md) (issue #54)
 - [0109. Rating percentiles among players in rankings](0109-rating-percentiles.md) (issue #57)
 - [0110. Three reliability levels, sent with every rating](0110-reliability-levels.md) (issue #488)
-- [0111. SLSA provenance for release assets, with the generator called by tag](0111-slsa-provenance-for-release-assets.md) (issue #399)
+- [0111. SLSA provenance for release assets, with the generator called by tag](0111-slsa-provenance-for-release-assets.md) (issue #399, replaced by 0120)
 - [0112. A coarse public status page, and detailed monitoring for maintainers only](0112-public-status-page-and-internal-monitoring.md) (issue #139)
 - [0113. Partners rotate their own client secret, with a short overlap](0113-partner-client-secret-rotation.md) (issue #118)
 - [0114. Where the partner sandbox runs](0114-where-the-partner-sandbox-runs.md) (issue #74)
@@ -166,3 +166,4 @@ Add each record here when it merges.
 - [0117. A player lists and removes the apps they linked](0117-player-removes-a-linked-app.md) (issue #77)
 - [0118. Organizers grant a platform's application themselves](0118-organizer-application-grants-self-service.md) (issue #231)
 - [0119. No derived legal name: the first and last name only](0119-no-derived-legal-name.md) (issue #507)
+- [0120. GitHub attestations for release assets](0120-github-attestations-for-release-assets.md) (issue #399)
