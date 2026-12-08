@@ -118,12 +118,12 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `API_DATA_EXPORT_THROTTLE_PER_DAY` | Data export requests per Account per day (ADR 0051). Default 3. | no | no | `3` | default |
 | `API_PROFILE_PICTURE_THROTTLE_PER_DAY` | Profile picture uploads per Account per day (ADR 0107). Default 10. | no | no | `10` | default |
 | `API_PICTURE_REPORT_THROTTLE_PER_DAY` | Profile picture reports per Account per day (ADR 0107). Default 5. | no | no | `5` | default |
-| `PROFILE_PICTURES_ENABLED` | Turns on player profile pictures (ADR 0107): upload, display, and reports. Default off. Removals work either way. | no | no | `false` | default |
-| `PROFILE_PICTURES_BUCKET` | The private Space that holds profile pictures. Empty means local files under `var/profile-pictures` with DEBUG on (development); with DEBUG off, empty makes every picture call fail. Needed when `PROFILE_PICTURES_ENABLED` is on and DEBUG is off. Once pictures were ever on, keep all five picture storage variables set, even with pictures off: removed pictures are deleted from the Space only while it is reachable. | no | no | `open-pictures` | default |
-| `PROFILE_PICTURES_REGION` | The Space's region. Optional. | no | no | `nyc3` | default |
-| `PROFILE_PICTURES_ENDPOINT_URL` | The Space's endpoint, an exact https origin. Needed when `PROFILE_PICTURES_BUCKET` is set. | no | no | `https://nyc3.digitaloceanspaces.com` | default |
-| `PROFILE_PICTURES_ACCESS_KEY_ID` | The Space's access key ID. Needed when `PROFILE_PICTURES_BUCKET` is set. | no | yes | `<Spaces access key ID>` | default |
-| `PROFILE_PICTURES_SECRET_ACCESS_KEY` | The Space's secret key. Needed when `PROFILE_PICTURES_BUCKET` is set. | no | yes | `<Spaces secret key>` | default |
+| `PROFILE_PICTURES_ENABLED` | Turns on player profile pictures (ADR 0107): upload, display, and reports. Default off. Removals work either way. | no | no | `false` | spec |
+| `PROFILE_PICTURES_BUCKET` | The private Space that holds profile pictures. Empty means local files under `var/profile-pictures` with DEBUG on (development); with DEBUG off, empty makes every picture call fail. Needed when `PROFILE_PICTURES_ENABLED` is on and DEBUG is off. Once pictures were ever on, keep all five picture storage variables set, even with pictures off: removed pictures are deleted from the Space only while it is reachable. | no | no | `open-pictures` | spec |
+| `PROFILE_PICTURES_REGION` | The Space's region. Optional. | no | no | `nyc3` | spec |
+| `PROFILE_PICTURES_ENDPOINT_URL` | The Space's endpoint, an exact https origin. Needed when `PROFILE_PICTURES_BUCKET` is set. | no | no | `https://nyc3.digitaloceanspaces.com` | spec |
+| `PROFILE_PICTURES_ACCESS_KEY_ID` | The Space's access key ID. Needed when `PROFILE_PICTURES_BUCKET` is set. | no | yes | `<Spaces access key ID>` | console |
+| `PROFILE_PICTURES_SECRET_ACCESS_KEY` | The Space's secret key. Needed when `PROFILE_PICTURES_BUCKET` is set. | no | yes | `<Spaces secret key>` | console |
 | `API_ORGANIZER_INVITE_THROTTLE_PER_DAY` | Organizer invites per Account per day (ADR 0054). Default 20. | no | no | `20` | default |
 | `API_CLUB_INVITE_THROTTLE_PER_DAY` | Club admin invites per Account per day (ADR 0055). Default 20. | no | no | `20` | default |
 | `API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR` | Evidence check runs per Organizer per hour (#373), counted after the admin check. Default 5. | no | no | `5` | default |
