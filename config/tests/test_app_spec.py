@@ -171,7 +171,7 @@ LITERALS = {
     "DJANGO_ALLOWED_HOSTS": "api.openpb.org,app.openpb.org",
     # Profile pictures on, in the private Space (ADR 0107).
     "PROFILE_PICTURES_ENABLED": "true",
-    "PROFILE_PICTURES_BUCKET": "open-source",
+    "PROFILE_PICTURES_BUCKET": "open-storage",
     "PROFILE_PICTURES_REGION": "sfo3",
     "PROFILE_PICTURES_ENDPOINT_URL": "https://sfo3.digitaloceanspaces.com",
 }

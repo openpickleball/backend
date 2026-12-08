@@ -83,7 +83,7 @@ envs:
     type: SECRET
     scope: RUN_TIME
   # Player profile pictures (#169, ADR 0107), in the private Space
-  # open-source. Keep all five storage variables set even if pictures are
+  # open-storage. Keep all five storage variables set even if pictures are
   # turned off again: removed pictures are deleted only while the Space is
   # reachable. The two keys, a Spaces key limited to this bucket, are set
   # in the console.
@@ -91,7 +91,7 @@ envs:
     value: "true"
     scope: RUN_TIME
   - key: PROFILE_PICTURES_BUCKET
-    value: open-source
+    value: open-storage
     scope: RUN_TIME
   - key: PROFILE_PICTURES_REGION
     value: sfo3
