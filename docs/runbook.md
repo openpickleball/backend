@@ -58,26 +58,22 @@ App Platform alerts (`.do/production.yaml`, ADR 0088):
 
 The alerts go to the destinations the owner set with doctl (README, [After the app exists](../README.md#after-the-app-exists)). DigitalOcean documents that an alert with no destinations emails the team's default address; this is unchecked here, so the owner sets destinations. Each email must belong to a DigitalOcean team member with access to the app. `doctl apps list-alerts <app-id> --format ID,Spec.Rule,ComponentName,Emails,SlackWebhooks` shows each alert's destinations. That shows the setting, not delivery: the first real alert confirms delivery, and until one arrives treat delivery as unconfirmed. Run it again after any spec update: whether an update keeps the destinations is unchecked. The alerts do not cover stopped scheduled work: set alerts for the cron monitors in Sentry, and check the Operations page after each deploy.
 
-Database alerts are DigitalOcean monitoring alert policies, not part of the app spec, so they are not in the repository. Each sends to the same maintainer email as the app alerts:
+Database alerts are DigitalOcean Insights alert rules, not part of the app spec, so they are not in the repository. They were created on 2026-12-08. Each rule sends to one email notification channel, `open-maintainers-email`, which holds the same maintainer address as the app alerts. The address is set only in DigitalOcean, never in the repository.
 
-| Cluster | Metric | Threshold |
+| Rule | Cluster | Metric |
 | --- | --- | --- |
-| `open-production-pg` | CPU | above 80% |
-| `open-production-pg` | memory | above 80% |
-| `open-production-pg` | disk | above 80% |
-| `open-production-valkey` | memory | above 80% |
+| `open-production-pg CPU above 80%` | `open-production-pg` | `do.databases.cpu_utilization` |
+| `open-production-pg memory above 80%` | `open-production-pg` | `do.databases.memory_utilization` |
+| `open-production-pg disk above 80%` | `open-production-pg` | `do.databases.disk_utilization` |
+| `open-production-valkey memory above 80%` | `open-production-valkey` | `do.databases.memory_utilization` |
+
+Every rule has the same settings: a metric threshold, critical at 80, operator `GREATER_THAN`, an evaluation window of 5 minutes (like the app alerts), re-alert every 1 hour, notify on critical, the `open-maintainers-email` channel, and status active. The metric values are percent (0 to 100). Each rule is scoped to its cluster by the resource URN `do:dbaas:<cluster-id>`.
 
 - CPU or memory high on `open-production-pg`: check Insights for a busy component (step 2) and slow requests in Sentry. The pool queues requests when every connection is busy.
 - Disk high on `open-production-pg`: the database is filling up. Add storage to the cluster in the console before it fills.
 - Memory high on `open-production-valkey`: Valkey holds the cache and the Celery queues. Check the Operations page's queue lengths (step 4): a stopped worker lets the queues grow.
 
-A cluster created again (after a restore into a new cluster, for example) has no alert policies. Create the four again, in the console (Databases, the cluster, Insights, Create alert) or with doctl (its token needs monitoring read and write), using the cluster's id from `doctl databases list`, the window five minutes like the app alerts, and the maintainer address only on the command line, never in the repository:
-
-```bash
-doctl monitoring alert create --type v1/dbaas/alerts/cpu_alerts --compare GreaterThan --value 80 --window 5m --entities <cluster-id> --emails <maintainer-email> --description "open-production-pg CPU above 80%"
-```
-
-The other types are `v1/dbaas/alerts/memory_utilization_alerts` (Postgres and Valkey) and `v1/dbaas/alerts/disk_utilization_alerts` (Postgres). `doctl monitoring alert list` shows each policy, its entities, and its emails. As with the app alerts, the first real alert confirms delivery.
+A cluster created again (after a restore into a new cluster, for example) has a new id, so the rules scoped to the old cluster's URN do not cover it. Recreate the rules for it with the settings above, using the new cluster's id from `doctl databases list` in the URN, and bind each to the existing `open-maintainers-email` channel (create the channel again only if it was deleted). Do it in the console (Monitoring, Insights alert rules) or through DigitalOcean's API (the Insights alert rules and notification channels under `/v2/insights`). doctl 1.146.0, checked on 2026-12-08, has no command for Insights alert rules; a newer doctl may add one (`doctl --help`). Do not use `doctl monitoring alert`: it makes the older, deprecated alert policies, not Insights alert rules. Delete the rules for a cluster that no longer exists. As with the app alerts, the first real alert confirms delivery.
 
 ### Log retention
 
