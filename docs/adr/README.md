@@ -168,3 +168,4 @@ Add each record here when it merges.
 - [0119. No derived legal name: the first and last name only](0119-no-derived-legal-name.md) (issue #507)
 - [0120. GitHub attestations for release assets](0120-github-attestations-for-release-assets.md) (issue #399)
 - [0121. Partner API versioning, deprecation, and changelog](0121-partner-api-versioning-and-deprecation.md) (issue #521)
+- [0122. Sign-up closed until the pilot opens](0122-signup-closed-until-the-pilot-opens.md) (issue #68)
