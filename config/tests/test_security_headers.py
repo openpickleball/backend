@@ -149,7 +149,9 @@ def _policy(header: str) -> dict[str, str]:
 
 @pytest.fixture(scope="module")
 def production() -> dict[str, Any]:
-    return _drive(PRODUCTION_LIKE, host=HOST, secure=True)
+    # Sign-up open, so the age check runs and sets the session cookie
+    # (closed is the default with DEBUG off, ADR 0122).
+    return _drive({**PRODUCTION_LIKE, "SIGNUP_OPEN": "true"}, host=HOST, secure=True)
 
 
 @pytest.fixture(scope="module")
