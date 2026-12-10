@@ -12,9 +12,10 @@ import pytest
 
 from apps.matches import permissions
 
-# A fixed day in the past, so Event dates counted back from it are never
-# in the future for the rest of the code, which reads the real clock.
-PINNED_TODAY = date(2026, 12, 10)
+# A fixed day before these tests were written (2026-12-10), so Event
+# dates counted back from it are never in the future for the rest of the
+# code, which reads the real clock.
+PINNED_TODAY = date(2026, 11, 1)
 
 
 def pin_today(monkeypatch: pytest.MonkeyPatch, day: date = PINNED_TODAY) -> date:

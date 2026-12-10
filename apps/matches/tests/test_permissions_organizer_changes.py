@@ -14,12 +14,13 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
-from apps.clubs.models import MemberRole
+from apps.clubs.models import MemberRole, Organizer
 from apps.clubs.services import unverify_organizer
 from apps.clubs.tests.factories import (
     OrganizerMemberFactory,
     end_trial_for_test,
     verified_organizer,
+    verify,
 )
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
@@ -347,3 +348,21 @@ def test_an_inactive_account_is_refused(event: Event, players: list[Player]) -> 
         organizer_change_refusal(member, match=match, today=WITHIN)
         == OrganizerChangeRefusal.DENIED
     )
+
+
+def test_a_stored_match_is_refused_when_its_organizer_re_enters_a_trial(
+    event: Event, players: list[Player]
+) -> None:
+    match = _record(event, players)
+    assert not match.organizer_trial
+    member = _member(event)
+    verifier = event.organizer.verified_by
+    assert verifier is not None
+    unverify_organizer(event.organizer, actor=verifier)
+    verify(Organizer.objects.get(pk=event.organizer_id), trial=True)
+
+    assert (
+        organizer_change_refusal(member, match=match, today=WITHIN)
+        == OrganizerChangeRefusal.TRIAL
+    )
+    assert not manages_event_matches(member, match=match, today=WITHIN)

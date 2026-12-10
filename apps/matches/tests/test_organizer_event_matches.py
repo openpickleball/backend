@@ -19,12 +19,13 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
-from apps.clubs.models import MemberRole
+from apps.clubs.models import MemberRole, Organizer
 from apps.clubs.services import unverify_organizer
 from apps.clubs.tests.factories import (
     OrganizerMemberFactory,
     end_trial_for_test,
     verified_organizer,
+    verify,
 )
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
@@ -683,3 +684,21 @@ def test_correct_and_void_get_409_while_the_organizer_is_in_its_trial(
         assert response.status_code == 409
         assert response.json()["code"] == "organizer_trial"
     assert _status(match) == MatchStatus.PENDING
+
+
+def test_a_stored_match_gets_409_when_its_organizer_re_enters_a_trial(
+    event: Event, players: list[Player]
+) -> None:
+    match = _record(event, players)
+    assert not match.organizer_trial
+    client = signed_in(_member(event))
+    _unverify(event)
+    verify(Organizer.objects.get(pk=event.organizer_id), trial=True)
+
+    corrected = _correct(client, match, _body(players, reason=REASON))
+    voided = _void(client, match)
+
+    for response in (corrected, voided):
+        assert response.status_code == 409
+        assert response.json()["code"] == "organizer_trial"
+    assert _status(match) == MatchStatus.CONFIRMED
