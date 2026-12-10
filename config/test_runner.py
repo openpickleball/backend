@@ -70,6 +70,8 @@ _TEST_OVERRIDES: dict[str, Any] = {
     },
     # Off whatever .env says: tests turn it on where they need it.
     "PROFILE_PICTURES_ENABLED": False,
+    # Open whatever .env says (#68): tests close it where they need it.
+    "SIGNUP_OPEN": True,
     "PASSWORD_HASHERS": [
         "django.contrib.auth.hashers.MD5PasswordHasher",
         *global_settings.PASSWORD_HASHERS,

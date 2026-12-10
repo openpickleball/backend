@@ -48,6 +48,8 @@ STORAGES = {
 }
 # Off whatever .env says: tests turn it on where they need it.
 PROFILE_PICTURES_ENABLED = False
+# Open whatever .env says (#68): tests close it where they need it.
+SIGNUP_OPEN = True
 
 # Settings hash passwords with Django's default, PBKDF2, at production
 # strength: about 80 ms per hash, which made hashing most of the run time.

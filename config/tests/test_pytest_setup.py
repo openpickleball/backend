@@ -81,11 +81,12 @@ def test_settings_module_overrides_only_the_test_runner_overrides() -> None:
         != getattr(config.settings, name, object())
     }
     # An override may equal the base value in some environments (ADMIN_URL
-    # is admin/ locally, and PROFILE_PICTURES_ENABLED is off unless .env
-    # turns it on), so it need not show as changed; the per-name test above
-    # checks every override's value.
+    # is admin/ locally, PROFILE_PICTURES_ENABLED is off unless .env turns
+    # it on, and SIGNUP_OPEN is on with DEBUG on), so it need not show as
+    # changed; the per-name test above checks every override's value.
     assert changed <= set(_TEST_OVERRIDES)
-    assert set(_TEST_OVERRIDES) - {"ADMIN_URL", "PROFILE_PICTURES_ENABLED"} <= changed
+    maybe_equal = {"ADMIN_URL", "PROFILE_PICTURES_ENABLED", "SIGNUP_OPEN"}
+    assert set(_TEST_OVERRIDES) - maybe_equal <= changed
 
 
 def test_active_settings_carry_the_overrides() -> None:

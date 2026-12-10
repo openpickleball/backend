@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from allauth.account.adapter import DefaultAccountAdapter
 from allauth.core import context as allauth_context
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.sites.shortcuts import get_current_site
@@ -44,6 +45,14 @@ if TYPE_CHECKING:
 
 class AccountAdapter(DefaultAccountAdapter):
     """allauth's account adapter, with OPEN's email rules (ADR 0003)."""
+
+    def is_open_for_signup(self, request: HttpRequest) -> bool:
+        """Whether a new Account may sign up: ``SIGNUP_OPEN`` (ADR 0122).
+
+        Read on each call, so allauth's sign-up, its config, and OPEN's two
+        signup checks all follow the setting.
+        """
+        return bool(settings.SIGNUP_OPEN)
 
     def logout(self, request: HttpRequest) -> None:
         """allauth's logout, which flushes the session, keeping a signup

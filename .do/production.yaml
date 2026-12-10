@@ -74,6 +74,11 @@ envs:
   - key: DEFAULT_FROM_EMAIL
     value: OPEN <noreply@mail.openpb.org>
     scope: RUN_TIME
+  # Sign-up stays closed (#68, ADR 0122). Turn it to "true" only after
+  # the pilot notice's comment period ends, in a reviewed change.
+  - key: SIGNUP_OPEN
+    value: "false"
+    scope: RUN_TIME
   # The admin's private path (#101), kept out of this public file.
   - key: ADMIN_URL
     type: SECRET

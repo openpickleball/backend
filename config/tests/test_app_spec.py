@@ -175,6 +175,9 @@ LITERALS = {
     "PROFILE_PICTURES_BUCKET": "open-storage",
     "PROFILE_PICTURES_REGION": "sfo3",
     "PROFILE_PICTURES_ENDPOINT_URL": "https://sfo3.digitaloceanspaces.com",
+    # Sign-up closed until the pilot notice's comment period ends (#68,
+    # ADR 0122).
+    "SIGNUP_OPEN": "false",
 }
 FRONTEND_URL = "https://app.openpb.org"
 API_HOST = "api.openpb.org"

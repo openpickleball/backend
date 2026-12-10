@@ -1923,6 +1923,12 @@ ACCOUNT_EMAIL_UNKNOWN_ACCOUNTS = False
 # only a canonical address (is_canonical_email) and find the Account
 # through get_by_natural_key.
 ACCOUNT_ADAPTER = "apps.accounts.adapter.AccountAdapter"
+# Whether a new Account may sign up (#68, ADR 0122). OPEN's adapter reads
+# it on each request (is_open_for_signup), so a closed signup gets allauth's
+# 403 on sign-up and its two checks, and allauth's config reports it.
+# Unset or empty: open with DEBUG on, closed with DEBUG off, so production
+# opens only through a reviewed change to its app spec.
+SIGNUP_OPEN = _flag("SIGNUP_OPEN", DEBUG)
 # Subjects are exactly the text of OPEN's templates (templates/account/
 # email/). allauth would otherwise prefix the request's host, "[host] ".
 ACCOUNT_EMAIL_SUBJECT_PREFIX = ""
