@@ -278,7 +278,6 @@ CASES = [
         lambda s: f"/organizer/events/{_unknown(CodeType.EVENT)}/results-files",
         lambda s: {
             "file": SimpleUploadedFile("results.csv", _csv(), "text/csv"),
-            "players_13_or_older": "true",
         },
         202,
         multipart=True,

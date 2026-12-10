@@ -54,7 +54,7 @@ Only the player sets these, on their own Player. No Organizer, Partner, CSV uplo
 - Signup asks for birth year and month first, on a neutral screen that does not hint at the limit. The age the signup screen collects is the one stored on the Player. Until the Player exists, the signup age may be held only in the signup session, on the server. It is deleted when the Player is created or the session ends. #114 decides the mechanics. (ADR 0094: the details are also kept, encrypted, in a `players.SignupHold` row for the new Account, at most 30 days.)
 - Under-13 players are out of scope. US COPPA would require verifiable parental consent, separate consent for partner sharing, parent review and deletion rights, and legal review. The email-only consent method does not apply, since OPEN shows ratings to every signed-in Account and shares them with Partners.
 - Parent-managed child profiles may come in a later milestone, with legal counsel, through a new ADR.
-- Organizer CSV uploads carry the Organizer's confirmation that every player is 13 or older (#71).
+- Organizer CSV uploads name every player by OPEN player ID, which only a player 13 or older can have, so they ask for no age confirmation. They first carried the Organizer's confirmation that every player is 13 or older (#71); #565 dropped it as redundant.
 - A player found to be under 13 has their personal data removed by a moderator. Their Matches stay in the Ledger without it (#114).
 
 ### Players aged 13 to 17

@@ -165,7 +165,6 @@ from django.db.models import Q, QuerySet
 from django.http import Http404, HttpRequest
 from ninja import Field, File, Form, Query, Router, Schema, Status, UploadedFile
 from ninja.errors import HttpError
-from ninja.errors import ValidationError as NinjaValidationError
 from ninja.pagination import paginate
 from ninja.params import FormEx, P
 from ninja.params.functions import Query as QueryParam
@@ -957,18 +956,17 @@ def create_results_file(
     request: HttpRequest,
     code: EventCode,
     file: File[UploadedFile],
-    players_13_or_older: Form[bool],
     game_target: Form[GameTarget] = GameTarget.ELEVEN,
     location: FormEx[str, P(max_length=MATCH_LOCATION_MAX)] = "",
 ) -> Status[ResultsFileOut]:
     """Upload a CSV results file for an Event of your verified Organizer.
 
     The file is in the CSV results format (``docs/csv-format.md``), at
-    most 1 MiB and 1000 match rows. ``players_13_or_older`` must be true:
-    it confirms that every player in the file is 13 or older (422
-    otherwise, checked before anything else). A session whose latest
-    two-factor step (any sign-in step, without two-factor
-    authentication) is older than a few minutes gets 403 with code
+    most 1 MiB and 1000 match rows. Every player needs an OPEN player
+    ID, which only a player 13 or older can have, so the upload asks for
+    no age confirmation; a row without a known player ID fails. A
+    session whose latest two-factor step (any sign-in step, without
+    two-factor authentication) is older than a few minutes gets 403 with code
     `reauthentication_required`: confirm through
     `auth/2fa/reauthenticate` or `auth/webauthn/reauthenticate` (or
     `auth/reauthenticate` without two-factor authentication), then
@@ -981,16 +979,6 @@ def create_results_file(
     recorded, a pending one included, is reported as a duplicate.
     """
     account = request_account(request)
-    if players_13_or_older is not True:
-        raise NinjaValidationError(
-            [
-                {
-                    "loc": ("form", "players_13_or_older"),
-                    "type": "confirmation_required",
-                    "msg": results_files.AGE_CONFIRMATION_REQUIRED,
-                }
-            ]
-        )
     # Before the Event lookup, so every well-formed code gets one answer.
     require_step_up(request)
     event = get_by_public_code(Event.objects.only("pk", "organizer_id"), code)
@@ -1008,7 +996,6 @@ def create_results_file(
             content=content,
             game_target=game_target,
             location=location,
-            players_13_or_older=True,
         )
     except MatchPermissionDenied:
         # Checked again under the Event row's lock.

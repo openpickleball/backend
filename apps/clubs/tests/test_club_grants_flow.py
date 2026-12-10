@@ -111,7 +111,6 @@ def _upload(member: User, event_code: str, content: bytes) -> Any:
         f"{ORGANIZER_API}/events/{event_code}/results-files",
         {
             "file": SimpleUploadedFile("results.csv", content, "text/csv"),
-            "players_13_or_older": "true",
         },
     )
 

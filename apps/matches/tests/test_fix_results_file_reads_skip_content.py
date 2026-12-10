@@ -47,7 +47,6 @@ def test_neither_the_upload_response_nor_the_report_loads_the_file() -> None:
             f"/api/v1/organizer/events/{event.public_code}/results-files",
             {
                 "file": SimpleUploadedFile("results.csv", b"made-up", "text/csv"),
-                "players_13_or_older": "true",
             },
         )
     assert response.status_code == 202

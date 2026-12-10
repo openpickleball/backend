@@ -429,7 +429,6 @@ def test_the_upload_fails_a_row_outside_the_dates_on_its_date_column(
         content=out.getvalue().encode(),
         game_target=GameTarget.ELEVEN,
         location="",
-        players_13_or_older=True,
     )
 
     process_results_file(results_file.pk)
