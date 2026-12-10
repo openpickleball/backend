@@ -68,14 +68,16 @@ confirms it, so its players get the match confirmation request
 Recipients are the players ``permissions.participant_player`` allows to
 dispute the match: each participant whose Account is active.
 
-Void notices (#566): when a member of the Event's verified Organizer
-voids a match (``workflow.void_match`` with ``as_organizer=True``), it
+Void notices (#566, ADR 0126): when a member of the Event's verified
+Organizer voids a match (``workflow.void_match`` with ``as_organizer=True``,
+or ``resolve_dispute`` with outcome voided by an Account), the service
 calls ``schedule_void_notice`` in the void's transaction. The callback
 reads the match again, sends nothing unless it is voided, and queues one
 email (``render_void_notice``) and one ``match_voided`` notification to
-each participant whose Account is active. An Organizer's correction
-(``edit_match`` with ``as_organizer=True``) sends it only to the old
-match's players the correction dropped.
+each participant whose Account is active. A member's correction
+(``edit_match`` with ``as_organizer=True``, or one settling a dispute)
+sends it only to the old match's players the correction dropped. A
+partner application's void or correction sends none.
 
 In-app notifications (#369, ADR 0075): each recipient whose email is
 queued also gets one notification per match the email lists
