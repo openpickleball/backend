@@ -351,9 +351,9 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         (``trial_ended_at``, ``trial_days``, #371), ``evidence_level``
         (#372), and ``listed`` (#539), so an instance loaded before a
         verify, an unverify, a trial end, or a listing change cannot write
-        the old values back. A
-        new Organizer must start unverified, so a copy of a verified one is
-        refused before any code is issued.
+        the old values back. A new Organizer must start unverified and off
+        the public listing, so a copy of a verified or listed one is refused
+        before any code is issued.
 
         These still write verification with no actor check and no Audit
         Event, so never use them for it: an explicit ``update_fields``
@@ -362,12 +362,23 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         with those ``update_fields``), and, like any raw write,
         ``QuerySet.update``, ``bulk_update``, and raw SQL. Change
         verification only through ``apps.clubs.services``.
+
+        The same writes set ``listed`` with no consent, age check, or Audit
+        Event: an explicit ``update_fields`` that names it,
+        ``update_or_create`` with it in ``defaults``, and the raw writes.
+        Change it only through ``apps.clubs.self_service.set_listing`` (and
+        Account deletion, which clears it).
         """
         if self._state.adding:
             if self.verified_at is not None or self.verified_by_id is not None:
                 raise ValueError(
                     "A new organizer starts unverified: verify it through "
                     "apps.clubs.services."
+                )
+            if self.listed:
+                raise ValueError(
+                    "A new organizer starts off the public listing: list it "
+                    "through apps.clubs.self_service."
                 )
         elif kwargs.get("update_fields") is None:
             deferred = self.get_deferred_fields()
