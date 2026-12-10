@@ -16,7 +16,12 @@ from django.contrib.sessions.models import Session
 from django.core.cache import cache
 
 from apps.accounts.models import User
-from apps.accounts.tests.factories import UserFactory, totp_code, totp_secret
+from apps.accounts.tests.factories import (
+    UserFactory,
+    hold_totp_clock,
+    totp_code,
+    totp_secret,
+)
 from apps.accounts.tests.headless import APP, BROWSER, PASSWORD, HeadlessSession
 from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organizer
 from apps.events.tests.factories import EventFactory
@@ -34,8 +39,9 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture(autouse=True)
-def _setup(settings: Any) -> None:
+def _setup(settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     settings.MFA_TOTP_TOLERANCE = 1
+    hold_totp_clock(monkeypatch)
     cache.clear()
 
 

@@ -14,11 +14,14 @@ acceptance rows, which the API holds.
 
 import time
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import pytest
 from allauth.mfa import app_settings as mfa_settings
 from allauth.mfa.models import Authenticator
 from allauth.mfa.recovery_codes.internal.auth import RecoveryCodes
+from allauth.mfa.totp.internal import auth as totp_auth
 from allauth.mfa.totp.internal.auth import (
     TOTP,
     format_hotp_value,
@@ -57,6 +60,20 @@ def totp_code(secret: str, offset_steps: int = 0) -> str:
     """The TOTP code for ``secret`` now, or ``offset_steps`` periods away."""
     counter = int(time.time()) // mfa_settings.TOTP_PERIOD + offset_steps
     return str(format_hotp_value(hotp_value(secret, counter)))
+
+
+def hold_totp_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold the TOTP clock still, in allauth and in ``totp_code``.
+
+    A test that uses the codes ``offset_steps`` -1, 0, and 1 as three
+    distinct unused codes breaks when a period ends between two of them:
+    "now minus one" then names a code already used. Only the TOTP
+    counters stop; sessions, caches, and every other clock keep running.
+    """
+    now = time.time()
+    still = SimpleNamespace(time=lambda: now)
+    monkeypatch.setattr(totp_auth, "time", still)
+    monkeypatch.setattr(f"{__name__}.time", still)
 
 
 def enroll_totp(account: "_User") -> Enrollment:
