@@ -23,7 +23,8 @@
   and the free text of its verification requests (the old statement,
   the website, the event links, the platform name, the note, the listing
   check results, and the notes of their Moderator Questions) is
-  blanked, and it leaves the public Organizer listing (``listed``
+  blanked. An Organizer it leaves with no admin member (the only-member
+  case included) leaves the public Organizer listing (``listed``
   cleared, with an ``organizer.change`` event, #539);
 - its Player's platform player ID links (#82, ``delete_links_for_player``),
   with no event of their own;
@@ -117,6 +118,7 @@ from apps.audit.services import record_event
 from apps.clubs.models import (
     ClubInvite,
     ClubRole,
+    MemberRole,
     Organizer,
     OrganizerInvite,
     OrganizerMember,
@@ -405,8 +407,10 @@ def _remove_memberships(
     """Remove each Organizer membership, naming no one afterwards.
 
     An Organizer whose only member is this Account is that person (the
-    maintainer's decision on #116): its name is replaced first, and it
-    leaves the public listing (#539), whose consent was this person's.
+    maintainer's decision on #116): its name is replaced first. An
+    Organizer left with no admin member, the only-member case included,
+    leaves the public listing (#539, the owner's decision of 2026-12-10):
+    no admin remains who consents to it.
     """
     memberships = OrganizerMember.objects.filter(account_id=account.pk).order_by(
         "organizer_id", "pk"
@@ -433,7 +437,14 @@ def _remove_memberships(
                 actor=actor,
                 after={"fields": ["name"]},
             )
-        if alone and organizer.listed:
+        last_admin = (
+            not OrganizerMember.objects.filter(
+                organizer_id=organizer.pk, role=MemberRole.ADMIN
+            )
+            .exclude(account_id=account.pk)
+            .exists()
+        )
+        if last_admin and organizer.listed:
             organizer.listed = False
             organizer.save(update_fields=["listed"])
             record_event(

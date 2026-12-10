@@ -1,8 +1,8 @@
 """Account deletion and the public Organizer listing (#539, ADR 0048).
 
-An Organizer whose only member deletes their Account is that person: it
-leaves the public listing with its name. An Organizer with other members
-stays listed. Made-up data only.
+An Organizer left with no admin member by the deletion leaves the public
+listing (the owner's decision on #539, 2026-12-10), the only-member case
+included. One that keeps another admin stays listed. Made-up data only.
 """
 
 import pytest
@@ -61,14 +61,45 @@ def test_a_staff_deletion_records_the_staff_actor() -> None:
     assert event.actor_user_id == staff.pk
 
 
-def test_an_organizer_with_another_member_stays_listed() -> None:
+def test_an_organizer_with_another_admin_stays_listed() -> None:
     organizer, account = _listed_organizer_with_admin()
-    OrganizerMemberFactory.create(organizer=organizer, mfa=False)
+    OrganizerMemberFactory.create(organizer=organizer, role=MemberRole.ADMIN, mfa=False)
 
     delete_account(account, actor=account)
 
     assert Organizer.objects.get(pk=organizer.pk).listed is True
     assert list(listed_organizers()) == [organizer]
+    assert _listing_events(organizer) == []
+
+
+def test_the_sole_admins_deletion_clears_it_while_a_match_manager_remains() -> None:
+    organizer, account = _listed_organizer_with_admin()
+    OrganizerMemberFactory.create(
+        organizer=organizer, role=MemberRole.MATCH_MANAGER, mfa=False
+    )
+
+    delete_account(account, actor=account)
+
+    stored = Organizer.objects.get(pk=organizer.pk)
+    assert stored.listed is False
+    # Not the only member, so the name stays (ADR 0048).
+    assert stored.name == organizer.name
+    assert list(listed_organizers()) == []
+    [event] = _listing_events(organizer)
+    assert (event.before, event.after) == ({"listed": True}, {"listed": False})
+    assert event.actor_user_id is None
+
+
+def test_a_match_managers_deletion_keeps_it_listed() -> None:
+    organizer, _admin = _listed_organizer_with_admin()
+    manager: User = UserFactory.create()
+    OrganizerMemberFactory.create(
+        organizer=organizer, account=manager, role=MemberRole.MATCH_MANAGER, mfa=False
+    )
+
+    delete_account(manager, actor=manager)
+
+    assert Organizer.objects.get(pk=organizer.pk).listed is True
     assert _listing_events(organizer) == []
 
 
