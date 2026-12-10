@@ -697,7 +697,9 @@ def _check_reason(settles: bool, reason: str) -> None:
 
     Audit Events are append-only, so free text that could hold a name is
     stored only from the Event's verified Organizer settling a dispute
-    (ADR 0034, ``settles``) and from a moderator's bulk void.
+    (ADR 0034, ``settles``), from a member of it correcting or voiding
+    its Event's match with ``as_organizer=True`` (#566, also passed as
+    ``settles``), and from a moderator's bulk void.
     """
     if not settles and reason.strip():
         raise ReasonRefused
@@ -952,7 +954,9 @@ def edit_match(
     share lock, where an Organizer found in its trial also refuses it. A
     pending, confirmed, or disputed match may be corrected, and a reason
     is required whatever the status (``ReasonRequired``). The correction
-    is pending when the old match was pending, else confirmed.
+    is pending when the old match was pending, else confirmed. Each
+    player of the old match the correction drops gets the void notice
+    after commit; the correction's players get the recorded notice.
     ``as_organizer`` with ``as_player`` is a ``ValueError``.
 
     Signals: ``match_changed`` with ``change=edit`` for an old match that
@@ -1165,6 +1169,17 @@ def edit_match(
         elif corrected.status == MatchStatus.CONFIRMED:
             match_confirmed.send(sender=Match, match=corrected)
         _send_count_changes(counting)
+        if as_organizer:
+            # The correction's own players get the recorded notice from
+            # insert_draft; a player it dropped gets the void notice, so
+            # no one's counted match goes away untold (#566).
+            dropped = set(
+                MatchParticipant.objects.filter(match_id=locked.pk)
+                .exclude(player_id__in=new_player_ids)
+                .values_list("player_id", flat=True)
+            )
+            if dropped:
+                schedule_void_notice(locked, player_ids=dropped)
         return corrected
 
 

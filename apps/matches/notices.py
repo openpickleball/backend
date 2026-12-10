@@ -73,7 +73,9 @@ voids a match (``workflow.void_match`` with ``as_organizer=True``), it
 calls ``schedule_void_notice`` in the void's transaction. The callback
 reads the match again, sends nothing unless it is voided, and queues one
 email (``render_void_notice``) and one ``match_voided`` notification to
-each participant whose Account is active.
+each participant whose Account is active. An Organizer's correction
+(``edit_match`` with ``as_organizer=True``) sends it only to the old
+match's players the correction dropped.
 
 In-app notifications (#369, ADR 0075): each recipient whose email is
 queued also gets one notification per match the email lists
@@ -90,7 +92,7 @@ failed notice never drops the others.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -165,10 +167,14 @@ def schedule_trial_notice(match: Match) -> None:
     transaction.on_commit(partial(send_trial_notice, match.pk))
 
 
-def schedule_void_notice(match: Match) -> None:
+def schedule_void_notice(
+    match: Match, *, player_ids: Collection[int] | None = None
+) -> None:
     """Queue the void notice for ``match``'s players once the transaction
-    commits (#566)."""
-    transaction.on_commit(partial(send_void_notice, match.pk))
+    commits (#566): every participant, or only the Players in
+    ``player_ids`` (a correction's dropped players)."""
+    only = None if player_ids is None else sorted(player_ids)
+    transaction.on_commit(partial(send_void_notice, match.pk, player_ids=only))
 
 
 def schedule_release_notices(match_ids: list[int]) -> None:
@@ -344,9 +350,11 @@ def send_hold_notices(new_match_pk: int) -> int:
         notification_services.queue_push(made)
 
 
-def send_void_notice(match_pk: int) -> int:
-    """Queue the void notice for match ``match_pk``'s players (#566).
-    Returns how many.
+def send_void_notice(
+    match_pk: int, *, player_ids: Collection[int] | None = None
+) -> int:
+    """Queue the void notice for match ``match_pk``'s players (#566), or
+    only those whose Player is in ``player_ids``. Returns how many.
 
     Runs after the void committed, so it reads the match again and sends
     nothing when it is gone or not voided. One notice per active Account.
@@ -361,6 +369,8 @@ def send_void_notice(match_pk: int) -> int:
         seen: set[int] = set()
         count = 0
         for participant in _participants(match):
+            if player_ids is not None and participant.player_id not in player_ids:
+                continue
             account = participant.player.account
             if account.pk in seen or not account.is_active:
                 continue
