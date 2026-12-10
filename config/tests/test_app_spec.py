@@ -131,7 +131,8 @@ IMAGE = {
     "tag": "main",
 }
 WORKER_COMMAND = (
-    "celery -A config worker -Q ratings,email,webhooks,default -l info --concurrency 2"
+    "celery -A config worker -Q ratings,email,webhooks,default -l info "
+    "--concurrency 1 --max-memory-per-child 150000"
 )
 BEAT_COMMAND = (
     "celery -A config beat -l info "
