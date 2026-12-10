@@ -171,3 +171,4 @@ Add each record here when it merges.
 - [0123. Players aged 13 to 17 in partner sharing](0123-players-aged-13-to-17-in-partner-sharing.md) (issue #535)
 - [0124. The public Organizer listing on openpb.org](0124-public-organizer-listing.md) (issue #539)
 - [0125. The moderator bulk void runs in the background](0125-bulk-void-in-the-background.md) (issue #542)
+- [0126. Organizers list, add, correct, and void their Event's matches](0126-organizer-match-management.md) (issue #566)
