@@ -8,15 +8,19 @@ queue) runs ``send_notice_digests`` here:
 - One run at a time: a cache lock (``LOCK_KEY``, taken with
   ``cache.add``) that outlives the task's hard time limit. A run that
   cannot take it returns at once.
-- Accounts go in the order of their oldest entry, then row id.
+- Accounts go in the order of their oldest entry, then row id. An
+  Account's entries are listed in row id order, the order they were
+  stored.
 - Each entry is checked again against the rule that made it (the match
   is still in the state the notice is about, and the recipient is still
   one the same permission rule allows; a dispute notice goes only to the
   team that did not open the current dispute); a stale one is dropped
-  without email. An inactive Account's entries are all dropped. These are
-  the only drops: each run counts them by category in ``DigestRun`` and
-  logs them at INFO, with counts only. When checking or building one
-  Account's email fails, its other entries stay for the next run.
+  without email, in the transaction that queues the Account's email, or
+  alone when nothing can be sent. An inactive Account's entries are all
+  dropped. These are the only drops: each run counts them by category in
+  ``DigestRun`` and logs them at INFO, with counts only. When checking or
+  building one entry fails, the Account's other entries still go out,
+  and that entry stays for the next run.
 - The email is the notice's own one when the Account has only one kind
   of notice that email can list (a confirmation request or recorded
   notice lists many matches; a dispute, hold, or void notice one), else
@@ -28,8 +32,8 @@ queue) runs ``send_notice_digests`` here:
   dropped for the budget.
 - The email is queued (``queue_email(counted=False)``, the reservation
   already counted it) and the Account's entries are deleted in one
-  transaction, under the Account's share lock and the entries' row
-  locks, so a retried or redelivered run never sends the same entries
+  transaction, under the Account's share lock and then the entries' row
+  locks in row id order (every delete here takes the same two), so a retried or redelivered run never sends the same entries
   twice. Entries another run took meanwhile, a failed queue, and the
   soft time limit give the reservation back.
 
@@ -101,8 +105,9 @@ class DigestRun:
     """What one run did, in counts only: Accounts emailed, Accounts left
     waiting for the budget, entries dropped (``dropped``, the sum of
     ``dropped_stale``, notices that no longer hold, and
-    ``dropped_inactive``, an inactive Account's), and Accounts whose email
-    failed and whose entries wait for the next run (``failed``). ``busy``
+    ``dropped_inactive``, an inactive Account's), and Accounts with an
+    entry that could not be checked, built, or sent, which waits for the
+    next run (``failed``, one per Account however many entries). ``busy``
     when another run held the lock."""
 
     sent: int = 0
@@ -206,6 +211,9 @@ def _run() -> DigestRun:
 
 @dataclass(frozen=True)
 class _Outcome:
+    """One Account's result. ``failed`` is 1 when any of its entries could
+    not be checked, built, or sent, so a run counts Accounts."""
+
     sent: int = 0
     stale: int = 0
     inactive: int = 0
@@ -218,14 +226,18 @@ def _send_one(account_id: int) -> _Outcome:
 
     Only an inactive Account's entries and stale ones (the notice no
     longer holds) are dropped, and only while their revision is the one
-    read here. An entry that cannot be checked or built is logged by row
+    read here. Stale entries go in the transaction that queues the email,
+    or alone when nothing can be sent, so every drop that commits is
+    counted. An entry that cannot be checked or built is logged by row
     id and class and stays for the next run; the rest still go out.
-    Raises ``budget.BudgetUnavailable`` when the budget cannot be read.
+    Entries are read in row id order, the order they were stored, since
+    the wall clock can step back. Raises ``budget.BudgetUnavailable``
+    when the budget cannot be read.
     """
     entries = list(
         NoticeDigestEntry.objects.filter(account_id=account_id)
         .select_related("match")
-        .order_by("created_at", "pk")
+        .order_by("pk")
     )
     account = get_user_model().objects.filter(pk=account_id).first()
     if account is None or not account.is_active:
@@ -245,21 +257,21 @@ def _send_one(account_id: int) -> _Outcome:
             broken.append(entry)
             continue
         (valid if holds else stale).append(entry)
-    dropped = _drop(stale)
     built = _build(account, valid, broken)
+    failed = 1 if broken else 0
     if built is None:
-        return _Outcome(stale=dropped, failed=len(broken))
+        return _Outcome(stale=_drop(stale), failed=failed)
     message, template, sendable = built
     committed = [False]
     day: date | None = None
     try:
         day = budget.reserve_digest_send()
         if day is None:
-            return _Outcome(stale=dropped, failed=len(broken), deferred=True)
-        _queue(account_id, sendable, message, template, committed)
+            return _Outcome(failed=failed, deferred=True)
+        dropped = _queue(account_id, sendable, stale, message, template, committed)
     except _Taken:
         _give_back(day, committed)
-        return _Outcome(stale=dropped, failed=len(broken))
+        return _Outcome(failed=failed)
     except (SoftTimeLimitExceeded, budget.BudgetUnavailable):
         _give_back(day, committed)
         raise
@@ -272,8 +284,8 @@ def _send_one(account_id: int) -> _Outcome:
             account_id,
             type(exc).__name__,
         )
-        return _Outcome(stale=dropped, failed=len(broken) + len(sendable))
-    return _Outcome(sent=1, stale=dropped, failed=len(broken))
+        return _Outcome(failed=1)
+    return _Outcome(sent=1, stale=dropped, failed=failed)
 
 
 def _give_back(day: date | None, committed: list[bool]) -> None:
@@ -336,25 +348,29 @@ def _build(
 def _queue(
     account_id: int,
     entries: list[NoticeDigestEntry],
+    stale: list[NoticeDigestEntry],
     message: EmailMultiAlternatives,
     template: str,
     committed: list[bool],
-) -> None:
-    """Queue the email and delete the entries it lists, in one
-    transaction. An entry stored again since it was read (a new revision)
-    stays for the next run. ``committed[0]`` is set as the transaction's
-    last step."""
+) -> int:
+    """Queue the email and delete the entries it lists and the stale ones,
+    in one transaction; returns how many stale entries went. An entry
+    stored again since it was read (a new revision) stays for the next
+    run. ``committed[0]`` is set as the transaction's last step."""
     pks = [entry.pk for entry in entries]
     with transaction.atomic():
         if not hold_active_account(account_id):
             raise _Taken
-        current = _lock(pks)
-        if set(current) != set(pks):
+        current = _lock(pks + [entry.pk for entry in stale])
+        if not set(pks) <= set(current):
             raise _Taken
         queue_email(message, template=template, counted=False)
         unchanged = [e.pk for e in entries if current[e.pk] == e.revision]
         NoticeDigestEntry.objects.filter(pk__in=unchanged).delete()
+        same = [e.pk for e in stale if current.get(e.pk) == e.revision]
+        dropped, _ = NoticeDigestEntry.objects.filter(pk__in=same).delete()
         committed[0] = True
+    return dropped
 
 
 def _lock(pks: list[int]) -> dict[int, int]:
@@ -370,11 +386,14 @@ def _lock(pks: list[int]) -> dict[int, int]:
 
 
 def _drop(entries: list[NoticeDigestEntry]) -> int:
-    """Delete stale or inactive Accounts' entries whose revision is still
-    the one read; returns how many went."""
+    """Delete one Account's stale entries, or an inactive Account's, whose
+    revision is still the one read; returns how many went. The Account's
+    row is locked first, as Account deletion and ``_store`` do; whether
+    it is active does not matter here."""
     if not entries:
         return 0
     with transaction.atomic():
+        hold_active_account(entries[0].account_id)
         current = _lock([entry.pk for entry in entries])
         same = [e.pk for e in entries if current.get(e.pk) == e.revision]
         deleted, _ = NoticeDigestEntry.objects.filter(pk__in=same).delete()
