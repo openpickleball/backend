@@ -288,8 +288,10 @@ def get_player_ratings(
     a stat, not a rating, refreshed every 15 minutes, and the same for
     every viewer. It is null on mixed, men's, and women's doubles, and
     whenever the player is not in the population: a rating that is not
-    established or is provisional, a player who left rankings, every
-    player aged 13 to 17, or fewer than 5 players in the rating format.
+    established or is provisional, a player not in rankings, or fewer
+    than 5 players in the rating format. A player aged 13 to 17 is not in
+    rankings, because the ranking setting is private and locked before
+    18.
     """
     viewer = read_viewer(request_account(request), code, view_as)
     player = get_by_public_code(
@@ -876,7 +878,7 @@ def get_partner_player_ratings(
     ratings: a mixed, men's, or women's doubles category stat would name the
     player's gender division. A player OPEN
     does not share with partners gets the same 404 as an unknown or
-    malformed code.
+    malformed code. A player aged 13 to 17 is shown like an adult.
     """
     player = _partner_player(code)
     if not ratings_shared_with_partners(player):
@@ -918,9 +920,7 @@ def list_partner_player_rating_history(
     demonstration rating while the engine is a demonstration package. No
     item names a match; a live update shows the change it made in `delta`. A
     player OPEN does not share with partners gets the same 404 as an unknown
-    or malformed code. That includes a player whose stored rating history
-    setting was private when it was frozen (ADR 0097): the setting can no
-    longer be changed, and the stored value still closes partner sharing.
+    or malformed code. A player aged 13 to 17 is shown like an adult.
     """
     player = _partner_player(code)
     if not rating_history_shared_with_partners(player):

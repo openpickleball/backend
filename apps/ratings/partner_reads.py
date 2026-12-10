@@ -4,11 +4,11 @@ A partner names players by OPEN Code, or by its own platform player IDs
 for one Organizer that owns or granted the application (owner's decision
 on #83). A player is shown only when
 ``apps.players.sharing.ratings_shared_with_partners`` allows it: the
-partner sharing rule (an active Account, a birth year and month, 18 or
-older) and the stored, deprecated ``rating_visibility`` at signed-in
-Accounts (frozen since ADR 0097), so a partner never sees more than a
-signed-in Account. Any other player is answered exactly like an unknown
-one.
+partner sharing rule (an active Account and a birth year and month). A
+player aged 13 to 17 is shown like an adult (ADR 0123), and the stored,
+deprecated rating visibility values are not read: every signed-in
+Account sees ratings (ADR 0097), so a partner never sees more. Any other
+player is answered exactly like an unknown one.
 
 The batch runs at most one query for the codes, one for the platform
 player IDs, and one for the ratings, whatever the number of values and
@@ -55,14 +55,12 @@ _SHARING_COLUMNS = (
     "birth_month",
     "account",
     "account__is_active",
-    "privacy__rating_visibility",
-    "privacy__rating_history_visibility",
 )
 
 
 def partner_players() -> QuerySet[Player]:
     """Players loaded with the columns the partner sharing rule reads."""
-    return Player.objects.select_related("account", "privacy").only(*_SHARING_COLUMNS)
+    return Player.objects.select_related("account").only(*_SHARING_COLUMNS)
 
 
 def acting_organizer(application: "PartnerApplication", value: str) -> Organizer | None:

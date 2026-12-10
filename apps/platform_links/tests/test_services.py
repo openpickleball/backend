@@ -36,6 +36,7 @@ from apps.platform_links import services
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.platform_links.tests.conftest import PLATFORM_ID, Setup, member_of
 from apps.players.models import Player
+from apps.players.sharing import ratings_shared_with_partners
 from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
@@ -877,7 +878,7 @@ def test_players_for_ids_skips_an_inactive_account(setup: Setup) -> None:
     )
 
 
-def test_players_for_ids_loads_account_and_privacy_in_one_query(
+def test_players_for_ids_loads_what_the_sharing_rule_reads_in_one_query(
     setup: Setup, django_assert_num_queries: Any
 ) -> None:
     _create(setup)
@@ -889,7 +890,7 @@ def test_players_for_ids_loads_account_and_privacy_in_one_query(
         )
         player = found[PLATFORM_ID]
         assert player.account.is_active
-        assert player.privacy.rating_visibility
+        assert ratings_shared_with_partners(player)
 
 
 def test_players_for_no_ids_runs_no_query(

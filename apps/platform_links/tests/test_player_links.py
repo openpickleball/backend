@@ -27,6 +27,7 @@ from apps.platform_links import services
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.platform_links.tests.conftest import PLATFORM_ID, Setup, member_of
 from apps.players.models import Player
+from apps.players.sharing import ratings_shared_with_partners
 from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
@@ -400,7 +401,7 @@ def test_players_for_ids_with_a_player_link_is_one_query(
             setup.application, setup.organizer.pk, [PLATFORM_ID, OTHER_ID]
         )
         assert found[PLATFORM_ID].account.is_active
-        assert found[PLATFORM_ID].privacy.rating_visibility
+        assert ratings_shared_with_partners(found[PLATFORM_ID])
 
 
 def test_shared_ids_show_the_player_link_for_every_organizer(setup: Setup) -> None:

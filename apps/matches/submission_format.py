@@ -60,8 +60,9 @@ match's Event; a team left out keeps the stored match's team.
 match.
 
 ``player_ref`` shows each player's ``platform_player_id`` only through
-``shared_platform_player_ids``, which leaves out players aged 13 to 17
-and players whose birth year and month were removed.
+``shared_platform_player_ids``, which leaves out players whose birth
+year and month were removed or whose Account is inactive. A player aged
+13 to 17 is shown like an adult (ADR 0123).
 
 No field carries a row id, a player's name, a birthdate, payment status,
 or an entitlement. Unknown keys are ignored, so a platform can send the
@@ -683,8 +684,9 @@ class PlayerRefOut(Schema):
     """A player in a submitted match.
 
     ``code`` is the player's OPEN Code, null when the player is hidden:
-    aged 13 to 17, with birth year and month removed, or with an inactive
-    Account (``apps.players.sharing.shared_with_partners``, #32).
+    with birth year and month removed, or with an inactive Account
+    (``apps.players.sharing.shared_with_partners``, #32). A player aged
+    13 to 17 is shown like an adult (ADR 0123).
     ``platform_player_id`` is the application's own ID for the player when
     it has the player's own link (#75) or a confirmed, unsuperseded link
     of the Event's Organizer (#82), and may be shared

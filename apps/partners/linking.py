@@ -22,10 +22,11 @@ which calls ``approve_link_request`` or ``deny_link_request``.
   Consent read and write inside the approval uses that fresh value; the
   view's precheck (``consent_covers``) does not, and is only a precheck. The Account must have a
   Player that may be shared with partners (``apps.players.sharing.
-  shared_with_partners``: 18 or older, birth year and month present,
-  Account active); otherwise ``LinkNotAllowed`` with fixed text, and the
-  request stays so the player can deny it. The platform never learns an
-  age: a refused player denies, and the platform sees ``access_denied``.
+  shared_with_partners``: birth year and month present, Account active;
+  a player aged 13 to 17 links like an adult, ADR 0123); otherwise
+  ``LinkNotAllowed`` with fixed text that names no age, and the request
+  stays so the player can deny it. The platform never learns why: a
+  refused player denies, and the platform sees ``access_denied``.
   Then the row is deleted and oauthlib issues the code from the stored
   values only (its checks of the client, redirect URI, PKCE, and linking
   scopes run again), and one ``oauth_link.authorize`` Audit Event records
@@ -111,8 +112,8 @@ MAX_STATE_LENGTH: Final = 500
 # C0 controls and DEL; a NUL cannot be stored in Postgres text at all.
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
-LINK_NOT_ALLOWED_AGE: Final = (
-    "Players under 18 cannot link an account to a partner app."
+LINK_NOT_ALLOWED_NOT_SHARED: Final = (
+    "This OPEN player profile cannot be linked to a partner app."
 )
 LINK_NOT_ALLOWED_NO_PLAYER: Final = (
     "Create your OPEN player profile before you link an account to a partner app."
@@ -366,7 +367,7 @@ def _approve(
         if player is None:
             raise LinkNotAllowed(LINK_NOT_ALLOWED_NO_PLAYER)
         if not shared_with_partners(player):
-            raise LinkNotAllowed(LINK_NOT_ALLOWED_AGE)
+            raise LinkNotAllowed(LINK_NOT_ALLOWED_NOT_SHARED)
         scopes = link.scope.split()
         if remembered and not _covers(
             account.pk, link.application_id, approved_at, scopes

@@ -14,13 +14,14 @@ Organizer is verified through ``verify_organizer()`` by a sandbox
 moderator Account, links are made and confirmed through the platform
 link services by the Organizer's admin, and matches go through
 ``record_match()``, ``dispute_match()``, and ``void_match()``, the
-paths real data takes. Four steps are test setup, not real paths, done
+paths real data takes. Three steps are test setup, not real paths, done
 with ``update_fields`` exactly as the test helpers do: the Organizer's
 trial ends at once (``end_trial_for_test``), the application is approved
 with every scope and no moderator review, as ADR 0114 decides for the
-sandbox, it stays marked ``is_sandbox`` (so it acts only in a sandbox
-deployment, ``PartnerApplication.is_approved``), and one adult's stored
-rating sharing is private, to show a partner ``found: false``.
+sandbox, and it stays marked ``is_sandbox`` (so it acts only in a sandbox
+deployment, ``PartnerApplication.is_approved``). One made-up player is
+aged 15, to show that a partner sees a player aged 13 to 17 like an
+adult (ADR 0123).
 
 ``SANDBOX_CLIENT_ID`` and ``SANDBOX_CLIENT_SECRET`` are published,
 sandbox-only values, not secrets, like ``seed_dev_data``'s
@@ -68,7 +69,7 @@ from apps.partners.scopes import SCOPE_SETS, ScopeSet
 from apps.platform_links.models import PlatformPlayerLink
 from apps.platform_links.services import confirm_link, create_link
 from apps.players.age import age_limit_date
-from apps.players.models import GenderDivision, Player, PlayerPrivacy, Visibility
+from apps.players.models import GenderDivision, Player
 from apps.players.services import create_player
 from apps.ratings.models import RatingReplay
 from apps.ratings.services import recompute_ratings
@@ -98,8 +99,7 @@ class PlayerKind(StrEnum):
     """What a seeded Player shows a partner."""
 
     SHARED = "shared"
-    UNDER_18 = "under_18"
-    NOT_SHARED = "not_shared"
+    AGED_13_TO_17 = "aged_13_to_17"
 
 
 @dataclass(frozen=True)
@@ -131,8 +131,10 @@ SANDBOX_PLAYERS: tuple[PlayerSpec, ...] = (
     PlayerSpec("sandbox-player-6", "Finley", "Demo", 38, _M),
     PlayerSpec("sandbox-player-7", "Harper", "Fixture", 45, _W),
     PlayerSpec("sandbox-player-8", "Jordan", "Seedling", 30, _M),
-    PlayerSpec("sandbox-player-9", "Quinn", "Youngfield", 15, _W, PlayerKind.UNDER_18),
-    PlayerSpec("sandbox-player-10", "Morgan", "Quietly", 36, _M, PlayerKind.NOT_SHARED),
+    PlayerSpec(
+        "sandbox-player-9", "Quinn", "Youngfield", 15, _W, PlayerKind.AGED_13_TO_17
+    ),
+    PlayerSpec("sandbox-player-10", "Morgan", "Quietly", 36, _M),
 )
 
 
@@ -272,13 +274,6 @@ def _player(spec: PlayerSpec) -> Player:
         city=CITY,
         region=REGION,
     )
-    if spec.kind == PlayerKind.NOT_SHARED:
-        # Test setup: the stored, retired rating sharing (ADR 0097) is
-        # what keeps an adult's ratings from partners (ADR 0086).
-        PlayerPrivacy.objects.filter(player=player).update(
-            rating_visibility=Visibility.PRIVATE,
-            rating_history_visibility=Visibility.PRIVATE,
-        )
     return player
 
 

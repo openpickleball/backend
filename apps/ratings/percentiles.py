@@ -12,8 +12,9 @@ rounding error.
 
 The population is ``percentile_population()``: the ranking candidates
 (``ranking_candidates()``, the one eligibility function, which reads the
-ranking setting and no age, so a player aged 13 to 17 is never in it)
-whose rating is not provisional. It has no area. A format with fewer than
+ranking setting and no age; a player aged 13 to 17 is not in it while
+that setting is locked private before 18) whose rating is not
+provisional. It has no area. A format with fewer than
 ``PERCENTILE_MINIMUM_POPULATION`` players stores no percentile.
 
 ``RatingPercentile`` rows are written only here:
