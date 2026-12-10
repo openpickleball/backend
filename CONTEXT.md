@@ -5,7 +5,7 @@ The shared vocabulary for this repository. Use these terms in models, endpoints,
 ## People and accounts
 
 **Player**:
-A person who plays matches and has ratings. Every Player is created by one Account and belongs to it. Deleting the Account keeps a Player that played, with its OPEN Code and Matches and its personal data cleared, and no new Match can name it (ADR 0048). Once Ratings are published, the display name of a Player whose Account is active is always visible to every signed-in Account. So are their current Ratings, rating history, and confirmed matches, players aged 13 to 17 included, with the Category Stats only while the gender division setting shows the division (ADR 0097, ADR 0103). Authenticated partner applications see them too, except for players aged 13 to 17 (ADR 0009). There are no unclaimed Player records, and no Submission creates a Player (ADR 0002). Engine: `Player`. Backend: `players.Player`.
+A person who plays matches and has ratings. Every Player is created by one Account and belongs to it. Deleting the Account keeps a Player that played, with its OPEN Code and Matches and its personal data cleared, and no new Match can name it (ADR 0048). Once Ratings are published, the display name of a Player whose Account is active is always visible to every signed-in Account. So are their current Ratings, rating history, and confirmed matches, players aged 13 to 17 included, with the Category Stats only while the gender division setting shows the division (ADR 0097, ADR 0103). Authenticated partner applications see them too, for players aged 13 to 17 as for adults (ADR 0123). There are no unclaimed Player records, and no Submission creates a Player (ADR 0002). Engine: `Player`. Backend: `players.Player`.
 _Avoid_: user, member, athlete.
 
 **Account**:
@@ -13,7 +13,7 @@ A registered OPEN login. An Account creates its own Player, and has at most one.
 _Avoid_: profile (a profile is the view of a Player that others see behind authentication).
 
 **Display Name**:
-The name a Player shows to others. As ADR 0002 sets out, once Ratings are published, the Display Name of a Player whose Account is active is visible to every signed-in Account. Partners see it too, except for players aged 13 to 17 (ADR 0009). While a Player's Account is inactive, match responses show "Private player" in place of the Display Name and OPEN Code (ADR 0015). Signed-in Accounts can find a Player whose Account is active by the start of a word in their Display Name, before Ratings are published too, unless the player left search with its Privacy Setting; a player aged 13 to 17 starts out of search and cannot join it before 18 (ADR 0018).
+The name a Player shows to others. As ADR 0002 sets out, once Ratings are published, the Display Name of a Player whose Account is active is visible to every signed-in Account. Partners may see it too, for players aged 13 to 17 as for adults (ADR 0123). While a Player's Account is inactive, match responses show "Private player" in place of the Display Name and OPEN Code (ADR 0015). Signed-in Accounts can find a Player whose Account is active by the start of a word in their Display Name, before Ratings are published too, unless the player left search with its Privacy Setting; a player aged 13 to 17 starts out of search and cannot join it before 18 (ADR 0018).
 _Avoid_: username, nickname.
 
 **First and Last Name**:
@@ -216,7 +216,7 @@ A list of the established current Ratings in one Official Rating (`singles` or `
 _Avoid_: leaderboard, ladder, standings.
 
 **Percentile**:
-The share of the other players in an Official Rating's Ranking population whose current Rating is lower, a whole number from 0 to 100 (ADR 0109). The population is the players who could appear in that Ranking, with no area, whose Rating is not provisional, and it needs at least 5 players. A player outside it (a player who left Rankings, every player aged 13 to 17, a Rating that is not established or is provisional) has none, and no Category Stat has one. It is a stat, not a Rating: it counts the engine's stored values and computes nothing, and it never shows a rank or a position. Backend: `ratings.RatingPercentile`, `apps.ratings.percentiles`, `percentile` in the rating lookup.
+The share of the other players in an Official Rating's Ranking population whose current Rating is lower, a whole number from 0 to 100 (ADR 0109). The population is the players who could appear in that Ranking, with no area, whose Rating is not provisional, and it needs at least 5 players. A player outside it (a player not in Rankings, which includes every player aged 13 to 17 while the ranking setting is locked before 18, or a Rating that is not established or is provisional) has none, and no Category Stat has one. It is a stat, not a Rating: it counts the engine's stored values and computes nothing, and it never shows a rank or a position. Backend: `ratings.RatingPercentile`, `apps.ratings.percentiles`, `percentile` in the rating lookup.
 _Avoid_: rank, position, standing.
 
 **Seed**:

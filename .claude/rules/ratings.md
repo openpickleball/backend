@@ -27,7 +27,7 @@ ADR 0025 records these decisions. Rating changes are a security-sensitive area (
 
 ADR 0086 (#83) records these decisions.
 
-- The partner rating reads (see API) show a player only through `apps.players.sharing.ratings_shared_with_partners` (history: `rating_history_shared_with_partners`), so a partner never sees more than a signed-in Account and no answer changes on a birthday. They return only `SHARED_KEYS` formats, filtered in SQL, through `rating_out(state, own=False)`, and partner history items (`PartnerRatingHistoryItemOut`) carry no match. The batch (`apps/ratings/partner_reads.py`) runs its ratings query even when no player is shown, so its query count never tells a partner whether a player was found. Peak ratings are not shared with partners until ADR 0079 lands.
+- The partner rating reads (see API) show a player only through `apps.players.sharing.ratings_shared_with_partners` (history: `rating_history_shared_with_partners`), the partner sharing rule alone (ADR 0123: a player aged 13 to 17 like an adult, no stored rating visibility read), so a partner never sees more than a signed-in Account and no answer changes on an 18th birthday. They return only `SHARED_KEYS` formats, filtered in SQL, through `rating_out(state, own=False)`, and partner history items (`PartnerRatingHistoryItemOut`) carry no match. The batch (`apps/ratings/partner_reads.py`) runs its ratings query even when no player is shown, so its query count never tells a partner whether a player was found. Peak ratings are not shared with partners until ADR 0079 lands.
 
 ### Rankings
 

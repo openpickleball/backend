@@ -40,10 +40,7 @@ It prints:
 
 The credentials and platform player IDs are fixed. OPEN Codes are random, so they change after a reset: always use the codes setup printed.
 
-Two players show what a partner must handle:
-
-- `sandbox-player-9` is under 18. Partners never see players under 18, so reads of this player by OPEN Code (`/api/v1/partner/players/<code>/ratings` and `/rating-history`) answer 404, and a ratings lookup answers `found: false`.
-- `sandbox-player-10` is an adult whose ratings are not shared with partners. A ratings lookup answers `found: false` for this player.
+`sandbox-player-9` is a made-up player aged 15. Partners see a player aged 13 to 17 like an adult: the OPEN Code, the ratings, and your own platform player ID. To see `found: false` in a ratings lookup, send a platform player ID that no player is linked to, such as `sandbox-player-unlinked`.
 
 A ratings lookup by platform player ID also needs the Organizer's OPEN Code, for example `/api/v1/partner/ratings?organizer=<Organizer code>&platform_player_id=sandbox-player-1`. Without `organizer` it answers 422.
 

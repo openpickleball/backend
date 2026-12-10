@@ -14,6 +14,7 @@
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: no ranking lists men's or women's doubles any more, so no ranking shows gender divisions in bulk; `division_ranking_visibility` is deprecated)
 - Amended by: [ADR 0107](0107-profile-pictures-behind-a-setting.md) (#169: a player's profile picture is an identifying personal data field, shown to signed-in Accounts behind `picture_visibility`, never to partners, and never uploaded before 18)
 - Amended by: [ADR 0119](0119-no-derived-legal-name.md) (no legal name, stored or derived: the first and last name serve identity checks and Organizer verification, and only the player and the audited reveal see them)
+- Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: players aged 13 to 17 are shared with partners like adults, outside their privacy settings; a Player under 13 or with a removed birth year and month still is not)
 
 ## Context
 
