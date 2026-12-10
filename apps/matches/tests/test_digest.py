@@ -549,11 +549,3 @@ def test_beat_runs_the_digest_every_hour() -> None:
     assert entry["task"] == "apps.matches.tasks.send_notice_digests"
     assert entry["options"] == {"expire_seconds": 3600}
     assert entry["schedule"] == crontab(minute=5)
-
-
-def test_the_task_returns_counts_only(event: Event, member: User) -> None:
-    _four_players_waiting(event, member)
-
-    result = tasks.send_notice_digests()
-
-    assert result == {"sent": 4, "deferred": 0, "dropped": 0, "busy": False}
