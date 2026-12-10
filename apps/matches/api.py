@@ -120,6 +120,11 @@ unknown-code 404, an Organizer in its trial or a trial match the 409
 ``organizer_trial``, and a change more than 30 days after the Event's end
 date the 409 ``change_window_closed``. The member's own Player on the
 added match is a 403. The services check the rule again under the locks.
+The add, the correction, and the void also need a recent two-factor step:
+each calls ``config.auth.require_step_up`` right after
+``request_account`` and before any lookup, as ``create_results_file``
+does, so an old step gets the 403 ``reauthentication_required`` for every
+well-formed code. The list does not.
 
 A Partner Application's match operations are on ``partner_router``,
 mounted at /api/v1/partner/ (#32), each with ``PartnerAuth`` and
@@ -1118,18 +1123,39 @@ TRIAL_MESSAGE = (
 )
 WINDOW_MESSAGE = "The Event ended more than 30 days ago, so its matches cannot change."
 
+# The step-up 403 the three Organizer match changes share (#566), as
+# create_results_file answers it.
+_STEP_UP_403 = (
+    "Code `reauthentication_required` when the session's latest two-factor "
+    "step (any sign-in step, without two-factor authentication) is older "
+    "than a few minutes: confirm through `auth/2fa/reauthenticate` or "
+    "`auth/webauthn/reauthenticate` (or `auth/reauthenticate` without "
+    "two-factor authentication), then retry. It comes before any lookup, "
+    "so an unknown code gets it too."
+)
+_ORGANIZER_STEP_UP_OPENAPI = {
+    "responses": {
+        403: {
+            "description": (
+                f"{_STEP_UP_403} Also a signed-in browser session request "
+                "without a valid CSRF token. A caller who may not change "
+                "this match gets 404, as for an unknown code."
+            )
+        }
+    }
+}
 _ORGANIZER_CHANGE_OPENAPI = conflict_responses(
     ConflictCode.ORGANIZER_TRIAL,
     ConflictCode.CHANGE_WINDOW_CLOSED,
     ConflictCode.CONFLICT,
     ConflictCode.DUPLICATE_MATCH,
-    extra=_CHANGE_OPENAPI,
+    extra=_ORGANIZER_STEP_UP_OPENAPI,
 )
 _ORGANIZER_VOID_OPENAPI = conflict_responses(
     ConflictCode.ORGANIZER_TRIAL,
     ConflictCode.CHANGE_WINDOW_CLOSED,
     ConflictCode.CONFLICT,
-    extra=_CHANGE_OPENAPI,
+    extra=_ORGANIZER_STEP_UP_OPENAPI,
 )
 
 
@@ -1204,12 +1230,12 @@ def list_event_matches(request: HttpRequest, code: EventCode) -> QuerySet[Match]
             "responses": {
                 403: {
                     "description": (
-                        "Code `forbidden` when your own player is on either "
-                        "team: an organizer does not add its member's own "
-                        "result. Also a signed-in browser session request "
-                        "without a valid CSRF token. A caller who may not "
-                        "manage the Event's matches gets 404, as for an "
-                        "unknown Event."
+                        f"{_STEP_UP_403} Code `forbidden` when your own "
+                        "player is on either team: an organizer does not add "
+                        "its member's own result. Also a signed-in browser "
+                        "session request without a valid CSRF token. A "
+                        "caller who may not manage the Event's matches gets "
+                        "404, as for an unknown Event."
                     )
                 }
             }
@@ -1227,13 +1253,18 @@ def create_event_match(
     is create_match's; the date must be within the Event's dates. Its
     players get the recorded match notice and can dispute it. The answer
     is 201 with the new match, or 200 when it repeats a pending match of
-    the Event exactly, which it then confirms. Refusals: 404 for anyone
-    else or an unknown Event; 409 organizer_trial during the trial; 409
+    the Event exactly, which it then confirms. Refusals: 403
+    reauthentication_required when the session's latest two-factor step
+    is older than a few minutes, before any lookup: confirm through
+    auth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404
+    for anyone else or an unknown Event; 409 organizer_trial during the trial; 409
     change_window_closed after the 30 days; 403 when your own player is
     on either team; 409 duplicate_match for a match already recorded;
     422 for a body problem.
     """
     account = request_account(request)
+    # Before the Event lookup, so every well-formed code gets one answer.
+    require_step_up(request)
     event = _managed_event(account, code)
     _check_organizer_change(account, event_id=event.pk)
     own_code = (
@@ -1300,12 +1331,17 @@ def correct_event_match(
     it; a player of the match the correction leaves out, whose account
     is active, gets the void notice instead: an email and an in-app
     notification, and a push where the player turned it on. Refusals:
-    404 for anyone else, a match with no Event, or an unknown code; 409
-    organizer_trial; 409 change_window_closed; 409 conflict for a voided
-    match; 409 duplicate_match when the correction repeats another
+    403
+    reauthentication_required when the session's latest two-factor step
+    is older than a few minutes, before any lookup: confirm through
+    auth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404 for anyone else, a match with no Event, or an
+    unknown code; 409 organizer_trial; 409 change_window_closed; 409
+    conflict for a voided match; 409 duplicate_match when the correction repeats another
     match; 422 for a body problem or a missing reason.
     """
     account = request_account(request)
+    # Before the match lookup, so every well-formed code gets one answer.
+    require_step_up(request)
     match = get_by_public_code(Match.objects.all(), code)
     _check_organizer_change(account, match=match)
     if match.status == MatchStatus.VOIDED:
@@ -1336,12 +1372,17 @@ def void_event_match(
     reason is required and is kept in the match's audit log, which cannot
     be erased, so do not name a player in it. Each player whose account
     is active gets the void notice: an email and an in-app notification,
-    and a push where the player turned it on. Refusals: 404 for anyone
-    else, a match with no Event, or an unknown code; 409
+    and a push where the player turned it on. Refusals: 403
+    reauthentication_required when the session's latest two-factor step
+    is older than a few minutes, before any lookup: confirm through
+    auth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404
+    for anyone else, a match with no Event, or an unknown code; 409
     organizer_trial; 409 change_window_closed; 409 conflict for a voided
     match; 422 for a missing or bad reason.
     """
     account = request_account(request)
+    # Before the match lookup, so every well-formed code gets one answer.
+    require_step_up(request)
     match = get_by_public_code(Match.objects.all(), code)
     _check_organizer_change(account, match=match)
     try:

@@ -8,14 +8,17 @@ the same 404 as an unknown code. Made-up data only.
 """
 
 from datetime import date, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from allauth.account.internal.flows.login import record_authentication
 from django.contrib.auth.models import Permission
 from django.core import mail
 from django.test import Client
 from django.utils import timezone
 
+from apps.accounts.mfa import has_mfa
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
@@ -49,8 +52,19 @@ UNKNOWN_EVENT = "E-0000-0000-0000"
 
 
 def signed_in(account: Any) -> Client:
+    """A client signed in as ``account`` with a recent sign-in step, as a
+    real login leaves: ``force_login`` records the MFA step for an
+    Account with MFA, and this records the password step for one
+    without, so the step-up (#566) passes and the refusal under test is
+    the one answered."""
     client = Client()
     client.force_login(account)
+    if not has_mfa(account):
+        session = client.session
+        record_authentication(
+            SimpleNamespace(session=session), account, "password", email=account.email
+        )
+        session.save()
     return client
 
 
