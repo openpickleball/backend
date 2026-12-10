@@ -71,11 +71,13 @@ from apps.matches.emails import (
     render_void_notice,
 )
 from apps.matches.models import (
+    MatchConfirmation,
     MatchParticipant,
     MatchStatus,
     NoticeDigestEntry,
     NoticeKind,
 )
+from apps.matches.notices import _side_vouched
 from apps.matches.permissions import participant_player, settles_dispute, vouch_level
 from apps.players.models import Player
 
@@ -153,15 +155,36 @@ def _run() -> DigestRun:
     sent = stale = inactive = failed = deferred = 0
     try:
         for index, account_id in enumerate(account_ids):
-            outcome = _send_one(account_id)
+            try:
+                outcome = _send_one(account_id)
+            except SoftTimeLimitExceeded:
+                raise
+            except budget.BudgetUnavailable:
+                # The budget logged the cache error. Not a deferral for the
+                # budget, so the once-a-day deferral note stays unused.
+                deferred = len(account_ids) - index
+                break
+            # The broad catch is safe: whatever failed for this Account
+            # (a database error reading or dropping its entries) rolled
+            # back, its entries stay, and the run goes on to the next
+            # Account. Only the class is logged, since an error's text can
+            # quote an address.
+            except Exception as exc:
+                logger.warning(
+                    "Could not send the notice digest for account %s (%s).",
+                    account_id,
+                    type(exc).__name__,
+                )
+                failed += 1
+                continue
             stale += outcome.stale
             inactive += outcome.inactive
+            failed += outcome.failed
             if outcome.deferred:
                 deferred = len(account_ids) - index
                 budget.note_deferred(deferred)
                 break
             sent += outcome.sent
-            failed += outcome.failed
     finally:
         # Every dropped entry is counted and logged, with counts only.
         if stale or inactive:
@@ -194,9 +217,10 @@ def _send_one(account_id: int) -> _Outcome:
     """Send one Account's digest, or drop or leave its entries.
 
     Only an inactive Account's entries and stale ones (the notice no
-    longer holds) are dropped. When checking or building the email fails,
-    the stale entries found so far are dropped and the rest stay for the
-    next run.
+    longer holds) are dropped, and only while their revision is the one
+    read here. An entry that cannot be checked or built is logged by row
+    id and class and stays for the next run; the rest still go out.
+    Raises ``budget.BudgetUnavailable`` when the budget cannot be read.
     """
     entries = list(
         NoticeDigestEntry.objects.filter(account_id=account_id)
@@ -207,73 +231,153 @@ def _send_one(account_id: int) -> _Outcome:
     if account is None or not account.is_active:
         return _Outcome(inactive=_drop(entries))
     stale: list[NoticeDigestEntry] = []
+    valid: list[NoticeDigestEntry] = []
+    broken: list[NoticeDigestEntry] = []
+    for entry in entries:
+        try:
+            holds = _still_true(entry, account)
+        except SoftTimeLimitExceeded:
+            raise
+        # The broad catch is safe: nothing was written, and the entry
+        # stays for the next run.
+        except Exception as exc:
+            _entry_failed(account_id, entry, exc)
+            broken.append(entry)
+            continue
+        (valid if holds else stale).append(entry)
+    dropped = _drop(stale)
+    built = _build(account, valid, broken)
+    if built is None:
+        return _Outcome(stale=dropped, failed=len(broken))
+    message, template, sendable = built
+    committed = [False]
+    day: date | None = None
     try:
-        valid: list[NoticeDigestEntry] = []
-        for entry in entries:
-            (valid if _still_true(entry, account) else stale).append(entry)
-        if not valid:
-            return _Outcome(stale=_drop(stale))
-        message, template = _render(account, valid)
-    except SoftTimeLimitExceeded:
-        raise
-    # The broad catch is safe: nothing was written, the entries that may
-    # still be sent stay for the next run, and one Account's failure never
-    # stops the others. Only the class is logged, since an error's text
-    # can quote an address.
-    except Exception as exc:
-        logger.warning(
-            "Could not build the notice digest for account %s (%s).",
-            account_id,
-            type(exc).__name__,
-        )
-        return _Outcome(stale=_drop(stale), failed=1)
-    if not budget.reserve_digest_send():
-        return _Outcome(deferred=True)
-    try:
-        _queue(account_id, [entry.pk for entry in entries], message, template)
+        day = budget.reserve_digest_send()
+        if day is None:
+            return _Outcome(stale=dropped, failed=len(broken), deferred=True)
+        _queue(account_id, sendable, message, template, committed)
     except _Taken:
-        budget.release_digest_send()
-        return _Outcome()
-    except SoftTimeLimitExceeded:
-        budget.release_digest_send()
+        _give_back(day, committed)
+        return _Outcome(stale=dropped, failed=len(broken))
+    except (SoftTimeLimitExceeded, budget.BudgetUnavailable):
+        _give_back(day, committed)
         raise
     # The broad catch is safe for the same reasons: the transaction rolled
     # back and every entry stays.
     except Exception as exc:
-        budget.release_digest_send()
+        _give_back(day, committed)
         logger.warning(
             "Could not send the notice digest for account %s (%s).",
             account_id,
             type(exc).__name__,
         )
-        return _Outcome(failed=1)
-    return _Outcome(sent=1, stale=len(stale))
+        return _Outcome(stale=dropped, failed=len(broken) + len(sendable))
+    return _Outcome(sent=1, stale=dropped, failed=len(broken))
+
+
+def _give_back(day: date | None, committed: list[bool]) -> None:
+    """Give back a reservation whose email was not queued. Once the queue
+    transaction committed, the send counts and is kept."""
+    if day is not None and not committed[0]:
+        budget.release_digest_send(day)
+
+
+def _entry_failed(account_id: int, entry: NoticeDigestEntry, exc: Exception) -> None:
+    logger.warning(
+        "Could not build the notice digest for account %s, entry %s (%s).",
+        account_id,
+        entry.pk,
+        type(exc).__name__,
+    )
+
+
+def _build(
+    account: "_User", valid: list[NoticeDigestEntry], broken: list[NoticeDigestEntry]
+) -> tuple[EmailMultiAlternatives, str, list[NoticeDigestEntry]] | None:
+    """The email for the valid entries, its template, and the entries it
+    lists; None when none can be built. When the whole email fails, each
+    entry is tried alone, and only the ones that fail alone are left out
+    (added to ``broken``, and logged)."""
+    if not valid:
+        return None
+    try:
+        message, template = _render(account, valid)
+    except SoftTimeLimitExceeded:
+        raise
+    # The broad catch is safe: rendering writes nothing.
+    except Exception:
+        good = []
+        for entry in valid:
+            try:
+                _render(account, [entry])
+            except SoftTimeLimitExceeded:
+                raise
+            except Exception as exc:
+                _entry_failed(account.pk, entry, exc)
+                broken.append(entry)
+            else:
+                good.append(entry)
+        if not good:
+            return None
+        try:
+            message, template = _render(account, good)
+        except SoftTimeLimitExceeded:
+            raise
+        except Exception as exc:
+            for entry in good:
+                _entry_failed(account.pk, entry, exc)
+            broken.extend(good)
+            return None
+        valid = good
+    return message, template, valid
 
 
 def _queue(
-    account_id: int, pks: list[int], message: EmailMultiAlternatives, template: str
+    account_id: int,
+    entries: list[NoticeDigestEntry],
+    message: EmailMultiAlternatives,
+    template: str,
+    committed: list[bool],
 ) -> None:
+    """Queue the email and delete the entries it lists, in one
+    transaction. An entry stored again since it was read (a new revision)
+    stays for the next run. ``committed[0]`` is set as the transaction's
+    last step."""
+    pks = [entry.pk for entry in entries]
     with transaction.atomic():
         if not hold_active_account(account_id):
             raise _Taken
-        locked = set(
-            NoticeDigestEntry.objects.select_for_update()
-            .filter(pk__in=pks)
-            .values_list("pk", flat=True)
-        )
-        if locked != set(pks):
+        current = _lock(pks)
+        if set(current) != set(pks):
             raise _Taken
         queue_email(message, template=template, counted=False)
-        NoticeDigestEntry.objects.filter(pk__in=pks).delete()
+        unchanged = [e.pk for e in entries if current[e.pk] == e.revision]
+        NoticeDigestEntry.objects.filter(pk__in=unchanged).delete()
+        committed[0] = True
+
+
+def _lock(pks: list[int]) -> dict[int, int]:
+    """Lock the entries in row id order, as ``notices._store`` does, and
+    return each one's revision."""
+    locked = (
+        NoticeDigestEntry.objects.select_for_update()
+        .filter(pk__in=pks)
+        .order_by("pk")
+        .only("pk", "revision")
+    )
+    return {entry.pk: entry.revision for entry in locked}
 
 
 def _drop(entries: list[NoticeDigestEntry]) -> int:
-    """Delete stale or inactive Accounts' entries; returns how many went."""
+    """Delete stale or inactive Accounts' entries whose revision is still
+    the one read; returns how many went."""
     if not entries:
         return 0
-    deleted, _ = NoticeDigestEntry.objects.filter(
-        pk__in=[entry.pk for entry in entries]
-    ).delete()
+    with transaction.atomic():
+        current = _lock([entry.pk for entry in entries])
+        same = [e.pk for e in entries if current.get(e.pk) == e.revision]
+        deleted, _ = NoticeDigestEntry.objects.filter(pk__in=same).delete()
     return deleted
 
 
@@ -289,21 +393,24 @@ def _dispute_ends_on(entry: NoticeDigestEntry) -> date | None:
 
 def _disputer_team(entry: NoticeDigestEntry) -> str | None:
     """The team of the player who opened the match's current dispute, the
-    team ``send_dispute_notices`` leaves out; with no opening row (rows
-    written outside the services), the first open dispute's team."""
+    team ``send_dispute_notices`` leaves out, also after that player
+    withdrew; with no opening row (rows written outside the services), the
+    first open dispute's team."""
     from apps.matches.workflow import _dispute_period
 
     period = _dispute_period(entry.match)
-    opening = next(
-        (row for row in period.open_disputes if row.pk == period.opening_pk),
-        period.open_disputes[0] if period.open_disputes else None,
-    )
-    if opening is None:
+    if period.opening_pk is not None:
+        player_id = (
+            MatchConfirmation.objects.filter(pk=period.opening_pk)
+            .values_list("player_id", flat=True)
+            .get()
+        )
+    elif period.open_disputes:
+        player_id = period.open_disputes[0].player_id
+    else:
         return None
     team: str = (
-        MatchParticipant.objects.filter(
-            match_id=entry.match_id, player_id=opening.player_id
-        )
+        MatchParticipant.objects.filter(match_id=entry.match_id, player_id=player_id)
         .values_list("team", flat=True)
         .get()
     )
@@ -313,15 +420,19 @@ def _disputer_team(entry: NoticeDigestEntry) -> str | None:
 def _still_true(entry: NoticeDigestEntry, account: "_User") -> bool:
     """True while the notice still holds, by the rule that made it."""
     # workflow imports notices, which this module's callers import.
-    from apps.matches.workflow import _open_holds_of
+    from apps.matches.workflow import _open_holds_of, awaiting_confirmation
 
     match = entry.match
     match entry.kind:
         case NoticeKind.MATCH_CONFIRMATION_REQUESTED:
+            # As awaiting_confirmation: no player on the recipient's team
+            # has confirmed it yet.
+            player = participant_player(account, match)
             return (
                 match.status == MatchStatus.PENDING
                 and match.organizer_trial
-                and participant_player(account, match) is not None
+                and player is not None
+                and awaiting_confirmation(player).filter(pk=match.pk).exists()
             )
         case NoticeKind.MATCH_RECORDED:
             return (
@@ -344,10 +455,16 @@ def _still_true(entry: NoticeDigestEntry, account: "_User") -> bool:
                 )
             return settles_dispute(account, match)
         case NoticeKind.MATCH_HELD:
+            # As the hold notice: the recipient's side still has an open
+            # hold on the match to vouch on.
+            holds = list(_open_holds_of(match))
             return (
                 match.status != MatchStatus.VOIDED
-                and _open_holds_of(match).exists()
+                and bool(holds)
                 and vouch_level(account, match) is not None
+                and not all(
+                    _side_vouched(flag, match, entry.team or None) for flag in holds
+                )
             )
         case NoticeKind.MATCH_VOIDED:
             return (

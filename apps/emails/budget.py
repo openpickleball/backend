@@ -20,8 +20,9 @@ A warning is logged once a day when the count first reaches
 the budget. Log lines hold counts and error classes only.
 
 A cache error never stops an email: ``count_send`` logs it by class and
-returns None. ``reserve_digest_send`` refuses on a cache error, so a
-digest waits rather than goes out uncounted.
+returns None. ``reserve_digest_send`` raises ``BudgetUnavailable`` on a
+cache error, so a digest waits rather than goes out uncounted; the
+digest task logs that apart from a budget deferral.
 """
 
 import logging
@@ -65,50 +66,73 @@ def _incr(day: date) -> int:
     return int(cache.incr(key))
 
 
+class BudgetUnavailable(Exception):
+    """The send budget could not be read or changed (a cache error). The
+    digest waits; this is not a budget deferral."""
+
+
 def count_send() -> int | None:
     """Count one email toward today's budget and return the day's count.
 
     Never raises: a cache error is logged by class and gives None, and the
-    email goes out anyway.
+    email goes out anyway. A failed warning never fails the count.
     """
     day = _today()
     try:
         value = _incr(day)
-        _warn(value, day)
     except _CACHE_ERRORS as exc:
         logger.warning("Could not count an email send (%s).", type(exc).__name__)
         return None
+    _warn(value, day)
     return value
 
 
-def reserve_digest_send() -> bool:
-    """Reserve one send for a digest. False when the day's digest share is
-    used, or on a cache error; the digest then waits.
+def reserve_digest_send() -> date | None:
+    """Reserve one send for a digest and return the UTC day it counts on,
+    to give back with ``release_digest_send``. None when the day's digest
+    share is used; the digest then waits for the next day.
 
     The share is ``EMAIL_DAILY_BUDGET`` less ``EMAIL_DIGEST_RESERVE``. A
     refused reservation is given back at once, so the count holds only
-    sends.
+    sends. Raises ``BudgetUnavailable`` on a cache error, after giving back
+    a count it already made, so a digest never goes out uncounted. A failed
+    warning never refuses a reservation.
     """
     day = _today()
     limit = settings.EMAIL_DAILY_BUDGET - settings.EMAIL_DIGEST_RESERVE
+    key = counter_key(day)
+    counted = False
     try:
-        value = _incr(day)
-        if value > limit:
-            cache.decr(counter_key(day))
-            return False
-        _warn(value, day)
+        cache.add(key, 0, COUNTER_TTL_SECONDS)
+        counted = True
+        value = int(cache.incr(key))
     except _CACHE_ERRORS as exc:
         logger.warning("Could not reserve a digest send (%s).", type(exc).__name__)
-        return False
-    return True
+        if counted:
+            # The incr may have counted before the error: give it back, so
+            # the count never holds a send that did not happen.
+            _give_back(day)
+        raise BudgetUnavailable from None
+    if value > limit:
+        _give_back(day)
+        return None
+    _warn(value, day)
+    return day
 
 
-def release_digest_send() -> None:
-    """Give back a reservation whose digest was not queued. Never raises."""
+def _give_back(day: date) -> None:
     try:
-        cache.decr(counter_key(_today()))
+        cache.decr(counter_key(day))
     except _CACHE_ERRORS as exc:
         logger.warning("Could not release a digest send (%s).", type(exc).__name__)
+
+
+def release_digest_send(day: date) -> None:
+    """Give back a reservation whose digest was not queued, on the day it
+    was reserved (``reserve_digest_send``'s value), so a reservation made
+    before midnight UTC and released after it leaves the new day alone.
+    Never raises."""
+    _give_back(day)
 
 
 def used_today() -> int | None:
@@ -139,7 +163,17 @@ def note_deferred(waiting_accounts: int) -> None:
 
 
 def _warn(value: int, day: date) -> None:
-    """Log each warning the count ``value`` passed, once a UTC day."""
+    """Log each warning the count ``value`` passed, once a UTC day. Never
+    raises: a cache error is logged by class."""
+    try:
+        _warn_once(value, day)
+    except _CACHE_ERRORS as exc:
+        logger.warning(
+            "Could not check the email budget warnings (%s).", type(exc).__name__
+        )
+
+
+def _warn_once(value: int, day: date) -> None:
     total = settings.EMAIL_DAILY_BUDGET
     threshold = math.ceil(total * settings.EMAIL_BUDGET_WARNING_PERCENT / 100)
     if value >= threshold and cache.add(

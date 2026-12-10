@@ -113,6 +113,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import F
 from kombu.exceptions import OperationalError
 
 from apps.accounts.locks import hold_active_account
@@ -298,29 +299,46 @@ def _store(notice: _Notice) -> bool:
     False when the Account is no longer active.
 
     Under the Account's share lock (the lock order of Account deletion,
-    which deletes the entries). A notice already waiting is kept once; a
-    hold keeps the later of its end dates.
+    which deletes the entries), then the rows already waiting, locked in
+    row id order in one statement, as the digest locks them. A notice
+    already waiting is kept once, with its revision raised, so a digest
+    run that read the row before leaves it for the next run; a hold keeps
+    the later of its end dates.
     """
     with transaction.atomic():
         if not hold_active_account(notice.account.pk):
             return False
-        entries = NoticeDigestEntry.objects.select_for_update()
-        for match in notice.matches:
-            entry, created = entries.get_or_create(
+        match_ids = [match.pk for match in notice.matches]
+        waiting = {
+            entry.match_id: entry
+            for entry in NoticeDigestEntry.objects.select_for_update()
+            .filter(
                 account_id=notice.account.pk,
                 kind=notice.kind,
-                match_id=match.pk,
-                defaults={
-                    "team": notice.teams.get(match.pk, ""),
-                    "ends_on": notice.ends_on,
-                },
+                match_id__in=match_ids,
             )
-            later = notice.ends_on is not None and (
+            .order_by("pk")
+        }
+        for match_id in match_ids:
+            entry = waiting.get(match_id)
+            if entry is None:
+                entry, created = NoticeDigestEntry.objects.get_or_create(
+                    account_id=notice.account.pk,
+                    kind=notice.kind,
+                    match_id=match_id,
+                    defaults={
+                        "team": notice.teams.get(match_id, ""),
+                        "ends_on": notice.ends_on,
+                    },
+                )
+                if created:
+                    continue
+            if notice.ends_on is not None and (
                 entry.ends_on is None or notice.ends_on > entry.ends_on
-            )
-            if not created and later:
+            ):
                 entry.ends_on = notice.ends_on
-                entry.save(update_fields=["ends_on"])
+            entry.revision = F("revision") + 1
+            entry.save(update_fields=["ends_on", "revision"])
     return True
 
 

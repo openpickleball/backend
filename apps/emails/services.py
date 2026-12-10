@@ -74,9 +74,12 @@ def queue_email(
         row_id = row.pk
 
         def enqueue_send() -> None:
-            if counted:
-                budget.count_send()
-            _enqueue(row_id)
+            # Send first: counting must never delay or stop an email.
+            try:
+                _enqueue(row_id)
+            finally:
+                if counted:
+                    budget.count_send()
 
         transaction.on_commit(enqueue_send, robust=True)
     return row

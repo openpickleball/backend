@@ -1684,6 +1684,10 @@ class NoticeDigestEntry(models.Model):
     # worked out again at send time.
     ends_on = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    # Raised each time the notice is stored again on this row. The digest
+    # deletes a row only when its revision is still the one it read, so a
+    # notice stored during a run waits for the next one.
+    revision = models.PositiveIntegerField(default=0)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
