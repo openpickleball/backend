@@ -30,7 +30,20 @@ from apps.matches.workflow import dispute_match
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [
+    pytest.mark.django_db,
+    # The confirm POST queues the bulk void task on commit (#542).
+    pytest.mark.usefixtures("commit_after_each_request"),
+]
+
+
+def _bulk_counts() -> dict[str, object]:
+    """The counts of the one ``match.bulk_void`` event (#542)."""
+    [bulk] = AuditEvent.objects.filter(action=AuditAction.MATCH_BULK_VOID)
+    after = bulk.after
+    assert isinstance(after, dict)
+    return {key: after[key] for key in ("voided", "skipped", "refused")}
+
 
 REASON = "Made-up moderator reason."
 PLAYED_ON = date(2026, 2, 14)
@@ -129,9 +142,9 @@ def test_a_match_they_played_in_is_refused(
 
     messages = _run(client, action, other)
 
-    assert [str(m) for m in messages] == [
-        "1 match(es) voided, 0 already voided, 1 refused."
-    ]
+    assert len(messages) == 1
+    assert "is queued" in str(messages[0])
+    assert _bulk_counts() == {"voided": 1, "skipped": 0, "refused": 1}
     for wording in OTHER_RULES:
         assert wording not in str(messages[0])
     assert _status(own) == status
@@ -153,8 +166,8 @@ def test_a_moderator_who_did_not_play_voids_every_match(
 
     messages = _run(client, action, own)
 
-    assert [str(m) for m in messages] == [
-        "2 match(es) voided, 0 already voided, 0 refused."
-    ]
+    assert len(messages) == 1
+    assert "is queued" in str(messages[0])
+    assert _bulk_counts() == {"voided": 2, "skipped": 0, "refused": 0}
     assert _status(own) == MatchStatus.VOIDED
     assert _status(other) == MatchStatus.VOIDED

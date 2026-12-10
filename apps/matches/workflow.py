@@ -66,6 +66,10 @@ States and transitions:
   ``match.bulk_void`` Audit Event for the run.
 - ``void_submitter_matches``: the same for every match one submitter (an
   Account or a Partner Application) recorded on or after a date.
+  Each run is a stored ``BulkVoidRun`` (#542, ADR 0125):
+  ``start_submission_batch_void`` and ``start_submitter_void`` check and
+  store it, and ``run_bulk_void`` voids its matches, resuming where it
+  stopped. The match admin queues ``apps.matches.tasks.run_bulk_void``.
 - ``release_submission_batch`` and ``release_organizer_matches`` (#371,
   ADR 0064): a moderator confirms the pending trial matches of one
   Submission Batch, or of one Organizer's Events recorded on or after a
@@ -113,6 +117,7 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
+from time import monotonic
 from typing import TYPE_CHECKING
 
 from celery.exceptions import SoftTimeLimitExceeded
@@ -140,6 +145,8 @@ from apps.audit.models import AuditAction, AuditEvent
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import OrganizerMember, not_held
 from apps.matches.models import (
+    BulkVoidRun,
+    BulkVoidScope,
     ConfirmationDecision,
     FlagReason,
     FlagResolution,
@@ -2055,38 +2062,17 @@ def _check_bulk(actor: Actor, reason: str) -> None:
 def void_submission_batch(
     batch: SubmissionBatch, *, actor: Actor, reason: str
 ) -> BulkVoidResult:
-    """A moderator voids every match of ``batch``.
+    """A moderator voids every match of ``batch``, in the caller.
 
-    Anyone but a moderator (``is_moderator``: an active Account with
-    ``matches.moderate_match``) gets ``MatchActionDenied`` before anything
-    is read or written. Then a blank ``reason``, and a batch that is
-    unsaved, built in memory, or has no stored row, raise ``ValueError``
-    (fixed text), before any match is read or voided. Next, in its own
-    transaction, the batch's Results File, when it has one still pending
-    (a CSV upload, #71), fails as ``voided`` under its row lock, keeping
-    its row results (``apps.matches.results_files.fail_for_void``), so no
-    run of that file records a row afterward. The matches are found by the batch link
-    (``submission_batch_matches``), never by time. See ``_bulk_void`` for
-    how each is voided and what is recorded.
+    ``start_submission_batch_void`` then ``run_bulk_void`` with no
+    deadline: the same checks, and the whole run, at once. The match
+    admin queues the run instead (``apps.matches.tasks.run_bulk_void``,
+    #542, ADR 0125).
     """
-    # Imported here: results_files imports the services this module uses.
-    from apps.matches.results_files import fail_for_void
-
-    _check_bulk(actor, reason)
-    if not _stored(batch, SubmissionBatch):
-        raise ValueError(_UNSAVED_BATCH)
-    failed = fail_for_void(batch.pk)
-    try:
-        return _bulk_void(
-            submission_batch_matches(batch),
-            actor=actor,
-            reason=reason,
-            target=batch,
-            scope="batch",
-            recorded_since=None,
-        )
-    finally:
-        _notify_left_counting(failed)
+    run = start_submission_batch_void(batch, actor=actor, reason=reason)
+    result = run_bulk_void(run.pk)
+    assert result is not None  # no deadline, so the run finished
+    return result
 
 
 def void_submitter_matches(
@@ -2096,13 +2082,70 @@ def void_submitter_matches(
     actor: Actor,
     reason: str,
 ) -> BulkVoidResult:
-    """A moderator voids every match ``submitter`` recorded since a date.
+    """A moderator voids every match ``submitter`` recorded since a date,
+    in the caller.
+
+    ``start_submitter_void`` then ``run_bulk_void`` with no deadline.
+    """
+    run = start_submitter_void(
+        submitter, recorded_since=recorded_since, actor=actor, reason=reason
+    )
+    result = run_bulk_void(run.pk)
+    assert result is not None  # no deadline, so the run finished
+    return result
+
+
+def start_submission_batch_void(
+    batch: SubmissionBatch, *, actor: Actor, reason: str
+) -> BulkVoidRun:
+    """Check a moderator's void of every match of ``batch`` and create its
+    run (``BulkVoidRun``), voiding nothing yet.
+
+    Anyone but a moderator (``is_moderator``: an active Account with
+    ``matches.moderate_match``) gets ``MatchActionDenied`` before anything
+    is read or written. Then a blank ``reason``, and a batch that is
+    unsaved, built in memory, or has no stored row, raise ``ValueError``
+    (fixed text), before any match is read or voided. Next, in its own
+    transaction, the batch's Results File, when it has one still pending
+    (a CSV upload, #71), fails as ``voided`` under its row lock, keeping
+    its row results (``apps.matches.results_files.fail_for_void``), so no
+    run of that file records a row afterward. The matches are found by
+    the batch link (``submission_batch_matches``), never by time, and the
+    run's scope ends at the largest of their row ids now.
+    ``run_bulk_void`` voids them.
+    """
+    # Imported here: results_files imports the services this module uses.
+    from apps.matches.results_files import fail_for_void
+
+    _check_bulk(actor, reason)
+    if not _stored(batch, SubmissionBatch):
+        raise ValueError(_UNSAVED_BATCH)
+    failed = fail_for_void(batch.pk)
+    return _create_run(
+        submission_batch_matches(batch),
+        actor=actor,
+        reason=reason,
+        notice_batch_ids=failed,
+        scope=BulkVoidScope.BATCH,
+        submission_batch=batch,
+    )
+
+
+def start_submitter_void(
+    submitter: "_User | PartnerApplication",
+    *,
+    recorded_since: date,
+    actor: Actor,
+    reason: str,
+) -> BulkVoidRun:
+    """Check a moderator's void of every match ``submitter`` recorded since
+    a date and create its run, voiding nothing yet.
 
     ``submitter`` is an Account or a Partner Application, and the scope
     is ``submitter_matches``: recorded (``created_at``, UTC) on or after
-    ``recorded_since``. The same checks as ``void_submission_batch``, in
-    the same order; a submitter that is unsaved, built in memory, or has
-    no stored row, or one that is neither an Account nor a Partner
+    ``recorded_since``. The same checks as ``start_submission_batch_void``,
+    in the same order; a submitter that is unsaved, built in memory, or
+    has no stored row, or one that is neither an Account nor a Partner
     Application, raises ``ValueError`` before any match is read or voided.
     Next, each pending Results File of the submitter (a CSV upload, #71)
     fails as ``voided`` in its own transaction, keeping its row results
@@ -2125,19 +2168,251 @@ def void_submitter_matches(
         raise ValueError(_UNKNOWN_SUBMITTER)
     if isinstance(submitter, account_model):
         failed = fail_for_submitter_void(user_id=submitter.pk)
+        target: dict[str, object] = {"submitted_by_user_id": submitter.pk}
     else:
         failed = fail_for_submitter_void(application_id=submitter.pk)
-    try:
-        return _bulk_void(
-            submitter_matches(submitter, recorded_since),
-            actor=actor,
-            reason=reason,
-            target=submitter,
-            scope="submitter",
-            recorded_since=recorded_since,
+        target = {"submitted_by_application_id": submitter.pk}
+    return _create_run(
+        submitter_matches(submitter, recorded_since),
+        actor=actor,
+        reason=reason,
+        notice_batch_ids=failed,
+        scope=BulkVoidScope.SUBMITTER,
+        recorded_since=recorded_since,
+        **target,
+    )
+
+
+def _create_run(
+    matches: QuerySet[Match],
+    *,
+    actor: Actor,
+    reason: str,
+    notice_batch_ids: list[int],
+    **scope: object,
+) -> BulkVoidRun:
+    """Store a checked bulk void's run, its scope ending at the largest
+    match row id in scope now (0 when there is none)."""
+    last = matches.order_by("-pk").values_list("pk", flat=True).first()
+    requested_by = getattr(actor, "pk", None)
+    assert requested_by is not None  # is_moderator passed: a saved Account
+    return BulkVoidRun.objects.create(
+        requested_by_id=requested_by,
+        reason=reason,
+        last_match_id=last or 0,
+        notice_batch_ids=notice_batch_ids,
+        **scope,
+    )
+
+
+def bulk_void_run_matches(run: BulkVoidRun) -> QuerySet[Match]:
+    """The matches in ``run``'s scope not yet done, in row order. Read only.
+
+    The batch link or the submitter link, with ``recorded_since``, as
+    ``submission_batch_matches`` and ``submitter_matches`` find them,
+    after ``done_through_match_id`` and up to ``last_match_id``.
+    """
+    if run.scope == BulkVoidScope.BATCH:
+        matches = Match.objects.filter(submission_batch_id=run.submission_batch_id)
+    else:
+        assert run.recorded_since is not None
+        start = datetime.combine(run.recorded_since, time.min, tzinfo=UTC)
+        matches = Match.objects.filter(created_at__gte=start)
+        if run.submitted_by_user_id is not None:
+            matches = matches.filter(submitted_by_user_id=run.submitted_by_user_id)
+        else:
+            matches = matches.filter(
+                submitted_by_application_id=run.submitted_by_application_id
+            )
+    return matches.filter(
+        pk__gt=run.done_through_match_id, pk__lte=run.last_match_id
+    ).order_by("pk")
+
+
+# How many matches a run reads at a time.
+_RUN_PAGE = 500
+
+
+def run_bulk_void(
+    run_id: int, *, deadline: float | None = None
+) -> BulkVoidResult | None:
+    """Void the matches of the stored bulk void run ``run_id`` (#542).
+
+    Returns the run's counts once it has finished (``finished_at`` set),
+    at once and with nothing written when it had already finished, so a
+    repeated or redelivered run changes nothing. Returns None when it
+    stopped at ``deadline`` (a ``time.monotonic()`` value) with matches
+    left: its progress is stored, and calling it again resumes there.
+    Never call it inside an outer ``transaction.atomic()``, and never on
+    the same run from two places at once (the task holds a lock).
+
+    The requester must still be a moderator (``is_moderator``), checked
+    before any match is read: otherwise no match is voided and every
+    match left in scope that is not voided counts as refused. Otherwise
+    each match goes through ``_void_one`` in its own transaction, with the
+    run's progress. When none is left, the run finishes: under its row
+    lock, one ``match.bulk_void`` Audit Event, recorded every run, names
+    the target (the batch or the submitter), the scope, the date, and the
+    three counts, with the moderator's reason, and ``finished_at`` is set.
+    The recorded match notices of the batches whose Results Files the
+    run failed are queued in the same transaction, on commit
+    (``_notify_left_counting``).
+    """
+    run = BulkVoidRun.objects.select_related("requested_by").get(pk=run_id)
+    if run.finished_at is not None:
+        return _run_result(run)
+    actor = run.requested_by
+    if not is_moderator(actor):
+        with transaction.atomic():
+            run = BulkVoidRun.objects.select_for_update().get(pk=run_id)
+            remaining = bulk_void_run_matches(run)
+            run.refused += remaining.exclude(status=MatchStatus.VOIDED).count()
+            run.skipped += remaining.filter(status=MatchStatus.VOIDED).count()
+            run.done_through_match_id = run.last_match_id
+            run.progressed_at = timezone.now()
+            run.save(
+                update_fields=[
+                    "refused",
+                    "skipped",
+                    "done_through_match_id",
+                    "progressed_at",
+                ]
+            )
+        return _finish_run(run_id)
+    while True:
+        page = list(bulk_void_run_matches(run)[:_RUN_PAGE])
+        if not page:
+            return _finish_run(run_id)
+        for match in page:
+            if deadline is not None and monotonic() >= deadline:
+                return None
+            _void_one(run, match, actor=actor)
+
+
+def _void_one(run: BulkVoidRun, match: Match, *, actor: Actor) -> None:
+    """Void one match of ``run`` and store the run's progress, in one
+    transaction.
+
+    The run's row is locked first and its progress read again, so two
+    parts of one run can never lose a count, and a match at or before the
+    stored progress is left alone (another part already did it). A match
+    already voided in the page counts as skipped without a call.
+    Otherwise ``_void_as_moderator`` runs in a savepoint:
+    ``MatchStateError`` (voided meanwhile) counts as skipped, and
+    ``MatchActionDenied`` as refused, and either rolls back only that
+    savepoint. The transaction holds this match's locks only, never
+    another's. Any other error propagates and rolls back the match and
+    its progress, so a rerun tries it again. ``run`` is updated in place.
+    """
+    with transaction.atomic():
+        locked = BulkVoidRun.objects.select_for_update().get(pk=run.pk)
+        if match.pk > locked.done_through_match_id:
+            if match.status == MatchStatus.VOIDED:
+                locked.skipped += 1
+            else:
+                try:
+                    _void_as_moderator(match, actor=actor, reason=locked.reason)
+                except MatchStateError:
+                    locked.skipped += 1
+                except MatchActionDenied:
+                    locked.refused += 1
+                else:
+                    locked.voided += 1
+            locked.done_through_match_id = match.pk
+            locked.progressed_at = timezone.now()
+            locked.save(
+                update_fields=[
+                    "voided",
+                    "skipped",
+                    "refused",
+                    "done_through_match_id",
+                    "progressed_at",
+                ]
+            )
+    for field in ("voided", "skipped", "refused", "done_through_match_id"):
+        setattr(run, field, getattr(locked, field))
+
+
+def _finish_run(run_id: int) -> BulkVoidResult:
+    """Finish a run once, under its row lock: its one ``match.bulk_void``
+    event, ``finished_at``, and its notices, queued on commit."""
+    with transaction.atomic():
+        run = (
+            BulkVoidRun.objects.select_for_update(of=("self",))
+            .select_related(
+                "requested_by",
+                "submission_batch",
+                "submitted_by_user",
+                "submitted_by_application",
+            )
+            .get(pk=run_id)
         )
-    finally:
-        _notify_left_counting(failed)
+        if run.finished_at is not None:
+            return _run_result(run)
+        target = (
+            run.submission_batch
+            or run.submitted_by_user
+            or run.submitted_by_application
+        )
+        assert target is not None  # the scope constraint
+        record_event(
+            action=AuditAction.MATCH_BULK_VOID,
+            target=target,
+            after={
+                "scope": run.scope,
+                "recorded_since": (
+                    run.recorded_since.isoformat()
+                    if run.recorded_since is not None
+                    else None
+                ),
+                "voided": run.voided,
+                "skipped": run.skipped,
+                "refused": run.refused,
+            },
+            reason=run.reason,
+            **audit_actor(run.requested_by),
+        )
+        run.finished_at = timezone.now()
+        run.save(update_fields=["finished_at"])
+        # Queued on commit, so the notices go out exactly when the run's
+        # finish does, and never for a finish that rolled back.
+        _notify_left_counting([int(batch_id) for batch_id in run.notice_batch_ids])
+    return _run_result(run)
+
+
+# A run whose last progress is older than this has stalled: no part of it
+# is running (a part does a match at least every few seconds, and its hard
+# time limit and lock are far shorter).
+BULK_VOID_STALLED_AFTER = timedelta(minutes=15)
+
+
+def stalled_bulk_void_runs() -> list[int]:
+    """Mark and return the unfinished runs that stalled (#542).
+
+    A run not finished whose ``progressed_at`` is older than
+    ``BULK_VOID_STALLED_AFTER``: its part was killed, its retries ran out,
+    or its next part was never queued. Each gets ``progressed_at`` set to
+    now, so the next sweep leaves it alone for that long. The caller
+    queues them again; a run that is in fact still going waits on its
+    scope's lock.
+    """
+    now = timezone.now()
+    with transaction.atomic():
+        ids = list(
+            BulkVoidRun.objects.select_for_update(skip_locked=True)
+            .filter(
+                finished_at__isnull=True,
+                progressed_at__lt=now - BULK_VOID_STALLED_AFTER,
+            )
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
+        BulkVoidRun.objects.filter(pk__in=ids).update(progressed_at=now)
+    return ids
+
+
+def _run_result(run: BulkVoidRun) -> BulkVoidResult:
+    return BulkVoidResult(voided=run.voided, skipped=run.skipped, refused=run.refused)
 
 
 def _notify_left_counting(batch_ids: list[int]) -> None:
@@ -2182,60 +2457,6 @@ def _void_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
         if not all(moderates(actor, other) for other in _linked(locked)):
             raise MatchActionDenied
         _void(locked, action=AuditAction.MATCH_VOID, actor=actor, reason=reason)
-
-
-def _bulk_void(
-    matches: QuerySet[Match],
-    *,
-    actor: Actor,
-    reason: str,
-    target: "SubmissionBatch | _User | PartnerApplication",
-    scope: str,
-    recorded_since: date | None,
-) -> BulkVoidResult:
-    """Void each match through ``_void_as_moderator``, then record the run.
-
-    A match already voided in the list counts as skipped without a call.
-    Each other match is voided in its own transaction
-    (``_void_as_moderator``), with its own ``match.void`` Audit Event and
-    signals; this function opens no transaction around them, so no lineup
-    lock is held past its own match. ``MatchStateError`` (voided
-    meanwhile) counts as skipped, and ``MatchActionDenied`` as refused. Any other
-    error propagates: the matches voided so far stay voided, and a rerun
-    resumes. Then one ``match.bulk_void`` Audit Event, recorded every
-    run, names the target (the batch or the submitter), the scope, the
-    date, and the three counts, with the moderator's reason.
-    """
-    voided = skipped = refused = 0
-    for match in list(matches):
-        if match.status == MatchStatus.VOIDED:
-            skipped += 1
-            continue
-        try:
-            _void_as_moderator(match, actor=actor, reason=reason)
-        except MatchStateError:
-            skipped += 1
-        except MatchActionDenied:
-            refused += 1
-        else:
-            voided += 1
-    with transaction.atomic():
-        record_event(
-            action=AuditAction.MATCH_BULK_VOID,
-            target=target,
-            after={
-                "scope": scope,
-                "recorded_since": (
-                    recorded_since.isoformat() if recorded_since is not None else None
-                ),
-                "voided": voided,
-                "skipped": skipped,
-                "refused": refused,
-            },
-            reason=reason,
-            **audit_actor(actor),
-        )
-    return BulkVoidResult(voided=voided, skipped=skipped, refused=refused)
 
 
 _RELEASE_REASON = "Give a reason for the bulk release."
