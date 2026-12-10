@@ -498,6 +498,7 @@ def _memberships(account: "_User") -> list[OrganizerMembershipOut]:
             role=MemberRole(row.role),
             in_trial=row.organizer.in_trial,
             trial=OrganizerTrialOut.for_organizer(row.organizer),
+            listed=row.organizer.listed,
         )
         for row in rows
     ]

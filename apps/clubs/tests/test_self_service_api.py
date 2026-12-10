@@ -131,6 +131,7 @@ def test_create_makes_the_account_the_only_admin_of_an_unverified_organizer() ->
         "verification_requested": False,
         "in_trial": False,
         "trial": None,
+        "listed": False,
         "role": "admin",
     }
     assert organizer.verified_at is None
@@ -412,6 +413,7 @@ def test_accept_makes_the_account_a_member_with_the_role() -> None:
         "verification_requested": False,
         "in_trial": False,
         "trial": None,
+        "listed": False,
         "role": "match_manager",
     }
     assert not OrganizerInvite.objects.exists()

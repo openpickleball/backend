@@ -3301,6 +3301,25 @@
         "title": "LinkedPlayerOut",
         "type": "object"
       },
+      "ListedOrganizerOut": {
+        "description": "One Organizer on the public listing (#539, ADR 0124).\n\n``organizer`` is its OPEN Code and ``name`` its name. It holds nothing\nelse: no member, match count, verification evidence, or trial.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "organizer": {
+            "title": "Organizer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "organizer",
+          "name"
+        ],
+        "title": "ListedOrganizerOut",
+        "type": "object"
+      },
       "LiveOut": {
         "properties": {
           "status": {
@@ -4630,6 +4649,21 @@
         "title": "OrganizerInviteSentOut",
         "type": "object"
       },
+      "OrganizerListingIn": {
+        "additionalProperties": false,
+        "description": "Turn the Organizer's public listing on openpb.org on or off (#539).\n\n``listed`` is a JSON boolean. Turning it on shows the Organizer's\nname and OPEN Code to anyone while it is verified.",
+        "properties": {
+          "listed": {
+            "title": "Listed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "listed"
+        ],
+        "title": "OrganizerListingIn",
+        "type": "object"
+      },
       "OrganizerMemberOut": {
         "description": "One member of an Organizer, as its admins see it.\n\n``player`` is the member's Player's OPEN Code (the value the member\noperations take), or null when the Account has no Player.\n``display_name`` is that Player's display name, or null when there is\nnone or the Account is inactive. ``you`` marks the signed-in Account.\nNever an email.",
         "properties": {
@@ -4687,10 +4721,14 @@
         "type": "object"
       },
       "OrganizerMembershipOut": {
-        "description": "One of the signed-in Account's own Organizer memberships.\n\n``organizer`` is the Organizer's OPEN Code, the value\n``EventCreateIn.organizer`` takes. ``name`` is the Organizer's name,\nshown only to its own members. ``verified`` says whether the Organizer\nis verified; it does not say whether the Account may act for it now\n(Organizer authority also needs MFA, ADR 0043).\n``verification_requested`` says whether a request that moderators\nverify it is open (#229). ``role`` is the Account's own role there.\n``in_trial`` says whether the verified Organizer is in its trial\n(#371, ADR 0064): its matches count only once a player on each team\nconfirms them. ``trial`` is the trial's progress while it lasts, else\nnull. It names no other member.",
+        "description": "One of the signed-in Account's own Organizer memberships.\n\n``organizer`` is the Organizer's OPEN Code, the value\n``EventCreateIn.organizer`` takes. ``name`` is the Organizer's name,\nshown only to its own members. ``verified`` says whether the Organizer\nis verified; it does not say whether the Account may act for it now\n(Organizer authority also needs MFA, ADR 0043).\n``verification_requested`` says whether a request that moderators\nverify it is open (#229). ``role`` is the Account's own role there.\n``in_trial`` says whether the verified Organizer is in its trial\n(#371, ADR 0064): its matches count only once a player on each team\nconfirms them. ``trial`` is the trial's progress while it lasts, else\nnull. ``listed`` says whether an admin has listed the Organizer on\nthe public listing on openpb.org (#539); the listing shows it only\nwhile it is also verified. It names no other member.",
         "properties": {
           "in_trial": {
             "title": "In Trial",
+            "type": "boolean"
+          },
+          "listed": {
+            "title": "Listed",
             "type": "boolean"
           },
           "name": {
@@ -4730,7 +4768,8 @@
           "verification_requested",
           "role",
           "in_trial",
-          "trial"
+          "trial",
+          "listed"
         ],
         "title": "OrganizerMembershipOut",
         "type": "object"
@@ -15910,6 +15949,140 @@
         ]
       }
     },
+    "/api/v1/organizer/organizers/{code}/listing": {
+      "put": {
+        "description": "List the Organizer on openpb.org, or take it off. For an admin\nmember with MFA.\n\nListing shows the Organizer's name and OPEN Code to anyone, on the\npublic listing, while it is verified. Anyone else, and an unknown\ncode, gets the same 404. Turning it on needs a verified Organizer\n(409 ``listing_unverified``) and an admin aged 18 or older (409\n``listing_age``), checked every time. Any admin member turns it off.",
+        "operationId": "set_organizer_listing",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizerListingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizerMembershipOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `listing_unverified`: only a verified Organizer can be listed on openpb.org. Code `listing_age`: only an admin aged 18 or older can list the Organizer on openpb.org.",
+            "x-error-codes": [
+              "listing_unverified",
+              "listing_age"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Set Organizer Listing",
+        "tags": [
+          "organizers"
+        ]
+      }
+    },
     "/api/v1/organizer/organizers/{code}/members": {
       "get": {
         "description": "The Organizer's members. For an admin member with MFA.\n\nEach with its player's OPEN Code and display name, its role, and\nwhether it is you; admins first. Never an email.",
@@ -17532,6 +17705,52 @@
         "summary": "Get Results File",
         "tags": [
           "matches"
+        ]
+      }
+    },
+    "/api/v1/organizers/listing": {
+      "get": {
+        "description": "The Organizers listed on openpb.org.\n\nPublic: no sign-in. For the openpb.org site, which reads it from the\nbrowser. Only Organizers an admin aged 18 or older listed, and only\nwhile they are verified. Each is its OPEN Code and name, nothing\nelse, ordered by name (case ignored), then OPEN Code: no order by\nmatch volume, evidence, or anything else. Cached for five minutes.",
+        "operationId": "list_listed_organizers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ListedOrganizerOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Listed Organizers",
+        "tags": [
+          "organizers"
         ]
       }
     },

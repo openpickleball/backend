@@ -70,6 +70,17 @@ unknown Club's 422, then the admin check (one 404), then
 ``OrganizerVerificationCheckThrottle`` (shared with the checks
 operation), and 409 when no question is open. A new website or new event
 links reset the check states, and the checks run again after commit.
+
+The public listing on openpb.org (#539, ADR 0124):
+``PUT /organizer/organizers/{code}/listing`` (``set_organizer_listing``)
+turns it on or off for an admin member, by the same rules and order (MFA,
+then the lookup, no step-up: it changes no one's authority). Turning it
+on also needs a verified Organizer (409 ``listing_unverified``) and an
+admin aged 18 or older (409 ``listing_age``). ``GET /organizers/listing``
+(``list_listed_organizers``, on ``router``) is public: no sign-in, only
+the per client IP throttle, ``Cache-Control: public, max-age=300``, and
+each listed, verified Organizer's OPEN Code and name only, by name.
+Browsers on openpb.org read it cross-origin (``apps.clubs.cors``).
 """
 
 import math
@@ -81,7 +92,9 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.http import Http404, HttpRequest
+from django.views.decorators.cache import cache_control
 from ninja import Router, Status
+from ninja.decorators import decorate_view
 from ninja.errors import HttpError, Throttled
 from ninja.errors import ValidationError as NinjaValidationError
 
@@ -96,14 +109,17 @@ from apps.clubs.models import (
     OrganizerReportReason,
     OrganizerVerificationRequest,
     SubmissionMethod,
+    listed_organizers,
 )
 from apps.clubs.reports import ReportExists, ReportRefused, report_organizer
 from apps.clubs.schemas import (
+    ListedOrganizerOut,
     OrganizerClubGrantOut,
     OrganizerCreateIn,
     OrganizerInviteAcceptIn,
     OrganizerInviteIn,
     OrganizerInviteSentOut,
+    OrganizerListingIn,
     OrganizerMemberOut,
     OrganizerMemberRoleIn,
     OrganizerMembershipOut,
@@ -133,6 +149,7 @@ from config.auth import MFARequired, account_auth, require_step_up
 from config.conflicts import Conflict, ConflictCode, conflict_responses
 from config.throttling import (
     DAY,
+    ClientIPThrottle,
     FixedWindowThrottle,
     Windows,
     account_bucket,
@@ -222,6 +239,30 @@ def report_organizer_operation(
     )
 
 
+@router.get(
+    "/listing",
+    response={200: list[ListedOrganizerOut]},
+    auth=None,
+    throttle=ClientIPThrottle("list_listed_organizers"),
+    operation_id="list_listed_organizers",
+    url_name="list_listed_organizers",
+)
+@decorate_view(cache_control(public=True, max_age=300))
+def list_listed_organizers(request: HttpRequest) -> list[ListedOrganizerOut]:
+    """The Organizers listed on openpb.org.
+
+    Public: no sign-in. For the openpb.org site, which reads it from the
+    browser. Only Organizers an admin aged 18 or older listed, and only
+    while they are verified. Each is its OPEN Code and name, nothing
+    else, ordered by name (case ignored), then OPEN Code: no order by
+    match volume, evidence, or anything else. Cached for five minutes.
+    """
+    return [
+        ListedOrganizerOut(organizer=organizer.public_code, name=organizer.name)
+        for organizer in listed_organizers().only("public_code", "name")
+    ]
+
+
 @organizer_router.get(
     "/organizers",
     response={200: list[OrganizerMembershipOut]},
@@ -259,6 +300,7 @@ def _memberships(
             "organizer__verified_at",
             "organizer__trial_ended_at",
             "organizer__trial_days",
+            "organizer__listed",
         )
         .annotate(
             verification_requested=Exists(
@@ -278,6 +320,7 @@ def _memberships(
             role=MemberRole(membership.role),
             in_trial=membership.organizer.in_trial,
             trial=OrganizerTrialOut.for_organizer(membership.organizer),
+            listed=membership.organizer.listed,
         )
         for membership in rows
     ]
@@ -377,6 +420,42 @@ def update_organizer(
         raise Conflict(error.code, str(error)) from None
     except DjangoValidationError as error:
         raise model_validation_error(error) from None
+    return _membership(account, organizer_id)
+
+
+@organizer_router.put(
+    "/organizers/{code}/listing",
+    response={
+        200: OrganizerMembershipOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+    },
+    operation_id="set_organizer_listing",
+    openapi_extra=conflict_responses(
+        ConflictCode.LISTING_UNVERIFIED, ConflictCode.LISTING_AGE
+    ),
+)
+def set_organizer_listing(
+    request: HttpRequest, code: OrganizerCode, payload: OrganizerListingIn
+) -> OrganizerMembershipOut:
+    """List the Organizer on openpb.org, or take it off. For an admin
+    member with MFA.
+
+    Listing shows the Organizer's name and OPEN Code to anyone, on the
+    public listing, while it is verified. Anyone else, and an unknown
+    code, gets the same 404. Turning it on needs a verified Organizer
+    (409 ``listing_unverified``) and an admin aged 18 or older (409
+    ``listing_age``), checked every time. Any admin member turns it off.
+    """
+    account = _mfa_admin(request)
+    organizer_id = _organizer_id(code)
+    try:
+        self_service.set_listing(organizer_id, actor=account, listed=payload.listed)
+    except self_service.NotFound:
+        raise Http404 from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
     return _membership(account, organizer_id)
 
 
