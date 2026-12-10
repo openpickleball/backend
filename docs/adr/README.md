@@ -169,3 +169,4 @@ Add each record here when it merges.
 - [0120. GitHub attestations for release assets](0120-github-attestations-for-release-assets.md) (issue #399)
 - [0121. Partner API versioning, deprecation, and changelog](0121-partner-api-versioning-and-deprecation.md) (issue #521)
 - [0123. Players aged 13 to 17 in partner sharing](0123-players-aged-13-to-17-in-partner-sharing.md) (issue #535)
+- [0124. The public Organizer listing on openpb.org](0124-public-organizer-listing.md) (issue #539)
