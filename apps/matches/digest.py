@@ -56,7 +56,8 @@ from django.db import transaction
 from django.db.models import Min
 from redis.exceptions import RedisError
 
-from apps.accounts.locks import hold_active_account
+# Named as its own export so tests can wrap it to watch the lock order.
+from apps.accounts.locks import hold_active_account as hold_active_account
 from apps.emails import budget
 from apps.emails.services import queue_email
 from apps.matches.emails import (
