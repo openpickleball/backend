@@ -28,7 +28,7 @@ def test_the_copy_recipe_refuses_a_listed_organizer() -> None:
     original: Organizer = OrganizerFactory.create(name="Made-up Events")
     Organizer.objects.filter(pk=original.pk).update(listed=True)
     copy = Organizer.objects.get(pk=original.pk)
-    copy.public_code = None
+    copy.public_code = None  # type: ignore[assignment]
     copy.pk = None
     copy._state.adding = True
 
