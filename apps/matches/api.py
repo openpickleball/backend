@@ -775,7 +775,8 @@ def correct_disputed_match(
     needs the consent of every Club the match names to your organizer;
     without it you get 404 as well. The disputed match is voided and the
     correction, given as for a new match, is created confirmed and returned.
-    A scoring type or game target left out is the disputed match's, and a
+    A player of the disputed match the correction leaves out gets the void
+    notice (email, in-app notification, and push). A scoring type or game target left out is the disputed match's, and a
     missing best-of is inferred from the games. Its location, labels, and
     order come from the disputed match. The reason is required and is kept
     in the match's audit log, which cannot be erased, so do not name a
@@ -1194,6 +1195,20 @@ def list_event_matches(request: HttpRequest, code: EventCode) -> QuerySet[Match]
         ConflictCode.ORGANIZER_TRIAL,
         ConflictCode.CHANGE_WINDOW_CLOSED,
         ConflictCode.DUPLICATE_MATCH,
+        extra={
+            "responses": {
+                403: {
+                    "description": (
+                        "Code `forbidden` when your own player is on either "
+                        "team: an organizer does not add its member's own "
+                        "result. Also a signed-in browser session request "
+                        "without a valid CSRF token. A caller who may not "
+                        "manage the Event's matches gets 404, as for an "
+                        "unknown Event."
+                    )
+                }
+            }
+        },
     ),
 )
 def create_event_match(
@@ -1276,7 +1291,9 @@ def correct_event_match(
     left out is the match's; its location, labels, and order come from
     the match. The reason is required and is kept in the match's audit
     log, which cannot be erased, so do not name a player in it. The
-    players get the recorded match notice and can dispute it. Refusals:
+    correction's players get the recorded match notice and can dispute
+    it; a player of the match the correction leaves out gets the void
+    notice instead (email, in-app notification, and push). Refusals:
     404 for anyone else, a match with no Event, or an unknown code; 409
     organizer_trial; 409 change_window_closed; 409 conflict for a voided
     match; 409 duplicate_match when the correction repeats another
