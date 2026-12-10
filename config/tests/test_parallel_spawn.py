@@ -90,6 +90,7 @@ class ParallelSpawnTests(SimpleTestCase):
                 "DATABASE_URL": "postgres://open@localhost:5432/open",
                 "DIRECT_DATABASE_URL": "",
                 "DATABASE_POOLED": "",
+                "SIGNUP_OPEN": "",
                 # Nothing listens here. The cache must not be used.
                 "REDIS_URL": "redis://127.0.0.1:1/0",
                 "CSRF_TRUSTED_ORIGINS": "",
