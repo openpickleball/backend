@@ -14,7 +14,12 @@ from allauth.account.models import EmailAddress
 from allauth.usersessions.models import UserSession
 from django.contrib.sessions.models import Session
 
-from apps.accounts.tests.factories import UserFactory, enroll_totp, totp_code
+from apps.accounts.tests.factories import (
+    UserFactory,
+    enroll_totp,
+    hold_totp_clock,
+    totp_code,
+)
 from apps.accounts.tests.headless import (
     APP,
     BROWSER,
@@ -34,8 +39,9 @@ TOTP_PATH = "account/authenticators/totp"
 
 
 @pytest.fixture(autouse=True)
-def _one_step_of_clock_drift(settings: Any) -> None:
+def _one_step_of_clock_drift(settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     settings.MFA_TOTP_TOLERANCE = 1
+    hold_totp_clock(monkeypatch)
 
 
 @pytest.fixture
