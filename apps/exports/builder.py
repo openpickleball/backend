@@ -401,6 +401,8 @@ def _submission_batches(account: "_User") -> list[ExportSubmissionBatchOut]:
             "error_code",
             "location",
             "game_target",
+            "win_by",
+            "score_cap",
             "created_at",
             "processed_at",
         )
@@ -427,6 +429,8 @@ def _results_file(row: ResultsFile | None) -> ExportResultsFileOut | None:
         error_code=row.error_code,
         location=row.location,
         game_target=row.game_target,
+        win_by=row.win_by,
+        score_cap=row.score_cap,
         created_at=row.created_at,
         processed_at=row.processed_at,
     )

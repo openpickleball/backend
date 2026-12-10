@@ -110,7 +110,12 @@ def test_it_records_one_audit_event_without_file_content(
     assert audit.actor_user_id == member.pk
     assert audit.target_object_id == str(results_file.pk)
     assert audit.before is None
-    assert audit.after == {"event": event.public_code, "game_target": 11}
+    assert audit.after == {
+        "event": event.public_code,
+        "game_target": 11,
+        "win_by": 2,
+        "score_cap": None,
+    }
 
 
 def test_it_queues_processing_after_commit(

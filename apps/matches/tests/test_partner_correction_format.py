@@ -46,6 +46,8 @@ def test_the_correction_field_set_is_pinned() -> None:
         "scoring_type",
         "best_of",
         "game_target",
+        "win_by",
+        "score_cap",
         "team_a",
         "team_b",
         "games",

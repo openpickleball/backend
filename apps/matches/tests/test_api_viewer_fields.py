@@ -36,6 +36,8 @@ MATCH_KEYS = {
     "best_of",
     "scoring_type",
     "game_target",
+    "win_by",
+    "score_cap",
     "team_a",
     "team_b",
     "games",

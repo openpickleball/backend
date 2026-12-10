@@ -252,7 +252,7 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "invalid_choice",
         422,
         "The value is not one of the allowed choices, such as a `format`, "
-        "`scoring_type`, `game_target`, or `best_of`.",
+        "`scoring_type`, `game_target`, `win_by`, or `best_of`.",
         Retry.AFTER_FIX,
         "Send one of the values the API reference lists.",
     ),
@@ -362,16 +362,33 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
     ErrorCode(
         "not_won_by_two",
         422,
-        "A game that ended at the target was not won by two points.",
+        "A game that ended at the target was not won by two points, with a "
+        "`win_by` of 2.",
         Retry.AFTER_FIX,
-        "Fix the score or the `scoring_type`.",
+        "Fix the score or the `win_by`.",
     ),
     ErrorCode(
         "played_past_target",
         422,
-        "A game played past the target did not end when one team led by two.",
+        "A game played past the target did not end when one team led by the "
+        "`win_by` margin.",
         Retry.AFTER_FIX,
-        "Fix the score or the `game_target`.",
+        "Fix the score, the `game_target`, or the `win_by`.",
+    ),
+    ErrorCode(
+        "above_score_cap",
+        422,
+        "A game's score is above the `score_cap`.",
+        Retry.AFTER_FIX,
+        "Fix the score or the `score_cap`.",
+    ),
+    ErrorCode(
+        "capped_score_unreachable",
+        422,
+        "A game that reached the `score_cap` has a losing score more than "
+        "the `win_by` margin behind, which play could not reach.",
+        Retry.AFTER_FIX,
+        "Fix the score, the `score_cap`, or the `win_by`.",
     ),
     ErrorCode(
         "not_decided",

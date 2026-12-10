@@ -44,6 +44,7 @@ from apps.matches.models import (
     Match,
     MatchFormat,
     ScoringType,
+    WinBy,
 )
 from apps.matches.services import MatchIssue, MatchValidationError, validate_match
 from apps.public_ids.codes import CodeType, normalize
@@ -184,6 +185,8 @@ class CsvMatch:
     games: tuple[tuple[int, int], ...]
     best_of: BestOf
     game_target: GameTarget
+    win_by: WinBy = WinBy.TWO
+    score_cap: int | None = None
 
 
 @dataclass(frozen=True)
@@ -424,7 +427,12 @@ def name_column(player: CsvPlayer) -> str:
 
 
 def _parse_row(
-    record: list[str], row_number: int, sequence: int, game_target: GameTarget
+    record: list[str],
+    row_number: int,
+    sequence: int,
+    game_target: GameTarget,
+    win_by: WinBy = WinBy.TWO,
+    score_cap: int | None = None,
 ) -> CsvMatch | CsvRowError:
     row = _Row(issues=[])
     extra = record[len(COLUMNS) :]
@@ -480,6 +488,8 @@ def _parse_row(
             played_on=cast(date, played_on),
             game_target=game_target,
             scoring_type=scoring,
+            win_by=win_by,
+            score_cap=score_cap,
         )
     except MatchValidationError as error:
         team_columns = {"team_a": columns_a, "team_b": columns_b}
@@ -519,22 +529,35 @@ def _parse_row(
         games=validated.games,
         best_of=validated.best_of,
         game_target=validated.game_target,
+        win_by=validated.win_by,
+        score_cap=validated.score_cap,
     )
 
 
 def parse_results_csv(
-    data: bytes, *, game_target: GameTarget = GameTarget.ELEVEN
+    data: bytes,
+    *,
+    game_target: GameTarget = GameTarget.ELEVEN,
+    win_by: WinBy = WinBy.TWO,
+    score_cap: int | None = None,
 ) -> ParsedResults:
     """Read a results file and check every data row.
 
-    ``game_target`` is the upload's game target (11, 15, or 21). Raises
-    ``ValueError`` for any other target (a caller's bug) and
-    ``CsvFileError`` when the file as a whole cannot be read. A row's
-    problems never raise: they come back as a ``CsvRowError``.
+    ``game_target`` is the upload's game target (11, 15, or 21), ``win_by``
+    its win-by margin (1 or 2), and ``score_cap`` its score cap (above the
+    target) or None (#564). Raises ``ValueError`` for any other value (a
+    caller's bug) and ``CsvFileError`` when the file as a whole cannot be
+    read. A row's problems never raise: they come back as a
+    ``CsvRowError``.
     """
     if game_target not in GameTarget.values:
         raise ValueError("game_target must be a GameTarget value.")
     target = GameTarget(game_target)
+    if win_by not in WinBy.values:
+        raise ValueError("win_by must be a WinBy value.")
+    margin = WinBy(win_by)
+    if score_cap is not None and (type(score_cap) is not int or score_cap <= target):
+        raise ValueError("score_cap must be None or an int above game_target.")
 
     rows: list[CsvMatch | CsvRowError] = []
     header_seen = False
@@ -547,7 +570,7 @@ def parse_results_csv(
             header_seen = True
             continue
         sequence += 1
-        rows.append(_parse_row(record, row_number, sequence, target))
+        rows.append(_parse_row(record, row_number, sequence, target, margin, score_cap))
     if not rows:
         raise CsvFileError("no_rows", "The file has no match rows.")
     return ParsedResults(rows=tuple(rows))

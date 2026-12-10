@@ -66,11 +66,15 @@ both-teams checks compare references by equality, so two spellings of one
 code, or a Player and its code, would count as two players. Teams and the game list are lists or
 tuples; anything else (a string, a generator, a dict) is an issue.
 
-Defaults: a missing game target means 11 and a missing scoring type means
-side-out. A missing best-of is inferred by ``infer_best_of``: the smallest
+Defaults: a missing game target means 11, a missing scoring type means
+side-out, a missing win-by means 2, and a missing score cap means none
+(#564). A missing best-of is inferred by ``infer_best_of``: the smallest
 allowed best-of whose winning number of games the last game reaches, with
 no game after it. Scoring type changes no rule: a game is won at the
-target by 2 or more, or past the target by exactly 2.
+target by the win-by margin or more, or past the target by exactly the
+margin, or at the score cap by 1 up to the margin. These are exactly the
+rules of the engine's ``GameFormat.validate_game``; a game to win by 1
+may go past the target, such as 12-11 to 11 (owner decision on #564).
 
 A failure raises one ``MatchValidationError`` with every issue found. Each
 issue has a field, a code, and a message, the shape of the API's
@@ -118,6 +122,7 @@ from apps.matches.models import (
     ScoringType,
     SubmissionBatch,
     Team,
+    WinBy,
     source_match_type,
 )
 from apps.matches.notices import (
@@ -147,7 +152,6 @@ PLAYERS_PER_TEAM: dict[MatchFormat, int] = {
     MatchFormat.SINGLES: 1,
     MatchFormat.DOUBLES: 2,
 }
-WIN_MARGIN = 2
 
 _MENS = str(GenderDivision.MENS.value)
 _WOMENS = str(GenderDivision.WOMENS.value)
@@ -241,7 +245,8 @@ class MatchIssue:
 
     From ``validate_match``, ``field`` is ``format``, ``team_a``,
     ``team_b``, ``games``, ``games.<i>`` (0-based), ``played_on``,
-    ``best_of``, ``game_target``, or ``scoring_type``. ``record_match``
+    ``best_of``, ``game_target``, ``scoring_type``, ``win_by``, or
+    ``score_cap``. ``record_match``
     also reports the model's rules: a ``Match`` field's name (such as
     ``external_id``, ``played_on``, or ``submitted_by_user``), ``match`` for
     a rule on the whole Match, ``games.<i>`` for a game's field, and
@@ -273,6 +278,8 @@ class ValidatedMatch:
     best_of: BestOf
     game_target: GameTarget
     scoring_type: ScoringType
+    win_by: WinBy = WinBy.TWO
+    score_cap: int | None = None
 
 
 def _or_list(items: Sequence[object]) -> str:
@@ -289,6 +296,8 @@ def _labels(choices: Sequence[str]) -> str:
 _FORMAT_CHOICE = f"Choose a format of {_labels(MatchFormat.labels)}."
 _SCORING_CHOICE = f"Choose a scoring type of {_labels(ScoringType.labels)}."
 _TARGET_CHOICE = f"Choose a game target of {_or_list(GameTarget.values)}."
+_WIN_BY_CHOICE = f"Choose a win-by of {_or_list(WinBy.values)}."
+_SCORE_CAP_INVALID = "Enter a score cap above the game target, or none."
 _BEST_OF_CHOICE = f"Choose a best-of of {_or_list(BestOf.values)}."
 _CANNOT_INFER = f"The games do not decide a best of {_or_list(BestOf.values)} match."
 
@@ -406,9 +415,18 @@ def _team_issues(
 
 
 def _game_issue(
-    index: int, game: object, target: GameTarget | None
+    index: int,
+    game: object,
+    target: GameTarget | None,
+    win_by: WinBy | None = WinBy.TWO,
+    cap: int | None = None,
 ) -> tuple[MatchIssue | None, tuple[int, int] | None]:
-    """Check one game. Returns its issue, or None and its scores."""
+    """Check one game. Returns its issue, or None and its scores.
+
+    The score rules need a valid target and win-by; with either missing
+    only the shape of the scores is checked. ``cap`` is a valid cap or
+    None.
+    """
     field = f"games.{index}"
     number = index + 1
     if not isinstance(game, tuple | list) or len(game) != 2:
@@ -428,7 +446,7 @@ def _game_issue(
         ), None
     if a == b:
         return MatchIssue(field, "tie", f"Game {number} cannot end in a tie."), None
-    if target is not None:
+    if target is not None and win_by is not None:
         high, low = max(a, b), min(a, b)
         if high < target:
             return MatchIssue(
@@ -436,18 +454,35 @@ def _game_issue(
                 "target_not_reached",
                 f"Game {number}: the winner must reach the game target.",
             ), None
-        if high == target and high - low < WIN_MARGIN:
+        if cap is not None and high > cap:
             return MatchIssue(
                 field,
-                "not_won_by_two",
-                f"Game {number}: the winner must win by {WIN_MARGIN} points.",
+                "above_score_cap",
+                f"Game {number}: a game ends at the score cap.",
             ), None
-        if high > target and high - low != WIN_MARGIN:
+        if high == target:
+            if high - low < win_by:
+                # Only a win by 2 can fail here. The code keeps its name.
+                return MatchIssue(
+                    field,
+                    "not_won_by_two",
+                    f"Game {number}: the winner must win by {win_by} points.",
+                ), None
+        elif cap is not None and high == cap:
+            # A game at the cap ends there, by 1 up to the margin.
+            if high - low > win_by:
+                return MatchIssue(
+                    field,
+                    "capped_score_unreachable",
+                    f"Game {number}: a game that reaches the score cap ends "
+                    f"there, with the loser within {win_by} points.",
+                ), None
+        elif high - low != win_by:
             return MatchIssue(
                 field,
                 "played_past_target",
                 f"Game {number}: a game played past the target ends when one "
-                f"team leads by {WIN_MARGIN}.",
+                f"team leads by {win_by}.",
             ), None
     return None, (a, b)
 
@@ -476,6 +511,8 @@ def validate_match(
     best_of: int | None = None,
     game_target: int | None = None,
     scoring_type: str | None = None,
+    win_by: int | None = None,
+    score_cap: int | None = None,
     event_dates: tuple[date, date] | None = None,
 ) -> ValidatedMatch:
     """Check a submitted match against every rule and return it with defaults.
@@ -514,6 +551,26 @@ def validate_match(
             target = None
             issues.append(MatchIssue("game_target", "invalid_choice", _TARGET_CHOICE))
 
+    margin: WinBy | None = WinBy.TWO
+    if win_by is not None:
+        if _is_int(win_by) and win_by in WinBy.values:
+            margin = WinBy(win_by)
+        else:
+            margin = None
+            issues.append(MatchIssue("win_by", "invalid_choice", _WIN_BY_CHOICE))
+
+    cap: int | None = None
+    cap_valid = True
+    if score_cap is not None:
+        # Without a valid target the cap is compared with the lowest
+        # target; the target's own issue already stops the match.
+        floor = target if target is not None else min(GameTarget.values)
+        if _is_int(score_cap) and score_cap > floor:
+            cap = score_cap
+        else:
+            cap_valid = False
+            issues.append(MatchIssue("score_cap", "invalid", _SCORE_CAP_INVALID))
+
     chosen_best_of: BestOf | None = None
     best_of_valid = True
     if best_of is not None:
@@ -542,14 +599,17 @@ def validate_match(
         )
     else:
         for index, game in enumerate(games):
-            issue, score = _game_issue(index, game, target)
+            issue, score = _game_issue(
+                index, game, target, margin, cap if cap_valid else None
+            )
             if issue is not None:
                 games_valid = False
                 issues.append(issue)
             elif score is not None:
                 scores.append(score)
-    if target is None:
-        # Without a valid target the games' outcome cannot be trusted.
+    if target is None or margin is None or not cap_valid:
+        # Without a valid target, win-by, and cap the games' outcome
+        # cannot be trusted.
         games_valid = False
 
     if games_valid and best_of_valid:
@@ -593,6 +653,8 @@ def validate_match(
         or players_b is None
         or scoring is None
         or target is None
+        or margin is None
+        or not cap_valid
         or chosen_best_of is None
     ):
         # Each None above always comes with an issue.
@@ -606,6 +668,8 @@ def validate_match(
         best_of=chosen_best_of,
         game_target=target,
         scoring_type=scoring,
+        win_by=margin,
+        score_cap=cap,
     )
 
 
@@ -1044,6 +1108,8 @@ def draft_match(
     best_of: int | None = None,
     game_target: int | None = None,
     scoring_type: str | None = None,
+    win_by: int | None = None,
+    score_cap: int | None = None,
     submitted_by_user: "_User | None" = None,
     submitted_by_application: "PartnerApplication | None" = None,
     external_id: str = "",
@@ -1080,6 +1146,8 @@ def draft_match(
         best_of=best_of,
         game_target=game_target,
         scoring_type=scoring_type,
+        win_by=win_by,
+        score_cap=score_cap,
         event_dates=_event_dates(event),
     )
     fingerprint = match_fingerprint(
@@ -1093,6 +1161,8 @@ def draft_match(
         best_of=validated.best_of,
         game_target=validated.game_target,
         scoring_type=validated.scoring_type,
+        win_by=validated.win_by,
+        score_cap=validated.score_cap,
         submitted_by_user=submitted_by_user,
         submitted_by_application=submitted_by_application,
         external_id=external_id,
@@ -1639,6 +1709,8 @@ def check_match_submission(
     best_of: int | None = None,
     game_target: int | None = None,
     scoring_type: str | None = None,
+    win_by: int | None = None,
+    score_cap: int | None = None,
     submitted_by_user: "_User | None" = None,
     submitted_by_application: "PartnerApplication | None" = None,
     external_id: str = "",
@@ -1699,6 +1771,8 @@ def check_match_submission(
         best_of=best_of,
         game_target=game_target,
         scoring_type=scoring_type,
+        win_by=win_by,
+        score_cap=score_cap,
         submitted_by_user=submitted_by_user,
         submitted_by_application=submitted_by_application,
         external_id=external_id,
@@ -1724,6 +1798,8 @@ def record_match(
     best_of: int | None = None,
     game_target: int | None = None,
     scoring_type: str | None = None,
+    win_by: int | None = None,
+    score_cap: int | None = None,
     submitted_by_user: "_User | None" = None,
     submitted_by_application: "PartnerApplication | None" = None,
     external_id: str = "",
@@ -1839,6 +1915,8 @@ def record_match(
         best_of=best_of,
         game_target=game_target,
         scoring_type=scoring_type,
+        win_by=win_by,
+        score_cap=score_cap,
         submitted_by_user=submitted_by_user,
         submitted_by_application=submitted_by_application,
         external_id=external_id,

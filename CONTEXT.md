@@ -148,7 +148,7 @@ _Avoid_: game (a game is one scored unit inside a Match), result.
 One scored unit inside a Match, such as 11-8. Must be valid for the Match's Game Format. A Match has 1 to 5 Games. Engine: `Match.games`. Backend: `matches.Game`.
 
 **Game Format**:
-How each game is scored: side-out or rally scoring, points to win, win-by margin, and an optional cap. Recorded on every Match. The backend stores the scoring type (`scoring_type`, side-out by default) and points to win (`game_target`: 11, 15, or 21); every game in a Match uses the same ones (decision F15). Engine: `GameFormat`.
+How each game is scored: side-out or rally scoring, points to win, win-by margin, and an optional cap. Recorded on every Match. The backend stores the scoring type (`scoring_type`, side-out by default), points to win (`game_target`: 11, 15, or 21), the win-by margin (`win_by`: 1 or 2, 2 by default), and the score cap (`score_cap`: a score above the target where a game ends whatever the margin, none by default, #564); every game in a Match uses the same ones (decision F15). Engine: `GameFormat`.
 
 **Match Type**:
 Where the result came from, which affects its weight: `tournament`, `league`, `rec_verified`, or `self_reported`. Stored on each Match when it is recorded and never changed (ADR 0035): an Event match has its Event's kind at that time (a Correction copies the type of the Match it corrects), a Club match with no Event is `rec_verified` (none can be submitted since ADR 0021, so only one already in the Ledger or its correction), and a match with neither is `self_reported` (ADR 0024). Engine: `MatchType`.

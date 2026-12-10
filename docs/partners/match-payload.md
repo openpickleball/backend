@@ -33,6 +33,8 @@ All three record each match through the same service, so the same score checks a
 | `scoring_type` | string or null | No | `side_out` | `side_out` or `rally`. |
 | `best_of` | integer or null | No | inferred | 1, 3, or 5. Left out, OPEN works it out from the games. |
 | `game_target` | integer or null | No | 11 | 11, 15, or 21. One target for the whole match. |
+| `win_by` | integer or null | No | 2 | 1 or 2. The margin a game is won by, for the whole match. |
+| `score_cap` | integer or null | No | null | A score above `game_target` where a game ends whatever the margin, such as 15 for games to 11. Null for no cap. |
 | `team_a` | list of player references | Yes | none | One player for singles, two for doubles. More than 10 entries are refused. |
 | `team_b` | list of player references | Yes | none | The same as `team_a`. |
 | `games` | list of game scores | Yes | none | Each item is `{"team_a": <points>, "team_b": <points>}`, in order of play. 1 to 5 games. More than 20 entries are refused. |
@@ -56,13 +58,17 @@ A name never finds or creates a player (decision F5). OPEN does not accept playe
 
 - Singles has one player per team. Doubles has two.
 - No player may appear twice in a match.
-- Each game's winner reaches the game target and wins by 2 or more, or, past the target, wins by exactly 2. For example, with a target of 11: 11-9, 11-4, and 13-11 are valid; 11-10 and 15-10 are not.
+- Each game's winner reaches the game target and wins by the `win_by` margin or more, or, past the target, wins by exactly the margin. For example, with a target of 11 and win by 2: 11-9, 11-4, and 13-11 are valid; 11-10 and 15-10 are not.
+- With a `score_cap`, a game that reaches the cap ends there, won by 1 up to the margin. For example, with a target of 11, win by 2, and a cap of 15: 15-14 and 15-13 are valid; 16-14 fails with `above_score_cap`, and 15-12 with `capped_score_unreachable`. A `score_cap` that is not above `game_target` fails with `invalid`.
+- With a `win_by` of 1, a game past the target ends when one team leads by 1: with a target of 11, 11-10 and 12-11 are valid, and 13-11 fails with `played_past_target`.
 - The games must decide the match, and no game may come after it is decided.
 
 ## Defaults and inference
 
 - No `scoring_type` means side-out.
 - No `game_target` means 11.
+- No `win_by` means 2.
+- No `score_cap` means no cap.
 - No `best_of` means OPEN infers it: the smallest of 1, 3, or 5 whose winning number of games the last game reaches. For example 11-5 is best of 1, and 11-5, 9-11, 11-6 is best of 3.
 
 The response shows the values OPEN stored, with these applied.
@@ -75,7 +81,7 @@ A recorded match returns `SubmittedMatchOut`:
 - `external_id`: your ID, as OPEN stored it.
 - `status`: `confirmed` for a match from a verified Organizer, or `pending` while that Organizer is in its trial period.
 - `held`: true while a possible duplicate holds the match from counting. A voided match is never held.
-- `event`, `club`, `played_on`, `location`, `format`, `scoring_type`, `best_of`, `game_target`, `event_label`, `bracket_label`: the stored values.
+- `event`, `club`, `played_on`, `location`, `format`, `scoring_type`, `best_of`, `game_target`, `win_by`, `score_cap`, `event_label`, `bracket_label`: the stored values. `score_cap` is null for no cap.
 - `team_a`, `team_b`: each player as `code` and `platform_player_id`. `code` is null for a player OPEN does not show to partners. `platform_player_id` is your ID for that player when the Event's Organizer has a confirmed link for it, else null. It is always null for a player aged 13 to 17, a player whose birth year and month were removed, and a player who deleted their OPEN account.
 - `games`: each game's `number`, `team_a`, and `team_b`.
 - `created_at`: when OPEN recorded the match.
@@ -149,7 +155,7 @@ Each read shows the match as it is now, so a match disputed, held, or voided aft
 
 ### Corrections
 
-The body of a correction has the fields of a submission without `external_id`, `event`, and `club`: the correction keeps the match's own. `played_on`, `format`, and `games` are required. A team you leave out, or send as null, keeps the match's players for that team, so you can correct a match with a player OPEN no longer shares with you (shown with a null `code`). A `location`, `scoring_type`, `game_target`, `event_label`, or `bracket_label` you leave out keeps the match's value, and a missing `best_of` is inferred from the games. The match's time of play is kept when `played_on` stays and cleared when it changes. A correction that repeats the match still gets a new OPEN Code. To move a match to another Event, void it and submit a new one with a new `external_id`: a voided match keeps its `external_id`. The correction is checked like a new submission: invalid scores are a 422, and a correction that repeats another match is a 409.
+The body of a correction has the fields of a submission without `external_id`, `event`, and `club`: the correction keeps the match's own. `played_on`, `format`, and `games` are required. A team you leave out, or send as null, keeps the match's players for that team, so you can correct a match with a player OPEN no longer shares with you (shown with a null `code`). A `location`, `scoring_type`, `game_target`, `win_by`, `event_label`, or `bracket_label` you leave out keeps the match's value. A `score_cap` you leave out keeps the match's cap, and a `score_cap` of null removes it. This differs from the other fields, where null also keeps the match's value. A kept cap must still be above the `game_target`: a correction that raises the target to the cap or above must send a new `score_cap` or null. A missing `best_of` is inferred from the games. The match's time of play is kept when `played_on` stays and cleared when it changes. A correction that repeats the match still gets a new OPEN Code. To move a match to another Event, void it and submit a new one with a new `external_id`: a voided match keeps its `external_id`. The correction is checked like a new submission: invalid scores are a 422, and a correction that repeats another match is a 409.
 
 ### Reasons
 
@@ -215,4 +221,4 @@ An organizer's CSV upload fills the same fields. The full format is `docs/csv-fo
 | `teamAGame1`, `teamBGame1` to `teamAGame5`, `teamBGame5` | `games` |
 | `playerA1`, `playerA2`, `playerB1`, `playerB2` | none: a name check only |
 
-The upload sets `event`, `location`, and `game_target` once for the whole file, and OPEN infers `best_of`. A CSV row has no `external_id`, no `club`, and no `bracket_label`.
+The upload sets `event`, `location`, `game_target`, `win_by`, and `score_cap` once for the whole file, and OPEN infers `best_of`. A CSV row has no `external_id`, no `club`, and no `bracket_label`.

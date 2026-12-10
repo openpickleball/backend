@@ -113,6 +113,8 @@ def test_participant_submits_a_pending_match_with_defaults(
         "best_of": 3,
         "scoring_type": "side_out",
         "game_target": 11,
+        "win_by": 2,
+        "score_cap": None,
         "team_a": _team(players[:2]),
         "team_b": _team(players[2:]),
         "games": [{"number": n, **game} for n, game in enumerate(GAMES, start=1)],
@@ -374,6 +376,8 @@ def test_create_operation_documents_only_first_party_fields() -> None:
         "best_of",
         "scoring_type",
         "game_target",
+        "win_by",
+        "score_cap",
     }
     assert set(operation["responses"]) >= {"201", "401", "403", "409", "422"}
 

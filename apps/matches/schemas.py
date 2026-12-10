@@ -42,6 +42,7 @@ from apps.matches.models import (
     ResultsFileStatus,
     ScoringType,
     Team,
+    WinBy,
 )
 from apps.matches.results_files import ResultRow
 from apps.matches.workflow import MyMatchState, viewer_player_id, viewer_state
@@ -108,8 +109,8 @@ class MatchCreateIn(Schema):
 
     The field names are ``validate_match``'s argument names, so its issues
     name the request fields. A missing game target means 11, a missing
-    scoring type means side-out, and a missing best-of is inferred from
-    the games. Each team takes at most ``MAX_TEAM_ENTRIES`` codes and the
+    scoring type means side-out, a missing win-by means 2, a missing score
+    cap means none, and a missing best-of is inferred from the games. Each team takes at most ``MAX_TEAM_ENTRIES`` codes and the
     games at most ``MAX_GAME_ENTRIES`` scores.
     """
 
@@ -121,14 +122,26 @@ class MatchCreateIn(Schema):
     best_of: BestOf | None = None
     scoring_type: ScoringType | None = None
     game_target: GameTarget | None = None
+    win_by: WinBy | None = Field(
+        default=None,
+        description="The margin a game is won by, 1 or 2. Left out, 2.",
+    )
+    score_cap: int | None = Field(
+        default=None,
+        description=(
+            "The score a game ends at whatever the margin, above the game "
+            "target. Left out or null, no cap."
+        ),
+    )
 
 
 class MatchCorrectionIn(MatchCreateIn):
     """A player's correction of a self-reported match (#267).
 
     The same fields as a submission. The teams must be the match's own two
-    teams, in either order. A missing game target or scoring type is the
-    corrected match's, and a missing best-of is inferred from the games.
+    teams, in either order. A missing game target, scoring type, or
+    win-by is the corrected match's, and so is a score cap left out (send
+    null to remove it). A missing best-of is inferred from the games.
     """
 
 
@@ -193,9 +206,10 @@ class DisputeResolutionIn(Schema):
 class DisputeCorrectionIn(MatchCreateIn):
     """The Organizer's correction of a disputed match, and why.
 
-    The fields are ``create_match``'s, except that a scoring type or game
-    target left out is the disputed match's; a missing best-of is inferred
-    from the games. The reason is stored in the match's audit log, which
+    The fields are ``create_match``'s, except that a scoring type, game
+    target, win-by, or score cap left out is the disputed match's (send a
+    null score cap to remove it); a missing best-of is inferred from the
+    games. The reason is stored in the match's audit log, which
     cannot be erased, so it should not name a player.
     """
 
@@ -287,6 +301,8 @@ class MatchOut(Schema):
     best_of: BestOf
     scoring_type: ScoringType
     game_target: GameTarget
+    win_by: WinBy
+    score_cap: int | None
     team_a: list[ParticipantOut]
     team_b: list[ParticipantOut]
     games: list[GameOut]
@@ -439,6 +455,8 @@ def match_out(match: Match, viewer: "_User | None") -> MatchOut:
         best_of=BestOf(match.best_of),
         scoring_type=ScoringType(match.scoring_type),
         game_target=GameTarget(match.game_target),
+        win_by=WinBy(match.win_by),
+        score_cap=match.score_cap,
         team_a=[_participant_out(p, viewer) for p in participants if p.team == Team.A],
         team_b=[_participant_out(p, viewer) for p in participants if p.team == Team.B],
         games=[
@@ -513,6 +531,8 @@ class ResultsFileOut(Schema):
     status: ResultsFileStatus
     error: str | None
     game_target: int
+    win_by: int
+    score_cap: int | None
     location: str
     created_at: datetime
     processed_at: datetime | None
@@ -536,6 +556,8 @@ def results_file_out(results_file: ResultsFile) -> ResultsFileOut:
         status=ResultsFileStatus(results_file.status),
         error=results_file.error_code or None,
         game_target=results_file.game_target,
+        win_by=results_file.win_by,
+        score_cap=results_file.score_cap,
         location=results_file.location,
         created_at=results_file.created_at,
         processed_at=results_file.processed_at,

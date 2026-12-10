@@ -22,7 +22,8 @@ Converting a Match (``to_engine_match``):
   (decision F1 in #1, ADR 0024). It is never the Event's current kind, so
   a later change of the kind does not move a past match. Submitted input
   never chooses it.
-- The game format is the scoring type and game target, win by 2, no cap
+- The game format is the stored scoring type, game target, win-by, and
+  score cap (#564)
   (``validate_match``'s rules). Games are ordered by game number.
 - ``played_at`` keeps its instant, in a ``datetime.timezone`` of the stored
   UTC offset.
@@ -61,6 +62,7 @@ from apps.matches.models import (
     RatingFormat,
     ScoringType,
     Team,
+    WinBy,
 )
 
 
@@ -109,8 +111,10 @@ _BEST_OF: Mapping[int, int] = {
 
 _TEAMS: Mapping[str, Team] = {str(team.value): team for team in Team}
 
-# The game rules validate_match applies: win by 2, no cap.
-_WIN_BY = 2
+_WIN_BY: Mapping[int, int] = {
+    int(WinBy.ONE.value): 1,
+    int(WinBy.TWO.value): 2,
+}
 
 _CONFIRM = str(ConfirmationDecision.CONFIRM.value)
 
@@ -129,6 +133,21 @@ def _look_up_number(
     if isinstance(value, int) and not isinstance(value, bool) and value in table:
         return table[value]
     raise EngineMappingError(f"Match {code}: the {what} {value!r} has no engine value.")
+
+
+def _score_cap(value: object, target: object, code: str) -> int | None:
+    """The stored score cap as the engine's ``cap``: None, or a whole
+    number above the game target (#564)."""
+    if value is None:
+        return None
+    if (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and isinstance(target, int)
+        and value > target
+    ):
+        return int(value)
+    raise EngineMappingError(f"Match {code}: the score cap {value!r} is not valid.")
 
 
 def engine_version() -> str:
@@ -230,8 +249,8 @@ def to_engine_match(match: Match) -> open_engine.Match:
         points_to=_look_up_number(
             _GAME_TARGETS, match.game_target, "game target", code
         ),
-        win_by=_WIN_BY,
-        cap=None,
+        win_by=_look_up_number(_WIN_BY, match.win_by, "win-by", code),
+        cap=_score_cap(match.score_cap, match.game_target, code),
     )
     games = tuple(
         (int(game.team_a_score), int(game.team_b_score))
