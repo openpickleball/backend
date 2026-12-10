@@ -26,12 +26,13 @@ P256DH = "BMadeUpReceiverKeyVexmoor"
 AUTH = "MadeUpAuthVexmoor"
 
 
-def test_the_five_kinds() -> None:
+def test_the_six_kinds() -> None:
     assert set(NotificationKind.values) == {
         "match_confirmation_requested",
         "match_disputed",
         "match_held",
         "match_recorded",
+        "match_voided",
         "data_export_ready",
     }
     assert NotificationKind.DATA_EXPORT_READY not in MATCH_KINDS

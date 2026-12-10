@@ -1,0 +1,8 @@
+{% extends "emails/base_message.html" %}
+{% block title %}A match you played in was voided on OPEN{% endblock title %}
+{% block content %}
+<p style="margin: 0 0 16px;">The organizer that ran the event voided a match you played in on OPEN. A voided match no longer counts toward ratings. Scores show your team first.</p>
+{% include "emails/match_card.html" with code=code played_on=played_on scores=scores url=url label="View the match" %}
+<p style="margin: 0;">If you think the match should not have been voided, contact the organizer that ran the event. If you think the organizer is at fault, you can report the organizer to OPEN from the app.</p>
+{% endblock content %}
+{% block reason %}You received this email because an event organizer voided a match you played in on OPEN. These notices are always sent, so you can catch a wrong change.{% endblock reason %}

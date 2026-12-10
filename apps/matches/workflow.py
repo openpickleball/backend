@@ -164,6 +164,7 @@ from apps.matches.notices import (
     schedule_dispute_notices,
     schedule_recorded_notice,
     schedule_release_notices,
+    schedule_void_notice,
 )
 from apps.matches.permissions import (
     Actor,
@@ -177,6 +178,7 @@ from apps.matches.permissions import (
     can_void_match,
     corrects_as_player,
     is_moderator,
+    manages_event_matches,
     moderates,
     participant_player,
     settles_dispute,
@@ -608,6 +610,7 @@ def resolve_dispute(
     actor: Actor,
     outcome: str,
     reason: str,
+    as_organizer: bool = False,
 ) -> Match:
     """Resolve a disputed match as confirmed or voided.
 
@@ -622,9 +625,15 @@ def resolve_dispute(
     ``edit_match``'s order, so a change of authority that commits before
     the row lock refuses it with ``MatchActionDenied``. Call it in its
     own transaction.
+
+    With ``as_organizer=True`` (``void_match``'s Organizer path, #566)
+    ``permissions.manages_event_matches`` must also hold, first and again
+    under the locks.
     """
     _saved(match)
-    if not settles_dispute(actor, match):
+    if not settles_dispute(actor, match) or (
+        as_organizer and not manages_event_matches(actor, match=match)
+    ):
         raise MatchActionDenied
     if outcome not in _RESOLUTIONS:
         raise ValueError("Resolve a dispute as confirmed or voided.")
@@ -650,7 +659,9 @@ def resolve_dispute(
             hold_organizer_trial(event_id)
         except MatchPermissionDenied:
             raise MatchActionDenied from None
-        if not settles_dispute(actor, locked):
+        if not settles_dispute(actor, locked) or (
+            as_organizer and not manages_event_matches(actor, match=locked)
+        ):
             raise MatchActionDenied
         if locked.status != MatchStatus.DISPUTED:
             raise MatchStateError
@@ -729,7 +740,9 @@ def _void(
     _send_count_changes(linked)
 
 
-def void_match(match: Match, *, actor: Actor, reason: str = "") -> Match:
+def void_match(
+    match: Match, *, actor: Actor, reason: str = "", as_organizer: bool = False
+) -> Match:
     """Void one match. Returns the stored match (#33).
 
     For an actor ``can_void_match`` allows: the approved application that
@@ -757,24 +770,47 @@ def void_match(match: Match, *, actor: Actor, reason: str = "") -> Match:
     the rule is checked again, so an unverify, a grant removal, or a
     membership change that committed meanwhile refuses the void with
     ``MatchActionDenied``. Call it in its own transaction.
+
+    With ``as_organizer=True`` (the Organizer's void operation, #566) the
+    actor must pass ``permissions.manages_event_matches`` instead, first
+    and again under the locks, after the Organizer row's share lock,
+    where an Organizer found in its trial also refuses it
+    (``MatchActionDenied``). A reason is then required for every status
+    (``ReasonRequired``, after a voided match's ``MatchStateError``): a
+    disputed match goes through ``resolve_dispute`` with outcome voided,
+    any other gets one ``match.void`` Audit Event with the reason. Either
+    way, each participant whose Account is active gets the void notice
+    after commit (``notices.schedule_void_notice``).
     """
     _saved(match)
-    if not can_void_match(actor, match):
+    if as_organizer:
+        if not manages_event_matches(actor, match=match):
+            raise MatchActionDenied
+    elif not can_void_match(actor, match):
         raise MatchActionDenied
     status = Match.objects.filter(pk=match.pk).values_list("status", flat=True).get()
     if status == MatchStatus.VOIDED:
         # A voided match never changes: its 409 comes before the reason
         # rule (checked again under the lock).
         raise MatchStateError
+    if as_organizer and not reason.strip():
+        raise ReasonRequired
     if status == MatchStatus.DISPUTED:
         if not settles_dispute(actor, match):
             raise MatchStateError
         if not reason.strip():
             raise ReasonRequired
-        return resolve_dispute(
-            match, actor=actor, outcome=MatchStatus.VOIDED, reason=reason
+        resolved = resolve_dispute(
+            match,
+            actor=actor,
+            outcome=MatchStatus.VOIDED,
+            reason=reason,
+            as_organizer=as_organizer,
         )
-    _check_reason(False, reason)
+        if as_organizer:
+            schedule_void_notice(resolved)
+        return resolved
+    _check_reason(as_organizer, reason)
     event_id: int | None = (
         Match.objects.filter(pk=match.pk).values_list("event_id", flat=True).get()
     )
@@ -787,14 +823,27 @@ def void_match(match: Match, *, actor: Actor, reason: str = "") -> Match:
             share_lock_event(event_id)
         locked = _lock(match)
         try:
-            hold_organizer_trial(event_id)
+            trial = hold_organizer_trial(event_id)
         except MatchPermissionDenied:
             raise MatchActionDenied from None
-        if not can_void_match(actor, locked):
+        if as_organizer:
+            # The Organizer's rule again under the Organizer row's share
+            # lock (#566): a trial, unverify, or membership change that
+            # committed since the first check refuses the void.
+            if trial or not manages_event_matches(actor, match=locked):
+                raise MatchActionDenied
+        elif not can_void_match(actor, locked):
             raise MatchActionDenied
         if locked.status not in (MatchStatus.PENDING, MatchStatus.CONFIRMED):
             raise MatchStateError
-        _void(locked, action=AuditAction.MATCH_VOID, actor=actor, reason="")
+        _void(
+            locked,
+            action=AuditAction.MATCH_VOID,
+            actor=actor,
+            reason=reason if as_organizer else "",
+        )
+        if as_organizer:
+            schedule_void_notice(locked)
         return locked
 
 
@@ -839,6 +888,7 @@ def edit_match(
     bracket_label: str = "",
     sequence: int = 0,
     as_player: bool = False,
+    as_organizer: bool = False,
 ) -> Match:
     """Void ``match`` and create its correction. Returns the new match.
 
@@ -892,11 +942,26 @@ def edit_match(
     must give one (``ReasonRequired``), and a match that is no longer disputed
     under the lock refuses it (``MatchStateError``).
 
+    With ``as_organizer=True`` (the Organizer's correction operation,
+    #566) the actor must pass ``permissions.manages_event_matches`` for
+    the match and the new players: a member of the Event's verified
+    Organizer out of its trial, not playing in the match's correction
+    chain or the new teams, within the change window, and the match not a
+    trial match. Anyone else gets ``MatchActionDenied``. The rule is
+    checked first and again under the locks, after the Organizer row's
+    share lock, where an Organizer found in its trial also refuses it. A
+    pending, confirmed, or disputed match may be corrected, and a reason
+    is required whatever the status (``ReasonRequired``). The correction
+    is pending when the old match was pending, else confirmed.
+    ``as_organizer`` with ``as_player`` is a ``ValueError``.
+
     Signals: ``match_changed`` with ``change=edit`` for an old match that
     was counting (the earlier of the two dates), else ``match_confirmed``
     for a confirmed correction, and ``hold`` or ``release`` for each other
     match whose counting changed.
     """
+    if as_player and as_organizer:
+        raise ValueError("A correction is a player's or an organizer's, not both.")
     _saved(match)
     new_player_ids = [
         player.pk
@@ -910,6 +975,10 @@ def edit_match(
         if not can_correct_as_player(actor, match):
             raise MatchActionDenied
     elif not can_change_match(actor, match):
+        raise MatchActionDenied
+    if as_organizer and not manages_event_matches(
+        actor, match=match, new_player_ids=new_player_ids
+    ):
         raise MatchActionDenied
     team_ids = [
         [p.pk for p in team if isinstance(p, Player) and p.pk is not None]
@@ -942,6 +1011,10 @@ def edit_match(
             allowed = can_change_match(actor, match) and can_create_match(
                 actor, submission
             )
+        if as_organizer:
+            allowed = allowed and manages_event_matches(
+                actor, match=match, new_player_ids=new_player_ids
+            )
         if not allowed:
             raise MatchActionDenied
 
@@ -953,7 +1026,9 @@ def edit_match(
     # The Event's verified Organizer settling a dispute (ADR 0034) gives a
     # reason. The status read here only decides whether a reason may be
     # given; it is checked again under the lock.
-    settles = (
+    # The Organizer's own correction (#566) takes a reason whatever the
+    # status, from the actor manages_event_matches allowed above.
+    settles = as_organizer or (
         not player_path
         and stored.status == MatchStatus.DISPUTED
         and settles_dispute(actor, match, new_player_ids=new_player_ids)
@@ -1014,6 +1089,16 @@ def edit_match(
             trial = hold_organizer_trial(stored.event_id) or stored.organizer_trial
         except MatchPermissionDenied:
             raise MatchActionDenied from None
+        # The Organizer's rule again under the Organizer row's share lock
+        # (#566): a trial, unverify, or membership change that committed
+        # since the first check refuses the correction.
+        if as_organizer and (
+            trial
+            or not manages_event_matches(
+                actor, match=locked, new_player_ids=new_player_ids
+            )
+        ):
+            raise MatchActionDenied
         # Same teams, same rating format, even after a division removal (#318).
         keep_rating_format(draft, locked)
         if player_path:
@@ -1023,8 +1108,9 @@ def edit_match(
                 raise MatchStateError
         # Only the settling Organizer edits a disputed match. A match no
         # longer disputed under the lock refuses the settling Organizer's
-        # reason: a reason is taken only to settle a dispute.
-        elif (locked.status == MatchStatus.DISPUTED) != settles:
+        # reason: a reason is taken only to settle a dispute. The
+        # Organizer's own correction (#566) takes any status but voided.
+        elif not as_organizer and (locked.status == MatchStatus.DISPUTED) != settles:
             raise MatchStateError
         old_status = MatchStatus(locked.status)
         was_counting = locked.is_counted()

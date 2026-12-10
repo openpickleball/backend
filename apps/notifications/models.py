@@ -38,6 +38,7 @@ class NotificationKind(models.TextChoices):
     MATCH_DISPUTED = "match_disputed", "Match disputed"
     MATCH_HELD = "match_held", "Match held"
     MATCH_RECORDED = "match_recorded", "Match recorded"
+    MATCH_VOIDED = "match_voided", "Match voided"
     DATA_EXPORT_READY = "data_export_ready", "Data export ready"
 
 

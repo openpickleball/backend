@@ -68,6 +68,13 @@ confirms it, so its players get the match confirmation request
 Recipients are the players ``permissions.participant_player`` allows to
 dispute the match: each participant whose Account is active.
 
+Void notices (#566): when a member of the Event's verified Organizer
+voids a match (``workflow.void_match`` with ``as_organizer=True``), it
+calls ``schedule_void_notice`` in the void's transaction. The callback
+reads the match again, sends nothing unless it is voided, and queues one
+email (``render_void_notice``) and one ``match_voided`` notification to
+each participant whose Account is active.
+
 In-app notifications (#369, ADR 0075): each recipient whose email is
 queued also gets one notification per match the email lists
 (``apps.notifications.services.notify``), with the kind of the notice,
@@ -105,10 +112,12 @@ from apps.matches.emails import (
     HOLD_NOTICE,
     RECORDED_NOTICE,
     TEMPLATE_PREFIX,
+    VOID_NOTICE,
     render_confirmation_request,
     render_dispute_notice,
     render_hold_notice,
     render_recorded_notice,
+    render_void_notice,
 )
 from apps.matches.models import (
     FlagReason,
@@ -154,6 +163,12 @@ def schedule_trial_notice(match: Match) -> None:
     """Queue the confirmation request for the trial ``match``'s players
     once the transaction commits (#371)."""
     transaction.on_commit(partial(send_trial_notice, match.pk))
+
+
+def schedule_void_notice(match: Match) -> None:
+    """Queue the void notice for ``match``'s players once the transaction
+    commits (#566)."""
+    transaction.on_commit(partial(send_void_notice, match.pk))
 
 
 def schedule_release_notices(match_ids: list[int]) -> None:
@@ -325,6 +340,47 @@ def send_hold_notices(new_match_pk: int) -> int:
         raise
     except Exception as exc:
         return _failed(new_match_pk, exc)
+    finally:
+        notification_services.queue_push(made)
+
+
+def send_void_notice(match_pk: int) -> int:
+    """Queue the void notice for match ``match_pk``'s players (#566).
+    Returns how many.
+
+    Runs after the void committed, so it reads the match again and sends
+    nothing when it is gone or not voided. One notice per active Account.
+    """
+    # The broad catch is safe for the same reasons as in
+    # send_dispute_notices.
+    made: list[int] = []
+    try:
+        match = Match.objects.filter(pk=match_pk, status=MatchStatus.VOIDED).first()
+        if match is None:
+            return 0
+        seen: set[int] = set()
+        count = 0
+        for participant in _participants(match):
+            account = participant.player.account
+            if account.pk in seen or not account.is_active:
+                continue
+            seen.add(account.pk)
+            count += _queue_one(
+                match.pk,
+                VOID_NOTICE,
+                _notice(
+                    NotificationKind.MATCH_VOIDED,
+                    account,
+                    match,
+                    partial(render_void_notice, account, match, team=participant.team),
+                ),
+                made,
+            )
+        return count
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception as exc:
+        return _failed(match_pk, exc)
     finally:
         notification_services.queue_push(made)
 

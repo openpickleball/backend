@@ -174,7 +174,8 @@ def get_push_config(request: HttpRequest) -> PushConfigOut:
     never shows a name, a score, or another person's text:
 
     - `kind`: `match_confirmation_requested`, `match_disputed`,
-      `match_held`, `match_recorded`, or `data_export_ready` when the
+      `match_held`, `match_recorded`, `match_voided`, or
+      `data_export_ready` when the
       push is about one notification, or `notifications` when it groups
       several (one push per device per event, however many matches).
     - `url`: the app path to open: `/matches/{OPEN Code}` for a match
