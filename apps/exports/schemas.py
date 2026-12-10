@@ -153,6 +153,8 @@ class ExportResultsFileOut(Schema):
     error_code: str = Field(description="Why processing failed; empty if not.")
     location: str
     game_target: int
+    win_by: int
+    score_cap: int | None
     created_at: datetime
     processed_at: datetime | None
 

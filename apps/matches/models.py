@@ -19,7 +19,7 @@ These models enforce only what a database constraint can: the allowed
 values of each choice, one submitter, a ``played_at`` that agrees with its
 local date, external IDs unique per Partner Application, at most
 ``MAX_GAMES`` games, no negative scores, and one Match that is not voided per
-fingerprint. Score validation (win by 2, team size per format, games that
+fingerprint. Score validation (the win-by margin and score cap, team size per format, games that
 decide the match) is ``apps.matches.services.validate_match``, duplicate
 detection is ``apps.matches.services.record_match``, and confirmation and
 status changes are ``apps.matches.workflow``. Which matches count is
@@ -105,6 +105,7 @@ _WHITESPACE_CLASS = "[" + "".join(chr(point) for point in WHITESPACE_CODE_POINTS
 # defaults for these keys do.
 _NUMBER_MESSAGES = {"invalid": "Enter a whole number."}
 _INTEGER_CHOICE_MESSAGES = {**CHOICE_MESSAGES, **_NUMBER_MESSAGES}
+_SCORE_CAP_ABOVE_TARGET = "The score cap must be above the game target."
 _DATE_MESSAGE = "Enter a valid date in YYYY-MM-DD format."
 _DATE_MESSAGES = {"invalid": _DATE_MESSAGE, "invalid_date": _DATE_MESSAGE}
 _DATETIME_MESSAGE = "Enter a valid date and time."
@@ -433,6 +434,13 @@ class GameTarget(models.IntegerChoices):
     TWENTY_ONE = 21, "21 points"
 
 
+class WinBy(models.IntegerChoices):
+    """The margin a game is won by (#564). The engine's ``GameFormat.win_by``."""
+
+    ONE = 1, "Win by 1"
+    TWO = 2, "Win by 2"
+
+
 class Team(models.TextChoices):
     """One side of a Match."""
 
@@ -695,6 +703,20 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
         default=GameTarget.ELEVEN,
         error_messages=_INTEGER_CHOICE_MESSAGES,
     )
+    # The win-by margin and the optional score cap (#564). db_default keeps
+    # inserts from code that predates the column working.
+    win_by = models.PositiveSmallIntegerField(
+        choices=WinBy,
+        default=WinBy.TWO,
+        db_default=WinBy.TWO,
+        error_messages=_INTEGER_CHOICE_MESSAGES,
+    )
+    score_cap = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        error_messages=_NUMBER_MESSAGES,
+        help_text="The score a game ends at whatever the margin, or empty for none",
+    )
     scoring_type = models.CharField(
         max_length=10,
         choices=ScoringType,
@@ -839,6 +861,16 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
             models.CheckConstraint(
                 condition=Q(game_target__in=GameTarget.values),
                 name="matches_match_game_target_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(win_by__in=WinBy.values),
+                name="matches_match_win_by_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(score_cap__isnull=True)
+                | Q(score_cap__gt=models.F("game_target")),
+                name="matches_match_score_cap_above_target",
+                violation_error_message=_SCORE_CAP_ABOVE_TARGET,
             ),
             models.CheckConstraint(
                 condition=Q(played_at__isnull=True, played_at_utc_offset__isnull=True)
@@ -1434,6 +1466,15 @@ class ResultsFile(_LinkMessagesModel, _CleanedTextModel):
         default=GameTarget.ELEVEN,
         error_messages=_INTEGER_CHOICE_MESSAGES,
     )
+    win_by = models.PositiveSmallIntegerField(
+        choices=WinBy,
+        default=WinBy.TWO,
+        db_default=WinBy.TWO,
+        error_messages=_INTEGER_CHOICE_MESSAGES,
+    )
+    score_cap = models.PositiveSmallIntegerField(
+        null=True, blank=True, error_messages=_NUMBER_MESSAGES
+    )
     location = models.CharField(
         max_length=MATCH_LOCATION_MAX,
         blank=True,
@@ -1466,11 +1507,35 @@ class ResultsFile(_LinkMessagesModel, _CleanedTextModel):
                 name="matches_resultsfile_game_target_valid",
             ),
             models.CheckConstraint(
+                condition=Q(win_by__in=WinBy.values),
+                name="matches_resultsfile_win_by_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(score_cap__isnull=True)
+                | Q(score_cap__gt=models.F("game_target")),
+                name="matches_resultsfile_score_cap_above_target",
+                violation_error_message=_SCORE_CAP_ABOVE_TARGET,
+            ),
+            models.CheckConstraint(
                 condition=Q(status=ResultsFileStatus.FAILED) | Q(error_code=""),
                 name="matches_resultsfile_error_code_needs_failed",
                 violation_error_message=_ERROR_CODE_NEEDS_FAILED,
             ),
         ]
+
+    def clean(self) -> None:
+        super().clean()
+        # Report the cap on its own field (the check constraint would name
+        # no field). A value may still be raw input: check its type.
+        cap, target = self.score_cap, self.game_target
+        if (
+            isinstance(cap, int)
+            and not isinstance(cap, bool)
+            and isinstance(target, int)
+            and target in GameTarget.values
+            and cap <= target
+        ):
+            raise ValidationError({"score_cap": _SCORE_CAP_ABOVE_TARGET})
 
     def __str__(self) -> str:
         # The OPEN Code only, never the uploader or the file.

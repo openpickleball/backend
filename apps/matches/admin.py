@@ -187,6 +187,8 @@ class MatchAdmin(admin.ModelAdmin[Match]):
         "played_at_utc_offset",
         "best_of",
         "game_target",
+        "win_by",
+        "score_cap",
         "scoring_type",
         "teams",
         "scores",

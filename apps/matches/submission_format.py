@@ -100,6 +100,7 @@ from apps.matches.models import (
     ScoringType,
     SubmissionBatch,
     Team,
+    WinBy,
 )
 from apps.matches.schemas import (
     MAX_TEAM_ENTRIES,
@@ -274,8 +275,9 @@ class MatchSubmissionIn(Schema):
     ``external_id`` is the partner's own identifier for the match, unique
     per application. ``event`` is the Event's OPEN Code: every partner
     submission names one (ADR 0021). ``club`` is a Club's OPEN Code. A
-    missing scoring type means side-out, a missing game target 11, and a
-    missing best-of is inferred from the games. Each team is a list of
+    missing scoring type means side-out, a missing game target 11, a
+    missing win-by 2, a missing score cap none (#564), and a missing
+    best-of is inferred from the games. Each team is a list of
     player references; each game the points each team won. The field
     names are ``record_match()``'s argument names, so its issues name the
     payload fields.
@@ -290,6 +292,17 @@ class MatchSubmissionIn(Schema):
     scoring_type: ScoringType | None = None
     best_of: BestOf | None = None
     game_target: GameTarget | None = None
+    win_by: WinBy | None = Field(
+        default=None,
+        description="The margin a game is won by, 1 or 2. Left out, 2.",
+    )
+    score_cap: int | None = Field(
+        default=None,
+        description=(
+            "The score a game ends at whatever the margin, above the game "
+            "target. Left out or null, no cap."
+        ),
+    )
     team_a: PlayerRefs
     team_b: PlayerRefs
     games: GameScores
@@ -306,9 +319,10 @@ class PartnerMatchCorrectionIn(Schema):
     as in a submission. A team left out (or null) keeps the stored match's
     players on that team, even one whose Account was deleted, whom the
     partner cannot name (ADR 0048). A ``location``,
-    ``scoring_type``, ``game_target``, ``event_label``, or
-    ``bracket_label`` left out (or null) keeps the stored match's value; a
-    missing ``best_of`` is inferred from the games. ``reason`` is only for
+    ``scoring_type``, ``game_target``, ``win_by``, ``event_label``, or
+    ``bracket_label`` left out (or null) keeps the stored match's value. A
+    ``score_cap`` left out keeps the stored match's cap (which must still
+    be above the game target), and a null one removes it. A missing ``best_of`` is inferred from the games. ``reason`` is only for
     a disputed match, where it is required. It is kept in the match's
     audit log, which cannot be erased, so it should not name a player.
     """
@@ -319,6 +333,17 @@ class PartnerMatchCorrectionIn(Schema):
     scoring_type: ScoringType | None = None
     best_of: BestOf | None = None
     game_target: GameTarget | None = None
+    win_by: WinBy | None = Field(
+        default=None,
+        description="The margin a game is won by, 1 or 2. Left out, the stored one.",
+    )
+    score_cap: int | None = Field(
+        default=None,
+        description=(
+            "The score a game ends at whatever the margin, above the game "
+            "target. Left out, the stored one; null, no cap."
+        ),
+    )
     team_a: PlayerRefs | None = None
     team_b: PlayerRefs | None = None
     games: GameScores
@@ -589,6 +614,8 @@ def _match_kwargs(
         "best_of": submission.best_of,
         "game_target": submission.game_target,
         "scoring_type": submission.scoring_type,
+        "win_by": submission.win_by,
+        "score_cap": submission.score_cap,
         "external_id": submission.external_id,
         "event": resolved.event,
         "club": resolved.club,
@@ -674,7 +701,8 @@ class SubmittedMatchOut(Schema):
     Event's OPEN Code, null when the stored match has none: a submission
     that confirmed an existing pending match returns that match as
     stored, with its own ``external_id``, Event, and team order. ``scoring_type``,
-    ``best_of``, and ``game_target`` are the values OPEN stored, with the
+    ``best_of``, ``game_target``, ``win_by``, and ``score_cap`` (null for
+    no cap) are the values OPEN stored, with the
     defaults and inference applied. ``correction`` is the OPEN Code of the
     match that corrected this one (#32), only when the same application
     submitted that correction, else null. It is always null in the
@@ -693,6 +721,8 @@ class SubmittedMatchOut(Schema):
     scoring_type: ScoringType
     best_of: BestOf
     game_target: GameTarget
+    win_by: WinBy
+    score_cap: int | None
     team_a: list[PlayerRefOut]
     team_b: list[PlayerRefOut]
     games: list[GameOut]
@@ -734,6 +764,8 @@ def submitted_match_out(
         scoring_type=ScoringType(match.scoring_type),
         best_of=BestOf(match.best_of),
         game_target=GameTarget(match.game_target),
+        win_by=WinBy(match.win_by),
+        score_cap=match.score_cap,
         team_a=[player_ref(p) for p in participants if p.team == Team.A],
         team_b=[player_ref(p) for p in participants if p.team == Team.B],
         games=[

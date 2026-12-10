@@ -309,6 +309,40 @@ def test_a_game_target_of_15_is_stored(event: Event, member: User) -> None:
     assert response.json()["game_target"] == 15
 
 
+def test_a_win_by_and_score_cap_are_stored(event: Event, member: User) -> None:
+    response = _upload(
+        _client(member), event.public_code, _form(win_by="1", score_cap="15")
+    )
+
+    assert response.status_code == 202, response.content
+    assert (response.json()["win_by"], response.json()["score_cap"]) == (1, 15)
+    stored = ResultsFile.objects.get()
+    assert (stored.win_by, stored.score_cap) == (1, 15)
+
+
+def test_the_upload_defaults_to_win_by_2_and_no_cap(event: Event, member: User) -> None:
+    response = _upload(_client(member), event.public_code, _form())
+
+    assert response.status_code == 202
+    assert (response.json()["win_by"], response.json()["score_cap"]) == (2, None)
+
+
+def test_a_score_cap_not_above_the_target_is_a_422(event: Event, member: User) -> None:
+    response = _upload(_client(member), event.public_code, _form(score_cap="11"))
+
+    assert response.status_code == 422
+    assert [item["field"] for item in response.json()["errors"]] == ["form.score_cap"]
+    assert _nothing_stored()
+
+
+def test_another_win_by_is_a_422(event: Event, member: User) -> None:
+    response = _upload(_client(member), event.public_code, _form(win_by="3"))
+
+    assert response.status_code == 422
+    assert [item["field"] for item in response.json()["errors"]] == ["form.win_by"]
+    assert _nothing_stored()
+
+
 def test_another_game_target_is_a_422(event: Event, member: User) -> None:
     response = _upload(_client(member), event.public_code, _form(game_target="12"))
 

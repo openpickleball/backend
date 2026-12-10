@@ -101,6 +101,7 @@ from apps.matches.models import (
     ResultsFile,
     ResultsFileStatus,
     SubmissionBatch,
+    WinBy,
 )
 from apps.matches.notices import schedule_batch_notices
 from apps.matches.permissions import MatchPermissionDenied, can_manage_events
@@ -225,12 +226,14 @@ def create_results_file(
     content: bytes,
     game_target: int,
     location: str,
+    win_by: int = WinBy.TWO,
+    score_cap: int | None = None,
 ) -> ResultsFile:
     """Store an uploaded results file for ``event`` and queue its processing.
 
     Raises ``ValueError`` (fixed text) when the file is larger than
-    ``MAX_FILE_BYTES``, Django's ``ValidationError`` for a game target or
-    location the model refuses,
+    ``MAX_FILE_BYTES``, Django's ``ValidationError`` for a game target,
+    win-by, score cap, or location the model refuses,
     and ``MatchPermissionDenied`` when ``account`` may not manage the
     Event's Organizer's Events (``can_manage_events``), checked under the
     Event row's ``FOR KEY SHARE`` lock, so an Event delete or organizer
@@ -240,7 +243,8 @@ def create_results_file(
     In one transaction it creates the Submission Batch (submitter the
     Account, the Event, no Club), the Results File, and one
     ``results_file.create`` Audit Event, whose values are the Event's
-    OPEN Code and the game target, never the file or the location. The
+    OPEN Code, the game target, the win-by, and the score cap, never the
+    file or the location. The
     task is queued after commit with the row id only.
     """
     if len(content) > MAX_FILE_BYTES:
@@ -248,7 +252,11 @@ def create_results_file(
     if event.pk is None:
         raise MatchPermissionDenied
     results_file = ResultsFile(
-        content=content, game_target=game_target, location=location
+        content=content,
+        game_target=game_target,
+        win_by=win_by,
+        score_cap=score_cap,
+        location=location,
     )
     results_file.full_clean(exclude=["public_code", "submission_batch"])
     with transaction.atomic():
@@ -273,6 +281,8 @@ def create_results_file(
             after={
                 "event": stored[1],
                 "game_target": int(results_file.game_target),
+                "win_by": int(results_file.win_by),
+                "score_cap": results_file.score_cap,
             },
         )
         # Not robust: a robust callback would swallow any other error and
@@ -426,6 +436,8 @@ def _record_row(
             best_of=row.best_of,
             game_target=row.game_target,
             scoring_type=row.scoring_type,
+            win_by=row.win_by,
+            score_cap=row.score_cap,
             submitted_by_user=uploader,
             event=event,
             location=location,
@@ -710,6 +722,8 @@ def process_results_file(results_file_id: int) -> None:
         parsed = parse_results_csv(
             bytes(results_file.content),
             game_target=GameTarget(results_file.game_target),
+            win_by=WinBy(results_file.win_by),
+            score_cap=results_file.score_cap,
         )
     except CsvFileError as error:
         _finish(results_file_id, report=[], error_code=error.code)

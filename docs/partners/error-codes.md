@@ -116,7 +116,7 @@ The `code` of an item in `errors`. A 422 `validation_error` carries one item per
 | `too_long` | 422 | The value or list is over its limit. | Only after you fix the request. | Shorten the value, or split the list over several requests. |
 | `too_short` | 422 | The list has no values. | Only after you fix the request. | Send at least one value. |
 | `match_count` | 422 | A bulk request has no matches or more than 100. | Only after you fix the request. | Send from 1 to 100 matches per request. |
-| `invalid_choice` | 422 | The value is not one of the allowed choices, such as a `format`, `scoring_type`, `game_target`, or `best_of`. | Only after you fix the request. | Send one of the values the API reference lists. |
+| `invalid_choice` | 422 | The value is not one of the allowed choices, such as a `format`, `scoring_type`, `game_target`, `win_by`, or `best_of`. | Only after you fix the request. | Send one of the values the API reference lists. |
 | `player_reference` | 422 | A player reference must have exactly one of `code` and `platform_player_id`. | Only after you fix the request. | Send either the player's OPEN Code or your platform player ID. |
 | `unknown_player` | 422 | No player has this OPEN Code, or the player's account is not active. | Only after you fix the request. | Check the code. Do not retry with the same code. |
 | `unmapped_player` | 422 | No confirmed link maps this platform player ID to a player for the Event's Organizer, or the linked player's account is not active. Not checked while the Event is unknown. | Only after something changes in OPEN. | If the player has no link, ask the Organizer to link and confirm the player, or have the player link through Log in with OPEN, then send the match again. A player whose account is not active cannot be named. |
@@ -131,8 +131,10 @@ The `code` of an item in `errors`. A 422 `validation_error` carries one item per
 | `negative_score` | 422 | A game has a negative score. | Only after you fix the request. | Fix the score. |
 | `tie` | 422 | A game ends in a tie. | Only after you fix the request. | Fix the score. |
 | `target_not_reached` | 422 | A game's winner did not reach the game target. | Only after you fix the request. | Fix the score or the `game_target`. |
-| `not_won_by_two` | 422 | A game that ended at the target was not won by two points. | Only after you fix the request. | Fix the score or the `scoring_type`. |
-| `played_past_target` | 422 | A game played past the target did not end when one team led by two. | Only after you fix the request. | Fix the score or the `game_target`. |
+| `not_won_by_two` | 422 | A game that ended at the target was not won by two points, with a `win_by` of 2. | Only after you fix the request. | Fix the score or the `win_by`. |
+| `played_past_target` | 422 | A game played past the target did not end when one team led by the `win_by` margin, or a game to win by 1 went past the target. | Only after you fix the request. | Fix the score, the `game_target`, or the `win_by`. |
+| `above_score_cap` | 422 | A game's score is above the `score_cap`. | Only after you fix the request. | Fix the score or the `score_cap`. |
+| `capped_score_unreachable` | 422 | A game that reached the `score_cap` has a losing score more than the `win_by` margin behind, which play could not reach. | Only after you fix the request. | Fix the score, the `score_cap`, or the `win_by`. |
 | `not_decided` | 422 | The games do not decide the match. | Only after you fix the request. | Send every game played, or fix `best_of`. |
 | `game_after_decided` | 422 | A game comes after the match was already decided. | Only after you fix the request. | Send only the games played, or fix `best_of`. |
 | `cannot_infer` | 422 | The games do not decide a best of 1, 3, or 5 match, so OPEN cannot work out `best_of`. | Only after you fix the request. | Send `best_of`. |

@@ -178,6 +178,7 @@ from apps.matches.models import (
     MatchParticipant,
     MatchStatus,
     ResultsFile,
+    WinBy,
 )
 from apps.matches.my_matches import MyMatchOut, MyMatchPagination, my_match_out
 from apps.matches.pagination import HoldPagination, MatchHistoryPagination
@@ -267,6 +268,16 @@ def request_account(request: HttpRequest) -> "_User":
     """The signed-in Account. ``account_auth`` refuses everyone else, and
     puts the Account itself in ``request.auth`` (``config/auth.py``)."""
     return cast("_User", request.auth)  # type: ignore[attr-defined]
+
+
+def _kept_score_cap(
+    payload: MatchCreateIn | PartnerMatchCorrectionIn, match: Match
+) -> int | None:
+    """A correction's score cap: the stored match's when the field is left
+    out, the payload's (null for no cap) when it is sent (#564)."""
+    if "score_cap" in payload.model_fields_set:
+        return payload.score_cap
+    return match.score_cap
 
 
 def _in_body(error: MatchValidationError) -> MatchValidationError:
@@ -374,8 +385,9 @@ def create_match(request: HttpRequest, payload: MatchCreateIn) -> Status[MatchOu
 
     The match stays pending until a player on the other team confirms it.
     Players are given by OPEN Code. A missing game target means 11, a
-    missing scoring type means side-out, and a missing best-of is inferred
-    from the games.
+    missing scoring type means side-out, a missing win-by means 2, a
+    missing score cap means none, and a missing best-of is inferred from
+    the games.
     """
     account = request_account(request)
     _check_submitter_plays(account, payload)
@@ -391,6 +403,8 @@ def create_match(request: HttpRequest, payload: MatchCreateIn) -> Status[MatchOu
                 best_of=payload.best_of,
                 game_target=payload.game_target,
                 scoring_type=payload.scoring_type,
+                win_by=payload.win_by,
+                score_cap=payload.score_cap,
                 submitted_by_user=account,
             )
             # The submission is the submitter's own confirmation (#197). A
@@ -596,6 +610,8 @@ def correct_match(
                     if payload.scoring_type is not None
                     else match.scoring_type
                 ),
+                win_by=payload.win_by if payload.win_by is not None else match.win_by,
+                score_cap=_kept_score_cap(payload, match),
                 played_at=match.played_at if same_day else None,
                 played_at_utc_offset=(match.played_at_utc_offset if same_day else None),
                 location=match.location,
@@ -716,6 +732,8 @@ def correct_disputed_match(
                     if payload.scoring_type is not None
                     else match.scoring_type
                 ),
+                win_by=payload.win_by if payload.win_by is not None else match.win_by,
+                score_cap=_kept_score_cap(payload, match),
                 played_at=match.played_at if same_day else None,
                 played_at_utc_offset=(match.played_at_utc_offset if same_day else None),
                 location=match.location,
@@ -957,6 +975,8 @@ def create_results_file(
     code: EventCode,
     file: File[UploadedFile],
     game_target: Form[GameTarget] = GameTarget.ELEVEN,
+    win_by: Form[WinBy] = WinBy.TWO,
+    score_cap: Form[int | None] = None,
     location: FormEx[str, P(max_length=MATCH_LOCATION_MAX)] = "",
 ) -> Status[ResultsFileOut]:
     """Upload a CSV results file for an Event of your verified Organizer.
@@ -970,8 +990,9 @@ def create_results_file(
     `reauthentication_required`: confirm through
     `auth/2fa/reauthenticate` or `auth/webauthn/reauthenticate` (or
     `auth/reauthenticate` without two-factor authentication), then
-    retry. ``game_target`` (11, 15, or 21) and ``location`` apply to
-    every row. Anyone who may not manage the
+    retry. ``game_target`` (11, 15, or 21), ``win_by`` (1 or 2, default
+    2), ``score_cap`` (above the game target, or left out for none), and
+    ``location`` apply to every row. Anyone who may not manage the
     Event's matches gets the same 404 as an unknown Event. A larger file
     gets 413. The file is processed in the background: the response is
     202 with the file pending, and ``get_results_file`` shows the report.
@@ -995,6 +1016,8 @@ def create_results_file(
             event=event,
             content=content,
             game_target=game_target,
+            win_by=win_by,
+            score_cap=score_cap,
             location=location,
         )
     except MatchPermissionDenied:
@@ -1371,6 +1394,8 @@ def update_partner_match(
                     if payload.scoring_type is not None
                     else match.scoring_type
                 ),
+                win_by=payload.win_by if payload.win_by is not None else match.win_by,
+                score_cap=_kept_score_cap(payload, match),
                 played_at=match.played_at if same_day else None,
                 played_at_utc_offset=(match.played_at_utc_offset if same_day else None),
                 location=(

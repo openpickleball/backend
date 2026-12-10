@@ -823,6 +823,8 @@ def edit_match(
     best_of: int | None = None,
     game_target: int | None = None,
     scoring_type: str | None = None,
+    win_by: int | None = None,
+    score_cap: int | None = None,
     played_at: datetime | None = None,
     played_at_utc_offset: int | None = None,
     location: str = "",
@@ -961,6 +963,8 @@ def edit_match(
         best_of=best_of,
         game_target=game_target,
         scoring_type=scoring_type,
+        win_by=win_by,
+        score_cap=score_cap,
         # A player's correction is submitted by the corrector (the
         # maintainer's decision on #267); every other edit keeps the old
         # match's submitter (ADR 0013).

@@ -70,7 +70,8 @@ Every file has a header row and then one row per match. The columns come in this
 - Each score is a whole number made of the digits 0 to 9, such as `11` or `9`, with at most 9 digits. A longer one fails with `invalid_score`. No plus signs, decimals, spaces inside, or other characters: these fail with `invalid_score`, as does `-0`. A minus sign before another number is read, and the row then fails with `negative_score`.
 - Enter games in order from game 1. Leave the cells of games not played empty. Empty cells at the end of a row may also be left out entirely.
 - Both teams' cells of a played game must be filled.
-- A game is won at the game target by 2 or more points, or past the target by exactly 2 points (for example 11-9, 11-4, or 13-11 with a target of 11).
+- A game is won at the game target by the win-by margin or more, or past the target by exactly the margin (for example 11-9, 11-4, or 13-11 with a target of 11 and win by 2). With a score cap, a game that reaches the cap ends there, won by 1 up to the margin (for example 15-14 or 15-13 with a target of 11 and a cap of 15). A score above the cap fails with `above_score_cap`, and a capped game the loser could not have reached (such as 15-12) fails with `capped_score_unreachable`.
+- A game to win by 1 ends at the game target (for example 11-10). A higher score fails with `played_past_target`.
 
 ## Values set once per upload
 
@@ -79,6 +80,8 @@ The file does not carry these. The upload (#71) sets them for the whole file.
 - **Event.** The organizer picks the Event for the upload. The Event sets the Match Type. The `event` column is stored only as the event label.
 - **Location.** Optional, a place's name such as a court or park.
 - **Game target.** 11, 15, or 21 points. The default is 11.
+- **Win by.** 1 or 2 points. The default is 2 (#564).
+- **Score cap.** Optional, a score above the game target where a game ends whatever the margin, such as 15 for games to 11. The default is no cap.
 
 ## Values OPEN works out
 
