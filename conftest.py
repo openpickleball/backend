@@ -19,6 +19,7 @@ web pages and DNS lookups (#373), and `push_service` for web push (#369).
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from django.core.cache import cache
 from django.test import Client
 from ninja.testing import TestClient
 
@@ -80,6 +81,17 @@ def session_hold_only(monkeypatch: pytest.MonkeyPatch) -> None:
     from apps.accounts import headless_views
 
     monkeypatch.setattr(headless_views, "store_signup_hold", lambda *args: None)
+
+
+@pytest.fixture(autouse=True)
+def _empty_cache() -> None:
+    """Start every test with an empty cache (LocMemCache in tests).
+
+    The daily email budget (#37, ADR 0127) counts every email in the
+    cache, so without this a test's count would depend on the tests that
+    ran before it in the same process.
+    """
+    cache.clear()
 
 
 @pytest.fixture(autouse=True)

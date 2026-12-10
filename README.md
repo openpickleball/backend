@@ -106,6 +106,9 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `EMAIL_BACKEND` | Django email backend path (ADR 0016). Empty with DEBUG on prints to the console. | DEBUG off | no | `anymail.backends.resend.EmailBackend` | spec |
 | `RESEND_API_KEY` | Resend's API key, read when `EMAIL_BACKEND` is Resend's. | Resend, DEBUG off | yes | `<Resend API key>` | console |
 | `DEFAULT_FROM_EMAIL` | The sender of every message. Empty with DEBUG on means `OPEN <noreply@localhost>`. | DEBUG off | no | `OPEN <noreply@mail.example.org>` | spec |
+| `EMAIL_DAILY_BUDGET` | Emails a day, counted per UTC day in Valkey (#37, ADR 0127). Match notice digests wait for the next day near it; other emails always send. 1 to 1000000. Empty means 100. | no | no | `100` | default |
+| `EMAIL_DIGEST_RESERVE` | Sends of the daily budget kept for emails that never wait: digests stop at the budget less this. 0 to one less than the budget. Empty means 20. | no | no | `20` | default |
+| `EMAIL_BUDGET_WARNING_PERCENT` | Percent of the daily budget at which a warning is logged, once a day. 1 to 100. Empty means 80. | no | no | `80` | default |
 | `CLIENT_IP_HEADER` | The header the proxy sets to the client IP, for throttling. Default `do-connecting-ip`. | no | no | `do-connecting-ip` | default |
 | `API_ACCOUNT_THROTTLE_PER_MINUTE` | API requests per Account per minute (ADR 0030). Default 120. | no | no | `120` | default |
 | `API_ACCOUNT_THROTTLE_PER_DAY` | API requests per Account per day. Default 10000. | no | no | `10000` | default |

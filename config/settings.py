@@ -2400,6 +2400,39 @@ SERVER_EMAIL = DEFAULT_FROM_EMAIL
 # their own timeout.
 EMAIL_TIMEOUT = 10
 
+
+def _whole_number(name: str, default: int, minimum: int, maximum: int) -> int:
+    """A whole number from ``minimum`` to ``maximum`` (at most 1,000,000),
+    or ``default`` when unset or empty. Only ASCII digits, at most 7,
+    checked before the conversion. The error names the variable and the
+    range and never echoes the value.
+    """
+    value = _raw(name).strip()
+    if not value:
+        return default
+    if not re.fullmatch(r"[0-9]{1,7}", value) or not minimum <= int(value) <= maximum:
+        raise ImproperlyConfigured(
+            f"Set {name} to a whole number from {minimum} to {maximum}, or "
+            "leave it empty (see .env.example)."
+        )
+    return int(value)
+
+
+# The daily send budget (#37, ADR 0127). Every email counts toward
+# EMAIL_DAILY_BUDGET, one cache key per UTC day (apps/emails/budget.py).
+# Match notice digests send only while the day's count is below the budget
+# less EMAIL_DIGEST_RESERVE, and wait for the next day after that; every
+# other email always sends. The default is the provider's free daily cap
+# (decision Q13 in #1). A warning is logged once a day when the count
+# reaches EMAIL_BUDGET_WARNING_PERCENT of the budget.
+EMAIL_DAILY_BUDGET = _version("EMAIL_DAILY_BUDGET", 100)
+# The reserve is below the budget, so digests always have a share. Its
+# default is 20, or one less than a budget below 21.
+EMAIL_DIGEST_RESERVE = _whole_number(
+    "EMAIL_DIGEST_RESERVE", min(20, EMAIL_DAILY_BUDGET - 1), 0, EMAIL_DAILY_BUDGET - 1
+)
+EMAIL_BUDGET_WARNING_PERCENT = _whole_number("EMAIL_BUDGET_WARNING_PERCENT", 80, 1, 100)
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 

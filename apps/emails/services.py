@@ -5,6 +5,11 @@ the message (allauth needs the request to render it) and this stores it
 as a ``QueuedEmail`` row. After the transaction commits, a task gets only
 the row's id, so no address or key passes through the broker or the
 worker log (ADR 0009). Nothing here logs an address.
+
+Each email counts toward the daily send budget once it commits
+(``apps.emails.budget``, #37, ADR 0127). Counting never holds an email
+back: only the match notice digest waits for the budget, and it reserves
+its send itself.
 """
 
 import logging
@@ -12,6 +17,7 @@ import logging
 from django.core.mail import EmailMessage, EmailMultiAlternatives, get_connection
 from django.db import transaction
 
+from apps.emails import budget
 from apps.emails.models import QueuedEmail
 
 logger = logging.getLogger(__name__)
@@ -40,13 +46,19 @@ def _check_queueable(message: EmailMessage) -> str:
     return str(alternatives[0][0])
 
 
-def queue_email(message: EmailMessage, *, template: str) -> QueuedEmail:
+def queue_email(
+    message: EmailMessage, *, template: str, counted: bool = True
+) -> QueuedEmail:
     """Store a rendered message and send it from the email queue.
 
     ``template`` is the message's template prefix, the only detail the
     send task logs. The task is queued once the outermost transaction
     commits; if queuing fails then (the broker is down), the row stays and
     the sweep queues it later, and the caller is never failed.
+
+    The email counts toward the day's send budget when the transaction
+    commits, so a rolled back one counts nothing. ``counted`` is False
+    only for a digest, which reserved its send before queuing.
     """
     html = _check_queueable(message)
     with transaction.atomic():
@@ -62,6 +74,8 @@ def queue_email(message: EmailMessage, *, template: str) -> QueuedEmail:
         row_id = row.pk
 
         def enqueue_send() -> None:
+            if counted:
+                budget.count_send()
             _enqueue(row_id)
 
         transaction.on_commit(enqueue_send, robust=True)
