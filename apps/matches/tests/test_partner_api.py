@@ -393,7 +393,7 @@ def test_an_unmapped_platform_player_id_is_named_by_its_place(
     assert "made-up-platform-2" not in response.content.decode()
 
 
-def test_a_player_aged_13_to_17_is_recorded_but_not_named(scene: Scene) -> None:
+def test_a_player_aged_13_to_17_is_named_like_an_adult(scene: Scene) -> None:
     minor = PlayerFactory.create(minor=True)
     scene.link(minor, "made-up-platform-3")
 
@@ -402,7 +402,9 @@ def test_a_player_aged_13_to_17_is_recorded_but_not_named(scene: Scene) -> None:
     )
 
     assert response.status_code == 201
-    assert response.json()["team_b"] == [{"code": None, "platform_player_id": None}]
+    assert response.json()["team_b"] == [
+        {"code": minor.public_code, "platform_player_id": "made-up-platform-3"}
+    ]
     match = Match.objects.get(public_code=response.json()["code"])
     assert match.participants.filter(player=minor).exists()
 
@@ -720,6 +722,9 @@ def test_reads_hide_players_partners_may_not_see(scene: Scene) -> None:
     account = scene.players[1].account
     account.is_active = False
     account.save(update_fields=["is_active"])
+    Player.objects.filter(pk=scene.players[2].pk).update(
+        birth_year=None, birth_month=None
+    )
 
     data = _get(f"{MATCHES}/{submitted['code']}", scene.token()).json()
 
@@ -730,11 +735,36 @@ def test_reads_hide_players_partners_may_not_see(scene: Scene) -> None:
         },
         {"code": None, "platform_player_id": None},
     ]
+    # A player aged 13 to 17 is named like an adult (ADR 0123); a removed
+    # birth year and month and an inactive Account are not.
     assert data["team_b"] == [
+        {"code": minor.public_code, "platform_player_id": "made-up-platform-4"},
         {"code": None, "platform_player_id": None},
-        {"code": scene.players[2].public_code, "platform_player_id": None},
     ]
     assert "rating" not in _keys(data)
+
+
+def test_a_match_read_for_a_minor_holds_no_personal_data(scene: Scene) -> None:
+    minor = PlayerFactory.create(minor=True)
+    scene.link(minor, "made-up-platform-pd")
+    submitted = _submitted(
+        scene, team_b=[{"platform_player_id": "made-up-platform-pd"}]
+    )
+
+    response = _get(f"{MATCHES}/{submitted['code']}", scene.token())
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["team_b"] == [
+        {"code": minor.public_code, "platform_player_id": "made-up-platform-pd"}
+    ]
+    text = response.content.decode()
+    for value in (minor.first_name, minor.last_name, minor.display_name):
+        assert value not in text
+    keys = _keys(data)
+    for key in keys:
+        for word in ("birth", "city", "region", "gender", "picture", "name"):
+            assert word not in key
 
 
 def _keys(data: dict[str, Any]) -> set[str]:

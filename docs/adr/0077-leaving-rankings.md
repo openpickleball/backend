@@ -6,6 +6,7 @@
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: `ranking_visibility` cannot be widened before 18, and a migration set it to only the player wherever `rating_visibility` was only the player)
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: with no men's or women's doubles ranking left, `division_ranking_visibility` is deprecated: no longer offered or read, its column kept until a later release)
 - Amended by: [ADR 0109](0109-rating-percentiles.md) (#57: `ranking_visibility` also decides whether the player has a rating percentile and counts in other players' percentiles)
+- Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: partner sharing no longer leaves out players aged 13 to 17; they stay out of rankings only through the before-18 `ranking_visibility` lock)
 
 This record answers issue #322. It was drafted with options and a recommendation for each decision. The maintainer decided the open questions on PR #414: take the recommendations, with men's and women's doubles rankings in by default for adults (out for players aged 13 to 17, and nothing widens at 18), every existing player starting out, a player who left a ranking still seeing their own would-be position (to themselves only), and club rankings left to a later issue. Each decision below keeps its options and tradeoffs, and "Decisions on the open questions" at the end lists the answers.
 

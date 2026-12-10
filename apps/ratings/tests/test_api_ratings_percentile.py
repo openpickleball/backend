@@ -224,9 +224,11 @@ def test_a_rating_that_is_not_established_is_null(
     assert percentile(viewer(), player) is None
 
 
-def test_a_player_aged_13_to_17_is_null(
+def test_a_player_aged_13_to_17_is_null_while_out_of_rankings(
     django_capture_on_commit_callbacks: CaptureOnCommit,
 ) -> None:
+    # The before-18 ranking lock keeps them out of rankings, not an age
+    # test (ADR 0123).
     five_others()
     minor = rated(9.0, minor=True)
     refresh(django_capture_on_commit_callbacks)

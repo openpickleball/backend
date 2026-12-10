@@ -3,9 +3,10 @@
 ``GET /api/v1/me/link-requests/{handle}`` shows the pending request to the
 Account that started it; ``.../approve`` issues the authorization code and
 ``.../deny`` sends ``access_denied`` back, each once, through the browser
-session with CSRF only. A player under 18, one whose birth year and month
-were removed, and an Account with no Player cannot approve. Made-up data
-only.
+session with CSRF only. A player aged 13 to 17 approves like an adult
+(ADR 0123). A player whose birth year and month were removed, one whose
+Account is inactive, and an Account with no Player cannot approve.
+Made-up data only.
 """
 
 from datetime import timedelta
@@ -22,8 +23,8 @@ from apps.accounts.tests.headless import APP, HeadlessSession
 from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.tests.factories import OrganizerFactory
 from apps.partners.linking import (
-    LINK_NOT_ALLOWED_AGE,
     LINK_NOT_ALLOWED_NO_PLAYER,
+    LINK_NOT_ALLOWED_NOT_SHARED,
 )
 from apps.partners.models import LinkRequest, PartnerApplication
 from apps.partners.scopes import CONSENT_DESCRIPTIONS, Scope
@@ -315,13 +316,21 @@ def _refused(response: object, message: str) -> None:
     ).exists()
 
 
-def test_a_player_under_18_cannot_approve(application: PartnerApplication) -> None:
+def test_a_player_aged_13_to_17_approves_like_an_adult(
+    application: PartnerApplication,
+) -> None:
     minor = PlayerFactory.create(minor=True)
     client = signed_in(minor.account)
     handle = _start(client, application)
 
-    _refused(approve(client, handle), LINK_NOT_ALLOWED_AGE)
-    assert LinkRequest.objects.count() == 1
+    response = approve(client, handle)
+
+    assert response.status_code == 200, response.content
+    assert set(query(response.json()["redirect_to"])) == {"code", "state", "iss"}
+    assert Grant.objects.get().user == minor.account
+    assert not LinkRequest.objects.exists()
+    event = AuditEvent.objects.get(action=AuditAction.OAUTH_LINK_AUTHORIZE)
+    assert event.target == minor
 
 
 def test_a_player_whose_birth_data_was_removed_cannot_approve(
@@ -330,7 +339,13 @@ def test_a_player_whose_birth_data_was_removed_cannot_approve(
     handle = _start(client, application)
     Player.objects.filter(pk=player.pk).update(birth_year=None, birth_month=None)
 
-    _refused(approve(client, handle), LINK_NOT_ALLOWED_AGE)
+    _refused(approve(client, handle), LINK_NOT_ALLOWED_NOT_SHARED)
+    assert LinkRequest.objects.count() == 1
+
+
+def test_the_refusal_names_no_age() -> None:
+    assert "18" not in LINK_NOT_ALLOWED_NOT_SHARED
+    assert "age" not in LINK_NOT_ALLOWED_NOT_SHARED.lower().split()
 
 
 def test_an_account_with_no_player_cannot_approve(
@@ -342,13 +357,14 @@ def test_an_account_with_no_player_cannot_approve(
     _refused(approve(client, handle), LINK_NOT_ALLOWED_NO_PLAYER)
 
 
-def test_a_refused_player_can_still_deny_and_the_platform_sees_no_age(
+def test_a_refused_player_can_still_deny_and_the_platform_sees_no_reason(
     application: PartnerApplication,
 ) -> None:
-    minor = PlayerFactory.create(minor=True)
-    client = signed_in(minor.account)
+    removed = PlayerFactory.create()
+    Player.objects.filter(pk=removed.pk).update(birth_year=None, birth_month=None)
+    client = signed_in(removed.account)
     handle = _start(client, application)
-    approve(client, handle)
+    assert approve(client, handle).status_code == 403
 
     response = deny(client, handle)
 

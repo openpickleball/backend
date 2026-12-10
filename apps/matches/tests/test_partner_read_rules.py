@@ -143,8 +143,25 @@ def test_an_adult_with_an_active_account_is_shared() -> None:
     assert shared_with_partners(_player()) is True
 
 
-def test_a_player_aged_13_to_17_is_not_shared() -> None:
-    assert shared_with_partners(_player(minor=True)) is False
+def test_a_player_aged_13_to_17_is_shared_like_an_adult() -> None:
+    assert shared_with_partners(_player(minor=True)) is True
+
+
+def test_a_player_aged_13_to_17_whose_birth_data_was_removed_is_not_shared() -> None:
+    player = _player(minor=True)
+    player.birth_year = None
+    player.birth_month = None
+    player.save(update_fields=["birth_year", "birth_month"])
+
+    assert shared_with_partners(_player_again(player)) is False
+
+
+def test_a_player_aged_13_to_17_whose_account_is_inactive_is_not_shared() -> None:
+    player = _player(minor=True)
+    player.account.is_active = False
+    player.account.save(update_fields=["is_active"])
+
+    assert shared_with_partners(_player_again(player)) is False
 
 
 def test_a_player_whose_account_is_inactive_is_not_shared() -> None:
@@ -168,21 +185,15 @@ def test_a_player_whose_birth_data_was_removed_is_not_shared() -> None:
     assert shared_with_partners(_player_again(player)) is False
 
 
-def test_the_eighteenth_birthday_counts_from_the_end_of_the_month() -> None:
+def test_the_thirteenth_birthday_counts_from_the_end_of_the_month() -> None:
     player = _player()
-    player.birth_year = 2008
-    player.birth_month = 2
-    player.save(update_fields=["birth_year", "birth_month"])
+    # Raw, as for a wrong birth year found later: a player under 13 is
+    # never shared, even before the birth year and month are removed.
+    Player.objects.filter(pk=player.pk).update(birth_year=2013, birth_month=2)
     loaded = _player_again(player)
 
-    # Born at the latest on 2008-02-29, a leap day: 18 only from 2026-03-01.
-    assert shared_with_partners(loaded, on=date(2026, 2, 28)) is False
-    assert shared_with_partners(loaded, on=date(2026, 3, 1)) is True
-
-
-def test_with_no_date_the_age_limit_date_is_used() -> None:
-    assert shared_with_partners(_player(minor=True)) is False
-    assert shared_with_partners(_player()) is True
+    assert shared_with_partners(loaded, on=date(2026, 2, 27)) is False
+    assert shared_with_partners(loaded, on=date(2026, 2, 28)) is True
 
 
 # held_condition

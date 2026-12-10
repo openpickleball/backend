@@ -3,11 +3,12 @@ and one player's ratings and rating history at /api/v1/partner/players/.
 
 A Partner Application with ``ratings:read`` reads current ratings by OPEN
 Code, or by its own platform player IDs for an Organizer it acts for. A
-partner never sees more than a signed-in Account: a player is shown only
-when the partner sharing rule allows them (an active Account, a birth
-year and month, 18 or older) and their rating visibility is signed-in
-Accounts; history also needs their rating history visibility. Any other
-player is answered exactly like an unknown one. Made-up data only.
+partner never sees more than a signed-in Account: a player's ratings and
+history are shown when the partner sharing rule allows them (an active
+Account and a birth year and month). A player aged 13 to 17 is shown like
+an adult (ADR 0123), and the deprecated stored rating visibility values
+are not read. Any other player is answered exactly like an unknown one.
+Made-up data only.
 """
 
 import json
@@ -250,19 +251,14 @@ def _found_item(
 # Unavailable players: each is answered like an unknown one.
 
 
-def _minor_shown_to_signed_in() -> Player:
-    # A player aged 13 to 17 whose rating settings are raised by a raw
-    # write, so only the age rule hides them.
-    minor = PlayerFactory.create(minor=True)
-    PlayerPrivacy.objects.filter(player=minor).update(
-        rating_visibility=Visibility.SIGNED_IN,
-        rating_history_visibility=Visibility.SIGNED_IN,
-    )
-    return minor
-
-
 def _birth_removed() -> Player:
     player = PlayerFactory.create()
+    Player.objects.filter(pk=player.pk).update(birth_year=None, birth_month=None)
+    return player
+
+
+def _minor_birth_removed() -> Player:
+    player = PlayerFactory.create(minor=True)
     Player.objects.filter(pk=player.pk).update(birth_year=None, birth_month=None)
     return player
 
@@ -274,38 +270,55 @@ def _inactive() -> Player:
     return player
 
 
-def _private() -> Player:
-    player = PlayerFactory.create()
-    PlayerPrivacy.objects.filter(player=player).update(
-        rating_visibility=Visibility.PRIVATE
-    )
+def _minor_inactive() -> Player:
+    player = PlayerFactory.create(minor=True)
+    player.account.is_active = False
+    player.account.save(update_fields=["is_active"])
     return player
 
 
+def _hidden() -> Player:
+    """A Player no partner may see: the birth year and month were removed."""
+    return _birth_removed()
+
+
+UNAVAILABLE = [
+    _birth_removed,
+    _minor_birth_removed,
+    _inactive,
+    _minor_inactive,
+]
+
+
+# Players shown like any adult (ADR 0123).
+
+
 def _minor() -> Player:
-    # A player aged 13 to 17 as created: signed-in Accounts see their
-    # ratings and history (ADR 0097), partners still do not.
+    # A player aged 13 to 17 as created: the stored, deprecated rating
+    # columns are private, and no longer read.
     return PlayerFactory.create(minor=True)
 
 
 def _created_as_minor_now_adult() -> Player:
-    # Created at 13 to 17, now 18 or older: the stored rating columns keep
-    # the values written at creation, so no partner answer changes on the
-    # 18th birthday (ADR 0086, ADR 0097).
+    # Created at 13 to 17, now 18 or older: the stored columns are still
+    # private, and no longer read.
     player = PlayerFactory.create(minor=True)
     player.birth_year = 1990
     player.save(update_fields=["birth_year"])
     return player
 
 
-UNAVAILABLE = [
-    _minor,
-    _minor_shown_to_signed_in,
-    _created_as_minor_now_adult,
-    _birth_removed,
-    _inactive,
-    _private,
-]
+def _stored_private() -> Player:
+    # An adult whose stored, deprecated rating columns are private.
+    player = PlayerFactory.create()
+    PlayerPrivacy.objects.filter(player=player).update(
+        rating_visibility=Visibility.PRIVATE,
+        rating_history_visibility=Visibility.PRIVATE,
+    )
+    return player
+
+
+SHOWN_LIKE_AN_ADULT = [_minor, _created_as_minor_now_adult, _stored_private]
 
 
 # GET /api/v1/partner/ratings by OPEN Code
@@ -585,7 +598,7 @@ def test_no_value_is_a_422_with_fixed_text(scene: Scene) -> None:
 
 def test_a_101_value_refusal_never_depends_on_the_players(scene: Scene) -> None:
     shown = [PlayerFactory.create().public_code for _ in range(101)]
-    hidden = [_private().public_code for _ in range(101)]
+    hidden = [_hidden().public_code for _ in range(101)]
 
     first = _get(BATCH, scene.token(), player=shown)
     second = _get(BATCH, scene.token(), player=hidden)
@@ -730,7 +743,7 @@ def test_the_batch_by_code_runs_a_fixed_number_of_queries(scene: Scene) -> None:
     many = [PlayerFactory.create() for _ in range(99)]
     for player in many:
         make_state(player)
-    hidden = [_private() for _ in range(100)]
+    hidden = [_hidden() for _ in range(100)]
 
     one = _query_count(BATCH, raw, player=[scene.player.public_code])
     hundred = _query_count(
@@ -751,7 +764,7 @@ def test_the_batch_by_platform_id_runs_a_fixed_number_of_queries(
         player = PlayerFactory.create()
         make_state(player)
         scene.link(player, value)
-    hidden = _private()
+    hidden = _hidden()
     make_state(hidden)
     scene.link(hidden, "made-up-platform-hidden")
     organizer = scene.organizer.public_code
@@ -892,16 +905,9 @@ def test_one_players_history_pages(scene: Scene) -> None:
     assert len(body["items"]) == 2
 
 
-@pytest.mark.parametrize("make", [*UNAVAILABLE, None])
+@pytest.mark.parametrize("make", UNAVAILABLE)
 def test_a_hidden_history_is_the_unknown_404(scene: Scene, make: Any) -> None:
-    if make is None:
-        # Ratings shown, history private.
-        hidden = PlayerFactory.create()
-        PlayerPrivacy.objects.filter(player=hidden).update(
-            rating_history_visibility=Visibility.PRIVATE
-        )
-    else:
-        hidden = make()
+    hidden = make()
     make_history(hidden)
     raw = scene.token()
 
@@ -909,6 +915,95 @@ def test_a_hidden_history_is_the_unknown_404(scene: Scene, make: Any) -> None:
         response = _get(_history_path(code), raw)
         assert response.status_code == 404
         assert response.json() == NOT_FOUND
+
+
+# Players aged 13 to 17 and stored private columns: shown like an adult
+
+
+@pytest.mark.parametrize("make", SHOWN_LIKE_AN_ADULT)
+def test_the_batch_shows_them_like_an_adult(scene: Scene, make: Any) -> None:
+    shown = make()
+    make_state(shown)
+    scene.link(shown, "made-up-platform-a1")
+
+    body = _get(
+        BATCH,
+        scene.token(),
+        player=[shown.public_code],
+        platform_player_id=["made-up-platform-a1"],
+        organizer=scene.organizer.public_code,
+    ).json()
+
+    assert body["results"] == [
+        _found_item(shown, sent=shown.public_code),
+        _found_item(shown, platform_player_id="made-up-platform-a1"),
+    ]
+
+
+@pytest.mark.parametrize("make", SHOWN_LIKE_AN_ADULT)
+def test_one_players_ratings_and_history_are_shown_like_an_adult(
+    scene: Scene, make: Any
+) -> None:
+    shown = make()
+    make_state(shown)
+    row = make_history(shown)
+    raw = scene.token()
+
+    ratings = _get(_ratings_path(shown.public_code), raw)
+    history = _get(_history_path(shown.public_code), raw)
+
+    assert ratings.status_code == 200
+    assert ratings.json() == {
+        "code": shown.public_code,
+        "profile_url": f"{settings.OPEN_PUBLIC_PROFILE_URL}{shown.public_code}",
+        "demonstration": True,
+        "ratings": _expected_ratings(shown),
+    }
+    assert history.status_code == 200
+    assert history.json() == {"items": [_history_item(row)], "count": 1}
+
+
+def test_a_minors_answer_holds_no_personal_data(scene: Scene) -> None:
+    minor = PlayerFactory.create(minor=True)
+    make_state(minor)
+    make_history(minor)
+    raw = scene.token()
+
+    for path in (
+        _ratings_path(minor.public_code),
+        _history_path(minor.public_code),
+    ):
+        response = _get(path, raw)
+        assert response.status_code == 200
+        text = response.content.decode()
+        for value in (minor.first_name, minor.last_name, minor.display_name):
+            assert value not in text
+        for key in ("birth", "city", "region", "gender", "picture", "name"):
+            assert f'"{key}' not in text
+            assert f"_{key}" not in text
+
+
+def test_the_batch_answer_for_a_minor_holds_no_personal_data(scene: Scene) -> None:
+    minor = PlayerFactory.create(minor=True)
+    make_state(minor)
+    scene.link(minor, "made-up-platform-pd")
+
+    response = _get(
+        BATCH,
+        scene.token(),
+        player=[minor.public_code],
+        platform_player_id=["made-up-platform-pd"],
+        organizer=scene.organizer.public_code,
+    )
+
+    assert response.status_code == 200
+    assert [item["found"] for item in response.json()["results"]] == [True, True]
+    text = response.content.decode()
+    for value in (minor.first_name, minor.last_name, minor.display_name):
+        assert value not in text
+    for key in ("birth", "city", "region", "gender", "picture", "name"):
+        assert f'"{key}' not in text
+        assert f"_{key}" not in text
 
 
 # Auth and scope on every operation

@@ -125,6 +125,20 @@ def test_me_returns_only_the_players_code_and_profile_url(
     }
 
 
+def test_me_for_a_player_aged_13_to_17_answers_like_an_adult(
+    application: PartnerApplication,
+) -> None:
+    minor = PlayerFactory.create(minor=True)
+
+    response = _me(_token(application, account=minor.account))
+
+    assert response.status_code == 200, response.content
+    assert response.json() == {
+        "player": minor.public_code,
+        "profile_url": _profile_url(minor),
+    }
+
+
 def test_me_works_with_profile_read_alone(
     application: PartnerApplication, player: Player
 ) -> None:
@@ -179,16 +193,15 @@ def test_me_for_an_inactive_account_is_401(
     assert _me(raw).status_code == 401
 
 
-@pytest.mark.parametrize("case", ["no_player", "removed_birth", "minor"])
+@pytest.mark.parametrize("case", ["no_player", "removed_birth", "minor_removed_birth"])
 def test_me_for_a_player_not_shared_with_partners_is_403(
     application: PartnerApplication, case: str
 ) -> None:
     if case == "no_player":
         account = UserFactory.create()
     else:
-        found = PlayerFactory.create(minor=case == "minor")
-        if case == "removed_birth":
-            Player.objects.filter(pk=found.pk).update(birth_year=None, birth_month=None)
+        found = PlayerFactory.create(minor=case == "minor_removed_birth")
+        Player.objects.filter(pk=found.pk).update(birth_year=None, birth_month=None)
         account = found.account
 
     response = _me(_token(application, account=account))
@@ -231,6 +244,21 @@ def test_put_links_the_platform_id_to_the_player(
     (event,) = AuditEvent.objects.filter(action=AuditAction.PLATFORM_PLAYER_LINK_CREATE)
     assert event.actor_application_id == application.pk
     assert PLATFORM_ID not in str([event.before, event.after])
+
+
+def test_put_links_a_player_aged_13_to_17_like_an_adult(
+    application: PartnerApplication,
+) -> None:
+    minor = PlayerFactory.create(minor=True)
+
+    response = _put(_token(application, account=minor.account))
+
+    assert response.status_code == 201, response.content
+    assert response.json() == {
+        "player": minor.public_code,
+        "platform_player_id": PLATFORM_ID,
+    }
+    assert PlatformPlayerLink.objects.get().player == minor
 
 
 def test_put_the_same_link_again_is_200_unchanged(
@@ -301,16 +329,15 @@ def test_put_without_a_token_is_401() -> None:
     assert not PlatformPlayerLink.objects.exists()
 
 
-@pytest.mark.parametrize("case", ["no_player", "removed_birth", "minor"])
+@pytest.mark.parametrize("case", ["no_player", "removed_birth", "minor_removed_birth"])
 def test_put_for_a_player_not_shared_with_partners_is_403(
     application: PartnerApplication, case: str
 ) -> None:
     if case == "no_player":
         account = UserFactory.create()
     else:
-        found = PlayerFactory.create(minor=case == "minor")
-        if case == "removed_birth":
-            Player.objects.filter(pk=found.pk).update(birth_year=None, birth_month=None)
+        found = PlayerFactory.create(minor=case == "minor_removed_birth")
+        Player.objects.filter(pk=found.pk).update(birth_year=None, birth_month=None)
         account = found.account
 
     response = _put(_token(application, account=account))

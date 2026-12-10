@@ -16,8 +16,7 @@ from apps.sandbox.checks import require_sandbox
 
 _NOTES = {
     seed.PlayerKind.SHARED: "",
-    seed.PlayerKind.UNDER_18: "(under 18: never shared with partners, 404)",
-    seed.PlayerKind.NOT_SHARED: "(ratings not shared: lookup found false)",
+    seed.PlayerKind.AGED_13_TO_17: "(aged 13 to 17: shared like an adult)",
 }
 
 

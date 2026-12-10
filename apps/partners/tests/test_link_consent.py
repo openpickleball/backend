@@ -189,8 +189,9 @@ def test_no_consent_is_recorded_when_no_code_is_issued(
 
 
 def test_a_refused_player_records_no_consent(application: PartnerApplication) -> None:
-    minor = PlayerFactory.create(minor=True)
-    client = signed_in(minor.account)
+    removed = PlayerFactory.create()
+    Player.objects.filter(pk=removed.pk).update(birth_year=None, birth_month=None)
+    client = signed_in(removed.account)
     handle = consent_handle(client.get(authorize_url(application)))
 
     assert approve(client, handle).status_code == 403
@@ -400,16 +401,21 @@ def test_an_account_whose_player_is_gone_goes_to_the_consent_page(
     assert not Grant.objects.exists()
 
 
-def test_a_player_who_is_now_under_18_goes_to_the_consent_page(
-    application: PartnerApplication, client: Client, player: Player
+def test_a_player_aged_13_to_17_skips_the_consent_page_like_an_adult(
+    application: PartnerApplication,
 ) -> None:
+    minor = PlayerFactory.create(minor=True)
+    client = signed_in(minor.account)
     _consent(client, application)
     Grant.objects.all().delete()
-    Player.objects.filter(pk=player.pk).update(birth_year=timezone.now().year - 15)
 
-    _goes_to_consent(client.get(authorize_url(application)))
+    _direct_code(client.get(authorize_url(application)))
 
-    assert not Grant.objects.exists()
+    assert Grant.objects.get().user == minor.account
+    _given, second = _authorize_events()
+    assert second.target == minor
+    assert second.after is not None
+    assert second.after["consent"] == "remembered"
 
 
 # Criterion 7: the authorize step is otherwise unchanged

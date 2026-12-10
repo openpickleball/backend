@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-29
+- Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: players aged 13 to 17 are no longer left out of partner sharing)
 
 This answers task 1 of issue #369. It lays out the options and the decision for each question. The maintainer accepted every recommendation on #369. Tasks 2 (in-app notifications) and 3 (web push) of #369 build it.
 

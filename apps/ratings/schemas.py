@@ -224,8 +224,9 @@ _PERCENTILE = (
     "demonstration ratings. Only singles and doubles have one. Null on mixed, "
     "men's, and women's doubles, and whenever the player is not in the "
     "population: a rating that is not established or is provisional, a "
-    "player who left rankings, every player aged 13 to 17, or a rating "
-    "format with fewer than 5 players in it. Refreshed every 15 minutes, so "
+    "player not in rankings (a player aged 13 to 17 is not, while the "
+    "ranking setting is locked before 18), or a rating format with fewer "
+    "than 5 players in it. Refreshed every 15 minutes, so "
     "it can lag the rating; it turns null at once when the player leaves "
     "the population. Every viewer gets the same value."
 )

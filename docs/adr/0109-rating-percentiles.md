@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-06
 - Amends: [ADR 0048](0048-account-deletion.md) (Account deletion deletes the stored percentiles), [ADR 0051](0051-player-data-export.md) (the export leaves percentiles out), [ADR 0077](0077-leaving-rankings.md) (`ranking_visibility` also decides the percentile), and [ADR 0108](0108-rating-lookup-cache.md) (a shared cache scope)
+- Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: a player aged 13 to 17 has no percentile only while the before-18 `ranking_visibility` lock keeps them out of rankings)
 
 This answers issue #57. It builds on [ADR 0074](0074-player-rankings.md) and [ADR 0077](0077-leaving-rankings.md) (who appears in a ranking), [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (singles and doubles are the only official ratings), and [ADR 0108](0108-rating-lookup-cache.md) (the rating lookup cache). It amends ADR 0048, ADR 0051, ADR 0077, and ADR 0108 as listed above.
 

@@ -4,6 +4,7 @@
 - Date: 2026-11-29
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: partner records and a head-to-head record need only `stats_visibility`, no longer `match_history_visibility`)
 - Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: `view_as=signed_in` on the partner records and a head-to-head record shows a player their own as a signed-in Account that played none of the matches sees them)
+- Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: partner sharing no longer excludes players aged 13 to 17; partner sharing of these records still needs its own decision)
 
 This answers issue #56.
 

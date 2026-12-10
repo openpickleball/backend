@@ -244,9 +244,13 @@ def test_an_adult_who_left_rankings_is_left_out() -> None:
     assert_left_out(gone)
 
 
-def test_a_player_aged_13_to_17_is_left_out() -> None:
+def test_a_player_aged_13_to_17_is_left_out_by_the_rankings_lock() -> None:
+    # Not an age test: the ranking setting is private and locked before
+    # 18, so the player is not in rankings (ADR 0123).
     five_others()
-    assert_left_out(rated(9.0, minor=True))
+    minor = rated(9.0, minor=True)
+    assert minor.privacy.ranking_visibility == "private"
+    assert_left_out(minor)
 
 
 def test_an_inactive_account_is_left_out() -> None:

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Amended by: [ADR 0090](0090-partner-match-correction-and-void.md) (two more operations: `PATCH` and `DELETE /api/v1/partner/matches/{code}`, the correction and void of the application's own match)
 - Date: 2026-12-01
+- Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: the partner sharing rule no longer needs 18 or older: a player aged 13 to 17 is named like an adult)
 
 This answers issue #32. The issue comments left several choices to it: how to tell a partner that its submission confirmed a pending match, the order of the checks, and what a partner's 409 shows (ADR 0011, ADR 0015).
 

@@ -45,9 +45,10 @@ hard rule 8).
   Players, never a platform player ID.
 - ``shared_platform_player_ids`` gives the application's own IDs for
   Players in a response to that application. It leaves out every Player
-  under 18, every Player whose birth year and month were removed, and
-  every Player whose Account is inactive: they are left out of all
-  partner sharing (ADR 0009, ``apps.players.sharing``).
+  whose birth year and month were removed and every Player whose Account
+  is inactive: they are left out of all partner sharing
+  (``apps.players.sharing``). A player aged 13 to 17 is shared like an
+  adult (ADR 0123).
 - ``players_for_platform_player_ids`` finds the Players a partner's
   rating lookup names by platform player ID (#83), by the resolver's
   rules, for an Organizer the caller has checked acts for the
@@ -205,8 +206,8 @@ class PlatformLinkTaken(Exception):
 
 class PlayerNotLinkable(Exception):
     """The token's Account has no Player, or one not shared with partners
-    (under 18, birth year and month removed, or an inactive Account). One
-    answer, never which."""
+    (birth year and month removed, or an inactive Account). One answer,
+    never which."""
 
 
 @dataclass(frozen=True)
@@ -626,17 +627,17 @@ def players_for_platform_player_ids(
     application, or a confirmed ``organizer_confirmed`` link of this
     application made by this Organizer and not superseded, to a Player
     whose Account is active; the player's own link wins. An ID with no
-    such link is left out. Each Player comes with its Account and privacy
-    row loaded. It does not check that the Organizer acts for the
-    application or apply the partner sharing rule: the caller does both
-    (#83). No IDs runs no query.
+    such link is left out. Each Player comes with its Account loaded. It
+    does not check that the Organizer acts for the application or apply
+    the partner sharing rule: the caller does both (#83). No IDs runs no
+    query.
     """
     if not platform_player_ids:
         return {}
     links = (
         _counting_links(application, [organizer_id])
         .filter(platform_player_id__in=set(platform_player_ids))
-        .select_related("player__account", "player__privacy")
+        .select_related("player__account")
     )
     # Only the columns the partner sharing rule reads: no name is decrypted.
     links = links.only(
@@ -648,8 +649,6 @@ def players_for_platform_player_ids(
         "player__birth_month",
         "player__account",
         "player__account__is_active",
-        "player__privacy__rating_visibility",
-        "player__privacy__rating_history_visibility",
     )
     found: dict[str, Player] = {}
     for link in sorted(links, key=_oauth_first, reverse=True):
@@ -671,9 +670,10 @@ def shared_platform_player_ids(
     ``oauth_linked`` link (#75), which wins, or that Organizer's confirmed
     ``organizer_confirmed`` link that is not superseded: another Organizer
     on the same application may link a Player under another ID. A Player
-    under 18, one whose birth year and month were removed, and one whose
-    Account is inactive are left out (ADR 0009, ``apps.players.sharing``),
-    so the response shows no platform player ID for them. One query
+    whose birth year and month were removed and one whose Account is
+    inactive are left out (``apps.players.sharing``), so the response
+    shows no platform player ID for them. A player aged 13 to 17 is
+    shared like an adult (ADR 0123). One query
     (``shared_platform_player_ids_by_organizer``).
     """
     shared = shared_platform_player_ids_by_organizer(
@@ -773,7 +773,7 @@ def link_by_player_token(
     own Account: the token proves the player approved the application.
     The same link again changes nothing and records nothing. Raises
     ``PlayerNotLinkable`` for an Account with no Player, or one not shared
-    with partners (under 18, birth year and month removed, inactive), and
+    with partners (birth year and month removed, inactive), and
     ``PlatformLinkTaken`` when the Player already has an ``oauth_linked``
     link to the application with another ID, or another Player has one
     with this ID; nothing is written then.

@@ -19,7 +19,8 @@ server to server with the player's access token (``PartnerAuth`` with
 
 A client credentials token has no player: 403 ``player_token_required``,
 also for an Account with no Player or one OPEN does not share with
-partners (under 18, birth year and month removed), and, for
+partners (birth year and month removed; a player aged 13 to 17 is
+shared like an adult, ADR 0123), and, for
 ``set_platform_link``, a player who removed the app while the request
 ran (#77), one answer that never says which
 (``apps.partners.auth.PlayerTokenRequired``). No answer

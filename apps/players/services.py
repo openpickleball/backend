@@ -175,9 +175,9 @@ def create_player(
     settings (#322) included (their model default is ``PRIVATE``), and
     ``name_format`` ``full`` ("First Last"). The deprecated columns
     (``DEPRECATED_PRIVACY_SETTINGS``, ADR 0097, ADR 0103) are written with the same
-    level as before, for code running during the deploy and for partner
-    sharing, which still reads two of them. Turning 18 later changes no
-    setting.
+    level as before, so the previous release behaves the same during a
+    deploy; nothing reads them since ADR 0123, and a later change may drop
+    them. Turning 18 later changes no setting.
     ``home_club`` is optional (issue #157): without one the new Player has
     none. Records no Audit Event: creating a Player changes no privacy
     setting.

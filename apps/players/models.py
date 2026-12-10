@@ -141,14 +141,11 @@ PRIVACY_FIELDS = (*PRIVACY_SETTINGS, "name_format")
 # Settings ADR 0097 retired. They are not in ``PRIVACY_SETTINGS`` or
 # ``PRIVACY_FIELDS``, so the API never offers them and ``update_privacy()``
 # refuses them as unknown. ``match_history_visibility`` is read by nothing.
-# ``rating_visibility`` and ``rating_history_visibility`` are read only by
-# partner sharing (``apps.players.sharing``), as values frozen since the
-# Player was created, never by a first-party read, rankings, search, or
-# stats. ``create_player()`` still writes all three as before, so code
-# running during the deploy behaves as it did. A follow-up migration drops
-# ``match_history_visibility`` only. ``rating_visibility`` and
-# ``rating_history_visibility`` stay until partner sharing gets its own
-# decision, since they still close it.
+# Since ADR 0123 nothing reads ``rating_visibility`` or
+# ``rating_history_visibility`` either, partner sharing included.
+# ``create_player()`` still writes all three as before, so the previous
+# release behaves the same during a deploy. A follow-up migration drops
+# ``match_history_visibility``; a later change may drop the other two.
 # ``division_ranking_visibility`` joined them with ADR 0103: rankings exist
 # only for singles and doubles, so no men's or women's doubles ranking is
 # left for it to control. It is read by nothing, and ``create_player()``
@@ -589,10 +586,10 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         default=Visibility.SIGNED_IN,
         error_messages=_CHOICE_MESSAGES,
     )
-    # Deprecated (ADR 0097): no longer in the API or ``SETTINGS``. Read only
-    # by partner sharing (``apps.players.sharing``), as the value
-    # ``create_player()`` wrote (or a change made before ADR 0097). It stays
-    # until partner sharing gets its own decision.
+    # Deprecated (ADR 0097): no longer in the API or ``SETTINGS``, and read
+    # by nothing since ADR 0123. ``create_player()`` still writes it, so the
+    # previous release behaves the same during a deploy. A later change may
+    # drop it.
     rating_history_visibility = models.CharField(
         max_length=16,
         choices=Visibility,
@@ -611,12 +608,11 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         default=Visibility.SIGNED_IN,
         error_messages=_CHOICE_MESSAGES,
     )
-    # Deprecated (ADR 0097): no longer in the API or ``SETTINGS``. Read only
-    # by partner sharing (``apps.players.sharing``), as the value
-    # ``create_player()`` wrote (or a change made before ADR 0097): private
-    # for a player created at 13 to 17, signed-in for an adult. Its model
-    # default is private, so a row made outside ``create_player()`` fails
-    # closed there. It stays until partner sharing gets its own decision.
+    # Deprecated (ADR 0097): no longer in the API or ``SETTINGS``, and read
+    # by nothing since ADR 0123. ``create_player()`` still writes it (private
+    # for a player created at 13 to 17, signed-in for an adult), so the
+    # previous release behaves the same during a deploy. A later change may
+    # drop it.
     rating_visibility = models.CharField(
         max_length=16,
         choices=Visibility,

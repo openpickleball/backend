@@ -16,9 +16,10 @@ handle from ``/oauth/authorize/`` and answers it here, through
   page, until the player removes the app (``/me/linked-apps``, #77) or
   a moderator suspends or revokes the application or withdraws its
   linking approval. A
-  player under 18, one whose birth year and month were removed, and an
-  Account with no Player get 403 ``link_not_allowed`` (fixed text, never
-  sent to the platform); the request stays, so the player can deny it.
+  player aged 13 to 17 approves like an adult (ADR 0123). A player whose
+  birth year and month were removed, and an Account with no Player, get
+  403 ``link_not_allowed`` (fixed text, never sent to the platform); the
+  request stays, so the player can deny it.
 - ``POST .../{handle}/deny`` (``deny_link_request``): returns the URL
   with ``error=access_denied``.
 
@@ -152,8 +153,9 @@ def approve_link_request(request: HttpRequest, handle: Handle) -> LinkRedirectOu
     """Approve a pending Log in with OPEN request of yours. Returns the URL
     to send the browser to, with the authorization code. Also stores your
     consent to the app, so its later requests for scopes you have allowed
-    it skip this page. A player under 18, or without a Player, gets
-    403 ``link_not_allowed`` and may deny instead. Works once; then, or
+    it skip this page. An Account without a Player, or whose player
+    profile cannot be shared with partners, gets 403 ``link_not_allowed``
+    and may deny instead. Works once; then, or
     for another Account's, an expired, or an unknown handle, a 404."""
     try:
         redirect_to = linking.approve_link_request(

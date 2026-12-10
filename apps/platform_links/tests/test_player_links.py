@@ -27,6 +27,7 @@ from apps.platform_links import services
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.platform_links.tests.conftest import PLATFORM_ID, Setup, member_of
 from apps.players.models import Player
+from apps.players.sharing import ratings_shared_with_partners
 from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
@@ -162,9 +163,24 @@ def test_another_application_keeps_its_own_links(setup: Setup) -> None:
     assert link.application_id == other.pk
 
 
-@pytest.mark.parametrize("case", ["minor", "removed_birth", "inactive"])
-def test_a_player_not_shared_with_partners_cannot_link(setup: Setup, case: str) -> None:
-    player = PlayerFactory.create(minor=case == "minor")
+def test_a_player_aged_13_to_17_links_like_an_adult(setup: Setup) -> None:
+    minor = PlayerFactory.create(minor=True)
+
+    link, created = _link(setup, minor)
+
+    assert created
+    assert link.player == minor
+    assert services.shared_platform_player_ids(
+        setup.application, setup.organizer.pk, [minor]
+    ) == {minor.pk: PLATFORM_ID}
+
+
+@pytest.mark.parametrize("minor", [False, True])
+@pytest.mark.parametrize("case", ["removed_birth", "inactive"])
+def test_a_player_not_shared_with_partners_cannot_link(
+    setup: Setup, case: str, minor: bool
+) -> None:
+    player = PlayerFactory.create(minor=minor)
     if case == "removed_birth":
         Player.objects.filter(pk=player.pk).update(birth_year=None, birth_month=None)
     if case == "inactive":
@@ -385,7 +401,7 @@ def test_players_for_ids_with_a_player_link_is_one_query(
             setup.application, setup.organizer.pk, [PLATFORM_ID, OTHER_ID]
         )
         assert found[PLATFORM_ID].account.is_active
-        assert found[PLATFORM_ID].privacy.rating_visibility
+        assert ratings_shared_with_partners(found[PLATFORM_ID])
 
 
 def test_shared_ids_show_the_player_link_for_every_organizer(setup: Setup) -> None:
@@ -450,22 +466,23 @@ def test_shared_ids_leave_out_a_linked_player_no_longer_shared(
     )
 
 
-def test_shared_ids_leave_out_a_player_link_of_a_minor(setup: Setup) -> None:
-    # The service refuses a minor, so this link is written directly: the
-    # read must leave the player out whatever wrote it.
-    minor = PlayerFactory.create(minor=True)
+def test_shared_ids_leave_out_a_player_link_of_a_removed_birth(setup: Setup) -> None:
+    # The service refuses this player, so the link is written directly:
+    # the read must leave the player out whatever wrote it.
+    removed = PlayerFactory.create(minor=True)
     PlatformPlayerLink.objects.create(
         application=setup.application,
         platform_player_id=PLATFORM_ID,
-        player=minor,
+        player=removed,
         source=LinkSource.OAUTH_LINKED,
-        confirmed_by=minor.account,
+        confirmed_by=removed.account,
         confirmed_at=timezone.now(),
     )
+    Player.objects.filter(pk=removed.pk).update(birth_year=None, birth_month=None)
 
     assert (
         services.shared_platform_player_ids(
-            setup.application, setup.organizer.pk, [minor]
+            setup.application, setup.organizer.pk, [removed]
         )
         == {}
     )

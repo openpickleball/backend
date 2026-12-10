@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-03
+- Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: the reads name a player aged 13 to 17 like an adult)
 
 This answers issue #72. It amends ADR 0086 (the request line limit in front of the app) and ADR 0030 (how a bulk request counts against the partner throttle).
 
