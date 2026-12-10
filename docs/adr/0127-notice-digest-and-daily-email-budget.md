@@ -1,0 +1,27 @@
+# 0127. Match notices go out as one hourly digest, within a daily email budget
+
+- Status: Proposed
+- Date: 2026-12-10
+- Amends: [ADR 0016](0016-email-outbox.md) (every email is counted against a daily budget), [ADR 0041](0041-recorded-match-notices.md) (recorded match notices wait for the digest)
+
+This answers issue #37.
+
+## Context
+
+Each match notice (a confirmation request, a dispute, a hold, a recorded match, a void) queued its own email as soon as the change committed. A large Event, a CSV upload, or a moderator's bulk action could send hundreds of emails in minutes. The email provider's plan has a daily sending cap. Once it is reached, every later email that day fails, a password reset or a sign-in alert included. A player who plays ten matches in a day also got ten emails.
+
+## Decision
+
+- **Store, then send.** A notice no longer queues an email. It stores one `matches.NoticeDigestEntry` per Account, notice kind, and match (a unique constraint, so a repeat changes nothing), under the Account's share lock. The in-app notification and push are still made at once, as before.
+- **One email per Account per hour.** The `send_notice_digests` task (beat entry `send-notice-digests`, at minute 5 of every hour, `email` queue, `expire_seconds` 3600) sends each Account with waiting entries one email. When the Account has only one kind of notice and that notice's own email can list them (a confirmation request or a recorded notice lists many matches; a dispute, hold, or void notice one), it is that email, unchanged. Otherwise it is the notice digest (`matches/email/notice_digest`): one section per kind, each match with its OPEN Code, date, scores from the recipient's side, the date a dispute or hold ends on its own, and its link. It names no player, Event, Club, or Organizer, as before.
+- **Checked again at send time.** Each entry is checked against the rule that made it: the match is still in the state the notice is about, and the recipient is still one the same permission rule allows. A stale entry is dropped without email. An inactive Account's entries are dropped. Account deletion deletes its entries.
+- **A daily budget.** Every email is counted once it is queued, in Valkey, per UTC day (`apps/emails/budget.py`, key `email-budget:<date>`, kept two days). `EMAIL_DAILY_BUDGET` (default 100) is the day's budget, and `EMAIL_DIGEST_RESERVE` (default 20, or one less than a smaller budget) is kept for other emails: a digest is sent only while the day's count is below the budget less the reserve. Other emails (account emails, security notices, invites, the data export) always send, past the budget too, since missing one is worse than passing a soft limit. At `EMAIL_BUDGET_WARNING_PERCENT` (default 80) of the budget, and again at the budget, one warning is logged per day.
+- **Nothing is dropped for the budget.** Once the digest share is used, the run stops, logs once a day how many Accounts wait, and the rest wait for a run after the UTC day changes. Accounts go in the order of their oldest entry, so nobody waits behind newer notices. When the cache cannot be reached, digests wait too, and other emails still send.
+- **Safe to run twice.** One run at a time, under a cache lock that outlives the task's hard time limit. Each Account's email is queued and its entries deleted in one transaction, under the Account's share lock and the entries' row locks; entries another run took meanwhile are left alone, and the reserved send is given back.
+
+## Consequences
+
+- A notice email arrives up to about an hour after the change, not at once. The in-app notification and push still arrive at once.
+- A burst of notices can no longer use up the day's sends, so account and security emails keep working.
+- A busy day can delay digests to the next day. The deferral log line shows how many Accounts wait.
+- The budget counts emails queued, not emails the provider accepted. A send that fails and is retried counts once.

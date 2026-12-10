@@ -125,4 +125,6 @@ Set these in the deploy environment (DigitalOcean App Platform), with `DJANGO_DE
 - `RESEND_API_KEY`: the key from step 7 of [Resend setup](#resend-setup). Set it as an encrypted environment variable in App Platform. It is required with this backend and DEBUG off.
 - `DEFAULT_FROM_EMAIL=OPEN <noreply@mail.openpb.org>`. Required with DEBUG off. `SERVER_EMAIL` follows it.
 
+Optional: `EMAIL_DAILY_BUDGET` (default 100) is the provider plan's daily cap, or a little under it. Match notice digests stop for the day at it less `EMAIL_DIGEST_RESERVE` (default 20), and other emails always send (ADR 0127). Raise it when the plan grows. The worker logs a warning at `EMAIL_BUDGET_WARNING_PERCENT` (default 80) of the budget, another at the budget, and one when digests wait for the next day.
+
 Settings refuse to start when a required value is missing, and the error names the variable, not its value. To check the whole path, sign up with an address you control on a deployment that sends from `mail.openpb.org` and confirm the verification email arrives. In the received message's headers, `Authentication-Results` should show `dkim=pass` with `header.d=mail.openpb.org`, `spf=pass`, and `dmarc=pass`.

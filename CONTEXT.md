@@ -133,6 +133,10 @@ _Avoid_: connected app (that is the page's name), integration, authorization.
 An in-app notice to one Account about one match event (a confirmation request, a dispute, a hold, a recorded match) or a ready data export (ADR 0075). It goes to exactly the Accounts the matching email goes to, one per match, and holds only a kind and a pointer: the app builds the wording. Security notices, invites, and account emails get none. Backend: `notifications.Notification`.
 _Avoid_: message, alert, feed item.
 
+**Notice Digest**:
+The one email an Account gets each hour for its waiting match notices (#37, ADR 0127). Each notice is stored as a digest entry (one per Account, kind, and match) and checked again when the digest is sent; a notice that no longer holds is dropped. It is the notice's own email when only one kind waits and that email can list them. Digests wait for the next day once the day's share of the email budget is used. Backend: `matches.NoticeDigestEntry`, `apps.matches.digest`.
+_Avoid_: newsletter, summary, batch email.
+
 **Push Subscription**:
 One browser's permission to receive web push for an Account, registered after the player allowed notifications on that device (ADR 0075). A push carries only a notice kind and an app link. Signing out of that device deletes it. Backend: `notifications.PushSubscription`.
 _Avoid_: device token, device registration.
