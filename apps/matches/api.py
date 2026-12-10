@@ -740,8 +740,11 @@ def resolve_match_dispute(
     the organizer's trial has ended and for a match not recorded during
     it. The reason is required and is kept in
     the match's audit log, which cannot be erased, so do not name a
-    player in it. A confirmed match counts again. A match that is not
-    disputed gets 409. Anyone else gets 404, as for an unknown code.
+    player in it. A confirmed match counts again. A voided match stops
+    counting, and each player whose account is active gets the void
+    notice: an email and an in-app notification, and a push where the
+    player turned it on. A match that is not disputed gets 409. Anyone
+    else gets 404, as for an unknown code.
     """
     account, match = _settled_match(request, code)
     try:
@@ -775,9 +778,11 @@ def correct_disputed_match(
     needs the consent of every Club the match names to your organizer;
     without it you get 404 as well. The disputed match is voided and the
     correction, given as for a new match, is created confirmed and returned.
-    A player of the disputed match the correction leaves out gets the void
-    notice (email, in-app notification, and push). A scoring type or game target left out is the disputed match's, and a
-    missing best-of is inferred from the games. Its location, labels, and
+    A player of the disputed match the correction leaves out, whose
+    account is active, gets the void notice: an email and an in-app
+    notification, and a push where the player turned it on. A scoring
+    type or game target left out is the disputed match's, and a missing
+    best-of is inferred from the games. Its location, labels, and
     order come from the disputed match. The reason is required and is kept
     in the match's audit log, which cannot be erased, so do not name a
     player in it. A match that is not disputed gets 409. Anyone else gets
@@ -1292,8 +1297,9 @@ def correct_event_match(
     the match. The reason is required and is kept in the match's audit
     log, which cannot be erased, so do not name a player in it. The
     correction's players get the recorded match notice and can dispute
-    it; a player of the match the correction leaves out gets the void
-    notice instead (email, in-app notification, and push). Refusals:
+    it; a player of the match the correction leaves out, whose account
+    is active, gets the void notice instead: an email and an in-app
+    notification, and a push where the player turned it on. Refusals:
     404 for anyone else, a match with no Event, or an unknown code; 409
     organizer_trial; 409 change_window_closed; 409 conflict for a voided
     match; 409 duplicate_match when the correction repeats another
@@ -1329,11 +1335,11 @@ def void_event_match(
     (UTC). A pending, confirmed, or disputed match may be voided. The
     reason is required and is kept in the match's audit log, which cannot
     be erased, so do not name a player in it. Each player whose account
-    is active gets an email, an in-app notification, and a push saying
-    the match was voided. Refusals: 404 for anyone else, a match with no
-    Event, or an unknown code; 409 organizer_trial; 409
-    change_window_closed; 409 conflict for a voided match; 422 for a
-    missing or bad reason.
+    is active gets the void notice: an email and an in-app notification,
+    and a push where the player turned it on. Refusals: 404 for anyone
+    else, a match with no Event, or an unknown code; 409
+    organizer_trial; 409 change_window_closed; 409 conflict for a voided
+    match; 422 for a missing or bad reason.
     """
     account = request_account(request)
     match = get_by_public_code(Match.objects.all(), code)

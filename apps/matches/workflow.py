@@ -962,9 +962,9 @@ def edit_match(
 
     A member's correction as the Event's Organizer, with ``as_organizer``
     or settling a dispute, sends the void notice after commit to each
-    player of the old match the correction drops; the correction's
-    players get the recorded notice. A partner application's correction
-    sends no void notice.
+    player of the old match the correction drops whose Account is
+    active; the correction's players get the recorded notice. A partner
+    application's correction sends no void notice.
     ``as_organizer`` with ``as_player`` is a ``ValueError``.
 
     Signals: ``match_changed`` with ``change=edit`` for an old match that
