@@ -15,7 +15,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import FieldDoesNotExist, ValidationError
 from django.db import models, transaction
 from django.db.models import Q
-from django.db.models.functions import Now
+from django.db.models.functions import Lower, Now
 
 from apps.audit.access import AccessChange, Actor, AuditedAccessModel
 from apps.audit.models import AuditAction
@@ -42,6 +42,11 @@ VERIFICATION_FIELDS = (
     "trial_days",
     "evidence_level",
 )
+# Written only by apps.clubs.self_service.set_listing, and turned off by
+# apps.clubs.services.unverify_organizer and Account deletion (#539), never
+# by a full save(), so a stale instance cannot list an Organizer again
+# after it was turned off.
+LISTING_FIELDS = ("listed",)
 # The permission to verify and unverify an Organizer, which also lets a
 # moderator close Organizer Reports (apps.clubs.reports).
 VERIFY_PERMISSION = "clubs.verify_organizer"
@@ -316,6 +321,11 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         db_default="",
         error_messages=_CHOICE_MESSAGES,
     )
+    # An admin member's consent to the public listing on openpb.org (#539,
+    # ADR 0124). The listing shows only listed Organizers that are verified
+    # now (``listed_organizers``). An unverify, and an Account deletion that
+    # leaves no admin member, turn it off.
+    listed = models.BooleanField(default=False, db_default=False, editable=False)
 
     class Meta:
         permissions = (("verify_organizer", "Can verify or unverify an organizer"),)
@@ -340,11 +350,12 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
 
         A full save of an existing Organizer writes every loaded field
         except ``verified_at``, ``verified_by``, the trial fields
-        (``trial_ended_at``, ``trial_days``, #371), and ``evidence_level``
-        (#372), so an instance loaded before a verify, an unverify, or a
-        trial end cannot write the old values back. A
-        new Organizer must start unverified, so a copy of a verified one is
-        refused before any code is issued.
+        (``trial_ended_at``, ``trial_days``, #371), ``evidence_level``
+        (#372), and ``listed`` (#539), so an instance loaded before a
+        verify, an unverify, a trial end, or a listing change cannot write
+        the old values back. A new Organizer must start unverified and off
+        the public listing, so a copy of a verified or listed one is refused
+        before any code is issued.
 
         These still write verification with no actor check and no Audit
         Event, so never use them for it: an explicit ``update_fields``
@@ -353,12 +364,23 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         with those ``update_fields``), and, like any raw write,
         ``QuerySet.update``, ``bulk_update``, and raw SQL. Change
         verification only through ``apps.clubs.services``.
+
+        The same writes set ``listed`` with no consent, age check, or Audit
+        Event: an explicit ``update_fields`` that names it,
+        ``update_or_create`` with it in ``defaults``, and the raw writes.
+        Change it only through ``apps.clubs.self_service.set_listing``;
+        ``unverify_organizer`` and Account deletion turn it off.
         """
         if self._state.adding:
             if self.verified_at is not None or self.verified_by_id is not None:
                 raise ValueError(
                     "A new organizer starts unverified: verify it through "
                     "apps.clubs.services."
+                )
+            if self.listed:
+                raise ValueError(
+                    "A new organizer starts off the public listing: list it "
+                    "through apps.clubs.self_service."
                 )
         elif kwargs.get("update_fields") is None:
             deferred = self.get_deferred_fields()
@@ -368,6 +390,7 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
                 if not field.primary_key
                 and field.attname not in deferred
                 and field.name not in VERIFICATION_FIELDS
+                and field.name not in LISTING_FIELDS
             ]
         super().save(*args, **kwargs)
 
@@ -406,6 +429,18 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         ``apps.matches.permissions.can_confirm_as_organizer``).
         """
         return self.verified_at is not None and self.trial_ended_at is None
+
+
+def listed_organizers() -> "models.QuerySet[Organizer]":
+    """The Organizers on the public listing (#539, ADR 0124).
+
+    Only those an admin listed that are verified now, in a neutral order:
+    the name in lower case, then the OPEN Code. Nothing about match
+    volume, evidence, or the trial changes the order.
+    """
+    return Organizer.objects.filter(listed=True, verified_at__isnull=False).order_by(
+        Lower("name"), "public_code"
+    )
 
 
 class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):

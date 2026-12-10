@@ -17,8 +17,10 @@ Organizer made here stays unverified until a moderator verifies it.
   ``change_member_role``, ``remove_member``, ``request_verification``,
   ``update_verification_request`` (to answer a Moderator Question, #394),
   ``open_verification_request`` (to read the open request's form, domain
-  token, and check states, #373, #470), and ``list_club_grants`` (the Clubs that granted it,
-  #230).
+  token, and check states, #373, #470), ``list_club_grants`` (the Clubs that granted it,
+  #230), and ``set_listing`` (the public listing on openpb.org, #539).
+  Turning the listing on also needs a verified Organizer and an admin
+  aged 18 or older; any admin member turns it off.
 - ``accept_invite``: the invited Account, signed in with the invited
   login address, verified, and with a Player, joins with the invited
   role, while the invite's sender still has admin authority there
@@ -122,6 +124,7 @@ from apps.clubs.verification_requests import (
     new_domain_token,
 )
 from apps.emails.services import queue_email
+from apps.players.age import is_adult
 from apps.players.models import Player
 from config.conflicts import ConflictCode
 
@@ -156,6 +159,13 @@ FORM_LINKS_MESSAGE: Final = "Give 1 to 5 https event listing links."
 FORM_ATTESTATIONS_MESSAGE: Final = "Give every attestation."
 FORM_INVALID_MESSAGE: Final = "The verification request form is not valid."
 UNKNOWN_CLUB_MESSAGE: Final = "Choose an existing club."
+# The public listing (#539, ADR 0124).
+LISTING_UNVERIFIED_MESSAGE: Final = (
+    "Only a verified organizer can be listed on openpb.org."
+)
+LISTING_AGE_MESSAGE: Final = (
+    "Only an admin aged 18 or older can list the organizer on openpb.org."
+)
 
 
 class NotFound(LookupError):
@@ -338,6 +348,58 @@ def rename_organizer(organizer_id: int, *, actor: "_User", name: str) -> bool:
             after={"fields": ["name"]},
         )
     return True
+
+
+def set_listing(organizer_id: int, *, actor: "_User", listed: bool) -> bool:
+    """Turn the Organizer's public listing on or off; True when it changed.
+
+    For an admin member (``_admin_organizer``, ``NotFound`` otherwise).
+    Turning it on is checked every time, already on or not: the
+    Organizer must be verified (``Conflict`` ``listing_unverified``), and
+    the actor's Player, read from the database, must have a birth year and
+    month that make them 18 or older on the age limit date (``Conflict``
+    ``listing_age``; no Player, or a removed birth, is refused too). Any
+    admin member turns it off. An unchanged value records nothing; a
+    change records one ``organizer.change`` with the old and new value
+    (#539, ADR 0124).
+    """
+    with transaction.atomic():
+        organizer = _admin_organizer(organizer_id, actor)
+        if listed:
+            if not organizer.is_verified:
+                raise Conflict(
+                    ConflictCode.LISTING_UNVERIFIED, LISTING_UNVERIFIED_MESSAGE
+                )
+            if not _adult(actor):
+                raise Conflict(ConflictCode.LISTING_AGE, LISTING_AGE_MESSAGE)
+        old = organizer.listed
+        if old == listed:
+            return False
+        organizer.listed = listed
+        organizer.save(update_fields=["listed"])
+        record_event(
+            action=AuditAction.ORGANIZER_CHANGE,
+            target=organizer,
+            actor=actor,
+            before={"listed": old},
+            after={"listed": listed},
+        )
+    return True
+
+
+def _adult(actor: "_User") -> bool:
+    """Whether the actor's Player is 18 or older on the age limit date.
+
+    The birth fields are encrypted, so they are read in Python.
+    """
+    player = (
+        Player.objects.filter(account_id=actor.pk)
+        .only("birth_year", "birth_month")
+        .first()
+    )
+    if player is None or player.birth_year is None or player.birth_month is None:
+        return False
+    return is_adult(player.birth_year, player.birth_month)
 
 
 def invite_member(organizer_id: int, *, actor: "_User", email: str, role: str) -> None:

@@ -58,6 +58,8 @@ class ConflictCode(StrEnum):
     NOT_ORGANIZER_ADMIN = "not_organizer_admin"
     ORGANIZER_CHANGED = "organizer_changed"
     NO_PREVIOUS_SECRET = "no_previous_secret"
+    LISTING_UNVERIFIED = "listing_unverified"
+    LISTING_AGE = "listing_age"
     # Only a match's MatchStateError, whose code it was before ADR 0102.
     CONFLICT = "conflict"
     DUPLICATE_MATCH = "duplicate_match"
@@ -124,6 +126,12 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
     ),
     ConflictCode.NO_PREVIOUS_SECRET: (
         "the application has no previous client secret that still works."
+    ),
+    ConflictCode.LISTING_UNVERIFIED: (
+        "only a verified Organizer can be listed on openpb.org."
+    ),
+    ConflictCode.LISTING_AGE: (
+        "only an admin aged 18 or older can list the Organizer on openpb.org."
     ),
     ConflictCode.CONFLICT: (
         "the match's status does not allow this change. It never says which status."

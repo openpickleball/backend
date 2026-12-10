@@ -243,6 +243,9 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
         "trial_days",
         "trial_progress_display",
         "evidence_level",
+        # The public listing consent (#539): only an admin member's opt-in
+        # and Account deletion change it.
+        "listed",
     )
     search_fields = ("public_code", "name")
     inlines = (OrganizerMemberInline,)

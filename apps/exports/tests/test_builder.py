@@ -317,6 +317,7 @@ def test_memberships_club_roles_reports_and_applications() -> None:
             "role": "match_manager",
             "in_trial": False,
             "trial": None,
+            "listed": False,
         }
     ]
     assert data["club_roles"] == [

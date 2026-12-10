@@ -57,7 +57,7 @@ LIVE = "/api/v1/health/live"
 ERROR_REF = "#/components/schemas/ErrorResponse"
 HEALTH_OPERATIONS = {"health_live", "health_ready"}
 # Operations anyone may call without sign-in, throttled per client IP.
-PUBLIC_OPERATIONS = {"status_ratings"}
+PUBLIC_OPERATIONS = {"status_ratings", "list_listed_organizers"}
 # Signed-in operations with their own throttle instead of the Account one.
 OWN_THROTTLE_OPERATIONS = {
     "search_players",

@@ -884,6 +884,11 @@ CORS_ALLOW_HEADERS = (
 # safelisted ones: Retry-After on a throttled 429 (ADR 0030), and the
 # device token a login returns to the app client (#100).
 CORS_EXPOSE_HEADERS = ["Retry-After", "X-Device-Token"]
+# The origins that may read the public Organizer listing
+# (GET /api/v1/organizers/listing, #539, ADR 0124) from a browser, on that
+# path only (apps.clubs.cors). Fixed: never read from the environment, and
+# never added to CORS_ALLOWED_ORIGINS, which covers every /api/ path.
+ORGANIZER_LISTING_ORIGINS = ("https://openpb.org", "https://www.openpb.org")
 
 # Valkey URL (redis:// or rediss://). The cache and Celery (issue #9)
 # read it from here.

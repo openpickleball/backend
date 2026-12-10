@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime
 from typing import Final
 
 from ninja import Field, Schema
-from pydantic import ConfigDict, ValidationInfo, field_validator
+from pydantic import ConfigDict, StrictBool, ValidationInfo, field_validator
 from pydantic_core import PydanticCustomError
 
 from apps.accounts.validators import EMAIL_MAX_LENGTH
@@ -181,7 +181,9 @@ class OrganizerMembershipOut(Schema):
     ``in_trial`` says whether the verified Organizer is in its trial
     (#371, ADR 0064): its matches count only once a player on each team
     confirms them. ``trial`` is the trial's progress while it lasts, else
-    null. It names no other member.
+    null. ``listed`` says whether an admin has listed the Organizer on
+    the public listing on openpb.org (#539); the listing shows it only
+    while it is also verified. It names no other member.
     """
 
     organizer: str
@@ -191,6 +193,30 @@ class OrganizerMembershipOut(Schema):
     role: MemberRole
     in_trial: bool
     trial: OrganizerTrialOut | None
+    listed: bool
+
+
+class OrganizerListingIn(Schema):
+    """Turn the Organizer's public listing on openpb.org on or off (#539).
+
+    ``listed`` is a JSON boolean. Turning it on shows the Organizer's
+    name and OPEN Code to anyone while it is verified.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    listed: StrictBool
+
+
+class ListedOrganizerOut(Schema):
+    """One Organizer on the public listing (#539, ADR 0124).
+
+    ``organizer`` is its OPEN Code and ``name`` its name. It holds nothing
+    else: no member, match count, verification evidence, or trial.
+    """
+
+    organizer: str
+    name: str
 
 
 class OrganizerCreateIn(Schema):

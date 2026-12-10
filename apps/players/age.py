@@ -69,6 +69,11 @@ def is_minor(birth_year: int, birth_month: int, on: date | None = None) -> bool:
     return MINIMUM_AGE <= years < ADULT_AGE
 
 
+def is_adult(birth_year: int, birth_month: int, on: date | None = None) -> bool:
+    """Whether the player is 18 or older on ``on`` (the age limit date)."""
+    return age_on(birth_year, birth_month, on or age_limit_date()) >= ADULT_AGE
+
+
 def age_group(birth_year: int, birth_month: int, on: date | None = None) -> str | None:
     """The highest age group whose lower bound the player has reached on
     ``on`` (the age limit date), or None when the player is under them all.
