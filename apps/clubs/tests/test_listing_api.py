@@ -274,3 +274,15 @@ def test_an_unverified_organizer_leaves_the_read_and_keeps_its_flag() -> None:
 
     assert _listing().json() == []
     assert _listed(organizer)
+
+
+def test_a_deleted_organizer_is_not_in_the_read() -> None:
+    kept = verified_organizer(name="Made-up Kept Events")
+    gone: Organizer = OrganizerFactory.create(name="Made-up Gone Events")
+    Organizer.objects.filter(pk__in=[kept.pk, gone.pk]).update(listed=True)
+
+    Organizer.objects.get(pk=gone.pk).delete()
+
+    assert _listing().json() == [
+        {"organizer": kept.public_code, "name": "Made-up Kept Events"}
+    ]
