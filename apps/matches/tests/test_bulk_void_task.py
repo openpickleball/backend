@@ -168,10 +168,10 @@ def test_the_task_is_routed_to_the_default_queue() -> None:
     from django.conf import settings
 
     routes = settings.CELERY_TASK_ROUTES
-    assert not any(
-        "apps.matches" in pattern or pattern == tasks.run_bulk_void.name
-        for pattern in routes
-    )
+    # Only the notice digest, which sends email, leaves default (#37).
+    assert [pattern for pattern in routes if "apps.matches" in pattern] == [
+        "apps.matches.tasks.send_notice_digests"
+    ]
     assert settings.CELERY_TASK_DEFAULT_QUEUE == "default"
     assert tasks.run_bulk_void.name == "apps.matches.tasks.run_bulk_void"
     assert tasks.BULK_VOID_LOCK_SECONDS > tasks.BULK_VOID_TIME_LIMIT

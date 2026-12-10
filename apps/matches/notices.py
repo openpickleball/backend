@@ -6,9 +6,8 @@ disputed, and ``insert_draft`` (so ``record_match`` and ``edit_match``)
 calls ``schedule_hold_notices`` when it writes possible duplicate flags.
 Each registers a ``transaction.on_commit`` callback in the change's
 transaction, so nothing is queued when the change rolls back. The
-callback reads the match again and queues one email per match per
-recipient (``render_dispute_notice`` or ``render_hold_notice``, then
-``queue_email``); #37 may add a digest.
+callback reads the match again and stores one digest entry per match
+per recipient (see Digest below).
 
 Recipients come from the rules that decide who may act, never a rule of
 their own:
@@ -72,19 +71,29 @@ Void notices (#566, ADR 0126): when a member of the Event's verified
 Organizer voids a match (``workflow.void_match`` with ``as_organizer=True``,
 or ``resolve_dispute`` with outcome voided by an Account), the service
 calls ``schedule_void_notice`` in the void's transaction. The callback
-reads the match again, sends nothing unless it is voided, and queues one
-email (``render_void_notice``) and one ``match_voided`` notification to
-each participant whose Account is active. A member's correction
+reads the match again, sends nothing unless it is voided, and stores one
+void notice and one ``match_voided`` notification for each participant
+whose Account is active. A member's correction
 (``edit_match`` with ``as_organizer=True``, or one settling a dispute)
 sends it only to the old match's players the correction dropped. A
 partner application's void or correction sends none.
 
-In-app notifications (#369, ADR 0075): each recipient whose email is
-queued also gets one notification per match the email lists
+Digest (#37, ADR 0127): no notice queues an email of its own. Each
+recipient's notice is stored as one ``NoticeDigestEntry`` per match it
+lists (the Account, the kind, the match, the recipient's team, and a
+hold's end date), under the Account's share lock, and an inactive
+Account gets none. The hourly ``send_notice_digests`` task
+(``apps.matches.digest``) sends each Account one email for everything
+still true, within the daily send budget. The recipient checks below
+run when the entry is stored, and the digest checks again what can
+change.
+
+In-app notifications (#369, ADR 0075): each recipient whose notice is
+stored also gets one notification per match it lists at once
 (``apps.notifications.services.notify``), with the kind of the notice,
 and all the notifications one callback or batch task made go to one
-``send_push`` task. A failed email makes no notification, and a failed
-notification never stops the email.
+``send_push`` task. A notice that failed to store makes no
+notification, and a failed notification never stops the notice.
 
 A failure while building or queuing notices is logged with the match's
 (or the batch's) row id and the error class only (Celery's soft time
@@ -103,26 +112,13 @@ from typing import TYPE_CHECKING
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
 from kombu.exceptions import OperationalError
 
+from apps.accounts.locks import hold_active_account
 from apps.accounts.mfa import accounts_with_mfa
 from apps.clubs.models import OrganizerMember, not_held
-from apps.emails.services import queue_email
 from apps.events.models import Event
-from apps.matches.emails import (
-    DISPUTE_NOTICE,
-    HOLD_NOTICE,
-    RECORDED_NOTICE,
-    TEMPLATE_PREFIX,
-    VOID_NOTICE,
-    render_confirmation_request,
-    render_dispute_notice,
-    render_hold_notice,
-    render_recorded_notice,
-    render_void_notice,
-)
 from apps.matches.models import (
     FlagReason,
     Match,
@@ -130,6 +126,8 @@ from apps.matches.models import (
     MatchParticipant,
     MatchStatus,
     MatchVouch,
+    NoticeDigestEntry,
+    NoticeKind,
 )
 from apps.matches.permissions import (
     participant_player,
@@ -137,7 +135,6 @@ from apps.matches.permissions import (
     vouch_level,
 )
 from apps.notifications import services as notification_services
-from apps.notifications.models import NotificationKind
 from apps.players.models import Player
 
 if TYPE_CHECKING:
@@ -237,54 +234,54 @@ def _failed(match_pk: int, exc: Exception, *, what: str = "match") -> int:
 
 @dataclass(frozen=True)
 class _Notice:
-    """One recipient's email, and what their in-app notifications point at."""
+    """One recipient's notice: what their digest entries and in-app
+    notifications point at.
 
-    message: EmailMultiAlternatives
+    ``teams`` maps a match's row id to the recipient's team in it, and is
+    empty for a member of the Event's Organizer. ``ends_on`` is a hold's
+    end date, None for every other kind.
+    """
+
     account: "_User"
     kind: str
     matches: list[Match]
+    teams: dict[int, str]
+    ends_on: date | None = None
 
 
-def _notice(
+def _one(
     kind: str,
     account: "_User",
     match: Match,
-    build: Callable[[], EmailMultiAlternatives | None],
-) -> Callable[[], _Notice | None]:
-    """Wrap a one-match email ``build`` so it also names its notification."""
-
-    def run() -> _Notice | None:
-        message = build()
-        if message is None:
-            return None
-        return _Notice(message, account, kind, [match])
-
-    return run
+    team: str | None,
+    ends_on: date | None = None,
+) -> _Notice:
+    """A notice about one match."""
+    teams = {} if team is None else {match.pk: team}
+    return _Notice(account, kind, [match], teams, ends_on)
 
 
 def _queue_one(
     match_pk: int,
-    template: str,
     build: Callable[[], _Notice | None],
     made: list[int],
     *,
     what: str = "match",
 ) -> bool:
-    """Build and queue one recipient's notice; True when one was queued.
+    """Build and store one recipient's notice; True when one was stored.
 
     ``build`` returns None when the recipient gets no notice. A failure is
     logged by ``_failed`` and does not stop the other recipients. Once
-    the email is queued, the recipient's notifications are made and their
-    row ids added to ``made``.
+    the notice is stored for the digest, the recipient's notifications
+    are made and their row ids added to ``made``.
     """
     # The broad catch is safe: the change has committed, and one
     # recipient's notice is never worth dropping the others' over. Only
     # the class is logged, since an error's text can quote an address.
     try:
         notice = build()
-        if notice is None:
+        if notice is None or not _store(notice):
             return False
-        queue_email(notice.message, template=template)
     except SoftTimeLimitExceeded:
         # The task's time is up: stop, rather than log every recipient
         # left as a failure until the hard limit.
@@ -296,9 +293,40 @@ def _queue_one(
     return True
 
 
+def _store(notice: _Notice) -> bool:
+    """Store the notice's digest entries, one per match (#37, ADR 0127).
+    False when the Account is no longer active.
+
+    Under the Account's share lock (the lock order of Account deletion,
+    which deletes the entries). A notice already waiting is kept once; a
+    hold keeps the later of its end dates.
+    """
+    with transaction.atomic():
+        if not hold_active_account(notice.account.pk):
+            return False
+        entries = NoticeDigestEntry.objects.select_for_update()
+        for match in notice.matches:
+            entry, created = entries.get_or_create(
+                account_id=notice.account.pk,
+                kind=notice.kind,
+                match_id=match.pk,
+                defaults={
+                    "team": notice.teams.get(match.pk, ""),
+                    "ends_on": notice.ends_on,
+                },
+            )
+            later = notice.ends_on is not None and (
+                entry.ends_on is None or notice.ends_on > entry.ends_on
+            )
+            if not created and later:
+                entry.ends_on = notice.ends_on
+                entry.save(update_fields=["ends_on"])
+    return True
+
+
 def _notify(notice: _Notice, made: list[int], log_pk: int, *, what: str) -> None:
     """Make the recipient's notifications. A failure is logged by row id
-    and class only, after the email is queued, so it never stops it."""
+    and class only, after the notice is stored, so it never stops it."""
     # The broad catch is safe for the same reasons as in _queue_one.
     try:
         made += notification_services.notify(
@@ -379,12 +407,8 @@ def send_void_notice(
             seen.add(account.pk)
             count += _queue_one(
                 match.pk,
-                VOID_NOTICE,
-                _notice(
-                    NotificationKind.MATCH_VOIDED,
-                    account,
-                    match,
-                    partial(render_void_notice, account, match, team=participant.team),
+                partial(
+                    _one, NoticeKind.MATCH_VOIDED, account, match, participant.team
                 ),
                 made,
             )
@@ -436,10 +460,9 @@ def _send_dispute_notices(match_pk: int, disputer_team: str, made: list[int]) ->
     match = Match.objects.filter(pk=match_pk).first()
     if match is None or match.status != MatchStatus.DISPUTED:
         return 0
-    started = dispute_started_at(match)
-    if started is None:
+    if dispute_started_at(match) is None:
         return 0
-    ends_on = _ends_on(started, settings.MATCH_DISPUTE_EXPIRY_DAYS)
+    # The dispute's end date is worked out again when the digest is sent.
     seen: set[int] = set()
     count = 0
     for participant in _participants(match):
@@ -451,19 +474,7 @@ def _send_dispute_notices(match_pk: int, disputer_team: str, made: list[int]) ->
         seen.add(account.pk)
         count += _queue_one(
             match.pk,
-            DISPUTE_NOTICE,
-            _notice(
-                NotificationKind.MATCH_DISPUTED,
-                account,
-                match,
-                partial(
-                    render_dispute_notice,
-                    account,
-                    match,
-                    team=participant.team,
-                    ends_on=ends_on,
-                ),
-            ),
+            partial(_one, NoticeKind.MATCH_DISPUTED, account, match, participant.team),
             made,
         )
     for member in _organizer_members(match):
@@ -472,24 +483,16 @@ def _send_dispute_notices(match_pk: int, disputer_team: str, made: list[int]) ->
         seen.add(member.pk)
         count += _queue_one(
             match.pk,
-            DISPUTE_NOTICE,
-            _notice(
-                NotificationKind.MATCH_DISPUTED,
-                member,
-                match,
-                partial(_organizer_dispute_notice, member, match, ends_on),
-            ),
+            partial(_organizer_dispute_notice, member, match),
             made,
         )
     return count
 
 
-def _organizer_dispute_notice(
-    member: "_User", match: Match, ends_on: date
-) -> EmailMultiAlternatives | None:
+def _organizer_dispute_notice(member: "_User", match: Match) -> _Notice | None:
     if not settles_dispute(member, match):
         return None
-    return render_dispute_notice(member, match, team=None, ends_on=ends_on)
+    return _one(NoticeKind.MATCH_DISPUTED, member, match, None)
 
 
 def _send_hold_notices(new_match_pk: int, made: list[int]) -> int:
@@ -562,14 +565,8 @@ def _send_holds_for(
         seen.add(account.pk)
         count += _queue_one(
             match.pk,
-            HOLD_NOTICE,
-            _notice(
-                NotificationKind.MATCH_HELD,
-                account,
-                match,
-                partial(
-                    _hold_notice, account, match, teams.get(account.pk), ends_on, older
-                ),
+            partial(
+                _hold_notice, account, match, teams.get(account.pk), ends_on, older
             ),
             made,
         )
@@ -582,7 +579,7 @@ def _hold_notice(
     team: str | None,
     ends_on: date,
     older: list[MatchFlag],
-) -> EmailMultiAlternatives | None:
+) -> _Notice | None:
     if vouch_level(account, match) is None:
         return None
     if any(not _side_vouched(flag, match, team) for flag in older):
@@ -594,7 +591,7 @@ def _hold_notice(
         # that has vouched on every older hold must be told, since this
         # flag needs its new vouch.
         return None
-    return render_hold_notice(account, match, team=team, ends_on=ends_on)
+    return _one(NoticeKind.MATCH_HELD, account, match, team, ends_on)
 
 
 def _side_vouched(flag: MatchFlag, match: Match, team: str | None) -> bool:
@@ -719,12 +716,7 @@ def _send_recorded(
 ) -> int:
     """One recorded notice per participating Player listing their ``matches``."""
     return _send_per_player(
-        matches,
-        log_pk,
-        made,
-        what=what,
-        template=RECORDED_NOTICE,
-        build=_recorded_notice,
+        matches, log_pk, made, what=what, kind=NoticeKind.MATCH_RECORDED
     )
 
 
@@ -734,7 +726,11 @@ def _send_trial(
     """One confirmation request per participating Player listing their
     pending trial ``matches`` (#371)."""
     return _send_per_player(
-        matches, log_pk, made, what=what, template=TEMPLATE_PREFIX, build=_trial_notice
+        matches,
+        log_pk,
+        made,
+        what=what,
+        kind=NoticeKind.MATCH_CONFIRMATION_REQUESTED,
     )
 
 
@@ -744,61 +740,43 @@ def _send_per_player(
     made: list[int],
     *,
     what: str,
-    template: str,
-    build: Callable[[Player, list[Match]], _Notice | None],
+    kind: str,
 ) -> int:
     """One notice per participating Player listing their ``matches``."""
     order = {match.pk: index for index, match in enumerate(matches)}
     by_pk = {match.pk: match for match in matches}
-    players: dict[int, tuple[Player, list[Match]]] = {}
+    players: dict[int, tuple[Player, list[Match], dict[int, str]]] = {}
     participants = MatchParticipant.objects.filter(
         match_id__in=list(by_pk)
     ).select_related("player__account")
     for participant in sorted(participants, key=lambda p: (order[p.match_id], p.pk)):
         player = participant.player
-        _player, listed = players.setdefault(player.pk, (player, []))
+        _player, listed, teams = players.setdefault(player.pk, (player, [], {}))
         listed.append(by_pk[participant.match_id])
+        teams[participant.match_id] = participant.team
     count = 0
-    for player, listed in players.values():
+    for player, listed, teams in players.values():
         count += _queue_one(
             log_pk,
-            template,
-            partial(build, player, listed),
+            partial(_player_notice, kind, player, listed, teams),
             made,
             what=what,
         )
     return count
 
 
-def _recorded_notice(player: Player, matches: list[Match]) -> _Notice | None:
-    """The player's notice, listing only the matches they may dispute."""
+def _player_notice(
+    kind: str, player: Player, matches: list[Match], teams: dict[int, str]
+) -> _Notice | None:
+    """The player's notice, listing only the matches they may confirm or
+    dispute: a recorded notice, or a trial match's confirmation request
+    (#371)."""
     if not player.account.is_active:
         return None
     mine = [match for match in matches if participant_player(player.account, match)]
     if not mine:
         return None
-    return _Notice(
-        render_recorded_notice(player, mine),
-        player.account,
-        NotificationKind.MATCH_RECORDED,
-        mine,
-    )
-
-
-def _trial_notice(player: Player, matches: list[Match]) -> _Notice | None:
-    """The player's confirmation request, listing only the trial matches
-    they may confirm (#371)."""
-    if not player.account.is_active:
-        return None
-    mine = [match for match in matches if participant_player(player.account, match)]
-    if not mine:
-        return None
-    return _Notice(
-        render_confirmation_request(player, mine),
-        player.account,
-        NotificationKind.MATCH_CONFIRMATION_REQUESTED,
-        mine,
-    )
+    return _Notice(player.account, kind, mine, teams)
 
 
 def _ends_on(start: datetime, days: int) -> date:

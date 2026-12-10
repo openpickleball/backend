@@ -1340,6 +1340,8 @@ CELERY_TASK_ROUTES = {
     # Web push goes to outside URLs that can be slow (ADR 0075).
     "apps.notifications.tasks.send_push": {"queue": "webhooks"},
     "apps.notifications.tasks.deliver_push": {"queue": "webhooks"},
+    # The match notice digest sends email (#37, ADR 0127).
+    "apps.matches.tasks.send_notice_digests": {"queue": "email"},
 }
 
 # A task is acknowledged after it finishes, so a crash mid-task redelivers
@@ -1420,6 +1422,14 @@ CELERY_BEAT_SCHEDULE = {
     "decay-reliability": {
         "task": "apps.ratings.tasks.decay_reliability",
         "schedule": crontab(hour=3, minute=45),
+        "options": {"expire_seconds": 3600},
+    },
+    # Sends each Account one email for its waiting match notices, within
+    # the daily email budget (#37, ADR 0127). A run missed for an hour is
+    # dropped; the next one sends what waits.
+    "send-notice-digests": {
+        "task": "apps.matches.tasks.send_notice_digests",
+        "schedule": crontab(minute=5),
         "options": {"expire_seconds": 3600},
     },
     # Deletes queued emails older than three days and queues stuck ones

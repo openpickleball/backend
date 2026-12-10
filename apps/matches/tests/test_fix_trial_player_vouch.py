@@ -91,6 +91,11 @@ def test_the_hold_notice_goes_to_the_trial_matchs_players(
     django_capture_on_commit_callbacks: Capture,
 ) -> None:
     member, players, _first, _second = _rematch(django_capture_on_commit_callbacks)
-    told = {message.to[0] for message in mail.outbox if HOLD in str(message.subject)}
+    # The hold arrives in the digest with the confirmation request (#37).
+    told = {
+        message.to[0]
+        for message in mail.outbox
+        if HOLD in str(message.subject) or "MATCHES ON HOLD" in str(message.body)
+    }
     assert {p.account.email for p in players} <= told
     assert member.email not in told

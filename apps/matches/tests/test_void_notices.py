@@ -174,7 +174,7 @@ def test_a_failed_notice_is_logged_by_id_and_never_fails_the_void(
     match = _record(players, event, member)
 
     with (
-        mock.patch.object(notices, "queue_email", side_effect=RuntimeError("secret")),
+        mock.patch.object(notices, "_store", side_effect=RuntimeError("secret")),
         caplog.at_level(logging.WARNING, logger="apps.matches.notices"),
         django_capture_on_commit_callbacks(execute=True),
     ):
