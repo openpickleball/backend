@@ -111,7 +111,7 @@ A run that still shows "queued or running" after that keeps failing. Look in the
 
 ### Email budget warnings
 
-The worker logs "Email budget: N of M daily sends used." once a day when the day's emails (counted per UTC day) reach `EMAIL_BUDGET_WARNING_PERCENT` of `EMAIL_DAILY_BUDGET`, and "Email budget reached" when they reach the budget (ADR 0127). Account and security emails still send. Once the digest share is used, "Email digests deferred: N accounts waiting" means match notice digests wait for the next UTC day; nothing is lost. If the provider plan allows more, raise `EMAIL_DAILY_BUDGET` in the App Platform console; otherwise wait for the next UTC day. "Could not reserve a digest send" means Valkey could not be read: digests wait until it is back.
+The web process or the worker, whichever queued the email, logs "Email budget: N of M daily sends used." once a day when the day's emails (counted per UTC day) reach `EMAIL_BUDGET_WARNING_PERCENT` of `EMAIL_DAILY_BUDGET`, and "Email budget reached" when they reach the budget (ADR 0127). Account and security emails still send. Once the digest share is used, "Email digests deferred: N accounts waiting" (from the worker) means match notice digests wait for the next UTC day; nothing is lost. If the provider plan allows more, set a higher `EMAIL_DAILY_BUDGET` in the app-level `envs` of `.do/production.yaml`; otherwise wait for the next UTC day. "Could not reserve a digest send" means Valkey could not be read: digests wait until it is back.
 
 ### Common causes
 
