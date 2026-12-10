@@ -954,9 +954,13 @@ def edit_match(
     share lock, where an Organizer found in its trial also refuses it. A
     pending, confirmed, or disputed match may be corrected, and a reason
     is required whatever the status (``ReasonRequired``). The correction
-    is pending when the old match was pending, else confirmed. Each
-    player of the old match the correction drops gets the void notice
-    after commit; the correction's players get the recorded notice.
+    is pending when the old match was pending, else confirmed.
+
+    A member's correction as the Event's Organizer, with ``as_organizer``
+    or settling a dispute, sends the void notice after commit to each
+    player of the old match the correction drops; the correction's
+    players get the recorded notice. A partner application's correction
+    sends no void notice.
     ``as_organizer`` with ``as_player`` is a ``ValueError``.
 
     Signals: ``match_changed`` with ``change=edit`` for an old match that
@@ -1169,10 +1173,12 @@ def edit_match(
         elif corrected.status == MatchStatus.CONFIRMED:
             match_confirmed.send(sender=Match, match=corrected)
         _send_count_changes(counting)
-        if as_organizer:
-            # The correction's own players get the recorded notice from
-            # insert_draft; a player it dropped gets the void notice, so
-            # no one's counted match goes away untold (#566).
+        if settles and not isinstance(actor, get_application_model()):
+            # A member's correction as the Event's Organizer, its own or
+            # one settling a dispute: the correction's own players get the
+            # recorded notice from insert_draft, and a player it dropped
+            # gets the void notice, so no one's match goes away untold
+            # (#566). A partner application's correction is unchanged.
             dropped = set(
                 MatchParticipant.objects.filter(match_id=locked.pk)
                 .exclude(player_id__in=new_player_ids)
