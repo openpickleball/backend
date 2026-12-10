@@ -371,7 +371,7 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "played_past_target",
         422,
         "A game played past the target did not end when one team led by the "
-        "`win_by` margin, or a game to win by 1 went past the target.",
+        "`win_by` margin.",
         Retry.AFTER_FIX,
         "Fix the score, the `game_target`, or the `win_by`.",
     ),

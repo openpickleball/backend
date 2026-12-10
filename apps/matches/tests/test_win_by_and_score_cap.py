@@ -96,9 +96,11 @@ CAP_TABLE: list[tuple[int, int | None, tuple[int, int], str | None]] = [
     (2, None, (15, 14), "played_past_target"),
     (1, None, (11, 10), None),
     (1, None, (11, 3), None),
-    (1, None, (12, 11), "played_past_target"),
+    (1, None, (12, 11), None),
+    (1, None, (13, 11), "played_past_target"),
     (1, 15, (11, 10), None),
-    (1, 15, (15, 14), "played_past_target"),
+    (1, 15, (15, 14), None),
+    (1, 15, (15, 13), "capped_score_unreachable"),
     (1, 15, (16, 15), "above_score_cap"),
 ]
 
@@ -153,11 +155,10 @@ def test_a_cap_is_compared_with_the_chosen_target() -> None:
 @pytest.mark.parametrize("target", GameTarget.values)
 @pytest.mark.parametrize("win_by", WinBy.values)
 @pytest.mark.parametrize("cap_above", [None, 1, 2, 4])
-def test_every_accepted_game_is_accepted_by_the_engine(
+def test_the_game_rules_match_the_engine(
     target: int, win_by: int, cap_above: int | None
 ) -> None:
-    """The backend never accepts a game the engine would refuse, and refuses
-    only what the engine refuses or a win by 1 game past the target."""
+    """The backend accepts exactly the games the engine accepts."""
     cap = None if cap_above is None else target + cap_above
     game_format = open_engine.GameFormat(points_to=target, win_by=win_by, cap=cap)
     for high in range(target + 8):
@@ -170,11 +171,7 @@ def test_every_accepted_game_is_accepted_by_the_engine(
                 engine_ok = True
             except open_engine.InvalidMatchError:
                 engine_ok = False
-            if ours is None:
-                assert engine_ok, (high, low)
-            elif engine_ok:
-                assert win_by == 1, (high, low)
-                assert high > target, (high, low)
+            assert (ours is None) == engine_ok, (high, low)
 
 
 # Storage

@@ -322,7 +322,8 @@ class PartnerMatchCorrectionIn(Schema):
     ``scoring_type``, ``game_target``, ``win_by``, ``event_label``, or
     ``bracket_label`` left out (or null) keeps the stored match's value. A
     ``score_cap`` left out keeps the stored match's cap (which must still
-    be above the game target), and a null one removes it. A missing ``best_of`` is inferred from the games. ``reason`` is only for
+    be above the game target), and a null one removes it, unlike the
+    other settings, where null keeps the stored value. A missing ``best_of`` is inferred from the games. ``reason`` is only for
     a disputed match, where it is required. It is kept in the match's
     audit log, which cannot be erased, so it should not name a player.
     """
@@ -341,7 +342,8 @@ class PartnerMatchCorrectionIn(Schema):
         default=None,
         description=(
             "The score a game ends at whatever the margin, above the game "
-            "target. Left out, the stored one; null, no cap."
+            "target. Left out, the stored one; null, no cap (unlike the "
+            "other fields, where null keeps the stored value)."
         ),
     )
     team_a: PlayerRefs | None = None

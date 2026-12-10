@@ -5801,7 +5801,7 @@
         "type": "object"
       },
       "PartnerMatchCorrectionIn": {
-        "description": "A partner's correction of a match it submitted.\n\nThe submission format's match fields without ``external_id``,\n``event``, and ``club``: a Correction keeps the corrected match's\n(ADR 0013). ``played_on``, ``format``, and the games are given whole,\nas in a submission. A team left out (or null) keeps the stored match's\nplayers on that team, even one whose Account was deleted, whom the\npartner cannot name (ADR 0048). A ``location``,\n``scoring_type``, ``game_target``, ``win_by``, ``event_label``, or\n``bracket_label`` left out (or null) keeps the stored match's value. A\n``score_cap`` left out keeps the stored match's cap (which must still\nbe above the game target), and a null one removes it. A missing ``best_of`` is inferred from the games. ``reason`` is only for\na disputed match, where it is required. It is kept in the match's\naudit log, which cannot be erased, so it should not name a player.",
+        "description": "A partner's correction of a match it submitted.\n\nThe submission format's match fields without ``external_id``,\n``event``, and ``club``: a Correction keeps the corrected match's\n(ADR 0013). ``played_on``, ``format``, and the games are given whole,\nas in a submission. A team left out (or null) keeps the stored match's\nplayers on that team, even one whose Account was deleted, whom the\npartner cannot name (ADR 0048). A ``location``,\n``scoring_type``, ``game_target``, ``win_by``, ``event_label``, or\n``bracket_label`` left out (or null) keeps the stored match's value. A\n``score_cap`` left out keeps the stored match's cap (which must still\nbe above the game target), and a null one removes it, unlike the\nother settings, where null keeps the stored value. A missing ``best_of`` is inferred from the games. ``reason`` is only for\na disputed match, where it is required. It is kept in the match's\naudit log, which cannot be erased, so it should not name a player.",
         "properties": {
           "best_of": {
             "anyOf": [
@@ -5897,7 +5897,7 @@
                 "type": "null"
               }
             ],
-            "description": "The score a game ends at whatever the margin, above the game target. Left out, the stored one; null, no cap.",
+            "description": "The score a game ends at whatever the margin, above the game target. Left out, the stored one; null, no cap (unlike the other fields, where null keeps the stored value).",
             "title": "Score Cap"
           },
           "scoring_type": {

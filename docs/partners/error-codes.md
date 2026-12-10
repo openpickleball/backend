@@ -132,7 +132,7 @@ The `code` of an item in `errors`. A 422 `validation_error` carries one item per
 | `tie` | 422 | A game ends in a tie. | Only after you fix the request. | Fix the score. |
 | `target_not_reached` | 422 | A game's winner did not reach the game target. | Only after you fix the request. | Fix the score or the `game_target`. |
 | `not_won_by_two` | 422 | A game that ended at the target was not won by two points, with a `win_by` of 2. | Only after you fix the request. | Fix the score or the `win_by`. |
-| `played_past_target` | 422 | A game played past the target did not end when one team led by the `win_by` margin, or a game to win by 1 went past the target. | Only after you fix the request. | Fix the score, the `game_target`, or the `win_by`. |
+| `played_past_target` | 422 | A game played past the target did not end when one team led by the `win_by` margin. | Only after you fix the request. | Fix the score, the `game_target`, or the `win_by`. |
 | `above_score_cap` | 422 | A game's score is above the `score_cap`. | Only after you fix the request. | Fix the score or the `score_cap`. |
 | `capped_score_unreachable` | 422 | A game that reached the `score_cap` has a losing score more than the `win_by` margin behind, which play could not reach. | Only after you fix the request. | Fix the score, the `score_cap`, or the `win_by`. |
 | `not_decided` | 422 | The games do not decide the match. | Only after you fix the request. | Send every game played, or fix `best_of`. |

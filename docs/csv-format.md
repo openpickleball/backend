@@ -71,7 +71,7 @@ Every file has a header row and then one row per match. The columns come in this
 - Enter games in order from game 1. Leave the cells of games not played empty. Empty cells at the end of a row may also be left out entirely.
 - Both teams' cells of a played game must be filled.
 - A game is won at the game target by the win-by margin or more, or past the target by exactly the margin (for example 11-9, 11-4, or 13-11 with a target of 11 and win by 2). With a score cap, a game that reaches the cap ends there, won by 1 up to the margin (for example 15-14 or 15-13 with a target of 11 and a cap of 15). A score above the cap fails with `above_score_cap`, and a capped game the loser could not have reached (such as 15-12) fails with `capped_score_unreachable`.
-- A game to win by 1 ends at the game target (for example 11-10). A higher score fails with `played_past_target`.
+- With win by 1, a game past the target ends when one team leads by 1 (for example 11-10 or 12-11 with a target of 11). 13-11 fails with `played_past_target`.
 
 ## Values set once per upload
 

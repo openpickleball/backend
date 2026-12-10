@@ -72,10 +72,9 @@ side-out, a missing win-by means 2, and a missing score cap means none
 allowed best-of whose winning number of games the last game reaches, with
 no game after it. Scoring type changes no rule: a game is won at the
 target by the win-by margin or more, or past the target by exactly the
-margin, or at the score cap by 1 up to the margin. A game to win by 1 ends
-at the target. These are the rules of the engine's
-``GameFormat.validate_game``, except that the engine also takes a win by 1
-game past the target, which cannot happen.
+margin, or at the score cap by 1 up to the margin. These are exactly the
+rules of the engine's ``GameFormat.validate_game``; a game to win by 1
+may go past the target, such as 12-11 to 11 (owner decision on #564).
 
 A failure raises one ``MatchValidationError`` with every issue found. Each
 issue has a field, a code, and a message, the shape of the API's
@@ -469,13 +468,6 @@ def _game_issue(
                     "not_won_by_two",
                     f"Game {number}: the winner must win by {win_by} points.",
                 ), None
-        elif win_by == WinBy.ONE:
-            # A game to win by 1 always ends at the target.
-            return MatchIssue(
-                field,
-                "played_past_target",
-                f"Game {number}: a game to win by 1 ends at the game target.",
-            ), None
         elif cap is not None and high == cap:
             # A game at the cap ends there, by 1 up to the margin.
             if high - low > win_by:
