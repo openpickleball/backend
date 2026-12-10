@@ -67,10 +67,10 @@ def test_each_utc_day_has_its_own_count(monkeypatch: pytest.MonkeyPatch) -> None
 @override_settings(EMAIL_DAILY_BUDGET=10, EMAIL_DIGEST_RESERVE=3)
 def test_a_digest_reserves_a_send_below_the_budget_less_the_reserve() -> None:
     for _ in range(7):
-        assert budget.reserve_digest_send() is True
+        assert budget.reserve_digest_send() == DAY
     assert _used() == 7
 
-    assert budget.reserve_digest_send() is False
+    assert budget.reserve_digest_send() is None
     assert _used() == 7
 
 
@@ -80,7 +80,7 @@ def test_other_sends_use_the_reserve_and_go_past_the_budget() -> None:
         budget.count_send()
 
     assert _used() == 12
-    assert budget.reserve_digest_send() is False
+    assert budget.reserve_digest_send() is None
     assert _used() == 12
 
 
@@ -88,17 +88,18 @@ def test_other_sends_use_the_reserve_and_go_past_the_budget() -> None:
 def test_digests_send_again_on_the_next_day(monkeypatch: pytest.MonkeyPatch) -> None:
     for _ in range(7):
         budget.reserve_digest_send()
-    assert budget.reserve_digest_send() is False
+    assert budget.reserve_digest_send() is None
 
     _move_to(monkeypatch, NEXT_DAY)
 
-    assert budget.reserve_digest_send() is True
+    assert budget.reserve_digest_send() == NEXT_DAY
 
 
 @override_settings(EMAIL_DAILY_BUDGET=10, EMAIL_DIGEST_RESERVE=0)
 def test_a_released_reservation_is_given_back() -> None:
-    assert budget.reserve_digest_send() is True
-    budget.release_digest_send()
+    day = budget.reserve_digest_send()
+    assert day == DAY
+    budget.release_digest_send(day)
 
     assert _used() == 0
 
@@ -173,8 +174,12 @@ def test_count_send_never_raises_on_a_cache_error(
 
 
 def test_a_digest_waits_on_a_cache_error(caplog: pytest.LogCaptureFixture) -> None:
-    with _broken_cache(), caplog.at_level(logging.WARNING, logger="apps.emails.budget"):
-        assert budget.reserve_digest_send() is False
+    with (
+        _broken_cache(),
+        caplog.at_level(logging.WARNING, logger="apps.emails.budget"),
+        pytest.raises(budget.BudgetUnavailable),
+    ):
+        budget.reserve_digest_send()
 
     assert caplog.messages == ["Could not reserve a digest send (ConnectionError)."]
 
@@ -182,12 +187,13 @@ def test_a_digest_waits_on_a_cache_error(caplog: pytest.LogCaptureFixture) -> No
 def test_a_missing_key_on_incr_is_a_cache_error() -> None:
     with mock.patch.object(cache, "incr", side_effect=ValueError("gone")):
         assert budget.count_send() is None
-        assert budget.reserve_digest_send() is False
+        with pytest.raises(budget.BudgetUnavailable):
+            budget.reserve_digest_send()
 
 
 def test_release_and_the_deferral_note_never_raise() -> None:
     with mock.patch.object(cache, "decr", side_effect=OSError("x")):
-        budget.release_digest_send()
+        budget.release_digest_send(DAY)
     with _broken_cache():
         budget.note_deferred(1)
 

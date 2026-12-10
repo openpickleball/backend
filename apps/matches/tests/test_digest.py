@@ -348,7 +348,9 @@ def test_a_password_reset_still_sends_at_the_budget(
 def test_a_cache_error_defers_every_digest(event: Event, member: User) -> None:
     _four_players_waiting(event, member)
 
-    with mock.patch.object(budget, "reserve_digest_send", return_value=False):
+    with mock.patch.object(
+        budget, "reserve_digest_send", side_effect=budget.BudgetUnavailable
+    ):
         result = run_digests()
 
     assert mail.outbox == []
@@ -395,7 +397,7 @@ def test_entries_another_run_took_are_not_sent_again(
     _four_players_waiting(event, member)
     reserve = budget.reserve_digest_send
 
-    def taken_meanwhile() -> bool:
+    def taken_meanwhile() -> date | None:
         NoticeDigestEntry.objects.all().delete()
         return reserve()
 
