@@ -91,10 +91,9 @@ from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef
-from django.http import Http404, HttpRequest
-from django.views.decorators.cache import cache_control
+from django.http import Http404, HttpRequest, HttpResponse
+from django.utils.cache import patch_cache_control
 from ninja import Router, Status
-from ninja.decorators import decorate_view
 from ninja.errors import HttpError, Throttled
 from ninja.errors import ValidationError as NinjaValidationError
 
@@ -166,6 +165,8 @@ organizer_router = Router(
 
 OrganizerCode = Annotated[str, PublicCodePath(CodeType.ORGANIZER)]
 HOUR = 60 * 60
+# The public listing's shared cache time (#539, ADR 0124).
+LISTING_CACHE_SECONDS = 300
 PlayerCode = Annotated[str, PublicCodePath(CodeType.PLAYER)]
 
 # Fixed text, never a submitted value.
@@ -247,8 +248,9 @@ def report_organizer_operation(
     operation_id="list_listed_organizers",
     url_name="list_listed_organizers",
 )
-@decorate_view(cache_control(public=True, max_age=300))
-def list_listed_organizers(request: HttpRequest) -> list[ListedOrganizerOut]:
+def list_listed_organizers(
+    request: HttpRequest, response: HttpResponse
+) -> list[ListedOrganizerOut]:
     """The Organizers listed on openpb.org.
 
     Public: no sign-in. For the openpb.org site, which reads it from the
@@ -257,6 +259,9 @@ def list_listed_organizers(request: HttpRequest) -> list[ListedOrganizerOut]:
     else, ordered by name (case ignored), then OPEN Code: no order by
     match volume, evidence, or anything else. Cached for five minutes.
     """
+    # On the 200 only (the temporal response): a 429 or an error answer
+    # must never be cached publicly.
+    patch_cache_control(response, public=True, max_age=LISTING_CACHE_SECONDS)
     return [
         ListedOrganizerOut(organizer=organizer.public_code, name=organizer.name)
         for organizer in listed_organizers().only("public_code", "name")
