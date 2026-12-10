@@ -103,7 +103,6 @@ def _file(member: User, event: Event, players: list[Player]) -> ResultsFile:
         content=out.getvalue().encode(),
         game_target=GameTarget.ELEVEN,
         location="",
-        players_13_or_older=True,
     )
 
 

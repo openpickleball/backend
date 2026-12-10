@@ -131,9 +131,6 @@ PENDING_EXPIRY: Final = timedelta(days=3)
 # a copy queued again; that is safe (see the module docstring).
 REQUEUE_AFTER: Final = timedelta(minutes=35)
 
-AGE_CONFIRMATION_REQUIRED: Final = (
-    "Confirm that every player in the file is 13 or older."
-)
 FILE_TOO_LARGE: Final = "The file is too large."
 
 TOO_MANY_ROWS: Final = "too_many_rows"
@@ -228,13 +225,12 @@ def create_results_file(
     content: bytes,
     game_target: int,
     location: str,
-    players_13_or_older: bool,
 ) -> ResultsFile:
     """Store an uploaded results file for ``event`` and queue its processing.
 
-    Raises ``ValueError`` (fixed text) when ``players_13_or_older`` is not
-    True or the file is larger than ``MAX_FILE_BYTES``, Django's
-    ``ValidationError`` for a game target or location the model refuses,
+    Raises ``ValueError`` (fixed text) when the file is larger than
+    ``MAX_FILE_BYTES``, Django's ``ValidationError`` for a game target or
+    location the model refuses,
     and ``MatchPermissionDenied`` when ``account`` may not manage the
     Event's Organizer's Events (``can_manage_events``), checked under the
     Event row's ``FOR KEY SHARE`` lock, so an Event delete or organizer
@@ -244,11 +240,9 @@ def create_results_file(
     In one transaction it creates the Submission Batch (submitter the
     Account, the Event, no Club), the Results File, and one
     ``results_file.create`` Audit Event, whose values are the Event's
-    OPEN Code, the game target, and the age confirmation, never the file
-    or the location. The task is queued after commit with the row id only.
+    OPEN Code and the game target, never the file or the location. The
+    task is queued after commit with the row id only.
     """
-    if players_13_or_older is not True:
-        raise ValueError(AGE_CONFIRMATION_REQUIRED)
     if len(content) > MAX_FILE_BYTES:
         raise ValueError(FILE_TOO_LARGE)
     if event.pk is None:
@@ -279,7 +273,6 @@ def create_results_file(
             after={
                 "event": stored[1],
                 "game_target": int(results_file.game_target),
-                "players_13_or_older": True,
             },
         )
         # Not robust: a robust callback would swallow any other error and

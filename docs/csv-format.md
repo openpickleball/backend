@@ -87,7 +87,7 @@ The file does not carry these. The upload (#71) sets them for the whole file.
 
 ## Players 13 or older
 
-Every player in the file must be 13 or older (ADR 0009, #114). The file has no age column. Instead, the upload form asks the organizer once per file to confirm that every player in it is 13 or older (#71). An upload without the confirmation is refused before any row is read.
+Every player in the file must be 13 or older (ADR 0009, #114). The file has no age column, and the upload does not ask the organizer to confirm ages (#565). Every row needs an OPEN player ID for each player, and only a player 13 or older can have one. A row with a missing or unknown player ID, or the ID of a player whose account is closed, fails (see Player IDs and names).
 
 The upload also needs a recent two-factor step (#232): when the organizer's last one is more than a few minutes old, the upload is refused with 403 `reauthentication_required`, before the Event is looked up. The organizer confirms their two-factor method again and uploads the file again.
 
@@ -163,5 +163,5 @@ The upload is `apps/matches/results_files.py` (ADR 0036). It does what this sect
 - Each `CsvMatch` holds the row number, `sequence`, format, scoring type, event label, date, both teams as `CsvPlayer` (ID column, name, normalized OPEN Code), games, inferred best of, and game target. Look up each code, report an unknown one as `unknown_player` on its column, and compare each name with the player's display name as a warning.
 - Record each row with `record_match()` in its own transaction, passing `sequence`, `event_label`, and the upload's Event and location.
 - A parsed `CsvMatch` can still be refused by `record_match()`: the model's limits (such as the largest score a Game stores), the submitter's permission, or a duplicate. Handle `MatchValidationError`, `DuplicateMatchError`, and `MatchPermissionDenied` (and `record_match()`'s batch refusal, a `ValueError`, as `forbidden`) for each row and report them on that row.
-- The parser does not check players' ages, file size, or row count. The upload checks the size and row count, and asks the organizer to confirm every player is 13 or older.
+- The parser does not check players' ages, file size, or row count. The upload checks the size and row count. It asks for no age confirmation: a player ID it finds names a player 13 or older (#565).
 - Change this page, the template, and the parser together.

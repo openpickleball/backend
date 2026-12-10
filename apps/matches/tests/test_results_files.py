@@ -127,7 +127,6 @@ def _upload(member: User, event: Event, content: bytes) -> ResultsFile:
         content=content,
         game_target=GameTarget.ELEVEN,
         location=LOCATION,
-        players_13_or_older=True,
     )
 
 

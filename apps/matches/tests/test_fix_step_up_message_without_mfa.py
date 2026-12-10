@@ -31,7 +31,6 @@ def test_an_account_without_mfa_is_asked_to_reauthenticate() -> None:
         f"/api/v1/organizer/events/{event.public_code}/results-files",
         {
             "file": SimpleUploadedFile("results.csv", b"made-up", "text/csv"),
-            "players_13_or_older": "true",
         },
     )
 

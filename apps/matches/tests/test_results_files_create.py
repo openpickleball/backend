@@ -5,6 +5,7 @@ transaction after the Event row is share-locked, with one Audit Event,
 and the processing task queued after commit. Made-up data only.
 """
 
+import inspect
 import logging
 from typing import Any
 from unittest import mock
@@ -57,7 +58,6 @@ def _create(account: User, event: Event, **overrides: Any) -> ResultsFile:
         "content": CONTENT,
         "game_target": GameTarget.ELEVEN,
         "location": "",
-        "players_13_or_older": True,
     }
     values.update(overrides)
     return create_results_file(**values)
@@ -110,11 +110,7 @@ def test_it_records_one_audit_event_without_file_content(
     assert audit.actor_user_id == member.pk
     assert audit.target_object_id == str(results_file.pk)
     assert audit.before is None
-    assert audit.after == {
-        "event": event.public_code,
-        "game_target": 11,
-        "players_13_or_older": True,
-    }
+    assert audit.after == {"event": event.public_code, "game_target": 11}
 
 
 def test_it_queues_processing_after_commit(
@@ -173,16 +169,12 @@ def test_it_share_locks_the_event_before_the_batch(
     assert lock < insert
 
 
-def test_without_the_age_confirmation_nothing_is_written(
-    event: Event, member: User, delay: Any
-) -> None:
-    before = _counts()
-
-    with pytest.raises(ValueError, match="13 or older"):
-        _create(member, event, players_13_or_older=False)
-
-    assert _counts() == before
-    delay.assert_not_called()
+def test_it_takes_no_age_confirmation() -> None:
+    """Every player in a file needs an OPEN player ID, which only a player
+    13 or older can have, so the upload asks for no confirmation (#565)."""
+    assert (
+        "players_13_or_older" not in inspect.signature(create_results_file).parameters
+    )
 
 
 def test_an_oversized_file_is_refused(event: Event, member: User, delay: Any) -> None:

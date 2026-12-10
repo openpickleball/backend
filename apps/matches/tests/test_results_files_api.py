@@ -7,6 +7,7 @@ Anyone else gets the same 404 as an unknown code. Made-up data only.
 
 import csv
 import io
+import json
 from collections.abc import Iterator
 from typing import Any
 from unittest import mock
@@ -42,13 +43,13 @@ from apps.matches.results_files import MAX_FILE_BYTES
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
+from config.api import api
 
 pytestmark = pytest.mark.django_db
 
 ORGANIZER = "/api/v1/organizer"
 LOCATION = "Made-up Park"
 NOT_FOUND = {"code": "not_found", "message": "Not found.", "errors": []}
-CONFIRMATION_FIELD = "form.players_13_or_older"
 UNKNOWN_EVENT = generate(CodeType.EVENT)
 UNKNOWN_RESULTS_FILE = generate(CodeType.RESULTS_FILE)
 
@@ -106,7 +107,6 @@ def _content(players: list[Player]) -> bytes:
 def _form(content: bytes = b"made-up", **fields: Any) -> dict[str, Any]:
     data: dict[str, Any] = {
         "file": SimpleUploadedFile("results.csv", content, "text/csv"),
-        "players_13_or_older": "true",
     }
     data.update(fields)
     return {key: value for key, value in data.items() if value is not ...}
@@ -238,44 +238,34 @@ def test_a_signed_out_upload_is_refused(event: Event) -> None:
     assert _nothing_stored()
 
 
-# AC7: the age confirmation
+# No age confirmation (#565): every player needs an OPEN player ID, which
+# only a player 13 or older can have.
 
 
-@pytest.mark.parametrize("value", ["false", ...])
-def test_without_the_age_confirmation_nothing_is_created(
-    event: Event, member: User, value: Any
+def test_an_upload_needs_no_age_confirmation(event: Event, member: User) -> None:
+    data = _form()
+    assert "players_13_or_older" not in data
+
+    response = _upload(_client(member), event.public_code, data)
+
+    assert response.status_code == 202
+    assert ResultsFile.objects.filter(public_code=response.json()["code"]).exists()
+
+
+@pytest.mark.parametrize("value", ["true", "false"])
+def test_a_client_that_still_sends_the_old_confirmation_is_accepted(
+    event: Event, member: User, value: str
 ) -> None:
-    with mock.patch.object(results_files, "create_results_file") as create:
-        response = _upload(
-            _client(member),
-            event.public_code,
-            _form(players_13_or_older=value),
-        )
-
-    assert response.status_code == 422
-    fields = [item["field"] for item in response.json()["errors"]]
-    assert fields == [CONFIRMATION_FIELD]
-    create.assert_not_called()
-    assert _nothing_stored()
-
-
-def test_the_confirmation_is_checked_before_the_event(member: User) -> None:
     response = _upload(
-        _client(member),
-        generate(CodeType.EVENT),
-        _form(players_13_or_older="false"),
+        _client(member), event.public_code, _form(players_13_or_older=value)
     )
 
-    assert response.status_code == 422
+    assert response.status_code == 202
 
 
-def test_the_confirmation_message_is_fixed_text(event: Event, member: User) -> None:
-    response = _upload(
-        _client(member), event.public_code, _form(players_13_or_older="false")
-    )
-
-    (item,) = response.json()["errors"]
-    assert item["message"] == results_files.AGE_CONFIRMATION_REQUIRED
+def test_the_schema_has_no_age_confirmation() -> None:
+    schema = api.get_openapi_schema(path_prefix="/api/v1/")
+    assert "players_13_or_older" not in json.dumps(schema)
 
 
 # AC6: size

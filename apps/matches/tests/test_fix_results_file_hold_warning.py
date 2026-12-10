@@ -67,7 +67,6 @@ def _pair_file() -> tuple[ResultsFile, User]:
         content=out.getvalue().encode(),
         game_target=GameTarget.ELEVEN,
         location="",
-        players_13_or_older=True,
     )
     return results_file, member
 

@@ -518,7 +518,6 @@ NOT_PARTNER_CODES: Final[dict[str, str]] = {
 # Field codes set in a module that FIELD_CODE_MODULES scans which no
 # partner operation answers, with the reason.
 NOT_PARTNER_FIELD_CODES: Final[dict[str, str]] = {
-    "confirmation_required": "the CSV results upload only",
     "region_required": "player rankings only",
     "too_deep": "player rankings only",
     "too_large": "player rankings only",
