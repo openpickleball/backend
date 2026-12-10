@@ -18,7 +18,7 @@ A match a verified Organizer records for one of its Events counts at once, witho
 
 ## Consequences
 
-- An upload of 1000 matches sends one email to each player in it, not one per match. A large upload can still send many emails at once. The hourly digest (ADR 0127) groups them, and the daily budget defers the rest to the next day.
+- An upload of 1000 matches sends one email to each player in it, not one per match. A large upload can still send many emails at once. The hourly digest (ADR 0127) groups them, and the daily budget defers digests past the day's share to the next UTC day.
 - A player hears about an upload only once its processing ends, a few minutes for a large file. A file whose processing stops partway waits for a rerun or the three-day expiry before its players are told.
 - A crash after the change commits and before the callback queues the emails loses those notices, as for the dispute and hold notices (#272), and so does a broker error when the batch task is queued (it is logged by the batch's row id). The outbox (ADR 0016) covers only what was queued. A batch task that is redelivered after a crash sends its notices again, and one that reaches its time limit stops and sends no more.
 - Each confirmed correction emails the players again, so an Organizer that edits a match many times mails its players many times. The Account throttle (ADR 0030) bounds it, and the daily budget (ADR 0127) does too.
