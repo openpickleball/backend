@@ -27,7 +27,7 @@ from apps.matches.emails import VOID_NOTICE, render_void_notice
 from apps.matches.models import Match, MatchFormat, MatchStatus, Team
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON
-from apps.matches.workflow import dispute_match, void_match
+from apps.matches.workflow import dispute_match, edit_match, void_match
 from apps.notifications import tasks as notification_tasks
 from apps.notifications.models import Notification, NotificationKind
 from apps.players.models import Player
@@ -239,3 +239,34 @@ def test_the_notice_refuses_an_inactive_account(
 
 def test_the_template_prefix_is_the_void_notice() -> None:
     assert VOID_NOTICE == "matches/email/void_notice"
+
+
+@pytest.mark.parametrize("settling", [False, True])
+def test_a_correction_keeping_every_player_sends_no_void_notice_or_notification(
+    players: list[Player],
+    event: Event,
+    member: User,
+    pushes: mock.MagicMock,
+    django_capture_on_commit_callbacks: Capture,
+    settling: bool,
+) -> None:
+    match = _record(players, event, member)
+    if settling:
+        match = dispute_match(match, actor=players[0].account)
+    mail.outbox.clear()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        edit_match(
+            match,
+            actor=member,
+            reason=REASON,
+            format=MatchFormat.DOUBLES,
+            team_a=players[2:],
+            team_b=players[:2],
+            games=((11, 2), (11, 3)),
+            played_on=WORKFLOW_PLAYED_ON,
+            as_organizer=not settling,
+        )
+
+    assert _void_notices() == []
+    assert not Notification.objects.filter(kind=NotificationKind.MATCH_VOIDED).exists()
