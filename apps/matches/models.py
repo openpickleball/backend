@@ -1643,3 +1643,60 @@ class BulkVoidRun(models.Model):
         # Never the submitter or the requester: an Account's __str__ is its
         # email.
         return f"Bulk void run {self.pk}"
+
+
+class NoticeKind(models.TextChoices):
+    """What a match notice is about. The values are the notification kinds
+    of ``apps.notifications.models.NotificationKind`` for match notices."""
+
+    MATCH_CONFIRMATION_REQUESTED = (
+        "match_confirmation_requested",
+        "Match confirmation requested",
+    )
+    MATCH_DISPUTED = "match_disputed", "Match disputed"
+    MATCH_HELD = "match_held", "Match held"
+    MATCH_RECORDED = "match_recorded", "Match recorded"
+    MATCH_VOIDED = "match_voided", "Match voided"
+
+
+class NoticeDigestEntry(models.Model):
+    """One match notice waiting for its Account's digest email (#37, ADR 0127).
+
+    The notice callbacks store one row per Account, kind, and match in
+    place of an email; the hourly digest task sends each Account one email
+    listing what is still true, then deletes the rows in the transaction
+    that queues it. A working row, not part of the ledger: it is deleted
+    once sent, dropped when stale, and deleted with its Account. It holds
+    no text: the email is built from the match at send time.
+    """
+
+    account = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="+",
+    )
+    kind = models.CharField(max_length=40, choices=NoticeKind.choices)
+    match = models.ForeignKey(Match, on_delete=models.PROTECT, related_name="+")
+    # The recipient's team in the match, A or B, or blank for a member of
+    # the Event's Organizer, who sees team A first.
+    team = models.CharField(max_length=1, choices=Team.choices, blank=True)
+    # The day a hold ends on its own; only for a hold. A dispute's end is
+    # worked out again at send time.
+    ends_on = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    # Raised each time the notice is stored again on this row. The digest
+    # deletes a row only when its revision is still the one it read, so a
+    # notice stored during a run waits for the next one.
+    revision = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["account", "kind", "match"],
+                name="matches_noticedigestentry_one_per_notice",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # Never the Account: an Account's __str__ is its email.
+        return f"Notice digest entry {self.pk}"

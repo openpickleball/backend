@@ -19,6 +19,7 @@ web pages and DNS lookups (#373), and `push_service` for web push (#369).
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from django.core.cache import cache
 from django.test import Client
 from ninja.testing import TestClient
 
@@ -30,6 +31,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.accounts.tests.headless import pass_mfa, run_on_commit_after_each_request
 from apps.clubs import verification_checks
 from apps.clubs.tests.network import FakeNetwork
+from apps.matches.tests.digest import flush_digests_after_notices
 from apps.notifications import push, subscriptions
 from apps.notifications.tests.push_service import FakePushService
 from config.api import api
@@ -80,6 +82,32 @@ def session_hold_only(monkeypatch: pytest.MonkeyPatch) -> None:
     from apps.accounts import headless_views
 
     monkeypatch.setattr(headless_views, "store_signup_hold", lambda *args: None)
+
+
+@pytest.fixture(autouse=True)
+def _empty_cache() -> None:
+    """Start every test with an empty cache (LocMemCache in tests).
+
+    The daily email budget (#37, ADR 0127) counts every email in the
+    cache, so without this a test's count would depend on the tests that
+    ran before it in the same process.
+    """
+    cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _notice_digest_now(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Send the match notice digest right after each notice, unless the
+    test is marked ``digest_waits`` (#37, ADR 0127).
+
+    In production the notices wait for the hourly digest task. Tests of
+    the notices themselves read each notice's email at once; tests of the
+    digest mark themselves to see the wait.
+    """
+    if request.node.get_closest_marker("digest_waits") is None:
+        flush_digests_after_notices(monkeypatch)
 
 
 @pytest.fixture(autouse=True)

@@ -195,6 +195,7 @@ addopts = ["--cov", "--cov-report=term-missing"]
 filterwarnings = ["ignore:No directory at:UserWarning"]
 markers = [
     "hold_on_commit: keep on_commit callbacks a test client request registers, instead of running them when the request returns (apps/accounts/tests)",
+    "digest_waits: leave match notices waiting for the digest task, instead of sending the digest right after each notice (root conftest.py, #37)",
 ]
 
 [tool.coverage.run]

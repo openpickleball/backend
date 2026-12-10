@@ -64,6 +64,11 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "already in the export as the voided status of each submitted match; "
         "the run holds only the moderator's note and counts."
     ),
+    ("matches.NoticeDigestEntry", "account"): (
+        "A match notice waiting for the hourly digest email (#37, ADR 0127), "
+        "deleted once sent or stale; like a queued email, passing working "
+        "state. Each notice is in the export as its notification."
+    ),
     ("partners.PartnerApplication", "approved_by"): (
         "A staff action on an application, shown as the Account's own "
         "events in audit_events."

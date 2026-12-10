@@ -112,7 +112,8 @@ def test_a_near_duplicate_of_two_unheld_matches_notifies_all_three(
     assert _per_account_and_code([confirmed, second, third]) == _every(
         players, [confirmed, second, third]
     )
-    assert len(mail.outbox) == 12
+    # One digest per player lists the three held matches (#37).
+    assert len(mail.outbox) == 4
 
 
 def test_a_flag_resolved_before_the_callback_sends_nothing(

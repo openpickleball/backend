@@ -145,7 +145,12 @@ def test_a_hold_notifies_each_emailed_account_once_per_held_match(
     with django_capture_on_commit_callbacks(execute=True):
         newer = _record(players, games=OTHER_GAMES)
 
-    assert _notified(NotificationKind.MATCH_HELD) == _emailed()
+    # One digest email lists both held matches (#37); a notification
+    # each.
+    assert _notified(NotificationKind.MATCH_HELD) == Counter(
+        {email: 2 for email in _emailed()}
+    )
+    assert set(_emailed().values()) == {1}
     for player in players:
         assert _matches_of(player.account) == sorted([newer.pk, confirmed.pk])
     [call] = pushes.call_args_list
@@ -257,7 +262,7 @@ def test_a_failed_email_makes_no_notification(
     from apps.matches import notices
 
     with (
-        mock.patch.object(notices, "queue_email", side_effect=RuntimeError("made up")),
+        mock.patch.object(notices, "_store", side_effect=RuntimeError("made up")),
         django_capture_on_commit_callbacks(execute=True),
     ):
         _record(players, event=event, submitter=member)

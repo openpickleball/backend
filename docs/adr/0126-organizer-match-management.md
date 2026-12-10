@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-10
 - Amends: [ADR 0034](0034-lowest-level-resolution.md) (who may store a free-text reason)
+- Amended by: [ADR 0127](0127-notice-digest-and-daily-email-budget.md) (the void notice waits for the hourly digest)
 
 This answers issue #566. The project owner's decisions are in the issue comments of 2026-12-10.
 

@@ -130,8 +130,9 @@ def _flag(name: str, default: bool) -> bool:
 def _version(name: str, default: int) -> int:
     """A whole number from 1 to 1,000,000, or ``default`` when unset or empty.
 
-    Used for agreement versions and for the unusual submission counts
-    (#206). Only ASCII digits are accepted, at most 7 of them, checked before the
+    Used for agreement versions, the unusual submission counts (#206),
+    the Organizer trial and re-review counts, and the daily email budget
+    (#37). Only ASCII digits are accepted, at most 7 of them, checked before the
     conversion. The error names the variable and the range and never
     echoes the value.
     """
@@ -1340,6 +1341,8 @@ CELERY_TASK_ROUTES = {
     # Web push goes to outside URLs that can be slow (ADR 0075).
     "apps.notifications.tasks.send_push": {"queue": "webhooks"},
     "apps.notifications.tasks.deliver_push": {"queue": "webhooks"},
+    # The match notice digest sends email (#37, ADR 0127).
+    "apps.matches.tasks.send_notice_digests": {"queue": "email"},
 }
 
 # A task is acknowledged after it finishes, so a crash mid-task redelivers
@@ -1420,6 +1423,14 @@ CELERY_BEAT_SCHEDULE = {
     "decay-reliability": {
         "task": "apps.ratings.tasks.decay_reliability",
         "schedule": crontab(hour=3, minute=45),
+        "options": {"expire_seconds": 3600},
+    },
+    # Sends each Account one email for its waiting match notices, within
+    # the daily email budget (#37, ADR 0127). A run missed for an hour is
+    # dropped; the next one sends what waits.
+    "send-notice-digests": {
+        "task": "apps.matches.tasks.send_notice_digests",
+        "schedule": crontab(minute=5),
         "options": {"expire_seconds": 3600},
     },
     # Deletes queued emails older than three days and queues stuck ones
@@ -2399,6 +2410,39 @@ SERVER_EMAIL = DEFAULT_FROM_EMAIL
 # a worker past the send task's time limit. anymail's HTTP backends have
 # their own timeout.
 EMAIL_TIMEOUT = 10
+
+
+def _whole_number(name: str, default: int, minimum: int, maximum: int) -> int:
+    """A whole number from ``minimum`` to ``maximum`` (at most 1,000,000),
+    or ``default`` when unset or empty. Only ASCII digits, at most 7,
+    checked before the conversion. The error names the variable and the
+    range and never echoes the value.
+    """
+    value = _raw(name).strip()
+    if not value:
+        return default
+    if not re.fullmatch(r"[0-9]{1,7}", value) or not minimum <= int(value) <= maximum:
+        raise ImproperlyConfigured(
+            f"Set {name} to a whole number from {minimum} to {maximum}, or "
+            "leave it empty (see .env.example)."
+        )
+    return int(value)
+
+
+# The daily send budget (#37, ADR 0127). Every email counts toward
+# EMAIL_DAILY_BUDGET, one cache key per UTC day (apps/emails/budget.py).
+# Match notice digests send only while the day's count is below the budget
+# less EMAIL_DIGEST_RESERVE, and wait for the next day after that; every
+# other email always sends. The default is the provider's free daily cap
+# (decision Q13 in #1). A warning is logged once a day when the count
+# reaches EMAIL_BUDGET_WARNING_PERCENT of the budget.
+EMAIL_DAILY_BUDGET = _version("EMAIL_DAILY_BUDGET", 100)
+# The reserve is below the budget, so digests always have a share. Its
+# default is 20, or one less than a budget below 21.
+EMAIL_DIGEST_RESERVE = _whole_number(
+    "EMAIL_DIGEST_RESERVE", min(20, EMAIL_DAILY_BUDGET - 1), 0, EMAIL_DAILY_BUDGET - 1
+)
+EMAIL_BUDGET_WARNING_PERCENT = _whole_number("EMAIL_BUDGET_WARNING_PERCENT", 80, 1, 100)
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

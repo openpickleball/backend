@@ -11,7 +11,8 @@
   (``LinkRequest``, #75) and remembered consents (``LinkConsent``, #76),
   the security contact address and purpose of each Partner Application
   it owns (#29; the applications stay), its data export (ADR 0051), its
-  in-app notifications and push subscriptions (ADR 0075), the
+  in-app notifications and push subscriptions (ADR 0075), its match
+  notices waiting for a digest email (``NoticeDigestEntry``, #37), the
   Organizer Reports it filed (an open one is closed first, with an Audit
   Event), the Organizer and Club Invites addressed to its addresses or
   sent by it (#229, #230), queued emails to its addresses, and the admin
@@ -128,6 +129,7 @@ from apps.clubs.reports import delete_reporter_reports
 from apps.clubs.verification_requests import blank_free_text
 from apps.emails.models import QueuedEmail
 from apps.exports.services import delete_exports_for
+from apps.matches.models import NoticeDigestEntry
 from apps.notifications.services import (
     delete_for_account as delete_notifications_for,
 )
@@ -279,6 +281,9 @@ def delete_account(
         # the Account lock above; its email is deleted with the rest.
         delete_exports_for(locked.pk)
         delete_notifications_for(locked.pk)
+        # Match notices waiting for the Account's digest email (#37, ADR
+        # 0127), on the kept-Account path too.
+        NoticeDigestEntry.objects.filter(account_id=locked.pk).delete()
         _delete_invites(locked, addresses)
         _delete_queued_emails(addresses)
         _delete_log_entries(locked, log_targets)

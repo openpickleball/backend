@@ -1,13 +1,16 @@
 """The match emails: the confirmation request (issue #36), the dispute
-and hold notices (#272), the recorded match notice (#208), and the void
-notice (#566).
+and hold notices (#272), the recorded match notice (#208), the void
+notice (#566), and the notice digest (#37).
 
-They render only. #37 decides when to send the confirmation request;
-``apps.matches.notices`` queues the dispute, hold, recorded match, and
-void notices with ``apps.emails.services.queue_email``.
+They render only. ``apps.matches.notices`` stores each notice for the
+digest, and the digest task (``apps.matches.digest``) renders one email
+per Account with these functions and queues it with
+``apps.emails.services.queue_email`` (ADR 0127): the notice's own email
+when the Account has only one kind of notice that email can list, else
+the notice digest.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING
@@ -27,6 +30,17 @@ DISPUTE_NOTICE = "matches/email/dispute_notice"
 HOLD_NOTICE = "matches/email/hold_notice"
 RECORDED_NOTICE = "matches/email/recorded_notice"
 VOID_NOTICE = "matches/email/void_notice"
+NOTICE_DIGEST = "matches/email/notice_digest"
+
+# The digest's sections, in the order the email lists them: the kinds of
+# apps.matches.models.NoticeKind.
+DIGEST_SECTION_ORDER = (
+    "match_voided",
+    "match_disputed",
+    "match_held",
+    "match_confirmation_requested",
+    "match_recorded",
+)
 
 
 @dataclass(frozen=True)
@@ -270,3 +284,69 @@ def render_void_notice(
         "url": match_url(match),
     }
     return render_email(VOID_NOTICE, account.email, context)
+
+
+@dataclass(frozen=True)
+class DigestLine:
+    """One match as the notice digest lists it. No player is named.
+
+    ``team`` is the recipient's team in the match, or None for a member
+    of the Event's Organizer, who sees team A first. ``ends_on`` is the
+    date a dispute or hold ends on its own, or None.
+    """
+
+    match: Match
+    team: str | None
+    ends_on: date | None = None
+
+
+def render_notice_digest(
+    account: "_User", sections: Mapping[str, Sequence[DigestLine]]
+) -> EmailMultiAlternatives:
+    """One email listing an Account's waiting match notices (#37, ADR 0127).
+
+    ``sections`` maps a notice kind (``DIGEST_SECTION_ORDER``) to its
+    matches, in the order to list them. Each section has one fixed
+    paragraph drawn from its notice's own email, then each match's OPEN
+    Code, date, scores (the recipient's team first, or team A first for
+    an Organizer member), the date a dispute or hold ends on its own,
+    and ``match_url``. It names no player, location, submitter, Event,
+    Club, or Organizer, and quotes no text another person wrote.
+
+    Refuses, with fixed text: an inactive Account, no matches, an unknown
+    kind, and a match with no games.
+    """
+    if not account.is_active:
+        raise ValueError("A notice digest needs an active account.")
+    if set(sections) - set(DIGEST_SECTION_ORDER):
+        raise ValueError("A notice digest lists match notices only.")
+    if not any(sections.values()):
+        raise ValueError("A notice digest needs at least one match.")
+    rendered = []
+    any_player = any_organizer = False
+    for kind in DIGEST_SECTION_ORDER:
+        lines = []
+        for line in sections.get(kind, ()):
+            any_player |= line.team is not None
+            any_organizer |= line.team is None
+            scores = _scores(line.match, line.team)
+            if not scores:
+                raise ValueError("A notice digest needs matches with games.")
+            lines.append(
+                {
+                    "code": str(line.match.public_code),
+                    "played_on": line.match.played_on,
+                    "scores": scores,
+                    "url": match_url(line.match),
+                    "ends_on": line.ends_on,
+                    "as_organizer": line.team is None,
+                }
+            )
+        if lines:
+            rendered.append({"kind": kind, "matches": lines})
+    context = {
+        "sections": rendered,
+        "any_player": any_player,
+        "any_organizer": any_organizer,
+    }
+    return render_email(NOTICE_DIGEST, account.email, context)

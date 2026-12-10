@@ -17,7 +17,6 @@ from unittest import mock
 import pytest
 from celery.exceptions import SoftTimeLimitExceeded
 from django.core import mail
-from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
 from django.utils import timezone
 
@@ -570,10 +569,11 @@ def test_the_soft_time_limit_stops_the_batch_notices(
     results_file = upload(member, event, [row(a, b, 5)])
     process_results_file(results_file.pk)
 
-    def out_of_time(player: Player, matches: list[Match]) -> None:
+    def out_of_time(notice: object) -> None:
         raise SoftTimeLimitExceeded
 
-    monkeypatch.setattr(notices, "render_recorded_notice", out_of_time)
+    # Storing the notice for the digest runs out of time (#37).
+    monkeypatch.setattr(notices, "_store", out_of_time)
 
     with pytest.raises(SoftTimeLimitExceeded):
         notices.send_batch_notices(results_file.submission_batch_id)
@@ -592,12 +592,15 @@ def test_a_failed_notice_is_logged_without_details_and_others_still_go(
 ) -> None:
     secret = players[0].account.email
 
-    def render(player: Player, matches: list[Match]) -> EmailMultiAlternatives:
-        if player.pk == players[0].pk:
-            raise RuntimeError(f"failed for {secret}")
-        return render_recorded_notice(player, matches)
+    store = notices._store
 
-    monkeypatch.setattr(notices, "render_recorded_notice", render)
+    def failing_store(notice: Any) -> bool:
+        if notice.account.pk == players[0].account.pk:
+            raise RuntimeError(f"failed for {secret}")
+        return store(notice)
+
+    # Storing the first player's notice for the digest fails (#37).
+    monkeypatch.setattr(notices, "_store", failing_store)
 
     with (
         caplog.at_level(logging.WARNING, logger=notices.__name__),
@@ -666,8 +669,8 @@ def test_the_soft_time_limit_stops_the_other_notices(
     def out_of_time(*args: object, **kwargs: object) -> None:
         raise SoftTimeLimitExceeded
 
-    monkeypatch.setattr(notices, "render_dispute_notice", out_of_time)
-    monkeypatch.setattr(notices, "render_hold_notice", out_of_time)
+    # Storing a notice for the digest runs out of time (#37).
+    monkeypatch.setattr(notices, "_store", out_of_time)
     dispute_match(confirmed, actor=players[0].account)
     newer = record_match(
         format=MatchFormat.DOUBLES,

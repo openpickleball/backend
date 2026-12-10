@@ -1,12 +1,14 @@
 """Background tasks for matches.
 
 Tasks here route to the ``default`` queue (CELERY_TASK_ROUTES has no
-pattern for this module). Each is safe to run twice: tasks are
+pattern for this module), except ``send_notice_digests``, routed to
+``email`` by its name. Each is safe to run twice: tasks are
 acknowledged late, so a crash redelivers them.
 """
 
 import logging
 import uuid
+from dataclasses import asdict
 from functools import partial
 from time import monotonic
 
@@ -16,7 +18,7 @@ from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
 
-from apps.matches import notices, results_files, workflow
+from apps.matches import digest, notices, results_files, workflow
 from apps.matches.models import BulkVoidRun
 
 logger = logging.getLogger(__name__)
@@ -130,8 +132,9 @@ def send_batch_notices(batch_id: int) -> int:
     Takes the batch's row id only and returns only the count, so no
     personal data passes through the broker or the worker log. Each
     recipient's failure is logged by row id and error class and skipped.
-    Not retried. A redelivery after a crash sends the notices again (at
-    least once, like the outbox, ADR 0016).
+    Not retried. A redelivery after a crash stores the same digest
+    entries again, which stay one per Account, kind, and match (#37), but
+    makes the notifications and pushes again (at least once).
     """
     return notices.send_batch_notices(batch_id)
 
@@ -147,7 +150,9 @@ def send_release_notices(match_ids: list[int]) -> int:
 
     Takes the released matches' row ids only and returns only the count,
     so no personal data passes through the broker or the worker log. Not
-    retried. A redelivery sends the notices again (at least once).
+    retried. A redelivery stores the same digest entries again, one per
+    Account, kind, and match (#37), but makes the notifications and
+    pushes again (at least once).
     """
     return notices.send_release_notices(match_ids)
 
@@ -315,3 +320,24 @@ def sweep_bulk_void_runs() -> int:
     for run_id in run_ids:
         _enqueue_bulk_void(run_id)
     return len(run_ids)
+
+
+@shared_task(
+    name="apps.matches.tasks.send_notice_digests",
+    soft_time_limit=digest.SOFT_TIME_LIMIT,
+    time_limit=digest.TIME_LIMIT,
+)
+def send_notice_digests() -> dict[str, int | bool]:
+    """Send each Account one email for its waiting match notices (#37,
+    ADR 0127).
+
+    Beat runs it every hour, on the ``email`` queue. Takes no arguments
+    and returns counts only (``sent``, ``deferred``, ``dropped``, and
+    ``busy``), so no personal data passes through the broker or the
+    worker log. Safe to run twice: one run at a time under a cache lock,
+    and each Account's entries are deleted in the transaction that queues
+    its email. Digests wait for the next UTC day once the day's digest
+    share of the email budget is used. Not retried: the next hour's run
+    picks up whatever is left.
+    """
+    return asdict(digest.send_notice_digests())

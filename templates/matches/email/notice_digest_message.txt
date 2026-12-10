@@ -1,0 +1,16 @@
+{% extends "emails/base_message.txt" %}
+{% block content %}There are updates on matches on OPEN.{% if any_player %} Scores show your team first.{% endif %}{% if any_organizer %} For a match from one of your organizer's events, scores show team A first.{% endif %}
+{% for section in sections %}
+{% if section.kind == "match_voided" %}VOIDED MATCHES
+The organizer that ran the event voided these matches you played in. A voided match no longer counts toward ratings. If you think one should not have been voided, contact the organizer that ran the event. If you think the organizer is at fault, you can report the organizer to OPEN from the app.{% elif section.kind == "match_disputed" %}DISPUTED MATCHES
+These matches were disputed. A disputed match does not count while the dispute is open. If nobody settles a dispute first, its match is voided on the date shown or the next day (UTC), and does not count.{% elif section.kind == "match_held" %}MATCHES ON HOLD
+Each of these matches has the same teams and date as another match on OPEN, with other scores. Both are held from counting until each is vouched for, or the hold ends. If it is a separate match, not a repeat, vouch for it from its page. If nobody settles a hold first, the newer of the two matches is voided on the date shown or the next day (UTC), as long as the earlier one is confirmed by then.{% elif section.kind == "match_confirmation_requested" %}WAITING FOR YOUR CONFIRMATION
+These matches were submitted to OPEN and are waiting for your confirmation. A match counts only once it is confirmed. If a score is wrong, or you did not play in a match, dispute it from its page.{% else %}RECORDED MATCHES
+An event organizer recorded these matches you played in on OPEN. A match an organizer records counts toward ratings without your confirmation. If a score is wrong, or you did not play in a match, dispute it from its page. A disputed match stops counting until the dispute is settled.{% endif %}
+{% for match in section.matches %}
+Match {{ match.code }}, played {{ match.played_on|date:"F j, Y" }}{% if match.as_organizer %} (an event of your organizer){% endif %}
+Scores: {{ match.scores }}{% if match.ends_on %}
+Ends on its own: {{ match.ends_on|date:"F j, Y" }}{% endif %}
+View the match: {{ match.url }}
+{% endfor %}{% endfor %}{% endblock content %}
+{% block reason %}You received this email because there were updates on matches you played in, or on matches from your organizer's events, on OPEN. OPEN groups these notices into one email.{% endblock reason %}

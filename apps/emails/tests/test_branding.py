@@ -69,6 +69,31 @@ CONTEXT: dict[str, Any] = {
     "follow_up": "A made-up follow-up.",
     "player_code": "P-MADE",
     "upload_blocked": False,
+    # The notice digest (#37): one section of each kind.
+    "any_player": True,
+    "any_organizer": True,
+    "sections": [
+        {
+            "kind": kind,
+            "matches": [
+                {
+                    "code": "M-MADE",
+                    "played_on": date(2026, 11, 2),
+                    "scores": "11-7, 11-9",
+                    "url": _URL,
+                    "ends_on": date(2026, 11, 30),
+                    "as_organizer": True,
+                }
+            ],
+        }
+        for kind in (
+            "match_voided",
+            "match_disputed",
+            "match_held",
+            "match_confirmation_requested",
+            "match_recorded",
+        )
+    ],
 }
 
 # Declarations that set a color or a font. Only the shared layout and
@@ -124,7 +149,8 @@ def test_every_email_is_found() -> None:
     assert "accounts/email/email_changed" in prefixes
     assert "matches/email/recorded_notice" in prefixes
     assert "matches/email/void_notice" in prefixes
-    assert len(prefixes) == 18, prefixes
+    assert "matches/email/notice_digest" in prefixes
+    assert len(prefixes) == 19, prefixes
 
 
 @pytest.mark.parametrize("prefix", _email_prefixes())
