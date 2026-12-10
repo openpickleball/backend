@@ -983,6 +983,29 @@ def test_a_minors_answer_holds_no_personal_data(scene: Scene) -> None:
             assert f"_{key}" not in text
 
 
+def test_the_batch_answer_for_a_minor_holds_no_personal_data(scene: Scene) -> None:
+    minor = PlayerFactory.create(minor=True)
+    make_state(minor)
+    scene.link(minor, "made-up-platform-pd")
+
+    response = _get(
+        BATCH,
+        scene.token(),
+        player=[minor.public_code],
+        platform_player_id=["made-up-platform-pd"],
+        organizer=scene.organizer.public_code,
+    )
+
+    assert response.status_code == 200
+    assert [item["found"] for item in response.json()["results"]] == [True, True]
+    text = response.content.decode()
+    for value in (minor.first_name, minor.last_name, minor.display_name):
+        assert value not in text
+    for key in ("birth", "city", "region", "gender", "picture", "name"):
+        assert f'"{key}' not in text
+        assert f"_{key}" not in text
+
+
 # Auth and scope on every operation
 
 

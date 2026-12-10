@@ -744,6 +744,29 @@ def test_reads_hide_players_partners_may_not_see(scene: Scene) -> None:
     assert "rating" not in _keys(data)
 
 
+def test_a_match_read_for_a_minor_holds_no_personal_data(scene: Scene) -> None:
+    minor = PlayerFactory.create(minor=True)
+    scene.link(minor, "made-up-platform-pd")
+    submitted = _submitted(
+        scene, team_b=[{"platform_player_id": "made-up-platform-pd"}]
+    )
+
+    response = _get(f"{MATCHES}/{submitted['code']}", scene.token())
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["team_b"] == [
+        {"code": minor.public_code, "platform_player_id": "made-up-platform-pd"}
+    ]
+    text = response.content.decode()
+    for value in (minor.first_name, minor.last_name, minor.display_name):
+        assert value not in text
+    keys = _keys(data)
+    for key in keys:
+        for word in ("birth", "city", "region", "gender", "picture", "name"):
+            assert word not in key
+
+
 def _keys(data: dict[str, Any]) -> set[str]:
     players = [ref for team in ("team_a", "team_b") for ref in data[team]]
     return set(data) | {key for ref in players for key in ref}

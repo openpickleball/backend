@@ -14,6 +14,7 @@ from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.sharing import (
     rating_history_shared_with_partners,
     ratings_shared_with_partners,
+    shares_with_partners,
 )
 from apps.players.tests.factories import PlayerFactory
 
@@ -114,3 +115,31 @@ def test_the_privacy_row_is_not_needed() -> None:
 
     assert ratings_shared_with_partners(loaded) is True
     assert rating_history_shared_with_partners(loaded) is True
+
+
+@pytest.mark.parametrize(
+    ("birth_year", "birth_month"),
+    [(None, 6), (1990, None), (2011, None), (None, None)],
+)
+def test_one_removed_birth_value_is_enough_to_share_nothing(
+    birth_year: int | None, birth_month: int | None
+) -> None:
+    assert (
+        shares_with_partners(
+            account_is_active=True, birth_year=birth_year, birth_month=birth_month
+        )
+        is False
+    )
+
+
+@pytest.mark.parametrize("field", ["birth_year", "birth_month"])
+def test_a_loaded_player_with_one_removed_birth_value_shares_nothing(
+    field: str,
+) -> None:
+    player = PlayerFactory.create(minor=True)
+    Player.objects.filter(pk=player.pk).update(**{field: None})
+
+    loaded = _loaded(player)
+
+    assert ratings_shared_with_partners(loaded) is False
+    assert rating_history_shared_with_partners(loaded) is False

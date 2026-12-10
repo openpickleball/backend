@@ -201,8 +201,7 @@ def test_me_for_a_player_not_shared_with_partners_is_403(
         account = UserFactory.create()
     else:
         found = PlayerFactory.create(minor=case == "minor_removed_birth")
-        if case != "no_player":
-            Player.objects.filter(pk=found.pk).update(birth_year=None, birth_month=None)
+        Player.objects.filter(pk=found.pk).update(birth_year=None, birth_month=None)
         account = found.account
 
     response = _me(_token(application, account=account))
@@ -338,8 +337,7 @@ def test_put_for_a_player_not_shared_with_partners_is_403(
         account = UserFactory.create()
     else:
         found = PlayerFactory.create(minor=case == "minor_removed_birth")
-        if case != "no_player":
-            Player.objects.filter(pk=found.pk).update(birth_year=None, birth_month=None)
+        Player.objects.filter(pk=found.pk).update(birth_year=None, birth_month=None)
         account = found.account
 
     response = _put(_token(application, account=account))
