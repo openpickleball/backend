@@ -493,11 +493,15 @@ def with_event_match_details(
     queryset: QuerySet[Match], viewer: "_User | None"
 ) -> QuerySet[Match]:
     """``with_match_details`` plus each match's Results File, through its
-    Submission Batch, in the same query. The raw file is never read."""
+    Submission Batch, in the same query. Only its code is used: the raw
+    file and the report are never read."""
     return (
         with_match_details(queryset, viewer)
         .select_related("submission_batch__results_file")
-        .defer("submission_batch__results_file__content")
+        .defer(
+            "submission_batch__results_file__content",
+            "submission_batch__results_file__report",
+        )
     )
 
 

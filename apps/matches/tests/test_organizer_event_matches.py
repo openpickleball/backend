@@ -31,9 +31,11 @@ from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match, MatchFormat, MatchStatus
 from apps.matches.results_files import process_results_file
 from apps.matches.services import record_match
+from apps.matches.tests.clock import pin_today
 from apps.matches.tests.factories import void_for_test
 from apps.matches.tests.results_file_builders import row, upload
 from apps.matches.workflow import dispute_match
+from apps.notifications.models import Notification, NotificationKind
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 
@@ -129,9 +131,10 @@ def _unverify(event: Event) -> None:
     unverify_organizer(event.organizer, actor=verifier)
 
 
-def _windowed(days_after_end: int) -> Event:
-    """An Event that ended ``days_after_end`` days before today (UTC)."""
-    end = timezone.now().date() - timedelta(days=days_after_end)
+def _windowed(monkeypatch: pytest.MonkeyPatch, days_after_end: int) -> Event:
+    """An Event that ended ``days_after_end`` days before a pinned today
+    (UTC), the day the change window then reads."""
+    end = pin_today(monkeypatch) - timedelta(days=days_after_end)
     made: Event = EventFactory.create(
         organizer=verified_organizer(),
         start_date=end - timedelta(days=2),
@@ -187,22 +190,33 @@ def test_a_member_in_trial_may_list(players: list[Player]) -> None:
     assert response.json()["count"] == 1
 
 
+# The list's queries for any number of matches, with or without Results
+# Files: the session and the Account, the Event and the member check, the
+# page's count and matches, and the prefetches.
+LIST_QUERIES = 13
+
+
+@pytest.mark.parametrize(("singles", "uploaded"), [(1, 0), (0, 1), (4, 3)])
 def test_the_list_takes_a_fixed_number_of_queries(
-    event: Event, django_assert_max_num_queries: Any
+    event: Event, django_assert_num_queries: Any, singles: int, uploaded: int
 ) -> None:
     member = _member(event)
     client = signed_in(member)
-    _record(event, [PlayerFactory.create() for _ in range(4)])
-    _list(client, event)
-    with django_assert_max_num_queries(40) as one:
-        _list(client, event)
-    for _ in range(4):
+    for _ in range(singles):
         _record(event, [PlayerFactory.create() for _ in range(4)])
+    if uploaded:
+        rows = [
+            row(PlayerFactory.create(), PlayerFactory.create(), 5)
+            for _ in range(uploaded)
+        ]
+        process_results_file(upload(member, event, rows).pk)
 
-    with django_assert_max_num_queries(len(one.captured_queries)):
+    with django_assert_num_queries(LIST_QUERIES):
         response = _list(client, event)
 
-    assert response.json()["count"] == 5
+    body = response.json()
+    assert body["count"] == singles + uploaded
+    assert sum(item["results_file"] is not None for item in body["items"]) == uploaded
 
 
 def _moderator() -> User:
@@ -327,9 +341,12 @@ def test_an_organizer_in_trial_may_not_add(players: list[Player]) -> None:
 
 @pytest.mark.parametrize(("days", "allowed"), [(30, True), (31, False)])
 def test_adding_closes_30_days_after_the_event(
-    players: list[Player], days: int, allowed: bool
+    players: list[Player],
+    monkeypatch: pytest.MonkeyPatch,
+    days: int,
+    allowed: bool,
 ) -> None:
-    event = _windowed(days)
+    event = _windowed(monkeypatch, days)
 
     response = _add(
         signed_in(_member(event)),
@@ -455,9 +472,12 @@ def test_a_trial_match_gets_409_after_the_trial(players: list[Player]) -> None:
 
 @pytest.mark.parametrize(("days", "allowed"), [(30, True), (31, False)])
 def test_changes_close_30_days_after_the_event(
-    players: list[Player], days: int, allowed: bool
+    players: list[Player],
+    monkeypatch: pytest.MonkeyPatch,
+    days: int,
+    allowed: bool,
 ) -> None:
-    event = _windowed(days)
+    event = _windowed(monkeypatch, days)
     first = _record(event, players, event.end_date)
     second = _record(event, [PlayerFactory.create() for _ in range(4)], event.end_date)
     client = signed_in(_member(event))
@@ -599,3 +619,67 @@ def test_a_correction_s_players_get_the_recorded_notice(
         if message.subject == "A match you played in was recorded on OPEN"
     ]
     assert sorted(recorded) == sorted(p.account.email for p in players)
+
+
+def _subjects_to(subject: str) -> list[str]:
+    return sorted(m.to[0] for m in mail.outbox if m.subject == subject)
+
+
+def test_an_added_match_s_players_get_the_recorded_notice(
+    event: Event,
+    players: list[Player],
+    django_capture_on_commit_callbacks: Any,
+) -> None:
+    client = signed_in(_member(event))
+
+    with django_capture_on_commit_callbacks(execute=True):
+        response = _add(client, event, _body(players))
+
+    assert response.status_code == 201, response.json()
+    assert _subjects_to("A match you played in was recorded on OPEN") == sorted(
+        p.account.email for p in players
+    )
+
+
+def test_a_void_tells_each_active_player(
+    event: Event,
+    players: list[Player],
+    django_capture_on_commit_callbacks: Any,
+) -> None:
+    match = _record(event, players)
+    gone = players[1].account
+    gone.is_active = False
+    gone.save(update_fields=["is_active"])
+    client = signed_in(_member(event))
+    mail.outbox.clear()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        response = _void(client, match)
+
+    assert response.status_code == 200, response.json()
+    active = sorted(p.account.email for p in players if p.account.pk != gone.pk)
+    assert _subjects_to("A match you played in was voided on OPEN") == active
+    assert (
+        sorted(
+            Notification.objects.filter(kind=NotificationKind.MATCH_VOIDED).values_list(
+                "account__email", flat=True
+            )
+        )
+        == active
+    )
+
+
+def test_correct_and_void_get_409_while_the_organizer_is_in_its_trial(
+    players: list[Player],
+) -> None:
+    trial_event: Event = EventFactory.create(organizer=verified_organizer(trial=True))
+    match = _record(trial_event, players)
+    client = signed_in(_member(trial_event))
+
+    corrected = _correct(client, match, _body(players, reason=REASON))
+    voided = _void(client, match)
+
+    for response in (corrected, voided):
+        assert response.status_code == 409
+        assert response.json()["code"] == "organizer_trial"
+    assert _status(match) == MatchStatus.PENDING

@@ -31,6 +31,7 @@ from apps.matches.permissions import (
     organizer_change_refusal,
 )
 from apps.matches.services import record_match
+from apps.matches.tests.clock import pin_today
 from apps.matches.tests.factories import MatchFactory
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
@@ -128,8 +129,10 @@ def test_past_the_window_is_refused(event: Event, players: list[Player]) -> None
     assert not manages_event_matches(member, match=match, today=PAST)
 
 
-def test_the_window_defaults_to_today_in_utc(players: list[Player]) -> None:
-    today = timezone.now().date()
+def test_the_window_defaults_to_today_in_utc(
+    players: list[Player], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    today = pin_today(monkeypatch)
     open_event: Event = EventFactory.create(
         organizer=verified_organizer(),
         start_date=today - timedelta(days=60),
