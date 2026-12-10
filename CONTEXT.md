@@ -130,7 +130,7 @@ A Partner Application a player linked through Log in with OPEN, as the player's 
 _Avoid_: connected app (that is the page's name), integration, authorization.
 
 **Notification**:
-An in-app notice to one Account about one match event (a confirmation request, a dispute, a hold, a recorded match) or a ready data export (ADR 0075). It goes to exactly the Accounts the matching email goes to, one per match, and holds only a kind and a pointer: the app builds the wording. Security notices, invites, and account emails get none. Backend: `notifications.Notification`.
+An in-app notice to one Account about one match event (a confirmation request, a dispute, a hold, a recorded match, a void) or a ready data export (ADR 0075). A match notification is made when its notice is stored for the **Notice Digest** (ADR 0127), for the same Accounts, one per match, before the digest email goes out; and holds only a kind and a pointer: the app builds the wording. Security notices, invites, and account emails get none. Backend: `notifications.Notification`.
 _Avoid_: message, alert, feed item.
 
 **Notice Digest**:

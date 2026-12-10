@@ -40,12 +40,13 @@ they can dispute a wrong one:
   exact duplicate confirms a pending self-submission, since the other
   team never confirmed it.
 - A batch path calls ``schedule_batch_notices`` once, when the batch is
-  done, so a player gets one email for the whole batch, listing each of
-  their matches in it that is confirmed or disputed when the task runs.
+  done, which stores a digest entry for each player's matches in it that
+  are confirmed or disputed when the task runs; the digest sends the
+  player one email for them.
   For a CSV upload that is when its Results File stops processing, or,
   when a bulk void stopped it, after that bulk void, for the matches it
   left counting. The ``send_batch_notices`` task in
-  ``apps.matches.tasks`` sends them.
+  ``apps.matches.tasks`` stores them.
 
 Trial matches (#371, ADR 0064): a match recorded while its Organizer is
 in its trial is pending and counts only once a player on each team
@@ -54,15 +55,14 @@ confirms it, so its players get the match confirmation request
 
 - ``insert_draft`` calls ``schedule_trial_notice`` for a pending trial
   match with no Submission Batch. The callback reads the match again and
-  sends nothing once it is no longer pending.
-- ``send_batch_notices`` also sends each player of the batch one
-  confirmation request listing their trial matches in it that are still
-  pending.
+  stores nothing once it is no longer pending.
+- ``send_batch_notices`` also stores a confirmation request entry for
+  each player of the batch's trial matches that are still pending.
 - A moderator's bulk release (#371) tells the players of the matches it
-  released that they count: one recorded notice per match with no
-  batch, and, for batched matches, ``send_release_notices`` sends each
-  player one recorded notice listing only the matches that run released.
-  It sends no confirmation request.
+  released that they count: a recorded notice entry per match with no
+  batch, and, for batched matches, ``send_release_notices`` stores one
+  recorded notice entry per player and match that run released. It
+  stores no confirmation request.
 
 Recipients are the players ``permissions.participant_player`` allows to
 dispute the match: each participant whose Account is active.
@@ -182,8 +182,9 @@ def schedule_release_notices(match_ids: list[int]) -> None:
     matches one bulk release confirmed (#371), once the transaction
     commits, or at once outside one.
 
-    The task sends each of their players one recorded match notice
-    listing only those matches. Row ids only go to the broker.
+    The task stores a recorded match notice digest entry for each of
+    their players and those matches only (#37). Row ids only go to the
+    broker.
     """
     transaction.on_commit(partial(_enqueue_release_notices, list(match_ids)))
 
@@ -203,7 +204,8 @@ def schedule_batch_notices(batch_id: int) -> None:
     """Queue the ``send_batch_notices`` task for the Submission Batch
     ``batch_id`` once the transaction commits (#208).
 
-    The task sends one recorded match notice per player. It runs on its
+    The task stores the recorded match notice digest entries of each
+    player (#37), sent as one email per player. It runs on its
     own, with its own time limits, so a large batch never shares the time
     of the task that finished it. Outside a transaction it is queued at
     once.
@@ -362,10 +364,11 @@ def _notify(notice: _Notice, made: list[int], log_pk: int, *, what: str) -> None
 
 
 def send_dispute_notices(match_pk: int, disputer_team: str) -> int:
-    """Queue the dispute notices for match ``match_pk``. Returns how many.
+    """Store the dispute notices for match ``match_pk`` for the digest
+    (#37). Returns how many.
 
     Runs after the dispute committed, so it reads the match again and
-    sends nothing when it is no longer disputed.
+    stores nothing when it is no longer disputed.
     """
     # The broad catch is safe: the dispute has committed, and a notice is
     # never worth failing the caller over. Only the class is logged, since
@@ -401,10 +404,11 @@ def send_hold_notices(new_match_pk: int) -> int:
 def send_void_notice(
     match_pk: int, *, player_ids: Collection[int] | None = None
 ) -> int:
-    """Queue the void notice for match ``match_pk``'s players (#566), or
-    only those whose Player is in ``player_ids``. Returns how many.
+    """Store the void notice for match ``match_pk``'s players (#566), or
+    only those whose Player is in ``player_ids``, for the digest (#37).
+    Returns how many.
 
-    Runs after the void committed, so it reads the match again and sends
+    Runs after the void committed, so it reads the match again and stores
     nothing when it is gone or not voided. One notice per active Account.
     """
     # The broad catch is safe for the same reasons as in

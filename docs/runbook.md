@@ -109,6 +109,10 @@ A run that still shows "queued or running" after that keeps failing. Look in the
 
 `python manage.py shell -c "from apps.matches.tasks import run_bulk_void; run_bulk_void.delay(N)"`
 
+### Email budget warnings
+
+The worker logs "Email budget: N of M daily sends used." once a day when the day's emails (counted per UTC day) reach `EMAIL_BUDGET_WARNING_PERCENT` of `EMAIL_DAILY_BUDGET`, and "Email budget reached" when they reach the budget (ADR 0127). Account and security emails still send. Once the digest share is used, "Email digests deferred: N accounts waiting" means match notice digests wait for the next UTC day; nothing is lost. If the provider plan allows more, raise `EMAIL_DAILY_BUDGET` in the App Platform console; otherwise wait for the next UTC day. "Could not reserve a digest send" means Valkey could not be read: digests wait until it is back.
+
 ### Common causes
 
 - Readiness fails on `database`: the managed Postgres cluster or its pool (`open-pool`) is down or full. Check the cluster in the DigitalOcean console.

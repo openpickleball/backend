@@ -132,8 +132,9 @@ def send_batch_notices(batch_id: int) -> int:
     Takes the batch's row id only and returns only the count, so no
     personal data passes through the broker or the worker log. Each
     recipient's failure is logged by row id and error class and skipped.
-    Not retried. A redelivery after a crash sends the notices again (at
-    least once, like the outbox, ADR 0016).
+    Not retried. A redelivery after a crash stores the same digest
+    entries again, which stay one per Account, kind, and match (#37), but
+    makes the notifications and pushes again (at least once).
     """
     return notices.send_batch_notices(batch_id)
 
@@ -149,7 +150,9 @@ def send_release_notices(match_ids: list[int]) -> int:
 
     Takes the released matches' row ids only and returns only the count,
     so no personal data passes through the broker or the worker log. Not
-    retried. A redelivery sends the notices again (at least once).
+    retried. A redelivery stores the same digest entries again, one per
+    Account, kind, and match (#37), but makes the notifications and
+    pushes again (at least once).
     """
     return notices.send_release_notices(match_ids)
 
