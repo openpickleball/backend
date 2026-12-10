@@ -925,6 +925,164 @@
         "title": "EventKind",
         "type": "string"
       },
+      "EventMatchOut": {
+        "description": "A match of the Organizer's Event, as ``list_event_matches`` shows it\n(#566): ``MatchOut`` and ``results_file``, the OPEN Code of the CSV\nresults file that recorded it, null for any other match.",
+        "properties": {
+          "best_of": {
+            "$ref": "#/components/schemas/BestOf"
+          },
+          "club": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchClubOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "confirmed_by_team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamConfirmationsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchEventOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat"
+          },
+          "game_target": {
+            "$ref": "#/components/schemas/GameTarget"
+          },
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/GameOut"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "my_decision": {
+            "$ref": "#/components/schemas/MyDecision"
+          },
+          "my_team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Team"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "played_on": {
+            "format": "date",
+            "title": "Played On",
+            "type": "string"
+          },
+          "results_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Results File"
+          },
+          "score_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Cap"
+          },
+          "scoring_type": {
+            "$ref": "#/components/schemas/ScoringType"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MatchStatus"
+          },
+          "team_a": {
+            "items": {
+              "$ref": "#/components/schemas/ParticipantOut"
+            },
+            "title": "Team A",
+            "type": "array"
+          },
+          "team_b": {
+            "items": {
+              "$ref": "#/components/schemas/ParticipantOut"
+            },
+            "title": "Team B",
+            "type": "array"
+          },
+          "viewer_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MyMatchState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The match's one state from your side, null when you did not play in it. When the match is in several states, the first of these wins: voided, disputed, needs-you (pending and nobody on your team has confirmed it, or held as a possible duplicate and nobody on your team has vouched for it), on-hold (held, and your team has vouched or cannot vouch), waiting (pending, your team confirmed it, the other team has not), confirmed. list_my_matches' show filter lists a match only under this value."
+          },
+          "win_by": {
+            "$ref": "#/components/schemas/WinBy"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "format",
+          "played_on",
+          "best_of",
+          "scoring_type",
+          "game_target",
+          "win_by",
+          "score_cap",
+          "team_a",
+          "team_b",
+          "games",
+          "my_team",
+          "my_decision",
+          "confirmed_by_team",
+          "event",
+          "club",
+          "created_at",
+          "viewer_state",
+          "results_file"
+        ],
+        "title": "EventMatchOut",
+        "type": "object"
+      },
       "EventOut": {
         "description": "An Event, with its Organizer and Club named by OPEN Code.",
         "properties": {
@@ -4053,6 +4211,22 @@
         "title": "MatchType",
         "type": "string"
       },
+      "MatchVoidIn": {
+        "description": "Why the Organizer voids its Event's match (#566). The reason is\nstored in the match's audit log, which cannot be erased, so it should\nnot name a player.",
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "MatchVoidIn",
+        "type": "object"
+      },
       "MemberRole": {
         "description": "A role an Account holds at an Organizer.",
         "enum": [
@@ -4378,6 +4552,7 @@
           "match_disputed",
           "match_held",
           "match_recorded",
+          "match_voided",
           "data_export_ready"
         ],
         "title": "NotificationKind",
@@ -5180,6 +5355,27 @@
           "created_at"
         ],
         "title": "OrganizerVerificationRequestOut",
+        "type": "object"
+      },
+      "PagedEventMatchOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EventMatchOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "count"
+        ],
+        "title": "PagedEventMatchOut",
         "type": "object"
       },
       "PagedEventOut": {
@@ -14839,6 +15035,283 @@
         ]
       }
     },
+    "/api/v1/organizer/events/{code}/matches": {
+      "get": {
+        "description": "Every match of your Event, in any status, newest first.\n\nFor a member, either role, of the verified organizer that runs the\nEvent, with two-factor authentication. This works during the\norganizer's trial too. Each match is shown as elsewhere, plus\nresults_file: the OPEN Code of the CSV results file that recorded it,\nor null. Anyone else gets 404, as for an unknown Event.",
+        "operationId": "list_event_matches",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a event. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "E-7K3M-QX9S"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a event. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "E-7K3M-QX9S"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedEventMatchOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Event Matches",
+        "tags": [
+          "matches"
+        ]
+      },
+      "post": {
+        "description": "Add a match to your Event. It counts at once.\n\nFor a member, either role, of the verified organizer that runs the\nEvent, with two-factor authentication, once the organizer's trial has\nended, and until 30 days after the Event's end date (UTC). The body\nis create_match's; the date must be within the Event's dates. Its\nplayers get the recorded match notice and can dispute it. The answer\nis 201 with the new match, or 200 when it repeats a pending match of\nthe Event exactly, which it then confirms. Refusals: 404 for anyone\nelse or an unknown Event; 409 organizer_trial during the trial; 409\nchange_window_closed after the 30 days; 403 when your own player is\non either team; 409 duplicate_match for a match already recorded;\n422 for a body problem.",
+        "operationId": "create_event_match",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a event. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "E-7K3M-QX9S"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a event. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "E-7K3M-QX9S"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `organizer_trial`: the organizer is in its trial, or the match was recorded during it. Code `change_window_closed`: the Event ended more than 30 days ago, so its matches cannot change. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "x-error-codes": [
+              "organizer_trial",
+              "change_window_closed",
+              "duplicate_match"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Create Event Match",
+        "tags": [
+          "matches"
+        ]
+      }
+    },
     "/api/v1/organizer/events/{code}/results-files": {
       "post": {
         "description": "Upload a CSV results file for an Event of your verified Organizer.\n\nThe file is in the CSV results format (``docs/csv-format.md``), at\nmost 1 MiB and 1000 match rows. Every player needs an OPEN player\nID, which only a player 13 or older can have, so the upload asks for\nno age confirmation; a row without a known player ID fails. A\nsession whose latest two-factor step (any sign-in step, without\ntwo-factor authentication) is older than a few minutes gets 403 with code\n`reauthentication_required`: confirm through\n`auth/2fa/reauthenticate` or `auth/webauthn/reauthenticate` (or\n`auth/reauthenticate` without two-factor authentication), then\nretry. ``game_target`` (11, 15, or 21), ``win_by`` (1 or 2, default\n2), ``score_cap`` (above the game target, or left out for none), and\n``location`` apply to every row. Anyone who may not manage the\nEvent's matches gets the same 404 as an unknown Event. A larger file\ngets 413. The file is processed in the background: the response is\n202 with the file pending, and ``get_results_file`` shows the report.\nOnly the good rows are recorded. A row that repeats a match already\nrecorded, a pending one included, is reported as a duplicate.",
@@ -15136,6 +15609,277 @@
         "summary": "Accept Organizer Invite",
         "tags": [
           "organizers"
+        ]
+      }
+    },
+    "/api/v1/organizer/matches/{code}/correction": {
+      "post": {
+        "description": "Correct a match of your Event. The correction counts at once.\n\nFor a member, either role, of the verified organizer that runs the\nmatch's Event, with two-factor authentication, who plays neither in\nthe match nor in the correction, once the organizer's trial has\nended, for a match not recorded during it, and until 30 days after\nthe Event's end date (UTC). A pending, confirmed, or disputed match\nmay be corrected: it is voided and the correction, given as for a new\nmatch, is returned. The correction is confirmed, or pending when the\nmatch was pending. A scoring type, game target, win-by, or score cap\nleft out is the match's; its location, labels, and order come from\nthe match. The reason is required and is kept in the match's audit\nlog, which cannot be erased, so do not name a player in it. The\nplayers get the recorded match notice and can dispute it. Refusals:\n404 for anyone else, a match with no Event, or an unknown code; 409\norganizer_trial; 409 change_window_closed; 409 conflict for a voided\nmatch; 409 duplicate_match when the correction repeats another\nmatch; 422 for a body problem or a missing reason.",
+        "operationId": "correct_event_match",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a match. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "M-7K3M-QX9R-D2KR"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a match. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "M-7K3M-QX9R-D2KR"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisputeCorrectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Only a signed-in browser session request without a valid CSRF token. A caller who may not change this match gets 404, as for an unknown code. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `organizer_trial`: the organizer is in its trial, or the match was recorded during it. Code `change_window_closed`: the Event ended more than 30 days ago, so its matches cannot change. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "x-error-codes": [
+              "organizer_trial",
+              "change_window_closed",
+              "conflict",
+              "duplicate_match"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Correct Event Match",
+        "tags": [
+          "matches"
+        ]
+      }
+    },
+    "/api/v1/organizer/matches/{code}/void": {
+      "post": {
+        "description": "Void a match of your Event. It stops counting at once.\n\nFor a member, either role, of the verified organizer that runs the\nmatch's Event, with two-factor authentication, who does not play in\nthe match, once the organizer's trial has ended, for a match not\nrecorded during it, and until 30 days after the Event's end date\n(UTC). A pending, confirmed, or disputed match may be voided. The\nreason is required and is kept in the match's audit log, which cannot\nbe erased, so do not name a player in it. Each player whose account\nis active gets an email, an in-app notification, and a push saying\nthe match was voided. Refusals: 404 for anyone else, a match with no\nEvent, or an unknown code; 409 organizer_trial; 409\nchange_window_closed; 409 conflict for a voided match; 422 for a\nmissing or bad reason.",
+        "operationId": "void_event_match",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a match. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "M-7K3M-QX9R-D2KR"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a match. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "M-7K3M-QX9R-D2KR"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchVoidIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Only a signed-in browser session request without a valid CSRF token. A caller who may not change this match gets 404, as for an unknown code. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `organizer_trial`: the organizer is in its trial, or the match was recorded during it. Code `change_window_closed`: the Event ended more than 30 days ago, so its matches cannot change. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "organizer_trial",
+              "change_window_closed",
+              "conflict"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Void Event Match",
+        "tags": [
+          "matches"
         ]
       }
     },
@@ -20810,7 +21554,7 @@
     },
     "/api/v1/push/config": {
       "get": {
-        "description": "Whether push notifications are on, and the key to subscribe with.\n\nPass `public_key` as the `applicationServerKey` to\n`PushManager.subscribe()` with `userVisibleOnly: true`, then send the\nsubscription to `register_push_subscription`.\n\nEach push is a JSON object encrypted for the device (RFC 8291,\n`aes128gcm`) with two fields and nothing else, so a locked screen\nnever shows a name, a score, or another person's text:\n\n- `kind`: `match_confirmation_requested`, `match_disputed`,\n  `match_held`, `match_recorded`, or `data_export_ready` when the\n  push is about one notification, or `notifications` when it groups\n  several (one push per device per event, however many matches).\n- `url`: the app path to open: `/matches/{OPEN Code}` for a match\n  kind, or `/notifications` for `data_export_ready` and for a\n  grouped push.\n\nShow fixed wording for the kind. A push expires after a day, and a\nlater push with the same `Topic` replaces one not yet delivered.",
+        "description": "Whether push notifications are on, and the key to subscribe with.\n\nPass `public_key` as the `applicationServerKey` to\n`PushManager.subscribe()` with `userVisibleOnly: true`, then send the\nsubscription to `register_push_subscription`.\n\nEach push is a JSON object encrypted for the device (RFC 8291,\n`aes128gcm`) with two fields and nothing else, so a locked screen\nnever shows a name, a score, or another person's text:\n\n- `kind`: `match_confirmation_requested`, `match_disputed`,\n  `match_held`, `match_recorded`, `match_voided`, or\n  `data_export_ready` when the\n  push is about one notification, or `notifications` when it groups\n  several (one push per device per event, however many matches).\n- `url`: the app path to open: `/matches/{OPEN Code}` for a match\n  kind, or `/notifications` for `data_export_ready` and for a\n  grouped push.\n\nShow fixed wording for the kind. A push expires after a day, and a\nlater push with the same `Topic` replaces one not yet delivered.",
         "operationId": "get_push_config",
         "parameters": [],
         "responses": {

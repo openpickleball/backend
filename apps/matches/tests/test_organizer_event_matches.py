@@ -1,0 +1,601 @@
+"""The Organizer's match operations for its Event (#566).
+
+A member of the Event's verified Organizer lists every match of the
+Event, adds one, corrects one, and voids one. The changes need the
+Organizer out of its trial, the match not a trial match, the member not
+playing, and today within 30 days of the Event's end. Anyone else gets
+the same 404 as an unknown code. Made-up data only.
+"""
+
+from datetime import date, timedelta
+from typing import Any
+
+import pytest
+from django.contrib.auth.models import Permission
+from django.core import mail
+from django.test import Client
+from django.utils import timezone
+
+from apps.accounts.models import User
+from apps.accounts.tests.factories import UserFactory
+from apps.audit.models import AuditAction, AuditEvent
+from apps.clubs.models import MemberRole
+from apps.clubs.services import unverify_organizer
+from apps.clubs.tests.factories import (
+    OrganizerMemberFactory,
+    end_trial_for_test,
+    verified_organizer,
+)
+from apps.events.models import Event
+from apps.events.tests.factories import EventFactory
+from apps.matches.models import Match, MatchFormat, MatchStatus
+from apps.matches.results_files import process_results_file
+from apps.matches.services import record_match
+from apps.matches.tests.factories import void_for_test
+from apps.matches.tests.results_file_builders import row, upload
+from apps.matches.workflow import dispute_match
+from apps.players.models import Player
+from apps.players.tests.factories import PlayerFactory
+
+pytestmark = pytest.mark.django_db
+
+PLAYED_ON = date(2026, 6, 1)
+GAMES = ((11, 7), (11, 9))
+REASON = "Made-up reason for a test."
+UNKNOWN_EVENT = "E-0000-0000-0000"
+
+
+def signed_in(account: Any) -> Client:
+    client = Client()
+    client.force_login(account)
+    return client
+
+
+def _member(
+    event: Event,
+    account: User | None = None,
+    *,
+    role: str = MemberRole.ADMIN,
+    **kwargs: Any,
+) -> User:
+    member: User = account or UserFactory.create()
+    OrganizerMemberFactory.create(
+        organizer=event.organizer, account=member, role=role, **kwargs
+    )
+    return member
+
+
+def _record(event: Event, players: list[Player], played_on: date = PLAYED_ON) -> Match:
+    return record_match(
+        format=MatchFormat.DOUBLES,
+        team_a=players[:2],
+        team_b=players[2:],
+        games=GAMES,
+        played_on=played_on,
+        submitted_by_user=_member(event),
+        event=event,
+    ).match
+
+
+def _status(match: Match) -> str:
+    return Match.objects.get(pk=match.pk).status
+
+
+def _body(players: list[Player], **overrides: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "format": "doubles",
+        "team_a": [p.public_code for p in players[:2]],
+        "team_b": [p.public_code for p in players[2:]],
+        "games": [{"team_a": 11, "team_b": 3}, {"team_a": 11, "team_b": 5}],
+        "played_on": PLAYED_ON.isoformat(),
+    }
+    body.update(overrides)
+    return body
+
+
+def _list(client: Client, event: Event | str) -> Any:
+    code = event if isinstance(event, str) else event.public_code
+    return client.get(f"/api/v1/organizer/events/{code}/matches")
+
+
+def _add(client: Client, event: Event, body: dict[str, Any]) -> Any:
+    return client.post(
+        f"/api/v1/organizer/events/{event.public_code}/matches",
+        body,
+        content_type="application/json",
+    )
+
+
+def _correct(client: Client, match: Match, body: dict[str, Any]) -> Any:
+    return client.post(
+        f"/api/v1/organizer/matches/{match.public_code}/correction",
+        body,
+        content_type="application/json",
+    )
+
+
+def _void(client: Client, match: Match, reason: Any = REASON) -> Any:
+    body = {} if reason is None else {"reason": reason}
+    return client.post(
+        f"/api/v1/organizer/matches/{match.public_code}/void",
+        body,
+        content_type="application/json",
+    )
+
+
+def _unverify(event: Event) -> None:
+    verifier = event.organizer.verified_by
+    assert verifier is not None
+    unverify_organizer(event.organizer, actor=verifier)
+
+
+def _windowed(days_after_end: int) -> Event:
+    """An Event that ended ``days_after_end`` days before today (UTC)."""
+    end = timezone.now().date() - timedelta(days=days_after_end)
+    made: Event = EventFactory.create(
+        organizer=verified_organizer(),
+        start_date=end - timedelta(days=2),
+        end_date=end,
+    )
+    return made
+
+
+# List.
+
+
+@pytest.mark.parametrize("role", [MemberRole.ADMIN, MemberRole.MATCH_MANAGER])
+def test_a_member_lists_every_match_of_the_event_newest_first(
+    event: Event, players: list[Player], role: str
+) -> None:
+    older = _record(event, players, PLAYED_ON - timedelta(days=1))
+    voided = void_for_test(_record(event, players))
+    other_event: Event = EventFactory.create(organizer=event.organizer)
+    _record(other_event, [PlayerFactory.create() for _ in range(4)])
+
+    response = _list(signed_in(_member(event, role=role)), event)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 2
+    assert [item["code"] for item in body["items"]] == [
+        voided.public_code,
+        older.public_code,
+    ]
+    assert body["items"][0]["status"] == MatchStatus.VOIDED
+    assert body["items"][0]["results_file"] is None
+
+
+def test_the_list_names_a_match_s_results_file(event: Event) -> None:
+    member = _member(event)
+    me, other = PlayerFactory.create(), PlayerFactory.create()
+    results_file = upload(member, event, [row(me, other, 5)])
+    process_results_file(results_file.pk)
+
+    response = _list(signed_in(member), event)
+
+    [item] = response.json()["items"]
+    assert item["results_file"] == results_file.public_code
+
+
+def test_a_member_in_trial_may_list(players: list[Player]) -> None:
+    trial_event: Event = EventFactory.create(organizer=verified_organizer(trial=True))
+    _record(trial_event, players)
+
+    response = _list(signed_in(_member(trial_event)), trial_event)
+
+    assert response.status_code == 200
+    assert response.json()["count"] == 1
+
+
+def test_the_list_takes_a_fixed_number_of_queries(
+    event: Event, django_assert_max_num_queries: Any
+) -> None:
+    member = _member(event)
+    client = signed_in(member)
+    _record(event, [PlayerFactory.create() for _ in range(4)])
+    _list(client, event)
+    with django_assert_max_num_queries(40) as one:
+        _list(client, event)
+    for _ in range(4):
+        _record(event, [PlayerFactory.create() for _ in range(4)])
+
+    with django_assert_max_num_queries(len(one.captured_queries)):
+        response = _list(client, event)
+
+    assert response.json()["count"] == 5
+
+
+def _moderator() -> User:
+    account: User = UserFactory.create(mfa=True)
+    account.user_permissions.add(
+        Permission.objects.get(
+            content_type__app_label="matches", codename="moderate_match"
+        )
+    )
+    return account
+
+
+def _refused_list_actors(event: Event) -> list[User]:
+    other: Event = EventFactory.create(organizer=verified_organizer())
+    return [
+        UserFactory.create(),
+        _member(event, mfa=False),
+        _member(event, hold_ends_at=timezone.now() + timedelta(hours=1)),
+        _member(other),
+        _moderator(),
+    ]
+
+
+def test_anyone_else_gets_404_on_the_list(event: Event, players: list[Player]) -> None:
+    _record(event, players)
+    for account in _refused_list_actors(event):
+        assert _list(signed_in(account), event).status_code == 404
+    assert _list(signed_in(_member(event)), UNKNOWN_EVENT).status_code == 404
+
+
+def test_an_unverified_organizer_s_member_gets_404(
+    event: Event, players: list[Player]
+) -> None:
+    member = _member(event)
+    _record(event, players)
+    _unverify(event)
+
+    assert _list(signed_in(member), event).status_code == 404
+
+
+# Add.
+
+
+@pytest.mark.parametrize("role", [MemberRole.ADMIN, MemberRole.MATCH_MANAGER])
+def test_a_member_adds_a_confirmed_match(
+    event: Event, players: list[Player], role: str
+) -> None:
+    member = _member(event, role=role)
+
+    response = _add(signed_in(member), event, _body(players))
+
+    assert response.status_code == 201, response.json()
+    match = Match.objects.get(public_code=response.json()["code"])
+    assert match.status == MatchStatus.CONFIRMED
+    assert match.event_id == event.pk
+    assert match.submitted_by_user_id == member.pk
+
+
+def test_the_same_match_again_is_a_duplicate(
+    event: Event, players: list[Player]
+) -> None:
+    client = signed_in(_member(event))
+    assert _add(client, event, _body(players)).status_code == 201
+
+    response = _add(client, event, _body(players))
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "duplicate_match"
+
+
+def test_adding_the_exact_pending_match_confirms_it_with_200(
+    event: Event, players: list[Player]
+) -> None:
+    from apps.matches.tests.factories import raw_update
+
+    pending = _record(event, players)
+    raw_update(pending, status=MatchStatus.PENDING)
+    body = _body(
+        players,
+        games=[{"team_a": 11, "team_b": 7}, {"team_a": 11, "team_b": 9}],
+    )
+
+    response = _add(signed_in(_member(event)), event, body)
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["code"] == pending.public_code
+    assert _status(pending) == MatchStatus.CONFIRMED
+
+
+def test_a_member_who_plays_may_not_add(event: Event, players: list[Player]) -> None:
+    response = _add(
+        signed_in(_member(event, players[3].account)), event, _body(players)
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "forbidden"
+    assert not Match.objects.exists()
+
+
+def test_a_bad_body_is_422_under_body(event: Event, players: list[Player]) -> None:
+    response = _add(
+        signed_in(_member(event)),
+        event,
+        _body(players, games=[{"team_a": 11, "team_b": 10}]),
+    )
+
+    assert response.status_code == 422
+    assert all(
+        error["field"].startswith("body.") for error in response.json()["errors"]
+    )
+
+
+def test_an_organizer_in_trial_may_not_add(players: list[Player]) -> None:
+    trial_event: Event = EventFactory.create(organizer=verified_organizer(trial=True))
+
+    response = _add(signed_in(_member(trial_event)), trial_event, _body(players))
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "organizer_trial"
+    assert not Match.objects.exists()
+
+
+@pytest.mark.parametrize(("days", "allowed"), [(30, True), (31, False)])
+def test_adding_closes_30_days_after_the_event(
+    players: list[Player], days: int, allowed: bool
+) -> None:
+    event = _windowed(days)
+
+    response = _add(
+        signed_in(_member(event)),
+        event,
+        _body(players, played_on=event.end_date.isoformat()),
+    )
+
+    if allowed:
+        assert response.status_code == 201, response.json()
+    else:
+        assert response.status_code == 409
+        assert response.json()["code"] == "change_window_closed"
+        assert not Match.objects.exists()
+
+
+def test_anyone_else_gets_404_on_add(event: Event, players: list[Player]) -> None:
+    for account in _refused_list_actors(event):
+        assert _add(signed_in(account), event, _body(players)).status_code == 404
+    assert not Match.objects.exists()
+
+
+# Correct.
+
+
+@pytest.mark.parametrize("role", [MemberRole.ADMIN, MemberRole.MATCH_MANAGER])
+def test_a_member_corrects_a_confirmed_match(
+    event: Event, players: list[Player], role: str
+) -> None:
+    match = _record(event, players)
+    member = _member(event, role=role)
+
+    response = _correct(signed_in(member), match, _body(players, reason=REASON))
+
+    assert response.status_code == 200, response.json()
+    corrected = Match.objects.get(public_code=response.json()["code"])
+    assert corrected.corrects_id == match.pk
+    assert corrected.status == MatchStatus.CONFIRMED
+    assert corrected.game_target == match.game_target
+    assert _status(match) == MatchStatus.VOIDED
+    [edit] = AuditEvent.objects.filter(
+        action=AuditAction.MATCH_EDIT, target_object_id=str(match.pk)
+    )
+    assert edit.reason == REASON
+    assert edit.actor_user_id == member.pk
+
+
+def test_a_member_corrects_a_disputed_match(
+    event: Event, players: list[Player]
+) -> None:
+    match = dispute_match(_record(event, players), actor=players[0].account)
+
+    response = _correct(signed_in(_member(event)), match, _body(players, reason=REASON))
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["status"] == MatchStatus.CONFIRMED
+
+
+def test_a_correction_needs_a_reason(event: Event, players: list[Player]) -> None:
+    match = _record(event, players)
+    client = signed_in(_member(event))
+
+    assert _correct(client, match, _body(players)).status_code == 422
+    assert _correct(client, match, _body(players, reason="  ")).status_code == 422
+    assert _status(match) == MatchStatus.CONFIRMED
+
+
+def test_a_voided_match_gets_409_conflict(event: Event, players: list[Player]) -> None:
+    match = void_for_test(_record(event, players))
+    client = signed_in(_member(event))
+
+    corrected = _correct(client, match, _body(players, reason=REASON))
+    voided = _void(client, match)
+
+    for response in (corrected, voided):
+        assert response.status_code == 409
+        assert response.json()["code"] == "conflict"
+
+
+def test_a_member_who_plays_may_not_correct(
+    event: Event, players: list[Player]
+) -> None:
+    match = _record(event, players)
+
+    response = _correct(
+        signed_in(_member(event, players[0].account)),
+        match,
+        _body(players, reason=REASON),
+    )
+
+    assert response.status_code == 404
+    assert _status(match) == MatchStatus.CONFIRMED
+
+
+def test_a_member_who_joins_the_new_teams_may_not_correct(
+    event: Event, players: list[Player]
+) -> None:
+    match = _record(event, players)
+    newcomer = PlayerFactory.create()
+    body = _body(players, reason=REASON)
+    body["team_b"] = [players[2].public_code, newcomer.public_code]
+
+    response = _correct(signed_in(_member(event, newcomer.account)), match, body)
+
+    assert response.status_code == 404
+    assert _status(match) == MatchStatus.CONFIRMED
+
+
+def test_a_trial_match_gets_409_after_the_trial(players: list[Player]) -> None:
+    organizer = verified_organizer(trial=True)
+    trial_event: Event = EventFactory.create(organizer=organizer)
+    match = _record(trial_event, players)
+    end_trial_for_test(organizer)
+    client = signed_in(_member(trial_event))
+
+    corrected = _correct(client, match, _body(players, reason=REASON))
+    voided = _void(client, match)
+
+    for response in (corrected, voided):
+        assert response.status_code == 409
+        assert response.json()["code"] == "organizer_trial"
+    assert _status(match) == MatchStatus.PENDING
+
+
+@pytest.mark.parametrize(("days", "allowed"), [(30, True), (31, False)])
+def test_changes_close_30_days_after_the_event(
+    players: list[Player], days: int, allowed: bool
+) -> None:
+    event = _windowed(days)
+    first = _record(event, players, event.end_date)
+    second = _record(event, [PlayerFactory.create() for _ in range(4)], event.end_date)
+    client = signed_in(_member(event))
+
+    corrected = _correct(
+        client,
+        first,
+        _body(players, reason=REASON, played_on=event.end_date.isoformat()),
+    )
+    voided = _void(client, second)
+
+    for response in (corrected, voided):
+        if allowed:
+            assert response.status_code == 200, response.json()
+        else:
+            assert response.status_code == 409
+            assert response.json()["code"] == "change_window_closed"
+    expected = MatchStatus.VOIDED if allowed else MatchStatus.CONFIRMED
+    assert _status(first) == expected
+    assert _status(second) == expected
+
+
+def _refused_change_actors(event: Event) -> list[User]:
+    return _refused_list_actors(event)
+
+
+def test_anyone_else_gets_404_on_correct_and_void(
+    event: Event, players: list[Player]
+) -> None:
+    match = _record(event, players)
+    actors = _refused_change_actors(event)
+    written = AuditEvent.objects.count()
+    for account in actors:
+        client = signed_in(account)
+        assert _correct(client, match, _body(players, reason=REASON)).status_code == (
+            404
+        )
+        assert _void(client, match).status_code == 404
+    assert _status(match) == MatchStatus.CONFIRMED
+    assert AuditEvent.objects.count() == written
+
+
+def test_an_unverified_organizer_s_member_may_not_change(
+    event: Event, players: list[Player]
+) -> None:
+    match = _record(event, players)
+    client = signed_in(_member(event))
+    _unverify(event)
+
+    assert _correct(client, match, _body(players, reason=REASON)).status_code == 404
+    assert _void(client, match).status_code == 404
+    assert _status(match) == MatchStatus.CONFIRMED
+
+
+def test_a_match_with_no_event_gets_404(event: Event, pending: Match) -> None:
+    client = signed_in(_member(event))
+
+    assert _void(client, pending).status_code == 404
+
+
+def test_an_unknown_match_gets_404(event: Event) -> None:
+    response = signed_in(_member(event)).post(
+        "/api/v1/organizer/matches/M-0000-0000-0000/void",
+        {"reason": REASON},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 404
+
+
+# Void.
+
+
+@pytest.mark.parametrize("role", [MemberRole.ADMIN, MemberRole.MATCH_MANAGER])
+def test_a_member_voids_a_match(event: Event, players: list[Player], role: str) -> None:
+    match = _record(event, players)
+    member = _member(event, role=role)
+
+    response = _void(signed_in(member), match)
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["status"] == MatchStatus.VOIDED
+    [voided] = AuditEvent.objects.filter(
+        action=AuditAction.MATCH_VOID, target_object_id=str(match.pk)
+    )
+    assert voided.reason == REASON
+    assert voided.actor_user_id == member.pk
+
+
+def test_a_member_voids_a_disputed_match(event: Event, players: list[Player]) -> None:
+    match = dispute_match(_record(event, players), actor=players[0].account)
+
+    response = _void(signed_in(_member(event)), match)
+
+    assert response.status_code == 200, response.json()
+    assert (
+        AuditEvent.objects.filter(
+            action=AuditAction.DISPUTE_OUTCOME, target_object_id=str(match.pk)
+        ).count()
+        == 1
+    )
+
+
+def test_a_void_needs_a_reason(event: Event, players: list[Player]) -> None:
+    match = _record(event, players)
+    client = signed_in(_member(event))
+
+    assert _void(client, match, reason=None).status_code == 422
+    assert _void(client, match, reason=" ").status_code == 422
+    assert _void(client, match, reason="x" * 1001).status_code == 422
+    assert _status(match) == MatchStatus.CONFIRMED
+
+
+def test_a_member_who_plays_may_not_void(event: Event, players: list[Player]) -> None:
+    match = _record(event, players)
+
+    response = _void(signed_in(_member(event, players[2].account)), match)
+
+    assert response.status_code == 404
+    assert _status(match) == MatchStatus.CONFIRMED
+
+
+def test_a_correction_s_players_get_the_recorded_notice(
+    event: Event,
+    players: list[Player],
+    django_capture_on_commit_callbacks: Any,
+) -> None:
+    match = _record(event, players)
+    client = signed_in(_member(event))
+    mail.outbox.clear()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        response = _correct(client, match, _body(players, reason=REASON))
+
+    assert response.status_code == 200, response.json()
+    recorded = [
+        message.to[0]
+        for message in mail.outbox
+        if message.subject == "A match you played in was recorded on OPEN"
+    ]
+    assert sorted(recorded) == sorted(p.account.email for p in players)
