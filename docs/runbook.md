@@ -101,6 +101,14 @@ What a failed Deploy run means depends on where it failed (README, [Releases and
 
 To roll back, run Deploy by hand from the earlier tag. It runs that tag's own workflow and rebuilds the PWA from the current frontend `main`. A release waiting for approval holds the deploy group and the rollback would wait behind it: reject it first. Migrations are not undone. Roll back only to a release that reads `DATABASE_POOLED` (the first tag with #103, or later). An older release ignores it, so once the live spec has no app-level `DIRECT_DATABASE_URL`, web, worker, and beat would run unpooled through the transaction pool, with no startup error. If a rollback past it cannot be avoided, first put `DIRECT_DATABASE_URL` back at app level, which hands the owner's credentials to web, worker, and beat again (ADR 0087), and remove it from app level again after rolling forward.
 
+### A bulk void stopped partway
+
+A moderator's bulk void runs in the background (ADR 0125). The match's admin page lists its run under "Bulk void runs". Its parts take about a minute each and queue the next one, and the `sweep-bulk-void-runs` beat entry queues again any run with no progress for 15 minutes, so a run that stopped (a worker restart, a time limit, a broker error) finishes on its own within about 15 minutes. The matches it voided stay voided, and the run keeps its progress and counts.
+
+A run that still shows "queued or running" after that keeps failing. Look in the worker's runtime logs for "Bulk void run N failed" or "Bulk void run N could not be queued", with the run's number and the error class, and check that the worker and beat are running and the worker reads the `default` queue. Once the cause is fixed, the next sweep finishes the run. To queue it at once, run this from a console on the `worker` component, with the run's number for `N`:
+
+`python manage.py shell -c "from apps.matches.tasks import run_bulk_void; run_bulk_void.delay(N)"`
+
 ### Common causes
 
 - Readiness fails on `database`: the managed Postgres cluster or its pool (`open-pool`) is down or full. Check the cluster in the DigitalOcean console.

@@ -1436,6 +1436,13 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute="*/15"),
         "options": {"expire_seconds": 900},
     },
+    # Queues again a moderator bulk void run that stalled (#542, ADR 0125).
+    # A run missed for 15 minutes is dropped.
+    "sweep-bulk-void-runs": {
+        "task": "apps.matches.tasks.sweep_bulk_void_runs",
+        "schedule": crontab(minute="*/15"),
+        "options": {"expire_seconds": 900},
+    },
     # Deletes expired sessions and the user session rows (IP address and
     # user agent) of sessions that ended or expired (#100). A run missed
     # for 15 minutes is dropped.

@@ -1540,3 +1540,106 @@ class ResultsFile(_LinkMessagesModel, _CleanedTextModel):
     def __str__(self) -> str:
         # The OPEN Code only, never the uploader or the file.
         return self.public_code
+
+
+class BulkVoidScope(models.TextChoices):
+    """What a moderator's bulk void reaches (ADR 0032)."""
+
+    BATCH = "batch", "Upload batch"
+    SUBMITTER = "submitter", "Submitter since a date"
+
+
+class BulkVoidRun(models.Model):
+    """One moderator bulk void, run in the background (#542, ADR 0125).
+
+    The match admin creates the run when the moderator confirms, and the
+    ``run_bulk_void`` task reads it by row id, so only the id passes
+    through the broker. The scope is fixed when the run is created:
+    ``submission_batch``, or one submitter (``submitted_by_user`` or
+    ``submitted_by_application``) with ``recorded_since``, and only
+    matches with a row id up to ``last_match_id`` (the largest in scope
+    then), so matches recorded later are left for a later run.
+
+    ``done_through_match_id`` and the three counts are the run's progress,
+    saved in the same transaction as each match's void, under the run's
+    row lock, so a run that stopped partway resumes where it stopped with
+    exact counts. ``progressed_at`` is when it last did a match (or was
+    queued again by the sweep), so the sweep finds a run that stalled.
+    ``notice_batch_ids`` holds the batches whose Results Files the run
+    failed, whose recorded match notices are sent once it finishes.
+    ``finished_at`` is set, with the run's one ``match.bulk_void`` Audit
+    Event, when it finishes. The row is not part of the ledger: only the
+    progress fields change. ``__str__`` names no submitter or requester.
+    """
+
+    scope = models.CharField(max_length=16, choices=BulkVoidScope.choices)
+    submission_batch = models.ForeignKey(
+        SubmissionBatch,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
+    submitted_by_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
+    submitted_by_application = models.ForeignKey(
+        settings.OAUTH2_PROVIDER_APPLICATION_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
+    recorded_since = models.DateField(null=True, blank=True)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    reason = models.TextField()
+    last_match_id = models.PositiveBigIntegerField(default=0)
+    done_through_match_id = models.PositiveBigIntegerField(default=0)
+    voided = models.PositiveIntegerField(default=0)
+    skipped = models.PositiveIntegerField(default=0)
+    refused = models.PositiveIntegerField(default=0)
+    notice_batch_ids = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    progressed_at = models.DateTimeField(default=timezone.now)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=(
+                    Q(scope=BulkVoidScope.BATCH)
+                    & Q(submission_batch__isnull=False)
+                    & Q(submitted_by_user__isnull=True)
+                    & Q(submitted_by_application__isnull=True)
+                    & Q(recorded_since__isnull=True)
+                )
+                | (
+                    Q(scope=BulkVoidScope.SUBMITTER)
+                    & Q(submission_batch__isnull=True)
+                    & Q(recorded_since__isnull=False)
+                    & (
+                        (
+                            Q(submitted_by_user__isnull=False)
+                            & Q(submitted_by_application__isnull=True)
+                        )
+                        | (
+                            Q(submitted_by_user__isnull=True)
+                            & Q(submitted_by_application__isnull=False)
+                        )
+                    )
+                ),
+                name="matches_bulkvoidrun_scope_fits_target",
+                violation_error_message="A bulk void run names exactly its scope.",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # Never the submitter or the requester: an Account's __str__ is its
+        # email.
+        return f"Bulk void run {self.pk}"

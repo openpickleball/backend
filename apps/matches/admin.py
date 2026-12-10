@@ -12,10 +12,10 @@ Moderators
 ``apps.matches.workflow``:
 
 - void upload batch: for one selected match, voids every match of its
-  Submission Batch (``void_submission_batch``).
+  Submission Batch (``start_submission_batch_void``, then the task).
 - void submitter since: for one selected match, voids every match its
   submitter recorded on or after the day (UTC) the selected match was
-  recorded (``void_submitter_matches``).
+  recorded (``start_submitter_void``, then the task).
 
 - release upload batch: for one selected trial match (#371, ADR 0064),
   confirms every pending trial match of its Submission Batch
@@ -26,7 +26,10 @@ Moderators
   (``release_organizer_matches``).
 
 Each first shows a confirmation page with how many matches the run would
-change, and changes nothing until the moderator confirms. Each needs a typed reason (``ReasonActionForm``),
+change, and changes nothing until the moderator confirms. A confirmed bulk
+void is stored as a ``BulkVoidRun`` and runs in the background
+(``apps.matches.tasks.run_bulk_void``, #542, ADR 0125); the match's detail
+page lists the runs for its batch and its submitter, with their counts. Each needs a typed reason (``ReasonActionForm``),
 which goes into its Audit Events. A match whose correction chain holds
 the moderator's own Player is counted as refused, and so is, for a void,
 a match an open flag links to such a match (#326), and, for a release, a
@@ -50,6 +53,8 @@ from apps.audit.admin_actions import (
 from apps.audit.admin_audit import audited_by_service
 from apps.matches.models import (
     SIGNAL_FLAG_REASONS,
+    BulkVoidRun,
+    BulkVoidScope,
     FlagReason,
     Match,
     MatchFlag,
@@ -58,17 +63,17 @@ from apps.matches.models import (
     Team,
 )
 from apps.matches.permissions import MatchActionDenied, is_moderator
+from apps.matches.tasks import queue_bulk_void
 from apps.matches.workflow import (
     BulkReleaseResult,
-    BulkVoidResult,
     release_organizer_matches,
     release_submission_batch,
+    start_submission_batch_void,
+    start_submitter_void,
     submission_batch_matches,
     submitter_matches,
     trial_batch_matches,
     trial_organizer_matches,
-    void_submission_batch,
-    void_submitter_matches,
 )
 
 BLANK_REASON = "Give a reason for this action."
@@ -202,6 +207,7 @@ class MatchAdmin(admin.ModelAdmin[Match]):
         "sequence",
         "submission_batch",
         "created_at",
+        "bulk_void_runs",
     )
     readonly_fields = fields
     inlines = (FlagsOnMatchInline, FlagsNamingMatchInline)
@@ -358,36 +364,72 @@ class MatchAdmin(admin.ModelAdmin[Match]):
             }
             return TemplateResponse(request, BULK_CONFIRMATION, context)
         try:
-            result = self._run_bulk(request, match, scope, reason)
+            run = self._start_bulk(request, match, scope, reason)
         except MatchActionDenied:
             self.message_user(
                 request, MatchActionDenied.message, level=messages.WARNING
             )
             return None
+        queue_bulk_void(run)
         self.message_user(
             request,
-            f"{result.voided} match(es) voided, {result.skipped} already voided, "
-            f"{result.refused} refused.",
+            f"{run} is queued and runs in the background. Its progress and "
+            f'result show under "Bulk void runs" on match {match.public_code}\'s '
+            "page.",
         )
         return None
 
     @staticmethod
-    def _run_bulk(
+    def _start_bulk(
         request: HttpRequest, match: Match, scope: str, reason: str
-    ) -> BulkVoidResult:
+    ) -> BulkVoidRun:
+        """Check the bulk void and store its run, which a task then runs
+        (#542, ADR 0125)."""
         if scope == "batch":
             assert match.submission_batch is not None
-            return void_submission_batch(
+            return start_submission_batch_void(
                 match.submission_batch, actor=request.user, reason=reason
             )
         submitter = match.submitted_by_user or match.submitted_by_application
         assert submitter is not None
-        return void_submitter_matches(
+        return start_submitter_void(
             submitter,
             recorded_since=match.created_at.astimezone(UTC).date(),
             actor=request.user,
             reason=reason,
         )
+
+    @admin.display(description="Bulk void runs")
+    def bulk_void_runs(self, match: Match) -> str:
+        """The bulk void runs whose scope names this match's batch or its
+        submitter, newest first, with their state and counts (#542). Row
+        ids, dates, and counts only, never a name, an email, or a reason.
+        """
+        reach = Q(pk__in=[])
+        if match.submission_batch_id is not None:
+            reach |= Q(submission_batch_id=match.submission_batch_id)
+        if match.submitted_by_user_id is not None:
+            reach |= Q(submitted_by_user_id=match.submitted_by_user_id)
+        if match.submitted_by_application_id is not None:
+            reach |= Q(submitted_by_application_id=match.submitted_by_application_id)
+        runs = BulkVoidRun.objects.filter(reach).order_by("-pk")[:20]
+        lines = []
+        for run in runs:
+            if run.scope == BulkVoidScope.BATCH:
+                what = "upload batch"
+            else:
+                assert run.recorded_since is not None
+                what = f"submitter since {run.recorded_since.isoformat()} (UTC)"
+            state = (
+                f"finished {run.finished_at:%Y-%m-%d %H:%M} UTC"
+                if run.finished_at is not None
+                else "queued or running"
+            )
+            lines.append(
+                f"{run}, {what}, {state}: {run.voided} voided, "
+                f"{run.skipped} already voided, {run.refused} refused"
+            )
+        return "; ".join(lines) or "-"
 
     # The bulk release services record their own events, and must never
     # run inside an outer transaction (#371).

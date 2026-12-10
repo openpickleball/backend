@@ -106,7 +106,7 @@ def test_another_value_error_in_a_bulk_void_is_not_hidden(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     match = _event_match(players, UserFactory.create())
-    monkeypatch.setattr(matches_admin, "void_submitter_matches", _raise_other)
+    monkeypatch.setattr(matches_admin, "start_submitter_void", _raise_other)
 
     with pytest.raises(ValueError, match="other"):
         moderator_client.post(

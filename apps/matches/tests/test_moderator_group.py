@@ -36,7 +36,11 @@ from apps.matches.services import record_match
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [
+    pytest.mark.django_db,
+    # The confirm POST queues the bulk void task on commit (#542).
+    pytest.mark.usefixtures("commit_after_each_request"),
+]
 
 REASON = "Made-up moderator reason."
 PLAYED_ON = date(2026, 4, 11)
