@@ -6,6 +6,7 @@
 - See also: [ADR 0077](0077-leaving-rankings.md) (leaving rankings, #322), which ships with this record.
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: rankings no longer read `rating_visibility`; `ranking_visibility` keeps players aged 13 to 17 out instead)
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: rankings exist only for `singles` and `doubles`; `mixed_doubles`, `doubles_men`, and `doubles_women` rankings are removed, and a request for one is a 422)
+- Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: partner sharing no longer excludes players aged 13 to 17; a partner ranking still needs its own decision)
 
 This record answers issue #259. It was drafted with options and a recommendation for each decision. The project owner accepted it on 2026-11-30 with every recommendation (the decision comment on #259). Each decision below keeps its options and tradeoffs, and "Decisions on the open questions" at the end lists the answers. Issue #322 (leaving rankings, ADR 0077) builds on it.
 

@@ -11,8 +11,8 @@ records still need ``stats_visibility``, and no longer read
 ``rating_visibility``; a player aged 13 to 17 stays out of every ranking
 through ``ranking_visibility``, which they cannot widen before 18. Player
 search shows another player's singles and doubles ratings with no setting
-read. Partner reads do not change: a player aged 13 to 17 is still
-answered like an unknown player. Signed-out requests still get 401.
+read. Partner reads show a player aged 13 to 17 like an adult (ADR
+0123). Signed-out requests still get 401.
 Made-up data only.
 """
 

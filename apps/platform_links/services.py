@@ -627,9 +627,10 @@ def players_for_platform_player_ids(
     application, or a confirmed ``organizer_confirmed`` link of this
     application made by this Organizer and not superseded, to a Player
     whose Account is active; the player's own link wins. An ID with no
-    such link is left out. Each Player comes with its Account loaded. It does not check that the Organizer acts for the
-    application or apply the partner sharing rule: the caller does both
-    (#83). No IDs runs no query.
+    such link is left out. Each Player comes with its Account loaded. It
+    does not check that the Organizer acts for the application or apply
+    the partner sharing rule: the caller does both (#83). No IDs runs no
+    query.
     """
     if not platform_player_ids:
         return {}

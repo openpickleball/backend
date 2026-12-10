@@ -6,6 +6,7 @@
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: the rating means in stats count every partner and opponent whose Account is active, shown to another Account under `stats_visibility` alone; a history item's match code no longer depends on any history or rating setting)
 - Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: `view_as=signed_in` on the stats and the rating history shows a player their own as another signed-in Account sees them)
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: the category entries of the ratings and stats are category stats, not official OPEN ratings)
+- Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: partner sharing no longer excludes players aged 13 to 17; partner sharing of stats still needs its own decision)
 
 This answers issue #359.
 

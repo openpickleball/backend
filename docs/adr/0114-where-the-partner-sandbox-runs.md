@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-06
+- Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: the seeded player aged 15 is shared like an adult, and no seeded adult has private stored rating sharing; `found: false` comes from an unlinked platform player ID)
 
 This answers the decision issue #74 asks for, and records the owner's decisions of 2026-12-06 in that issue: the sandbox runs locally for now, and a hosted sandbox is the planned upgrade.
 

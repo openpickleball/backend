@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-10
-- Amends: [ADR 0009](0009-personal-data.md) ("Players aged 13 to 17" and its Consequences), [ADR 0083](0083-interim-platform-player-links.md), [ADR 0085](0085-partner-match-submission-and-reads.md), [ADR 0086](0086-partner-rating-reads.md), [ADR 0091](0091-partner-bulk-match-submission.md), [ADR 0092](0092-partner-bulk-check.md), [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md), [ADR 0109](0109-rating-percentiles.md), [ADR 0115](0115-log-in-with-open.md), and [ADR 0116](0116-remembered-link-consent.md)
+- Amends: [ADR 0009](0009-personal-data.md) ("Players aged 13 to 17" and its Consequences), [ADR 0002](0002-player-identity.md), [ADR 0071](0071-player-profile-pictures.md), [ADR 0073](0073-player-stats-and-the-match-behind-each-rating-change.md), [ADR 0074](0074-player-rankings.md), [ADR 0075](0075-in-app-notifications-and-web-push.md), [ADR 0077](0077-leaving-rankings.md), [ADR 0078](0078-partner-records-and-head-to-head.md), [ADR 0083](0083-interim-platform-player-links.md), [ADR 0085](0085-partner-match-submission-and-reads.md), [ADR 0086](0086-partner-rating-reads.md), [ADR 0091](0091-partner-bulk-match-submission.md), [ADR 0092](0092-partner-bulk-check.md), [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md), [ADR 0109](0109-rating-percentiles.md), [ADR 0114](0114-where-the-partner-sandbox-runs.md), [ADR 0115](0115-log-in-with-open.md), and [ADR 0116](0116-remembered-link-consent.md)
 
 This answers issue #535.
 

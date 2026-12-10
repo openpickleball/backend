@@ -98,8 +98,10 @@ class PartnerApplicationRegisterIn(Schema):
       application is a platform, which acts only for Organizers that
       grant it, and needs two moderators to approve it.
     - ``sharing_rules_accepted``: must be ``true``: you accept OPEN's
-      partner sharing rules (OPEN shares only OPEN Codes and ratings,
-      never a player whose data was removed).
+      partner sharing rules (OPEN never shares a player's name, birth
+      year and month, city or region, gender division, or picture, and
+      never a player whose data was removed or whose Account is
+      inactive).
     """
 
     model_config = ConfigDict(extra="forbid")
