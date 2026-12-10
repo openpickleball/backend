@@ -628,7 +628,9 @@ def resolve_dispute(
 
     With ``as_organizer=True`` (``void_match``'s Organizer path, #566)
     ``permissions.manages_event_matches`` must also hold, first and again
-    under the locks.
+    under the locks. A voided outcome for an Account, on either path,
+    sends the void notice after commit to each participant whose Account
+    is active (#566); a partner application's sends none.
     """
     _saved(match)
     if not settles_dispute(actor, match) or (
@@ -677,6 +679,10 @@ def resolve_dispute(
         )
         if locked.status == MatchStatus.CONFIRMED:
             match_confirmed.send(sender=Match, match=locked)
+        elif not isinstance(actor, get_application_model()):
+            # A member voided it: each active player is told after commit
+            # (#566). A partner application's void is unchanged.
+            schedule_void_notice(locked)
         _send_count_changes(linked)
         return locked
 
@@ -802,16 +808,14 @@ def void_match(
             raise MatchStateError
         if not reason.strip():
             raise ReasonRequired
-        resolved = resolve_dispute(
+        # resolve_dispute sends the void notice for a member's void.
+        return resolve_dispute(
             match,
             actor=actor,
             outcome=MatchStatus.VOIDED,
             reason=reason,
             as_organizer=as_organizer,
         )
-        if as_organizer:
-            schedule_void_notice(resolved)
-        return resolved
     _check_reason(as_organizer, reason)
     event_id: int | None = (
         Match.objects.filter(pk=match.pk).values_list("event_id", flat=True).get()
