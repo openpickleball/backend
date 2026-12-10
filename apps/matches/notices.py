@@ -68,6 +68,17 @@ confirms it, so its players get the match confirmation request
 Recipients are the players ``permissions.participant_player`` allows to
 dispute the match: each participant whose Account is active.
 
+Void notices (#566, ADR 0126): when a member of the Event's verified
+Organizer voids a match (``workflow.void_match`` with ``as_organizer=True``,
+or ``resolve_dispute`` with outcome voided by an Account), the service
+calls ``schedule_void_notice`` in the void's transaction. The callback
+reads the match again, sends nothing unless it is voided, and queues one
+email (``render_void_notice``) and one ``match_voided`` notification to
+each participant whose Account is active. A member's correction
+(``edit_match`` with ``as_organizer=True``, or one settling a dispute)
+sends it only to the old match's players the correction dropped. A
+partner application's void or correction sends none.
+
 In-app notifications (#369, ADR 0075): each recipient whose email is
 queued also gets one notification per match the email lists
 (``apps.notifications.services.notify``), with the kind of the notice,
@@ -83,7 +94,7 @@ failed notice never drops the others.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -105,10 +116,12 @@ from apps.matches.emails import (
     HOLD_NOTICE,
     RECORDED_NOTICE,
     TEMPLATE_PREFIX,
+    VOID_NOTICE,
     render_confirmation_request,
     render_dispute_notice,
     render_hold_notice,
     render_recorded_notice,
+    render_void_notice,
 )
 from apps.matches.models import (
     FlagReason,
@@ -154,6 +167,16 @@ def schedule_trial_notice(match: Match) -> None:
     """Queue the confirmation request for the trial ``match``'s players
     once the transaction commits (#371)."""
     transaction.on_commit(partial(send_trial_notice, match.pk))
+
+
+def schedule_void_notice(
+    match: Match, *, player_ids: Collection[int] | None = None
+) -> None:
+    """Queue the void notice for ``match``'s players once the transaction
+    commits (#566): every participant, or only the Players in
+    ``player_ids`` (a correction's dropped players)."""
+    only = None if player_ids is None else sorted(player_ids)
+    transaction.on_commit(partial(send_void_notice, match.pk, player_ids=only))
 
 
 def schedule_release_notices(match_ids: list[int]) -> None:
@@ -325,6 +348,51 @@ def send_hold_notices(new_match_pk: int) -> int:
         raise
     except Exception as exc:
         return _failed(new_match_pk, exc)
+    finally:
+        notification_services.queue_push(made)
+
+
+def send_void_notice(
+    match_pk: int, *, player_ids: Collection[int] | None = None
+) -> int:
+    """Queue the void notice for match ``match_pk``'s players (#566), or
+    only those whose Player is in ``player_ids``. Returns how many.
+
+    Runs after the void committed, so it reads the match again and sends
+    nothing when it is gone or not voided. One notice per active Account.
+    """
+    # The broad catch is safe for the same reasons as in
+    # send_dispute_notices.
+    made: list[int] = []
+    try:
+        match = Match.objects.filter(pk=match_pk, status=MatchStatus.VOIDED).first()
+        if match is None:
+            return 0
+        seen: set[int] = set()
+        count = 0
+        for participant in _participants(match):
+            if player_ids is not None and participant.player_id not in player_ids:
+                continue
+            account = participant.player.account
+            if account.pk in seen or not account.is_active:
+                continue
+            seen.add(account.pk)
+            count += _queue_one(
+                match.pk,
+                VOID_NOTICE,
+                _notice(
+                    NotificationKind.MATCH_VOIDED,
+                    account,
+                    match,
+                    partial(render_void_notice, account, match, team=participant.team),
+                ),
+                made,
+            )
+        return count
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception as exc:
+        return _failed(match_pk, exc)
     finally:
         notification_services.queue_push(made)
 

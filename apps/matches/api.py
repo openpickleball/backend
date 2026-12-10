@@ -107,6 +107,25 @@ a worker processes, and reads its report (``get_results_file``). Anyone
 else, and an unknown Event or file, gets the same 404. Only the uploader
 reads a report.
 
+An Organizer's own match operations for its Event (#566) are on
+``organizer_router`` too. ``list_event_matches`` lists every match of the
+Event for a member ``can_manage_events`` allows, trial included, with
+each match's Results File. ``create_event_match`` records a match through
+``record_match`` for the Event, ``correct_event_match`` corrects one
+through ``workflow.edit_match(as_organizer=True)``, and
+``void_event_match`` voids one through ``workflow.void_match(as_organizer=
+True)``, each with a required reason but the add. The three changes apply
+``permissions.organizer_change_refusal``: a refused actor gets the
+unknown-code 404, an Organizer in its trial or a trial match the 409
+``organizer_trial``, and a change more than 30 days after the Event's end
+date the 409 ``change_window_closed``. The member's own Player on the
+added match is a 403. The services check the rule again under the locks.
+The add, the correction, and the void also need a recent two-factor step:
+each calls ``config.auth.require_step_up`` right after
+``request_account`` and before any lookup, as ``create_results_file``
+does, so an old step gets the 403 ``reauthentication_required`` for every
+well-formed code. The list does not.
+
 A Partner Application's match operations are on ``partner_router``,
 mounted at /api/v1/partner/ (#32), each with ``PartnerAuth`` and
 ``partner_throttle``. ``submit_partner_match`` (``matches:write``) takes
@@ -156,7 +175,7 @@ No rule reads payment status: every player may submit and confirm every
 match (hard rule 7).
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Annotated, cast
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -181,7 +200,11 @@ from apps.matches.models import (
     WinBy,
 )
 from apps.matches.my_matches import MyMatchOut, MyMatchPagination, my_match_out
-from apps.matches.pagination import HoldPagination, MatchHistoryPagination
+from apps.matches.pagination import (
+    EventMatchPagination,
+    HoldPagination,
+    MatchHistoryPagination,
+)
 from apps.matches.partner_reads import (
     EXTERNAL_ID_FILTER_ID_LENGTH,
     PARTNER_EXTERNAL_ID_FILTER_MAX,
@@ -204,23 +227,28 @@ from apps.matches.partner_submissions import (
 from apps.matches.permissions import (
     MatchActionDenied,
     MatchPermissionDenied,
+    OrganizerChangeRefusal,
     can_correct_as_player,
     can_manage_events,
     can_submit_for_event,
     corrects_as_player,
+    organizer_change_refusal,
     participant_player,
     settles_dispute,
 )
 from apps.matches.schemas import (
     DisputeCorrectionIn,
     DisputeResolutionIn,
+    EventMatchOut,
     HoldOut,
     MatchCorrectionIn,
     MatchCreateIn,
     MatchOut,
+    MatchVoidIn,
     ResultsFileOut,
     match_out,
     results_file_out,
+    with_event_match_details,
     with_match_details,
 )
 from apps.matches.services import MatchIssue, MatchValidationError, record_match
@@ -244,7 +272,7 @@ from apps.public_ids.codes import CodeType, normalize
 from apps.ratings.match_changes import viewer_rating_changes
 from config.api_errors import ErrorResponse, model_validation_error
 from config.auth import account_auth, require_step_up
-from config.conflicts import ConflictCode, conflict_responses
+from config.conflicts import Conflict, ConflictCode, conflict_responses
 from config.throttling import account_throttle, partner_throttle
 
 if TYPE_CHECKING:
@@ -627,6 +655,65 @@ def correct_match(
     return match_out(_loaded(corrected, account), account)
 
 
+def _organizer_correction(
+    match: Match,
+    account: "_User",
+    payload: DisputeCorrectionIn,
+    teams: dict[str, list[Player]],
+    *,
+    as_organizer: bool = False,
+) -> Match:
+    """Correct ``match`` through ``workflow.edit_match`` with the reason,
+    as its Event's Organizer, in its own transaction, and return the
+    correction.
+
+    Shared by ``correct_disputed_match`` and, with ``as_organizer``,
+    ``correct_event_match`` (#566). A scoring type, game target, win-by,
+    or score cap left out is the match's, not the default for a new
+    match; best_of is inferred as usual. The location, labels, and order
+    are the match's, and its time of play when the date is unchanged. A
+    refused actor gets the unknown-code 404; a validation issue is placed
+    in the body.
+    """
+    same_day = payload.played_on == match.played_on
+    try:
+        with transaction.atomic():
+            return workflow.edit_match(
+                match,
+                actor=account,
+                reason=payload.reason,
+                format=payload.format,
+                team_a=teams["team_a"],
+                team_b=teams["team_b"],
+                games=[(game.team_a, game.team_b) for game in payload.games],
+                played_on=payload.played_on,
+                best_of=payload.best_of,
+                game_target=(
+                    payload.game_target
+                    if payload.game_target is not None
+                    else match.game_target
+                ),
+                scoring_type=(
+                    payload.scoring_type
+                    if payload.scoring_type is not None
+                    else match.scoring_type
+                ),
+                win_by=payload.win_by if payload.win_by is not None else match.win_by,
+                score_cap=_kept_score_cap(payload, match),
+                played_at=match.played_at if same_day else None,
+                played_at_utc_offset=(match.played_at_utc_offset if same_day else None),
+                location=match.location,
+                event_label=match.event_label,
+                bracket_label=match.bracket_label,
+                sequence=match.sequence,
+                as_organizer=as_organizer,
+            )
+    except MatchActionDenied:
+        raise Http404 from None
+    except MatchValidationError as error:
+        raise _in_body(error) from None
+
+
 def _settled_match(request: HttpRequest, code: str) -> tuple["_User", Match]:
     """The signed-in Account and the match it settles a dispute on.
 
@@ -658,8 +745,11 @@ def resolve_match_dispute(
     the organizer's trial has ended and for a match not recorded during
     it. The reason is required and is kept in
     the match's audit log, which cannot be erased, so do not name a
-    player in it. A confirmed match counts again. A match that is not
-    disputed gets 409. Anyone else gets 404, as for an unknown code.
+    player in it. A confirmed match counts again. A voided match stops
+    counting, and each player whose account is active gets the void
+    notice: an email and an in-app notification, and a push where the
+    player turned it on. A match that is not disputed gets 409. Anyone
+    else gets 404, as for an unknown code.
     """
     account, match = _settled_match(request, code)
     try:
@@ -693,8 +783,11 @@ def correct_disputed_match(
     needs the consent of every Club the match names to your organizer;
     without it you get 404 as well. The disputed match is voided and the
     correction, given as for a new match, is created confirmed and returned.
-    A scoring type or game target left out is the disputed match's, and a
-    missing best-of is inferred from the games. Its location, labels, and
+    A player of the disputed match the correction leaves out, whose
+    account is active, gets the void notice: an email and an in-app
+    notification, and a push where the player turned it on. A scoring
+    type or game target left out is the disputed match's, and a missing
+    best-of is inferred from the games. Its location, labels, and
     order come from the disputed match. The reason is required and is kept
     in the match's audit log, which cannot be erased, so do not name a
     player in it. A match that is not disputed gets 409. Anyone else gets
@@ -707,48 +800,12 @@ def correct_disputed_match(
         raise Http404
     if match.status != MatchStatus.DISPUTED:
         raise workflow.MatchStateError
-    same_day = payload.played_on == match.played_on
     try:
-        with transaction.atomic():
-            corrected = workflow.edit_match(
-                match,
-                actor=account,
-                reason=payload.reason,
-                format=payload.format,
-                team_a=teams["team_a"],
-                team_b=teams["team_b"],
-                games=[(game.team_a, game.team_b) for game in payload.games],
-                played_on=payload.played_on,
-                best_of=payload.best_of,
-                # An omitted setting is the disputed match's, not the
-                # default for a new match. best_of is inferred as usual.
-                game_target=(
-                    payload.game_target
-                    if payload.game_target is not None
-                    else match.game_target
-                ),
-                scoring_type=(
-                    payload.scoring_type
-                    if payload.scoring_type is not None
-                    else match.scoring_type
-                ),
-                win_by=payload.win_by if payload.win_by is not None else match.win_by,
-                score_cap=_kept_score_cap(payload, match),
-                played_at=match.played_at if same_day else None,
-                played_at_utc_offset=(match.played_at_utc_offset if same_day else None),
-                location=match.location,
-                event_label=match.event_label,
-                bracket_label=match.bracket_label,
-                sequence=match.sequence,
-            )
-    except MatchActionDenied:
-        raise Http404 from None
+        corrected = _organizer_correction(match, account, payload, teams)
     except workflow.ReasonRefused:
         # Checked above under no lock: the match stopped being disputed
         # before the edit read it.
         raise workflow.MatchStateError from None
-    except MatchValidationError as error:
-        raise _in_body(error) from None
     return match_out(_loaded(corrected, account), account)
 
 
@@ -1055,6 +1112,287 @@ def get_results_file(request: HttpRequest, code: ResultsFileCode) -> ResultsFile
     if results_file.submission_batch.submitted_by_user_id != account.pk:
         raise Http404
     return results_file_out(results_file)
+
+
+# An Organizer's own matches of its Event (#566), mounted at
+# /api/v1/organizer/.
+
+TRIAL_MESSAGE = (
+    "Your organizer is in its trial, or the match was recorded during it, "
+    "so it cannot be changed here."
+)
+WINDOW_MESSAGE = "The Event ended more than 30 days ago, so its matches cannot change."
+
+# The step-up 403 the three Organizer match changes share (#566), as
+# create_results_file answers it.
+_STEP_UP_403 = (
+    "Code `reauthentication_required` when the session's latest two-factor "
+    "step (any sign-in step, without two-factor authentication) is older "
+    "than a few minutes: confirm through `auth/2fa/reauthenticate` or "
+    "`auth/webauthn/reauthenticate` (or `auth/reauthenticate` without "
+    "two-factor authentication), then retry. It comes before any lookup, "
+    "so an unknown code gets it too."
+)
+_ORGANIZER_STEP_UP_OPENAPI = {
+    "responses": {
+        403: {
+            "description": (
+                f"{_STEP_UP_403} Also a signed-in browser session request "
+                "without a valid CSRF token. A caller who may not change "
+                "this match gets 404, as for an unknown code."
+            )
+        }
+    }
+}
+_ORGANIZER_CHANGE_OPENAPI = conflict_responses(
+    ConflictCode.ORGANIZER_TRIAL,
+    ConflictCode.CHANGE_WINDOW_CLOSED,
+    ConflictCode.CONFLICT,
+    ConflictCode.DUPLICATE_MATCH,
+    extra=_ORGANIZER_STEP_UP_OPENAPI,
+)
+_ORGANIZER_VOID_OPENAPI = conflict_responses(
+    ConflictCode.ORGANIZER_TRIAL,
+    ConflictCode.CHANGE_WINDOW_CLOSED,
+    ConflictCode.CONFLICT,
+    extra=_ORGANIZER_STEP_UP_OPENAPI,
+)
+
+
+def _check_organizer_change(
+    account: "_User",
+    *,
+    event_id: int | None = None,
+    match: Match | None = None,
+    new_player_ids: Sequence[int] = (),
+) -> None:
+    """Apply ``permissions.organizer_change_refusal``: a refused actor gets
+    the unknown-code 404, the trial and the closed window their 409."""
+    match organizer_change_refusal(
+        account, event_id=event_id, match=match, new_player_ids=new_player_ids
+    ):
+        case None:
+            return
+        case OrganizerChangeRefusal.TRIAL:
+            raise Conflict(ConflictCode.ORGANIZER_TRIAL, TRIAL_MESSAGE)
+        case OrganizerChangeRefusal.WINDOW_CLOSED:
+            raise Conflict(ConflictCode.CHANGE_WINDOW_CLOSED, WINDOW_MESSAGE)
+        case _:
+            raise Http404
+
+
+def _managed_event(account: "_User", code: str) -> Event:
+    """The Event, for a member ``can_manage_events`` allows; anyone else
+    gets the same 404 as an unknown code."""
+    event = get_by_public_code(Event.objects.only("pk", "organizer_id"), code)
+    if not can_manage_events(account, event.organizer_id):
+        raise Http404
+    return event
+
+
+@organizer_router.get(
+    "/events/{code}/matches",
+    response={200: list[EventMatchOut], 404: ErrorResponse},
+    operation_id="list_event_matches",
+)
+@paginate(EventMatchPagination)
+def list_event_matches(request: HttpRequest, code: EventCode) -> QuerySet[Match]:
+    """Every match of your Event, in any status, newest first.
+
+    For a member, either role, of the verified organizer that runs the
+    Event, with two-factor authentication. This works during the
+    organizer's trial too. Each match is shown as elsewhere, plus
+    results_file: the OPEN Code of the CSV results file that recorded it,
+    or null. Anyone else gets 404, as for an unknown Event.
+    """
+    account = request_account(request)
+    event = _managed_event(account, code)
+    return with_event_match_details(
+        Match.objects.filter(event_id=event.pk), account
+    ).order_by("-played_on", "-created_at", "-pk")
+
+
+@organizer_router.post(
+    "/events/{code}/matches",
+    response={
+        200: MatchOut,
+        201: MatchOut,
+        403: ErrorResponse,
+        404: ErrorResponse,
+        409: ErrorResponse,
+    },
+    operation_id="create_event_match",
+    openapi_extra=conflict_responses(
+        ConflictCode.ORGANIZER_TRIAL,
+        ConflictCode.CHANGE_WINDOW_CLOSED,
+        ConflictCode.DUPLICATE_MATCH,
+        extra={
+            "responses": {
+                403: {
+                    "description": (
+                        f"{_STEP_UP_403} Code `forbidden` when your own "
+                        "player is on either team: an organizer does not add "
+                        "its member's own result. Also a signed-in browser "
+                        "session request without a valid CSRF token. A "
+                        "caller who may not manage the Event's matches gets "
+                        "404, as for an unknown Event."
+                    )
+                }
+            }
+        },
+    ),
+)
+def create_event_match(
+    request: HttpRequest, code: EventCode, payload: MatchCreateIn
+) -> Status[MatchOut]:
+    """Add a match to your Event. It counts at once.
+
+    For a member, either role, of the verified organizer that runs the
+    Event, with two-factor authentication, once the organizer's trial has
+    ended, and until 30 days after the Event's end date (UTC). The body
+    is create_match's; the date must be within the Event's dates. Its
+    players get the recorded match notice and can dispute it. The answer
+    is 201 with the new match, or 200 when it repeats a pending match of
+    the Event exactly, which it then confirms. Refusals: 403
+    reauthentication_required when the session's latest two-factor step
+    is older than a few minutes, before any lookup: confirm through
+    auth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404
+    for anyone else or an unknown Event; 409 organizer_trial during the trial; 409
+    change_window_closed after the 30 days; 403 when your own player is
+    on either team; 409 duplicate_match for a match already recorded;
+    422 for a body problem.
+    """
+    account = request_account(request)
+    # Before the Event lookup, so every well-formed code gets one answer.
+    require_step_up(request)
+    event = _managed_event(account, code)
+    _check_organizer_change(account, event_id=event.pk)
+    own_code = (
+        Player.objects.filter(account=account)
+        .values_list("public_code", flat=True)
+        .first()
+    )
+    submitted = {
+        normalize(raw, CodeType.PLAYER)
+        for team in _TEAMS
+        for raw in getattr(payload, team)
+    }
+    if own_code is not None and own_code in submitted:
+        raise MatchPermissionDenied
+    teams = _resolve_teams(payload)
+    try:
+        with transaction.atomic():
+            recorded = record_match(
+                format=payload.format,
+                team_a=teams["team_a"],
+                team_b=teams["team_b"],
+                games=[(game.team_a, game.team_b) for game in payload.games],
+                played_on=payload.played_on,
+                best_of=payload.best_of,
+                game_target=payload.game_target,
+                scoring_type=payload.scoring_type,
+                win_by=payload.win_by,
+                score_cap=payload.score_cap,
+                submitted_by_user=account,
+                event=event,
+            )
+    except MatchPermissionDenied:
+        # Checked again under the Event and Organizer locks.
+        raise Http404 from None
+    except MatchValidationError as error:
+        raise _in_body(error) from None
+    status = 201 if recorded.created else 200
+    return Status(status, match_out(_loaded(recorded.match, account), account))
+
+
+@organizer_router.post(
+    "/matches/{code}/correction",
+    response=_CHANGE_RESPONSES,
+    operation_id="correct_event_match",
+    openapi_extra=_ORGANIZER_CHANGE_OPENAPI,
+)
+def correct_event_match(
+    request: HttpRequest, code: MatchCode, payload: DisputeCorrectionIn
+) -> MatchOut:
+    """Correct a match of your Event. The correction counts at once.
+
+    For a member, either role, of the verified organizer that runs the
+    match's Event, with two-factor authentication, who plays neither in
+    the match nor in the correction, once the organizer's trial has
+    ended, for a match not recorded during it, and until 30 days after
+    the Event's end date (UTC). A pending, confirmed, or disputed match
+    may be corrected: it is voided and the correction, given as for a new
+    match, is returned. The correction is confirmed, or pending when the
+    match was pending. A scoring type, game target, win-by, or score cap
+    left out is the match's; its location, labels, and order come from
+    the match. The reason is required and is kept in the match's audit
+    log, which cannot be erased, so do not name a player in it. The
+    correction's players get the recorded match notice and can dispute
+    it; a player of the match the correction leaves out, whose account
+    is active, gets the void notice instead: an email and an in-app
+    notification, and a push where the player turned it on. Refusals:
+    403
+    reauthentication_required when the session's latest two-factor step
+    is older than a few minutes, before any lookup: confirm through
+    auth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404 for anyone else, a match with no Event, or an
+    unknown code; 409 organizer_trial; 409 change_window_closed; 409
+    conflict for a voided match; 409 duplicate_match when the correction repeats another
+    match; 422 for a body problem or a missing reason.
+    """
+    account = request_account(request)
+    # Before the match lookup, so every well-formed code gets one answer.
+    require_step_up(request)
+    match = get_by_public_code(Match.objects.all(), code)
+    _check_organizer_change(account, match=match)
+    if match.status == MatchStatus.VOIDED:
+        raise workflow.MatchStateError
+    teams = _resolve_teams(payload, corrected=match)
+    new_player_ids = [player.pk for team in teams.values() for player in team]
+    _check_organizer_change(account, match=match, new_player_ids=new_player_ids)
+    corrected = _organizer_correction(match, account, payload, teams, as_organizer=True)
+    return match_out(_loaded(corrected, account), account)
+
+
+@organizer_router.post(
+    "/matches/{code}/void",
+    response=_CHANGE_RESPONSES,
+    operation_id="void_event_match",
+    openapi_extra=_ORGANIZER_VOID_OPENAPI,
+)
+def void_event_match(
+    request: HttpRequest, code: MatchCode, payload: MatchVoidIn
+) -> MatchOut:
+    """Void a match of your Event. It stops counting at once.
+
+    For a member, either role, of the verified organizer that runs the
+    match's Event, with two-factor authentication, who does not play in
+    the match, once the organizer's trial has ended, for a match not
+    recorded during it, and until 30 days after the Event's end date
+    (UTC). A pending, confirmed, or disputed match may be voided. The
+    reason is required and is kept in the match's audit log, which cannot
+    be erased, so do not name a player in it. Each player whose account
+    is active gets the void notice: an email and an in-app notification,
+    and a push where the player turned it on. Refusals: 403
+    reauthentication_required when the session's latest two-factor step
+    is older than a few minutes, before any lookup: confirm through
+    auth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404
+    for anyone else, a match with no Event, or an unknown code; 409
+    organizer_trial; 409 change_window_closed; 409 conflict for a voided
+    match; 422 for a missing or bad reason.
+    """
+    account = request_account(request)
+    # Before the match lookup, so every well-formed code gets one answer.
+    require_step_up(request)
+    match = get_by_public_code(Match.objects.all(), code)
+    _check_organizer_change(account, match=match)
+    try:
+        with transaction.atomic():
+            workflow.void_match(
+                match, actor=account, reason=payload.reason, as_organizer=True
+            )
+    except MatchActionDenied:
+        raise Http404 from None
+    return match_out(_loaded(match, account), account)
 
 
 # Partner match endpoints (#32), mounted at /api/v1/partner/.

@@ -1,0 +1,28 @@
+# 0126. Organizers list, add, correct, and void their Event's matches
+
+- Status: Proposed
+- Date: 2026-12-10
+- Amends: [ADR 0034](0034-lowest-level-resolution.md) (who may store a free-text reason)
+
+This answers issue #566. The project owner's decisions are in the issue comments of 2026-12-10.
+
+## Context
+
+An Organizer member who uploads results for an Event could not manage those matches afterwards. There was no way to list an Event's matches, fix a wrong score, or remove a match, except by settling a dispute (`/dispute-correction`, `/resolve-dispute`). The frontend's Event page (frontend#573) needs list, correct, void, and add.
+
+## Decision
+
+- **Who.** The same bar as settling a dispute: a member (either role) of the Event's verified Organizer, with two-factor authentication and no New Member Hold, once the Organizer's trial has ended, for a match not recorded during the trial, and whose Player is in no match of the match's correction chain and not among the new players. A Partner Application never acts through these operations. The rule is `apps.matches.permissions.organizer_change_refusal`, which also says why it refuses (`denied`, `trial`, `window_closed`).
+- **Window.** A match can be added, corrected, or voided until 30 days after the Event's end date (`ORGANIZER_CHANGE_WINDOW_DAYS`), by the UTC date. After that, changes go through disputes.
+- **At once, with notice.** A correction or void takes effect at once, with no player confirmation. Every player in the match whose Account is active is told through the existing channels: a confirmed correction or an added match gets the recorded match notice, as a new organizer submission does, and a void gets a new void notice (email and in-app notification `match_voided`, with push). A player a correction leaves out gets the void notice too, since their match no longer counts; so does a player left out of a member's correction that settles a dispute, and every player of a match a member voids to settle a dispute. A partner application's correction or void sends no void notice, as before. A player can dispute a correction or an added match like any confirmed match.
+- **The ledger.** A correction voids the old match and records a new one that references it (`edit_match`). A void voids the match (`void_match`, or `resolve_dispute` for a disputed match). Nothing is edited in place or deleted (hard rule 3).
+- **Reasons.** A correction and a void need a reason, kept in the match's audit log. This widens ADR 0034's rule: free text is stored from an actor that meets the dispute-settling bar, now also outside a dispute. Adding a match takes no reason.
+- **Enforced in the services.** `edit_match`, `void_match`, and `resolve_dispute` take `as_organizer=True` and check the rule first and again under their usual locks, after the Organizer's share lock, so an unverify, a membership change, or a new trial that commits meanwhile refuses the change. The API checks it first to answer with a stable code.
+- **A recent two-factor step.** Adding, correcting, and voiding need a recent two-factor step, as the CSV upload does (`require_step_up`, ADR 0057), checked before any lookup: an older step gets 403 `reauthentication_required`. Listing does not.
+- **Listing.** Any member who may manage the Organizer's Events (`can_manage_events`, so also during the trial) lists the Event's matches in any status, each with the Results File it came from.
+
+## Consequences
+
+- An Organizer can fix its own results without waiting for a player to dispute them, and players still learn of every change and can dispute a correction.
+- A voided match cannot be disputed: the ledger never reopens a voided match. The void notice tells the player to contact the organizer or report it to OPEN. The owner has decided that a player may dispute an organizer's void (issue #566), with a restore recorded as a new match that references the void. How a disputed void is held, settled, and expired is not decided yet, so it is not built here.
+- Two new 409 codes, `organizer_trial` and `change_window_closed`. Neither reaches a partner.

@@ -230,8 +230,9 @@ def test_messages_are_clean_and_queueable() -> None:
 def test_template_files_are_clean() -> None:
     files = sorted(TEMPLATES_DIR.glob("*_notice_*"))
 
-    # The dispute, hold, and recorded match notices (#208), three files each.
-    assert len(files) == 9
+    # The dispute, hold, recorded match (#208), and void (#566) notices,
+    # three files each.
+    assert len(files) == 12
     for path in files:
         assert_clean_template(path)
 

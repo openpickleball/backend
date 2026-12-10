@@ -216,6 +216,14 @@ class DisputeCorrectionIn(MatchCreateIn):
     reason: ReasonText
 
 
+class MatchVoidIn(Schema):
+    """Why the Organizer voids its Event's match (#566). The reason is
+    stored in the match's audit log, which cannot be erased, so it should
+    not name a player."""
+
+    reason: ReasonText
+
+
 class ParticipantOut(Schema):
     """A player in a match. ``code`` is null for a Private player."""
 
@@ -471,6 +479,45 @@ def match_out(match: Match, viewer: "_User | None") -> MatchOut:
         created_at=match.created_at,
         viewer_state=None if state is None else MyMatchState(state),
     )
+
+
+class EventMatchOut(MatchOut):
+    """A match of the Organizer's Event, as ``list_event_matches`` shows it
+    (#566): ``MatchOut`` and ``results_file``, the OPEN Code of the CSV
+    results file that recorded it, null for any other match."""
+
+    results_file: str | None
+
+
+def with_event_match_details(
+    queryset: QuerySet[Match], viewer: "_User | None"
+) -> QuerySet[Match]:
+    """``with_match_details`` plus each match's Results File, through its
+    Submission Batch, in the same query. Only its code is used: the raw
+    file and the report are never read."""
+    return (
+        with_match_details(queryset, viewer)
+        .select_related("submission_batch__results_file")
+        .defer(
+            "submission_batch__results_file__content",
+            "submission_batch__results_file__report",
+        )
+    )
+
+
+def event_match_out(match: Match, viewer: "_User | None") -> EventMatchOut:
+    """``match`` as ``EventMatchOut``. Load it through
+    ``with_event_match_details`` for the same ``viewer`` first: this runs
+    no query."""
+    results_file: str | None = None
+    batch = match.submission_batch
+    if batch is not None:
+        try:
+            results_file = batch.results_file.public_code
+        except ResultsFile.DoesNotExist:
+            # A partner's bulk request has a batch and no file.
+            results_file = None
+    return EventMatchOut(**dict(match_out(match, viewer)), results_file=results_file)
 
 
 class HoldOut(Schema):

@@ -134,6 +134,18 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   rule 8). The bulk void services check ``is_moderator`` first, then
   apply ``moderates`` to each match.
 
+``organizer_change_refusal`` decides who adds, corrects, and voids an
+Event's matches as its Organizer (#566), and why it refuses: a member
+(either role) of the Event's verified Organizer, with MFA and no New
+Member Hold, that ``can_change_match`` allows for a stored match, whose
+Player is in no match of the match's correction chain and not among the
+new players (``DENIED`` otherwise; an application is always denied); then
+not while the Organizer is in its trial nor for a trial match
+(``TRIAL``); then only until ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after
+the Event's end date, in UTC (``WINDOW_CLOSED``). ``manages_event_matches``
+is True when it refuses nothing. ``workflow.edit_match`` and
+``workflow.void_match`` apply it with ``as_organizer=True``.
+
 A refused workflow action raises ``MatchActionDenied``, with fixed text
 that never says which rule failed or what state the match is in.
 
@@ -150,6 +162,7 @@ and grant rows would serialize unrelated submissions, so this is accepted.
 
 from collections.abc import Collection
 from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, cast
 
@@ -770,6 +783,117 @@ def corrects_as_player(
     if len(wanted) != 2 or wanted != _stored_teams(match.pk):
         return None
     return player
+
+
+# How long after an Event's end date its Organizer may still add, correct,
+# or void its matches (#566). After that, changes go through disputes.
+ORGANIZER_CHANGE_WINDOW_DAYS = 30
+
+
+class OrganizerChangeRefusal(StrEnum):
+    """Why ``organizer_change_refusal`` refuses an Organizer's change (#566)."""
+
+    DENIED = "denied"
+    TRIAL = "trial"
+    WINDOW_CLOSED = "window_closed"
+
+
+def organizer_change_refusal(
+    actor: Actor,
+    *,
+    event_id: int | None = None,
+    match: Match | None = None,
+    new_player_ids: Collection[int] = (),
+    today: date | None = None,
+) -> OrganizerChangeRefusal | None:
+    """Why ``actor`` may not change an Event's matches as its Organizer, or
+    None when it may (#566).
+
+    For a change of the saved ``match`` (a correction or a void), the
+    Event is the stored match's; for a new match, ``event_id``. Checked in
+    this order:
+
+    - ``DENIED``: not an active Account (an application is always
+      refused: this is a first-party rule); no Event; not a member (either
+      role) of the Event's verified Organizer with MFA and no New Member
+      Hold (``_account_event_authority``); for a match, ``can_change_match``
+      refuses it; the Account has a Player in the match's correction chain
+      or among ``new_player_ids`` (the own-result rule of
+      ``settles_dispute``).
+    - ``TRIAL``: the Organizer is in its trial, or the stored match is a
+      trial match.
+    - ``WINDOW_CLOSED``: ``today`` (UTC, today by default) is more than
+      ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the Event's end date.
+
+    Everything is read from the database by ids.
+    """
+    account = _account(actor)
+    if account is None:
+        return OrganizerChangeRefusal.DENIED
+    trial_match = False
+    if match is not None:
+        if match.pk is None:
+            return OrganizerChangeRefusal.DENIED
+        stored = (
+            Match.objects.filter(pk=match.pk)
+            .values("event_id", "organizer_trial")
+            .first()
+        )
+        if stored is None or stored["event_id"] is None:
+            return OrganizerChangeRefusal.DENIED
+        if event_id is not None and event_id != stored["event_id"]:
+            return OrganizerChangeRefusal.DENIED
+        event_id = stored["event_id"]
+        trial_match = bool(stored["organizer_trial"])
+    if event_id is None or not _account_event_authority(account, event_id):
+        return OrganizerChangeRefusal.DENIED
+    if match is not None:
+        if not can_change_match(actor, match) or _plays_in(
+            account.pk, match.pk, new_player_ids
+        ):
+            return OrganizerChangeRefusal.DENIED
+    elif Player.objects.filter(
+        pk__in=list(new_player_ids), account_id=account.pk
+    ).exists():
+        return OrganizerChangeRefusal.DENIED
+    stored_event = (
+        Event.objects.filter(pk=event_id)
+        .values("end_date", "organizer__trial_ended_at")
+        .first()
+    )
+    if stored_event is None:
+        return OrganizerChangeRefusal.DENIED
+    if trial_match or stored_event["organizer__trial_ended_at"] is None:
+        # Event authority above needs the Organizer verified, so an empty
+        # trial end means it is in its trial (#371).
+        return OrganizerChangeRefusal.TRIAL
+    if today is None:
+        today = datetime.now(UTC).date()
+    closes = stored_event["end_date"] + timedelta(days=ORGANIZER_CHANGE_WINDOW_DAYS)
+    if today > closes:
+        return OrganizerChangeRefusal.WINDOW_CLOSED
+    return None
+
+
+def manages_event_matches(
+    actor: Actor,
+    *,
+    event_id: int | None = None,
+    match: Match | None = None,
+    new_player_ids: Collection[int] = (),
+    today: date | None = None,
+) -> bool:
+    """True when ``organizer_change_refusal`` refuses nothing (#566)."""
+    return (
+        organizer_change_refusal(
+            actor,
+            event_id=event_id,
+            match=match,
+            new_player_ids=new_player_ids,
+            today=today,
+        )
+        is None
+    )
 
 
 class VouchLevel(StrEnum):

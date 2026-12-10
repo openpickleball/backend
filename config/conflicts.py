@@ -60,6 +60,8 @@ class ConflictCode(StrEnum):
     NO_PREVIOUS_SECRET = "no_previous_secret"
     LISTING_UNVERIFIED = "listing_unverified"
     LISTING_AGE = "listing_age"
+    ORGANIZER_TRIAL = "organizer_trial"
+    CHANGE_WINDOW_CLOSED = "change_window_closed"
     # Only a match's MatchStateError, whose code it was before ADR 0102.
     CONFLICT = "conflict"
     DUPLICATE_MATCH = "duplicate_match"
@@ -132,6 +134,12 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
     ),
     ConflictCode.LISTING_AGE: (
         "only an admin aged 18 or older can list the Organizer on openpb.org."
+    ),
+    ConflictCode.ORGANIZER_TRIAL: (
+        "the organizer is in its trial, or the match was recorded during it."
+    ),
+    ConflictCode.CHANGE_WINDOW_CLOSED: (
+        "the Event ended more than 30 days ago, so its matches cannot change."
     ),
     ConflictCode.CONFLICT: (
         "the match's status does not allow this change. It never says which status."

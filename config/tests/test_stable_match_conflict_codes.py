@@ -23,11 +23,13 @@ from config.api import OpenNinjaAPI, api
 MATCH_OPERATIONS = {
     "confirm_match",
     "correct_disputed_match",
+    "correct_event_match",
     "correct_match",
     "create_match",
     "dispute_match",
     "resolve_match_dispute",
     "update_partner_match",
+    "void_event_match",
     "void_partner_match",
     "vouch_for_match",
     "withdraw_match_dispute",

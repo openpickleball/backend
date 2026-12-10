@@ -1,9 +1,9 @@
 """Limit and offset paging of match lists, newest first.
 
 Shared by a player's match history (``apps/players/api.py``), the
-matches awaiting the signed-in player's confirmation, and the held
-matches the signed-in Account may vouch for (both in
-``apps/matches/api.py``). It lives here, not in either API module,
+matches awaiting the signed-in player's confirmation, the held matches
+the signed-in Account may vouch for, and an Organizer's Event matches
+(#566) (all in ``apps/matches/api.py``). It lives here, not in either API module,
 because ``apps.players.api`` imports ``apps.matches.api``.
 """
 
@@ -15,7 +15,7 @@ from ninja import Field, Schema
 from ninja.pagination import LimitOffsetPagination
 
 from apps.matches.models import Match
-from apps.matches.schemas import HoldOut, match_out
+from apps.matches.schemas import HoldOut, event_match_out, match_out
 from apps.matches.workflow import vouched_at_own_level
 
 if TYPE_CHECKING:
@@ -68,6 +68,28 @@ class MatchHistoryPagination(LimitOffsetPagination):
         viewer = _page_viewer(request)
         page[self.items_attribute] = [
             match_out(match, viewer) for match in page[self.items_attribute]
+        ]
+        return page
+
+
+class EventMatchPagination(MatchHistoryPagination):
+    """``MatchHistoryPagination`` whose items are ``EventMatchOut``: an
+    Event's matches, each with its Results File (#566). Load the queryset
+    through ``with_event_match_details``."""
+
+    def paginate_queryset(
+        self,
+        queryset: QuerySet[Match],
+        pagination: Any,
+        request: HttpRequest,
+        **params: Any,
+    ) -> Any:
+        page = LimitOffsetPagination.paginate_queryset(
+            self, queryset, pagination, request, **params
+        )
+        viewer = _page_viewer(request)
+        page[self.items_attribute] = [
+            event_match_out(match, viewer) for match in page[self.items_attribute]
         ]
         return page
 

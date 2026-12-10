@@ -1,9 +1,10 @@
 """The match emails: the confirmation request (issue #36), the dispute
-and hold notices (#272), and the recorded match notice (#208).
+and hold notices (#272), the recorded match notice (#208), and the void
+notice (#566).
 
 They render only. #37 decides when to send the confirmation request;
-``apps.matches.notices`` queues the dispute, hold, and recorded match
-notices with ``apps.emails.services.queue_email``.
+``apps.matches.notices`` queues the dispute, hold, recorded match, and
+void notices with ``apps.emails.services.queue_email``.
 """
 
 from collections.abc import Sequence
@@ -25,6 +26,7 @@ TEMPLATE_PREFIX = "matches/email/confirmation_request"
 DISPUTE_NOTICE = "matches/email/dispute_notice"
 HOLD_NOTICE = "matches/email/hold_notice"
 RECORDED_NOTICE = "matches/email/recorded_notice"
+VOID_NOTICE = "matches/email/void_notice"
 
 
 @dataclass(frozen=True)
@@ -235,3 +237,36 @@ def render_recorded_notice(
             _line_for(match, team, "A recorded match notice needs a match with games.")
         )
     return render_email(RECORDED_NOTICE, player.account.email, {"matches": lines})
+
+
+def render_void_notice(
+    account: "_User", match: Match, *, team: str | None
+) -> EmailMultiAlternatives:
+    """Tell ``account`` that its Event's Organizer voided ``match`` (#566).
+
+    ``team`` is the recipient's team in the match, whose scores come
+    first. The email lists the match's OPEN Code, date, scores, and a link
+    to it (``match_url``), says it no longer counts, and tells the player
+    how to raise a wrong void: with the organizer, or by reporting the
+    organizer to OPEN. It names no player, location, submitter, Event,
+    Club, or Organizer, and never quotes the Organizer's reason.
+
+    Refuses, with fixed text that names no address or code: an inactive
+    Account (``is_active`` is read from the instance given, so pass a
+    freshly fetched row), a match that is not voided, and a match with no
+    games.
+    """
+    if not account.is_active:
+        raise ValueError("A void notice needs an active account.")
+    if match.status != MatchStatus.VOIDED:
+        raise ValueError("A void notice is only for voided matches.")
+    scores = _scores(match, team)
+    if not scores:
+        raise ValueError("A void notice needs a match with games.")
+    context: dict[str, object] = {
+        "code": str(match.public_code),
+        "played_on": match.played_on,
+        "scores": scores,
+        "url": match_url(match),
+    }
+    return render_email(VOID_NOTICE, account.email, context)
