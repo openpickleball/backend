@@ -1,10 +1,11 @@
 """Which Players' ratings a partner may read (#83). Made-up data only.
 
-A partner sees a Player's current ratings only when the partner sharing
-rule allows the Player (an active Account, a birth year and month, 18 or
-older) and the Player's ``rating_visibility`` is signed-in Accounts, so a
-partner never sees more than a signed-in Account. Rating history also
-needs ``rating_history_visibility`` at signed-in Accounts.
+A partner sees a Player's current ratings and rating history when the
+partner sharing rule allows the Player: an active Account and a birth
+year and month. A player aged 13 to 17 is shared like an adult (ADR
+0123). The deprecated ``rating_visibility`` and
+``rating_history_visibility`` values are no longer read (ADR 0097, ADR
+0123): a signed-in Account sees both, so a partner never sees more.
 """
 
 import pytest
@@ -36,33 +37,47 @@ def test_an_adult_with_signed_in_settings_shares_ratings_and_history() -> None:
     assert rating_history_shared_with_partners(loaded) is True
 
 
-def test_a_private_rating_visibility_shares_neither() -> None:
+def test_a_stored_private_rating_visibility_is_not_read() -> None:
     player = PlayerFactory.create()
-    _set(player, rating_visibility=Visibility.PRIVATE)
+    _set(
+        player,
+        rating_visibility=Visibility.PRIVATE,
+        rating_history_visibility=Visibility.PRIVATE,
+    )
 
     loaded = _loaded(player)
+
+    assert ratings_shared_with_partners(loaded) is True
+    assert rating_history_shared_with_partners(loaded) is True
+
+
+def test_a_player_aged_13_to_17_shares_ratings_and_history() -> None:
+    # Created at 13 to 17, so the stored deprecated values are private.
+    minor = PlayerFactory.create(minor=True)
+    privacy = PlayerPrivacy.objects.get(player=minor)
+    assert privacy.rating_visibility == Visibility.PRIVATE
+    assert privacy.rating_history_visibility == Visibility.PRIVATE
+
+    loaded = _loaded(minor)
+
+    assert ratings_shared_with_partners(loaded) is True
+    assert rating_history_shared_with_partners(loaded) is True
+
+
+def test_a_player_aged_13_to_17_with_removed_birth_data_shares_nothing() -> None:
+    minor = PlayerFactory.create(minor=True)
+    Player.objects.filter(pk=minor.pk).update(birth_year=None, birth_month=None)
+
+    loaded = _loaded(minor)
 
     assert ratings_shared_with_partners(loaded) is False
     assert rating_history_shared_with_partners(loaded) is False
 
 
-def test_a_private_rating_history_keeps_the_ratings_shared() -> None:
-    player = PlayerFactory.create()
-    _set(player, rating_history_visibility=Visibility.PRIVATE)
-
-    loaded = _loaded(player)
-
-    assert ratings_shared_with_partners(loaded) is True
-    assert rating_history_shared_with_partners(loaded) is False
-
-
-def test_a_minor_shares_nothing_even_with_signed_in_settings() -> None:
+def test_a_player_aged_13_to_17_with_an_inactive_account_shares_nothing() -> None:
     minor = PlayerFactory.create(minor=True)
-    _set(
-        minor,
-        rating_visibility=Visibility.SIGNED_IN,
-        rating_history_visibility=Visibility.SIGNED_IN,
-    )
+    minor.account.is_active = False
+    minor.account.save(update_fields=["is_active"])
 
     loaded = _loaded(minor)
 
@@ -91,11 +106,11 @@ def test_an_inactive_account_shares_nothing() -> None:
     assert rating_history_shared_with_partners(loaded) is False
 
 
-def test_a_player_without_a_privacy_row_shares_nothing() -> None:
+def test_the_privacy_row_is_not_needed() -> None:
     player = PlayerFactory.create()
     PlayerPrivacy.objects.filter(player=player).delete()
 
     loaded = Player.objects.select_related("account").get(pk=player.pk)
 
-    assert ratings_shared_with_partners(loaded) is False
-    assert rating_history_shared_with_partners(loaded) is False
+    assert ratings_shared_with_partners(loaded) is True
+    assert rating_history_shared_with_partners(loaded) is True

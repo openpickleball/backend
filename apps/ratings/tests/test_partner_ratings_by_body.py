@@ -31,9 +31,9 @@ from apps.ratings.tests.test_partner_ratings import (
     _foreign_organizer,
     _found_item,
     _get,
+    _hidden,
     _malformed_organizer,
     _not_found_item,
-    _private,
     _token,
     _unknown_organizer,
     _values,
@@ -80,7 +80,7 @@ def test_the_post_answers_like_the_get(scene: Scene) -> None:
     other = PlayerFactory.create()
     make_state(other)
     scene.link(other, "made-up-platform-b1")
-    hidden = _private()
+    hidden = _hidden()
     make_state(hidden)
     raw = scene.token()
     codes = [generate(CodeType.PLAYER), scene.player.public_code, hidden.public_code]
@@ -268,8 +268,8 @@ def test_the_post_runs_a_fixed_number_of_queries(scene: Scene) -> None:
     many = [PlayerFactory.create() for _ in range(99)]
     for player in many:
         make_state(player)
-    hidden = [_private() for _ in range(100)]
-    linked_hidden = _private()
+    hidden = [_hidden() for _ in range(100)]
+    linked_hidden = _hidden()
     make_state(linked_hidden)
     scene.link(linked_hidden, "made-up-platform-b7")
     organizer = scene.organizer.public_code

@@ -251,7 +251,8 @@ def comparison(scene: Scene) -> tuple[list[Any], dict[str, str]]:
         _singles(scene, p[4], p[5]),
         # A near duplicate passes and is flagged on submission.
         _singles(scene, p[8], p[9], [(11, 9)]),
-        # Players partners may not see still play.
+        # A player aged 13 to 17 and a player whose birth year and month
+        # were removed both play.
         _singles(scene, minor, p[23]),
         _singles(scene, removed, p[20], [(11, 4)]),
         scene.payload(

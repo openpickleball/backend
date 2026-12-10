@@ -656,9 +656,12 @@ def test_a_first_item_that_fails_in_record_match_leaves_no_batch_behind(
 # Partner rules
 
 
-def test_players_partners_may_not_see_are_never_named(scene: Scene) -> None:
-    minor = PlayerFactory.create(minor=True)
-    scene.link(minor, "made-up-platform-3")
+@pytest.mark.parametrize("minor", [True, False])
+def test_a_result_names_no_player(scene: Scene, minor: bool) -> None:
+    # A player aged 13 to 17 is shared like an adult (ADR 0123), but a
+    # bulk result names no player at all, shared or not.
+    player = PlayerFactory.create(minor=minor)
+    scene.link(player, "made-up-platform-3")
     item = scene.payload(team_b=[{"platform_player_id": "made-up-platform-3"}])
 
     response = _bulk(scene, [item])
@@ -666,7 +669,7 @@ def test_players_partners_may_not_see_are_never_named(scene: Scene) -> None:
     (result,) = response.json()["succeeded"]
     assert set(result) == {"external_id", "code"}
     content = response.content.decode()
-    assert minor.public_code not in content
+    assert player.public_code not in content
     assert "made-up-platform-3" not in content
 
 

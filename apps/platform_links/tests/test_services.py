@@ -515,12 +515,14 @@ def test_a_removed_link_no_longer_resolves(setup: Setup) -> None:
 # --- partner sharing ---
 
 
-def test_shared_ids_leave_out_minors_and_removed_births(setup: Setup) -> None:
+def test_shared_ids_name_minors_and_leave_out_removed_births(setup: Setup) -> None:
     minor = PlayerFactory.create(minor=True)
     removed = PlayerFactory.create()
     adult_link = _create(setup)
     _confirm(setup)
-    _create(setup, platform_player_id="made-up-minor-1", player_code=minor.public_code)
+    minor_link = _create(
+        setup, platform_player_id="made-up-minor-1", player_code=minor.public_code
+    )
     _confirm(setup, minor)
     _create(
         setup, platform_player_id="made-up-removed-1", player_code=removed.public_code
@@ -540,7 +542,11 @@ def test_shared_ids_leave_out_minors_and_removed_births(setup: Setup) -> None:
         [setup.player, minor, removed, unconfirmed],
     )
 
-    assert shared == {setup.player.pk: adult_link.platform_player_id}
+    # A player aged 13 to 17 is shared like an adult (ADR 0123).
+    assert shared == {
+        setup.player.pk: adult_link.platform_player_id,
+        minor.pk: minor_link.platform_player_id,
+    }
 
 
 def test_shared_ids_for_no_players_is_empty(setup: Setup) -> None:

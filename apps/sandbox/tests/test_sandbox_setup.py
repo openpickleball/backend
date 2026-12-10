@@ -145,15 +145,16 @@ def test_the_players_are_the_fixed_made_up_set(seeded: str) -> None:
             spec.last_name,
         )
         age = age_on(player.birth_year, player.birth_month, age_limit_date())
-        if spec.kind == seed.PlayerKind.UNDER_18:
+        # Every seeded Player is shared with partners: a player aged 13 to
+        # 17 like an adult (ADR 0123).
+        assert shared_with_partners(player) is True
+        assert ratings_shared_with_partners(player) is True
+        if spec.kind == seed.PlayerKind.AGED_13_TO_17:
             assert age == 15
-            assert shared_with_partners(player) is False
-        elif spec.kind == seed.PlayerKind.NOT_SHARED:
-            assert age >= ADULT_AGE
-            assert ratings_shared_with_partners(player) is False
+            # The before-18 default name format: "First L."
+            assert player.display_name == f"{spec.first_name} {spec.last_name[0]}."
         else:
             assert age >= ADULT_AGE
-            assert ratings_shared_with_partners(player) is True
 
 
 def test_the_matches_were_submitted_by_the_application(seeded: str) -> None:
@@ -205,8 +206,9 @@ def test_the_output_names_the_credentials_and_codes(seeded: str) -> None:
             if link.platform_player_id + " " in line
         )
         assert link.player.public_code in line
-    assert "under 18" in seeded
-    assert "not shared" in seeded
+    assert "aged 13 to 17" in seeded
+    assert "not shared" not in seeded
+    assert "under 18" not in seeded
 
 
 # A second run.
@@ -268,7 +270,7 @@ def _code(platform_player_id: str) -> str:
     )
 
 
-def test_the_partner_api_hides_the_under_18_and_not_shared_players(
+def test_the_partner_api_shows_the_player_aged_15_like_an_adult(
     seeded: str,
 ) -> None:
     partner = _partner(seeded)
@@ -276,23 +278,31 @@ def test_the_partner_api_hides_the_under_18_and_not_shared_players(
     assert application.organizer is not None
 
     shown = partner.get(f"/api/v1/partner/players/{_code('sandbox-player-1')}/ratings")
-    under_18 = partner.get(
+    aged_15 = partner.get(
         f"/api/v1/partner/players/{_code('sandbox-player-9')}/ratings"
     )
     lookup = partner.post(
         "/api/v1/partner/ratings/lookup",
         {
             "organizer": application.organizer.public_code,
-            "platform_player_id": ["sandbox-player-1", "sandbox-player-10"],
+            "platform_player_id": [
+                "sandbox-player-1",
+                "sandbox-player-9",
+                "sandbox-player-unlinked",
+            ],
         },
         content_type="application/json",
     )
 
     assert shown.status_code == 200, shown.content
-    assert under_18.status_code == 404, under_18.content
+    assert aged_15.status_code == 200, aged_15.content
     assert lookup.status_code == 200, lookup.content
     found = {
         result["platform_player_id"]: result["found"]
         for result in lookup.json()["results"]
     }
-    assert found == {"sandbox-player-1": True, "sandbox-player-10": False}
+    assert found == {
+        "sandbox-player-1": True,
+        "sandbox-player-9": True,
+        "sandbox-player-unlinked": False,
+    }
