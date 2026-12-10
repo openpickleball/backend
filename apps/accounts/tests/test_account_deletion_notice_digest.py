@@ -9,6 +9,7 @@ kept, cleared. Other Accounts' entries stay. Made-up data only.
 import pytest
 
 from apps.accounts.deletion import delete_account
+from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.matches.models import NoticeDigestEntry, NoticeKind, Team
 from apps.matches.tests.factories import MatchFactory
@@ -17,7 +18,7 @@ from apps.partners.tests.factories import PartnerApplicationFactory
 pytestmark = pytest.mark.django_db
 
 
-def _entry(account: object) -> NoticeDigestEntry:
+def _entry(account: User) -> NoticeDigestEntry:
     return NoticeDigestEntry.objects.create(
         account=account,
         kind=NoticeKind.MATCH_RECORDED,
