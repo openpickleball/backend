@@ -264,7 +264,7 @@ def test_the_read_orders_by_lower_cased_name_then_code() -> None:
     assert all(set(item) == {"organizer", "name"} for item in body)
 
 
-def test_an_unverified_organizer_leaves_the_read_and_keeps_its_flag() -> None:
+def test_an_unverified_organizer_leaves_the_read_and_is_unlisted() -> None:
     organizer = verified_organizer()
     admin = _member(organizer)
     _put(admin, organizer.public_code, {"listed": True})
@@ -273,7 +273,7 @@ def test_an_unverified_organizer_leaves_the_read_and_keeps_its_flag() -> None:
     unverify_organizer(organizer, actor=moderator)
 
     assert _listing().json() == []
-    assert _listed(organizer)
+    assert not _listed(organizer)
 
 
 def test_a_deleted_organizer_is_not_in_the_read() -> None:

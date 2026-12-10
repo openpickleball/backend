@@ -42,9 +42,10 @@ VERIFICATION_FIELDS = (
     "trial_days",
     "evidence_level",
 )
-# Written only by apps.clubs.self_service.set_listing and Account deletion
-# (#539), never by a full save(), so a stale instance cannot list an
-# Organizer again after an admin turned the listing off.
+# Written only by apps.clubs.self_service.set_listing, and turned off by
+# apps.clubs.services.unverify_organizer and Account deletion (#539), never
+# by a full save(), so a stale instance cannot list an Organizer again
+# after it was turned off.
 LISTING_FIELDS = ("listed",)
 # The permission to verify and unverify an Organizer, which also lets a
 # moderator close Organizer Reports (apps.clubs.reports).
@@ -322,7 +323,8 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
     )
     # An admin member's consent to the public listing on openpb.org (#539,
     # ADR 0124). The listing shows only listed Organizers that are verified
-    # now (``listed_organizers``); an unverify leaves the flag as it is.
+    # now (``listed_organizers``). An unverify, and an Account deletion that
+    # leaves no admin member, turn it off.
     listed = models.BooleanField(default=False, db_default=False, editable=False)
 
     class Meta:
@@ -366,8 +368,8 @@ class Organizer(_LinkMessagesModel, _CleanedTextModel):
         The same writes set ``listed`` with no consent, age check, or Audit
         Event: an explicit ``update_fields`` that names it,
         ``update_or_create`` with it in ``defaults``, and the raw writes.
-        Change it only through ``apps.clubs.self_service.set_listing`` (and
-        Account deletion, which clears it).
+        Change it only through ``apps.clubs.self_service.set_listing``;
+        ``unverify_organizer`` and Account deletion turn it off.
         """
         if self._state.adding:
             if self.verified_at is not None or self.verified_by_id is not None:

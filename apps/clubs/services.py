@@ -241,7 +241,8 @@ def unverify_organizer(
     closes every open Organizer Report on it and its open Re-review (#394)
     in the same transaction, one ``organizer_report.close`` or
     ``organizer_rereview.close`` Audit Event each, with ``actor`` and
-    ``reason``. Does nothing and records nothing when the Organizer is not
+    ``reason``, and turns a listed Organizer's public listing off with
+    one ``organizer.change`` event (#539). Does nothing and records nothing when the Organizer is not
     verified.
     """
     return _set_verified(organizer, actor=actor, reason=reason, verified=False)
@@ -319,7 +320,13 @@ def _set_verified(
                 locked.verified_by = None
                 locked.trial_days = None
                 locked.evidence_level = ""
-            locked.save(update_fields=_FIELDS)
+            # An unverify takes the Organizer off the public listing (#539,
+            # the owner's decision of 2026-12-10): after a new verification
+            # an adult admin opts in again.
+            unlisted = not verified and locked.listed
+            if unlisted:
+                locked.listed = False
+            locked.save(update_fields=[*_FIELDS, "listed"] if unlisted else _FIELDS)
             record_event(
                 action=(
                     AuditAction.ORGANIZER_VERIFY
@@ -332,6 +339,14 @@ def _set_verified(
                 after=snapshot(locked, _FIELDS),
                 reason=reason,
             )
+            if unlisted:
+                record_event(
+                    action=AuditAction.ORGANIZER_CHANGE,
+                    target=locked,
+                    actor=actor,
+                    before={"listed": True},
+                    after={"listed": False},
+                )
             # The admins hear of it once the change commits (#232).
             schedule_notice(
                 SecurityNotice(
