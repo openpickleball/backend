@@ -30,7 +30,7 @@ class PrivateWhenCookieMiddleware:
 
     def __call__(self, request: HttpRequest) -> HttpResponseBase:
         response = self.get_response(request)
-        if response.cookies and "public" in response.get("Cache-Control", ""):
+        if response.cookies and "public" in response.get("Cache-Control", "").lower():
             # Django drops "public" when it adds "private".
             patch_cache_control(response, private=True)
         return response
