@@ -528,14 +528,12 @@ def _direct_state(application: PartnerApplication) -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize("stage", ["first", "final"])
-def test_suspension_and_unsuspension_keep_the_direct_fields(
-    owned: PartnerApplication, stage: str
+def test_suspension_and_unsuspension_keep_a_completed_direct_approval(
+    owned: PartnerApplication,
 ) -> None:
-    if stage == "first":
-        approve_direct(owned, actor=reviewer(), reason=REASON)
-    else:
-        _approve_both(owned)
+    # A pending first one is cleared by suspension
+    # (test_fix_direct_scope_narrowing.py).
+    _approve_both(owned)
     kept = _direct_state(owned)
 
     suspend_application(owned, actor=reviewer(), reason=REASON)
