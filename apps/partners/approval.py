@@ -18,8 +18,12 @@ never repeats an input.
 Each call records at most one Audit Event in the same transaction, none
 when it changes nothing, with ``before`` and ``after`` from ``snapshot``
 of the review fields, ``is_sandbox``, and ``production_requested_at``
-(never the name, purpose,
-contact address, or secret), and the reason.
+(never the name, purpose, contact address, or secret), and the reason.
+Calls that may also change the Log in with OPEN or direct submission
+fields add those fields to the snapshot (revocation the linking fields,
+suspension and set Scope Set the direct fields); the linking and direct
+approval events hold only their own fields, plus the approval's
+``stage`` or a withdrawal's ``credentials_ended``.
 
 Approval (``approve_application``) needs the rules of ``approval_problem``,
 an open production access request among them (``production_requested_at``,
@@ -64,7 +68,8 @@ A player who removes a linked app (#77, ADR 0117,
 (``revoke_account_tokens``).
 Each records one Audit Event
 (``oauth_app.linking_approve`` and ``oauth_app.linking_withdraw``) with
-``before`` and ``after`` holding only the linking fields.
+``before`` and ``after`` holding only the linking fields, plus ``stage``
+in an approval's ``after`` and ``credentials_ended`` in a withdrawal's.
 
 Direct submission (#554, ADR 0128) needs its own approval too
 (``DIRECT_FIELDS``): ``approve_direct`` needs the rules of
@@ -84,7 +89,7 @@ Suspension clears a pending first direct approval and keeps a completed
 one; unsuspension and revocation leave the direct fields as they are. Each
 records one Audit Event (``oauth_app.direct_approve`` and
 ``oauth_app.direct_withdraw``) with ``before`` and ``after`` holding only
-the direct fields.
+the direct fields, plus ``stage`` in an approval's ``after``.
 """
 
 from enum import StrEnum
@@ -1156,8 +1161,9 @@ def _lock(
     Under the lock, so concurrent calls run in turn and the second sees
     the first's writes (a platform's two approvals included).
 
-    ``with_organizer`` (approve and unsuspend, which check the owner's
-    admin membership and the Organizer's verification, #430) first locks
+    ``with_organizer`` (approve, unsuspend, ``approve_linking``, and
+    ``approve_direct``, which check the owner's admin membership and the
+    Organizer's verification, #430) first locks
     the owning Organizer ``FOR NO KEY UPDATE``, before the application:
     the order Account deletion, member removal and role changes, verify,
     unverify, registration, and the production request take (Organizer,

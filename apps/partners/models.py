@@ -23,8 +23,8 @@ Direct submission (#554, ADR 0128) needs its own approval too
 with a pending first direct approval, are written the same way, only by
 the approval service through ``update_fields``: a Scope Set without
 ``matches:write`` clears them, and suspension clears a pending first
-one. While set, and while the application is approved and holds
-``matches:write``, it has direct authority
+one. While set, and while the application is approved, not suspended
+or revoked, and holds ``matches:write``, it has direct authority
 (``apps.matches.permissions.has_direct_authority``).
 
 A rotation of the client secret (#118, ``apps.partners.secrets``) keeps
