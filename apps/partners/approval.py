@@ -77,8 +77,11 @@ moderators: the first records a pending first approval, and a second
 completes it while the first moderator still may review it. It sends no
 email. ``withdraw_direct`` clears the approval and any pending first one
 and ends no token: direct authority is read on every request
-(``apps.matches.permissions.has_direct_authority``). Suspension,
-unsuspension, and revocation leave the direct fields as they are. Each
+(``apps.matches.permissions.has_direct_authority``). Setting a Scope Set
+without ``matches:write`` clears the direct fields, so widening it again
+never restores direct authority without two new direct approvals.
+Suspension clears a pending first direct approval and keeps a completed
+one; unsuspension and revocation leave the direct fields as they are. Each
 records one Audit Event (``oauth_app.direct_approve`` and
 ``oauth_app.direct_withdraw``) with ``before`` and ``after`` holding only
 the direct fields.
@@ -202,6 +205,9 @@ _GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 # A revocation also clears the Log in with OPEN approval, so its event
 # holds the linking fields too.
 _REVOKE_SNAPSHOT_FIELDS = [*_SNAPSHOT_FIELDS, *_LINKING_SNAPSHOT_FIELDS]
+# Suspension and set Scope Set may clear direct fields (#554), so their
+# events hold them too.
+_DIRECT_CHANGE_SNAPSHOT_FIELDS = [*_SNAPSHOT_FIELDS, *_DIRECT_SNAPSHOT_FIELDS]
 # Every field _copy gives the caller's instance.
 _COPIED_FIELDS = frozenset([*_REVOKE_SNAPSHOT_FIELDS, *_DIRECT_SNAPSHOT_FIELDS])
 
@@ -459,8 +465,10 @@ def suspend_application(
     reason: str,
 ) -> bool:
     """Suspend an approved application: end every token, block new ones,
-    clear any pending first approval, and delete its Link Consents (#76).
-    False, recording nothing, when it is already suspended."""
+    clear any pending first approval and any pending first direct
+    submission approval (#554; a completed one stays), and delete its Link
+    Consents (#76). False, recording nothing, when it is already
+    suspended."""
     reason = _check_reason(reason)
     account = _check_actor(actor)
     with transaction.atomic():
@@ -471,19 +479,25 @@ def suspend_application(
             raise ApprovalRefused(NOT_APPROVED)
         if locked.suspended_at is not None:
             return False
-        before = snapshot(locked, _SNAPSHOT_FIELDS)
+        before = snapshot(locked, _DIRECT_CHANGE_SNAPSHOT_FIELDS)
         locked.suspended_at = timezone.now()
         _clear_first(locked)
-        locked.save(update_fields=["suspended_at", *_FIRST_FIELDS])
+        _clear_direct_first(locked)
+        locked.save(
+            update_fields=["suspended_at", *_FIRST_FIELDS, *_DIRECT_FIRST_FIELDS]
+        )
         ended = revoke_tokens(locked)
         delete_link_consents(locked)
-        _record(
-            AuditAction.OAUTH_APP_SUSPEND,
-            locked,
-            account,
-            before,
-            reason,
-            credentials_ended=ended,
+        record_event(
+            action=AuditAction.OAUTH_APP_SUSPEND,
+            target=locked,
+            actor=account,
+            before=before,
+            after={
+                **snapshot(locked, _DIRECT_CHANGE_SNAPSHOT_FIELDS),
+                "credentials_ended": ended,
+            },
+            reason=reason,
         )
     _copy(locked, application)
     return True
@@ -599,7 +613,12 @@ def set_scope_set(
     (an application approved before #28), within its requested set.
 
     Never widens a non-empty set: that is approval. Clears any pending
-    first approval. False, recording nothing, for the same set.
+    first approval. A set without ``matches:write`` also clears the
+    direct submission approval and any pending first one (#554), so
+    widening the set again, which one moderator may do for an
+    Organizer-owned application, never brings direct authority back
+    without two new direct approvals. False, recording nothing, for the
+    same set.
     """
     granted = _check_scope_set(scope_set)
     reason = _check_reason(reason)
@@ -620,11 +639,22 @@ def set_scope_set(
         requested_problem = _requested_problem(locked, granted)
         if requested_problem is not None:
             raise ApprovalRefused(requested_problem)
-        before = snapshot(locked, _SNAPSHOT_FIELDS)
+        before = snapshot(locked, _DIRECT_CHANGE_SNAPSHOT_FIELDS)
         locked.scope_set = granted
         _clear_first(locked)
-        locked.save(update_fields=["scope_set", *_FIRST_FIELDS])
-        _record(AuditAction.OAUTH_APP_SCOPE_SET, locked, account, before, reason)
+        written = ["scope_set", *_FIRST_FIELDS]
+        if Scope.MATCHES_WRITE not in SCOPE_SETS[granted]:
+            _clear_direct(locked)
+            written += _DIRECT_SNAPSHOT_FIELDS
+        locked.save(update_fields=written)
+        record_event(
+            action=AuditAction.OAUTH_APP_SCOPE_SET,
+            target=locked,
+            actor=account,
+            before=before,
+            after=snapshot(locked, _DIRECT_CHANGE_SNAPSHOT_FIELDS),
+            reason=reason,
+        )
     _copy(locked, application)
     return True
 
@@ -819,9 +849,7 @@ def withdraw_direct(
         ):
             return False
         before = snapshot(locked, _DIRECT_SNAPSHOT_FIELDS)
-        locked.direct_approved_at = None
-        locked.direct_approved_by = None
-        _clear_direct_first(locked)
+        _clear_direct(locked)
         locked.save(update_fields=_DIRECT_SNAPSHOT_FIELDS)
         record_event(
             action=AuditAction.OAUTH_APP_DIRECT_WITHDRAW,
@@ -1152,6 +1180,12 @@ def _clear_linking(locked: PartnerApplication) -> None:
 def _clear_direct_first(locked: PartnerApplication) -> None:
     locked.direct_first_approved_at = None
     locked.direct_first_approved_by = None
+
+
+def _clear_direct(locked: PartnerApplication) -> None:
+    locked.direct_approved_at = None
+    locked.direct_approved_by = None
+    _clear_direct_first(locked)
 
 
 def _clear_first(locked: PartnerApplication) -> None:
