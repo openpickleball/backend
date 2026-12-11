@@ -4201,7 +4201,7 @@
         "type": "object"
       },
       "MatchType": {
-        "description": "The match type a Match counts as (ADR 0024, ADR 0035).\n\nThe values are ``open_engine.MatchType``'s. ``record_match`` stores one\nper Match when it is recorded (``apps.matches.services.draft_match``):\nthe Event's kind, ``rec_verified`` for a Club with no Event, and\n``self_reported`` for neither. It never changes afterward, so a later\nchange of an Event's kind moves only matches recorded after it. A\ncorrection (``edit_match``) copies the type of the match it corrects.",
+        "description": "The match type a Match counts as (ADR 0024, ADR 0035).\n\nThe values are ``open_engine.MatchType``'s. ``record_match`` stores one\nper Match when it is recorded (``apps.matches.services.draft_match``):\nthe Event's kind, ``rec_verified`` for a Club with no Event, and\n``self_reported`` for neither. A direct match stores the app's label\n(``DirectMatchType``, ADR 0128). It never changes afterward, so a later\nchange of an Event's kind moves only matches recorded after it. A\ncorrection (``edit_match``) copies the type of the match it corrects.",
         "enum": [
           "tournament",
           "league",

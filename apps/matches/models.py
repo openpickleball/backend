@@ -38,7 +38,9 @@ categories (mixed, men's, women's) from the players. ``MatchStatus``, ``BestOf``
 have no engine enum. ``MatchType`` values equal ``open_engine.MatchType``'s.
 Each Match stores its match type when it is recorded: the Event's kind,
 ``rec_verified`` for a Club with no Event, or ``self_reported`` for neither
-(decision F1 in #1, ADR 0035). A check constraint ties it to the Event and
+(decision F1 in #1, ADR 0035). A direct match (no Event, sent by an
+application with direct authority, ADR 0128, #555) stores the app's label,
+one of ``DIRECT_MATCH_TYPES``, with or without a Club. A check constraint ties it to the Event and
 Club links, and the ledger guard keeps it from changing, so a later change
 of the Event's kind moves only matches recorded after it. A correction
 copies the type of the match it corrects.
@@ -365,7 +367,8 @@ class MatchType(models.TextChoices):
     The values are ``open_engine.MatchType``'s. ``record_match`` stores one
     per Match when it is recorded (``apps.matches.services.draft_match``):
     the Event's kind, ``rec_verified`` for a Club with no Event, and
-    ``self_reported`` for neither. It never changes afterward, so a later
+    ``self_reported`` for neither. A direct match stores the app's label
+    (``DirectMatchType``, ADR 0128). It never changes afterward, so a later
     change of an Event's kind moves only matches recorded after it. A
     correction (``edit_match``) copies the type of the match it corrects.
     """
@@ -384,11 +387,47 @@ EVENT_MATCH_TYPES: tuple[str, ...] = (
 )
 
 
+class DirectMatchType(models.TextChoices):
+    """The match types an app labels a direct match with (ADR 0128, #555).
+
+    A direct match has no Event and an application submitter with direct
+    authority. The app's label is trusted: any of these, with or without a
+    Club. ``self_reported`` is never one, since the engine needs player
+    confirmations for it (ADR 0024). The values and labels equal
+    ``MatchType``'s.
+    """
+
+    TOURNAMENT = "tournament", "Tournament"
+    LEAGUE = "league", "League"
+    REC_VERIFIED = "rec_verified", "Verified rec play"
+
+
+# The match types a direct match allows: the app's labels.
+DIRECT_MATCH_TYPES: tuple[str, ...] = (
+    MatchType.TOURNAMENT,
+    MatchType.LEAGUE,
+    MatchType.REC_VERIFIED,
+)
+
+
+def direct_match_q() -> Q:
+    """The direct matches (ADR 0128, #555), for a ``Match`` queryset: no
+    Event and an application submitter.
+
+    Direct authority is not part of it: it decides who may submit, change,
+    or void one (``apps.matches.permissions``), not what one is. An older
+    application match with no Event and the ``self_reported`` type, which
+    only a raw write or a test factory makes, matches it too.
+    """
+    return Q(event__isnull=True, submitted_by_application__isnull=False)
+
+
 def source_match_type(*, has_event: bool, has_club: bool) -> MatchType | None:
     """The one match type a Match without an Event allows, from its Club.
 
     None for a Match with an Event: its type is the Event's kind, one of
-    ``EVENT_MATCH_TYPES``.
+    ``EVENT_MATCH_TYPES``. A direct match (``direct_match_q``) may instead
+    store one of ``DIRECT_MATCH_TYPES`` (``Match._match_type_fits``).
     """
     if has_event:
         return None
@@ -837,6 +876,12 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
                     event__isnull=True,
                     club__isnull=True,
                     match_type=MatchType.SELF_REPORTED,
+                )
+                # A direct match: the app's label, any Club (ADR 0128).
+                | Q(
+                    event__isnull=True,
+                    submitted_by_application__isnull=False,
+                    match_type__in=DIRECT_MATCH_TYPES,
                 ),
                 name="matches_match_match_type_fits_source",
                 violation_error_message=_MATCH_TYPE_FITS,
@@ -948,7 +993,17 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
         return Match.objects.counted().filter(pk=self.pk).exists()
 
     def _match_type_fits(self) -> bool:
-        """True when the match type fits the Event and Club links."""
+        """True when the match type fits the Event, Club, and submitter
+        links, as the check constraint ``matches_match_match_type_fits_source``
+        does: a direct match (no Event, an application submitter) may also
+        store one of ``DIRECT_MATCH_TYPES``, with or without a Club (ADR
+        0128)."""
+        if (
+            self.event_id is None
+            and self.submitted_by_application_id is not None
+            and self.match_type in DIRECT_MATCH_TYPES
+        ):
+            return True
         expected = source_match_type(
             has_event=self.event_id is not None, has_club=self.club_id is not None
         )

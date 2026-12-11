@@ -8,6 +8,7 @@ from typing import Any
 
 from django.db import transaction
 from django.db.models import QuerySet
+from django.utils import timezone
 from factory.declarations import LazyFunction, SubFactory, Trait
 from factory.django import DjangoModelFactory
 from factory.helpers import post_generation
@@ -24,13 +25,19 @@ from apps.matches.models import (
     MatchFormat,
     MatchParticipant,
     MatchStatus,
+    MatchType,
     ScoringType,
     Team,
     source_match_type,
 )
 from apps.matches.permissions import Actor
 from apps.matches.services import derive_rating_format, match_fingerprint
-from apps.partners.tests.factories import PartnerApplicationFactory
+from apps.partners.models import PartnerApplication
+from apps.partners.scopes import ScopeSet
+from apps.partners.tests.factories import (
+    PartnerApplicationFactory,
+    approved_application,
+)
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 
@@ -103,8 +110,11 @@ class MatchFactory(DjangoModelFactory[Match]):
     Its match type is the Event's kind, or ``rec_verified`` for a Club with
     no Event, or ``self_reported``, as ``record_match`` sets it.
     Traits: ``best_of_1``, ``best_of_3``, ``best_of_5``, ``side_out``,
-    ``rally``, and ``by_application`` (a Partner Application submitted it,
-    with an external ID). Pass ``games=False`` or ``participants=False``
+    ``rally``, ``by_application`` (a Partner Application submitted it,
+    with an external ID), and ``direct`` (``by_application`` with no Event
+    and the app's label ``tournament``: a direct match, ADR 0128; pass
+    ``submitted_by_application`` an application from
+    ``direct_application`` when the test needs direct authority). Pass ``games=False`` or ``participants=False``
     to leave those out. A match with both gets the fingerprint
     ``record_match`` would give it, so it is found as a duplicate; one
     without either has a blank fingerprint.
@@ -129,6 +139,11 @@ class MatchFactory(DjangoModelFactory[Match]):
             submitted_by_user=None,
             submitted_by_application=SubFactory(PartnerApplicationFactory),  # type: ignore[no-untyped-call]
             external_id=LazyFunction(_external_id),  # type: ignore[no-untyped-call]
+        )
+        direct = Trait(  # type: ignore[no-untyped-call]
+            by_application=True,
+            event=None,
+            match_type=MatchType.TOURNAMENT,
         )
 
     format = MatchFormat.SINGLES
@@ -230,6 +245,28 @@ class DoublesMatchFactory(MatchFactory):
     """A MatchFactory match in doubles: two players per team."""
 
     format = MatchFormat.DOUBLES
+
+
+def grant_direct_authority(application: PartnerApplication) -> PartnerApplication:
+    """Give a saved, approved application a completed direct submission
+    approval (#554, ADR 0128), for tests only.
+
+    A test-only shortcut that skips ``apps.partners.approval.approve_direct``:
+    no actor check, no rules, no Audit Event. It writes the direct fields
+    through ``update_fields``, as the approval service does.
+    """
+    application.direct_approved_at = timezone.now()
+    application.direct_approved_by = UserFactory.create()
+    application.save(update_fields=["direct_approved_at", "direct_approved_by"])
+    return application
+
+
+def direct_application(
+    scope_set: ScopeSet = ScopeSet.SUBMITTER, **kwargs: Any
+) -> PartnerApplication:
+    """A new approved application with direct authority
+    (``approved_application``, then ``grant_direct_authority``)."""
+    return grant_direct_authority(approved_application(scope_set, **kwargs))
 
 
 def raw_update(match: Match, **values: Any) -> None:

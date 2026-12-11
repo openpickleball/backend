@@ -38,7 +38,7 @@ from apps.matches.permissions import (
     can_create_match,
     check_can_create_match,
 )
-from apps.matches.tests.factories import MatchFactory
+from apps.matches.tests.factories import MatchFactory, direct_application
 from apps.partners.models import OrganizerApplicationGrant, PartnerApplication
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
@@ -404,6 +404,24 @@ def test_an_application_never_changes_a_match_it_did_not_submit(
     application = _application(scene, owned=owned, granted=granted, approved=approved)
 
     assert not can_change_match(application, match)
+
+
+# ADR 0128, #555: direct authority adds only the match with neither.
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_direct_authority_adds_only_a_match_with_neither(
+    scene: Scene, shape: str
+) -> None:
+    application = direct_application()
+
+    # It acts for no Organizer, so Event shapes stay refused, and a Club
+    # with no Event is refused for every actor (decision D2).
+    assert can_create_match(application, scene.submission(shape)) is (shape == NEITHER)
+    match = scene.match(
+        shape, submitted_by_user=None, submitted_by_application=application
+    )
+    assert can_change_match(application, match) is (shape == NEITHER)
 
 
 def test_an_unexpected_actor_type_cannot_change(scene: Scene) -> None:
