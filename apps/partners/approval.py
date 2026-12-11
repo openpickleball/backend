@@ -69,8 +69,8 @@ Each records one Audit Event
 Direct submission (#554, ADR 0128) needs its own approval too
 (``DIRECT_FIELDS``): ``approve_direct`` needs the rules of
 ``direct_problem`` (production approval, not suspended or revoked, a
-Scope Set that holds ``matches:write``, an owner Account that is active
-with MFA, and, for an Organizer-owned application, a verified owning
+Scope Set that holds ``matches:write``, a name that is not blank, an
+owner Account that is active with MFA, and, for an Organizer-owned application, a verified owning
 Organizer that the owner still administers) and the same actor rules.
 Every application, platform or Organizer-owned, needs two different
 moderators: the first records a pending first approval, and a second
@@ -269,6 +269,7 @@ DIRECT_NEEDS_APPROVAL = "Direct submission needs production approval first."
 DIRECT_NEEDS_MATCHES_WRITE = (
     "Direct submission needs a Scope Set that holds matches:write."
 )
+DIRECT_NO_NAME = "Give the application a name first: it is shown on its direct matches."
 DIRECT_SAME_MODERATOR = (
     "Direct submission needs a second approval from a different moderator."
 )
@@ -326,6 +327,9 @@ def direct_problem(application: PartnerApplication) -> str | None:
         return DIRECT_NEEDS_APPROVAL
     if Scope.MATCHES_WRITE not in _granted_scopes(application.scope_set):
         return DIRECT_NEEDS_MATCHES_WRITE
+    if not application.name.strip():
+        # Shown on its direct matches, and read-only once approved.
+        return DIRECT_NO_NAME
     if not _owner_ok(application):
         return OWNER_PROBLEM
     return _organizer_problem(application)
