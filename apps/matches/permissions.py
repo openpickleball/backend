@@ -147,9 +147,9 @@ is True when it refuses nothing. ``workflow.edit_match`` and
 ``workflow.void_match`` apply it with ``as_organizer=True``. Its window
 rule (``window_closed_after``, on the end date it reads with the trial in
 one query) and its own-player rule for new players (``own_player_ids``)
-are public helpers; the CSV upload (``apps.matches.results_files``)
-applies both, the window through ``change_window_closed``, without the
-trial rule (#585).
+are public helpers. The CSV upload (``apps.matches.results_files``)
+applies only the window, through ``change_window_closed``: neither the
+trial rule nor the own-player rule, since Organizers are vetted (#585).
 
 A refused workflow action raises ``MatchActionDenied``, with fixed text
 that never says which rule failed or what state the match is in.
@@ -869,8 +869,8 @@ def own_player_ids(account_id: int, player_ids: Collection[int]) -> set[int]:
     ``account_id`` (#566, #585), read from the database.
 
     The own-player rule: an Organizer member does not add their own
-    result. ``organizer_change_refusal`` and the CSV upload's rows
-    (``apps.matches.results_files``) share it.
+    result in a single-match operation. ``organizer_change_refusal``
+    applies it; the CSV upload does not (#585).
     """
     if not player_ids:
         return set()

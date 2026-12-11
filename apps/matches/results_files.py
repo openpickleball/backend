@@ -11,12 +11,13 @@ and records each good row with ``record_match()`` as the uploader, each
 call in its own transaction, so ``record_match()`` checks the
 uploader's permission, the batch, and duplicates on every row. Only the
 good rows are recorded: there is no all-or-nothing mode yet (ADR 0036).
-The upload applies two rules of ``permissions.organizer_change_refusal``
-(#566) through its shared helpers, but not its trial rule (#585): it is
-refused more than ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the Event's
-end date (``change_window_closed``, checked at upload only, not again
-per row), and a row with the uploader's own Player fails with
-``own_player`` (``own_player_ids``).
+The upload applies the change window of
+``permissions.organizer_change_refusal`` (#566) through
+``change_window_closed`` (#585): it is refused more than
+``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the Event's end date, checked
+at upload only, not again per row. It applies neither the trial rule nor
+the own-player rule: Organizers are vetted, so a member may upload
+matches they played in (the user's decision on #585).
 A batch row never confirms a pending match: an exact duplicate of one is
 reported as a duplicate (ADR 0036).
 
@@ -114,7 +115,6 @@ from apps.matches.permissions import (
     MatchPermissionDenied,
     can_manage_events,
     change_window_closed,
-    own_player_ids,
 )
 from apps.matches.services import (
     BATCH_REFUSED,
@@ -155,11 +155,6 @@ EXPIRED: Final = "expired"
 VOIDED: Final = "voided"
 
 VOIDED_MESSAGE: Final = "This row's match was voided."
-
-OWN_PLAYER: Final = "own_player"
-OWN_PLAYER_MESSAGE: Final = (
-    "Your own player is in this match. Another member of your organizer must record it."
-)
 
 NAME_MISMATCH_MESSAGE: Final = "This name does not match the player's display name."
 POSSIBLE_DUPLICATE_MESSAGE: Final = (
@@ -439,12 +434,7 @@ def _record_row(
     event: Event | None,
 ) -> RowResult:
     """Record one parsed row, or say why not. Call it under the file lock,
-    with no match of this batch at the row's sequence.
-
-    A row with an unknown player ID fails with ``unknown_player``; then a
-    row with the uploader's own Player on either team fails with
-    ``own_player``, naming the ID columns that hold it (#585), before
-    ``record_match()``."""
+    with no match of this batch at the row's sequence."""
     unknown = [
         player for player in (*row.team_a, *row.team_b) if player.code not in players
     ]
@@ -458,25 +448,6 @@ def _record_row(
                 for player in unknown
             ],
         )
-    if uploader is not None:
-        # The own-player rule of organizer_change_refusal (#566, #585),
-        # read by the stored batch submitter's id. Only the uploader's own
-        # Player's columns are named.
-        members = (*row.team_a, *row.team_b)
-        own = own_player_ids(uploader.pk, {players[m.code].pk for m in members})
-        if own:
-            return RowResult(
-                row.row,
-                row.sequence,
-                ResultRow.FAILED,
-                issues=[
-                    ReportIssue(
-                        [m.column for m in members if players[m.code].pk in own],
-                        OWN_PLAYER,
-                        OWN_PLAYER_MESSAGE,
-                    )
-                ],
-            )
     warnings = _name_warnings(
         row, {code: player.display_name for code, player in players.items()}
     )

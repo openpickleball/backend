@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-25
-- Amended by: [ADR 0126](0126-organizer-match-management.md), issue #585 (an upload is refused after the Organizer change window, and a row with the uploader's own player fails with `own_player`; see ADR 0126's "Amendment: CSV uploads")
+- Amended by: [ADR 0126](0126-organizer-match-management.md), issue #585 (an upload is refused after the Organizer change window; see ADR 0126's "Amendment: CSV uploads")
 
 ## Context
 

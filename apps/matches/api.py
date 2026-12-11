@@ -1061,9 +1061,8 @@ def create_results_file(
     the background: the response is 202 with the file pending, and
     ``get_results_file`` shows the report. Only the good rows are
     recorded. A row that repeats a match already recorded, a pending one
-    included, is reported as a duplicate. A row with your own player on
-    either team fails with code `own_player` and is not recorded: another
-    member of your organizer must record it.
+    included, is reported as a duplicate. A row may name your own
+    player: a member may upload matches they played in.
     """
     account = request_account(request)
     # Before the Event lookup, so every well-formed code gets one answer.
