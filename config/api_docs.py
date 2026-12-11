@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from django.conf import settings
 from django.core.signals import setting_changed
 from django.dispatch import receiver
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.utils.cache import get_conditional_response, patch_cache_control
 from django.views.decorators.http import require_safe
@@ -237,13 +237,23 @@ def swagger_settings(url: str) -> dict[str, Any]:
 
 
 class OpenSwagger(DocsBase):
-    """django-ninja's bundled Swagger UI, in OPEN's template and settings."""
+    """django-ninja's bundled Swagger UI, in OPEN's template and settings.
+
+    The page runs only on the origin its document names: with BACKEND_URL
+    set, a request on another origin (production routes /api/ on the app
+    host to Django too) is redirected to the same path there, or Try it out
+    would send its requests cross-origin and `connect-src 'self'` would
+    block them.
+    """
 
     template = "openapi/swagger.html"
 
     def render_page(
         self, request: HttpRequest, api: "NinjaAPI", **kwargs: Any
     ) -> HttpResponse:
+        origin: str = settings.BACKEND_URL
+        if origin and f"{request.scheme}://{request.get_host()}" != origin:
+            return HttpResponseRedirect(origin + request.get_full_path())
         auth = api.auth if isinstance(api.auth, list | tuple) else []
         context = {
             "document_url": self.get_openapi_url(api, kwargs),
