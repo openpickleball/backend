@@ -2,9 +2,9 @@
 
 - Status: Proposed
 - Date: 2026-12-11
-- Amends: [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (an approved app with direct authority is a second trusted submitter: it records matches with no Event, so not every trusted match has an Event; a direct match names a Club only with that Club's grant to the app; out of its trial its identical submission confirms a pending self-reported match), [ADR 0034](0034-lowest-level-resolution.md) (out of its trial, an app vouches at the Organizer's level on duplicate holds on its own direct matches, and never resolves a dispute as confirmed; a dispute on a direct match has no moderator level and ends by withdrawal, the app's correction or void, or expiry), [ADR 0035](0035-stored-match-type-and-event-changes.md) (a direct match has no Event and stores the app's label, `tournament`, `league`, or `rec_verified`, with or without a Club; `self_reported` stays for player submissions only), [ADR 0064](0064-organizer-and-application-vetting.md) (direct authority is a separate approval stage by two different moderators; every app has a trial for its direct matches with its own settings, kept across unsuspension; revoking voids its trial matches still pending; flags on its direct matches open an app review), [ADR 0083](0083-interim-platform-player-links.md) (`organizer_confirmed` links do not resolve on a direct match; only OPEN Codes and the app's own `oauth_linked` links do), [ADR 0085](0085-partner-match-submission-and-reads.md) (a submission with no Event is checked against the app's direct authority in place of Event authority; the reads cover the app's direct matches), [ADR 0090](0090-partner-match-correction-and-void.md) (an app corrects or voids its own direct match while it has direct authority, not Event authority), [ADR 0118](0118-organizer-application-grants-self-service.md) (a Club admin grants an app for direct matches that name the Club, as Organizers grant apps today)
+- Amends: [ADR 0012](0012-match-submission-permissions.md) (an app with direct authority submits a match with no Event, with or without a Club, so a match with no Event and no Club is no longer only a player's self-submission), [ADR 0013](0013-match-confirmation-and-changes.md) (out of its trial, an app's direct match is confirmed on creation with no Event, and the app's identical direct submission confirms a pending self-reported match through the duplicate path, with no Event authority), [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (an approved app with direct authority is a second trusted submitter: it records matches with no Event, so not every trusted match has an Event; a direct match names a Club only with that Club's grant to the app; out of its trial its identical submission confirms a pending self-reported match), [ADR 0034](0034-lowest-level-resolution.md) (out of its trial, an app vouches at the Organizer's level on duplicate holds on its own direct matches, and never resolves a dispute as confirmed; a dispute on a direct match has no moderator level and ends by withdrawal, the app's correction or void, or expiry), [ADR 0035](0035-stored-match-type-and-event-changes.md) (a direct match has no Event and stores the app's label, `tournament`, `league`, or `rec_verified`, with or without a Club; `self_reported` stays for player submissions only), [ADR 0041](0041-recorded-match-notices.md) (a direct match created confirmed gets the recorded-match notice, and a trial direct match's notice asks the players to confirm it; notices name no app), [ADR 0064](0064-organizer-and-application-vetting.md) (direct authority is a separate approval stage by two different moderators; an app's trial starts at its direct authority approval, has its own settings, and is kept across unsuspension; revoking voids its trial matches still pending; flags on its direct matches open an app review), [ADR 0083](0083-interim-platform-player-links.md) (`organizer_confirmed` links do not resolve on a direct match; only OPEN Codes and the app's own `oauth_linked` links do), [ADR 0085](0085-partner-match-submission-and-reads.md) (a submission with no Event is checked against the app's direct authority in place of Event authority; the reads cover the app's direct matches), [ADR 0090](0090-partner-match-correction-and-void.md) (an app corrects or voids its own direct match while it has direct authority, not Event authority), [ADR 0118](0118-organizer-application-grants-self-service.md) (a Club may also grant an app, for direct matches that name the Club; how is left to #556)
 
-This answers issue #553, part of epic #552. It records the project owner's decisions of 2026-12-08. It also touches, with no amendment: [ADR 0013](0013-match-confirmation-and-changes.md) (the duplicate path), [ADR 0024](0024-engine-match-type-confirmers-and-rating-format.md) (the engine needs player confirmations for `self_reported`), [ADR 0032](0032-submission-batches-and-bulk-void.md) (the bulk void still applies), [ADR 0041](0041-recorded-match-notices.md) (notices), [ADR 0049](0049-flag-unusual-submissions.md) (flags), [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (who sees the app's name), and [ADR 0115](0115-log-in-with-open.md) (`oauth_linked` links).
+This answers issue #553, part of epic #552. It records the project owner's decisions of 2026-12-08. It also touches, with no amendment: [ADR 0024](0024-engine-match-type-confirmers-and-rating-format.md) (the engine needs player confirmations for `self_reported`), [ADR 0032](0032-submission-batches-and-bulk-void.md) (the bulk void still applies), [ADR 0049](0049-flag-unusual-submissions.md) (flags), [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (who sees the app's name), and [ADR 0115](0115-log-in-with-open.md) (`oauth_linked` links).
 
 ## Context
 
@@ -39,12 +39,13 @@ The project owner decided on 2026-12-08 to move trust for app submissions to the
 
 ### The app trial
 
-- Every new app has a trial. Its direct matches are created pending. One counts once at least one player on each team confirms it, or a moderator releases it. The app cannot confirm its own trial match.
+- Every new app has a trial. An app's trial starts at its direct authority approval, so an app approved before this change has one when it gets direct authority. Its direct matches are created pending. One counts once at least one player on each team confirms it, or a moderator releases it. The app cannot confirm its own trial match.
 - The trial ends when the app has 25 direct matches confirmed by players or released, and 30 days have passed since its direct authority approval, with no open dispute and no open duplicate hold on its direct matches.
 - These settings are separate from the Organizer trial's (ADR 0064). Unsuspending an app keeps its trial state (#557).
 
 ### Out of its trial
 
+- Out of its trial, an app's direct match is created confirmed and counts when it is recorded, as an Organizer's match does out of its trial.
 - Out of its trial, an app acts at the Organizer level for its own direct matches. An identical direct submission confirms a player's pending self-reported match (ADR 0013's duplicate path). The app may vouch on duplicate holds on its own direct matches (ADR 0034).
 - The app never resolves a dispute as confirmed.
 
@@ -55,7 +56,7 @@ The project owner decided on 2026-12-08 to move trust for app submissions to the
 ### Suspension and revocation
 
 - Suspending an app stops new submissions.
-- Revoking an app voids its direct matches still pending in its trial. Matches that already counted stay. Moderators can still use the bulk void (ADR 0032, ADR 0125) (#559).
+- Revoking an app voids its direct matches still pending in its trial. Matches that already counted stay. Moderators can still use the bulk void (ADR 0032, ADR 0125, #559).
 
 ### App review
 
@@ -64,6 +65,7 @@ The project owner decided on 2026-12-08 to move trust for app submissions to the
 ### What players see
 
 - A match page shows "Sent by [app name]" where it shows the Event and Organizer today. Anyone who may read the match (ADR 0097) sees it.
+- Players get ADR 0041's notice for a direct match created confirmed. A trial direct match's notice asks them to confirm it, as for an Organizer's trial match (ADR 0064).
 - Notices and emails name no app, as they name no Organizer today (ADR 0041) (#561, frontend#548).
 
 ### The Organizer path is unchanged
