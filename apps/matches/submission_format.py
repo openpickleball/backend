@@ -299,11 +299,12 @@ class MatchSubmissionIn(Schema):
     """A partner's match, in the open submission format, version 1.
 
     ``external_id`` is the partner's own identifier for the match, unique
-    per application. ``event`` is the Event's OPEN Code (ADR 0021). An
-    application with direct authority (ADR 0128, #555) may leave it out
-    for a match with no Event, and then labels it with ``match_type``
-    (``DirectMatchType``); with an Event, ``match_type`` is refused and
-    the Event's kind sets it. ``club`` is a Club's OPEN Code. A
+    per application. ``event`` is the Event's OPEN Code. An application
+    approved to submit matches directly may leave it out for a match with
+    no Event, and then labels the match with ``match_type``:
+    ``tournament``, ``league``, or ``rec_verified``. With an Event,
+    ``match_type`` is refused and the Event's kind sets it. ``club`` is a
+    Club's OPEN Code. A
     missing scoring type means side-out, a missing game target 11, a
     missing win-by 2, a missing score cap none (#564), and a missing
     best-of is inferred from the games. Each team is a list of
