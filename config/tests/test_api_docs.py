@@ -5,6 +5,7 @@ document leads with the partner contract, links to the partner docs,
 and names the server a copied example should call.
 """
 
+import json
 import re
 from typing import Any
 
@@ -170,7 +171,7 @@ def test_api_servers() -> None:
 def test_the_committed_document_names_production(settings: Settings) -> None:
     settings.BACKEND_URL = ""
 
-    assert f'"url": "{PUBLISHED_API_ORIGIN}"' in render_schema()
+    assert json.loads(render_schema())["servers"] == [{"url": PUBLISHED_API_ORIGIN}]
     assert PUBLISHED_API_ORIGIN == "https://api.openpb.org"
 
 
@@ -194,9 +195,13 @@ def test_partner_auth_says_how_to_get_a_token(client: Client) -> None:
         "PKCE",
         "On the API reference page (/api/v1/docs), choose Authorize",
         "never in storage",
-        "https://partner.openpb.org/guides/integration/#2-get-an-access-token",
     ):
         assert needle in description, needle
+    # A plain-text link: compare whole URLs, never a substring.
+    links = set(re.findall(r"https://\S+", description))
+    assert (
+        "https://partner.openpb.org/guides/integration/#2-get-an-access-token" in links
+    )
 
 
 @pytest.mark.parametrize("name", ["SessionAuth", "SessionTokenAuth"])
@@ -255,6 +260,9 @@ def test_authorization_is_never_kept(settings: Settings, debug: bool) -> None:
 def test_the_account_document_links_back(client: Client) -> None:
     description = client.get("/_allauth/openapi.json").json()["info"]["description"]
 
-    assert "https://api.openpb.org/api/v1/docs" in description
-    assert "https://partner.openpb.org/" in description
+    # Markdown link targets, compared whole, never as substrings.
+    links = set(re.findall(r"\]\((\S+?)\)", description))
+
+    assert "https://api.openpb.org/api/v1/docs" in links
+    assert "https://partner.openpb.org/" in links
     assert "only GET requests" in description
