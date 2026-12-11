@@ -61,7 +61,7 @@ A name never finds or creates a player (decision F5). OPEN does not accept playe
 
 An application that OPEN's moderators approved to submit matches directly (ADR 0128) may send a match with no Event. Two moderators approve that, apart from your application's own approval. Leave out `event` (or send null) and send `match_type`, one of `tournament`, `league`, or `rec_verified`, to say what kind of play it was. OPEN stores that label, and the rating engine weighs the match by it.
 
-- **Pending.** Every match with no Event is recorded `pending`. It counts toward ratings once at least one player on each team confirms it in OPEN. Your application cannot confirm it. A pending match that no one confirms expires and is voided, like any pending match. OPEN does not yet send the players a confirmation request for it.
+- **Pending.** Every match with no Event is recorded `pending`. It counts toward ratings once at least one player on each team confirms it in OPEN. Your application cannot confirm it. A pending match that no one confirms can expire and be voided, like any pending match. OPEN does not yet send the players a confirmation request for it.
 - **No Club.** A match with no Event may not name a Club for now. A `club` gets 403 `forbidden`.
 - **Players.** Name each player by OPEN Code, or by your `platform_player_id` for a player who linked through Log in with OPEN (see "Player references").
 - **Duplicates.** An exact duplicate of a stored match is a 409, as for any match. A match with no Event never confirms a pending match the players reported themselves: it is refused as a duplicate match. A near duplicate is recorded and held for review, as for any match.
