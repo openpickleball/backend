@@ -56,7 +56,7 @@ curl -s -u open-sandbox-client:<client secret> -d grant_type=client_credentials 
 curl -s -H "Authorization: Bearer <access token>" http://localhost:8000/api/v1/partner/matches
 ```
 
-The interactive API docs are at `http://localhost:8000/api/v1/docs`. The match format is in the match payload documentation (`docs/partners/match-payload.md`).
+The interactive API docs are at `http://localhost:8000/api/v1/docs`. In the sandbox, Try it out sends every method, writes included; on `https://api.openpb.org` it sends only GET requests. The match format is in the match payload documentation (`docs/partners/match-payload.md`).
 
 ## Same behavior as production
 
