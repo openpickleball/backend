@@ -133,6 +133,7 @@ __all__ = [
     "approve_direct",
     "approve_linking",
     "clear_pending_first_approval",
+    "direct_first_counts",
     "direct_problem",
     "is_platform",
     "linking_problem",
@@ -322,6 +323,18 @@ def direct_problem(application: PartnerApplication) -> str | None:
     if not _owner_ok(application):
         return OWNER_PROBLEM
     return _organizer_problem(application)
+
+
+def direct_first_counts(application: PartnerApplication) -> bool:
+    """Whether a pending first direct submission approval's moderator
+    still may review ``application`` (active, with the permission and MFA,
+    not now its owner or a member of its owning Organizer): the rule a
+    second approval checks under the lock. False with none pending. Reads
+    only."""
+    if application.direct_first_approved_by_id is None:
+        return False
+    first = _reviewer(application.direct_first_approved_by_id)
+    return first is not None and not _conflicts(application, first)
 
 
 def approve_application(
@@ -755,8 +768,7 @@ def approve_direct(
         else:
             if locked.direct_first_approved_by_id == account.pk:
                 raise NotAllowedToReview(DIRECT_SAME_MODERATOR)
-            first = _reviewer(locked.direct_first_approved_by_id)
-            if first is None or _conflicts(locked, first):
+            if not direct_first_counts(locked):
                 raise ApprovalRefused(DIRECT_FIRST_STALE)
             locked.direct_approved_at = now
             locked.direct_approved_by = account

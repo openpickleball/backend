@@ -30,6 +30,7 @@ from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.admin_actions import ReasonActionForm, action_reason, reason_problem
 from apps.audit.admin_audit import audited_by_service
 from apps.partners.approval import (
+    DIRECT_FIRST_STALE,
     ApprovalOutcome,
     ApprovalRefused,
     NotAllowedToReview,
@@ -37,6 +38,7 @@ from apps.partners.approval import (
     approve_application,
     approve_direct,
     approve_linking,
+    direct_first_counts,
     direct_problem,
     linking_problem,
     reject_application,
@@ -67,6 +69,9 @@ MEETS_LINKING_RULES = "Meets the Log in with OPEN rules."
 LINKING_APPROVED = "Approved for Log in with OPEN."
 # The direct submission check line (#554), each followed by the reminder.
 DIRECT_APPROVED = "Approved."
+# An approval whose rules now fail (suspended, revoked, no matches:write,
+# the owner or Organizer rules): followed by the failing rule.
+DIRECT_NOT_IN_FORCE = "Approved, not in force:"
 DIRECT_FIRST_RECORDED = "First approval recorded; a second moderator completes it."
 DIRECT_READY = "Ready for a first approval."
 DIRECT_NAME_REMINDER = (
@@ -283,15 +288,32 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     @admin.display(description="Direct submission check")
     def direct_check(self, application: PartnerApplication) -> str:
         """The direct submission state or rules (#554), as fixed text,
-        always followed by the reminder about the public name."""
+        always followed by the reminder about the public name.
+
+        An approval shows as in force only while ``direct_problem``
+        reports nothing; otherwise the failing rule follows
+        ``DIRECT_NOT_IN_FORCE``. A pending first approval shows the failing
+        rule, or ``DIRECT_FIRST_STALE`` when its moderator no longer
+        counts (``direct_first_counts``), since a second approval would be
+        refused."""
         if application.pk is None:
             return "-"
+        problem = direct_problem(application)
         if application.direct_approved_at is not None:
-            state = DIRECT_APPROVED
+            state = (
+                DIRECT_APPROVED
+                if problem is None
+                else f"{DIRECT_NOT_IN_FORCE} {problem}"
+            )
         elif application.direct_first_approved_at is not None:
-            state = DIRECT_FIRST_RECORDED
+            if problem is not None:
+                state = problem
+            elif not direct_first_counts(application):
+                state = DIRECT_FIRST_STALE
+            else:
+                state = DIRECT_FIRST_RECORDED
         else:
-            state = direct_problem(application) or DIRECT_READY
+            state = problem or DIRECT_READY
         return f"{state} {DIRECT_NAME_REMINDER}"
 
     @audited_by_service
