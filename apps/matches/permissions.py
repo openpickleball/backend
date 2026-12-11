@@ -144,7 +144,11 @@ not while the Organizer is in its trial nor for a trial match
 (``TRIAL``); then only until ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after
 the Event's end date, in UTC (``WINDOW_CLOSED``). ``manages_event_matches``
 is True when it refuses nothing. ``workflow.edit_match`` and
-``workflow.void_match`` apply it with ``as_organizer=True``.
+``workflow.void_match`` apply it with ``as_organizer=True``. Its window
+rule and its own-player rule for new players are the public helpers
+``change_window_closed`` and ``own_player_ids``, which the CSV upload
+(``apps.matches.results_files``) applies too, without the trial rule
+(#585).
 
 A refused workflow action raises ``MatchActionDenied``, with fixed text
 that never says which rule failed or what state the match is in.
@@ -833,6 +837,41 @@ def corrects_as_player(
 ORGANIZER_CHANGE_WINDOW_DAYS = 30
 
 
+def change_window_closed(event_id: int, *, today: date | None = None) -> bool:
+    """True when ``today`` (UTC, today by default) is more than
+    ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the Event's stored end date
+    (#566, #585). Read from the database by id; a missing Event is closed.
+
+    ``organizer_change_refusal`` and the CSV upload
+    (``apps.matches.results_files.create_results_file``) share it.
+    """
+    end_date = (
+        Event.objects.filter(pk=event_id).values_list("end_date", flat=True).first()
+    )
+    if end_date is None:
+        return True
+    if today is None:
+        today = datetime.now(UTC).date()
+    return today > end_date + timedelta(days=ORGANIZER_CHANGE_WINDOW_DAYS)
+
+
+def own_player_ids(account_id: int, player_ids: Collection[int]) -> set[int]:
+    """The ids among ``player_ids`` whose Player belongs to the Account
+    ``account_id`` (#566, #585), read from the database.
+
+    The own-player rule: an Organizer member does not add their own
+    result. ``organizer_change_refusal`` and the CSV upload's rows
+    (``apps.matches.results_files``) share it.
+    """
+    if not player_ids:
+        return set()
+    return set(
+        Player.objects.filter(
+            pk__in=list(player_ids), account_id=account_id
+        ).values_list("pk", flat=True)
+    )
+
+
 class OrganizerChangeRefusal(StrEnum):
     """Why ``organizer_change_refusal`` refuses an Organizer's change (#566)."""
 
@@ -895,14 +934,10 @@ def organizer_change_refusal(
             account.pk, match.pk, new_player_ids
         ):
             return OrganizerChangeRefusal.DENIED
-    elif Player.objects.filter(
-        pk__in=list(new_player_ids), account_id=account.pk
-    ).exists():
+    elif own_player_ids(account.pk, new_player_ids):
         return OrganizerChangeRefusal.DENIED
     stored_event = (
-        Event.objects.filter(pk=event_id)
-        .values("end_date", "organizer__trial_ended_at")
-        .first()
+        Event.objects.filter(pk=event_id).values("organizer__trial_ended_at").first()
     )
     if stored_event is None:
         return OrganizerChangeRefusal.DENIED
@@ -910,10 +945,7 @@ def organizer_change_refusal(
         # Event authority above needs the Organizer verified, so an empty
         # trial end means it is in its trial (#371).
         return OrganizerChangeRefusal.TRIAL
-    if today is None:
-        today = datetime.now(UTC).date()
-    closes = stored_event["end_date"] + timedelta(days=ORGANIZER_CHANGE_WINDOW_DAYS)
-    if today > closes:
+    if change_window_closed(event_id, today=today):
         return OrganizerChangeRefusal.WINDOW_CLOSED
     return None
 
