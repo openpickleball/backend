@@ -11,6 +11,7 @@ from datetime import date
 from typing import Any
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.test import Client
 
 from apps.accounts.models import User
@@ -63,6 +64,7 @@ def _assert_refused(response: Any, match: Match, reason: str) -> None:
     assert Match.objects.get(pk=match.pk).status == MatchStatus.DISPUTED
     assert not AuditEvent.objects.filter(
         action__in=[AuditAction.DISPUTE_OUTCOME, AuditAction.MATCH_EDIT],
+        target_content_type=ContentType.objects.get_for_model(Match),
         target_object_id=str(match.pk),
     ).exists()
 
@@ -126,6 +128,8 @@ def test_line_breaks_and_tabs_are_allowed(
 
     assert response.status_code == 200
     [audit] = AuditEvent.objects.filter(
-        action=AuditAction.DISPUTE_OUTCOME, target_object_id=str(match.pk)
+        action=AuditAction.DISPUTE_OUTCOME,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(match.pk),
     )
     assert audit.reason == reason

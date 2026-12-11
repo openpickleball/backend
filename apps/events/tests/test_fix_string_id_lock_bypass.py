@@ -8,6 +8,7 @@ organizer or club is refused through a plain save and through
 """
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 
 from apps.accounts.tests.factories import UserFactory
@@ -68,7 +69,10 @@ def test_a_string_organizer_id_is_refused(through_service: bool) -> None:
 
     assert "organizer" in caught.value.message_dict
     assert _stored(event) == before
-    assert not AuditEvent.objects.filter(target_object_id=str(event.pk)).exists()
+    assert not AuditEvent.objects.filter(
+        target_content_type=ContentType.objects.get_for_model(Event),
+        target_object_id=str(event.pk),
+    ).exists()
 
 
 @pytest.mark.parametrize("through_service", [False, True])
@@ -82,4 +86,7 @@ def test_a_string_club_id_is_refused(through_service: bool) -> None:
 
     assert "club" in caught.value.message_dict
     assert _stored(event) == before
-    assert not AuditEvent.objects.filter(target_object_id=str(event.pk)).exists()
+    assert not AuditEvent.objects.filter(
+        target_content_type=ContentType.objects.get_for_model(Event),
+        target_object_id=str(event.pk),
+    ).exists()

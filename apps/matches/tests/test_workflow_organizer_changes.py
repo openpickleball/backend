@@ -11,6 +11,7 @@ from datetime import date
 from typing import Any
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
@@ -108,7 +109,9 @@ def _status(match: Match) -> str:
 def _events(match: Match, action: str) -> list[AuditEvent]:
     return list(
         AuditEvent.objects.filter(
-            action=action, target_object_id=str(match.pk)
+            action=action,
+            target_content_type=ContentType.objects.get_for_model(Match),
+            target_object_id=str(match.pk),
         ).order_by("pk")
     )
 

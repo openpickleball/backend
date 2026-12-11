@@ -10,6 +10,7 @@ from typing import Any
 from unittest import mock
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
@@ -62,7 +63,11 @@ def _record(event: Event, **submitter: Any) -> Match:
 
 def _events(match: Match, action: str = TRIAL_RECORD) -> list[AuditEvent]:
     return list(
-        AuditEvent.objects.filter(action=action, target_object_id=str(match.pk))
+        AuditEvent.objects.filter(
+            action=action,
+            target_content_type=ContentType.objects.get_for_model(Match),
+            target_object_id=str(match.pk),
+        )
     )
 
 

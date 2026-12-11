@@ -6,6 +6,7 @@ included. One that keeps another admin stays listed. Made-up data only.
 """
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 
 from apps.accounts.deletion import delete_account
 from apps.accounts.models import User
@@ -32,6 +33,7 @@ def _listing_events(organizer: Organizer) -> list[AuditEvent]:
         event
         for event in AuditEvent.objects.filter(
             action=AuditAction.ORGANIZER_CHANGE,
+            target_content_type=ContentType.objects.get_for_model(Organizer),
             target_object_id=str(organizer.pk),
         )
         if "listed" in (event.after or {})

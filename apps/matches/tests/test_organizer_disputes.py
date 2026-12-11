@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from django.contrib.auth.models import Permission
+from django.contrib.contenttypes.models import ContentType
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
@@ -103,7 +104,11 @@ def _disputed(players: list[Player], event: Event, **kwargs: Any) -> Match:
 
 def _audits(match: Match, action: AuditAction) -> list[AuditEvent]:
     return list(
-        AuditEvent.objects.filter(target_object_id=str(match.pk), action=action)
+        AuditEvent.objects.filter(
+            target_content_type=ContentType.objects.get_for_model(Match),
+            target_object_id=str(match.pk),
+            action=action,
+        )
     )
 
 

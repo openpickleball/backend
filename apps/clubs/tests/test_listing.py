@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from allauth.account.models import EmailAddress
+from django.contrib.contenttypes.models import ContentType
 from django.utils import timezone
 
 from apps.accounts.models import User
@@ -71,7 +72,9 @@ def _listed(organizer: Organizer) -> bool:
 def _events(organizer: Organizer) -> list[AuditEvent]:
     return list(
         AuditEvent.objects.filter(
-            action=AuditAction.ORGANIZER_CHANGE, target_object_id=str(organizer.pk)
+            action=AuditAction.ORGANIZER_CHANGE,
+            target_content_type=ContentType.objects.get_for_model(Organizer),
+            target_object_id=str(organizer.pk),
         )
     )
 

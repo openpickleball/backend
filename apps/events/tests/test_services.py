@@ -10,6 +10,7 @@ from datetime import date
 from typing import Any
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db.models import ProtectedError
 
@@ -49,7 +50,10 @@ def _new_event(organizer: Organizer, club: Club | None = None) -> Event:
 
 def _events(event: Event) -> list[AuditEvent]:
     return list(
-        AuditEvent.objects.filter(target_object_id=str(event.pk)).order_by("pk")
+        AuditEvent.objects.filter(
+            target_content_type=ContentType.objects.get_for_model(Event),
+            target_object_id=str(event.pk),
+        ).order_by("pk")
     )
 
 
@@ -174,7 +178,10 @@ def test_a_delete_records_the_values_then_deletes(actor: User) -> None:
     delete_event(event, actor=actor)
 
     assert not Event.objects.filter(pk=pk).exists()
-    [audit] = AuditEvent.objects.filter(target_object_id=str(pk))
+    [audit] = AuditEvent.objects.filter(
+        target_content_type=ContentType.objects.get_for_model(Event),
+        target_object_id=str(pk),
+    )
     assert audit.action == AuditAction.EVENT_DELETE
     assert audit.actor_user == actor
     assert audit.before == expected

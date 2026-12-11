@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from typing import Any
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.utils import timezone
 
 from apps.accounts.models import User
@@ -290,7 +291,9 @@ def test_a_void_removes_a_rating_with_no_counted_match_left() -> None:
         assert getattr(row, name) == value
     event = (
         AuditEvent.objects.filter(
-            action=AuditAction.RATING_CHANGE, target_object_id=str(removed.pk)
+            action=AuditAction.RATING_CHANGE,
+            target_content_type=ContentType.objects.get_for_model(RatingState),
+            target_object_id=str(removed.pk),
         )
         .order_by("-pk")
         .first()

@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from allauth.account.internal.flows.login import record_authentication
 from django.contrib.auth.models import Permission
+from django.contrib.contenttypes.models import ContentType
 from django.core import mail
 from django.test import Client
 from django.utils import timezone
@@ -402,7 +403,9 @@ def test_a_member_corrects_a_confirmed_match(
     assert corrected.game_target == match.game_target
     assert _status(match) == MatchStatus.VOIDED
     [edit] = AuditEvent.objects.filter(
-        action=AuditAction.MATCH_EDIT, target_object_id=str(match.pk)
+        action=AuditAction.MATCH_EDIT,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(match.pk),
     )
     assert edit.reason == REASON
     assert edit.actor_user_id == member.pk
@@ -576,7 +579,9 @@ def test_a_member_voids_a_match(event: Event, players: list[Player], role: str) 
     assert response.status_code == 200, response.json()
     assert response.json()["status"] == MatchStatus.VOIDED
     [voided] = AuditEvent.objects.filter(
-        action=AuditAction.MATCH_VOID, target_object_id=str(match.pk)
+        action=AuditAction.MATCH_VOID,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(match.pk),
     )
     assert voided.reason == REASON
     assert voided.actor_user_id == member.pk
@@ -590,7 +595,9 @@ def test_a_member_voids_a_disputed_match(event: Event, players: list[Player]) ->
     assert response.status_code == 200, response.json()
     assert (
         AuditEvent.objects.filter(
-            action=AuditAction.DISPUTE_OUTCOME, target_object_id=str(match.pk)
+            action=AuditAction.DISPUTE_OUTCOME,
+            target_content_type=ContentType.objects.get_for_model(Match),
+            target_object_id=str(match.pk),
         ).count()
         == 1
     )

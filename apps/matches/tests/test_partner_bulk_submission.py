@@ -15,6 +15,7 @@ from unittest import mock
 
 import pytest
 from django.conf import settings
+from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.db import connection
 from django.test import Client
@@ -598,11 +599,15 @@ def test_an_organizer_in_its_trial_records_pending_trial_matches(
         assert match.submission_batch_id == batch.pk
     ids = [str(match.pk) for match in matches]
     assert not AuditEvent.objects.filter(
-        action=AuditAction.MATCH_CONFIRM, target_object_id__in=ids
+        action=AuditAction.MATCH_CONFIRM,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id__in=ids,
     ).exists()
     assert (
         AuditEvent.objects.filter(
-            action=AuditAction.MATCH_TRIAL_RECORD, target_object_id__in=ids
+            action=AuditAction.MATCH_TRIAL_RECORD,
+            target_content_type=ContentType.objects.get_for_model(Match),
+            target_object_id__in=ids,
         ).count()
         == 3
     )

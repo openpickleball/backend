@@ -8,6 +8,7 @@ again. Made-up data only.
 
 import pytest
 from allauth.account.models import EmailAddress
+from django.contrib.contenttypes.models import ContentType
 from django.test import Client
 
 from apps.accounts.models import User
@@ -49,6 +50,7 @@ def _listing_events(organizer: Organizer) -> list[AuditEvent]:
         event
         for event in AuditEvent.objects.filter(
             action=AuditAction.ORGANIZER_CHANGE,
+            target_content_type=ContentType.objects.get_for_model(Organizer),
             target_object_id=str(organizer.pk),
         ).order_by("pk")
         if "listed" in (event.after or {})
@@ -70,7 +72,9 @@ def test_unverifying_a_listed_organizer_unlists_it_with_one_event() -> None:
     assert (last.before, last.after) == ({"listed": True}, {"listed": False})
     assert last.actor_user_id == moderator.pk
     [unverify] = AuditEvent.objects.filter(
-        action=AuditAction.ORGANIZER_UNVERIFY, target_object_id=str(organizer.pk)
+        action=AuditAction.ORGANIZER_UNVERIFY,
+        target_content_type=ContentType.objects.get_for_model(Organizer),
+        target_object_id=str(organizer.pk),
     )
     assert "listed" not in (unverify.after or {})
 
@@ -82,7 +86,9 @@ def test_unverifying_an_unlisted_organizer_records_no_change_event() -> None:
 
     assert _listing_events(organizer) == []
     assert not AuditEvent.objects.filter(
-        action=AuditAction.ORGANIZER_CHANGE, target_object_id=str(organizer.pk)
+        action=AuditAction.ORGANIZER_CHANGE,
+        target_content_type=ContentType.objects.get_for_model(Organizer),
+        target_object_id=str(organizer.pk),
     ).exists()
 
 

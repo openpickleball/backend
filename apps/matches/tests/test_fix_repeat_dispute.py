@@ -7,6 +7,7 @@ Made-up data only.
 """
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 
 from apps.accounts.models import User
 from apps.audit.models import AuditAction, AuditEvent
@@ -44,7 +45,9 @@ def event_confirmed(event: Event, member: User, players: list[Player]) -> Match:
 
 def _disputes(match: Match) -> int:
     return AuditEvent.objects.filter(
-        action=AuditAction.MATCH_DISPUTE, target_object_id=str(match.pk)
+        action=AuditAction.MATCH_DISPUTE,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(match.pk),
     ).count()
 
 

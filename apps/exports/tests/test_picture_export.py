@@ -6,13 +6,14 @@ import io
 import json
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.core.files.storage import InMemoryStorage
 from PIL import Image
 from pytest_django.fixtures import Settings
 
 from apps.audit.models import AuditEvent
 from apps.exports.builder import build_export
-from apps.players.models import PictureReportReason
+from apps.players.models import PictureReportReason, Player
 from apps.players.picture_reports import report_picture
 from apps.players.pictures import set_picture
 from apps.players.tests.factories import PlayerFactory
@@ -88,7 +89,10 @@ def test_the_moderator_removal_event_shows_no_report_id(
     moderator = UserFactory.create(is_staff=True)
     moderator.groups.add(Group.objects.get(name=MODERATOR_GROUP))
     moderator_remove_picture(report=report, moderator=moderator)
-    assert AuditEvent.objects.filter(target_object_id=str(player.pk)).exists()
+    assert AuditEvent.objects.filter(
+        target_content_type=ContentType.objects.get_for_model(Player),
+        target_object_id=str(player.pk),
+    ).exists()
 
     events = json.loads(build_export(player.account).model_dump_json())["audit_events"]
 

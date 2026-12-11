@@ -8,6 +8,7 @@ refused. Made-up data only.
 """
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db.models import QuerySet
 from django.test import Client
@@ -149,7 +150,10 @@ def test_save_event_refuses_and_records_nothing() -> None:
     with pytest.raises(ValidationError):
         save_event(event, actor=UserFactory.create(is_staff=True))
 
-    assert not AuditEvent.objects.filter(target_object_id=str(event.pk)).exists()
+    assert not AuditEvent.objects.filter(
+        target_content_type=ContentType.objects.get_for_model(Event),
+        target_object_id=str(event.pk),
+    ).exists()
 
 
 def test_the_admin_form_shows_the_message(client: Client) -> None:

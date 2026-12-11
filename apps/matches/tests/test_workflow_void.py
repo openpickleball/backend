@@ -11,6 +11,7 @@ from datetime import date
 from typing import Any
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 
 from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.tests.factories import verified_organizer
@@ -93,7 +94,10 @@ def _record(
 
 
 def _audits(match: Match, action: AuditAction | None = None) -> list[AuditEvent]:
-    events = AuditEvent.objects.filter(target_object_id=str(match.pk))
+    events = AuditEvent.objects.filter(
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(match.pk),
+    )
     if action is not None:
         events = events.filter(action=action)
     return list(events)

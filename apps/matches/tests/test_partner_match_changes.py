@@ -12,6 +12,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.test import Client
 
 from apps.audit.models import AuditAction, AuditEvent
@@ -102,7 +103,11 @@ def _status(match: Match) -> str:
 
 def _audits(match: Match, action: AuditAction) -> list[AuditEvent]:
     return list(
-        AuditEvent.objects.filter(target_object_id=str(match.pk), action=action)
+        AuditEvent.objects.filter(
+            target_content_type=ContentType.objects.get_for_model(Match),
+            target_object_id=str(match.pk),
+            action=action,
+        )
     )
 
 
