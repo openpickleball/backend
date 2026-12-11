@@ -1146,6 +1146,10 @@ MIDDLEWARE = [
     "apps.matches.upload_limits.ResultsFileBodyLimitMiddleware",
     # The same for the profile picture upload route (#169, ADR 0107).
     "apps.players.upload_limits.PictureBodyLimitMiddleware",
+    # Makes a response that sets or deletes a cookie private, never
+    # public, so no shared cache replays a cookie (#578, ADR 0129). Before
+    # SessionMiddleware, so it sees every cookie the later ones set.
+    "config.cookie_cache.PrivateWhenCookieMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
