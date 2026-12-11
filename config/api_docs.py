@@ -238,28 +238,28 @@ def swagger_settings(url: str) -> dict[str, Any]:
     return result
 
 
-_DEFAULT_PORTS = {"http": "80", "https": "443"}
+# Ports dropped from either host before comparing: a tunnel or proxy
+# may name the default port of a scheme other than the one Django sees.
+_DEFAULT_PORTS = ("80", "443")
 
 
-def _host(netloc: str, scheme: str | None) -> str:
+def _host(netloc: str) -> str:
     """A host and port as one string, compared like the same host.
 
-    Lowercased, a trailing dot dropped, and the scheme's default port
-    dropped, so `API.example.org.:443` over https is `api.example.org`.
+    Lowercased, a trailing dot dropped, and a port of 80 or 443 dropped on
+    either side by one rule, so `API.example.org.:443` is `api.example.org`.
     """
     domain, port = split_domain_port(netloc)
     if not domain:
         # split_domain_port gives "" for a malformed value; keep it unequal.
         return netloc
-    return (
-        domain if port in ("", _DEFAULT_PORTS.get(scheme or "")) else f"{domain}:{port}"
-    )
+    return domain if port in ("", *_DEFAULT_PORTS) else f"{domain}:{port}"
 
 
 class OpenSwagger(DocsBase):
     """django-ninja's bundled Swagger UI, in OPEN's template and settings.
 
-    The page runs only on the origin its document names: with BACKEND_URL
+    The page runs only on the host its document names: with BACKEND_URL
     set, a request on another host (production routes /api/ on the app
     host to Django too) is redirected to the same path there, or Try it out
     would send its requests cross-origin and `connect-src 'self'` would
@@ -274,10 +274,11 @@ class OpenSwagger(DocsBase):
         self, request: HttpRequest, api: "NinjaAPI", **kwargs: Any
     ) -> HttpResponse:
         origin: str = settings.BACKEND_URL
-        if origin and _host(request.get_host(), request.scheme) != _host(
-            urlsplit(origin).netloc, urlsplit(origin).scheme
-        ):
-            return HttpResponseRedirect(origin + request.get_full_path())
+        if origin and _host(request.get_host()) != _host(urlsplit(origin).netloc):
+            target = origin + request.get_full_path()
+            # A general guard: never redirect a request to its own URL.
+            if target != request.build_absolute_uri():
+                return HttpResponseRedirect(target)
         auth = api.auth if isinstance(api.auth, list | tuple) else []
         context = {
             "document_url": self.get_openapi_url(api, kwargs),
