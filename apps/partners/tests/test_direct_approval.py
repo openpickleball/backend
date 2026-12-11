@@ -42,6 +42,7 @@ from apps.partners.approval import (
     revoke_application,
     set_scope_set,
     suspend_application,
+    unsuspend_application,
     withdraw_direct,
 )
 from apps.partners.models import DIRECT_FIELDS, PartnerApplication
@@ -514,3 +515,56 @@ def test_withdrawal_is_refused_on_a_revoked_application(
 
     assert (_stored(owned).direct_approved_at is not None) is approved
     assert _events(owned, AuditAction.OAUTH_APP_DIRECT_WITHDRAW) == []
+
+
+# Suspension, unsuspension, and revocation leave the direct fields.
+
+
+def _direct_state(application: PartnerApplication) -> dict[str, Any]:
+    stored = _stored(application)
+    return {
+        name: getattr(stored, f"{name}_id", None) or getattr(stored, name)
+        for name in DIRECT_FIELDS
+    }
+
+
+@pytest.mark.parametrize("stage", ["first", "final"])
+def test_suspension_and_unsuspension_keep_the_direct_fields(
+    owned: PartnerApplication, stage: str
+) -> None:
+    if stage == "first":
+        approve_direct(owned, actor=reviewer(), reason=REASON)
+    else:
+        _approve_both(owned)
+    kept = _direct_state(owned)
+
+    suspend_application(owned, actor=reviewer(), reason=REASON)
+
+    assert _direct_state(owned) == kept
+    assert owned.suspended_at is not None
+
+    unsuspend_application(owned, actor=reviewer(), reason=REASON)
+
+    assert _direct_state(owned) == kept
+    assert _stored(owned).suspended_at is None
+
+
+@pytest.mark.parametrize("kind", ["platform", "owned"])
+@pytest.mark.parametrize("stage", ["first", "final"])
+def test_revocation_keeps_the_direct_fields(
+    kind: str, stage: str, request: pytest.FixtureRequest
+) -> None:
+    application: PartnerApplication = request.getfixturevalue(kind)
+    if stage == "first":
+        approve_direct(application, actor=reviewer(), reason=REASON)
+    else:
+        _approve_both(application)
+    kept = _direct_state(application)
+
+    assert revoke_application(application, actor=reviewer(), reason=REASON)
+
+    stored = _stored(application)
+    assert stored.revoked_at is not None
+    assert stored.approved_at is None
+    assert _direct_state(application) == kept
+    assert not stored.is_approved
