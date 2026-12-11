@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-12
 - Extended by: [ADR 0121](0121-partner-api-versioning-and-deprecation.md) (#521: what is a breaking change for partners, the deprecation window, how partners hear, and the changelog)
-- Amended by: [ADR 0102](0102-stable-409-codes-and-the-verification-request-form.md) (#470: every 409 carries a stable code from `ConflictCode`, listed per operation in the OpenAPI document)
+- Amended by: [ADR 0102](0102-stable-409-codes-and-the-verification-request-form.md) (#470: every 409 carries a stable code from `ConflictCode`, listed per operation in the OpenAPI document), [ADR 0129](0129-api-reference-page.md) (#578: the docs page leads with the partner contract, Try it out is GET only on production, and the document is cached with an ETag)
 
 ## Context
 
