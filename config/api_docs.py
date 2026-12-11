@@ -20,6 +20,7 @@ from django.conf import settings
 from django.core.signals import setting_changed
 from django.dispatch import receiver
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http.request import split_domain_port
 from django.shortcuts import render
 from django.utils.cache import get_conditional_response, patch_cache_control
 from django.views.decorators.http import require_safe
@@ -237,6 +238,24 @@ def swagger_settings(url: str) -> dict[str, Any]:
     return result
 
 
+_DEFAULT_PORTS = {"http": "80", "https": "443"}
+
+
+def _host(netloc: str, scheme: str | None) -> str:
+    """A host and port as one string, compared like the same host.
+
+    Lowercased, a trailing dot dropped, and the scheme's default port
+    dropped, so `API.example.org.:443` over https is `api.example.org`.
+    """
+    domain, port = split_domain_port(netloc)
+    if not domain:
+        # split_domain_port gives "" for a malformed value; keep it unequal.
+        return netloc
+    return (
+        domain if port in ("", _DEFAULT_PORTS.get(scheme or "")) else f"{domain}:{port}"
+    )
+
+
 class OpenSwagger(DocsBase):
     """django-ninja's bundled Swagger UI, in OPEN's template and settings.
 
@@ -255,7 +274,9 @@ class OpenSwagger(DocsBase):
         self, request: HttpRequest, api: "NinjaAPI", **kwargs: Any
     ) -> HttpResponse:
         origin: str = settings.BACKEND_URL
-        if origin and request.get_host() != urlsplit(origin).netloc:
+        if origin and _host(request.get_host(), request.scheme) != _host(
+            urlsplit(origin).netloc, urlsplit(origin).scheme
+        ):
             return HttpResponseRedirect(origin + request.get_full_path())
         auth = api.auth if isinstance(api.auth, list | tuple) else []
         context = {
