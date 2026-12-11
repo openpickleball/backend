@@ -107,7 +107,7 @@ The named set of OAuth scopes an approved Partner Application may hold: read-onl
 _Avoid_: access level, plan, tier.
 
 **Direct Authority**:
-An approved Partner Application's separate approval to record matches with no Event (ADR 0128). Two different moderators approve it, with a reason, for every application, platform or Organizer-owned (#554). It acts only while the application is approved, not suspended or revoked, and holds `matches:write` in its Scope Set; suspension and revocation keep it recorded, and a moderator's withdrawal ends it. Once given, the application's name is shown publicly on its direct matches, so it cannot change. Until #555 lands, no submission path uses it. Backend: `partners.PartnerApplication.direct_approved_at`, `apps.matches.permissions.has_direct_authority`.
+An approved Partner Application's separate approval to record matches with no Event (ADR 0128). Two different moderators approve it, with a reason, for every application, platform or Organizer-owned (#554). It acts only while the application is approved, not suspended or revoked, and holds `matches:write` in its Scope Set. Suspension and revocation keep it recorded; a moderator's withdrawal ends it, and so does narrowing the Scope Set to one without `matches:write`, after which two moderators must approve it again. The application's name is shown publicly on its direct matches, so the admin keeps the name read-only while a direct approval or a pending first one exists. Until #555 lands, no submission path uses it. Backend: `partners.PartnerApplication.direct_approved_at`, `apps.matches.permissions.has_direct_authority`.
 _Avoid_: direct access, trusted app, Event authority (that is the authority an Organizer gives).
 
 **Organizer Application Grant**:
