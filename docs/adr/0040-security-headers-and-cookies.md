@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-25
-- Amended by: [ADR 0129](0129-api-reference-page.md) (#578: both docs pages take their Swagger UI settings from one function, GET only on production and never `persistAuthorization`)
+- Amended by: [ADR 0129](0129-api-reference-page.md) (#578: both docs pages take their Swagger UI settings from one function, GET only on production and never `persistAuthorization`; a response that sets or deletes a cookie is never `Cache-Control: public`)
 
 [ADR 0061](0061-pwa-and-subdomain-layout.md) settles where the PWA runs: on `app.openpb.org`, with the API routed to the same origin (#183). Where this record ties the same-origin browser client to #183, it stays same-origin after #183 too. This record's decisions stand.
 

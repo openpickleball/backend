@@ -2063,9 +2063,12 @@ HEADLESS_SPECIFICATION_TEMPLATE_NAME = "headless/spec/swagger.html"
 FRONTEND_URL = _frontend_url("FRONTEND_URL", require_https=not DEBUG)
 # The API's public origin, for example https://api.example.org (ADR 0044,
 # ADR 0104). Emails load the OPEN logo from it: this origin joined with
-# the logo's static path, the same URL for every message. Optional: empty
-# means emails show the OPEN wordmark as text and no image. An exact
-# origin like FRONTEND_URL, https when DEBUG is off.
+# the logo's static path, the same URL for every message. The served
+# OpenAPI document names it as its server, and the docs page at
+# /api/v1/docs redirects to it from any other origin (ADR 0129).
+# Optional: empty means emails show the OPEN wordmark as text and no
+# image, the document names no server, and the page runs on any origin.
+# An exact origin like FRONTEND_URL, https when DEBUG is off.
 BACKEND_URL = _backend_url("BACKEND_URL", require_https=not DEBUG)
 # Pages of the web app that allauth's email links open. Each takes the key
 # from its path and posts it back to /_allauth/.
