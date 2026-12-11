@@ -19,8 +19,11 @@ Converting a Match (``to_engine_match``):
 - The match type is the one stored on the Match when it was recorded
   (``Match.match_type``, ADR 0035): the Event's kind at that moment,
   ``rec_verified`` for a Club with no Event, and self-reported for neither
-  (decision F1 in #1, ADR 0024). It is never the Event's current kind, so
-  a later change of the kind does not move a past match. Submitted input
+  (decision F1 in #1, ADR 0024). A direct match (no Event, sent by an
+  application with direct authority, ADR 0128, #555) keeps the label the
+  application sent: ``tournament``, ``league``, or ``rec_verified``. It is
+  never the Event's current kind, so a later change of the kind does not
+  move a past match. Apart from a direct match's label, submitted input
   never chooses it.
 - The game format is the stored scoring type, game target, win-by, and
   score cap (#564)
