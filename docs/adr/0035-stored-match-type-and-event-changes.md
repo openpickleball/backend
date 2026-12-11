@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-11-25
+- Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: a direct match has no Event and stores the app's label, `tournament`, `league`, or `rec_verified`, with or without a Club; `self_reported` stays for player submissions only)
 
 ## Context
 

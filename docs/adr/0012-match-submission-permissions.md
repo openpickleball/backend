@@ -5,6 +5,7 @@
 - Amended by: [ADR 0043](0043-mfa-totp-and-recovery-codes.md) (a member's event authority also needs MFA on the member's Account)
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md), amendment for issue #29 (an application counts only while approved and neither suspended nor revoked)
 - Amended by: [ADR 0114](0114-where-the-partner-sandbox-runs.md) (#74: an application with `is_sandbox` true counts only in a sandbox deployment)
+- Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: an app with direct authority submits a match with no Event, with or without a Club, so a match with no Event and no Club is no longer only a player's self-submission)
 - Date: 2026-11-15
 
 ## Context

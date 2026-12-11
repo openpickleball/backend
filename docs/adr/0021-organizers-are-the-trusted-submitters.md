@@ -6,6 +6,7 @@
 - Amended by: [ADR 0057](0057-organizer-and-club-admin-security.md) (a taken-over admin Account of a verified Organizer is bounded by step-up, notices, a New Member Hold, and an admin with MFA)
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (a newly verified Organizer's matches are created pending during its trial, and the Organizer cannot confirm them alone)
 - Amended by: [ADR 0118](0118-organizer-application-grants-self-service.md) (an Organizer's admin grants a platform's application by `client_id`; an application changes a match it submitted only while it still has event authority over the match's Event)
+- Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: an approved app with direct authority is a second trusted submitter: it records matches with no Event, so not every trusted match has an Event; a direct match names a Club only with that Club's grant to the app; out of its trial its identical submission confirms a pending self-reported match)
 
 ## Context
 
