@@ -4,6 +4,7 @@
 - Date: 2026-12-10
 - Amends: [ADR 0034](0034-lowest-level-resolution.md) (who may store a free-text reason)
 - Amended by: [ADR 0127](0127-notice-digest-and-daily-email-budget.md) (the void notice waits for the hourly digest)
+- Amended by: issue #585, 2026-12-11 (the CSV upload applies the change window and the own-player rule, but not the trial rule; see "Amendment: CSV uploads")
 
 This answers issue #566. The project owner's decisions are in the issue comments of 2026-12-10.
 
@@ -27,3 +28,14 @@ An Organizer member who uploads results for an Event could not manage those matc
 - An Organizer can fix its own results without waiting for a player to dispute them, and players still learn of every change and can dispute a correction.
 - A voided match cannot be disputed: the ledger never reopens a voided match. The void notice tells the player to contact the organizer or report it to OPEN. The owner has decided that a player may dispute an organizer's void (issue #566), with a restore recorded as a new match that references the void. How a disputed void is held, settled, and expired is not decided yet, so it is not built here.
 - Two new 409 codes, `organizer_trial` and `change_window_closed`. Neither reaches a partner.
+
+## Amendment: CSV uploads (issue #585)
+
+A CSV results upload (#71, ADR 0036) let a member add matches that these operations refuse: for an Event that ended long ago, or with the member's own player.
+
+### Decision
+
+- **The window.** An upload for an Event that ended more than 30 days ago (UTC) is refused with 409 `change_window_closed` and the same message, and nothing is stored. It is checked after the member check, under the Event row's share lock, so anyone else still gets the unknown-code 404 and learns nothing about the dates. It is checked at upload only: processing starts right after, so a file uploaded on the last day and processed after midnight UTC still records.
+- **The own player.** A row with the uploader's own player on either team fails with `own_player`, naming only the ID columns that hold that player, and is not recorded. The other rows are recorded as before. Another member records that match.
+- **Not the trial.** The trial rule does not apply to uploads: an upload during the Organizer's trial still records trial matches (ADR 0064). The window applies during the trial too.
+- **One rule.** The window and the own-player rule are `change_window_closed` and `own_player_ids` in `apps.matches.permissions`, which `organizer_change_refusal` and the upload both call.

@@ -92,6 +92,10 @@ The file does not carry these. The upload (#71) sets them for the whole file.
 
 Every player in the file must be 13 or older (ADR 0009, #114). The file has no age column, and the upload does not ask the organizer to confirm ages (#565). Every row needs an OPEN player ID for each player, and only a player 13 or older can have one. A row with a missing or unknown player ID, or the ID of a player whose account is closed, fails (see Player IDs and names).
 
+## Who may upload, and until when
+
+The upload is for a member of the Event's verified Organizer. It is refused with 409 `change_window_closed` when the Event ended more than 30 days ago, by the UTC date (#585, ADR 0126), during the Organizer's trial too, and nothing is stored. After that, changes go through disputes. A member does not record their own matches: a row with the uploader's own player on either team fails with `own_player` and is not recorded. Another member of the Organizer records it.
+
 The upload also needs a recent two-factor step (#232): when the organizer's last one is more than a few minutes old, the upload is refused with 403 `reauthentication_required`, before the Event is looked up. The organizer confirms their two-factor method again and uploads the file again.
 
 ## File rules
@@ -121,7 +125,7 @@ The upload's report gives each row one result:
 
 - `recorded`, with the new match's OPEN Code. A `name_mismatch` warning on a name column means the name differs from the player's display name. A `possible_duplicate` warning means the match is held from counting until review, because another match has the same two teams and date with other scores.
 - `duplicate`, when the same match is already recorded, or waits for confirmation. The report gives its OPEN Code when you may know it. The upload never confirms a waiting match.
-- `failed`, with each reason. Besides the codes below, `forbidden` means you may not submit for this Event, and `voided` means the row's match was voided.
+- `failed`, with each reason. Besides the codes below, `forbidden` means you may not submit for this Event, `own_player` means your own player is in the row (on the ID columns it names), and `voided` means the row's match was voided.
 
 During an Organizer's trial (ADR 0064), the matches an upload records wait for a player on each team to confirm them, or for a moderator's release, before they count. Each player gets one email asking them to confirm.
 
@@ -140,6 +144,7 @@ Each example starts from a valid doubles row and changes one thing.
 | Match not decided | Games 11-5 and 9-11 only | `cannot_infer` | the game columns |
 | Game after the match was decided | Games 11-5, 11-5, then 5-11 | `cannot_infer` | the game columns |
 | Unknown player ID | `playerB1Id` holds an ID that is not an OPEN player ID | `unknown_player` | `playerB1Id` |
+| Your own player | `playerA1Id` holds the uploader's own OPEN player ID | `own_player` | `playerA1Id` |
 | Name without an ID | `playerA2` has a name, `playerA2Id` is empty | `missing_player_id` | `playerA2Id` |
 | Same player twice on a team | `playerA1Id` and `playerA2Id` hold the same ID | `duplicate_player` | `playerA1Id`, `playerA2Id` |
 | Same player on both teams | `playerA1Id` and `playerB1Id` hold the same ID | `player_on_both_teams` | `playerB1Id`, `playerB2Id` |
@@ -163,7 +168,7 @@ Each example starts from a valid doubles row and changes one thing.
 The upload is `apps/matches/results_files.py` (ADR 0036). It does what this section asks, records each row as one match of the upload's Submission Batch, and reports an exact duplicate of an existing match as `duplicate`, a pending one included: an upload never confirms a pending match.
 
 - Read files only through `apps.matches.csv_format.parse_results_csv(data, game_target=...)`. It raises `CsvFileError` (with `code` and `message`) for a file it cannot read, and `ValueError` for a game target outside 11, 15, and 21.
-- Each `CsvMatch` holds the row number, `sequence`, format, scoring type, event label, date, both teams as `CsvPlayer` (ID column, name, normalized OPEN Code), games, inferred best of, and game target. Look up each code, report an unknown one as `unknown_player` on its column, and compare each name with the player's display name as a warning.
+- Each `CsvMatch` holds the row number, `sequence`, format, scoring type, event label, date, both teams as `CsvPlayer` (ID column, name, normalized OPEN Code), games, inferred best of, and game target. Look up each code, report an unknown one as `unknown_player` on its column, then report a row with the uploader's own player as `own_player` on the ID columns that hold it (#585, `permissions.own_player_ids`), and compare each name with the player's display name as a warning.
 - Record each row with `record_match()` in its own transaction, passing `sequence`, `event_label`, and the upload's Event and location.
 - A parsed `CsvMatch` can still be refused by `record_match()`: the model's limits (such as the largest score a Game stores), the submitter's permission, or a duplicate. Handle `MatchValidationError`, `DuplicateMatchError`, and `MatchPermissionDenied` (and `record_match()`'s batch refusal, a `ValueError`, as `forbidden`) for each row and report them on that row.
 - The parser does not check players' ages, file size, or row count. The upload checks the size and row count. It asks for no age confirmation: a player ID it finds names a player 13 or older (#565).
