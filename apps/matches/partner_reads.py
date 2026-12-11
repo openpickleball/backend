@@ -144,8 +144,8 @@ def partner_matches(application: "PartnerApplication") -> QuerySet[Match]:
 def own_matches(application: "PartnerApplication") -> QuerySet[Match]:
     """The matches ``application`` submitted and may still read
     (``permissions.partner_readable``: its Event's Organizer still owns it
-    or grants it, or it has no Event, #555), in any status, newest first (``-created_at``, then
-    ``-pk``)."""
+    or grants it, or it has no Event, #555), in any status, newest first
+    (``-created_at``, then ``-pk``)."""
     return (
         partner_matches(application)
         .filter(partner_readable(application))

@@ -1637,8 +1637,8 @@ def _unvouched_by_team(player: Player | int) -> QuerySet[Match]:
 
     The SQL form of ``not vouched_at_own_level(match, player.account)``
     for a match at the player level: a self-reported match (no Event, no
-    Club), a trial match (#371), or a direct match (#555), not voided, with at least one open
-    possible duplicate flag holding it on which no Account whose Player
+    Club), a trial match (#371), or a direct match (#555), not voided,
+    with at least one open possible duplicate flag holding it on which no Account whose Player
     is on ``player``'s team of that match has vouched for it. A legacy
     club-only match and any other Event match have no player level
     (``vouch_level``), so they are never listed.

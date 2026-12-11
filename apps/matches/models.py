@@ -40,8 +40,8 @@ Each Match stores its match type when it is recorded: the Event's kind,
 ``rec_verified`` for a Club with no Event, or ``self_reported`` for neither
 (decision F1 in #1, ADR 0035). A direct match (no Event, sent by an
 application with direct authority, ADR 0128, #555) stores the app's label,
-one of ``DIRECT_MATCH_TYPES``, with or without a Club. A check constraint ties it to the Event and
-Club links, and the ledger guard keeps it from changing, so a later change
+one of ``DIRECT_MATCH_TYPES``, with or without a Club. A check
+constraint ties it to the Event and Club links, and the ledger guard keeps it from changing, so a later change
 of the Event's kind moves only matches recorded after it. A correction
 copies the type of the match it corrects.
 

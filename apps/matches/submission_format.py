@@ -348,8 +348,8 @@ class PartnerMatchCorrectionIn(Schema):
 
     The submission format's match fields without ``external_id``,
     ``event``, ``club``, and ``match_type``: a Correction keeps the
-    corrected match's (ADR 0013, ADR 0035). ``played_on``, ``format``, and the games are given whole,
-    as in a submission. A team left out (or null) keeps the stored match's
+    corrected match's (ADR 0013, ADR 0035). ``played_on``, ``format``,
+    and the games are given whole, as in a submission. A team left out (or null) keeps the stored match's
     players on that team, even one whose Account was deleted, whom the
     partner cannot name (ADR 0048). A ``location``,
     ``scoring_type``, ``game_target``, ``win_by``, ``event_label``, or

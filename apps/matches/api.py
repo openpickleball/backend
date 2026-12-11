@@ -1606,9 +1606,9 @@ def check_partner_matches_bulk(
     bulk request records it with a flag for review.
 
     A pass is advisory. The Ledger, the Organizer's verification and
-    grants, your approval to submit directly, platform player links, Event dates, and players can change
-    between the check and the submission, and another submission can
-    land first, so the submission's own answer is the one that counts.
+    grants, your approval to submit directly, platform player links,
+    Event dates, and players can change between the check and the
+    submission, and another submission can land first, so the submission's own answer is the one that counts.
     The check counts once against your application's rate limit, like a
     submission.
     """
@@ -1738,8 +1738,9 @@ def update_partner_match(
         raise workflow.MatchStateError
     if match.status == MatchStatus.DISPUTED and not settles_dispute(application, match):
         # Only the Organizer level settles a dispute; during the trial, and
-        # for a direct match with no Event (#555), the players do (ADR 0064). Checked before the players are resolved
-        # and before the reason rule, as the void does. An application
+        # for a direct match with no Event (#555), the players do (ADR
+        # 0064). Checked before the players are resolved and before the
+        # reason rule, as the void does. An application
         # has no Player, so the new teams cannot change the answer;
         # edit_match checks again with them.
         raise workflow.MatchStateError

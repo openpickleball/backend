@@ -114,8 +114,8 @@ class MatchFactory(DjangoModelFactory[Match]):
     with an external ID), and ``direct`` (``by_application`` with no Event
     and the app's label ``tournament``: a direct match, ADR 0128; pass
     ``submitted_by_application`` an application from
-    ``direct_application`` when the test needs direct authority). Pass ``games=False`` or ``participants=False``
-    to leave those out. A match with both gets the fingerprint
+    ``direct_application`` when the test needs direct authority). Pass
+    ``games=False`` or ``participants=False`` to leave those out. A match with both gets the fingerprint
     ``record_match`` would give it, so it is found as a duplicate; one
     without either has a blank fingerprint.
 
