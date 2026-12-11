@@ -686,8 +686,8 @@ def send_trial_notice(match_pk: int) -> int:
 
 def send_batch_notices(batch_id: int) -> int:
     """Queue one recorded match notice per player for the Submission Batch
-    ``batch_id``, listing each of their matches in it that is confirmed or
-    disputed, in the batch's order, and one confirmation request per
+    ``batch_id``, listing each of their matches in it that has an Event
+    and is confirmed or disputed, in the batch's order, and one confirmation request per
     player listing their trial matches in it that are still pending
     (#371). Returns how many."""
     # The broad catch is safe for the same reasons as in
@@ -697,7 +697,11 @@ def send_batch_notices(batch_id: int) -> int:
         in_batch = Match.objects.filter(submission_batch_id=batch_id).order_by(
             "sequence", "pk"
         )
-        recorded = list(in_batch.filter(status__in=_RECORDED_STATUSES))
+        # A direct match (no Event, #555) gets no recorded notice, even
+        # when its players confirmed it before this task ran.
+        recorded = list(
+            in_batch.filter(status__in=_RECORDED_STATUSES, event__isnull=False)
+        )
         trial = list(in_batch.filter(status=MatchStatus.PENDING, organizer_trial=True))
         return _send_recorded(recorded, batch_id, made, what="submission batch") + (
             _send_trial(trial, batch_id, made, what="submission batch")
