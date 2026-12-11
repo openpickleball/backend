@@ -15,8 +15,7 @@ that fires (ADR 0049):
   ``UNUSUAL_SUBMISSION_FIRST_MATCHES`` on its Organizer's Events created
   since the Organizer's current ``verified_at`` (so a new verification
   restarts the count), or, for an application, among its first that many
-  since its ``approved_at``, its direct matches included (decision D4 on
-  #555; #560 may count them apart). One flag when both fire. A direct
+  since its ``approved_at``. One flag when both fire. A direct
   match has no Organizer, so it never uses up an Organizer's count.
 - ``large_batch``: the match's Submission Batch expects more than
   ``UNUSUAL_SUBMISSION_BATCH_SIZE`` matches (its stored
@@ -32,8 +31,12 @@ that fires (ADR 0049):
   players are past the number.
 
 Except for ``player_daily_matches``, every count includes only new
-trusted submissions: matches with an Event, and direct matches, that
-correct nothing (``_new_submissions``). An ``edit_match()``
+trusted submissions that correct nothing (``_new_submissions``). For a
+match with an Event they are matches with an Event, as before #555, so
+an application's direct matches never flag its Event matches (the
+Organizer review and Re-reviews count those flags); a direct match's
+counts also take the application's direct matches (decision D4 on #555;
+#560 may count them apart) (``_counted_with``). An ``edit_match()``
 correction keeps its original's submitter and Event with a new
 ``created_at``, but it is not a new submission, so it never uses up a
 first count or raises a daily number; a player's self-submission (no
@@ -93,6 +96,17 @@ def _new_submissions() -> QuerySet[Match]:
     )
 
 
+def _counted_with(match: Match) -> QuerySet[Match]:
+    """The new submissions ``match``'s counts take: for a match with an
+    Event, only matches with an Event, as before #555, so an app's direct
+    matches never flag its Event matches, whose flags the Organizer review
+    and Re-reviews count; for a direct match, every new trusted submission
+    (decision D4 on #555; #560 may count them apart)."""
+    if match.event_id is not None:
+        return _new_submissions().filter(event__isnull=False)
+    return _new_submissions()
+
+
 def _trusted(match: Match) -> bool:
     """True for a match with an Event, or a direct match."""
     return match.event_id is not None or match.submitted_by_application_id is not None
@@ -141,7 +155,7 @@ def _first_matches(match: Match) -> bool:
     if approved_at is None:
         return False
     return _within_first(
-        _new_submissions().filter(
+        _counted_with(match).filter(
             submitted_by_application_id=match.submitted_by_application_id,
             created_at__gte=approved_at,
         ),
@@ -166,11 +180,11 @@ def _daily_volume(match: Match) -> bool:
         hour=0, minute=0, second=0, microsecond=0
     )
     if match.submitted_by_user_id is not None:
-        submitted = _new_submissions().filter(
+        submitted = _counted_with(match).filter(
             submitted_by_user_id=match.submitted_by_user_id
         )
     elif match.submitted_by_application_id is not None:
-        submitted = _new_submissions().filter(
+        submitted = _counted_with(match).filter(
             submitted_by_application_id=match.submitted_by_application_id
         )
     else:
