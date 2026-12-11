@@ -23,7 +23,7 @@ Calls that may also change the Log in with OPEN or direct submission
 fields add those fields to the snapshot (revocation the linking fields,
 suspension and set Scope Set the direct fields); the linking and direct
 approval events hold only their own fields, plus the approval's
-``stage`` or a withdrawal's ``credentials_ended``.
+``stage``, and the linking withdrawal's ``credentials_ended``.
 
 Approval (``approve_application``) needs the rules of ``approval_problem``,
 an open production access request among them (``production_requested_at``,
