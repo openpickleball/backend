@@ -145,10 +145,11 @@ not while the Organizer is in its trial nor for a trial match
 the Event's end date, in UTC (``WINDOW_CLOSED``). ``manages_event_matches``
 is True when it refuses nothing. ``workflow.edit_match`` and
 ``workflow.void_match`` apply it with ``as_organizer=True``. Its window
-rule and its own-player rule for new players are the public helpers
-``change_window_closed`` and ``own_player_ids``, which the CSV upload
-(``apps.matches.results_files``) applies too, without the trial rule
-(#585).
+rule (``window_closed_after``, on the end date it reads with the trial in
+one query) and its own-player rule for new players (``own_player_ids``)
+are public helpers; the CSV upload (``apps.matches.results_files``)
+applies both, the window through ``change_window_closed``, without the
+trial rule (#585).
 
 A refused workflow action raises ``MatchActionDenied``, with fixed text
 that never says which rule failed or what state the match is in.
@@ -837,22 +838,30 @@ def corrects_as_player(
 ORGANIZER_CHANGE_WINDOW_DAYS = 30
 
 
+def window_closed_after(end_date: date, today: date | None = None) -> bool:
+    """True when ``today`` (UTC, today by default) is more than
+    ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after ``end_date`` (#566, #585).
+    Reads nothing: the caller passes the Event's stored end date."""
+    if today is None:
+        today = datetime.now(UTC).date()
+    return today > end_date + timedelta(days=ORGANIZER_CHANGE_WINDOW_DAYS)
+
+
 def change_window_closed(event_id: int, *, today: date | None = None) -> bool:
     """True when ``today`` (UTC, today by default) is more than
     ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the Event's stored end date
     (#566, #585). Read from the database by id; a missing Event is closed.
 
-    ``organizer_change_refusal`` and the CSV upload
-    (``apps.matches.results_files.create_results_file``) share it.
+    The CSV upload (``apps.matches.results_files.create_results_file``)
+    calls it. ``organizer_change_refusal`` reads the end date with the
+    trial in one query and applies the same rule, ``window_closed_after``.
     """
     end_date = (
         Event.objects.filter(pk=event_id).values_list("end_date", flat=True).first()
     )
     if end_date is None:
         return True
-    if today is None:
-        today = datetime.now(UTC).date()
-    return today > end_date + timedelta(days=ORGANIZER_CHANGE_WINDOW_DAYS)
+    return window_closed_after(end_date, today)
 
 
 def own_player_ids(account_id: int, player_ids: Collection[int]) -> set[int]:
@@ -937,7 +946,9 @@ def organizer_change_refusal(
     elif own_player_ids(account.pk, new_player_ids):
         return OrganizerChangeRefusal.DENIED
     stored_event = (
-        Event.objects.filter(pk=event_id).values("organizer__trial_ended_at").first()
+        Event.objects.filter(pk=event_id)
+        .values("end_date", "organizer__trial_ended_at")
+        .first()
     )
     if stored_event is None:
         return OrganizerChangeRefusal.DENIED
@@ -945,7 +956,7 @@ def organizer_change_refusal(
         # Event authority above needs the Organizer verified, so an empty
         # trial end means it is in its trial (#371).
         return OrganizerChangeRefusal.TRIAL
-    if change_window_closed(event_id, today=today):
+    if window_closed_after(stored_event["end_date"], today):
         return OrganizerChangeRefusal.WINDOW_CLOSED
     return None
 

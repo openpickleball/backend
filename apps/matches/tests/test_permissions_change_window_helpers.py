@@ -8,6 +8,7 @@ the database by id. Made-up data only.
 """
 
 from datetime import date, timedelta
+from typing import Any
 
 import pytest
 
@@ -20,6 +21,7 @@ from apps.matches.permissions import (
     ORGANIZER_CHANGE_WINDOW_DAYS,
     change_window_closed,
     own_player_ids,
+    window_closed_after,
 )
 from apps.matches.tests.clock import pin_today
 from apps.players.models import Player
@@ -96,3 +98,11 @@ def test_own_player_ids_are_empty_without_the_accounts_player() -> None:
 
     assert own_player_ids(account.pk, [p.pk for p in others]) == set()
     assert own_player_ids(account.pk, []) == set()
+
+
+def test_window_closed_after_reads_nothing(
+    django_assert_num_queries: Any,
+) -> None:
+    with django_assert_num_queries(0):
+        assert not window_closed_after(END_DATE, LAST_OPEN_DAY)
+        assert window_closed_after(END_DATE, LAST_OPEN_DAY + timedelta(days=1))
