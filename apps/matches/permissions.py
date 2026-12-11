@@ -240,10 +240,23 @@ def _application(actor: object) -> "PartnerApplication | None":
 
     Approval is read from the database, not from the instance.
     """
+    application = _saved_application(actor)
+    if application is None:
+        return None
+    return application if _acting(application).exists() else None
+
+
+def _saved_application(actor: object) -> "PartnerApplication | None":
+    """The actor as a saved application, else None. Reads nothing."""
     if not isinstance(actor, get_application_model()) or actor.pk is None:
         return None
     # The application model is PartnerApplication (CLAUDE.md ordering rules).
-    application = cast("PartnerApplication", actor)
+    return cast("PartnerApplication", actor)
+
+
+def _acting(application: "PartnerApplication") -> "QuerySet[PartnerApplication]":
+    """The stored row of ``application`` while it may act now, as one lazy
+    filter: approved, not suspended or revoked, and the sandbox rule."""
     stored = type(application).objects.filter(
         pk=application.pk,
         approved_at__isnull=False,
@@ -252,7 +265,7 @@ def _application(actor: object) -> "PartnerApplication | None":
     )
     if not settings.OPEN_SANDBOX:
         stored = stored.filter(is_sandbox=False)
-    return application if stored.exists() else None
+    return stored
 
 
 def has_direct_authority(actor: object) -> bool:
@@ -263,12 +276,13 @@ def has_direct_authority(actor: object) -> bool:
     (``direct_approved_at``; a pending first approval is not enough) and
     its stored Scope Set holds ``matches:write``, so narrowing the set
     ends it at once. False for anything else, an unsaved application
-    included.
+    included. One query, so every condition comes from one snapshot of the
+    row and a suspension that commits meanwhile cannot pass half of it.
 
     No submission path calls it yet: until #555 wires it, an application
     still records a match only with an Event (``can_create_match``).
     """
-    application = _application(actor)
+    application = _saved_application(actor)
     if application is None:
         return False
     writing_sets = [
@@ -277,12 +291,8 @@ def has_direct_authority(actor: object) -> bool:
         if Scope.MATCHES_WRITE in scopes
     ]
     return (
-        type(application)
-        .objects.filter(
-            pk=application.pk,
-            direct_approved_at__isnull=False,
-            scope_set__in=writing_sets,
-        )
+        _acting(application)
+        .filter(direct_approved_at__isnull=False, scope_set__in=writing_sets)
         .exists()
     )
 
