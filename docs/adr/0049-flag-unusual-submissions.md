@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-26
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (every new Organizer has a trial that holds its matches; a flag still holds nothing; the signal flag count, `first_matches` left out, also opens a Re-review, #394)
+- Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: the unusual submission rules also run on a new direct match, and their counts take an app's direct matches; how the counts are scoped for an app is left to #560)
 
 ## Context
 
