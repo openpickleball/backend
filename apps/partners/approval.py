@@ -138,6 +138,7 @@ __all__ = [
     "clear_pending_first_approval",
     "direct_first_counts",
     "direct_problem",
+    "direct_state_problem",
     "is_platform",
     "linking_problem",
     "reject_application",
@@ -318,15 +319,13 @@ def direct_problem(application: PartnerApplication) -> str | None:
     """Why ``application`` may not get the direct submission approval now
     (#554, ADR 0128), as fixed text, or None. Every rule but the actor's.
     Reads only. No sandbox rule: ``has_direct_authority`` reads the
-    application's own (``is_approved``'s) at each request."""
-    if application.revoked_at is not None:
-        return REVOKED
-    if application.suspended_at is not None:
-        return SUSPENDED
-    if application.approved_at is None:
-        return DIRECT_NEEDS_APPROVAL
-    if Scope.MATCHES_WRITE not in _granted_scopes(application.scope_set):
-        return DIRECT_NEEDS_MATCHES_WRITE
+    application's own (``is_approved``'s) at each request.
+
+    The state rules (``direct_state_problem``) come first; the rest are
+    approval-time rules, checked only when moderators approve."""
+    state = direct_state_problem(application)
+    if state is not None:
+        return state
     if not application.name.strip():
         # Shown on its direct matches, and read-only once approved.
         return DIRECT_NO_NAME
@@ -345,6 +344,24 @@ def direct_first_counts(application: PartnerApplication) -> bool:
         return False
     first = _reviewer(application.direct_first_approved_by_id)
     return first is not None and not _conflicts(application, first)
+
+
+def direct_state_problem(application: PartnerApplication) -> str | None:
+    """The first state rule of ``direct_problem`` that fails, as fixed
+    text, or None. These are the rules that end direct authority while
+    they fail (revoked, suspended, no production approval, no
+    ``matches:write``); the approval-time rules (owner, Organizer, name)
+    do not end an approval in force (#554, the owner's decision). Reads
+    only."""
+    if application.revoked_at is not None:
+        return REVOKED
+    if application.suspended_at is not None:
+        return SUSPENDED
+    if application.approved_at is None:
+        return DIRECT_NEEDS_APPROVAL
+    if Scope.MATCHES_WRITE not in _granted_scopes(application.scope_set):
+        return DIRECT_NEEDS_MATCHES_WRITE
+    return None
 
 
 def approve_application(

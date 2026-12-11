@@ -40,6 +40,7 @@ from apps.partners.approval import (
     approve_linking,
     direct_first_counts,
     direct_problem,
+    direct_state_problem,
     linking_problem,
     reject_application,
     revoke_application,
@@ -72,6 +73,9 @@ DIRECT_APPROVED = "Approved."
 # An approval whose rules now fail (suspended, revoked, no matches:write,
 # the owner or Organizer rules): followed by the failing rule.
 DIRECT_NOT_IN_FORCE = "Approved, not in force:"
+# An approval in force whose approval-time rules (owner, Organizer, name)
+# now fail: followed by the failing rule. It keeps direct authority.
+DIRECT_NOT_TODAY = "Approved. Would not be approved today:"
 DIRECT_FIRST_RECORDED = "First approval recorded; a second moderator completes it."
 DIRECT_READY = "Ready for a first approval."
 DIRECT_NAME_REMINDER = (
@@ -290,9 +294,12 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         """The direct submission state or rules (#554), as fixed text,
         always followed by the reminder about the public name.
 
-        An approval shows as in force only while ``direct_problem``
-        reports nothing; otherwise the failing rule follows
-        ``DIRECT_NOT_IN_FORCE``. A pending first approval shows the failing
+        An approval whose state rules fail (``direct_state_problem``:
+        revoked, suspended, unapproved, no ``matches:write``) is not in
+        force: ``DIRECT_NOT_IN_FORCE`` and the rule. One whose
+        approval-time rules fail (owner, Organizer, name) stays in force,
+        as the owner decided: ``DIRECT_NOT_TODAY`` and the rule. A pending
+        first approval shows the failing
         rule, or ``DIRECT_FIRST_STALE`` when its moderator no longer
         counts (``direct_first_counts``), since a second approval would be
         refused."""
@@ -300,11 +307,13 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             return "-"
         problem = direct_problem(application)
         if application.direct_approved_at is not None:
-            state = (
-                DIRECT_APPROVED
-                if problem is None
-                else f"{DIRECT_NOT_IN_FORCE} {problem}"
-            )
+            ended = direct_state_problem(application)
+            if ended is not None:
+                state = f"{DIRECT_NOT_IN_FORCE} {ended}"
+            elif problem is not None:
+                state = f"{DIRECT_NOT_TODAY} {problem}"
+            else:
+                state = DIRECT_APPROVED
         elif application.direct_first_approved_at is not None:
             if problem is not None:
                 state = problem
