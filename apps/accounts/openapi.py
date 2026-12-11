@@ -22,6 +22,13 @@ from django.urls import reverse
 from apps.players.models import EARLIEST_BIRTH_YEAR
 
 AGE_CHECK_PATH = "{client}/v1/auth/signup/age-check"
+
+# Back to the rest of OPEN's API from the account API reference (#578).
+_LINKS_BACK = (
+    "OPEN's own operations, the partner contract among them, are in the "
+    "[OPEN API reference](https://api.openpb.org/api/v1/docs). Partners start "
+    "at the [partner docs](https://partner.openpb.org/)."
+)
 PASSWORD_CHECK_PATH = "{client}/v1/auth/signup/password-check"
 
 _DESCRIPTION = """\
@@ -387,4 +394,8 @@ def open_schema() -> dict[str, Any]:
         path = template.replace("{client}", clients[0]) if pinned else template
         spec["paths"][f"{root}/{path}"] = {"post": operation}
     _add_account_security(spec, root, pinned)
+    info = spec.setdefault("info", {})
+    info["description"] = (
+        f"{info.get('description', '').rstrip()}\n\n{_LINKS_BACK}"
+    ).lstrip()
     return spec

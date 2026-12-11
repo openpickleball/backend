@@ -8748,16 +8748,18 @@
     },
     "securitySchemes": {
       "PartnerAuth": {
-        "description": "An OAuth 2.0 access token from /oauth/token/, issued to an approved Partner Application, sent as `Authorization: Bearer <token>`. Each operation lists the scopes its token must hold.",
+        "description": "An OAuth 2.0 access token issued to an approved Partner Application, sent as `Authorization: Bearer <token>`. Get one with POST /oauth/token/: the `client_credentials` grant with your client ID, client secret, and the `scope` you need, or, for Log in with OPEN, the authorization code grant with PKCE from /oauth/authorize/. Each operation lists the scopes its token must hold. On this page, choose Authorize and paste only the token; the page keeps it in memory, never in storage. Step by step: https://partner.openpb.org/guides/integration/#2-get-an-access-token",
         "scheme": "bearer",
         "type": "http"
       },
       "SessionAuth": {
+        "description": "OPEN app only. The session cookie of the OPEN app's browser client, from a login at /_allauth/browser/v1/. Partners use PartnerAuth.",
         "in": "cookie",
         "name": "sessionid",
         "type": "apiKey"
       },
       "SessionTokenAuth": {
+        "description": "OPEN app only. The session token of the OPEN app's app client, from a login at /_allauth/app/v1/. Partners use PartnerAuth.",
         "in": "header",
         "name": "X-Session-Token",
         "type": "apiKey"
@@ -8765,7 +8767,15 @@
     }
   },
   "info": {
-    "description": "The free and open API of OPEN, the Open Pickleball Evaluation Network. No OPEN rating is live yet: any rating it serves is a demonstration rating. The partner contract is the operations that accept PartnerAuth, with /oauth/token/. Once a partner is in production, a breaking change to it is announced at least six months ahead, except a security or privacy fix (ADR 0121). The other operations serve the OPEN app and may change without notice. Account sign-up, login, and email verification: see /_allauth/openapi.html.",
+    "contact": {
+      "name": "OPEN",
+      "url": "https://github.com/openpickleball/.github/blob/main/SUPPORT.md"
+    },
+    "description": "The free and open API of OPEN, the Open Pickleball Evaluation Network.\n\n**Start here.** Read the [partner docs](https://partner.openpb.org/) and follow the [integration steps](https://partner.openpb.org/guides/integration/#the-steps). Every error code a partner can get is in the [error code reference](https://partner.openpb.org/error-codes/).\n\n**Demonstration ratings.** No OPEN rating is live yet: any rating this API serves is a demonstration rating. The OPEN standard requires any app that shows an OPEN rating to show its reliability next to it.\n\n**The partner contract** is the operations that accept PartnerAuth, with /oauth/token/. Once a partner is in production, a breaking change to it is announced at least six months ahead, except a security or privacy fix ([versioning and deprecation policy](https://github.com/openpickleball/backend/blob/main/docs/adr/0121-partner-api-versioning-and-deprecation.md)). The other operations serve the OPEN app and may change without notice; their tags say so.\n\n**Try it out** sends only GET requests on api.openpb.org, since every request reaches real records, so the POST rating lookup and every write can be tried only in the [partner sandbox](https://partner.openpb.org/guides/sandbox/), which runs on your own computer and sends every method.\n\n**Authorize.** Get an access token from POST /oauth/token/ (see PartnerAuth under Authorize), choose Authorize, and paste only the token. The page keeps it in memory, never in storage.\n\nService status: [status.openpb.org](https://status.openpb.org/). Account sign-up, login, and email verification have their own [account API reference](https://api.openpb.org/_allauth/openapi.html). Report a security problem as the [security policy](https://github.com/openpickleball/.github/blob/main/SECURITY.md) says, never in a public issue.\n",
+    "license": {
+      "name": "Apache-2.0",
+      "url": "https://www.apache.org/licenses/LICENSE-2.0"
+    },
     "title": "OPEN API",
     "version": "0.1.0"
   },
@@ -21846,5 +21856,75 @@
       }
     }
   },
-  "servers": []
+  "servers": [
+    {
+      "url": "https://api.openpb.org"
+    }
+  ],
+  "tags": [
+    {
+      "description": "The partner contract (ADR 0121): submit, correct, void, and read the application's own matches, read shared players' ratings, and list the Organizers it acts for. Every operation takes PartnerAuth.",
+      "name": "partner"
+    },
+    {
+      "description": "Log in with OPEN. GET /api/v1/me and PUT /api/v1/me/platform-link take PartnerAuth and are part of the partner contract; the link request and linked app operations serve the OPEN app's consent and settings screens and are not.",
+      "name": "log in with open"
+    },
+    {
+      "description": "The public rating status: when ratings last changed and the engine version. No sign-in; not part of the partner contract.",
+      "name": "status"
+    },
+    {
+      "description": "Liveness and readiness probes for the hosting platform. No sign-in; not part of the partner contract.",
+      "name": "health"
+    },
+    {
+      "description": "A player's ratings, rating history, stats, and records, for a signed-in Account (partners read ratings under partner). Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "name": "ratings"
+    },
+    {
+      "description": "Player rankings by official rating, for a signed-in Account. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "name": "rankings"
+    },
+    {
+      "description": "Player profiles, pictures, match history, and search, and the signed-in Account's own Player. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "name": "players"
+    },
+    {
+      "description": "Match submission, confirmation, disputes, corrections, and holds, the signed-in Account's matches, and an Organizer's Event matches and CSV results files. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "name": "matches"
+    },
+    {
+      "description": "An Account's Organizers, members, invites, and verification requests, a player's report of an Organizer, and the public Organizer listing. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "name": "organizers"
+    },
+    {
+      "description": "An Organizer's Events. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "name": "events"
+    },
+    {
+      "description": "Clubs, their admins and invites, and the Organizers they grant. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "name": "clubs"
+    },
+    {
+      "description": "An Organizer's links between platform player IDs and OPEN players. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "name": "platform player links"
+    },
+    {
+      "description": "An Account's own Partner Applications and client secrets, and an Organizer's grants to applications. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "name": "partner applications"
+    },
+    {
+      "description": "In-app notifications, web push subscriptions, and the push config. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "name": "notifications"
+    },
+    {
+      "description": "The signed-in Account's data export. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "name": "data export"
+    },
+    {
+      "description": "The signed-in Account, its agreements, and Account deletion. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "name": "accounts"
+    }
+  ]
 }
