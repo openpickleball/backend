@@ -70,8 +70,9 @@ MEETS_LINKING_RULES = "Meets the Log in with OPEN rules."
 LINKING_APPROVED = "Approved for Log in with OPEN."
 # The direct submission check line (#554), each followed by the reminder.
 DIRECT_APPROVED = "Approved."
-# An approval whose rules now fail (suspended, revoked, no matches:write,
-# the owner or Organizer rules): followed by the failing rule.
+# An approval whose state rules now fail (direct_state_problem: revoked,
+# suspended, not production approved, no matches:write), which ends
+# direct authority: followed by the failing rule.
 DIRECT_NOT_IN_FORCE = "Approved, not in force:"
 # An approval in force whose approval-time rules (owner, Organizer, name)
 # now fail: followed by the failing rule. It keeps direct authority.
