@@ -1,0 +1,303 @@
+"""The API reference page and the OpenAPI document it reads (#578, ADR 0129).
+
+`/api/v1/docs` is the front door of the partner API. This module holds
+what the page and the document say about themselves: the description
+with its links, the contact and license, the tags in the order the page
+shows them, the server a copied example calls, and the Swagger UI
+settings. It also serves the document itself, built once per process
+and cached by HTTP, since it changes only on deploy.
+
+It imports nothing from `apps`, so `config.api` and the allauth page's
+template tag (`apps/openapi/templatetags/openapi_docs.py`) can both use it.
+"""
+
+import hashlib
+from functools import partial
+from typing import TYPE_CHECKING, Any
+
+from django.conf import settings
+from django.core.signals import setting_changed
+from django.dispatch import receiver
+from django.http import HttpRequest, HttpResponse
+from django.shortcuts import render
+from django.utils.cache import get_conditional_response, patch_cache_control
+from django.views.decorators.http import require_safe
+from ninja.openapi.docs import DocsBase
+from ninja.responses import Response
+
+if TYPE_CHECKING:
+    from ninja import NinjaAPI
+
+# The production API's origin. The committed `openapi/openapi.json` always
+# names it as the server, whatever BACKEND_URL the export ran with.
+PUBLISHED_API_ORIGIN = "https://api.openpb.org"
+
+# Seconds a client or the edge may reuse the document before asking again.
+DOCUMENT_MAX_AGE = 300
+
+# The last sentence of every tag whose operations serve only the OPEN app.
+APP_ONLY = (
+    "Used by the OPEN app. Not part of the partner contract; may change without notice."
+)
+
+_PARTNER_DOCS = "https://partner.openpb.org/"
+_VERSIONING = (
+    "https://github.com/openpickleball/backend/blob/main/docs/adr/"
+    "0121-partner-api-versioning-and-deprecation.md"
+)
+_SECURITY = "https://github.com/openpickleball/.github/blob/main/SECURITY.md"
+
+API_DESCRIPTION = f"""\
+The free and open API of OPEN, the Open Pickleball Evaluation Network.
+
+**Start here.** Read the [partner docs]({_PARTNER_DOCS}) and follow the \
+[integration steps](https://partner.openpb.org/guides/integration/#the-steps). \
+Every error code a partner can get is in the \
+[error code reference](https://partner.openpb.org/error-codes/).
+
+**Demonstration ratings.** No OPEN rating is live yet: any rating this API \
+serves is a demonstration rating. The OPEN standard requires any app that \
+shows an OPEN rating to show its reliability next to it.
+
+**The partner contract** is the operations that accept PartnerAuth, with \
+/oauth/token/. Once a partner is in production, a breaking change to it is \
+announced at least six months ahead, except a security or privacy fix \
+([versioning and deprecation policy]({_VERSIONING})). The other operations \
+serve the OPEN app and may change without notice; their tags say so.
+
+**Try it out** sends only GET requests on api.openpb.org, since every \
+request reaches real records, so the POST rating lookup and every write \
+can be tried only in the [partner sandbox](https://partner.openpb.org/guides/sandbox/), \
+which runs on your own computer and sends every method.
+
+**Authorize.** Get an access token from POST /oauth/token/ (see PartnerAuth \
+under Authorize), choose Authorize, and paste only the token. The page keeps \
+it in memory, never in storage.
+
+Service status: [status.openpb.org](https://status.openpb.org/). Account \
+sign-up, login, and email verification have their own \
+[account API reference](https://api.openpb.org/_allauth/openapi.html). Report \
+a security problem as the [security policy]({_SECURITY}) says, never in a \
+public issue.
+"""
+
+API_CONTACT = {
+    "name": "OPEN",
+    "url": "https://github.com/openpickleball/.github/blob/main/SUPPORT.md",
+}
+
+# The specification is Apache-2.0 (CLAUDE.md, License).
+API_LICENSE = {
+    "name": "Apache-2.0",
+    "url": "https://www.apache.org/licenses/LICENSE-2.0",
+}
+
+
+def _app_only(summary: str) -> str:
+    return f"{summary} {APP_ONLY}"
+
+
+# Every tag the document uses, in the order the page shows them: the
+# partner contract first, then the public probes, then the OPEN app's.
+API_TAGS: list[dict[str, str]] = [
+    {
+        "name": "partner",
+        "description": (
+            "The partner contract (ADR 0121): submit, correct, void, and read "
+            "the application's own matches, read shared players' ratings, and "
+            "list the Organizers it acts for. Every operation takes PartnerAuth."
+        ),
+    },
+    {
+        "name": "log in with open",
+        "description": (
+            "Log in with OPEN. GET /api/v1/me and PUT /api/v1/me/platform-link "
+            "take PartnerAuth and are part of the partner contract; the link "
+            "request and linked app operations serve the OPEN app's consent "
+            "and settings screens and are not."
+        ),
+    },
+    {
+        "name": "status",
+        "description": (
+            "The public rating status: when ratings last changed and the "
+            "engine version. No sign-in; not part of the partner contract."
+        ),
+    },
+    {
+        "name": "health",
+        "description": (
+            "Liveness and readiness probes for the hosting platform. No "
+            "sign-in; not part of the partner contract."
+        ),
+    },
+    {
+        "name": "ratings",
+        "description": _app_only(
+            "A player's ratings, rating history, stats, and records, for a "
+            "signed-in Account (partners read ratings under partner)."
+        ),
+    },
+    {
+        "name": "rankings",
+        "description": _app_only(
+            "Player rankings by official rating, for a signed-in Account."
+        ),
+    },
+    {
+        "name": "players",
+        "description": _app_only(
+            "Player profiles, pictures, match history, and search, and the "
+            "signed-in Account's own Player."
+        ),
+    },
+    {
+        "name": "matches",
+        "description": _app_only(
+            "Match submission, confirmation, disputes, corrections, and holds, "
+            "the signed-in Account's matches, and an Organizer's Event matches "
+            "and CSV results files."
+        ),
+    },
+    {
+        "name": "organizers",
+        "description": _app_only(
+            "An Account's Organizers, members, invites, and verification "
+            "requests, a player's report of an Organizer, and the public "
+            "Organizer listing."
+        ),
+    },
+    {
+        "name": "events",
+        "description": _app_only("An Organizer's Events."),
+    },
+    {
+        "name": "clubs",
+        "description": _app_only(
+            "Clubs, their admins and invites, and the Organizers they grant."
+        ),
+    },
+    {
+        "name": "platform player links",
+        "description": _app_only(
+            "An Organizer's links between platform player IDs and OPEN players."
+        ),
+    },
+    {
+        "name": "partner applications",
+        "description": _app_only(
+            "An Account's own Partner Applications and client secrets, and an "
+            "Organizer's grants to applications."
+        ),
+    },
+    {
+        "name": "notifications",
+        "description": _app_only(
+            "In-app notifications, web push subscriptions, and the push config."
+        ),
+    },
+    {
+        "name": "data export",
+        "description": _app_only("The signed-in Account's data export."),
+    },
+    {
+        "name": "accounts",
+        "description": _app_only(
+            "The signed-in Account, its agreements, and Account deletion."
+        ),
+    },
+]
+
+
+def api_servers(origin: str) -> list[dict[str, str]]:
+    """The document's `servers`: the given origin, or none when it is empty."""
+    return [{"url": origin}] if origin else []
+
+
+def swagger_settings(url: str) -> dict[str, Any]:
+    """Swagger UI's settings for a page that reads the document at ``url``.
+
+    Try it out sends only GET requests unless DEBUG or the sandbox is on,
+    since on production every request reaches real records. Never set
+    ``persistAuthorization``: it keeps the pasted token in localStorage.
+    """
+    result: dict[str, Any] = {
+        "layout": "BaseLayout",
+        "deepLinking": True,
+        "url": url,
+        "docExpansion": "none",
+        "filter": True,
+        "displayRequestDuration": True,
+        "defaultModelsExpandDepth": -1,
+        "tryItOutEnabled": False,
+    }
+    if not (settings.DEBUG or settings.OPEN_SANDBOX):
+        result["supportedSubmitMethods"] = ["get"]
+    return result
+
+
+class OpenSwagger(DocsBase):
+    """django-ninja's bundled Swagger UI, in OPEN's template and settings."""
+
+    template = "openapi/swagger.html"
+
+    def render_page(
+        self, request: HttpRequest, api: "NinjaAPI", **kwargs: Any
+    ) -> HttpResponse:
+        auth = api.auth if isinstance(api.auth, list | tuple) else []
+        context = {
+            "document_url": self.get_openapi_url(api, kwargs),
+            "add_csrf": any(getattr(each, "csrf", False) for each in auth),
+        }
+        return render(request, self.template, context)
+
+
+# The rendered document and its ETag, by API namespace and root path.
+_documents: dict[tuple[str, str], tuple[bytes, str, str]] = {}
+
+
+def clear_document_cache() -> None:
+    """Forget every built document, so the next request builds it again."""
+    _documents.clear()
+
+
+@receiver(setting_changed)
+def _clear_on_setting_change(**kwargs: Any) -> None:
+    # Tests change settings the document reads (BACKEND_URL, DEBUG's
+    # cookie name); a deploy restarts the process.
+    clear_document_cache()
+
+
+def _document(api: "NinjaAPI", path_params: dict[str, Any]) -> tuple[bytes, str, str]:
+    key = (api.urls_namespace, api.get_root_path(path_params))
+    cached = _documents.get(key)
+    if cached is None:
+        # The same body and type django-ninja's own view renders.
+        rendered = Response(api.get_openapi_schema(path_params=path_params))
+        body = rendered.content
+        etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+        cached = (body, rendered["Content-Type"], etag)
+        _documents[key] = cached
+    return cached
+
+
+@require_safe
+def openapi_json(request: HttpRequest, api: "NinjaAPI", **kwargs: Any) -> HttpResponse:
+    """The OpenAPI document, the same bytes for every caller.
+
+    Built once per process. A strong ETag and a public Cache-Control let
+    browsers and the edge reuse it, and a matching If-None-Match gets a
+    304. It reads nothing from the request but the path, so it never
+    differs by session or cookie.
+    """
+    body, content_type, etag = _document(api, kwargs)
+    response = HttpResponse(body, content_type=content_type)
+    response["ETag"] = etag
+    patch_cache_control(response, public=True, max_age=DOCUMENT_MAX_AGE)
+    conditional = get_conditional_response(request, etag=etag, response=response)
+    return conditional or response
+
+
+def bind_openapi_json(api: "NinjaAPI") -> Any:
+    """``openapi_json`` for one API, as ninja binds its own view."""
+    return partial(openapi_json, api=api)

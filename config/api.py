@@ -145,7 +145,9 @@ matches no operation gets Django's own 404 page.
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+from django.urls import URLPattern, URLResolver, path
 from ninja import NinjaAPI, Schema
 from ninja.errors import ValidationError, ValidationErrorContext
 from ninja.openapi.schema import OpenAPISchema
@@ -184,6 +186,15 @@ from apps.ratings.api import partner_router as ratings_partner_router
 from apps.ratings.api import rankings_router
 from apps.ratings.api import router as ratings_router
 from apps.ratings.api import status_router as ratings_status_router
+from config.api_docs import (
+    API_CONTACT,
+    API_DESCRIPTION,
+    API_LICENSE,
+    API_TAGS,
+    OpenSwagger,
+    api_servers,
+    bind_openapi_json,
+)
 from config.api_errors import (
     THROTTLED_STATUS,
     UNAUTHORIZED_STATUS,
@@ -249,7 +260,25 @@ class OpenNinjaAPI(NinjaAPI):
         _add_component_schemas(
             schema, PUBLISHED_SCHEMAS, "a schema published ahead of its operation"
         )
+        # Copied examples and generated clients call this origin (#578).
+        schema["servers"] = api_servers(settings.BACKEND_URL)
         return schema
+
+    def _get_urls(self) -> list[URLResolver | URLPattern]:
+        # ninja's document view rebuilds the document on every request and
+        # sends it uncached. OPEN's (config.api_docs.openapi_json) builds it
+        # once per process and serves it with an ETag (#578). ninja 1.8's
+        # private hook; config/tests/test_api_document_cache.py pins it.
+        urls = super()._get_urls()
+        for index, pattern in enumerate(urls):
+            if isinstance(pattern, URLPattern) and pattern.name == "openapi-json":
+                assert self.openapi_url
+                urls[index] = path(
+                    self.openapi_url.lstrip("/"),
+                    bind_openapi_json(self),
+                    name="openapi-json",
+                )
+        return urls
 
     def get_openapi_operation_id(self, operation: "Operation") -> str:
         # ninja calls this while building the document, only for an operation
@@ -666,17 +695,13 @@ def _document_errors(
 api = OpenNinjaAPI(
     title="OPEN API",
     version="0.1.0",
-    description=(
-        "The free and open API of OPEN, the Open Pickleball Evaluation Network. "
-        "No OPEN rating is live yet: any rating it serves is a demonstration rating. "
-        "The partner contract is the operations that accept PartnerAuth, with "
-        "/oauth/token/. Once a partner is in production, a breaking change to it "
-        "is announced at least six months ahead, except a security or privacy fix "
-        "(ADR 0121). The other operations serve the OPEN app and may change "
-        "without notice. "
-        "Account sign-up, login, and email verification: see /_allauth/openapi.html."
-    ),
+    description=API_DESCRIPTION,
+    openapi_extra={
+        "info": {"contact": API_CONTACT, "license": API_LICENSE},
+        "tags": API_TAGS,
+    },
     urls_namespace="api-v1",
+    docs=OpenSwagger(),
     docs_url="/docs",
     openapi_url="/openapi.json",
 )
