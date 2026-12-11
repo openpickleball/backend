@@ -42,6 +42,7 @@ from apps.matches.services import (
     record_match,
     validate_match,
 )
+from apps.matches.tests.clock import pin_today
 from apps.matches.workflow import dispute_match, edit_match
 from apps.partners.tests.factories import approved_application
 from apps.players.models import Player
@@ -416,6 +417,9 @@ def test_the_upload_fails_a_row_outside_the_dates_on_its_date_column(
     event: Event, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(tasks.process_results_file, "delay", lambda *a, **k: None)
+    # Upload within the Organizer change window (#585): the Event ended on
+    # END, which the live clock has long passed.
+    pin_today(monkeypatch, END)
     member = _member(event)
     players = [PlayerFactory.create() for _ in range(4)]
     out = io.StringIO()
