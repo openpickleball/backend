@@ -16,11 +16,12 @@ from datetime import date
 from typing import Any
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
-from apps.clubs.models import ClubRoleKind, MemberRole
+from apps.clubs.models import ClubRoleKind, MemberRole, Organizer
 from apps.clubs.tests.factories import (
     ClubFactory,
     ClubRoleFactory,
@@ -644,3 +645,24 @@ def test_an_edit_of_a_held_match_onto_another_day_releases_the_other(
     assert corrected.is_counted()
     assert signals.changed == [(second.pk, MatchChange.RELEASE, PLAYED_ON)]
     assert signals.confirmed == [corrected.pk]
+
+
+# The audit helper (#592).
+
+
+def test_audits_leaves_out_another_models_event_with_the_same_row_id(
+    pending: Match,
+) -> None:
+    # Another model's row can share the Match's row id: its event must not
+    # be read as the Match's. Inserted directly so the ids line up.
+    [other] = AuditEvent.objects.bulk_create(
+        [
+            AuditEvent(
+                action=AuditAction.ORGANIZER_CHANGE,
+                target_content_type=ContentType.objects.get_for_model(Organizer),
+                target_object_id=str(pending.pk),
+            )
+        ]
+    )
+
+    assert other not in _audits(pending)
