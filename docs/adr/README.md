@@ -173,3 +173,4 @@ Add each record here when it merges.
 - [0125. The moderator bulk void runs in the background](0125-bulk-void-in-the-background.md) (issue #542)
 - [0126. Organizers list, add, correct, and void their Event's matches](0126-organizer-match-management.md) (issue #566)
 - [0127. Match notices go out as one hourly digest, within a daily email budget](0127-notice-digest-and-daily-email-budget.md) (issue #37)
+- [0128. Approved apps submit matches directly](0128-approved-apps-submit-matches-directly.md) (issue #553)

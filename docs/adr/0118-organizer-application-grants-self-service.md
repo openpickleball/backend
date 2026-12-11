@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-06
+- Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: a Club admin grants an app for direct matches that name the Club, as Organizers grant apps today)
 
 This answers issue #231. It amends ADR 0021, ADR 0057 (Organizer Application Grants are no longer made only in the admin), and ADR 0067 (`PartnerAuth` can accept any one of several scope lists).
 

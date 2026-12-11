@@ -1,0 +1,86 @@
+# 0128. Approved apps submit matches directly
+
+- Status: Proposed
+- Date: 2026-12-11
+- Amends: [ADR 0021](0021-organizers-are-the-trusted-submitters.md) (an approved app with direct authority is a second trusted submitter: it records matches with no Event, so not every trusted match has an Event; a direct match names a Club only with that Club's grant to the app; out of its trial its identical submission confirms a pending self-reported match), [ADR 0034](0034-lowest-level-resolution.md) (out of its trial, an app vouches at the Organizer's level on duplicate holds on its own direct matches, and never resolves a dispute as confirmed; a dispute on a direct match has no moderator level and ends by withdrawal, the app's correction or void, or expiry), [ADR 0035](0035-stored-match-type-and-event-changes.md) (a direct match has no Event and stores the app's label, `tournament`, `league`, or `rec_verified`, with or without a Club; `self_reported` stays for player submissions only), [ADR 0064](0064-organizer-and-application-vetting.md) (direct authority is a separate approval stage by two different moderators; every app has a trial for its direct matches with its own settings, kept across unsuspension; revoking voids its trial matches still pending; flags on its direct matches open an app review), [ADR 0083](0083-interim-platform-player-links.md) (`organizer_confirmed` links do not resolve on a direct match; only OPEN Codes and the app's own `oauth_linked` links do), [ADR 0085](0085-partner-match-submission-and-reads.md) (a submission with no Event is checked against the app's direct authority in place of Event authority; the reads cover the app's direct matches), [ADR 0090](0090-partner-match-correction-and-void.md) (an app corrects or voids its own direct match while it has direct authority, not Event authority), [ADR 0118](0118-organizer-application-grants-self-service.md) (a Club admin grants an app for direct matches that name the Club, as Organizers grant apps today)
+
+This answers issue #553, part of epic #552. It records the project owner's decisions of 2026-12-08. It also touches, with no amendment: [ADR 0013](0013-match-confirmation-and-changes.md) (the duplicate path), [ADR 0024](0024-engine-match-type-confirmers-and-rating-format.md) (the engine needs player confirmations for `self_reported`), [ADR 0032](0032-submission-batches-and-bulk-void.md) (the bulk void still applies), [ADR 0041](0041-recorded-match-notices.md) (notices), [ADR 0049](0049-flag-unusual-submissions.md) (flags), [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (who sees the app's name), and [ADR 0115](0115-log-in-with-open.md) (`oauth_linked` links).
+
+## Context
+
+OPEN's moderators are volunteers. Today an app may submit matches only for the Events of a verified Organizer that owns it or granted it (ADR 0021, ADR 0118). A platform app serving many groups needs each group verified by a moderator, each with its own trial (ADR 0064). The first partners expected at launch are small apps (ladders, leagues, club tools), each bringing several small groups with weak evidence: no domain, and event listings on the app's own site. That is a moderator queue volunteers cannot keep up with.
+
+The project owner decided on 2026-12-08 to move trust for app submissions to the app itself. Moderators review an app once. The app decides which of its users may submit. OPEN removes an app that lets bad data through. A trial protects ratings while an app is new.
+
+## Decision
+
+### Direct authority
+
+- An app with direct authority may record a match with no Event and no Organizer (a direct match). The app decides which of its own users may submit. OPEN does not check that per person.
+- A submission with no Event is checked against the app's direct authority in place of Event authority. The app reads its own direct matches, as it reads the matches it submitted for Events (ADR 0085), and corrects or voids one (ADR 0090) only while it has direct authority (#555, #558).
+- Direct authority is its own approval stage, beside the Scope Set. Two different moderators approve it, with a reason and an Audit Event. `matches:write` alone is not enough. Apps approved before this change have no direct authority until they are approved this way (#554).
+- At that approval, moderators refuse an app name that is a person's name, because players see the name (see What players see).
+
+### Match type
+
+- The app labels each direct match's type, and OPEN trusts the label. There is no per-app allow list of types.
+- The allowed types are `tournament`, `league`, and `rec_verified`, with or without a Club. `self_reported` is refused, because the engine needs player confirmations for it (ADR 0024).
+- This amends ADR 0035's rule and check constraint, which tie a match with no Event to `rec_verified` (with a Club) or `self_reported` (with neither). A direct match stores the app's label (#555).
+
+### Clubs
+
+- A direct match may name a Club only if that Club has granted the app (#556).
+- This brings back a grant from a Club to an application, for this path only. ADR 0021's removal of the Club Application Grant still holds for the Organizer path. As with a Club Organizer Grant, the Club's grant gives consent, not trust.
+
+### Players
+
+- Players on a direct match resolve by OPEN Code or by the app's own `oauth_linked` links (ADR 0115).
+- `organizer_confirmed` links do not resolve on this path (ADR 0083), because no Organizer stands behind the match.
+
+### The app trial
+
+- Every new app has a trial. Its direct matches are created pending. One counts once at least one player on each team confirms it, or a moderator releases it. The app cannot confirm its own trial match.
+- The trial ends when the app has 25 direct matches confirmed by players or released, and 30 days have passed since its direct authority approval, with no open dispute and no open duplicate hold on its direct matches.
+- These settings are separate from the Organizer trial's (ADR 0064). Unsuspending an app keeps its trial state (#557).
+
+### Out of its trial
+
+- Out of its trial, an app acts at the Organizer level for its own direct matches. An identical direct submission confirms a player's pending self-reported match (ADR 0013's duplicate path). The app may vouch on duplicate holds on its own direct matches (ADR 0034).
+- The app never resolves a dispute as confirmed.
+
+### Disputes
+
+- Disputes on a direct match follow ADR 0034 with no moderator level. A dispute ends by withdrawal, by the app's correction or void (ADR 0090), or by expiry (#558).
+
+### Suspension and revocation
+
+- Suspending an app stops new submissions.
+- Revoking an app voids its direct matches still pending in its trial. Matches that already counted stay. Moderators can still use the bulk void (ADR 0032, ADR 0125) (#559).
+
+### App review
+
+- A count of unusual submission flags (ADR 0049) on an app's direct matches opens an app review for moderators, like an Organizer's Re-review (ADR 0064, #394). It changes nothing on its own (#560).
+
+### What players see
+
+- A match page shows "Sent by [app name]" where it shows the Event and Organizer today. Anyone who may read the match (ADR 0097) sees it.
+- Notices and emails name no app, as they name no Organizer today (ADR 0041) (#561, frontend#548).
+
+### The Organizer path is unchanged
+
+- A match that names an Event goes through today's rules: Event authority, the Organizer trial, CSV files, and grants.
+
+## Consequences
+
+- Moderators review an app once, instead of each group it serves.
+- A bad app's damage is bounded by its trial, player notices and disputes, the app review, suspension, revocation, and the bulk void.
+- A match with no Event can now be confirmed when it is recorded (after the app's trial). This ends ADR 0021's rule that every trusted match has an Event.
+- Who may submit stays a security-sensitive area (hard rule 8), so every new approval, grant, and revocation records an Audit Event.
+- The app's name becomes visible to players, hence the refusal of a person's name at approval.
+- The code, `CONTEXT.md`, `CLAUDE.md`, the personal data inventory, and the published submission format change in the issues that build this (#554 to #561). Nothing is built by this record.
+
+## Alternatives considered
+
+- A hidden stand-in Organizer, with Events, for each app. Rejected: fake records in reports and match pages, and the frontend would say "organized by" an app.
+- Apps vouching for Organizers that then get verified. Replaced by this simpler model.
+- Each app owning one Organizer. Rejected: it does not fit how apps serve their users.

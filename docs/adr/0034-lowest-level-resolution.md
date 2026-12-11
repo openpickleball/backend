@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-24
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#371: during an Organizer's trial the Organizer does not settle disputes or vouch on any of its Event matches, and never on its trial matches; the players vouch for a trial match's holds as for a self-reported match), [ADR 0126](0126-organizer-match-management.md) (#566: a member also stores a reason when correcting or voiding an Event's match outside a dispute)
+- Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: out of its trial, an app vouches at the Organizer's level on duplicate holds on its own direct matches, and never resolves a dispute as confirmed; a dispute on a direct match has no moderator level and ends by withdrawal, the app's correction or void, or expiry)
 
 ## Context
 

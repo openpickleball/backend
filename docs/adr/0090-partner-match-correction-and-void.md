@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-03
+- Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: an app corrects or voids its own direct match while it has direct authority, not Event authority)
 
 This answers issue #33 and the notes #269 and #327 left on it.
 

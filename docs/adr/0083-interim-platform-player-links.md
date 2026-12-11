@@ -4,6 +4,7 @@
 - Amended by: [ADR 0086](0086-partner-rating-reads.md) (#83: a rating lookup by platform player ID uses the links of an Organizer the caller names, which must own or grant the application) and [ADR 0115](0115-log-in-with-open.md) (#75: a player's own link beats an Organizer's link, which is marked superseded)
 - Date: 2026-11-30
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: a response shows the platform player ID of a player aged 13 to 17 like an adult's)
+- Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: `organizer_confirmed` links do not resolve on a direct match; only OPEN Codes and the app's own `oauth_linked` links do)
 
 This answers issue #82, with the project owner's decisions on it (2026-11-30).
 
