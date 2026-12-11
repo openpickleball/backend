@@ -22,14 +22,16 @@ from django.urls import reverse
 from apps.players.models import EARLIEST_BIRTH_YEAR
 
 AGE_CHECK_PATH = "{client}/v1/auth/signup/age-check"
+PASSWORD_CHECK_PATH = "{client}/v1/auth/signup/password-check"
 
 # Back to the rest of OPEN's API from the account API reference (#578).
 _LINKS_BACK = (
-    "OPEN's own operations, the partner contract among them, are in the "
+    "On api.openpb.org, this page's Try it out sends only GET requests, as "
+    "on the OPEN API reference; run OPEN locally to try the others. OPEN's "
+    "own operations, the partner contract among them, are in the "
     "[OPEN API reference](https://api.openpb.org/api/v1/docs). Partners start "
     "at the [partner docs](https://partner.openpb.org/)."
 )
-PASSWORD_CHECK_PATH = "{client}/v1/auth/signup/password-check"
 
 _DESCRIPTION = """\
 Checks only a birth year and month, with the signup age screen's rules,

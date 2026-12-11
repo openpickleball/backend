@@ -273,10 +273,12 @@ class OpenNinjaAPI(NinjaAPI):
         for index, pattern in enumerate(urls):
             if isinstance(pattern, URLPattern) and pattern.name == "openapi-json":
                 assert self.openapi_url
+                view = bind_openapi_json(self)
+                if self.docs_decorator:
+                    # As ninja's get_openapi_urls does.
+                    view = self.docs_decorator(view)
                 urls[index] = path(
-                    self.openapi_url.lstrip("/"),
-                    bind_openapi_json(self),
-                    name="openapi-json",
+                    self.openapi_url.lstrip("/"), view, name="openapi-json"
                 )
         return urls
 

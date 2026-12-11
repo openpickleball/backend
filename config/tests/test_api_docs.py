@@ -192,7 +192,7 @@ def test_partner_auth_says_how_to_get_a_token(client: Client) -> None:
         "client_credentials",
         "scope",
         "PKCE",
-        "Authorize",
+        "On the API reference page (/api/v1/docs), choose Authorize",
         "never in storage",
         "https://partner.openpb.org/guides/integration/#2-get-an-access-token",
     ):
@@ -257,3 +257,4 @@ def test_the_account_document_links_back(client: Client) -> None:
 
     assert "https://api.openpb.org/api/v1/docs" in description
     assert "https://partner.openpb.org/" in description
+    assert "only GET requests" in description

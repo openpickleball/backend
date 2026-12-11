@@ -205,9 +205,9 @@ class PartnerAuth(HttpOAuth2):
         "/oauth/token/: the `client_credentials` grant with your client ID, "
         "client secret, and the `scope` you need, or, for Log in with OPEN, the "
         "authorization code grant with PKCE from /oauth/authorize/. Each "
-        "operation lists the scopes its token must hold. On this page, choose "
-        "Authorize and paste only the token; the page keeps it in memory, never "
-        "in storage. Step by step: "
+        "operation lists the scopes its token must hold. On the API reference "
+        "page (/api/v1/docs), choose Authorize and paste only the token; the "
+        "page keeps it in memory, never in storage. Step by step: "
         "https://partner.openpb.org/guides/integration/#2-get-an-access-token"
     )
 

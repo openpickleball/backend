@@ -83,9 +83,10 @@ def test_post_is_refused(client: Client) -> None:
 
 @pytest.mark.django_db
 def test_signed_in_and_anonymous_callers_get_the_same_bytes(
-    client: Client, user_client: Client
+    user_client: Client,
 ) -> None:
-    anonymous = client.get(URL)
+    # A separate client: user_client is the client fixture, signed in.
+    anonymous = Client().get(URL)
     signed_in = user_client.get(URL)
 
     assert signed_in.content == anonymous.content
@@ -146,3 +147,33 @@ def test_the_body_is_what_ninja_renders(client: Client) -> None:
     expected = Response(api.get_openapi_schema()).content
 
     assert client.get(URL).content == expected
+
+
+def test_the_docs_decorator_wraps_the_document_view() -> None:
+    import uuid
+    from functools import partial
+
+    from django.http import HttpRequest, HttpResponse
+
+    from config.api import OpenNinjaAPI
+
+    wrapped: list[object] = []
+
+    def decorator(view: Any) -> Any:
+        def inner(request: HttpRequest, **kwargs: Any) -> HttpResponse:
+            response: HttpResponse = view(request, **kwargs)
+            return response
+
+        wrapped.append(view)
+        return inner
+
+    decorated = OpenNinjaAPI(
+        urls_namespace=f"test-{uuid.uuid4().hex}", docs_decorator=decorator
+    )
+    urls = decorated.urls[0]
+    document = next(u for u in urls if getattr(u, "name", None) == "openapi-json")
+
+    assert any(
+        isinstance(view, partial) and view.func is openapi_json for view in wrapped
+    )
+    assert not isinstance(document.callback, partial)
