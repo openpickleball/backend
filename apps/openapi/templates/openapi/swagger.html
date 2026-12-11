@@ -1,0 +1,25 @@
+{% load static openapi_docs %}<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>OPEN API reference</title>
+    {% comment %}
+    The API reference at /api/v1/docs (config.api_docs.OpenSwagger, #578).
+    It uses django-ninja's bundled Swagger UI from the static files, so it
+    loads nothing from another host and runs no inline script, as the
+    Content Security Policy requires (ADR 0040). swagger-ui-init.js reads
+    the JSON settings block, which only swagger_settings() builds.
+    {% endcomment %}
+    <link rel="stylesheet" href="{% static 'ninja/swagger-ui.css' %}">
+    {% include "ninja/favicons.html" %}
+</head>
+<body
+    data-csrf-token="{% if add_csrf %}{{ csrf_token }}{% endif %}"
+    data-api-csrf="{% if add_csrf %}true{% endif %}">
+    {% swagger_settings document_url %}
+    <div id="swagger-ui"></div>
+    <script src="{% static 'ninja/swagger-ui-bundle.js' %}"></script>
+    <script src="{% static 'ninja/swagger-ui-init.js' %}"></script>
+</body>
+</html>

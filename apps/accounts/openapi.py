@@ -24,6 +24,15 @@ from apps.players.models import EARLIEST_BIRTH_YEAR
 AGE_CHECK_PATH = "{client}/v1/auth/signup/age-check"
 PASSWORD_CHECK_PATH = "{client}/v1/auth/signup/password-check"
 
+# Back to the rest of OPEN's API from the account API reference (#578).
+_LINKS_BACK = (
+    "On api.openpb.org, this page's Try it out sends only GET requests, as "
+    "on the OPEN API reference; run OPEN locally to try the others. OPEN's "
+    "own operations, the partner contract among them, are in the "
+    "[OPEN API reference](https://api.openpb.org/api/v1/docs). Partners start "
+    "at the [partner docs](https://partner.openpb.org/)."
+)
+
 _DESCRIPTION = """\
 Checks only a birth year and month, with the signup age screen's rules,
 before the app asks for any other personal detail (a name or a location).
@@ -387,4 +396,8 @@ def open_schema() -> dict[str, Any]:
         path = template.replace("{client}", clients[0]) if pinned else template
         spec["paths"][f"{root}/{path}"] = {"post": operation}
     _add_account_security(spec, root, pinned)
+    info = spec.setdefault("info", {})
+    info["description"] = (
+        f"{info.get('description', '').rstrip()}\n\n{_LINKS_BACK}"
+    ).lstrip()
     return spec

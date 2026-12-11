@@ -41,7 +41,7 @@ To run the app, start the development server:
 uv run python manage.py runserver
 ```
 
-The interactive API docs are then at http://127.0.0.1:8000/api/v1/docs, and the OpenAPI document is at http://127.0.0.1:8000/api/v1/openapi.json. For a quick check, http://127.0.0.1:8000/api/v1/health/live answers when the app is up. The account endpoints (sign-up, login, email verification, password reset, two-factor authentication, sessions) are documented at http://127.0.0.1:8000/_allauth/openapi.html. With `DJANGO_DEBUG` on, their emails print to the Celery worker's console.
+The interactive API docs (the API reference) are then at http://127.0.0.1:8000/api/v1/docs, and the OpenAPI document is at http://127.0.0.1:8000/api/v1/openapi.json. With `DJANGO_DEBUG` on, Try it out sends every method; on production it sends only GET requests (ADR 0129). For a quick check, http://127.0.0.1:8000/api/v1/health/live answers when the app is up. The account endpoints (sign-up, login, email verification, password reset, two-factor authentication, sessions) are documented at http://127.0.0.1:8000/_allauth/openapi.html. With `DJANGO_DEBUG` on, their emails print to the Celery worker's console.
 
 ### Settings
 
@@ -94,7 +94,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `CELERY_BROKER_WRITE_URL` | Must stay unset: Celery uses `REDIS_URL`. | no | no | (unset) | never |
 | `CELERY_RESULT_BACKEND` | Must stay unset: Celery uses `REDIS_URL`. | no | no | (unset) | never |
 | `FRONTEND_URL` | The web app's origin, where links in account and match emails open. https with DEBUG off. | yes | no | `https://app.example.org` | spec |
-| `BACKEND_URL` | The API's public origin. Emails load the OPEN logo from its `/static/` path (ADR 0044, ADR 0104). https with DEBUG off. Empty means emails show the OPEN wordmark as text and no image. | no | no | `https://api.example.org` | spec |
+| `BACKEND_URL` | The API's public origin. Emails load the OPEN logo from its `/static/` path (ADR 0044, ADR 0104), and the served OpenAPI document names it as its server (ADR 0129). https with DEBUG off. Empty means emails show the OPEN wordmark as text and no image, and the document names no server. When set, `/api/v1/docs` on any other host redirects to the same path on it (hosts only: a scheme difference, as behind a local TLS tunnel, is served, not redirected), so the page and its document share an origin and Try it out is not blocked (production's `app.openpb.org/api/v1/docs` goes to `api.openpb.org`). Locally, leave it empty or set it to the origin you open the page on. A tunnel or proxy that rewrites the `Host` header (for example to `localhost:8000`) makes the page redirect to `BACKEND_URL` on every visit, so leave it empty in that setup. With `DJANGO_DEBUG` on and an https `BACKEND_URL`, the page opened over plain http is served, but Try it out calls the https server the document names. | no | no | `https://api.example.org` | spec |
 | `CORS_ALLOWED_ORIGINS` | Exact browser origins allowed to call `/api/` and `/_allauth/`, comma-separated. Empty allows none. | no | no | `https://app.example.org` | default |
 | `CSRF_TRUSTED_ORIGINS` | Extra origins the CSRF check trusts, comma-separated, https with DEBUG off. Empty trusts none. | no | no | `https://app.example.org` | default |
 | `CSP_REPORT_ONLY` | Content Security Policy mode (ADR 0040). Empty means report-only with DEBUG on, enforced with it off. | no | no | `false` | default |

@@ -83,4 +83,4 @@ def test_no_inline_script_runs(page: _Assets) -> None:
 
 def test_the_settings_point_at_allauths_document(page: _Assets) -> None:
     _, data = page.inline[0]
-    assert json.loads(data) == {"url": reverse("headless:openapi_json")}
+    assert json.loads(data)["url"] == reverse("headless:openapi_json")
