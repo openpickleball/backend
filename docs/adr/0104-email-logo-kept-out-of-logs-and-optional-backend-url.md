@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-05
-- Amended by: [ADR 0129](0129-api-reference-page.md) (#578: `BACKEND_URL` also sets the served OpenAPI document's `servers`, and the docs page redirects to it from any other origin)
+- Amended by: [ADR 0129](0129-api-reference-page.md) (#578: `BACKEND_URL` also sets the served OpenAPI document's `servers`, and the docs page redirects to it from any other host)
 
 ## Context
 

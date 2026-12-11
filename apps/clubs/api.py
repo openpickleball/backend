@@ -78,7 +78,8 @@ then the lookup, no step-up: it changes no one's authority). Turning it
 on also needs a verified Organizer (409 ``listing_unverified``) and an
 admin aged 18 or older (409 ``listing_age``). ``GET /organizers/listing``
 (``list_listed_organizers``, on ``router``) is public: no sign-in, only
-the per client IP throttle, ``Cache-Control: public, max-age=300``, and
+the per client IP throttle, ``Cache-Control: public, max-age=300``
+(``private`` when middleware adds a cookie, ``config.cookie_cache``), and
 each listed, verified Organizer's OPEN Code and name only, by name.
 Browsers on openpb.org read it cross-origin (``apps.clubs.cors``).
 """
