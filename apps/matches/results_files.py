@@ -15,9 +15,10 @@ The upload applies the change window of
 ``permissions.organizer_change_refusal`` (#566) through
 ``change_window_closed`` (#585): it is refused more than
 ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the Event's end date, checked
-at upload only, not again per row. It applies neither the trial rule nor
-the own-player rule: Organizers are vetted, so a member may upload
-matches they played in (the user's decision on #585).
+at upload only, not again per row. It does not apply the trial rule.
+Organizers are vetted, so a member may upload matches they played in
+(the user's decision on #585), as in the single-match operations since
+#596.
 A batch row never confirms a pending match: an exact duplicate of one is
 reported as a duplicate (ADR 0036).
 

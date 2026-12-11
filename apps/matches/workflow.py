@@ -785,7 +785,10 @@ def void_match(
     actor must pass ``permissions.manages_event_matches`` instead, first
     and again under the locks, after the Organizer row's share lock,
     where an Organizer found in its trial also refuses it
-    (``MatchActionDenied``). A reason is then required for every status
+    (``MatchActionDenied``). A member may void a match they play in,
+    except a disputed one (ADR 0034's conflict rule; #596): the rule reads
+    the stored status, so a dispute that commits before the lock refuses
+    a member who plays. A reason is then required for every status
     (``ReasonRequired``, after a voided match's ``MatchStateError``): a
     disputed match goes through ``resolve_dispute`` with outcome voided,
     any other gets one ``match.void`` Audit Event with the reason. Either
@@ -967,9 +970,11 @@ def edit_match(
     With ``as_organizer=True`` (the Organizer's correction operation,
     #566) the actor must pass ``permissions.manages_event_matches`` for
     the match and the new players: a member of the Event's verified
-    Organizer out of its trial, not playing in the match's correction
-    chain or the new teams, within the change window, and the match not a
-    trial match. Anyone else gets ``MatchActionDenied``. The rule is
+    Organizer out of its trial, within the change window, the match not a
+    trial match, and, for a disputed match, not playing in its correction
+    chain or the new teams (ADR 0034's conflict rule; #596). The rule reads
+    the stored status, so a dispute that commits before the row lock
+    refuses a member who plays. Anyone else gets ``MatchActionDenied``. The rule is
     checked first and again under the locks, after the Organizer row's
     share lock, where an Organizer found in its trial also refuses it. A
     pending, confirmed, or disputed match may be corrected, and a reason

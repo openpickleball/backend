@@ -1,9 +1,8 @@
 """A member may upload a match they played in (#585).
 
-Organizers are vetted, so the CSV upload does not apply the own-player
-rule of the single-match operations (#566): a row with the uploader's
-own Player on either team is recorded like any other row, confirmed
-outside the Organizer's trial. Made-up data only.
+Organizers are vetted, so a row with the uploader's own Player on either
+team is recorded like any other row, confirmed outside the Organizer's
+trial. The single-match operations agree since #596. Made-up data only.
 """
 
 from collections.abc import Iterator

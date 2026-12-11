@@ -154,19 +154,22 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
 ``organizer_change_refusal`` decides who adds, corrects, and voids an
 Event's matches as its Organizer (#566), and why it refuses: a member
 (either role) of the Event's verified Organizer, with MFA and no New
-Member Hold, that ``can_change_match`` allows for a stored match, whose
-Player is in no match of the match's correction chain and not among the
-new players (``DENIED`` otherwise; an application is always denied); then
-not while the Organizer is in its trial nor for a trial match
-(``TRIAL``); then only until ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after
-the Event's end date, in UTC (``WINDOW_CLOSED``). ``manages_event_matches``
+Member Hold, that ``can_change_match`` allows for a stored match, and,
+for a disputed match only, whose Player is in no match of its correction
+chain and not among the new players (``DENIED`` otherwise; an
+application is always denied); then not while the Organizer is in its
+trial nor for a trial match (``TRIAL``); then only until
+``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the Event's end date, in UTC
+(``WINDOW_CLOSED``). Organizers are vetted, so a member may add,
+correct, and void a match they played in (#585, #596); changing a
+disputed match settles it, and no one settles a dispute on their own
+result (``settles_dispute``'s rule, ADR 0034). ``manages_event_matches``
 is True when it refuses nothing. ``workflow.edit_match`` and
 ``workflow.void_match`` apply it with ``as_organizer=True``. Its window
 rule (``window_closed_after``, on the end date it reads with the trial in
-one query) and its own-player rule for new players (``own_player_ids``)
-are public helpers. The CSV upload (``apps.matches.results_files``)
-applies only the window, through ``change_window_closed``: neither the
-trial rule nor the own-player rule, since Organizers are vetted (#585).
+one query) is a public helper. The CSV upload
+(``apps.matches.results_files``) applies only the window, through
+``change_window_closed``, not the trial rule.
 
 A refused workflow action raises ``MatchActionDenied``, with fixed text
 that never says which rule failed or what state the match is in.
@@ -207,6 +210,7 @@ from apps.matches.models import (
     DIRECT_MATCH_TYPES,
     Match,
     MatchParticipant,
+    MatchStatus,
     MatchType,
     direct_match_q,
 )
@@ -948,23 +952,6 @@ def change_window_closed(event_id: int, *, today: date | None = None) -> bool:
     return window_closed_after(end_date, today)
 
 
-def own_player_ids(account_id: int, player_ids: Collection[int]) -> set[int]:
-    """The ids among ``player_ids`` whose Player belongs to the Account
-    ``account_id`` (#566, #585), read from the database.
-
-    The own-player rule: an Organizer member does not add their own
-    result in a single-match operation. ``organizer_change_refusal``
-    applies it; the CSV upload does not (#585).
-    """
-    if not player_ids:
-        return set()
-    return set(
-        Player.objects.filter(
-            pk__in=list(player_ids), account_id=account_id
-        ).values_list("pk", flat=True)
-    )
-
-
 class OrganizerChangeRefusal(StrEnum):
     """Why ``organizer_change_refusal`` refuses an Organizer's change (#566)."""
 
@@ -992,26 +979,32 @@ def organizer_change_refusal(
       refused: this is a first-party rule); no Event; not a member (either
       role) of the Event's verified Organizer with MFA and no New Member
       Hold (``_account_event_authority``); for a match, ``can_change_match``
-      refuses it; the Account has a Player in the match's correction chain
-      or among ``new_player_ids`` (the own-result rule of
-      ``settles_dispute``).
+      refuses it; for a disputed match only, the Account has a Player in
+      its correction chain or among ``new_player_ids`` (the own-result
+      rule of ``settles_dispute``: a change of a disputed match settles
+      it, ADR 0034). A member may otherwise add, correct, and void a
+      match they play in (#596), so a new match's ``new_player_ids`` are
+      not read.
     - ``TRIAL``: the Organizer is in its trial, or the stored match is a
       trial match.
     - ``WINDOW_CLOSED``: ``today`` (UTC, today by default) is more than
       ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the Event's end date.
 
-    Everything is read from the database by ids.
+    Everything is read from the database by ids, the stored status
+    included, so a check under the match's row lock sees a dispute that
+    committed after an earlier check.
     """
     account = _account(actor)
     if account is None:
         return OrganizerChangeRefusal.DENIED
     trial_match = False
+    disputed = False
     if match is not None:
         if match.pk is None:
             return OrganizerChangeRefusal.DENIED
         stored = (
             Match.objects.filter(pk=match.pk)
-            .values("event_id", "organizer_trial")
+            .values("event_id", "organizer_trial", "status")
             .first()
         )
         if stored is None or stored["event_id"] is None:
@@ -1020,15 +1013,16 @@ def organizer_change_refusal(
             return OrganizerChangeRefusal.DENIED
         event_id = stored["event_id"]
         trial_match = bool(stored["organizer_trial"])
+        disputed = stored["status"] == MatchStatus.DISPUTED
     if event_id is None or not _account_event_authority(account, event_id):
         return OrganizerChangeRefusal.DENIED
     if match is not None:
-        if not can_change_match(actor, match) or _plays_in(
-            account.pk, match.pk, new_player_ids
-        ):
+        if not can_change_match(actor, match):
             return OrganizerChangeRefusal.DENIED
-    elif own_player_ids(account.pk, new_player_ids):
-        return OrganizerChangeRefusal.DENIED
+        # Changing a disputed match settles the dispute: not for a member
+        # who plays in it or joins it (ADR 0034; #596 keeps this).
+        if disputed and _plays_in(account.pk, match.pk, new_player_ids):
+            return OrganizerChangeRefusal.DENIED
     stored_event = (
         Event.objects.filter(pk=event_id)
         .values("end_date", "organizer__trial_ended_at")

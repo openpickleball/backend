@@ -124,8 +124,10 @@ True)``, each with a required reason but the add. The three changes apply
 ``permissions.organizer_change_refusal``: a refused actor gets the
 unknown-code 404, an Organizer in its trial or a trial match the 409
 ``organizer_trial``, and a change more than 30 days after the Event's end
-date the 409 ``change_window_closed``. The member's own Player on the
-added match is a 403. The services check the rule again under the locks.
+date the 409 ``change_window_closed``. A member may add, correct, and
+void a match they played in, except a disputed one, which is the
+unknown-code 404 for a member who plays in it or whose correction adds
+them (#596). The services check the rule again under the locks.
 The add, the correction, and the void also need a recent two-factor step:
 each calls ``config.auth.require_step_up`` right after
 ``request_account`` and before any lookup, as ``create_results_file``
@@ -1255,12 +1257,10 @@ def list_event_matches(request: HttpRequest, code: EventCode) -> QuerySet[Match]
             "responses": {
                 403: {
                     "description": (
-                        f"{_STEP_UP_403} Code `forbidden` when your own "
-                        "player is on either team: an organizer does not add "
-                        "its member's own result. Also a signed-in browser "
-                        "session request without a valid CSRF token. A "
-                        "caller who may not manage the Event's matches gets "
-                        "404, as for an unknown Event."
+                        f"{_STEP_UP_403} Also a signed-in browser session "
+                        "request without a valid CSRF token. A caller who "
+                        "may not manage the Event's matches gets 404, as "
+                        "for an unknown Event."
                     )
                 }
             }
@@ -1274,7 +1274,8 @@ def create_event_match(
 
     For a member, either role, of the verified organizer that runs the
     Event, with two-factor authentication, once the organizer's trial has
-    ended, and until 30 days after the Event's end date (UTC). The body
+    ended, and until 30 days after the Event's end date (UTC). You may
+    add a match you played in. The body
     is create_match's; the date must be within the Event's dates. Its
     players get the recorded match notice and can dispute it. The answer
     is 201 with the new match, or 200 when it repeats a pending match of
@@ -1283,27 +1284,14 @@ def create_event_match(
     is older than a few minutes, before any lookup: confirm through
     auth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404
     for anyone else or an unknown Event; 409 organizer_trial during the trial; 409
-    change_window_closed after the 30 days; 403 when your own player is
-    on either team; 409 duplicate_match for a match already recorded;
-    422 for a body problem.
+    change_window_closed after the 30 days; 409 duplicate_match for a
+    match already recorded; 422 for a body problem.
     """
     account = request_account(request)
     # Before the Event lookup, so every well-formed code gets one answer.
     require_step_up(request)
     event = _managed_event(account, code)
     _check_organizer_change(account, event_id=event.pk)
-    own_code = (
-        Player.objects.filter(account=account)
-        .values_list("public_code", flat=True)
-        .first()
-    )
-    submitted = {
-        normalize(raw, CodeType.PLAYER)
-        for team in _TEAMS
-        for raw in getattr(payload, team)
-    }
-    if own_code is not None and own_code in submitted:
-        raise MatchPermissionDenied
     teams = _resolve_teams(payload)
     try:
         with transaction.atomic():
@@ -1342,11 +1330,13 @@ def correct_event_match(
     """Correct a match of your Event. The correction counts at once.
 
     For a member, either role, of the verified organizer that runs the
-    match's Event, with two-factor authentication, who plays neither in
-    the match nor in the correction, once the organizer's trial has
-    ended, for a match not recorded during it, and until 30 days after
-    the Event's end date (UTC). A pending, confirmed, or disputed match
-    may be corrected: it is voided and the correction, given as for a new
+    match's Event, with two-factor authentication, once the organizer's
+    trial has ended, for a match not recorded during it, and until 30
+    days after the Event's end date (UTC). You may change a match you
+    played in, except a disputed one: settling a dispute on a match you
+    play in, or with a correction that adds you, is for another member,
+    and you get 404 as for an unknown code. A pending, confirmed, or
+    disputed match may be corrected: it is voided and the correction, given as for a new
     match, is returned. The correction is confirmed, or pending when the
     match was pending. A scoring type, game target, win-by, or score cap
     left out is the match's; its location, labels, and order come from
@@ -1390,10 +1380,12 @@ def void_event_match(
     """Void a match of your Event. It stops counting at once.
 
     For a member, either role, of the verified organizer that runs the
-    match's Event, with two-factor authentication, who does not play in
-    the match, once the organizer's trial has ended, for a match not
-    recorded during it, and until 30 days after the Event's end date
-    (UTC). A pending, confirmed, or disputed match may be voided. The
+    match's Event, with two-factor authentication, once the organizer's
+    trial has ended, for a match not recorded during it, and until 30
+    days after the Event's end date (UTC). You may change a match you
+    played in, except a disputed one: settling a dispute on a match you
+    play in is for another member, and you get 404 as for an unknown
+    code. A pending, confirmed, or disputed match may be voided. The
     reason is required and is kept in the match's audit log, which cannot
     be erased, so do not name a player in it. Each player whose account
     is active gets the void notice: an email and an in-app notification,

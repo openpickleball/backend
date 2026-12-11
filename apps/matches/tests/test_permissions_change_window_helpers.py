@@ -1,13 +1,11 @@
-"""The window rule ``organizer_change_refusal`` shares with the CSV upload,
-and its own-player helper (#585).
+"""The window rule ``organizer_change_refusal`` shares with the CSV upload
+(#585).
 
 ``window_closed_after`` is the change window (#566): closed when today,
 in UTC, is more than ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the
 Event's end date; ``change_window_closed`` applies it to the stored end
-date read by id. ``own_player_ids`` is the own-player rule of the
-single-match operations, which the upload does not apply: the ids among
-the given Players whose Account is the given one, read by id. Made-up
-data only.
+date read by id. The own-player helper went with #596: a member may
+change a match they played in, except a disputed one. Made-up data only.
 """
 
 from datetime import date, timedelta
@@ -15,20 +13,15 @@ from typing import Any
 
 import pytest
 
-from apps.accounts.models import User
-from apps.accounts.tests.factories import UserFactory
 from apps.clubs.tests.factories import verified_organizer
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
 from apps.matches.permissions import (
     ORGANIZER_CHANGE_WINDOW_DAYS,
     change_window_closed,
-    own_player_ids,
     window_closed_after,
 )
 from apps.matches.tests.clock import pin_today
-from apps.players.models import Player
-from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -82,25 +75,6 @@ def test_a_missing_event_is_closed(event: Event) -> None:
     missing = event.pk + 1_000_000
 
     assert change_window_closed(missing, today=END_DATE)
-
-
-def test_own_player_ids_are_the_accounts_players() -> None:
-    account: User = UserFactory.create()
-    own: Player = PlayerFactory.create(account=account)
-    others = [PlayerFactory.create() for _ in range(3)]
-
-    found = own_player_ids(account.pk, [own.pk, *(p.pk for p in others)])
-
-    assert found == {own.pk}
-
-
-def test_own_player_ids_are_empty_without_the_accounts_player() -> None:
-    account: User = UserFactory.create()
-    PlayerFactory.create(account=account)
-    others = [PlayerFactory.create() for _ in range(2)]
-
-    assert own_player_ids(account.pk, [p.pk for p in others]) == set()
-    assert own_player_ids(account.pk, []) == set()
 
 
 def test_window_closed_after_reads_nothing(
