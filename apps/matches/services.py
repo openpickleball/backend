@@ -1412,15 +1412,29 @@ def hold_direct_authority(application: "PartnerApplication") -> None:
     the approval service takes (suspend, revoke, withdraw the direct
     approval, narrow the Scope Set), so such a change that commits while
     this call waits is seen, and one that starts later waits for this
-    transaction. Lock order, as ``hold_organizer_trial``: after the
-    Players' share locks, because Account deletion locks the Player and
-    then the Account's applications ``FOR UPDATE``; and before the
-    submitter lock, after which nothing new is locked.
+    transaction.
+
+    Lock order. ``record_match`` takes it after the Players' share locks
+    and ``hold_organizer_trial``, and before the submitter lock, after
+    which nothing new is locked. ``edit_match`` takes it after the
+    lineup locks, the Match row lock, the Players' share locks, and
+    ``hold_organizer_trial``; ``void_match`` after the lineup lock, the
+    Match row lock, and ``hold_organizer_trial``. So the application row
+    is always locked after any Match or Player row, and a path that holds
+    an application row ``FOR UPDATE`` (the approval service, Account
+    deletion, and any later one such as #559's revocation voids) must
+    never then lock a Match or Player row, or take a lineup lock: it would
+    wait on a transaction that waits on it. Account deletion locks the
+    Player before the Account's applications, which keeps that order.
     """
-    table = connection.ops.quote_name(application._meta.db_table)
+    pk_column = application._meta.pk.column
+    assert pk_column is not None
+    quote = connection.ops.quote_name
+    table, column = quote(application._meta.db_table), quote(pk_column)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE", [application.pk]
+            f"SELECT 1 FROM {table} WHERE {column} = %s FOR KEY SHARE",
+            [application.pk],
         )
     if not has_direct_authority(application):
         raise MatchPermissionDenied

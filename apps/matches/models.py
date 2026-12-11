@@ -417,7 +417,16 @@ def direct_match_q() -> Q:
     Direct authority is not part of it: it decides who may submit, change,
     or void one (``apps.matches.permissions``), not what one is. An older
     application match with no Event and the ``self_reported`` type, which
-    only a raw write or a test factory makes, matches it too.
+    only a raw write or a test factory makes, matches it too. The ledger
+    rules that use this test (``record_match``'s duplicate refusal, the
+    unusual submission counts, player-level vouching, and ``edit_match``
+    and ``void_match``'s lock on the application) are the safe side for
+    such a row: it never counts at once, is never confirmed by a
+    duplicate, and is vouched for by its players, as a self-reported
+    match is. Only the app's right to change or void one also needs one
+    of ``DIRECT_MATCH_TYPES`` (``permissions._application_changes``), so
+    the app never edits or voids such an older row; ``edit_match`` and
+    ``void_match`` reach their own direct test only after that check.
     """
     return Q(event__isnull=True, submitted_by_application__isnull=False)
 
