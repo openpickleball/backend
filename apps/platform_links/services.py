@@ -42,7 +42,9 @@ hard rule 8).
   Organizer's link, and a removed link resolve nothing, so the
   submission fails with ``unmapped_player`` at the reference's field
   path. Removing a link changes no past Match: a Match stores its
-  Players, never a platform player ID.
+  Players, never a platform player ID. For a match with no Event (#555,
+  ADR 0128) it is called with no Organizer (``None``), and only the
+  player's own link resolves.
 - ``shared_platform_player_ids`` gives the application's own IDs for
   Players in a response to that application. It leaves out every Player
   whose birth year and month were removed and every Player whose Account
@@ -560,20 +562,27 @@ def list_links(actor: "_User", organizer_id: int) -> list[LinkView]:
 
 
 def _counting_links(
-    application: "PartnerApplication", organizer_ids: Collection[int]
+    application: "PartnerApplication", organizer_ids: Collection[int | None]
 ) -> "models.QuerySet[PlatformPlayerLink]":
     """The links of ``application`` that count for ``organizer_ids``: a
     confirmed ``oauth_linked`` link counts for every Organizer, a
     confirmed ``organizer_confirmed`` link only for its own Organizer and
     only while it is not superseded (#75). Only Players whose Account is
-    active."""
-    return PlatformPlayerLink.objects.filter(
-        Q(source=LinkSource.OAUTH_LINKED)
-        | Q(
+    active. ``None`` is no Organizer, a match with no Event (#555, ADR
+    0128): only the player's own link counts for it, never an
+    Organizer's."""
+    organizers = {
+        organizer_id for organizer_id in organizer_ids if organizer_id is not None
+    }
+    counting = Q(source=LinkSource.OAUTH_LINKED)
+    if organizers:
+        counting |= Q(
             source=LinkSource.ORGANIZER_CONFIRMED,
-            organizer_id__in=organizer_ids,
+            organizer_id__in=organizers,
             superseded_at__isnull=True,
-        ),
+        )
+    return PlatformPlayerLink.objects.filter(
+        counting,
         application_id=application.pk,
         confirmed_at__isnull=False,
         player__account__is_active=True,
@@ -600,9 +609,15 @@ def platform_player_resolver(
     ID. It does not check that the Organizer is still verified or still
     acts for the application: the caller (#32, #72) checks the
     application's authority for the Event. One query per reference.
+
+    With ``organizer_id`` None, a match with no Event from an application
+    with direct authority (#555, ADR 0128), only the player's own
+    ``oauth_linked`` link of this application resolves. An Organizer's
+    link never does, even confirmed and not superseded: no Organizer
+    stands behind the match. The caller checks direct authority first.
     """
 
-    def resolve(organizer_id: int, platform_player_id: str) -> Player | None:
+    def resolve(organizer_id: int | None, platform_player_id: str) -> Player | None:
         links = list(
             _counting_links(application, [organizer_id])
             .filter(platform_player_id=platform_player_id)
@@ -684,8 +699,8 @@ def shared_platform_player_ids(
 
 def shared_platform_player_ids_by_organizer(
     application: "PartnerApplication",
-    players_by_organizer: Mapping[int, Iterable[Player]],
-) -> dict[tuple[int, int], str]:
+    players_by_organizer: Mapping[int | None, Iterable[Player]],
+) -> dict[tuple[int | None, int], str]:
     """``shared_platform_player_ids`` for several Organizers at once, keyed
     by (Organizer row id, Player row id), in one query.
 
@@ -693,6 +708,8 @@ def shared_platform_player_ids_by_organizer(
     it, so a page of matches from many Organizers never shows one
     Organizer's link on another Organizer's match. A player's own link
     counts under every Organizer that lists the Player, and wins over an
+    Organizer's. The key ``None`` lists the Players of matches with no
+    Event (#555, ADR 0128): only their own links count there, never an
     Organizer's. The same Players are left out, by
     ``apps.players.sharing.shares_with_partners`` applied to the values
     this query reads.
@@ -722,10 +739,10 @@ def shared_platform_player_ids_by_organizer(
             "player__birth_month",
         )
     )
-    organizers_of: dict[int, set[int]] = {}
+    organizers_of: dict[int, set[int | None]] = {}
     for organizer_id, player_id in wanted:
         organizers_of.setdefault(player_id, set()).add(organizer_id)
-    shared: dict[tuple[int, int], str] = {}
+    shared: dict[tuple[int | None, int], str] = {}
     own: dict[int, str] = {}
     for source, organizer_id, player_id, value, active, year, month in rows:
         if not shares_with_partners(

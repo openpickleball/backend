@@ -8,10 +8,16 @@ recording it, so all three keep one order (ADR 0085):
 
 1. The Event by its OPEN Code. A malformed or unknown code is one
    ``unknown_event`` issue on ``<prefix>.event``, and nothing else is read.
+   With no ``event`` (absent or null), a match with no Event (ADR 0128,
+   #555), no Event is read.
 2. The application's authority for that Event
-   (``permissions.can_submit_for_event``). A refusal is
+   (``permissions.can_submit_for_event``), or with no Event its direct
+   authority for a match that names no Club
+   (``permissions.can_submit_direct``). A refusal is
    ``MatchPermissionDenied``, before any Player, Club, or platform player
-   link is read: resolution reveals whether a code exists.
+   link is read: resolution reveals whether a code exists. A ``club`` on
+   a direct match is refused here whether or not it exists (decision D2
+   on #555, until #556).
 3. The Players and Club (``resolve_submission``), with the application's
    platform player resolver, asked for only now.
 4. ``record_submission`` in its own transaction, which runs every
@@ -60,7 +66,11 @@ from pydantic import ValidationError as PydanticValidationError
 from apps.events.models import Event
 from apps.matches.models import SubmissionBatch
 from apps.matches.notices import schedule_batch_notices
-from apps.matches.permissions import MatchPermissionDenied, can_submit_for_event
+from apps.matches.permissions import (
+    MatchPermissionDenied,
+    can_submit_direct,
+    can_submit_for_event,
+)
 from apps.matches.services import (
     BATCH_REFUSED,
     DuplicateMatchError,
@@ -150,10 +160,17 @@ def check_partner_submission(
 
     Raises ``MatchValidationError`` with each issue under ``prefix``, or
     ``MatchPermissionDenied`` (fixed text) when the application may not
-    submit for the Event, before ``resolver`` is asked for.
+    submit for the Event, or with no Event may not submit directly, before
+    ``resolver`` is asked for. A plain read: the direct authority is held
+    under a lock only by ``record_match()`` (``hold_direct_authority``),
+    so the bulk check stays read-only.
     """
-    event = _submission_event(submission.event, prefix)
-    if not can_submit_for_event(application, event):
+    if submission.event is None:
+        if not can_submit_direct(application, names_club=submission.club is not None):
+            raise MatchPermissionDenied
+    elif not can_submit_for_event(
+        application, _submission_event(submission.event, prefix)
+    ):
         raise MatchPermissionDenied
     try:
         return resolve_submission(submission, resolve_platform_player=resolver())

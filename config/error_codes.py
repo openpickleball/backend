@@ -100,11 +100,15 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "forbidden",
         403,
         "Your application may not do this, for example submit a match for "
-        "this Event. It never says which rule refused it.",
+        "this Event, or a match with no Event without approval to submit "
+        "matches directly. A match with no Event may not name a Club. It "
+        "never says which rule refused it.",
         Retry.AFTER_CHANGE,
         "Check that the Event's Organizer owns or granted your application "
         "and is verified, and that the match's Club allows that Organizer. "
-        "Do not retry until that changes.",
+        "For a match with no Event, check that your application is approved "
+        "to submit matches directly and leave out `club`. Do not retry until "
+        "that changes.",
     ),
     ErrorCode(
         "insufficient_scope",
@@ -275,12 +279,15 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         422,
         "No confirmed link maps this platform player ID to a player for the "
         "Event's Organizer, or the linked player's account is not active. "
-        "Not checked while the Event is unknown.",
+        "On a match with no Event, only the player's own Log in with OPEN "
+        "link counts, never an Organizer's. Not checked while the Event is "
+        "unknown.",
         Retry.AFTER_CHANGE,
         "If the player has no link, ask the Organizer to link and confirm "
         "the player, or have the player link through Log in with OPEN, then "
-        "send the match again. A player whose account is not active cannot "
-        "be named.",
+        "send the match again. For a match with no Event, the player must "
+        "link through Log in with OPEN, or send the player's OPEN Code. A "
+        "player whose account is not active cannot be named.",
     ),
     ErrorCode(
         "unknown_event",

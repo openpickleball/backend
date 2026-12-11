@@ -274,6 +274,7 @@ def test_the_submission_field_set_is_pinned() -> None:
         "games",
         "event_label",
         "bracket_label",
+        "match_type",
     }
     assert set(PlayerRefIn.model_fields) == {"code", "platform_player_id"}
     for name in fields | set(PlayerRefIn.model_fields):
@@ -341,9 +342,9 @@ def test_a_platform_id_resolves_through_the_given_resolver(event: Event) -> None
         )
     )
 
-    seen: list[int] = []
+    seen: list[int | None] = []
 
-    def resolve(organizer_id: int, raw: str) -> Player | None:
+    def resolve(organizer_id: int | None, raw: str) -> Player | None:
         seen.append(organizer_id)
         return mapped.get(raw)
 
@@ -424,7 +425,7 @@ def test_a_platform_id_linked_to_an_inactive_account_is_unmapped(
 def test_an_unknown_event_looks_up_no_platform_id() -> None:
     called: list[str] = []
 
-    def resolve(organizer_id: int, raw: str) -> Player | None:
+    def resolve(organizer_id: int | None, raw: str) -> Player | None:
         called.append(raw)
         return None
 
@@ -689,9 +690,9 @@ def test_the_document_publishes_the_submission_schemas() -> None:
         "ErrorResponse",
     ):
         assert name in schemas
+    # ``event`` may be left out for a match with no Event (#555).
     assert set(schemas["MatchSubmissionIn"]["required"]) == {
         "external_id",
-        "event",
         "played_on",
         "format",
         "team_a",

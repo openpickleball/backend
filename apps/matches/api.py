@@ -136,16 +136,21 @@ unknown one is a 422 on ``body.event``), the application's authority for
 it (``permissions.can_submit_for_event``, a 403 before any Player, Club,
 or platform player ID is read), the players and Club
 (``resolve_submission``), then ``record_submission`` in its own
-transaction. A new match answers 201, and a confirmed pending
-self-reported match 200. ``get_partner_match`` and
+transaction. With no Event (ADR 0128, #555) the Event step is skipped and
+the authority is direct authority for a match with no Club
+(``permissions.can_submit_direct``), the same 403 before any lookup; the
+match is recorded pending. A new match answers 201, and a confirmed
+pending self-reported match 200. ``get_partner_match`` and
 ``list_partner_matches`` (``matches:read``) read only the application's
-own submissions whose Event's Organizer still owns it or grants it
+own submissions whose Event's Organizer still owns it or grants it, and
+its own matches with no Event, also after its direct authority ends
 (``permissions.partner_readable``, through ``apps.matches.partner_reads``):
 anything else is the unknown-code 404 or left out of the list.
 ``update_partner_match`` (PATCH) and ``void_partner_match`` (DELETE,
 ``matches:write``, #33) change only such a match, and only while that
-Organizer is verified (``can_submit_for_event``): anything else is the
-same 404, checked before any body field is resolved. A correction goes
+Organizer is verified (``can_submit_for_event``), or for its own direct
+match only while it has direct authority (``can_change_match``): anything
+else is the same 404, checked before any body field is resolved. A correction goes
 through ``workflow.edit_match`` (the old match is voided and a new one
 references it) and a void through ``workflow.void_match``. A disputed
 match needs a reason and the Organizer level (``settles_dispute``, else
@@ -230,6 +235,7 @@ from apps.matches.permissions import (
     MatchActionDenied,
     MatchPermissionDenied,
     OrganizerChangeRefusal,
+    can_change_match,
     can_correct_as_player,
     can_manage_events,
     can_submit_for_event,
@@ -1422,8 +1428,10 @@ _PARTNER_SUBMIT_OPENAPI = {
         403: {
             "description": (
                 "Code `forbidden`: your application may not submit a match for "
-                "this Event, or with this Club. The message never says which "
-                "rule refused it."
+                "this Event, or with this Club, or, with no Event, is not "
+                "approved to submit matches directly (a match with no Event "
+                "may not name a Club). The message never says which rule "
+                "refused it."
             )
         }
     }
@@ -1446,7 +1454,10 @@ def submit_partner_match(
     """Submit one match in the open submission format, version 1.
 
     A new match answers 201. Its status is `confirmed`, or `pending` while
-    the Event's Organizer is in its trial period. When your match is
+    the Event's Organizer is in its trial period. An application approved
+    to submit matches directly may leave out `event` and label the match
+    with `match_type` instead; that match is `pending` until a player on
+    each team confirms it, and never names a Club. When your match is
     already in OPEN as a pending match the players reported themselves,
     with the same players, date, and scores, your submission confirms
     that match instead and answers 200 with it as stored: its own
@@ -1458,8 +1469,12 @@ def submit_partner_match(
     Event is a 422 on `body.event`, and nothing else is checked), then
     your application's authority for that Event (403 before any player,
     Club, or platform player ID is looked up), then the players and the
-    Club (422), then the match itself (403, 422, or 409). A repeated
-    `external_id` is a 409 that names the earlier match.
+    Club (422), then the match itself (403, 422, or 409). With no Event,
+    the Event step is skipped, and the authority check is your
+    application's approval to submit directly, with no Club (the same
+    403); a platform player ID then finds only a player who linked it
+    through Log in with OPEN. A repeated `external_id` is a 409 that
+    names the earlier match.
     """
     application = partner_application(request)
     submitted = submit_partner_submission(
@@ -1473,7 +1488,10 @@ def submit_partner_match(
     (out,) = partner_matches_out(
         application,
         [match],
-        organizer_id=resolved.event.organizer_id,
+        # None for a direct match: its own, with no Organizer (#555).
+        organizer_id=(
+            resolved.event.organizer_id if resolved.event is not None else None
+        ),
         show_correction=False,
     )
     return Status(201 if recorded.created else 200, out)
@@ -1511,8 +1529,9 @@ def submit_partner_matches_bulk(
 
     Each match is checked and recorded on its own, in request order, with
     the single endpoint's checks in the same order (the Event, your
-    application's authority for it before any player is looked up, the
-    players and Club, then the match), and each recorded in its own
+    application's authority for it, or with no Event your approval to
+    submit directly, before any player is looked up, the players and
+    Club, then the match), and each recorded in its own
     transaction. It is never all or nothing: one invalid match fails only
     itself, and the others are still recorded. The answer is 200 with a
     `succeeded` and a `failed` list. An empty list or more than 100
@@ -1572,9 +1591,10 @@ def check_partner_matches_bulk(
     would do now.
 
     Each match runs the bulk endpoint's checks in the same order (the
-    Event, your application's authority for it before any player is
-    looked up, the players and Club, the match rules, then the
-    duplicates), and nothing is recorded. The answer is 200 with a
+    Event, your application's authority for it, or with no Event your
+    approval to submit directly, before any player is looked up, the
+    players and Club, the match rules, then the duplicates), and nothing
+    is recorded. The answer is 200 with a
     `passed` and a `failed` list; each failure has the bulk endpoint's
     error body for that match. An empty list or more than 100 matches is
     a 422 on `body.matches`.
@@ -1586,7 +1606,7 @@ def check_partner_matches_bulk(
     bulk request records it with a flag for review.
 
     A pass is advisory. The Ledger, the Organizer's verification and
-    grants, platform player links, Event dates, and players can change
+    grants, your approval to submit directly, platform player links, Event dates, and players can change
     between the check and the submission, and another submission can
     land first, so the submission's own answer is the one that counts.
     The check counts once against your application's rate limit, like a
@@ -1616,7 +1636,9 @@ def get_partner_match(request: HttpRequest, code: MatchCode) -> SubmittedMatchOu
 
     `status` and `held` are read now, so a match disputed, held, or
     voided after you submitted it shows that. A voided match names its
-    `correction` when your application submitted that correction too.
+    `correction` when your application submitted that correction too. A
+    match your application submitted with no Event shows `event` null,
+    and stays readable after your approval to submit directly ends.
     Another application's match, any other match, a match for an Event
     whose Organizer no longer owns or grants your application, and an
     unknown code all get the same 404. A grant given again restores the
@@ -1647,10 +1669,17 @@ def _changeable_match(application: "PartnerApplication", code: str) -> Match:
 
     Only a match the application submitted, whose Event's Organizer still
     owns or grants it (``own_matches``) and is verified
-    (``can_submit_for_event``). Checked before any body field is read.
+    (``can_submit_for_event``), or its own direct match with no Event
+    (#555, ADR 0128) while it has direct authority now
+    (``can_change_match``: no Club, a direct label, ``has_direct_authority``;
+    the read stays, decision D5). Checked before any body field is read.
+    The workflow checks again under its locks.
     """
     match = get_by_public_code(own_matches(application), code)
-    if match.event is None or not can_submit_for_event(application, match.event):
+    if match.event is None:
+        if not can_change_match(application, match):
+            raise Http404
+    elif not can_submit_for_event(application, match.event):
         raise Http404
     return match
 
@@ -1680,8 +1709,9 @@ def update_partner_match(
     OPEN never edits a match in place. The match is voided and a
     correction is recorded with a new OPEN Code, which this answers with.
     The old match then names it as its `correction`. The correction keeps
-    the match's `external_id`, Event, and Club. Give the date, format,
-    and games whole. A team left out keeps the match's players on that
+    the match's `external_id`, Event, and Club, and, for a match with no
+    Event, its `match_type`; that correction is `pending`. Give the date,
+    format, and games whole. A team left out keeps the match's players on that
     team, including a player OPEN no longer shares with you (shown with a
     null `code`). A location, scoring type, game target, or label left out
     keeps the match's value, and a missing best-of is inferred from the
@@ -1693,9 +1723,11 @@ def update_partner_match(
     it. Its correction is confirmed. While the Event's Organizer is in its
     trial period, or for a match recorded during it, a disputed match gets
     409: the players settle it. Any other match takes no reason (422). A
-    voided match gets 409. Another application's match, a match for an
+    voided match gets 409. A disputed match with no Event gets 409: the
+    players settle it. Another application's match, a match for an
     Event whose Organizer no longer owns or grants your application, or
-    is no longer verified, and an unknown code all get the same 404. So
+    is no longer verified, a match with no Event after your approval to
+    submit directly ends, and an unknown code all get the same 404. So
     does a correction of a match whose Club, or whose Event's Club, has
     since removed its grant to the Organizer.
     """
@@ -1705,8 +1737,8 @@ def update_partner_match(
         # Before any player is resolved: a voided match never changes.
         raise workflow.MatchStateError
     if match.status == MatchStatus.DISPUTED and not settles_dispute(application, match):
-        # Only the Organizer level settles a dispute; during the trial the
-        # players do (ADR 0064). Checked before the players are resolved
+        # Only the Organizer level settles a dispute; during the trial, and
+        # for a direct match with no Event (#555), the players do (ADR 0064). Checked before the players are resolved
         # and before the reason rule, as the void does. An application
         # has no Player, so the new teams cannot change the answer;
         # edit_match checks again with them.
@@ -1796,10 +1828,12 @@ def void_partner_match(
     kept in the match's audit log and cannot be erased, so do not name a
     player in it. While the Event's Organizer is in its trial period, or
     for a match recorded during it, a disputed match gets 409: the players
-    settle it. Any other match takes no reason (422). A voided match gets
-    409. Another application's match, a match for an Event whose Organizer
-    no longer owns or grants your application, or is no longer verified,
-    and an unknown code all get the same 404.
+    settle it. A disputed match with no Event gets 409 too. Any other
+    match takes no reason (422). A voided match gets 409. Another
+    application's match, a match for an Event whose Organizer no longer
+    owns or grants your application, or is no longer verified, a match
+    with no Event after your approval to submit directly ends, and an
+    unknown code all get the same 404.
     """
     application = partner_application(request)
     match = _changeable_match(application, code)
@@ -1863,9 +1897,10 @@ def list_partner_matches(
     (`?status=pending&status=disputed`), and a match with any of its
     values is listed. Different filters combine: a match must pass each
     one given. Only your application's own submissions are listed, and
-    only while the Event's Organizer owns or grants your application: a
-    match your submission confirmed as a pending match the players
-    reported themselves is not one.
+    only while the Event's Organizer owns or grants your application,
+    or, for a match with no Event, also after your approval to submit
+    directly ends: a match your submission confirmed as a pending match
+    the players reported themselves is not one.
     """
     check_external_id_count(external_id)
     application = partner_application(request)

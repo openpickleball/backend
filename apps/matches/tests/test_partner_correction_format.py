@@ -154,9 +154,9 @@ def test_players_resolve_by_code_and_through_the_events_organizer(
 ) -> None:
     players = [PlayerFactory.create() for _ in range(3)]
     match = _stored(event, players[:2])
-    asked: list[tuple[int, str]] = []
+    asked: list[tuple[int | None, str]] = []
 
-    def resolver(organizer_id: int, platform_player_id: str) -> Player | None:
+    def resolver(organizer_id: int | None, platform_player_id: str) -> Player | None:
         asked.append((organizer_id, platform_player_id))
         return players[2]
 

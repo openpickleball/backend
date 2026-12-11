@@ -210,7 +210,9 @@ def _token(application: PartnerApplication) -> str:
 
 
 @pytest.mark.parametrize("with_direct", [False, True])
-def test_the_partner_api_needs_an_event(with_direct: bool) -> None:
+def test_the_partner_api_with_no_event_needs_direct_authority(
+    with_direct: bool,
+) -> None:
     application = approved_application(ScopeSet.SUBMITTER)
     if with_direct:
         _direct(application)
@@ -231,7 +233,13 @@ def test_the_partner_api_needs_an_event(with_direct: bool) -> None:
         headers={"Authorization": f"Bearer {_token(application)}"},
     )
 
-    assert response.status_code == 422
-    fields = [item["field"] for item in response.json()["errors"]]
-    assert "body.event" in fields
+    # Without direct authority, 403 before anything else is read (#555).
+    # With it, the match still needs a match type.
+    if with_direct:
+        assert response.status_code == 422
+        fields = [item["field"] for item in response.json()["errors"]]
+        assert fields == ["body.match_type"]
+    else:
+        assert response.status_code == 403
+        assert response.json()["code"] == "forbidden"
     assert not Match.objects.exists()
