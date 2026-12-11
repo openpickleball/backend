@@ -18,6 +18,13 @@ approval service through ``update_fields``. While set, the application may
 hold the linking scopes for players (``apps.partners.scopes.
 linking_scopes_for``).
 
+Direct submission (#554, ADR 0128) needs its own approval too
+(``DIRECT_FIELDS``): ``direct_approved_at`` and ``direct_approved_by``,
+with a pending first direct approval, are written the same way, only by
+the approval service through ``update_fields``. While set, and while the
+application is approved and holds ``matches:write``, it has direct
+authority (``apps.matches.permissions.has_direct_authority``).
+
 A rotation of the client secret (#118, ``apps.partners.secrets``) keeps
 the old secret's stored hash in ``previous_client_secret`` until
 ``previous_client_secret_expires_at`` (``SECRET_ROTATION_FIELDS``),
@@ -64,6 +71,17 @@ LINKING_FIELDS = (
     "linking_first_approved_at",
     "linking_first_approved_by",
 )
+# The direct submission approval (#554, ADR 0128), and a pending first
+# one: written only through update_fields, by the approval service
+# (approve_direct and withdraw_direct). A full save never writes them, a
+# new application starts with none, and suspension and revocation leave
+# them as they are.
+DIRECT_FIELDS = (
+    "direct_approved_at",
+    "direct_approved_by",
+    "direct_first_approved_at",
+    "direct_first_approved_by",
+)
 # The open production access request (#430): written only through
 # update_fields, by the request service (apps.partners.registration) and
 # the approval service, which closes it. A full save never writes it, and
@@ -85,6 +103,7 @@ SECRET_ROTATION_FIELDS = (
 _NOT_IN_FULL_SAVE = (
     *REVIEW_FIELDS,
     *LINKING_FIELDS,
+    *DIRECT_FIELDS,
     *REQUEST_FIELDS,
     *SECRET_ROTATION_FIELDS,
     "is_sandbox",
@@ -145,7 +164,10 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
     approval, first approval, suspension, or Log in with OPEN approval
     (check constraints). A Log in with OPEN approval, and a platform's
     pending first one, need production approval and are each whole (check
-    constraints). After a
+    constraints). A direct submission approval (#554) and a pending first
+    one are each whole, never both set, and only on an application with
+    production approval or a revoked one, since revocation keeps them
+    recorded (check constraints). After a
     rotation the previous secret's hash and its expiry are both set or
     both empty (a check constraint); the previous secret matches only
     before that expiry (``previous_secret_matches``).
@@ -260,6 +282,33 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         editable=False,
         error_messages=_ACCOUNT_MESSAGES,
     )
+    # The direct submission approval (#554, ADR 0128): when, and which
+    # moderator (the second of two). Only on a production-approved or a
+    # revoked application: revocation keeps it recorded.
+    direct_approved_at = models.DateTimeField(null=True, blank=True, editable=False)
+    direct_approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+        editable=False,
+        error_messages=_ACCOUNT_MESSAGES,
+    )
+    # A pending first direct submission approval, by the first of its two
+    # moderators (every application, platform or Organizer-owned).
+    direct_first_approved_at = models.DateTimeField(
+        null=True, blank=True, editable=False
+    )
+    direct_first_approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+        editable=False,
+        error_messages=_ACCOUNT_MESSAGES,
+    )
     # The previous client secret's stored hash, kept by a rotation for an
     # overlap (#118): never raw, never shown. The database default lets
     # code from before the column insert rows.
@@ -362,6 +411,41 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
             ),
             models.CheckConstraint(
                 condition=Q(
+                    direct_approved_at__isnull=True, direct_approved_by__isnull=True
+                )
+                | Q(
+                    direct_approved_at__isnull=False,
+                    direct_approved_by__isnull=False,
+                ),
+                name="partners_application_direct_approved_pair",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    direct_first_approved_at__isnull=True,
+                    direct_first_approved_by__isnull=True,
+                )
+                | Q(
+                    direct_first_approved_at__isnull=False,
+                    direct_first_approved_by__isnull=False,
+                ),
+                name="partners_application_direct_first_approved_pair",
+            ),
+            models.CheckConstraint(
+                condition=Q(direct_approved_at__isnull=True)
+                | Q(direct_first_approved_at__isnull=True),
+                name="partners_application_direct_one_stage",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    direct_approved_at__isnull=True,
+                    direct_first_approved_at__isnull=True,
+                )
+                | Q(approved_at__isnull=False)
+                | Q(revoked_at__isnull=False),
+                name="partners_application_direct_needs_approval",
+            ),
+            models.CheckConstraint(
+                condition=Q(
                     previous_client_secret="",
                     previous_client_secret_expires_at__isnull=True,
                 )
@@ -451,8 +535,8 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         raise AttributeError("A partner application has no page.")
 
     def _has_review_value(self) -> bool:
-        """True when any review field, linking field, the production access
-        request, or
+        """True when any review field, linking field, direct field, the
+        production access request, or
         ``is_sandbox`` holds something but its default. A new application
         starts in the sandbox: only a completed approval takes it out, so
         Account deletion can read ``is_sandbox`` False as "ever approved"
@@ -472,6 +556,10 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
             or self.linking_approved_by_id is not None
             or self.linking_first_approved_at is not None
             or self.linking_first_approved_by_id is not None
+            or self.direct_approved_at is not None
+            or self.direct_approved_by_id is not None
+            or self.direct_first_approved_at is not None
+            or self.direct_first_approved_by_id is not None
         )
 
     def _keeps_stored_secret(self) -> bool:
@@ -554,7 +642,8 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         except the review fields (``REVIEW_FIELDS``: ``approved_at``,
         ``approved_by``, ``scope_set``, the first approval, suspension, and
         revocation), the Log in with OPEN approval (``LINKING_FIELDS``,
-        #75), the production access request (``REQUEST_FIELDS``),
+        #75), the direct submission approval (``DIRECT_FIELDS``, #554), the
+        production access request (``REQUEST_FIELDS``),
         the previous client secret (``SECRET_ROTATION_FIELDS``, #118), and
         ``is_sandbox``, which approval sets, so an instance
         loaded before a review cannot write the old value back (a stale

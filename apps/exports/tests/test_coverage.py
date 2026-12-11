@@ -92,6 +92,15 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "(#75), shown as the Account's own oauth_app.linking_approve event "
         "in audit_events."
     ),
+    ("partners.PartnerApplication", "direct_approved_by"): (
+        "A moderator's direct submission approval (#554, ADR 0128), shown "
+        "as the Account's own oauth_app.direct_approve event in audit_events."
+    ),
+    ("partners.PartnerApplication", "direct_first_approved_by"): (
+        "A pending first direct submission approval by a moderator (#554), "
+        "shown as the Account's own oauth_app.direct_approve event in "
+        "audit_events."
+    ),
     ("exports.DataExport", "account"): "The export itself.",
     ("ratings.RatingPercentile", "player"): (
         "A stat derived from other players' ratings and recomputed every "
