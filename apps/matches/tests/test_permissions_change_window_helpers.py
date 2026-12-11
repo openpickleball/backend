@@ -1,10 +1,13 @@
-"""The two rules ``organizer_change_refusal`` shares with the CSV upload (#585).
+"""The window rule ``organizer_change_refusal`` shares with the CSV upload,
+and its own-player helper (#585).
 
-``change_window_closed`` is the change window (#566): closed when today,
+``window_closed_after`` is the change window (#566): closed when today,
 in UTC, is more than ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the
-Event's stored end date. ``own_player_ids`` is the own-player rule: the
-ids among the given Players whose Account is the given one. Both read
-the database by id. Made-up data only.
+Event's end date; ``change_window_closed`` applies it to the stored end
+date read by id. ``own_player_ids`` is the own-player rule of the
+single-match operations, which the upload does not apply: the ids among
+the given Players whose Account is the given one, read by id. Made-up
+data only.
 """
 
 from datetime import date, timedelta
