@@ -2065,7 +2065,7 @@ FRONTEND_URL = _frontend_url("FRONTEND_URL", require_https=not DEBUG)
 # ADR 0104). Emails load the OPEN logo from it: this origin joined with
 # the logo's static path, the same URL for every message. The served
 # OpenAPI document names it as its server, and the docs page at
-# /api/v1/docs redirects to it from any other origin (ADR 0129).
+# /api/v1/docs redirects to it from any other host (ADR 0129).
 # Optional: empty means emails show the OPEN wordmark as text and no
 # image, the document names no server, and the page runs on any origin.
 # An exact origin like FRONTEND_URL, https when DEBUG is off.

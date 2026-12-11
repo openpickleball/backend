@@ -63,7 +63,7 @@ envs:
   # The API's production origin, the primary domain below (ADR 0063).
   # Emails load the OPEN logo from its /static/ path (ADR 0044, ADR 0104).
   # The served OpenAPI document names it as its server, and the docs page
-  # at /api/v1/docs redirects to it from any other origin (ADR 0129).
+  # at /api/v1/docs redirects to it from any other host (ADR 0129).
   - key: BACKEND_URL
     value: https://api.openpb.org
     scope: RUN_TIME
