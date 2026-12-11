@@ -12,7 +12,7 @@ only.
 from typing import Any
 
 import pytest
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
 from apps.accounts.deletion import delete_account, is_deleted_email
@@ -70,7 +70,8 @@ def test_the_direct_fields() -> None:
 @pytest.mark.parametrize("name", ["direct_approved_by", "direct_first_approved_by"])
 def test_the_approver_links_protect_with_a_fixed_message(name: str) -> None:
     field = PartnerApplication._meta.get_field(name)
-    assert field.remote_field.on_delete.__name__ == "PROTECT"  # type: ignore[union-attr]
+    assert isinstance(field, models.ForeignKey)
+    assert field.remote_field.on_delete is models.PROTECT
     assert field.error_messages["invalid"] == "Choose an existing account."
 
 
