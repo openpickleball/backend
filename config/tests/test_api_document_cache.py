@@ -101,8 +101,12 @@ def test_a_junk_session_cookie_changes_nothing(client: Client) -> None:
 
     response = client.get(URL)
 
+    assert response.content == plain.content
     assert response["ETag"] == plain["ETag"]
-    assert "Set-Cookie" not in response.headers
+    # Django's session middleware expires a cookie with no session, on
+    # every path; it sets no other cookie.
+    assert set(response.cookies) == {"sessionid"}
+    assert response.cookies["sessionid"].value == ""
 
 
 def test_the_document_is_built_once(
