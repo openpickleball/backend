@@ -21,9 +21,11 @@ linking_scopes_for``).
 Direct submission (#554, ADR 0128) needs its own approval too
 (``DIRECT_FIELDS``): ``direct_approved_at`` and ``direct_approved_by``,
 with a pending first direct approval, are written the same way, only by
-the approval service through ``update_fields``. While set, and while the
-application is approved and holds ``matches:write``, it has direct
-authority (``apps.matches.permissions.has_direct_authority``).
+the approval service through ``update_fields``: a Scope Set without
+``matches:write`` clears them, and suspension clears a pending first
+one. While set, and while the application is approved and holds
+``matches:write``, it has direct authority
+(``apps.matches.permissions.has_direct_authority``).
 
 A rotation of the client secret (#118, ``apps.partners.secrets``) keeps
 the old secret's stored hash in ``previous_client_secret`` until
@@ -72,10 +74,12 @@ LINKING_FIELDS = (
     "linking_first_approved_by",
 )
 # The direct submission approval (#554, ADR 0128), and a pending first
-# one: written only through update_fields, by the approval service
-# (approve_direct and withdraw_direct). A full save never writes them, a
-# new application starts with none, and suspension and revocation leave
-# them as they are.
+# one: written only through update_fields, by the approval service.
+# approve_direct writes them and withdraw_direct clears them;
+# set_scope_set to a set without matches:write clears all four;
+# suspend_application clears a pending first one and keeps a completed
+# one; unsuspension and revocation leave them as they are. A full save
+# never writes them, and a new application starts with none.
 DIRECT_FIELDS = (
     "direct_approved_at",
     "direct_approved_by",
