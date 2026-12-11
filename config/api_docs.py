@@ -14,6 +14,7 @@ template tag (`apps/openapi/templatetags/openapi_docs.py`) can both use it.
 import hashlib
 from functools import partial
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.core.signals import setting_changed
@@ -240,10 +241,12 @@ class OpenSwagger(DocsBase):
     """django-ninja's bundled Swagger UI, in OPEN's template and settings.
 
     The page runs only on the origin its document names: with BACKEND_URL
-    set, a request on another origin (production routes /api/ on the app
+    set, a request on another host (production routes /api/ on the app
     host to Django too) is redirected to the same path there, or Try it out
     would send its requests cross-origin and `connect-src 'self'` would
-    block them.
+    block them. Only the host is compared: with DEBUG on, a request that
+    reached a local TLS tunnel over https reads as http, and redirecting it
+    would send it back to the same URL forever.
     """
 
     template = "openapi/swagger.html"
@@ -252,7 +255,7 @@ class OpenSwagger(DocsBase):
         self, request: HttpRequest, api: "NinjaAPI", **kwargs: Any
     ) -> HttpResponse:
         origin: str = settings.BACKEND_URL
-        if origin and f"{request.scheme}://{request.get_host()}" != origin:
+        if origin and request.get_host() != urlsplit(origin).netloc:
             return HttpResponseRedirect(origin + request.get_full_path())
         auth = api.auth if isinstance(api.auth, list | tuple) else []
         context = {
