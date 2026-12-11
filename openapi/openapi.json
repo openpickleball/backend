@@ -4061,7 +4061,7 @@
         "type": "string"
       },
       "MatchSubmissionIn": {
-        "description": "A partner's match, in the open submission format, version 1.\n\n``external_id`` is the partner's own identifier for the match, unique\nper application. ``event`` is the Event's OPEN Code: every partner\nsubmission names one (ADR 0021). ``club`` is a Club's OPEN Code. A\nmissing scoring type means side-out, a missing game target 11, a\nmissing win-by 2, a missing score cap none (#564), and a missing\nbest-of is inferred from the games. Each team is a list of\nplayer references; each game the points each team won. The field\nnames are ``record_match()``'s argument names, so its issues name the\npayload fields.",
+        "description": "A partner's match, in the open submission format, version 1.\n\n``external_id`` is the partner's own identifier for the match, unique\nper application. ``event`` is the Event's OPEN Code. An application\napproved to submit matches directly may leave it out for a match with\nno Event, and then labels the match with ``match_type``:\n``tournament``, ``league``, or ``rec_verified``. With an Event,\n``match_type`` is refused and the Event's kind sets it. ``club`` is a\nClub's OPEN Code. A\nmissing scoring type means side-out, a missing game target 11, a\nmissing win-by 2, a missing score cap none (#564), and a missing\nbest-of is inferred from the games. Each team is a list of\nplayer references; each game the points each team won. The field\nnames are ``record_match()``'s argument names, so its issues name the\npayload fields.",
         "properties": {
           "best_of": {
             "anyOf": [
@@ -4091,8 +4091,16 @@
             "title": "Club"
           },
           "event": {
-            "title": "Event",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Event's OPEN Code. Leave it out (or null) only for a match with no Event, from an application approved to submit matches directly.",
+            "title": "Event"
           },
           "event_label": {
             "default": "",
@@ -4132,6 +4140,22 @@
             "maxLength": 200,
             "title": "Location",
             "type": "string"
+          },
+          "match_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tournament",
+                  "league",
+                  "rec_verified"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for a match with no `event`, from an application approved to submit matches directly: `tournament`, `league`, or `rec_verified`. Required then, and refused with an `event`, whose kind sets the type."
           },
           "played_on": {
             "format": "date",
@@ -4190,7 +4214,6 @@
         },
         "required": [
           "external_id",
-          "event",
           "played_on",
           "format",
           "team_a",
@@ -4201,7 +4224,7 @@
         "type": "object"
       },
       "MatchType": {
-        "description": "The match type a Match counts as (ADR 0024, ADR 0035).\n\nThe values are ``open_engine.MatchType``'s. ``record_match`` stores one\nper Match when it is recorded (``apps.matches.services.draft_match``):\nthe Event's kind, ``rec_verified`` for a Club with no Event, and\n``self_reported`` for neither. It never changes afterward, so a later\nchange of an Event's kind moves only matches recorded after it. A\ncorrection (``edit_match``) copies the type of the match it corrects.",
+        "description": "The match type a Match counts as (ADR 0024, ADR 0035).\n\nThe values are ``open_engine.MatchType``'s. ``record_match`` stores one\nper Match when it is recorded (``apps.matches.services.draft_match``):\nthe Event's kind, ``rec_verified`` for a Club with no Event, and\n``self_reported`` for neither. A direct match stores the app's label\n(``DirectMatchType``, ADR 0128). It never changes afterward, so a later\nchange of an Event's kind moves only matches recorded after it. A\ncorrection (``edit_match``) copies the type of the match it corrects.",
         "enum": [
           "tournament",
           "league",
@@ -6036,7 +6059,7 @@
         "type": "object"
       },
       "PartnerMatchCorrectionIn": {
-        "description": "A partner's correction of a match it submitted.\n\nThe submission format's match fields without ``external_id``,\n``event``, and ``club``: a Correction keeps the corrected match's\n(ADR 0013). ``played_on``, ``format``, and the games are given whole,\nas in a submission. A team left out (or null) keeps the stored match's\nplayers on that team, even one whose Account was deleted, whom the\npartner cannot name (ADR 0048). A ``location``,\n``scoring_type``, ``game_target``, ``win_by``, ``event_label``, or\n``bracket_label`` left out (or null) keeps the stored match's value. A\n``score_cap`` left out keeps the stored match's cap (which must still\nbe above the game target), and a null one removes it, unlike the\nother settings, where null keeps the stored value. A missing ``best_of`` is inferred from the games. ``reason`` is only for\na disputed match, where it is required. It is kept in the match's\naudit log, which cannot be erased, so it should not name a player.",
+        "description": "A partner's correction of a match it submitted.\n\nThe submission format's match fields without ``external_id``,\n``event``, ``club``, and ``match_type``: a Correction keeps the\ncorrected match's (ADR 0013, ADR 0035). ``played_on``, ``format``,\nand the games are given whole, as in a submission. A team left out (or null) keeps the stored match's\nplayers on that team, even one whose Account was deleted, whom the\npartner cannot name (ADR 0048). A ``location``,\n``scoring_type``, ``game_target``, ``win_by``, ``event_label``, or\n``bracket_label`` left out (or null) keeps the stored match's value. A\n``score_cap`` left out keeps the stored match's cap (which must still\nbe above the game target), and a null one removes it, unlike the\nother settings, where null keeps the stored value. A missing ``best_of`` is inferred from the games. ``reason`` is only for\na disputed match, where it is required. It is kept in the match's\naudit log, which cannot be erased, so it should not name a player.",
         "properties": {
           "best_of": {
             "anyOf": [
@@ -7054,7 +7077,7 @@
         "type": "object"
       },
       "PlayerRefIn": {
-        "description": "One player: exactly one of an OPEN player code (``code``) or the\nplatform's own player ID (``platform_player_id``). A platform ID finds\na player only through the player's own Log in with OPEN link (#75) or\nan Organizer's confirmed link that it has not superseded (#82); a name\nnever finds or creates a player (decision F5).",
+        "description": "One player: exactly one of an OPEN player code (``code``) or the\nplatform's own player ID (``platform_player_id``). A platform ID finds\na player only through the player's own Log in with OPEN link (#75) or\nan Organizer's confirmed link that it has not superseded (#82); on a\nmatch with no Event, only through the player's own link (#555). A name\nnever finds or creates a player (decision F5).",
         "properties": {
           "code": {
             "anyOf": [
@@ -7085,7 +7108,7 @@
         "type": "object"
       },
       "PlayerRefOut": {
-        "description": "A player in a submitted match.\n\n``code`` is the player's OPEN Code, null when the player is hidden:\nwith birth year and month removed, or with an inactive Account\n(``apps.players.sharing.shared_with_partners``, #32). A player aged\n13 to 17 is shown like an adult (ADR 0123).\n``platform_player_id`` is the application's own ID for the player when\nit has the player's own link (#75) or a confirmed, unsuperseded link\nof the Event's Organizer (#82), and may be shared\n(``shared_platform_player_ids``), else null.",
+        "description": "A player in a submitted match.\n\n``code`` is the player's OPEN Code, null when the player is hidden:\nwith birth year and month removed, or with an inactive Account\n(``apps.players.sharing.shared_with_partners``, #32). A player aged\n13 to 17 is shown like an adult (ADR 0123).\n``platform_player_id`` is the application's own ID for the player when\nit has the player's own link (#75) or a confirmed, unsuperseded link\nof the Event's Organizer (#82), and may be shared\n(``shared_platform_player_ids``), else null. A match with no Event\nshows only the player's own link (#555).",
         "properties": {
           "code": {
             "anyOf": [
@@ -10692,7 +10715,7 @@
     },
     "/api/v1/matches/{code}/correction": {
       "post": {
-        "description": "Correct a pending or disputed match you played in with no Event.\n\nGive the corrected match as for a new one, with the same two teams in\neither order. The match is voided and the correction is created\npending, submitted by you and with your confirmation, and returned. It\ncounts once a player on the other team confirms it. A scoring type or game target left out\nis the corrected match's, and a missing best-of is inferred from the\ngames. Its location, labels, and order come from the corrected match. A\nconfirmed match gets 409: dispute it first. Anyone who did not play in\nthe match, a match with an Event or Club, and a correction with other\nteams get 404, as for an unknown code.",
+        "description": "Correct a pending or disputed self-reported match you played in.\n\nGive the corrected match as for a new one, with the same two teams in\neither order. The match is voided and the correction is created\npending, submitted by you and with your confirmation, and returned. It\ncounts once a player on the other team confirms it. A scoring type or game target left out\nis the corrected match's, and a missing best-of is inferred from the\ngames. Its location, labels, and order come from the corrected match. A\nconfirmed match gets 409: dispute it first. A self-reported match has\nno Event, no Club, and the type `self_reported`; a match an app sends\nwith no Event carries another type, so players cannot correct it.\nAnyone who did not play in the match, a match with an Event or Club, a\nmatch with another type, and a correction with other teams get 404, as\nfor an unknown code.",
         "operationId": "correct_match",
         "parameters": [
           {
@@ -10826,7 +10849,7 @@
     },
     "/api/v1/matches/{code}/dispute": {
       "post": {
-        "description": "Dispute a match you played in.\n\nA disputed match stops counting. For a match with an Event, the\nEvent's organizer then settles it, except during the organizer's\ntrial and for a match recorded in it: then only a withdrawal or the\ndispute period ends it. You can withdraw your dispute\n(``/withdraw-dispute``), and for a match with no Event you can\ncorrect it yourself (``/correction``).\n\nDisputing again changes nothing, also after you withdrew your dispute. A voided match cannot be disputed\n(409). Anyone who did not play in the match gets 404, as for an\nunknown code.",
+        "description": "Dispute a match you played in.\n\nA disputed match stops counting. For a match with an Event, the\nEvent's organizer then settles it, except during the organizer's\ntrial and for a match recorded in it: then only a withdrawal or the\ndispute period ends it. You can withdraw your dispute\n(``/withdraw-dispute``), and for a self-reported match you can\ncorrect it yourself (``/correction``).\n\nDisputing again changes nothing, also after you withdrew your dispute. A voided match cannot be disputed\n(409). Anyone who did not play in the match gets 404, as for an\nunknown code.",
         "operationId": "dispute_match",
         "parameters": [
           {
@@ -11216,7 +11239,7 @@
     },
     "/api/v1/matches/{code}/vouch": {
       "post": {
-        "description": "Vouch that a held match is not a duplicate of the other match.\n\nA match recorded with the same teams and date as another, with other\nscores, is held from counting along with that match until each one is\nvouched for at its own level. A match with an Event is vouched for by\na member, with two-factor authentication, of the verified organizer\nthat ran it whose player is in no match of the match's correction\nchain, once its trial has ended. A match with no Event, and a match\nrecorded during its organizer's trial, are vouched for by one player\nof each team. A match with a club and no\nEvent has no level: nobody vouches for it, and a hold against it ends\nonly when a match is voided or the hold period ends. Once both\nmatches are vouched for, each counts again once it is confirmed and\nno other open hold keeps it. The response is this match only: the\nother match is never named. A vouch cannot be undone. Vouching again\nrecords nothing new unless another hold has opened on the match since.\nA voided match, and a match nothing holds (a released one included),\nget 409. Anyone else gets 404, as for an unknown code.",
+        "description": "Vouch that a held match is not a duplicate of the other match.\n\nA match recorded with the same teams and date as another, with other\nscores, is held from counting along with that match until each one is\nvouched for at its own level. A match with an Event is vouched for by\na member, with two-factor authentication, of the verified organizer\nthat ran it whose player is in no match of the match's correction\nchain, once its trial has ended. A match with no Event, and a match\nrecorded during its organizer's trial, are vouched for by one player\nof each team. A match with a club and no Event that no app sent\ndirectly has no level: nobody vouches for it, and a hold against it ends\nonly when a match is voided or the hold period ends. Once both\nmatches are vouched for, each counts again once it is confirmed and\nno other open hold keeps it. The response is this match only: the\nother match is never named. A vouch cannot be undone. Vouching again\nrecords nothing new unless another hold has opened on the match since.\nA voided match, and a match nothing holds (a released one included),\nget 409. Anyone else gets 404, as for an unknown code.",
         "operationId": "vouch_for_match",
         "parameters": [
           {
@@ -12539,7 +12562,7 @@
     },
     "/api/v1/me/matches/holds": {
       "get": {
-        "description": "The held matches you may vouch for, newest first.\n\nLists each match that is not voided and that a possible duplicate\nhold keeps from counting, when you may vouch for it: a match with no\nEvent you played in, a match recorded during its organizer's trial\nthat you played in, or another match of an Event run by a verified\norganizer you are a member of, once its trial has ended, when you\nhave two-factor authentication and your player is in no match of its\ncorrection chain. A match with a club and no Event is never listed:\nnobody vouches for it. ``vouched`` says\nwhether your side has vouched for it already. The other match of the\nhold is never named. A match leaves the list once the hold ends.",
+        "description": "The held matches you may vouch for, newest first.\n\nLists each match that is not voided and that a possible duplicate\nhold keeps from counting, when you may vouch for it: a match with no\nEvent you played in, a match recorded during its organizer's trial\nthat you played in, or another match of an Event run by a verified\norganizer you are a member of, once its trial has ended, when you\nhave two-factor authentication and your player is in no match of its\ncorrection chain. A match with a club and no Event that no app sent\ndirectly is never listed: nobody vouches for it. ``vouched`` says\nwhether your side has vouched for it already. The other match of the\nhold is never named. A match leaves the list once the hold ends.",
         "operationId": "list_my_holds",
         "parameters": [
           {
@@ -18646,7 +18669,7 @@
     },
     "/api/v1/partner/matches": {
       "get": {
-        "description": "The matches your application submitted, newest first, in any\nstatus.\n\nFilter by your external IDs, by status, and by whether a possible\nduplicate holds the match. Each list filter may be repeated\n(`?status=pending&status=disputed`), and a match with any of its\nvalues is listed. Different filters combine: a match must pass each\none given. Only your application's own submissions are listed, and\nonly while the Event's Organizer owns or grants your application: a\nmatch your submission confirmed as a pending match the players\nreported themselves is not one.",
+        "description": "The matches your application submitted, newest first, in any\nstatus.\n\nFilter by your external IDs, by status, and by whether a possible\nduplicate holds the match. Each list filter may be repeated\n(`?status=pending&status=disputed`), and a match with any of its\nvalues is listed. Different filters combine: a match must pass each\none given. Only your application's own submissions are listed, and\nonly while the Event's Organizer owns or grants your application,\nor, for a match with no Event, also after your approval to submit\ndirectly ends: a match your submission confirmed as a pending match\nthe players reported themselves is not one.",
         "operationId": "list_partner_matches",
         "parameters": [
           {
@@ -18832,7 +18855,7 @@
         ]
       },
       "post": {
-        "description": "Submit one match in the open submission format, version 1.\n\nA new match answers 201. Its status is `confirmed`, or `pending` while\nthe Event's Organizer is in its trial period. When your match is\nalready in OPEN as a pending match the players reported themselves,\nwith the same players, date, and scores, your submission confirms\nthat match instead and answers 200 with it as stored: its own\n`external_id` (empty), no Event, and its players' team order. That\nmatch is not your application's submission, so the reads do not list\nit.\n\nThe checks run in this order: the body, then the Event (an unknown\nEvent is a 422 on `body.event`, and nothing else is checked), then\nyour application's authority for that Event (403 before any player,\nClub, or platform player ID is looked up), then the players and the\nClub (422), then the match itself (403, 422, or 409). A repeated\n`external_id` is a 409 that names the earlier match.",
+        "description": "Submit one match in the open submission format, version 1.\n\nA new match answers 201. Its status is `confirmed`, or `pending` while\nthe Event's Organizer is in its trial period. An application approved\nto submit matches directly may leave out `event` and label the match\nwith `match_type` instead; that match is `pending` until a player on\neach team confirms it, and never names a Club. When your match is\nalready in OPEN as a pending match the players reported themselves,\nwith the same players, date, and scores, your submission for an\nEvent confirms that match instead and answers 200 with it as stored: its own\n`external_id` (empty), no Event, and its players' team order. That\nmatch is not your application's submission, so the reads do not list\nit. A submission with no Event never confirms a match: its exact\nduplicate of any stored match that is not voided always answers 409.\n\nThe checks run in this order: the body, then the Event (an unknown\nEvent is a 422 on `body.event`, and nothing else is checked), then\nyour application's authority for that Event (403 before any player,\nClub, or platform player ID is looked up), then the players and the\nClub (422), then the match itself (403, 422, or 409). With no Event,\nthe Event step is skipped, and the authority check is your\napplication's approval to submit directly, with no Club (the same\n403); a platform player ID then finds only a player who linked it\nthrough Log in with OPEN. A repeated `external_id` is a 409 that\nnames the earlier match.",
         "operationId": "submit_partner_match",
         "parameters": [],
         "requestBody": {
@@ -18892,7 +18915,7 @@
                 }
               }
             },
-            "description": "Code `forbidden`: your application may not submit a match for this Event, or with this Club. The message never says which rule refused it. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "description": "Code `forbidden`: your application may not submit a match for this Event, or with this Club, or, with no Event, is not approved to submit matches directly (a match with no Event may not name a Club). The message never says which rule refused it. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
             "headers": {
               "WWW-Authenticate": {
                 "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
@@ -18960,7 +18983,7 @@
     },
     "/api/v1/partner/matches/bulk": {
       "post": {
-        "description": "Submit from 1 to 100 matches in one request, each in the open\nsubmission format, version 1.\n\nEach match is checked and recorded on its own, in request order, with\nthe single endpoint's checks in the same order (the Event, your\napplication's authority for it before any player is looked up, the\nplayers and Club, then the match), and each recorded in its own\ntransaction. It is never all or nothing: one invalid match fails only\nitself, and the others are still recorded. The answer is 200 with a\n`succeeded` and a `failed` list. An empty list or more than 100\nmatches is a 422 on `body.matches`, and nothing is checked or\nrecorded.\n\nA repeated `external_id`, from an earlier request or earlier in this\none, fails with `duplicate_match` and names the earlier match, so\nsending the same request again records nothing new and lists every\nmatch as a duplicate. A bulk request never confirms a pending match\nthe players reported themselves: that match fails as a duplicate.\nThe matches one request records form one batch, and each player gets\none notice for the whole batch. The request counts once against your\napplication's rate limit. Rating updates run after the request, not\nin it. To re-check a request's matches later, list them by external\nID (`GET /api/v1/partner/matches`).",
+        "description": "Submit from 1 to 100 matches in one request, each in the open\nsubmission format, version 1.\n\nEach match is checked and recorded on its own, in request order, with\nthe single endpoint's checks in the same order (the Event, your\napplication's authority for it, or with no Event your approval to\nsubmit directly, before any player is looked up, the players and\nClub, then the match), and each recorded in its own\ntransaction. It is never all or nothing: one invalid match fails only\nitself, and the others are still recorded. The answer is 200 with a\n`succeeded` and a `failed` list. An empty list or more than 100\nmatches is a 422 on `body.matches`, and nothing is checked or\nrecorded.\n\nA repeated `external_id`, from an earlier request or earlier in this\none, fails with `duplicate_match` and names the earlier match, so\nsending the same request again records nothing new and lists every\nmatch as a duplicate. A bulk request never confirms a pending match\nthe players reported themselves: that match fails as a duplicate.\nThe matches one request records form one batch, and each player gets\none notice for the whole batch. The request counts once against your\napplication's rate limit. Rating updates run after the request, not\nin it. To re-check a request's matches later, list them by external\nID (`GET /api/v1/partner/matches`).",
         "operationId": "submit_partner_matches_bulk",
         "parameters": [],
         "requestBody": {
@@ -19065,7 +19088,7 @@
     },
     "/api/v1/partner/matches/bulk/check": {
       "post": {
-        "description": "Check from 1 to 100 matches without submitting them: the body of\n`POST /api/v1/partner/matches/bulk`, answered with what that request\nwould do now.\n\nEach match runs the bulk endpoint's checks in the same order (the\nEvent, your application's authority for it before any player is\nlooked up, the players and Club, the match rules, then the\nduplicates), and nothing is recorded. The answer is 200 with a\n`passed` and a `failed` list; each failure has the bulk endpoint's\nerror body for that match. An empty list or more than 100 matches is\na 422 on `body.matches`.\n\nA match that repeats the `external_id`, or the teams, date, and\nscores, of an earlier match in this request that passed fails as it\nwould in the bulk request, but without `existing_code`: that match is\nnot recorded yet, so it has no code. A near duplicate passes, as the\nbulk request records it with a flag for review.\n\nA pass is advisory. The Ledger, the Organizer's verification and\ngrants, platform player links, Event dates, and players can change\nbetween the check and the submission, and another submission can\nland first, so the submission's own answer is the one that counts.\nThe check counts once against your application's rate limit, like a\nsubmission.",
+        "description": "Check from 1 to 100 matches without submitting them: the body of\n`POST /api/v1/partner/matches/bulk`, answered with what that request\nwould do now.\n\nEach match runs the bulk endpoint's checks in the same order (the\nEvent, your application's authority for it, or with no Event your\napproval to submit directly, before any player is looked up, the\nplayers and Club, the match rules, then the duplicates), and nothing\nis recorded. The answer is 200 with a\n`passed` and a `failed` list; each failure has the bulk endpoint's\nerror body for that match. An empty list or more than 100 matches is\na 422 on `body.matches`.\n\nA match that repeats the `external_id`, or the teams, date, and\nscores, of an earlier match in this request that passed fails as it\nwould in the bulk request, but without `existing_code`: that match is\nnot recorded yet, so it has no code. A near duplicate passes, as the\nbulk request records it with a flag for review.\n\nA pass is advisory. The Ledger, the Organizer's verification and\ngrants, your approval to submit directly, platform player links,\nEvent dates, and players can change between the check and the\nsubmission, and another submission can land first, so the submission's own answer is the one that counts.\nThe check counts once against your application's rate limit, like a\nsubmission.",
         "operationId": "check_partner_matches_bulk",
         "parameters": [],
         "requestBody": {
@@ -19170,7 +19193,7 @@
     },
     "/api/v1/partner/matches/{code}": {
       "delete": {
-        "description": "Void a match your application submitted. Answers 204.\n\nThe match stays in OPEN as voided, and a read of its code shows that;\nit no longer counts. The body is optional. A disputed match is voided\nonly with a `reason` in a JSON body (`{\"reason\": \"...\"}`), which is\nkept in the match's audit log and cannot be erased, so do not name a\nplayer in it. While the Event's Organizer is in its trial period, or\nfor a match recorded during it, a disputed match gets 409: the players\nsettle it. Any other match takes no reason (422). A voided match gets\n409. Another application's match, a match for an Event whose Organizer\nno longer owns or grants your application, or is no longer verified,\nand an unknown code all get the same 404.",
+        "description": "Void a match your application submitted. Answers 204.\n\nThe match stays in OPEN as voided, and a read of its code shows that;\nit no longer counts. The body is optional. A disputed match is voided\nonly with a `reason` in a JSON body (`{\"reason\": \"...\"}`), which is\nkept in the match's audit log and cannot be erased, so do not name a\nplayer in it. While the Event's Organizer is in its trial period, or\nfor a match recorded during it, a disputed match gets 409: the players\nsettle it. A disputed match with no Event gets 409 too. Any other\nmatch takes no reason (422). A voided match gets 409. Another\napplication's match, a match for an Event whose Organizer no longer\nowns or grants your application, or is no longer verified, a match\nwith no Event after your approval to submit directly ends, and an\nunknown code all get the same 404.",
         "operationId": "void_partner_match",
         "parameters": [
           {
@@ -19316,7 +19339,7 @@
         ]
       },
       "get": {
-        "description": "One match your application submitted, by its OPEN Code, in any\nstatus.\n\n`status` and `held` are read now, so a match disputed, held, or\nvoided after you submitted it shows that. A voided match names its\n`correction` when your application submitted that correction too.\nAnother application's match, any other match, a match for an Event\nwhose Organizer no longer owns or grants your application, and an\nunknown code all get the same 404. A grant given again restores the\nread.",
+        "description": "One match your application submitted, by its OPEN Code, in any\nstatus.\n\n`status` and `held` are read now, so a match disputed, held, or\nvoided after you submitted it shows that. A voided match names its\n`correction` when your application submitted that correction too. A\nmatch your application submitted with no Event shows `event` null,\nand stays readable after your approval to submit directly ends.\nAnother application's match, any other match, a match for an Event\nwhose Organizer no longer owns or grants your application, and an\nunknown code all get the same 404. A grant given again restores the\nread.",
         "operationId": "get_partner_match",
         "parameters": [
           {
@@ -19439,7 +19462,7 @@
         ]
       },
       "patch": {
-        "description": "Correct a match your application submitted.\n\nOPEN never edits a match in place. The match is voided and a\ncorrection is recorded with a new OPEN Code, which this answers with.\nThe old match then names it as its `correction`. The correction keeps\nthe match's `external_id`, Event, and Club. Give the date, format,\nand games whole. A team left out keeps the match's players on that\nteam, including a player OPEN no longer shares with you (shown with a\nnull `code`). A location, scoring type, game target, or label left out\nkeeps the match's value, and a missing best-of is inferred from the\ngames. The correction is checked like a new submission: invalid scores\nget 422, and a correction that repeats another match gets 409.\n\nA disputed match is corrected only with a `reason`, which is kept in\nthe match's audit log and cannot be erased, so do not name a player in\nit. Its correction is confirmed. While the Event's Organizer is in its\ntrial period, or for a match recorded during it, a disputed match gets\n409: the players settle it. Any other match takes no reason (422). A\nvoided match gets 409. Another application's match, a match for an\nEvent whose Organizer no longer owns or grants your application, or\nis no longer verified, and an unknown code all get the same 404. So\ndoes a correction of a match whose Club, or whose Event's Club, has\nsince removed its grant to the Organizer.",
+        "description": "Correct a match your application submitted.\n\nOPEN never edits a match in place. The match is voided and a\ncorrection is recorded with a new OPEN Code, which this answers with.\nThe old match then names it as its `correction`. The correction keeps\nthe match's `external_id`, Event, and Club, and, for a match with no\nEvent, its `match_type`; that correction is `pending`. Give the date,\nformat, and games whole. A team left out keeps the match's players on that\nteam, including a player OPEN no longer shares with you (shown with a\nnull `code`). A location, scoring type, game target, or label left out\nkeeps the match's value, and a missing best-of is inferred from the\ngames. The correction is checked like a new submission: invalid scores\nget 422, and a correction that repeats another match gets 409.\n\nA disputed match is corrected only with a `reason`, which is kept in\nthe match's audit log and cannot be erased, so do not name a player in\nit. Its correction is confirmed. While the Event's Organizer is in its\ntrial period, or for a match recorded during it, a disputed match gets\n409: the players settle it. Any other match takes no reason (422). A\nvoided match gets 409. A disputed match with no Event gets 409: the\nplayers settle it. Another application's match, a match for an\nEvent whose Organizer no longer owns or grants your application, or\nis no longer verified, a match with no Event after your approval to\nsubmit directly ends, and an unknown code all get the same 404. So\ndoes a correction of a match whose Club, or whose Event's Club, has\nsince removed its grant to the Organizer.",
         "operationId": "update_partner_match",
         "parameters": [
           {

@@ -47,7 +47,9 @@ match: ``sequence`` is not part of the fingerprint.
 
 Last, for a new match with an Event (a trusted submitter's, which counts
 at once, or, during its Organizer's trial, once its players confirm it,
-ADR 0064), it takes the submitter's advisory lock and writes one
+ADR 0064), and for a new direct match (no Event, from an application with
+direct authority, ADR 0128, #555), it takes the submitter's advisory
+lock and writes one
 signal-only ``unusual_submission`` flag per unusual submission rule that
 fires (``apps.matches.unusual``, #206, ADR 0049). Such a flag holds
 nothing, changes no rating, and sends no signal or notice. A
@@ -107,6 +109,7 @@ from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Organizer
 from apps.events.models import Event
 from apps.matches.models import (
+    DIRECT_MATCH_TYPES,
     MAX_GAMES,
     MAX_UTC_OFFSET_MINUTES,
     BestOf,
@@ -135,6 +138,7 @@ from apps.matches.permissions import (
     MatchPermissionDenied,
     MatchSubmission,
     check_can_create_match,
+    has_direct_authority,
 )
 from apps.matches.signals import MatchChange, match_changed, match_confirmed
 from apps.matches.unusual import (
@@ -161,6 +165,9 @@ _UNKNOWN_DIVISION = "A player's gender division is not a known division."
 _UNKNOWN_FORMAT = "The match format is not singles or doubles."
 
 BATCH_REFUSED = "This submission batch does not fit this match."
+MATCH_TYPE_REQUIRED = "A match with no Event needs a match type."
+MATCH_TYPE_REFUSED = "This match type is not allowed for this match."
+MATCH_TYPE_WITH_EVENT = "A match with an Event takes its match type from the Event."
 _OUTSIDE_EVENT_DATES = "The date played must fall within the event's dates."
 
 
@@ -976,6 +983,43 @@ def refuse_inactive_players(
         raise MatchValidationError(issues)
 
 
+def direct_match_type_issues(
+    *,
+    event: "Event | None",
+    submitted_by_application: "PartnerApplication | None",
+    match_type: str | None,
+) -> list[MatchIssue]:
+    """The ``match_type`` rules of a submission (ADR 0128, #555).
+
+    A match with an Event takes its type from the Event, so a type sent
+    with one is ``match_type_with_event`` (decision D6). With no Event,
+    an application's match is a direct match and needs one of
+    ``DIRECT_MATCH_TYPES`` (``match_type_required`` when none is sent,
+    ``match_type_refused`` for any other, ``self_reported`` included,
+    since the engine needs player confirmations for it, ADR 0024). An
+    Account never sends a type (``match_type_refused``): a match with
+    neither is its self-submission, ``self_reported``. No type with an
+    Event, or from an Account with no Event, is the rule from before.
+    Each issue is on the ``match_type`` field, with fixed text that never
+    repeats the value sent.
+    """
+    if event is not None:
+        if match_type is None:
+            return []
+        return [
+            MatchIssue("match_type", "match_type_with_event", MATCH_TYPE_WITH_EVENT)
+        ]
+    if submitted_by_application is None:
+        if match_type is None:
+            return []
+        return [MatchIssue("match_type", "match_type_refused", MATCH_TYPE_REFUSED)]
+    if match_type is None:
+        return [MatchIssue("match_type", "match_type_required", MATCH_TYPE_REQUIRED)]
+    if match_type not in DIRECT_MATCH_TYPES:
+        return [MatchIssue("match_type", "match_type_refused", MATCH_TYPE_REFUSED)]
+    return []
+
+
 def _player_keys(team: object) -> list[int]:
     """Each team member's pk. A member that is not a saved Player is a
     programming error, not user input."""
@@ -1122,6 +1166,7 @@ def draft_match(
     bracket_label: str = "",
     sequence: int = 0,
     submission_batch: SubmissionBatch | None = None,
+    match_type: str | None = None,
 ) -> MatchDraft:
     """Validate a match and run every model rule, with no lock or write.
 
@@ -1134,6 +1179,12 @@ def draft_match(
     under ``hold_event``'s lock, so a date change committed in between (in
     the admin or, while no match names the Event, the organizer Event
     API) is missed (accepted).
+
+    ``match_type`` is a direct match's label (ADR 0128, #555), or the
+    stored type of the match with no Event that an edit corrects; it is
+    used only with no Event. Otherwise the type comes from the Event or
+    the Club (``_stored_match_type``). The caller checks the label first
+    (``direct_match_type_issues``).
     """
     keys_a = _player_keys(team_a)
     keys_b = _player_keys(team_b)
@@ -1156,7 +1207,11 @@ def draft_match(
     match = Match(
         format=validated.format,
         rating_format=_stored_rating_format(validated.format, keys_a, keys_b),
-        match_type=_stored_match_type(event, club),
+        match_type=(
+            match_type
+            if match_type is not None and event is None
+            else _stored_match_type(event, club)
+        ),
         played_on=validated.played_on,
         best_of=validated.best_of,
         game_target=validated.game_target,
@@ -1277,7 +1332,9 @@ def hold_event(
     Event. ``recheck`` raises the caller's fixed-text refusal. Then the
     draft's match type is set. For a new match it is read again from the
     Event's kind as stored under the lock, so a kind change committed
-    after ``draft_match`` reaches this match (ADR 0035). For a correction
+    after ``draft_match`` reaches this match (ADR 0035). A match with no
+    Event keeps the type ``draft_match`` gave it: a direct match's label
+    (ADR 0128, #555), else the one its Club decides. For a correction
     (``keep_type_of``, the match it corrects) it is that match's stored
     type: a correction never changes a match's type (the maintainer's
     decision on #163). The correction has the old match's Event and Club,
@@ -1291,7 +1348,8 @@ def hold_event(
         share_lock_event(event.pk)
     recheck()
     if keep_type_of is None:
-        match.match_type = _stored_match_type(event, match.club)
+        if event is not None:
+            match.match_type = _stored_match_type(event, match.club)
     else:
         # The ledger guard keeps a saved match's type from changing.
         match.match_type = (
@@ -1342,6 +1400,43 @@ def hold_organizer_trial(event_id: int | None) -> bool:
     if row is None or not row[0]:
         raise MatchPermissionDenied
     return bool(row[1])
+
+
+def hold_direct_authority(application: "PartnerApplication") -> None:
+    """Share-lock the application row and check its direct authority again.
+
+    Takes the row ``FOR KEY SHARE``, then reads ``has_direct_authority``
+    (ADR 0128, #555), and raises ``MatchPermissionDenied`` (fixed text)
+    when it no longer holds. The lock conflicts with the ``FOR UPDATE``
+    the approval service takes (suspend, revoke, withdraw the direct
+    approval, narrow the Scope Set), so such a change that commits while
+    this call waits is seen, and one that starts later waits for this
+    transaction.
+
+    Lock order. ``record_match`` takes it after the Players' share locks
+    and ``hold_organizer_trial``, and before the submitter lock, after
+    which nothing new is locked. ``edit_match`` takes it after the
+    lineup locks, the Match row lock, the Players' share locks, and
+    ``hold_organizer_trial``; ``void_match`` after the lineup lock, the
+    Match row lock, and ``hold_organizer_trial``. So the application row
+    is always locked after any Match or Player row, and a path that holds
+    an application row ``FOR UPDATE`` (the approval service, Account
+    deletion, and any later one such as #559's revocation voids) must
+    never then lock a Match or Player row, or take a lineup lock: it would
+    wait on a transaction that waits on it. Account deletion locks the
+    Player before the Account's applications, which keeps that order.
+    """
+    pk_column = application._meta.pk.column
+    assert pk_column is not None
+    quote = connection.ops.quote_name
+    table, column = quote(application._meta.db_table), quote(pk_column)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT 1 FROM {table} WHERE {column} = %s FOR KEY SHARE",
+            [application.pk],
+        )
+    if not has_direct_authority(application):
+        raise MatchPermissionDenied
 
 
 def lock_draft(draft: MatchDraft, *, also: Sequence[int] = ()) -> None:
@@ -1598,9 +1693,12 @@ def _confirm_pending_duplicate(existing: Match, actor: "Actor") -> Match | None:
         return locked
     if locked.status != MatchStatus.PENDING:
         return None
-    if locked.organizer_trial:
+    if locked.organizer_trial or (
+        locked.event_id is None and locked.submitted_by_application_id is not None
+    ):
         # A trial match counts only on its players' confirmations or a
-        # moderator's release, never on an Organizer's duplicate (#371).
+        # moderator's release, never on an Organizer's duplicate (#371),
+        # and so does a direct match (ADR 0128, #555; #558 may change it).
         raise duplicate_error(locked, actor)
     before = snapshot(locked, ["status"])
     locked.status = MatchStatus.CONFIRMED
@@ -1723,6 +1821,7 @@ def check_match_submission(
     bracket_label: str = "",
     sequence: int = 0,
     submission_batch: SubmissionBatch | None = None,
+    match_type: str | None = None,
 ) -> MatchDraft:
     """Run ``record_match``'s checks that come before any lock or write.
 
@@ -1731,8 +1830,10 @@ def check_match_submission(
     (``MatchPermissionDenied``, before any validation detail), then the
     batch (``ValueError``, ``BATCH_REFUSED``), then a Player whose
     Account is inactive (``MatchValidationError``, ``unknown_player``),
-    then the Event's stored dates, ``validate_match``, and the model
-    rules (``draft_match``, ``MatchValidationError``). Returns the
+    then the ``match_type`` rules (``direct_match_type_issues``,
+    ``MatchValidationError`` on ``match_type``, ADR 0128, #555), then
+    the Event's stored dates, ``validate_match``, and the model rules
+    (``draft_match``, ``MatchValidationError``). Returns the
     validated, unsaved draft. It writes nothing and takes no lock, so it
     cannot tell a duplicate (``record_match`` checks that under its
     locks), and a later ``record_match`` checks everything again.
@@ -1762,6 +1863,13 @@ def check_match_submission(
             club=club,
         )
     refuse_inactive_players(keys_a, keys_b)
+    type_issues = direct_match_type_issues(
+        event=event,
+        submitted_by_application=submitted_by_application,
+        match_type=match_type,
+    )
+    if type_issues:
+        raise MatchValidationError(type_issues)
     return draft_match(
         format=format,
         team_a=team_a,
@@ -1785,6 +1893,7 @@ def check_match_submission(
         bracket_label=bracket_label,
         sequence=sequence,
         submission_batch=submission_batch,
+        match_type=match_type,
     )
 
 
@@ -1812,6 +1921,7 @@ def record_match(
     bracket_label: str = "",
     sequence: int = 0,
     submission_batch: SubmissionBatch | None = None,
+    match_type: str | None = None,
 ) -> RecordedMatch:
     """Validate a submission, check it for duplicates, and add it to the ledger.
 
@@ -1846,7 +1956,17 @@ def record_match(
     and its exact duplicate of a pending Match raises instead of
     confirming it. No submitter's duplicate ever confirms a pending trial
     match. A match with a Club and no Event
-    is refused with ``MatchPermissionDenied`` (ADR 0021). A self-submission
+    is refused with ``MatchPermissionDenied`` (ADR 0021). A direct match
+    (no Event, no Club, an application with direct authority, ADR 0128,
+    #555) stores the app's ``match_type`` label and is created pending,
+    with no ``match.confirm`` or signal (decision D1): it counts once a
+    player on each team confirms it. Its submission never confirms a
+    pending exact duplicate, and no submitter's duplicate confirms a
+    pending direct match: both raise ``DuplicateMatchError``. The app's
+    direct authority is read again under its row's share lock
+    (``hold_direct_authority``), after the Players' share locks and
+    before the submitter lock, so a suspension or withdrawal that commits
+    meanwhile refuses it with ``MatchPermissionDenied``. A self-submission
     (no Event, no Club, decision F1) is created pending. Such a submitter's
     exact duplicate of a pending Match, sent without a batch, confirms
     that Match the same way instead of raising,
@@ -1860,7 +1980,13 @@ def record_match(
     ``match_changed`` with ``change=hold``. Signals are sent inside the
     transaction (``apps.matches.signals``).
 
-    A new match with an Event then gets one signal-only
+    ``match_type`` is a direct match's label, checked after the inactive
+    players and before validation (``direct_match_type_issues``): an
+    application with no Event must send one of ``DIRECT_MATCH_TYPES``,
+    and a type sent with an Event, or by an Account, is refused, each a
+    ``MatchValidationError`` on ``match_type``.
+
+    A new match with an Event, and a new direct match, then gets one signal-only
     ``unusual_submission`` flag per unusual submission rule that fires
     (``apps.matches.unusual.flag_unusual_submission``, #206, ADR 0049):
     the last step of the write transaction, after every signal, under the
@@ -1929,12 +2055,18 @@ def record_match(
         bracket_label=bracket_label,
         sequence=sequence,
         submission_batch=submission_batch,
+        match_type=match_type,
     )
     # A permitted submission with an Event comes from a submitter with event
     # authority. One with a Club and no Event was refused above (ADR 0021).
     # It is created confirmed unless the Organizer is in its trial (read
     # under the lock below, #371).
     trusted = event is not None
+    # A direct match (ADR 0128, #555): no Event, from an application with
+    # direct authority, checked above and again under the application
+    # row's lock below. It is created pending, as if the app were in its
+    # trial (decision D1), and gets the unusual submission flags.
+    direct = event is None and submitted_by_application is not None
     submitter: Actor | None = submitted_by_user or submitted_by_application
 
     with transaction.atomic():
@@ -1952,6 +2084,14 @@ def record_match(
         # The Organizer's trial, read under its share lock (#371, ADR
         # 0064), after the Players' locks as Account deletion orders them.
         trial = trusted and hold_organizer_trial(event.pk if event else None)
+        if direct:
+            # The app's direct authority, again under its row's share
+            # lock, in the trial's slot: after the Players' locks, before
+            # the submitter lock (ADR 0128, #555).
+            assert submitted_by_application is not None
+            hold_direct_authority(submitted_by_application)
+        # Only a match with an Event can count at once: a direct match is
+        # pending (decision D1 on #555) and never confirms a duplicate.
         confirms = trusted and not trial
         # A batch submission never confirms a pending match: it is reported
         # as a duplicate instead (ADR 0036). Nor does an Organizer in its
@@ -2000,7 +2140,7 @@ def record_match(
                 **audit_actor(submitter),
             )
         send_holds(held)
-        if trusted and submitter is not None:
+        if (trusted or direct) and submitter is not None:
             # Last: the submitter's lock, then the signal-only flags
             # (#206). No new lock after this one. Everything locked before
             # it is a share lock, an advisory lock, or a Match row the

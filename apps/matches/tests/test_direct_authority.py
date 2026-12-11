@@ -3,9 +3,8 @@
 ``has_direct_authority`` is true only for an application that may act now
 (approved, not suspended or revoked, the sandbox rule) with a completed
 direct submission approval and a stored Scope Set that holds
-``matches:write``. No submission path calls it yet (#555 wires it), so an
-application still cannot record a match with no Event, with or without
-direct authority. Made-up data only.
+``matches:write``. ``can_create_match`` calls it for a match with no
+Event (#555). Made-up data only.
 """
 
 import secrets
@@ -171,7 +170,9 @@ def test_anything_else_has_none(actor: Any) -> None:
     assert has_direct_authority(actor) is False
 
 
-# No submission path calls it yet: an application still needs an Event.
+# Without direct authority an application still needs an Event. With it,
+# a match with no Event passes the permission check (#555); the service
+# tests in test_direct_matches.py cover what happens next.
 
 
 def _submission(**overrides: Any) -> dict[str, Any]:
@@ -186,12 +187,9 @@ def _submission(**overrides: Any) -> dict[str, Any]:
     return values
 
 
-@pytest.mark.parametrize("with_direct", [False, True])
-def test_record_match_refuses_an_application_with_no_event(with_direct: bool) -> None:
+def test_record_match_refuses_an_application_with_no_event_without_it() -> None:
     application = approved_application(ScopeSet.SUBMITTER)
-    if with_direct:
-        _direct(application)
-    assert has_direct_authority(application) is with_direct
+    assert has_direct_authority(application) is False
 
     with pytest.raises(MatchPermissionDenied):
         record_match(submitted_by_application=application, **_submission())
@@ -212,7 +210,9 @@ def _token(application: PartnerApplication) -> str:
 
 
 @pytest.mark.parametrize("with_direct", [False, True])
-def test_the_partner_api_needs_an_event(with_direct: bool) -> None:
+def test_the_partner_api_with_no_event_needs_direct_authority(
+    with_direct: bool,
+) -> None:
     application = approved_application(ScopeSet.SUBMITTER)
     if with_direct:
         _direct(application)
@@ -233,7 +233,13 @@ def test_the_partner_api_needs_an_event(with_direct: bool) -> None:
         headers={"Authorization": f"Bearer {_token(application)}"},
     )
 
-    assert response.status_code == 422
-    fields = [item["field"] for item in response.json()["errors"]]
-    assert "body.event" in fields
+    # Without direct authority, 403 before anything else is read (#555).
+    # With it, the match still needs a match type.
+    if with_direct:
+        assert response.status_code == 422
+        fields = [item["field"] for item in response.json()["errors"]]
+        assert fields == ["body.match_type"]
+    else:
+        assert response.status_code == 403
+        assert response.json()["code"] == "forbidden"
     assert not Match.objects.exists()

@@ -17,8 +17,9 @@ their own:
   Event's Organizer that ``permissions.settles_dispute`` allows.
 - A hold: for the new match and each earlier match it flagged, every
   active Account that ``permissions.vouch_level`` allows (an Event
-  match's Organizer members, a self-reported match's players, nobody for
-  a club-only match). A voided match, or one no open flag of this
+  match's Organizer members, the players of a self-reported, trial, or
+  direct match, nobody for a Club-only match with no Event that no app
+  sent directly). A voided match, or one no open flag of this
   submission still holds, gets nothing. The skip for an earlier match is
   per recipient: a recipient is not told again while their own side (the
   players of their team, or the Organizer) still has an older open hold
@@ -40,8 +41,9 @@ they can dispute a wrong one:
   exact duplicate confirms a pending self-submission, since the other
   team never confirmed it.
 - A batch path calls ``schedule_batch_notices`` once, when the batch is
-  done, which stores a digest entry for each player's matches in it that
-  are confirmed or disputed when the task runs; the digest sends the
+  done, which stores a digest entry for each player's matches in it with
+  an Event that are confirmed or disputed when the task runs (a direct
+  match, #555, never gets one); the digest sends the
   player one email for them.
   For a CSV upload that is when its Results File stops processing, or,
   when a bulk void stopped it, after that bulk void, for the matches it
@@ -621,8 +623,9 @@ def _side_vouched(flag: MatchFlag, match: Match, team: str | None) -> bool:
 
     For an Event match the side is its Organizer: any vouch row on the
     flag for the match (only the Organizer's actors write one). For a
-    self-reported match or a trial match (#371) it is the recipient's team: a vouch from an
-    Account whose Player plays on that team in the match.
+    self-reported match, a trial match (#371), or a direct match (#555) it
+    is the recipient's team: a vouch from an Account whose Player plays on
+    that team in the match.
     """
     vouches = MatchVouch.objects.filter(flag=flag, match_id=match.pk)
     if match.event_id is not None and not match.organizer_trial:
@@ -686,8 +689,8 @@ def send_trial_notice(match_pk: int) -> int:
 
 def send_batch_notices(batch_id: int) -> int:
     """Queue one recorded match notice per player for the Submission Batch
-    ``batch_id``, listing each of their matches in it that is confirmed or
-    disputed, in the batch's order, and one confirmation request per
+    ``batch_id``, listing each of their matches in it that has an Event
+    and is confirmed or disputed, in the batch's order, and one confirmation request per
     player listing their trial matches in it that are still pending
     (#371). Returns how many."""
     # The broad catch is safe for the same reasons as in
@@ -697,7 +700,11 @@ def send_batch_notices(batch_id: int) -> int:
         in_batch = Match.objects.filter(submission_batch_id=batch_id).order_by(
             "sequence", "pk"
         )
-        recorded = list(in_batch.filter(status__in=_RECORDED_STATUSES))
+        # A direct match (no Event, #555) gets no recorded notice, even
+        # when its players confirmed it before this task ran.
+        recorded = list(
+            in_batch.filter(status__in=_RECORDED_STATUSES, event__isnull=False)
+        )
         trial = list(in_batch.filter(status=MatchStatus.PENDING, organizer_trial=True))
         return _send_recorded(recorded, batch_id, made, what="submission batch") + (
             _send_trial(trial, batch_id, made, what="submission batch")

@@ -16,7 +16,9 @@ two values computed in SQL:
 A Player is named by OPEN Code only when ``shared_with_partners`` allows
 it, and by the application's own platform player ID only when that also
 holds and the player linked the ID through Log in with OPEN (#75) or the
-Organizer of the match's Event has a confirmed, unsuperseded link.
+Organizer of the match's Event has a confirmed, unsuperseded link. A
+match with no Event (a direct match, #555, ADR 0128) shows only the
+player's own link: its players are listed under no Organizer (``None``).
 No rating, name, or birth date is ever shown. A page of matches reads
 every platform ID with one ``shared_platform_player_ids_by_organizer``
 query, keyed by Organizer and Player, whatever its matches, players, and
@@ -142,8 +144,8 @@ def partner_matches(application: "PartnerApplication") -> QuerySet[Match]:
 def own_matches(application: "PartnerApplication") -> QuerySet[Match]:
     """The matches ``application`` submitted and may still read
     (``permissions.partner_readable``: its Event's Organizer still owns it
-    or grants it), in any status, newest first (``-created_at``, then
-    ``-pk``)."""
+    or grants it, or it has no Event, #555), in any status, newest first
+    (``-created_at``, then ``-pk``)."""
     return (
         partner_matches(application)
         .filter(partner_readable(application))
@@ -168,11 +170,13 @@ def partner_matches_out(
     them.
 
     Platform player IDs come from the links of each match's Event's
-    Organizer, none for a match with no Event. ``organizer_id`` replaces
+    Organizer and the player's own link; for a match with no Event, only
+    the player's own link (``None``, #555). ``organizer_id`` replaces
     that Organizer for every match: the submission endpoint passes the
     resolved Event's Organizer, since a self-reported match it confirmed
-    has no Event of its own, and ``show_correction=False``, since its
-    response never names a correction.
+    has no Event of its own (None for a direct match, which uses its
+    own), and ``show_correction=False``, since its response never names
+    a correction.
     """
 
     def organizer_of(match: Match) -> int | None:
@@ -180,13 +184,11 @@ def partner_matches_out(
             return organizer_id
         return match.event.organizer_id if match.event is not None else None
 
-    players: dict[int, list[Any]] = {}
+    players: dict[int | None, list[Any]] = {}
     for match in matches:
-        owner = organizer_of(match)
-        if owner is not None:
-            players.setdefault(owner, []).extend(
-                participant.player for participant in match.participants.all()
-            )
+        players.setdefault(organizer_of(match), []).extend(
+            participant.player for participant in match.participants.all()
+        )
     shared = shared_platform_player_ids_by_organizer(application, players)
 
     def out(match: Match) -> SubmittedMatchOut:
@@ -200,9 +202,7 @@ def partner_matches_out(
                 return PlayerRefOut(code=None, platform_player_id=None)
             return PlayerRefOut(
                 code=player.public_code,
-                platform_player_id=(
-                    shared.get((owner, player.pk)) if owner is not None else None
-                ),
+                platform_player_id=shared.get((owner, player.pk)),
             )
 
         return submitted_match_out(
