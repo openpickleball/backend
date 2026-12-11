@@ -1,4 +1,4 @@
-"""The API reference page runs on the origin its document names (#578).
+"""The API reference page runs on the host its document names (#578).
 
 The served document's `servers` is BACKEND_URL. Production also routes
 /api/ on the app host to Django, so a page opened there would send Try

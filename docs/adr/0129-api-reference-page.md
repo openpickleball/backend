@@ -24,7 +24,7 @@ Partners land on `https://api.openpb.org/api/v1/docs` from the partner docs site
 
 - Partners see their operations first, with a way to get a token and links to everything else. The page cannot change production records.
 - The edge may still rewrite `Cache-Control` (production showed `private` and `cf-cache-status: BYPASS` before this change); check after deploy. `Vary: Cookie` from the session middleware stays, but the content never differs by cookie.
-- With `BACKEND_URL` set, the page is only served on that origin: a local setup that sets it to another origin gets redirected there. Leave it empty locally, or set it to the origin the page is opened on.
+- With `BACKEND_URL` set, the page is only served on that host: a request on another host gets redirected there, and a scheme-only difference is served. A port of 80 or 443 is dropped from both hosts by one rule, and the page never redirects to its own URL. A tunnel or proxy that rewrites the `Host` header (for example to `localhost:8000`) makes the page redirect to `BACKEND_URL` on every visit; leave `BACKEND_URL` empty in that setup. With DEBUG on and an https `BACKEND_URL`, a page opened over plain http is served, but Try it out targets the https server the document names.
 - When the quick start page (#97) exists, the description's integration link moves to it.
 - A django-ninja upgrade must keep `_get_urls` and the `openapi-json` URL name, or the resolve test fails.
 
