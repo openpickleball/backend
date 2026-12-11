@@ -65,6 +65,23 @@ A player who removes a linked app (#77, ADR 0117,
 Each records one Audit Event
 (``oauth_app.linking_approve`` and ``oauth_app.linking_withdraw``) with
 ``before`` and ``after`` holding only the linking fields.
+
+Direct submission (#554, ADR 0128) needs its own approval too
+(``DIRECT_FIELDS``): ``approve_direct`` needs the rules of
+``direct_problem`` (production approval, not suspended or revoked, a
+Scope Set that holds ``matches:write``, an owner Account that is active
+with MFA, and, for an Organizer-owned application, a verified owning
+Organizer that the owner still administers) and the same actor rules.
+Every application, platform or Organizer-owned, needs two different
+moderators: the first records a pending first approval, and a second
+completes it while the first moderator still may review it. It sends no
+email. ``withdraw_direct`` clears the approval and any pending first one
+and ends no token: direct authority is read on every request
+(``apps.matches.permissions.has_direct_authority``). Suspension,
+unsuspension, and revocation leave the direct fields as they are. Each
+records one Audit Event (``oauth_app.direct_approve`` and
+``oauth_app.direct_withdraw``) with ``before`` and ``after`` holding only
+the direct fields.
 """
 
 from enum import StrEnum
@@ -91,13 +108,14 @@ from apps.clubs.models import Organizer, OrganizerMember
 from apps.clubs.self_service import _is_admin
 from apps.partners.emails import send_approval_email
 from apps.partners.models import (
+    DIRECT_FIELDS,
     LINKING_FIELDS,
     REQUEST_FIELDS,
     REVIEW_PERMISSION,
     LinkConsent,
     PartnerApplication,
 )
-from apps.partners.scopes import SCOPE_SETS, ScopeSet
+from apps.partners.scopes import SCOPE_SETS, Scope, ScopeSet
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
@@ -112,8 +130,10 @@ __all__ = [
     "NotAllowedToReview",
     "approval_problem",
     "approve_application",
+    "approve_direct",
     "approve_linking",
     "clear_pending_first_approval",
+    "direct_problem",
     "is_platform",
     "linking_problem",
     "reject_application",
@@ -124,6 +144,7 @@ __all__ = [
     "set_scope_set",
     "suspend_application",
     "unsuspend_application",
+    "withdraw_direct",
     "withdraw_linking",
 ]
 
@@ -171,12 +192,17 @@ _SNAPSHOT_FIELDS = [
 _LINKING_SNAPSHOT_FIELDS = list(LINKING_FIELDS)
 _LINKING_APPROVE_FIELDS = ["linking_approved_at", "linking_approved_by"]
 _LINKING_FIRST_FIELDS = ["linking_first_approved_at", "linking_first_approved_by"]
+# The direct submission approval (#554): the only fields its events hold.
+_DIRECT_SNAPSHOT_FIELDS = list(DIRECT_FIELDS)
+_DIRECT_FIRST_FIELDS = ["direct_first_approved_at", "direct_first_approved_by"]
 _FIRST_FIELDS = ["first_approved_at", "first_approved_by", "first_approved_scope_set"]
 _APPROVE_FIELDS = ["approved_at", "approved_by", "scope_set", "is_sandbox"]
 _GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 # A revocation also clears the Log in with OPEN approval, so its event
 # holds the linking fields too.
 _REVOKE_SNAPSHOT_FIELDS = [*_SNAPSHOT_FIELDS, *_LINKING_SNAPSHOT_FIELDS]
+# Every field _copy gives the caller's instance.
+_COPIED_FIELDS = frozenset([*_REVOKE_SNAPSHOT_FIELDS, *_DIRECT_SNAPSHOT_FIELDS])
 
 # Fixed texts, never a submitted value.
 REASON_MESSAGE = f"Give a reason of at most {REASON_MAX_LENGTH} characters."
@@ -232,6 +258,17 @@ LINKING_FIRST_STALE = (
     "The first Log in with OPEN approval no longer counts. Withdraw it, "
     "then two moderators approve again."
 )
+DIRECT_NEEDS_APPROVAL = "Direct submission needs production approval first."
+DIRECT_NEEDS_MATCHES_WRITE = (
+    "Direct submission needs a Scope Set that holds matches:write."
+)
+DIRECT_SAME_MODERATOR = (
+    "Direct submission needs a second approval from a different moderator."
+)
+DIRECT_FIRST_STALE = (
+    "The first direct submission approval no longer counts. Withdraw it, "
+    "then two moderators approve again."
+)
 
 
 def is_platform(application: PartnerApplication) -> bool:
@@ -264,6 +301,24 @@ def linking_problem(application: PartnerApplication) -> str | None:
         return LINKING_NO_REDIRECT_URI
     if not all(_is_https(uri) for uri in uris):
         return REDIRECT_NOT_HTTPS
+    if not _owner_ok(application):
+        return OWNER_PROBLEM
+    return _organizer_problem(application)
+
+
+def direct_problem(application: PartnerApplication) -> str | None:
+    """Why ``application`` may not get the direct submission approval now
+    (#554, ADR 0128), as fixed text, or None. Every rule but the actor's.
+    Reads only. No sandbox rule: ``has_direct_authority`` reads the
+    application's own (``is_approved``'s) at each request."""
+    if application.revoked_at is not None:
+        return REVOKED
+    if application.suspended_at is not None:
+        return SUSPENDED
+    if application.approved_at is None:
+        return DIRECT_NEEDS_APPROVAL
+    if Scope.MATCHES_WRITE not in _granted_scopes(application.scope_set):
+        return DIRECT_NEEDS_MATCHES_WRITE
     if not _owner_ok(application):
         return OWNER_PROBLEM
     return _organizer_problem(application)
@@ -665,6 +720,109 @@ def withdraw_linking(
     return True
 
 
+def approve_direct(
+    application: PartnerApplication,
+    *,
+    actor: "_User | AnonymousUser",
+    reason: str,
+) -> ApprovalOutcome:
+    """Approve ``application`` for direct submission (#554, ADR 0128), or
+    record the first of its two approvals. ``UNCHANGED``, recording
+    nothing, when it is already approved for it. Two different moderators
+    for every application, platform or Organizer-owned. See the module
+    docstring."""
+    reason = _check_reason(reason)
+    account = _check_actor(actor)
+    with transaction.atomic():
+        locked = _lock(application, account, with_organizer=True)
+        if locked.revoked_at is not None:
+            raise ApprovalRefused(REVOKED)
+        if locked.suspended_at is not None:
+            raise ApprovalRefused(SUSPENDED)
+        if locked.direct_approved_at is not None:
+            return ApprovalOutcome.UNCHANGED
+        problem = direct_problem(locked)
+        if problem is not None:
+            raise ApprovalRefused(problem)
+        before = snapshot(locked, _DIRECT_SNAPSHOT_FIELDS)
+        now = timezone.now()
+        if locked.direct_first_approved_at is None:
+            locked.direct_first_approved_at = now
+            locked.direct_first_approved_by = account
+            locked.save(update_fields=_DIRECT_FIRST_FIELDS)
+            stage = ApprovalStage.FIRST
+            outcome = ApprovalOutcome.FIRST_RECORDED
+        else:
+            if locked.direct_first_approved_by_id == account.pk:
+                raise NotAllowedToReview(DIRECT_SAME_MODERATOR)
+            first = _reviewer(locked.direct_first_approved_by_id)
+            if first is None or _conflicts(locked, first):
+                raise ApprovalRefused(DIRECT_FIRST_STALE)
+            locked.direct_approved_at = now
+            locked.direct_approved_by = account
+            _clear_direct_first(locked)
+            locked.save(update_fields=_DIRECT_SNAPSHOT_FIELDS)
+            stage = ApprovalStage.FINAL
+            outcome = ApprovalOutcome.APPROVED
+        record_event(
+            action=AuditAction.OAUTH_APP_DIRECT_APPROVE,
+            target=locked,
+            actor=account,
+            before=before,
+            after={
+                **snapshot(locked, _DIRECT_SNAPSHOT_FIELDS),
+                "stage": stage.value,
+            },
+            reason=reason,
+        )
+    _copy(locked, application)
+    return outcome
+
+
+def withdraw_direct(
+    application: PartnerApplication,
+    *,
+    actor: "_User | AnonymousUser",
+    reason: str,
+) -> bool:
+    """Withdraw the direct submission approval and any pending first one
+    (#554). How a moderator refuses a pending first approval, and how
+    moderators take direct authority away without suspending the
+    application.
+
+    Ends no token: client credentials tokens stay, and direct authority is
+    read on every request. Allowed on a suspended application; refused on
+    a revoked one, which can never be changed again. False, recording
+    nothing, when there is nothing to clear.
+    """
+    reason = _check_reason(reason)
+    account = _check_actor(actor)
+    with transaction.atomic():
+        locked = _lock(application, account)
+        if locked.revoked_at is not None:
+            raise ApprovalRefused(REVOKED)
+        if (
+            locked.direct_approved_at is None
+            and locked.direct_first_approved_at is None
+        ):
+            return False
+        before = snapshot(locked, _DIRECT_SNAPSHOT_FIELDS)
+        locked.direct_approved_at = None
+        locked.direct_approved_by = None
+        _clear_direct_first(locked)
+        locked.save(update_fields=_DIRECT_SNAPSHOT_FIELDS)
+        record_event(
+            action=AuditAction.OAUTH_APP_DIRECT_WITHDRAW,
+            target=locked,
+            actor=account,
+            before=before,
+            after=snapshot(locked, _DIRECT_SNAPSHOT_FIELDS),
+            reason=reason,
+        )
+    _copy(locked, application)
+    return True
+
+
 def clear_pending_first_approval(locked: PartnerApplication) -> bool:
     """Clear a platform's pending first approval, because the owner raised
     the requested Scope Set and the review starts again (#430). True when
@@ -830,6 +988,14 @@ def _organizer_problem(application: PartnerApplication) -> str | None:
     return None
 
 
+def _granted_scopes(scope_set: str) -> frozenset[Scope]:
+    """The scopes of a stored Scope Set, none for an empty or unknown one."""
+    try:
+        return SCOPE_SETS.get(ScopeSet(scope_set), frozenset())
+    except ValueError:
+        return frozenset()
+
+
 def _requested_problem(
     application: PartnerApplication, granted: ScopeSet
 ) -> str | None:
@@ -971,6 +1137,11 @@ def _clear_linking(locked: PartnerApplication) -> None:
     _clear_linking_first(locked)
 
 
+def _clear_direct_first(locked: PartnerApplication) -> None:
+    locked.direct_first_approved_at = None
+    locked.direct_first_approved_by = None
+
+
 def _clear_first(locked: PartnerApplication) -> None:
     locked.first_approved_at = None
     locked.first_approved_by = None
@@ -998,5 +1169,5 @@ def _record(
 def _copy(locked: PartnerApplication, application: PartnerApplication) -> None:
     """Give the caller's instance the stored review state."""
     for field in PartnerApplication._meta.concrete_fields:
-        if field.name in _REVOKE_SNAPSHOT_FIELDS:
+        if field.name in _COPIED_FIELDS:
             setattr(application, field.attname, getattr(locked, field.attname))
