@@ -529,7 +529,9 @@ NOT_PARTNER_CODES: Final[dict[str, str]] = {
     "reauthentication_required": "signed-in Account operations only",
     "link_not_allowed": "the player's Log in with OPEN consent page only",
     "organizer_trial": "an Organizer member's own match operations only",
-    "change_window_closed": "an Organizer member's own match operations only",
+    "change_window_closed": (
+        "an Organizer member's own match operations and results uploads only"
+    ),
     "method_not_allowed": "ninja answers a wrong method with plain text",
     "error": "only a status with no code of its own, such as a 503",
 }

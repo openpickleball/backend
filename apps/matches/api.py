@@ -104,8 +104,10 @@ whose Account has MFA (``permissions.can_manage_events``, ADR 0043)
 uploads a file
 (``create_results_file``), which ``apps.matches.results_files`` stores and
 a worker processes, and reads its report (``get_results_file``). Anyone
-else, and an unknown Event or file, gets the same 404. Only the uploader
-reads a report.
+else, and an unknown Event or file, gets the same 404. An upload more
+than 30 days after the Event's end date gets the 409
+``change_window_closed`` (``permissions.change_window_closed``, #585),
+during the Organizer's trial too. Only the uploader reads a report.
 
 An Organizer's own match operations for its Event (#566) are on
 ``organizer_router`` too. ``list_event_matches`` lists every match of the
@@ -1023,9 +1025,11 @@ ResultsFileCode = Annotated[str, PublicCodePath(CodeType.RESULTS_FILE)]
         202: ResultsFileOut,
         403: ErrorResponse,
         404: ErrorResponse,
+        409: ErrorResponse,
         413: ErrorResponse,
     },
     operation_id="create_results_file",
+    openapi_extra=conflict_responses(ConflictCode.CHANGE_WINDOW_CLOSED),
 )
 def create_results_file(
     request: HttpRequest,
@@ -1051,10 +1055,14 @@ def create_results_file(
     2), ``score_cap`` (above the game target, or left out for none), and
     ``location`` apply to every row. Anyone who may not manage the
     Event's matches gets the same 404 as an unknown Event. A larger file
-    gets 413. The file is processed in the background: the response is
-    202 with the file pending, and ``get_results_file`` shows the report.
-    Only the good rows are recorded. A row that repeats a match already
-    recorded, a pending one included, is reported as a duplicate.
+    gets 413. An Event that ended more than 30 days ago (UTC) gets 409
+    with code `change_window_closed`, during the organizer's trial too,
+    after the size checks; nothing is stored. The file is processed in
+    the background: the response is 202 with the file pending, and
+    ``get_results_file`` shows the report. Only the good rows are
+    recorded. A row that repeats a match already recorded, a pending one
+    included, is reported as a duplicate. A row may name your own
+    player: a member may upload matches they played in.
     """
     account = request_account(request)
     # Before the Event lookup, so every well-formed code gets one answer.
@@ -1080,6 +1088,10 @@ def create_results_file(
     except MatchPermissionDenied:
         # Checked again under the Event row's lock.
         raise Http404 from None
+    except results_files.ChangeWindowClosed:
+        raise Conflict(
+            ConflictCode.CHANGE_WINDOW_CLOSED, results_files.WINDOW_MESSAGE
+        ) from None
     except DjangoValidationError as error:
         raise model_validation_error(error, prefix=("form",)) from None
     stored = (
@@ -1121,7 +1133,7 @@ TRIAL_MESSAGE = (
     "Your organizer is in its trial, or the match was recorded during it, "
     "so it cannot be changed here."
 )
-WINDOW_MESSAGE = "The Event ended more than 30 days ago, so its matches cannot change."
+WINDOW_MESSAGE = results_files.WINDOW_MESSAGE
 
 # The step-up 403 the three Organizer match changes share (#566), as
 # create_results_file answers it.

@@ -92,6 +92,10 @@ The file does not carry these. The upload (#71) sets them for the whole file.
 
 Every player in the file must be 13 or older (ADR 0009, #114). The file has no age column, and the upload does not ask the organizer to confirm ages (#565). Every row needs an OPEN player ID for each player, and only a player 13 or older can have one. A row with a missing or unknown player ID, or the ID of a player whose account is closed, fails (see Player IDs and names).
 
+## Who may upload, and until when
+
+The upload is for a member of the Event's verified Organizer. It is refused with 409 `change_window_closed` when the Event's stored end date is more than 30 days before today, by the UTC date (#585, ADR 0126), during the Organizer's trial too, and nothing is stored. A member sets the Event's dates and can change them while no match names the Event, so the window is firm only for an Event that already has matches. The window is checked when the file is uploaded, not again while it is processed: a file uploaded on the last day can still record rows for a little over 3 days (`PENDING_EXPIRY`, until the sweep expires it) when its processing is retried. A member may upload matches they played in: a row with the uploader's own player is recorded like any other row.
+
 The upload also needs a recent two-factor step (#232): when the organizer's last one is more than a few minutes old, the upload is refused with 403 `reauthentication_required`, before the Event is looked up. The organizer confirms their two-factor method again and uploads the file again.
 
 ## File rules

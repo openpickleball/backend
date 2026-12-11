@@ -4,6 +4,7 @@
 - Date: 2026-12-10
 - Amends: [ADR 0034](0034-lowest-level-resolution.md) (who may store a free-text reason)
 - Amended by: [ADR 0127](0127-notice-digest-and-daily-email-budget.md) (the void notice waits for the hourly digest)
+- Amended by: issue #585, 2026-12-11 (the CSV upload applies the change window, but neither the trial rule nor the own-player rule; see "Amendment: CSV uploads")
 
 This answers issue #566. The project owner's decisions are in the issue comments of 2026-12-10.
 
@@ -27,3 +28,14 @@ An Organizer member who uploads results for an Event could not manage those matc
 - An Organizer can fix its own results without waiting for a player to dispute them, and players still learn of every change and can dispute a correction.
 - A voided match cannot be disputed: the ledger never reopens a voided match. The void notice tells the player to contact the organizer or report it to OPEN. The owner has decided that a player may dispute an organizer's void (issue #566), with a restore recorded as a new match that references the void. How a disputed void is held, settled, and expired is not decided yet, so it is not built here.
 - Two new 409 codes, `organizer_trial` and `change_window_closed`. Neither reaches a partner.
+
+## Amendment: CSV uploads (issue #585)
+
+A CSV results upload (#71, ADR 0036) let a member add matches for an Event that ended long ago, which these operations refuse.
+
+### Decision
+
+- **The window.** An upload is refused with 409 `change_window_closed` and the same message, and nothing is stored, when the UTC date is more than 30 days after the Event's stored end date. It is checked after the member check, under the Event row's share lock, so anyone else still gets the unknown-code 404 and learns nothing about the dates. The end date is the one a member set, and a member can change it while no match names the Event, so the window is firm only for an Event that already has matches, as for the other organizer changes. It is checked at upload only, never per row: a file uploaded on the last day can still record rows after the window closes, for a little over 3 days (`PENDING_EXPIRY`, until the sweep expires it) when its processing is retried.
+- **Not the own-player rule.** A row with the uploader's own player on either team is recorded like any other row. Organizers are vetted, so the fraud risk is low (the user's decision on #585, 2026-12-11). The single-match operations (`create_event_match`, `correct_event_match`, `void_event_match`) still refuse a member's own result.
+- **Not the trial.** The trial rule does not apply to uploads: an upload during the Organizer's trial still records trial matches (ADR 0064). The window applies during the trial too.
+- **One rule.** The window rule is `window_closed_after` in `apps.matches.permissions`: `organizer_change_refusal` applies it to the end date it reads with the trial in one query, and the upload calls `change_window_closed`, which reads the Event's end date by id and applies the same rule. The own-player rule, `own_player_ids`, stays with `organizer_change_refusal` only.

@@ -11,6 +11,13 @@ and records each good row with ``record_match()`` as the uploader, each
 call in its own transaction, so ``record_match()`` checks the
 uploader's permission, the batch, and duplicates on every row. Only the
 good rows are recorded: there is no all-or-nothing mode yet (ADR 0036).
+The upload applies the change window of
+``permissions.organizer_change_refusal`` (#566) through
+``change_window_closed`` (#585): it is refused more than
+``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the Event's end date, checked
+at upload only, not again per row. It applies neither the trial rule nor
+the own-player rule: Organizers are vetted, so a member may upload
+matches they played in (the user's decision on #585).
 A batch row never confirms a pending match: an exact duplicate of one is
 reported as a duplicate (ADR 0036).
 
@@ -70,7 +77,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import timedelta
 from enum import StrEnum
 from functools import partial
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 from django.db import transaction
 from django.db.models import Exists, OuterRef
@@ -104,7 +111,11 @@ from apps.matches.models import (
     WinBy,
 )
 from apps.matches.notices import schedule_batch_notices
-from apps.matches.permissions import MatchPermissionDenied, can_manage_events
+from apps.matches.permissions import (
+    MatchPermissionDenied,
+    can_manage_events,
+    change_window_closed,
+)
 from apps.matches.services import (
     BATCH_REFUSED,
     DuplicateMatchError,
@@ -133,6 +144,11 @@ PENDING_EXPIRY: Final = timedelta(days=3)
 REQUEUE_AFTER: Final = timedelta(minutes=35)
 
 FILE_TOO_LARGE: Final = "The file is too large."
+# The change window's refusal (#566, #585). The API answers it with the
+# same text for the Organizer match operations and for the upload.
+WINDOW_MESSAGE: Final = (
+    "The Event ended more than 30 days ago, so its matches cannot change."
+)
 
 TOO_MANY_ROWS: Final = "too_many_rows"
 EXPIRED: Final = "expired"
@@ -148,6 +164,16 @@ POSSIBLE_DUPLICATE_MESSAGE: Final = (
 # What publishing a task raises when the broker cannot take it: kombu's
 # connection error, or a socket error (ConnectionError is one).
 _BROKER_ERRORS = (OperationalError, OSError)
+
+
+class ChangeWindowClosed(Exception):
+    """An upload for an Event that ended more than
+    ``ORGANIZER_CHANGE_WINDOW_DAYS`` days ago (UTC) (#585). Fixed text."""
+
+    message: ClassVar[str] = WINDOW_MESSAGE
+
+    def __init__(self) -> None:
+        super().__init__(self.message)
 
 
 class ResultRow(StrEnum):
@@ -237,8 +263,14 @@ def create_results_file(
     and ``MatchPermissionDenied`` when ``account`` may not manage the
     Event's Organizer's Events (``can_manage_events``), checked under the
     Event row's ``FOR KEY SHARE`` lock, so an Event delete or organizer
-    change waits for this upload (ADR 0035). Nothing is written in any of
-    these cases.
+    change waits for this upload (ADR 0035). Then, under the same lock,
+    ``ChangeWindowClosed`` when the Event ended more than
+    ``ORGANIZER_CHANGE_WINDOW_DAYS`` days ago in UTC
+    (``permissions.change_window_closed``, #585), during the Organizer's
+    trial too; only a member learns that, so the dates leak to no one
+    else. The trial rule of ``organizer_change_refusal`` does not apply:
+    an upload during the trial records trial matches (#371). Nothing is
+    written in any of these cases.
 
     In one transaction it creates the Submission Batch (submitter the
     Account, the Event, no Club), the Results File, and one
@@ -268,6 +300,8 @@ def create_results_file(
         )
         if stored is None or not can_manage_events(account, stored[0]):
             raise MatchPermissionDenied
+        if change_window_closed(event.pk):
+            raise ChangeWindowClosed
         batch = SubmissionBatch.objects.create(
             submitted_by_user=account, event_id=event.pk
         )
