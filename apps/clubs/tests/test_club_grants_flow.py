@@ -38,6 +38,7 @@ from apps.matches.csv_format import COLUMNS
 from apps.matches.models import Match, MatchFormat, MatchStatus
 from apps.matches.permissions import MatchPermissionDenied
 from apps.matches.services import record_match
+from apps.matches.tests.clock import pin_today
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 
@@ -129,7 +130,11 @@ def _setup() -> tuple[Club, User, Organizer, User]:
 
 def test_a_grant_lets_the_organizer_name_the_club_until_it_is_removed(
     django_capture_on_commit_callbacks: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The uploads fall inside the Organizer change window (#585) of the
+    # Event, which ends on 2026-11-30, whatever the live clock says.
+    pin_today(monkeypatch, date(2026, 11, 30))
     club, club_admin, organizer, member = _setup()
     players = [PlayerFactory.create() for _ in range(4)]
 
