@@ -67,6 +67,14 @@ class AuditAction(models.TextChoices):
         "oauth_app.linking_withdraw",
         "OAuth application Log in with OPEN approval withdrawn",
     )
+    OAUTH_APP_DIRECT_APPROVE = (
+        "oauth_app.direct_approve",
+        "OAuth application direct submission approval",
+    )
+    OAUTH_APP_DIRECT_WITHDRAW = (
+        "oauth_app.direct_withdraw",
+        "OAuth application direct submission approval withdrawn",
+    )
     OAUTH_LINK_AUTHORIZE = (
         "oauth_link.authorize",
         "Log in with OPEN request approved by the player",

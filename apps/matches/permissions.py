@@ -183,6 +183,7 @@ from apps.clubs.models import (
 from apps.events.models import Event
 from apps.matches.models import Match, MatchParticipant
 from apps.partners.models import OrganizerApplicationGrant
+from apps.partners.scopes import SCOPE_SETS, Scope
 from apps.players.models import Player
 
 if TYPE_CHECKING:
@@ -239,10 +240,23 @@ def _application(actor: object) -> "PartnerApplication | None":
 
     Approval is read from the database, not from the instance.
     """
+    application = _saved_application(actor)
+    if application is None:
+        return None
+    return application if _acting(application).exists() else None
+
+
+def _saved_application(actor: object) -> "PartnerApplication | None":
+    """The actor as a saved application, else None. Reads nothing."""
     if not isinstance(actor, get_application_model()) or actor.pk is None:
         return None
     # The application model is PartnerApplication (CLAUDE.md ordering rules).
-    application = cast("PartnerApplication", actor)
+    return cast("PartnerApplication", actor)
+
+
+def _acting(application: "PartnerApplication") -> "QuerySet[PartnerApplication]":
+    """The stored row of ``application`` while it may act now, as one lazy
+    filter: approved, not suspended or revoked, and the sandbox rule."""
     stored = type(application).objects.filter(
         pk=application.pk,
         approved_at__isnull=False,
@@ -251,7 +265,36 @@ def _application(actor: object) -> "PartnerApplication | None":
     )
     if not settings.OPEN_SANDBOX:
         stored = stored.filter(is_sandbox=False)
-    return application if stored.exists() else None
+    return stored
+
+
+def has_direct_authority(actor: object) -> bool:
+    """True when ``actor`` is an application with direct authority now
+    (#554, ADR 0128): it may act (``_application``: approved, not
+    suspended or revoked, the sandbox rule), and, read from the database
+    by id, two moderators completed its direct submission approval
+    (``direct_approved_at``; a pending first approval is not enough) and
+    its stored Scope Set holds ``matches:write``, so narrowing the set
+    ends it at once. False for anything else, an unsaved application
+    included. One query, so every condition comes from one snapshot of the
+    row and a suspension that commits meanwhile cannot pass half of it.
+
+    No submission path calls it yet: until #555 wires it, an application
+    still records a match only with an Event (``can_create_match``).
+    """
+    application = _saved_application(actor)
+    if application is None:
+        return False
+    writing_sets = [
+        scope_set
+        for scope_set, scopes in SCOPE_SETS.items()
+        if Scope.MATCHES_WRITE in scopes
+    ]
+    return (
+        _acting(application)
+        .filter(direct_approved_at__isnull=False, scope_set__in=writing_sets)
+        .exists()
+    )
 
 
 def _verified_organizer_id(event_id: int | None) -> int | None:

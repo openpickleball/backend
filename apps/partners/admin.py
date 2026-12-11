@@ -8,8 +8,9 @@ The client secret is shown only on the add form, as the generated value
 to copy before saving; it is stored hashed and never shown again. The
 purpose and security contact are read-only once given (#430), and
 the open production access request is shown read-only and filtered.
-Approval, the Scope Set, the Log in with OPEN approval (#75), and the
-rest of the review state are read-only: eight actions change them through
+Approval, the Scope Set, the Log in with OPEN approval (#75), the
+direct submission approval (#554), and the rest of the review state are
+read-only: ten actions change them through
 the approval service (``apps.partners.approval``, #29), each with a typed
 reason, shown only to an Account with
 ``partners.review_partnerapplication``.
@@ -29,21 +30,28 @@ from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.admin_actions import ReasonActionForm, action_reason, reason_problem
 from apps.audit.admin_audit import audited_by_service
 from apps.partners.approval import (
+    DIRECT_FIRST_STALE,
     ApprovalOutcome,
     ApprovalRefused,
     NotAllowedToReview,
     approval_problem,
     approve_application,
+    approve_direct,
     approve_linking,
+    direct_first_counts,
+    direct_problem,
+    direct_state_problem,
     linking_problem,
     reject_application,
     revoke_application,
     set_scope_set,
     suspend_application,
     unsuspend_application,
+    withdraw_direct,
     withdraw_linking,
 )
 from apps.partners.models import (
+    DIRECT_FIELDS,
     LINKING_FIELDS,
     REVIEW_PERMISSION,
     OrganizerApplicationGrant,
@@ -60,6 +68,21 @@ SCOPE_SET_PROBLEM = "Choose the Scope Set: read only or submitter."
 MEETS_RULES = "Meets the approval rules (the sandbox check is deferred, ADR 0114)."
 MEETS_LINKING_RULES = "Meets the Log in with OPEN rules."
 LINKING_APPROVED = "Approved for Log in with OPEN."
+# The direct submission check line (#554), each followed by the reminder.
+DIRECT_APPROVED = "Approved."
+# An approval whose state rules now fail (direct_state_problem: revoked,
+# suspended, not production approved, no matches:write), which ends
+# direct authority: followed by the failing rule.
+DIRECT_NOT_IN_FORCE = "Approved, not in force:"
+# An approval in force whose approval-time rules (owner, Organizer, name)
+# now fail: followed by the failing rule. It keeps direct authority.
+DIRECT_NOT_TODAY = "Approved. Would not be approved today:"
+DIRECT_FIRST_RECORDED = "First approval recorded; a second moderator completes it."
+DIRECT_READY = "Ready for a first approval."
+DIRECT_NAME_REMINDER = (
+    "Its name is shown publicly on its direct matches: refuse a name that is "
+    "a person's name."
+)
 # An approved application needs a request only to widen (#430).
 APPROVED_NO_REQUEST = "Approved. No production access request is open."
 _GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
@@ -159,6 +182,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "production_requested_at",
         "linking_check",
         *LINKING_FIELDS,
+        "direct_check",
+        *DIRECT_FIELDS,
     )
     actions = (
         "approve_selected",
@@ -169,6 +194,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "set_scope_set_selected",
         "approve_linking_selected",
         "withdraw_linking_selected",
+        "approve_direct_selected",
+        "withdraw_direct_selected",
     )
     action_form = PartnerApplicationActionForm
 
@@ -198,6 +225,11 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
 
         The redirect URIs and client type too, once the application has a
         Log in with OPEN approval or a pending first one (#75).
+
+        The name too, once the application has a direct submission
+        approval or a pending first one (#554): it is shown publicly on
+        its direct matches, so the name the moderators approved cannot
+        change under them.
         """
         fields = tuple(super().get_readonly_fields(request, obj))
         if obj is not None:
@@ -219,6 +251,12 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         ):
             # The Log in with OPEN review relied on them (#75).
             fields = (*fields, *_LINKING_REVIEWED)
+        if obj is not None and (
+            obj.direct_approved_at is not None
+            or obj.direct_first_approved_at is not None
+        ):
+            # The direct submission review approved this name (#554).
+            fields = (*fields, "name")
         if obj is not None and (
             obj.approved_at is not None
             or obj.first_approved_at is not None
@@ -251,6 +289,42 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             return LINKING_APPROVED
         problem = linking_problem(application)
         return MEETS_LINKING_RULES if problem is None else problem
+
+    @admin.display(description="Direct submission check")
+    def direct_check(self, application: PartnerApplication) -> str:
+        """The direct submission state or rules (#554), as fixed text,
+        always followed by the reminder about the public name.
+
+        An approval whose state rules fail (``direct_state_problem``:
+        revoked, suspended, unapproved, no ``matches:write``) is not in
+        force: ``DIRECT_NOT_IN_FORCE`` and the rule. One whose
+        approval-time rules fail (owner, Organizer, name) stays in force,
+        as the owner decided: ``DIRECT_NOT_TODAY`` and the rule. A pending
+        first approval shows the failing
+        rule, or ``DIRECT_FIRST_STALE`` when its moderator no longer
+        counts (``direct_first_counts``), since a second approval would be
+        refused."""
+        if application.pk is None:
+            return "-"
+        problem = direct_problem(application)
+        if application.direct_approved_at is not None:
+            ended = direct_state_problem(application)
+            if ended is not None:
+                state = f"{DIRECT_NOT_IN_FORCE} {ended}"
+            elif problem is not None:
+                state = f"{DIRECT_NOT_TODAY} {problem}"
+            else:
+                state = DIRECT_APPROVED
+        elif application.direct_first_approved_at is not None:
+            if problem is not None:
+                state = problem
+            elif not direct_first_counts(application):
+                state = DIRECT_FIRST_STALE
+            else:
+                state = DIRECT_FIRST_RECORDED
+        else:
+            state = problem or DIRECT_READY
+        return f"{state} {DIRECT_NAME_REMINDER}"
 
     @audited_by_service
     @admin.action(
@@ -370,6 +444,41 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     ) -> None:
         self._apply_and_count(
             request, queryset, withdraw_linking, "withdrawn from Log in with OPEN"
+        )
+
+    @audited_by_service
+    @admin.action(
+        permissions=["review"],
+        description="Approve for direct submission",
+    )
+    def approve_direct_selected(
+        self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
+    ) -> None:
+        outcomes = self._apply(
+            request,
+            queryset,
+            lambda app, actor, reason: approve_direct(app, actor=actor, reason=reason),
+        )
+        approved = outcomes.count(ApprovalOutcome.APPROVED)
+        first = outcomes.count(ApprovalOutcome.FIRST_RECORDED)
+        if first:
+            self.message_user(
+                request,
+                f"{first} first direct submission approval(s) recorded. A "
+                "second moderator must approve.",
+            )
+        if approved:
+            self.message_user(
+                request, f"{approved} application(s) approved for direct submission."
+            )
+
+    @audited_by_service
+    @admin.action(permissions=["review"], description="Withdraw direct submission")
+    def withdraw_direct_selected(
+        self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
+    ) -> None:
+        self._apply_and_count(
+            request, queryset, withdraw_direct, "withdrawn from direct submission"
         )
 
     def _apply_and_count(
