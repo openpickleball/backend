@@ -32,12 +32,13 @@ A participant withdraws their own open dispute
 (``withdraw_match_dispute``, ``workflow.withdraw_dispute``): once no
 dispute is open, the match goes back to confirmed when it was confirmed
 as the dispute began, else to pending. A participant of a pending or
-disputed self-reported match (type ``self_reported``: no Event, no Club,
-not sent by an app) corrects it with the same two teams (``correct_match``, ``workflow.edit_match`` with
-``as_player=True``, #267): the old match is voided and the correction is
+disputed self-reported match (no Event, no Club, and the type
+``self_reported``) corrects it with the same two teams (``correct_match``,
+``workflow.edit_match`` with ``as_player=True``, #267): the old match is voided and the correction is
 pending with the corrector's confirmation, submitted by the corrector.
 Anyone who did not play in a self-reported match, a participant of a
-match with an Event or of a direct match (no Event, sent by an app,
+match with an Event or of a direct match (no Event, sent by an app with
+another type,
 #555), and a correction with other teams get the unknown-code 404, checked before any
 team code is read except for the team check itself.
 
@@ -605,10 +606,11 @@ def correct_match(
     is the corrected match's, and a missing best-of is inferred from the
     games. Its location, labels, and order come from the corrected match. A
     confirmed match gets 409: dispute it first. A self-reported match has
-    no Event and no Club and was not sent by an app. Anyone who did not
-    play in the match, a match with an Event or Club, a match an app sent
-    with no Event, and a correction with other teams get 404, as for an
-    unknown code.
+    no Event, no Club, and the type `self_reported`; a match an app sends
+    with no Event carries another type, so players cannot correct it.
+    Anyone who did not play in the match, a match with an Event or Club, a
+    match with another type, and a correction with other teams get 404, as
+    for an unknown code.
     """
     account = request_account(request)
     match = get_by_public_code(Match.objects.all(), code)
@@ -1469,7 +1471,7 @@ def submit_partner_match(
     `external_id` (empty), no Event, and its players' team order. That
     match is not your application's submission, so the reads do not list
     it. A submission with no Event never confirms a match: its exact
-    duplicate of any match already in OPEN always answers 409.
+    duplicate of any stored match that is not voided always answers 409.
 
     The checks run in this order: the body, then the Event (an unknown
     Event is a 422 on `body.event`, and nothing else is checked), then

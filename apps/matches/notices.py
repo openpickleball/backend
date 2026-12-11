@@ -41,8 +41,9 @@ they can dispute a wrong one:
   exact duplicate confirms a pending self-submission, since the other
   team never confirmed it.
 - A batch path calls ``schedule_batch_notices`` once, when the batch is
-  done, which stores a digest entry for each player's matches in it that
-  are confirmed or disputed when the task runs; the digest sends the
+  done, which stores a digest entry for each player's matches in it with
+  an Event that are confirmed or disputed when the task runs (a direct
+  match, #555, never gets one); the digest sends the
   player one email for them.
   For a CSV upload that is when its Results File stops processing, or,
   when a bulk void stopped it, after that bulk void, for the matches it
