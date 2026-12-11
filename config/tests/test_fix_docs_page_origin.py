@@ -36,13 +36,14 @@ def test_the_query_string_is_kept(settings: Settings) -> None:
     assert response["Location"] == "https://api.example.org/api/v1/docs?filter=partner"
 
 
-def test_another_scheme_is_sent_to_backend_url(settings: Settings) -> None:
+def test_only_another_scheme_gets_the_page(settings: Settings) -> None:
+    # Hosts only: behind a TLS tunnel with DEBUG on the scheme reads http
+    # (config/tests/test_fix_docs_page_scheme.py).
     _settings(settings)
 
     response = Client().get(PAGE, HTTP_HOST="api.example.org")
 
-    assert response.status_code == 302
-    assert response["Location"] == "https://api.example.org/api/v1/docs"
+    assert response.status_code == 200
 
 
 def test_the_backend_url_origin_gets_the_page(settings: Settings) -> None:
