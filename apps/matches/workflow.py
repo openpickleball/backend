@@ -158,6 +158,7 @@ from apps.matches.models import (
     MatchVouch,
     SubmissionBatch,
     Team,
+    direct_match_q,
 )
 from apps.matches.notices import (
     schedule_batch_notices,
@@ -192,6 +193,7 @@ from apps.matches.services import (
     draft_match,
     duplicate_error,
     exact_duplicate,
+    hold_direct_authority,
     hold_event,
     hold_organizer_trial,
     hold_submitting_account,
@@ -817,8 +819,15 @@ def void_match(
             as_organizer=as_organizer,
         )
     _check_reason(as_organizer, reason)
-    event_id: int | None = (
-        Match.objects.filter(pk=match.pk).values_list("event_id", flat=True).get()
+    stored_links = (
+        Match.objects.filter(pk=match.pk)
+        .values("event_id", "submitted_by_application_id")
+        .get()
+    )
+    event_id: int | None = stored_links["event_id"]
+    # A direct match (ADR 0128, #555): no Event, an application submitter.
+    direct = (
+        event_id is None and stored_links["submitted_by_application_id"] is not None
     )
     with transaction.atomic():
         try:
@@ -830,6 +839,13 @@ def void_match(
         locked = _lock(match)
         try:
             trial = hold_organizer_trial(event_id)
+            if direct:
+                # The submitting app's direct authority under its row's
+                # share lock, so a suspension or withdrawal that committed
+                # meanwhile refuses the void (ADR 0128, #555).
+                application = locked.submitted_by_application
+                assert application is not None
+                hold_direct_authority(application)
         except MatchPermissionDenied:
             raise MatchActionDenied from None
         if as_organizer:
@@ -1006,6 +1022,10 @@ def edit_match(
     stored = Match.objects.select_related(
         "submitted_by_user", "submitted_by_application", "event", "club"
     ).get(pk=match.pk)
+    # A direct match (ADR 0128, #555): no Event, an application submitter.
+    direct_application = (
+        stored.submitted_by_application if stored.event_id is None else None
+    )
     submission = MatchSubmission(
         event=stored.event,
         club=stored.club,
@@ -1034,6 +1054,15 @@ def edit_match(
     if stored.status == MatchStatus.VOIDED:
         # A voided match never changes: its 409 comes before the reason
         # rule and validation (checked again under the lock).
+        raise MatchStateError
+    if (
+        direct_application is not None
+        and not player_path
+        and stored.status == MatchStatus.DISPUTED
+    ):
+        # A direct match has no Organizer level, so nobody settles its
+        # dispute by an edit (#555; #558 decides the app's part): its
+        # 409 comes before validation, as for a voided match.
         raise MatchStateError
     # The Event's verified Organizer settling a dispute (ADR 0034) gives a
     # reason. The status read here only decides whether a reason may be
@@ -1077,6 +1106,9 @@ def edit_match(
         event_label=event_label,
         bracket_label=bracket_label,
         sequence=sequence,
+        # A match with no Event keeps its stored type (a direct match's
+        # label, #555); hold_event copies it again under the lock.
+        match_type=stored.match_type if stored.event_id is None else None,
     )
     with transaction.atomic():
         # The editing Account first, as record_match does (ADR 0048).
@@ -1099,6 +1131,11 @@ def edit_match(
         # them; an Organizer no longer verified refuses the edit.
         try:
             trial = hold_organizer_trial(stored.event_id) or stored.organizer_trial
+            if direct_application is not None and not player_path:
+                # The app's direct authority again under its row's share
+                # lock, in the trial's slot (ADR 0128, #555): a suspension
+                # or withdrawal that committed meanwhile refuses the edit.
+                hold_direct_authority(direct_application)
         except MatchPermissionDenied:
             raise MatchActionDenied from None
         # The Organizer's rule again under the Organizer row's share lock
@@ -1138,9 +1175,14 @@ def edit_match(
         existing = exact_duplicate(draft)
         if existing is not None:
             raise duplicate_error(existing, actor)
+        # A direct match's correction is pending, as every direct match
+        # is in #555 (decision D1).
         new_status = (
             MatchStatus.PENDING
-            if player_path or trial or old_status == MatchStatus.PENDING
+            if player_path
+            or trial
+            or direct_application is not None
+            or old_status == MatchStatus.PENDING
             else MatchStatus.CONFIRMED
         )
         corrected, _held = insert_draft(
@@ -1256,18 +1298,23 @@ def _flag_vouched(flag: MatchFlag, match_pk: int) -> bool:
 
     Levels are decided per match, from the stored match: an Event match
     by any vouch row (only its Organizer's actors write one), a
-    self-reported match and a trial match (#371) by vouches from Accounts
-    whose Players play on each team, and a legacy club-only match never.
+    self-reported match, a trial match (#371), and a direct match, with
+    or without a Club (ADR 0128, #555), by vouches from Accounts whose
+    Players play on each team, and a legacy club-only match never.
     """
     links = (
         Match.objects.filter(pk=match_pk)
-        .values("event_id", "club_id", "organizer_trial")
+        .values("event_id", "club_id", "organizer_trial", "submitted_by_application_id")
         .get()
     )
     vouches = MatchVouch.objects.filter(flag=flag, match_id=match_pk)
     if links["event_id"] is not None and not links["organizer_trial"]:
         return vouches.exists()
-    if links["event_id"] is None and links["club_id"] is not None:
+    if (
+        links["event_id"] is None
+        and links["club_id"] is not None
+        and links["submitted_by_application_id"] is None
+    ):
         # A legacy club-only match: no level. A trial match with a Club
         # is vouched for by its players below.
         return False
@@ -1445,8 +1492,8 @@ def vouchable_holds(account: "_User") -> QuerySet[Match]:
     holds (its other match not voided), that ``account`` may vouch for
     (``vouch_level``). An inactive Account may vouch for none. The rule is
     applied in SQL, so the cost does not grow with the held matches:
-    self-reported and trial matches its Player plays in (the player
-    level, #371), and
+    self-reported, trial, and direct matches its Player plays in (the
+    player level, #371, #555), and
     Event matches of verified Organizers it is a member of that its Player
     does not play in, while its Account has a method (the Organizer level,
     ADR 0043). Only an Event match with a
@@ -1464,9 +1511,12 @@ def vouchable_holds(account: "_User") -> QuerySet[Match]:
         )
     )
     held_matches = Match.objects.exclude(status=MatchStatus.VOIDED).filter(held)
-    # The player level: a self-reported match, and a trial match (#371).
+    # The player level: a self-reported match, a trial match (#371), and
+    # a direct match, with or without a Club (#555).
     self_reported = held_matches.filter(plays).filter(
-        Q(event__isnull=True, club__isnull=True) | Q(organizer_trial=True)
+        Q(event__isnull=True, club__isnull=True)
+        | Q(organizer_trial=True)
+        | direct_match_q()
     )
     organizer = held_matches.filter(
         ~plays,
@@ -1587,7 +1637,7 @@ def _unvouched_by_team(player: Player | int) -> QuerySet[Match]:
 
     The SQL form of ``not vouched_at_own_level(match, player.account)``
     for a match at the player level: a self-reported match (no Event, no
-    Club) or a trial match (#371), not voided, with at least one open
+    Club), a trial match (#371), or a direct match (#555), not voided, with at least one open
     possible duplicate flag holding it on which no Account whose Player
     is on ``player``'s team of that match has vouched for it. A legacy
     club-only match and any other Event match have no player level
@@ -1609,7 +1659,11 @@ def _unvouched_by_team(player: Player | int) -> QuerySet[Match]:
     return (
         Match.objects.filter(participants__player=player)
         .exclude(status=MatchStatus.VOIDED)
-        .filter(Q(event__isnull=True, club__isnull=True) | Q(organizer_trial=True))
+        .filter(
+            Q(event__isnull=True, club__isnull=True)
+            | Q(organizer_trial=True)
+            | direct_match_q()
+        )
         .annotate(viewer_team=Subquery(viewer_team))
         .filter(_holding_flags(_open_flags().filter(~Exists(team_vouch))))
     )

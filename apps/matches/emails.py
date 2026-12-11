@@ -19,7 +19,7 @@ from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 
 from apps.emails.rendering import render_email
-from apps.matches.models import Match, MatchStatus, Team
+from apps.matches.models import Match, MatchStatus, MatchType, Team
 from apps.players.models import Player
 
 if TYPE_CHECKING:
@@ -159,8 +159,13 @@ def _notice(
             event__organizer__verified_at__isnull=False,
             event__organizer__trial_ended_at__isnull=False,
         ).exists()
+        # As permissions._self_reported: the self_reported type too, so
+        # never a direct match, which its players do not correct (#555).
         context["self_reported"] = Match.objects.filter(
-            pk=match.pk, event__isnull=True, club__isnull=True
+            pk=match.pk,
+            event__isnull=True,
+            club__isnull=True,
+            match_type=MatchType.SELF_REPORTED,
         ).exists()
     return render_email(prefix, account.email, context)
 

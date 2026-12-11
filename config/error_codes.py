@@ -427,6 +427,28 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "Check the date, or the Event.",
     ),
     ErrorCode(
+        "match_type_required",
+        422,
+        "A match with no Event needs a `match_type`.",
+        Retry.AFTER_FIX,
+        "Send `match_type`: `tournament`, `league`, or `rec_verified`.",
+    ),
+    ErrorCode(
+        "match_type_refused",
+        422,
+        "This `match_type` is not allowed for this match.",
+        Retry.AFTER_FIX,
+        "Send `tournament`, `league`, or `rec_verified`, and only for a "
+        "match with no Event.",
+    ),
+    ErrorCode(
+        "match_type_with_event",
+        422,
+        "A match with an Event takes its match type from the Event.",
+        Retry.AFTER_FIX,
+        "Leave out `match_type` when you send an `event`.",
+    ),
+    ErrorCode(
         "reason_required",
         422,
         "A disputed match is corrected or voided only with a `reason`.",

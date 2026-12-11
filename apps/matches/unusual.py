@@ -3,7 +3,10 @@
 A match with an Event comes from a trusted submitter (its verified
 Organizer's member, or an approved application acting for it, ADR 0021)
 and counts at once, or, during its Organizer's trial, once a player on
-each team confirms it (ADR 0064). ``record_match()`` calls ``flag_unusual_submission``
+each team confirms it (ADR 0064). A direct match (no Event, from an
+application with direct authority, ADR 0128, #555) is a trusted
+submission too, pending until its players confirm it (decision D1).
+``record_match()`` calls ``flag_unusual_submission``
 on each new one, last in its write transaction, under the submitter's
 advisory lock, and it writes one ``unusual_submission`` flag per rule
 that fires (ADR 0049):
@@ -12,7 +15,9 @@ that fires (ADR 0049):
   ``UNUSUAL_SUBMISSION_FIRST_MATCHES`` on its Organizer's Events created
   since the Organizer's current ``verified_at`` (so a new verification
   restarts the count), or, for an application, among its first that many
-  since its ``approved_at``. One flag when both fire.
+  since its ``approved_at``, its direct matches included (decision D4 on
+  #555; #560 may count them apart). One flag when both fire. A direct
+  match has no Organizer, so it never uses up an Organizer's count.
 - ``large_batch``: the match's Submission Batch expects more than
   ``UNUSUAL_SUBMISSION_BATCH_SIZE`` matches (its stored
   ``expected_size``), so every match of a large upload is flagged from
@@ -27,8 +32,8 @@ that fires (ADR 0049):
   players are past the number.
 
 Except for ``player_daily_matches``, every count includes only new
-trusted submissions: matches with an Event
-that correct nothing (``_new_submissions``). An ``edit_match()``
+trusted submissions: matches with an Event, and direct matches, that
+correct nothing (``_new_submissions``). An ``edit_match()``
 correction keeps its original's submitter and Event with a new
 ``created_at``, but it is not a new submission, so it never uses up a
 first count or raises a daily number; a player's self-submission (no
@@ -60,7 +65,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, cast
 
 from django.conf import settings
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from oauth2_provider.models import get_application_model
 
 from apps.events.models import Event
@@ -72,6 +77,7 @@ from apps.matches.models import (
     MatchParticipant,
     MatchStatus,
     SubmissionBatch,
+    direct_match_q,
 )
 
 if TYPE_CHECKING:
@@ -79,9 +85,17 @@ if TYPE_CHECKING:
 
 
 def _new_submissions() -> QuerySet[Match]:
-    """Matches recorded as new trusted submissions: with an Event, and not
-    a correction. Any status, voided included."""
-    return Match.objects.filter(event__isnull=False, corrects__isnull=True)
+    """Matches recorded as new trusted submissions: with an Event, or
+    direct (ADR 0128, #555), and not a correction. Any status, voided
+    included."""
+    return Match.objects.filter(
+        Q(event__isnull=False) | direct_match_q(), corrects__isnull=True
+    )
+
+
+def _trusted(match: Match) -> bool:
+    """True for a match with an Event, or a direct match."""
+    return match.event_id is not None or match.submitted_by_application_id is not None
 
 
 def _within_first(
@@ -96,12 +110,15 @@ def _within_first(
 
 def _first_matches(match: Match) -> bool:
     number = settings.UNUSUAL_SUBMISSION_FIRST_MATCHES
-    if match.event_id is None:
+    if not _trusted(match):
         return False
+    # A direct match has no Event, so no Organizer count (#555).
     organizer = (
         Event.objects.filter(pk=match.event_id)
         .values("organizer_id", "organizer__verified_at")
         .first()
+        if match.event_id is not None
+        else None
     )
     if organizer is not None and organizer["organizer__verified_at"] is not None:
         since: datetime = organizer["organizer__verified_at"]
@@ -180,7 +197,8 @@ def _player_daily_matches(match: Match) -> bool:
 
 
 def unusual_rules(match: Match) -> list[FlagRule]:
-    """The rules that fire for ``match``, a new stored match with an Event."""
+    """The rules that fire for ``match``, a new stored match with an Event
+    or a new direct match."""
     rules: list[FlagRule] = []
     if _first_matches(match):
         rules.append(FlagRule.FIRST_MATCHES)
@@ -196,12 +214,14 @@ def unusual_rules(match: Match) -> list[FlagRule]:
 def flag_unusual_submission(match: Match) -> list[MatchFlag]:
     """Write one ``unusual_submission`` flag per rule that fires for ``match``.
 
-    Call it only from ``record_match()``, for a new match with an Event,
-    last in its write transaction and under the submitter's advisory lock
+    Call it only from ``record_match()``, for a new match with an Event
+    or a new direct match (#555), last in its write transaction and under
+    the submitter's advisory lock
     (``apps.matches.services.submitter_lock_key``), so one submitter's
-    concurrent submissions count each other. Returns the flags written.
+    concurrent submissions count each other. Returns the flags written; a
+    self-submission (no Event, an Account) gets none.
     """
-    if match.event_id is None:
+    if not _trusted(match):
         return []
     return MatchFlag.objects.bulk_create(
         [

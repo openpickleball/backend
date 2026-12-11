@@ -1,8 +1,10 @@
 """Direct matches: an app with direct authority records a match with no
 Event (issue #555, ADR 0128).
 
-These tests cover the model, the check constraint, and the permission
-rules. A direct match has no Event and an application submitter, and
+These tests cover the model, the check constraint, the permission
+rules, and the services and workflow: the match type rules, pending
+creation, duplicates, holds, disputes, corrections, voids, unusual
+flags, and notices. A direct match has no Event and an application submitter, and
 stores the app's label (``tournament``, ``league``, or ``rec_verified``).
 Only an application with direct authority (``has_direct_authority``)
 submits, changes, or voids one, and only with no Club until #556 (D2).
@@ -12,25 +14,42 @@ Made-up data only.
 from collections.abc import Callable
 from datetime import date
 from typing import Any
+from unittest import mock
 
 import pytest
 from django.contrib.auth.models import AnonymousUser
+from django.contrib.contenttypes.models import ContentType
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
+from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.models import Club
-from apps.clubs.tests.factories import ClubFactory, verified_organizer
+from apps.clubs.tests.factories import (
+    ClubFactory,
+    OrganizerMemberFactory,
+    verified_organizer,
+)
+from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
+from apps.matches import services, workflow
+from apps.matches.emails import render_dispute_notice
 from apps.matches.models import (
     DIRECT_MATCH_TYPES,
     DirectMatchType,
+    FlagReason,
+    FlagRule,
     Match,
+    MatchFlag,
     MatchFormat,
+    MatchStatus,
     MatchType,
     direct_match_q,
 )
 from apps.matches.permissions import (
+    MatchActionDenied,
+    MatchPermissionDenied,
     MatchSubmission,
     VouchLevel,
     can_change_match,
@@ -45,17 +64,41 @@ from apps.matches.permissions import (
     settles_dispute,
     vouch_level,
 )
+from apps.matches.services import (
+    DuplicateKind,
+    DuplicateMatchError,
+    MatchValidationError,
+    check_match_submission,
+    record_match,
+)
+from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON, SignalLog
 from apps.matches.tests.factories import (
     DoublesMatchFactory,
     MatchFactory,
     direct_application,
     grant_direct_authority,
 )
+from apps.matches.workflow import (
+    MatchStateError,
+    _flag_vouched,
+    _unvouched_by_team,
+    confirm_match,
+    dispute_match,
+    edit_match,
+    void_match,
+    vouch_for_match,
+    vouchable_holds,
+    withdraw_dispute,
+)
+from apps.partners.approval import approve_direct
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import ScopeSet
 from apps.partners.tests.factories import (
     PartnerApplicationFactory,
+    approve,
     approved_application,
+    reviewable_application,
+    reviewer,
 )
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
@@ -202,10 +245,7 @@ def test_the_database_accepts_a_direct_match_of_each_type(
     match.full_clean(exclude=["public_code"])
 
 
-@pytest.mark.parametrize("with_club", [False, True])
-def test_the_database_refuses_a_self_reported_direct_match_with_a_club(
-    with_club: bool,
-) -> None:
+def _self_reported_app_values(**overrides: Any) -> dict[str, Any]:
     values: dict[str, Any] = {
         "format": MatchFormat.SINGLES,
         "played_on": PLAYED_ON,
@@ -213,20 +253,28 @@ def test_the_database_refuses_a_self_reported_direct_match_with_a_club(
         "submitted_by_application": PartnerApplicationFactory.create(),
         "external_id": "made-up-direct-1",
         "match_type": MatchType.SELF_REPORTED,
-        "club": ClubFactory.create(),
     }
-    # Without a Club an application's self_reported match still passes the
-    # old alternative (the by_application factory relies on it); the
-    # service refuses it, not the database.
-    if not with_club:
-        values.pop("club")
-        Match.objects.create(**values)
-        return
+    values.update(overrides)
+    return values
+
+
+def test_the_database_refuses_a_self_reported_direct_match_with_a_club() -> None:
+    values = _self_reported_app_values(club=ClubFactory.create())
     with (
         transaction.atomic(),
         pytest.raises(IntegrityError, match="matches_match_match_type_fits_source"),
     ):
         Match.objects.create(**values)
+
+
+def test_the_database_accepts_a_self_reported_app_match_with_no_club() -> None:
+    # The old alternative still passes it (the by_application factory
+    # relies on it); the service refuses it, not the database.
+    made = Match.objects.create(**_self_reported_app_values())
+
+    assert Match.objects.filter(
+        pk=made.pk, club__isnull=True, match_type=MatchType.SELF_REPORTED
+    ).exists()
 
 
 @pytest.mark.parametrize("match_type", DirectMatchType.values)
@@ -526,3 +574,679 @@ def test_grant_direct_authority_gives_it() -> None:
     grant_direct_authority(application)
 
     assert has_direct_authority(application)
+
+
+def test_an_app_never_changes_its_old_self_reported_no_event_match(
+    direct: PartnerApplication,
+) -> None:
+    # An older app match with no Event and the self_reported type (only
+    # a raw write or the factory makes one) is not a direct match the app
+    # may change or void.
+    match: Match = MatchFactory.create(
+        by_application=True, submitted_by_application=direct
+    )
+    assert match.match_type == MatchType.SELF_REPORTED
+
+    assert not can_change_match(direct, match)
+    assert not can_void_match(direct, match)
+
+
+# The services and the workflow (Task 2 of #555): record_match's match
+# type rules, status, duplicates, holds, disputes, corrections, voids,
+# unusual flags, and notices.
+
+
+def _teams(players: list[Player]) -> dict[str, Any]:
+    return {
+        "format": MatchFormat.DOUBLES,
+        "team_a": players[:2],
+        "team_b": players[2:],
+        "played_on": WORKFLOW_PLAYED_ON,
+    }
+
+
+def _record(
+    application: PartnerApplication,
+    players: list[Player],
+    *,
+    games: Any = WORKFLOW_GAMES,
+    match_type: str | None = MatchType.TOURNAMENT,
+    **kwargs: Any,
+) -> Match:
+    return record_match(
+        **_teams(players),
+        games=games,
+        submitted_by_application=application,
+        match_type=match_type,
+        **kwargs,
+    ).match
+
+
+def _issues(error: pytest.ExceptionInfo[MatchValidationError]) -> list[tuple[str, str]]:
+    return [(issue.field, issue.code) for issue in error.value.issues]
+
+
+def _match_events(match: Match, action: str) -> int:
+    return AuditEvent.objects.filter(
+        action=action,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(match.pk),
+    ).count()
+
+
+def _member(event: Event) -> User:
+    account: User = UserFactory.create()
+    OrganizerMemberFactory.create(organizer=event.organizer, account=account)
+    return account
+
+
+# Criterion 4: the match type rules.
+
+
+def test_a_direct_app_with_no_type_gets_match_type_required(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    with pytest.raises(MatchValidationError) as error:
+        _record(direct, players, match_type=None)
+
+    assert _issues(error) == [("match_type", "match_type_required")]
+    assert not Match.objects.exists()
+
+
+def test_a_direct_app_with_a_type_records_a_pending_match(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    match = _record(direct, players, match_type=MatchType.LEAGUE)
+
+    assert match.status == MatchStatus.PENDING
+    assert match.match_type == MatchType.LEAGUE
+
+
+def test_a_self_reported_type_is_refused_on_a_direct_match(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    with pytest.raises(MatchValidationError) as error:
+        _record(direct, players, match_type=MatchType.SELF_REPORTED)
+
+    assert _issues(error) == [("match_type", "match_type_refused")]
+    assert not Match.objects.exists()
+
+
+@pytest.mark.parametrize("match_type", MatchType.values)
+def test_an_account_sending_any_type_is_refused(
+    match_type: str, players: list[Player]
+) -> None:
+    with pytest.raises(MatchValidationError) as error:
+        record_match(
+            **_teams(players),
+            games=WORKFLOW_GAMES,
+            submitted_by_user=players[0].account,
+            match_type=match_type,
+        )
+
+    assert _issues(error) == [("match_type", "match_type_refused")]
+    assert not Match.objects.exists()
+
+
+def test_a_type_with_an_event_gets_match_type_with_event(
+    event: Event, players: list[Player]
+) -> None:
+    member = _member(event)
+    values: dict[str, Any] = {
+        **_teams(players),
+        "games": WORKFLOW_GAMES,
+        "submitted_by_user": member,
+        "event": event,
+        "match_type": MatchType.LEAGUE,
+    }
+
+    with pytest.raises(MatchValidationError) as checked:
+        check_match_submission(**values)
+    with pytest.raises(MatchValidationError) as recorded:
+        record_match(**values)
+
+    assert _issues(checked) == [("match_type", "match_type_with_event")]
+    assert _issues(recorded) == [("match_type", "match_type_with_event")]
+    assert not Match.objects.exists()
+
+
+def test_the_check_reports_a_missing_type_too(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    with pytest.raises(MatchValidationError) as error:
+        check_match_submission(
+            **_teams(players), games=WORKFLOW_GAMES, submitted_by_application=direct
+        )
+
+    assert _issues(error) == [("match_type", "match_type_required")]
+
+
+def test_the_type_is_checked_after_the_inactive_players(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    account = players[3].account
+    assert account is not None
+    account.is_active = False
+    account.save(update_fields=["is_active"])
+
+    with pytest.raises(MatchValidationError) as error:
+        _record(direct, players, match_type=None)
+
+    assert _issues(error) == [("team_b", "unknown_player")]
+
+
+def test_the_event_path_is_unchanged(
+    event: Event, players: list[Player], signals: SignalLog
+) -> None:
+    member = _member(event)
+
+    match = record_match(
+        **_teams(players),
+        games=WORKFLOW_GAMES,
+        submitted_by_user=member,
+        event=event,
+    ).match
+
+    assert match.status == MatchStatus.CONFIRMED
+    assert match.match_type == event.kind
+    assert _match_events(match, AuditAction.MATCH_CONFIRM) == 1
+    assert signals.confirmed == [match.pk]
+
+
+# Criteria 5 and 7: the stored type, pending creation, confirmation.
+
+
+@pytest.mark.parametrize("match_type", DirectMatchType.values)
+def test_a_direct_match_stores_the_label_and_is_pending(
+    match_type: str,
+    direct: PartnerApplication,
+    players: list[Player],
+    signals: SignalLog,
+) -> None:
+    match = _record(direct, players, match_type=match_type)
+
+    match.refresh_from_db()
+    assert match.match_type == match_type
+    assert match.status == MatchStatus.PENDING
+    assert match.event_id is None
+    assert match.organizer_trial is False
+    assert _match_events(match, AuditAction.MATCH_CONFIRM) == 0
+    assert _match_events(match, AuditAction.MATCH_TRIAL_RECORD) == 0
+    assert signals.confirmed == []
+
+
+def test_one_player_per_team_confirms_a_direct_match(
+    direct: PartnerApplication, players: list[Player], signals: SignalLog
+) -> None:
+    match = _record(direct, players)
+
+    confirm_match(match, actor=players[0].account)
+    assert Match.objects.get(pk=match.pk).status == MatchStatus.PENDING
+    confirm_match(match, actor=players[2].account)
+
+    assert Match.objects.get(pk=match.pk).status == MatchStatus.CONFIRMED
+    assert signals.confirmed == [match.pk]
+
+
+def test_the_app_cannot_confirm_its_direct_match(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    match = _record(direct, players)
+
+    with pytest.raises(MatchActionDenied):
+        confirm_match(match, actor=direct)
+
+
+def test_a_direct_app_approved_by_two_moderators_records_one(
+    players: list[Player],
+) -> None:
+    application = reviewable_application(ScopeSet.SUBMITTER)
+    application.production_requested_at = None
+    application.save(update_fields=["production_requested_at"])
+    approve(application, ScopeSet.SUBMITTER)
+    approve_direct(application, actor=reviewer(), reason="Made-up first review.")
+    approve_direct(application, actor=reviewer(), reason="Made-up final review.")
+
+    match = _record(application, players, match_type=MatchType.REC_VERIFIED)
+
+    assert match.status == MatchStatus.PENDING
+    assert match.match_type == MatchType.REC_VERIFIED
+
+
+# Criterion 17: no direct authority, no submission.
+
+
+@pytest.mark.parametrize("make", WITHOUT_AUTHORITY.values(), ids=WITHOUT_AUTHORITY)
+def test_record_match_refuses_an_app_without_direct_authority(
+    make: Callable[[], PartnerApplication], players: list[Player], settings: Any
+) -> None:
+    settings.OPEN_SANDBOX = False
+    application = make()
+
+    with pytest.raises(MatchPermissionDenied):
+        _record(application, players)
+
+    assert not Match.objects.exists()
+
+
+def test_a_direct_match_with_a_club_is_refused(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    with pytest.raises(MatchPermissionDenied):
+        _record(direct, players, club=ClubFactory.create())
+
+
+def _withdraw_when(
+    module: Any,
+    name: str,
+    application: PartnerApplication,
+    *,
+    locked_only: bool = False,
+) -> Any:
+    """Patch ``module.name`` to withdraw ``application``'s direct approval
+    after it runs (with ``locked_only``, only when called with
+    ``lock=True``), as a withdrawal that commits while the call waits on
+    the application's row lock would."""
+    real = getattr(module, name)
+
+    def call_then_withdraw(*args: Any, **kwargs: Any) -> Any:
+        result = real(*args, **kwargs)
+        if not locked_only or kwargs.get("lock"):
+            PartnerApplication.objects.filter(pk=application.pk).update(
+                direct_approved_at=None, direct_approved_by=None
+            )
+        return result
+
+    return mock.patch.object(module, name, call_then_withdraw)
+
+
+def test_record_match_checks_direct_authority_again_under_the_lock(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    with (
+        _withdraw_when(services, "refuse_inactive_players", direct, locked_only=True),
+        pytest.raises(MatchPermissionDenied),
+    ):
+        _record(direct, players)
+
+    assert not Match.objects.exists()
+
+
+# Criterion 9: duplicates.
+
+
+def test_an_exact_duplicate_of_a_direct_match_is_refused(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    match = _record(direct, players)
+
+    with pytest.raises(DuplicateMatchError) as error:
+        _record(direct, players)
+
+    assert error.value.kind == DuplicateKind.DUPLICATE_MATCH
+    assert error.value.existing_code == match.public_code
+    assert Match.objects.count() == 1
+
+
+def test_a_repeated_external_id_is_refused(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    match = _record(direct, players, external_id="made-up-ext-1")
+
+    with pytest.raises(DuplicateMatchError) as error:
+        _record(
+            direct,
+            players,
+            games=((11, 1), (11, 2)),
+            external_id="made-up-ext-1",
+        )
+
+    assert error.value.kind == DuplicateKind.DUPLICATE_EXTERNAL_ID
+    assert error.value.existing_code == match.public_code
+
+
+def test_a_direct_duplicate_never_confirms_a_pending_self_report(
+    direct: PartnerApplication, pending: Match, players: list[Player]
+) -> None:
+    with pytest.raises(DuplicateMatchError) as error:
+        _record(direct, players)
+
+    assert error.value.kind == DuplicateKind.DUPLICATE_MATCH
+    assert error.value.existing_code is None
+    assert Match.objects.get(pk=pending.pk).status == MatchStatus.PENDING
+
+
+def test_an_organizer_duplicate_never_confirms_a_pending_direct_match(
+    direct: PartnerApplication,
+    event: Event,
+    players: list[Player],
+    signals: SignalLog,
+) -> None:
+    match = _record(direct, players)
+
+    with pytest.raises(DuplicateMatchError):
+        record_match(
+            **_teams(players),
+            games=WORKFLOW_GAMES,
+            submitted_by_user=_member(event),
+            event=event,
+        )
+
+    assert Match.objects.get(pk=match.pk).status == MatchStatus.PENDING
+    assert signals.confirmed == []
+
+
+def test_a_near_duplicate_direct_match_is_held(
+    direct: PartnerApplication, pending: Match, players: list[Player]
+) -> None:
+    match = _record(direct, players, games=((11, 1), (11, 2)))
+
+    assert MatchFlag.objects.filter(
+        match=match, reason=FlagReason.POSSIBLE_DUPLICATE, duplicate_of=pending
+    ).exists()
+
+
+# Criterion 10: holds are vouched for by the players, Club or not.
+
+
+def _held_direct_with_club(
+    application: PartnerApplication,
+) -> tuple[Match, Match, MatchFlag, dict[str, list[Player]]]:
+    """A direct match with a Club, held by a later self-report with the
+    same teams and date and other scores."""
+    direct_made: Match = DoublesMatchFactory.create(
+        direct=True,
+        submitted_by_application=application,
+        club=ClubFactory.create(),
+        played_on=WORKFLOW_PLAYED_ON,
+    )
+    teams: dict[str, list[Player]] = {"A": [], "B": []}
+    for participant in direct_made.participants.select_related("player"):
+        teams[participant.team].append(participant.player)
+    held_by = record_match(
+        format=MatchFormat.DOUBLES,
+        team_a=teams["A"],
+        team_b=teams["B"],
+        games=((11, 1), (11, 2)),
+        played_on=WORKFLOW_PLAYED_ON,
+        submitted_by_user=teams["A"][0].account,
+    ).match
+    flag = MatchFlag.objects.get(match=held_by, duplicate_of=direct_made)
+    return direct_made, held_by, flag, teams
+
+
+def test_a_direct_match_with_a_club_is_vouched_for_by_each_team(
+    direct: PartnerApplication,
+) -> None:
+    direct_made, _held_by, flag, teams = _held_direct_with_club(direct)
+    a_account = teams["A"][0].account
+    b_account = teams["B"][0].account
+    assert a_account is not None
+    assert b_account is not None
+
+    assert direct_made.pk in set(
+        vouchable_holds(a_account).values_list("pk", flat=True)
+    )
+    assert direct_made.pk in set(
+        _unvouched_by_team(teams["A"][0]).values_list("pk", flat=True)
+    )
+    vouch_for_match(direct_made, actor=a_account)
+    assert not _flag_vouched(flag, direct_made.pk)
+    vouch_for_match(direct_made, actor=b_account)
+
+    assert _flag_vouched(flag, direct_made.pk)
+    assert direct_made.pk not in set(
+        _unvouched_by_team(teams["A"][0]).values_list("pk", flat=True)
+    )
+
+
+def test_a_direct_match_with_no_club_is_listed_for_vouching(
+    direct: PartnerApplication, pending: Match, players: list[Player]
+) -> None:
+    match = _record(direct, players, games=((11, 1), (11, 2)))
+    account = players[2].account
+    assert account is not None
+
+    assert match.pk in set(vouchable_holds(account).values_list("pk", flat=True))
+
+
+# Criterion 11: disputes.
+
+
+def test_a_dispute_on_a_direct_match_ends_by_withdrawal(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    match = _record(direct, players)
+    disputer = players[2].account
+    assert disputer is not None
+
+    dispute_match(match, actor=disputer)
+    assert Match.objects.get(pk=match.pk).status == MatchStatus.DISPUTED
+    withdraw_dispute(match, actor=disputer)
+
+    assert Match.objects.get(pk=match.pk).status == MatchStatus.PENDING
+
+
+def test_the_app_neither_corrects_nor_voids_a_disputed_direct_match(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    match = _record(direct, players)
+    dispute_match(match, actor=players[2].account)
+
+    with pytest.raises(MatchStateError):
+        edit_match(match, actor=direct, **_teams(players), games=((11, 1), (11, 2)))
+    with pytest.raises(MatchStateError):
+        void_match(match, actor=direct)
+
+    assert Match.objects.get(pk=match.pk).status == MatchStatus.DISPUTED
+    assert Match.objects.count() == 1
+
+
+def test_the_dispute_notice_offers_no_player_correction(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    match = _record(direct, players)
+    dispute_match(match, actor=players[2].account)
+    match.refresh_from_db()
+    account = User.objects.get(pk=players[0].account_id)
+
+    message = render_dispute_notice(
+        account, match, team="A", ends_on=WORKFLOW_PLAYED_ON
+    )
+
+    assert "The player who disputed it can withdraw" in message.body
+    assert "Either team can correct" not in message.body
+    assert not can_correct_as_player(account, match)
+
+
+# Criterion 15: corrections.
+
+
+@pytest.mark.parametrize("confirm_first", [False, True])
+def test_the_apps_correction_keeps_the_type_and_stays_pending(
+    confirm_first: bool,
+    direct: PartnerApplication,
+    players: list[Player],
+    signals: SignalLog,
+) -> None:
+    match = _record(
+        direct, players, match_type=MatchType.LEAGUE, external_id="made-up-ext-2"
+    )
+    if confirm_first:
+        confirm_match(match, actor=players[0].account)
+        confirm_match(match, actor=players[2].account)
+
+    corrected = edit_match(
+        match, actor=direct, **_teams(players), games=((11, 1), (11, 2))
+    )
+
+    corrected.refresh_from_db()
+    assert corrected.corrects_id == match.pk
+    assert corrected.status == MatchStatus.PENDING
+    assert corrected.match_type == MatchType.LEAGUE
+    assert corrected.submitted_by_application_id == direct.pk
+    assert corrected.submitted_by_user_id is None
+    assert corrected.event_id is None
+    assert corrected.club_id is None
+    assert corrected.external_id == "made-up-ext-2"
+    assert Match.objects.get(pk=match.pk).status == MatchStatus.VOIDED
+    assert corrected.pk not in signals.confirmed
+
+
+def test_edit_match_checks_direct_authority_again_under_the_lock(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    match = _record(direct, players)
+
+    with (
+        _withdraw_when(workflow, "hold_organizer_trial", direct),
+        pytest.raises(MatchActionDenied),
+    ):
+        edit_match(match, actor=direct, **_teams(players), games=((11, 1), (11, 2)))
+
+    assert Match.objects.get(pk=match.pk).status == MatchStatus.PENDING
+    assert Match.objects.count() == 1
+
+
+# Criterion 16: voids.
+
+
+@pytest.mark.parametrize("confirm_first", [False, True])
+def test_the_app_voids_its_direct_match(
+    confirm_first: bool, direct: PartnerApplication, players: list[Player]
+) -> None:
+    match = _record(direct, players)
+    if confirm_first:
+        confirm_match(match, actor=players[0].account)
+        confirm_match(match, actor=players[2].account)
+
+    void_match(match, actor=direct)
+
+    assert Match.objects.get(pk=match.pk).status == MatchStatus.VOIDED
+    assert _match_events(match, AuditAction.MATCH_VOID) == 1
+
+
+def test_void_match_checks_direct_authority_again_under_the_lock(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    match = _record(direct, players)
+
+    with (
+        _withdraw_when(workflow, "hold_organizer_trial", direct),
+        pytest.raises(MatchActionDenied),
+    ):
+        void_match(match, actor=direct)
+
+    assert Match.objects.get(pk=match.pk).status == MatchStatus.PENDING
+
+
+# Criterion 17: suspension and withdrawal end changes and voids.
+
+
+def _suspend(application: PartnerApplication) -> None:
+    _write(application, suspended_at=timezone.now())
+
+
+def _withdraw(application: PartnerApplication) -> None:
+    _write(application, direct_approved_at=None, direct_approved_by=None)
+
+
+@pytest.mark.parametrize("end", [_suspend, _withdraw], ids=["suspended", "withdrawn"])
+def test_after_direct_authority_ends_nothing_changes(
+    end: Callable[[PartnerApplication], None],
+    direct: PartnerApplication,
+    players: list[Player],
+) -> None:
+    match = _record(direct, players)
+    end(direct)
+
+    with pytest.raises(MatchPermissionDenied):
+        _record(direct, players, games=((11, 1), (11, 2)))
+    with pytest.raises(MatchActionDenied):
+        edit_match(match, actor=direct, **_teams(players), games=((11, 1), (11, 2)))
+    with pytest.raises(MatchActionDenied):
+        void_match(match, actor=direct)
+
+    assert Match.objects.count() == 1
+    assert Match.objects.get(pk=match.pk).status == MatchStatus.PENDING
+
+
+# Criterion 12: unusual submission flags.
+
+
+def _rules(match: Match) -> set[str]:
+    return set(
+        MatchFlag.objects.filter(
+            match=match, reason=FlagReason.UNUSUAL_SUBMISSION
+        ).values_list("rule", flat=True)
+    )
+
+
+def test_a_direct_match_gets_first_matches(
+    direct: PartnerApplication, players: list[Player], settings: Any
+) -> None:
+    settings.UNUSUAL_SUBMISSION_FIRST_MATCHES = 1
+    first = _record(direct, players)
+    second = _record(direct, [PlayerFactory.create() for _ in range(4)])
+
+    assert FlagRule.FIRST_MATCHES in _rules(first)
+    assert FlagRule.FIRST_MATCHES not in _rules(second)
+
+
+def test_direct_matches_count_toward_the_apps_daily_volume(
+    direct: PartnerApplication, players: list[Player], settings: Any
+) -> None:
+    settings.UNUSUAL_SUBMISSION_DAILY_MATCHES = 1
+    first = _record(direct, players)
+    second = _record(direct, [PlayerFactory.create() for _ in range(4)])
+
+    assert FlagRule.DAILY_VOLUME not in _rules(first)
+    assert FlagRule.DAILY_VOLUME in _rules(second)
+
+
+def test_a_correction_is_never_flagged(
+    direct: PartnerApplication, players: list[Player], settings: Any
+) -> None:
+    settings.UNUSUAL_SUBMISSION_FIRST_MATCHES = 5
+    match = _record(direct, players)
+
+    corrected = edit_match(
+        match, actor=direct, **_teams(players), games=((11, 1), (11, 2))
+    )
+
+    assert _rules(corrected) == set()
+
+
+def test_direct_matches_leave_the_organizer_counts_alone(
+    direct: PartnerApplication,
+    event: Event,
+    players: list[Player],
+    settings: Any,
+) -> None:
+    settings.UNUSUAL_SUBMISSION_FIRST_MATCHES = 1
+    _record(direct, [PlayerFactory.create() for _ in range(4)])
+
+    event_match = record_match(
+        **_teams(players),
+        games=WORKFLOW_GAMES,
+        submitted_by_user=_member(event),
+        event=event,
+    ).match
+
+    assert FlagRule.FIRST_MATCHES in _rules(event_match)
+
+
+# Criterion 13: notices.
+
+
+def test_a_direct_match_sends_no_recorded_notice_or_request(
+    direct: PartnerApplication, players: list[Player]
+) -> None:
+    with (
+        mock.patch.object(services, "schedule_recorded_notice") as recorded,
+        mock.patch.object(services, "schedule_trial_notice") as trial,
+    ):
+        _record(direct, players)
+
+    recorded.assert_not_called()
+    trial.assert_not_called()

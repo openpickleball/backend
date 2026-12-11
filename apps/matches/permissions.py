@@ -203,7 +203,13 @@ from apps.clubs.models import (
     not_held,
 )
 from apps.events.models import Event
-from apps.matches.models import Match, MatchParticipant, MatchType, direct_match_q
+from apps.matches.models import (
+    DIRECT_MATCH_TYPES,
+    Match,
+    MatchParticipant,
+    MatchType,
+    direct_match_q,
+)
 from apps.partners.models import OrganizerApplicationGrant
 from apps.partners.scopes import SCOPE_SETS, Scope
 from apps.players.models import Player
@@ -549,14 +555,20 @@ def _application_changes(application: "PartnerApplication", match_pk: int) -> bo
     refused, and is never read as a match with no Event."""
     submitted = (
         Match.objects.filter(pk=match_pk, submitted_by_application_id=application.pk)
-        .values("event_id", "club_id")
+        .values("event_id", "club_id", "match_type")
         .first()
     )
     if submitted is None:
         return False
     event_id: int | None = submitted["event_id"]
     if event_id is None:
-        return submitted["club_id"] is None and has_direct_authority(application)
+        # Only a direct match: an older app match with no Event and the
+        # self_reported type is never the app's to change (#555).
+        return (
+            submitted["club_id"] is None
+            and submitted["match_type"] in DIRECT_MATCH_TYPES
+            and has_direct_authority(application)
+        )
     return _application_event_authority(application, event_id)
 
 
@@ -577,11 +589,14 @@ def can_void_match(actor: Actor, match: Match) -> bool:
     through ``resolve_dispute``. Everything is read from the database by
     ids.
     """
-    if match.pk is None or not can_change_match(actor, match):
+    if match.pk is None:
         return False
     application = _application(actor)
     if application is not None:
+        # The same rule as can_change_match, read once.
         return _application_changes(application, match.pk)
+    if not can_change_match(actor, match):
+        return False
     event_id: int | None = (
         Match.objects.filter(pk=match.pk).values_list("event_id", flat=True).first()
     )

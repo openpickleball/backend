@@ -29,7 +29,7 @@ from apps.clubs.tests.factories import (
 )
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
-from apps.matches.models import Match
+from apps.matches.models import Match, MatchType
 from apps.matches.permissions import (
     Actor,
     MatchPermissionDenied,
@@ -418,8 +418,14 @@ def test_direct_authority_adds_only_a_match_with_neither(
     # It acts for no Organizer, so Event shapes stay refused, and a Club
     # with no Event is refused for every actor (decision D2).
     assert can_create_match(application, scene.submission(shape)) is (shape == NEITHER)
+    # A match with neither is the app's direct match, with its label; an
+    # app match with no Event and the self_reported type is never its to
+    # change (#555).
     match = scene.match(
-        shape, submitted_by_user=None, submitted_by_application=application
+        shape,
+        submitted_by_user=None,
+        submitted_by_application=application,
+        match_type=MatchType.TOURNAMENT if shape == NEITHER else None,
     )
     assert can_change_match(application, match) is (shape == NEITHER)
 
