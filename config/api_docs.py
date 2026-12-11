@@ -297,8 +297,10 @@ def openapi_json(request: HttpRequest, api: "NinjaAPI", **kwargs: Any) -> HttpRe
 
     Built once per process. A strong ETag and a public Cache-Control let
     browsers and the edge reuse it, and a matching If-None-Match gets a
-    304. It reads nothing from the request but the path, so it never
-    differs by session or cookie.
+    304. The body depends on nothing in the request but the path, so it
+    never differs by session or cookie. Middleware may still add a cookie
+    (the session lifetime refresh, an expired session cookie); then
+    ``config.cookie_cache`` makes the response private.
     """
     body, content_type, etag = _document(api, kwargs)
     response = HttpResponse(body, content_type=content_type)
