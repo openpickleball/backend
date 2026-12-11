@@ -441,14 +441,6 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "Send `match_type`: `tournament`, `league`, or `rec_verified`.",
     ),
     ErrorCode(
-        "match_type_refused",
-        422,
-        "This `match_type` is not allowed for this match.",
-        Retry.AFTER_FIX,
-        "Send `tournament`, `league`, or `rec_verified`, and only for a "
-        "match with no Event.",
-    ),
-    ErrorCode(
         "match_type_with_event",
         422,
         "A match with an Event takes its match type from the Event.",
@@ -575,6 +567,10 @@ NOT_PARTNER_FIELD_CODES: Final[dict[str, str]] = {
     "string_type": "player rankings only (pydantic's own type errors aside)",
     "mixed_player_references": "partner references become Players before the check",
     "invalid_player": "partner references become Players before the check",
+    "match_type_refused": (
+        "a partner's refused label fails the schema's enum first; the other "
+        "case is an Account submitter"
+    ),
 }
 
 # The modules whose literal field codes can reach a partner operation:

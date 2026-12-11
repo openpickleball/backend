@@ -986,7 +986,6 @@ def refuse_inactive_players(
 def direct_match_type_issues(
     *,
     event: "Event | None",
-    submitted_by_user: "_User | None",
     submitted_by_application: "PartnerApplication | None",
     match_type: str | None,
 ) -> list[MatchIssue]:
@@ -1866,7 +1865,6 @@ def check_match_submission(
     refuse_inactive_players(keys_a, keys_b)
     type_issues = direct_match_type_issues(
         event=event,
-        submitted_by_user=submitted_by_user,
         submitted_by_application=submitted_by_application,
         match_type=match_type,
     )

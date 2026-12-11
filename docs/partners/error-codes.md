@@ -141,7 +141,6 @@ The `code` of an item in `errors`. A 422 `validation_error` carries one item per
 | `future_date` | 422 | The date played is in the future. | Only after you fix the request. | Send the date the match was played. |
 | `outside_event_dates` | 422 | The date played is outside the Event's dates. | Only after you fix the request. | Check the date, or the Event. |
 | `match_type_required` | 422 | A match with no Event needs a `match_type`. | Only after you fix the request. | Send `match_type`: `tournament`, `league`, or `rec_verified`. |
-| `match_type_refused` | 422 | This `match_type` is not allowed for this match. | Only after you fix the request. | Send `tournament`, `league`, or `rec_verified`, and only for a match with no Event. |
 | `match_type_with_event` | 422 | A match with an Event takes its match type from the Event. | Only after you fix the request. | Leave out `match_type` when you send an `event`. |
 | `reason_required` | 422 | A disputed match is corrected or voided only with a `reason`. | Only after you fix the request. | Send a `reason` in the JSON body. Never name a player in it. |
 | `reason_refused` | 422 | A `reason` was sent for a match that is not disputed. | Only after you fix the request. | Leave `reason` out. |
