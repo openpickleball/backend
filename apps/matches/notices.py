@@ -17,8 +17,9 @@ their own:
   Event's Organizer that ``permissions.settles_dispute`` allows.
 - A hold: for the new match and each earlier match it flagged, every
   active Account that ``permissions.vouch_level`` allows (an Event
-  match's Organizer members, a self-reported match's players, nobody for
-  a club-only match). A voided match, or one no open flag of this
+  match's Organizer members, the players of a self-reported, trial, or
+  direct match, nobody for a Club-only match with no Event that no app
+  sent directly). A voided match, or one no open flag of this
   submission still holds, gets nothing. The skip for an earlier match is
   per recipient: a recipient is not told again while their own side (the
   players of their team, or the Organizer) still has an older open hold
@@ -621,8 +622,9 @@ def _side_vouched(flag: MatchFlag, match: Match, team: str | None) -> bool:
 
     For an Event match the side is its Organizer: any vouch row on the
     flag for the match (only the Organizer's actors write one). For a
-    self-reported match or a trial match (#371) it is the recipient's team: a vouch from an
-    Account whose Player plays on that team in the match.
+    self-reported match, a trial match (#371), or a direct match (#555) it
+    is the recipient's team: a vouch from an Account whose Player plays on
+    that team in the match.
     """
     vouches = MatchVouch.objects.filter(flag=flag, match_id=match.pk)
     if match.event_id is not None and not match.organizer_trial:

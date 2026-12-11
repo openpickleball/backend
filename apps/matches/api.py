@@ -32,12 +32,13 @@ A participant withdraws their own open dispute
 (``withdraw_match_dispute``, ``workflow.withdraw_dispute``): once no
 dispute is open, the match goes back to confirmed when it was confirmed
 as the dispute began, else to pending. A participant of a pending or
-disputed self-reported match (no Event, no Club) corrects it with the
-same two teams (``correct_match``, ``workflow.edit_match`` with
+disputed self-reported match (type ``self_reported``: no Event, no Club,
+not sent by an app) corrects it with the same two teams (``correct_match``, ``workflow.edit_match`` with
 ``as_player=True``, #267): the old match is voided and the correction is
-pending with the corrector's confirmation, submitted by the corrector. Anyone who did not play in a
-self-reported match, a participant of a match with an Event, and a
-correction with other teams get the unknown-code 404, checked before any
+pending with the corrector's confirmation, submitted by the corrector.
+Anyone who did not play in a self-reported match, a participant of a
+match with an Event or of a direct match (no Event, sent by an app,
+#555), and a correction with other teams get the unknown-code 404, checked before any
 team code is read except for the team check itself.
 
 The Event's verified Organizer settles a dispute on its match (ADR 0034):
@@ -91,7 +92,9 @@ A possible duplicate flag holds both its matches from counting until
 each is vouched for at its own level (ADR 0034, #270):
 ``vouch_for_match`` (``workflow.vouch_for_match``) lets the Event's
 verified Organizer vouch for an Event match (``permissions.settles_dispute``),
-and a player vouch for a self-reported match or a trial match (#371). Anyone else gets the
+and one player of each team vouch for a self-reported match, a trial
+match (#371), or a direct match (#555); a Club-only match with no Event,
+which is not direct, has no level. Anyone else gets the
 unknown-code 404 before the match's status or flags are read. Once both
 matches of a flag are vouched for, the flag is resolved and both count
 again when confirmed. The held matches the signed-in Account may vouch
@@ -553,7 +556,7 @@ def dispute_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     Event's organizer then settles it, except during the organizer's
     trial and for a match recorded in it: then only a withdrawal or the
     dispute period ends it. You can withdraw your dispute
-    (``/withdraw-dispute``), and for a match with no Event you can
+    (``/withdraw-dispute``), and for a self-reported match you can
     correct it yourself (``/correction``).
 
     Disputing again changes nothing, also after you withdrew your dispute. A voided match cannot be disputed
@@ -593,7 +596,7 @@ def withdraw_match_dispute(request: HttpRequest, code: MatchCode) -> MatchOut:
 def correct_match(
     request: HttpRequest, code: MatchCode, payload: MatchCorrectionIn
 ) -> MatchOut:
-    """Correct a pending or disputed match you played in with no Event.
+    """Correct a pending or disputed self-reported match you played in.
 
     Give the corrected match as for a new one, with the same two teams in
     either order. The match is voided and the correction is created
@@ -601,9 +604,11 @@ def correct_match(
     counts once a player on the other team confirms it. A scoring type or game target left out
     is the corrected match's, and a missing best-of is inferred from the
     games. Its location, labels, and order come from the corrected match. A
-    confirmed match gets 409: dispute it first. Anyone who did not play in
-    the match, a match with an Event or Club, and a correction with other
-    teams get 404, as for an unknown code.
+    confirmed match gets 409: dispute it first. A self-reported match has
+    no Event and no Club and was not sent by an app. Anyone who did not
+    play in the match, a match with an Event or Club, a match an app sent
+    with no Event, and a correction with other teams get 404, as for an
+    unknown code.
     """
     account = request_account(request)
     match = get_by_public_code(Match.objects.all(), code)
@@ -833,8 +838,8 @@ def vouch_for_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     that ran it whose player is in no match of the match's correction
     chain, once its trial has ended. A match with no Event, and a match
     recorded during its organizer's trial, are vouched for by one player
-    of each team. A match with a club and no
-    Event has no level: nobody vouches for it, and a hold against it ends
+    of each team. A match with a club and no Event that no app sent
+    directly has no level: nobody vouches for it, and a hold against it ends
     only when a match is voided or the hold period ends. Once both
     matches are vouched for, each counts again once it is confirmed and
     no other open hold keeps it. The response is this match only: the
@@ -863,8 +868,8 @@ def list_my_holds(request: HttpRequest) -> QuerySet[Match]:
     that you played in, or another match of an Event run by a verified
     organizer you are a member of, once its trial has ended, when you
     have two-factor authentication and your player is in no match of its
-    correction chain. A match with a club and no Event is never listed:
-    nobody vouches for it. ``vouched`` says
+    correction chain. A match with a club and no Event that no app sent
+    directly is never listed: nobody vouches for it. ``vouched`` says
     whether your side has vouched for it already. The other match of the
     hold is never named. A match leaves the list once the hold ends.
     """
@@ -1459,11 +1464,12 @@ def submit_partner_match(
     with `match_type` instead; that match is `pending` until a player on
     each team confirms it, and never names a Club. When your match is
     already in OPEN as a pending match the players reported themselves,
-    with the same players, date, and scores, your submission confirms
-    that match instead and answers 200 with it as stored: its own
+    with the same players, date, and scores, your submission for an
+    Event confirms that match instead and answers 200 with it as stored: its own
     `external_id` (empty), no Event, and its players' team order. That
     match is not your application's submission, so the reads do not list
-    it.
+    it. A submission with no Event never confirms a match: its exact
+    duplicate of any match already in OPEN always answers 409.
 
     The checks run in this order: the body, then the Event (an unknown
     Event is a 422 on `body.event`, and nothing else is checked), then
