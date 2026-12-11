@@ -10,6 +10,7 @@ grant is refused. Nothing is written or audited. Made-up data only.
 from datetime import date
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 
 from apps.accounts.tests.factories import UserFactory
@@ -67,7 +68,10 @@ def test_save_event_refuses_the_club_and_records_nothing() -> None:
 
     assert "club" in caught.value.message_dict
     assert _stored_club_id(event) is None
-    assert not AuditEvent.objects.filter(target_object_id=str(event.pk)).exists()
+    assert not AuditEvent.objects.filter(
+        target_content_type=ContentType.objects.get_for_model(Event),
+        target_object_id=str(event.pk),
+    ).exists()
 
 
 def test_a_new_event_with_an_ungranted_club_is_refused() -> None:

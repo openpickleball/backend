@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from django.contrib.auth.models import Permission
+from django.contrib.contenttypes.models import ContentType
 from django.test import Client
 
 from apps.accounts.models import User
@@ -221,7 +222,9 @@ def test_a_member_resolves_as_confirmed(event: Event, disputed: Match) -> None:
     assert _status(disputed) == MatchStatus.CONFIRMED
     assert Match.objects.counted().filter(pk=disputed.pk).exists()
     [audit] = AuditEvent.objects.filter(
-        action=AuditAction.DISPUTE_OUTCOME, target_object_id=str(disputed.pk)
+        action=AuditAction.DISPUTE_OUTCOME,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(disputed.pk),
     )
     assert audit.reason == REASON
     assert audit.actor_user == member
@@ -249,7 +252,9 @@ def test_a_blank_or_long_reason_is_a_422_without_the_value(
         assert reason not in response.content.decode()
     assert _status(disputed) == MatchStatus.DISPUTED
     assert not AuditEvent.objects.filter(
-        action=AuditAction.DISPUTE_OUTCOME, target_object_id=str(disputed.pk)
+        action=AuditAction.DISPUTE_OUTCOME,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(disputed.pk),
     ).exists()
 
 
@@ -328,7 +333,9 @@ def test_a_member_corrects_a_disputed_match(
     assert corrected.corrects_id == disputed.pk
     assert corrected.event_id == event.pk
     [audit] = AuditEvent.objects.filter(
-        action=AuditAction.MATCH_EDIT, target_object_id=str(disputed.pk)
+        action=AuditAction.MATCH_EDIT,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(disputed.pk),
     )
     assert audit.reason == REASON
 

@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from allauth.account.models import EmailAddress
+from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.test import Client
@@ -99,6 +100,7 @@ def profile_events(player: Player) -> list[AuditEvent]:
     return list(
         AuditEvent.objects.filter(
             action=AuditAction.PLAYER_PROFILE_CHANGE,
+            target_content_type=ContentType.objects.get_for_model(Player),
             target_object_id=str(player.pk),
         )
     )

@@ -12,6 +12,7 @@ from datetime import date
 from typing import Any
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
@@ -75,7 +76,9 @@ def _granted(event: Event) -> PartnerApplication:
 
 def _confirms(match: Match) -> int:
     return AuditEvent.objects.filter(
-        action=AuditAction.MATCH_CONFIRM, target_object_id=str(match.pk)
+        action=AuditAction.MATCH_CONFIRM,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(match.pk),
     ).count()
 
 

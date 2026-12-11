@@ -9,6 +9,7 @@ data only.
 from typing import Any
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
 from django.test import Client
 
 from apps.audit.models import AuditAction, AuditEvent
@@ -53,7 +54,9 @@ def confirm(player: Player, code: str) -> Any:
 
 def confirm_events(match: Match) -> int:
     return AuditEvent.objects.filter(
-        action=AuditAction.MATCH_CONFIRM, target_object_id=str(match.pk)
+        action=AuditAction.MATCH_CONFIRM,
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(match.pk),
     ).count()
 
 

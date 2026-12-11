@@ -331,6 +331,7 @@ def test_revoking_records_one_event_with_the_tokens_ended() -> None:
 
     event = AuditEvent.objects.get(
         action=AuditAction.OAUTH_APP_SECRET_REVOKE,
+        target_content_type=ContentType.objects.get_for_model(PartnerApplication),
         target_object_id=str(application.pk),
     )
     assert event.actor_user_id == owner.pk

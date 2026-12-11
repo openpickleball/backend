@@ -78,8 +78,9 @@ def _member(event: Event, role: str = MemberRole.MATCH_MANAGER) -> User:
 
 
 def _audits(match: Match, action: AuditAction | None = None) -> list[AuditEvent]:
-    events = AuditEvent.objects.filter(target_object_id=str(match.pk)).exclude(
-        action=AuditAction.ORGANIZER_VERIFY
+    events = AuditEvent.objects.filter(
+        target_content_type=ContentType.objects.get_for_model(Match),
+        target_object_id=str(match.pk),
     )
     if action is not None:
         events = events.filter(action=action)

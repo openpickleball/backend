@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from django.contrib.auth.models import Permission
+from django.contrib.contenttypes.models import ContentType
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -192,6 +193,7 @@ def test_a_new_match_is_recorded_and_answers_201(scene: Scene) -> None:
     assert AuditEvent.objects.filter(
         action=AuditAction.MATCH_CONFIRM,
         actor_application=scene.application,
+        target_content_type=ContentType.objects.get_for_model(Match),
         target_object_id=str(match.pk),
     ).exists()
 
