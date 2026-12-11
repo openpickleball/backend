@@ -1,10 +1,11 @@
 """Who may add, correct, and void an Event's matches as its Organizer (#566).
 
 ``organizer_change_refusal`` is the rule: a member (either role) of the
-Event's verified Organizer, with MFA and no New Member Hold, whose Player
-is not in the match's correction chain or among the new players; then
-the Organizer's trial and a trial match; then the change window, until
-30 days after the Event's end date. Made-up data only.
+Event's verified Organizer, with MFA and no New Member Hold, and, for a
+disputed match only, whose Player is not in the match's correction
+chain or among the new players (#596); then the Organizer's trial and a
+trial match; then the change window, until 30 days after the Event's end
+date. Made-up data only.
 """
 
 from datetime import date, timedelta
@@ -24,7 +25,7 @@ from apps.clubs.tests.factories import (
 )
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
-from apps.matches.models import Match, MatchFormat
+from apps.matches.models import Match, MatchFormat, MatchStatus
 from apps.matches.permissions import (
     ORGANIZER_CHANGE_WINDOW_DAYS,
     OrganizerChangeRefusal,
@@ -33,7 +34,8 @@ from apps.matches.permissions import (
 )
 from apps.matches.services import record_match
 from apps.matches.tests.clock import pin_today
-from apps.matches.tests.factories import MatchFactory
+from apps.matches.tests.factories import MatchFactory, raw_update
+from apps.matches.workflow import edit_match
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
     approved_application,
@@ -197,35 +199,168 @@ def test_a_trial_match_is_refused_after_the_trial(players: list[Player]) -> None
     )
 
 
-def test_a_member_whose_player_plays_is_refused(
+@pytest.mark.parametrize("status", [MatchStatus.PENDING, MatchStatus.CONFIRMED])
+def test_a_member_whose_player_plays_may_change_a_pending_or_confirmed_match(
+    event: Event, players: list[Player], status: str
+) -> None:
+    match = _record(event, players)
+    raw_update(match, status=status)
+    playing = _member(event, players[0].account)
+
+    assert organizer_change_refusal(playing, match=match, today=WITHIN) is None
+    assert manages_event_matches(playing, match=match, today=WITHIN)
+
+
+def test_a_member_may_add_or_correct_with_their_own_player(
     event: Event, players: list[Player]
 ) -> None:
     match = _record(event, players)
+    own = PlayerFactory.create()
+    member = _member(event, own.account)
+
+    assert (
+        organizer_change_refusal(
+            member, event_id=event.pk, new_player_ids=[own.pk], today=WITHIN
+        )
+        is None
+    )
+    assert (
+        organizer_change_refusal(
+            member, match=match, new_player_ids=[own.pk], today=WITHIN
+        )
+        is None
+    )
+
+
+def _correct_away(
+    event: Event,
+    match: Match,
+    players: list[Player],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Match:
+    """An organizer correction of ``match`` without ``players[0]``, so
+    that player is only in its correction chain. Made inside the window."""
+    pin_today(monkeypatch, WITHIN)
+    return edit_match(
+        match,
+        actor=_member(event),
+        reason="Made-up reason for a test.",
+        format=MatchFormat.SINGLES,
+        team_a=[PlayerFactory.create()],
+        team_b=players[1:],
+        games=((11, 5),),
+        played_on=PLAYED_ON,
+        as_organizer=True,
+    )
+
+
+def test_a_member_whose_player_plays_in_a_disputed_match_is_refused(
+    event: Event, players: list[Player]
+) -> None:
+    match = _record(event, players)
+    raw_update(match, status=MatchStatus.DISPUTED)
     playing = _member(event, players[0].account)
 
     assert (
         organizer_change_refusal(playing, match=match, today=WITHIN)
         == OrganizerChangeRefusal.DENIED
     )
+    assert not manages_event_matches(playing, match=match, today=WITHIN)
 
 
-def test_a_member_whose_player_is_in_the_new_teams_is_refused(
+def test_a_member_only_in_a_disputed_match_s_correction_chain_is_refused(
+    event: Event, players: list[Player], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    correction = _correct_away(event, _record(event, players), players, monkeypatch)
+    raw_update(correction, status=MatchStatus.DISPUTED)
+    chained = _member(event, players[0].account)
+
+    assert (
+        organizer_change_refusal(chained, match=correction, today=WITHIN)
+        == OrganizerChangeRefusal.DENIED
+    )
+
+
+def test_a_member_only_in_a_confirmed_match_s_correction_chain_may_change_it(
+    event: Event, players: list[Player], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    correction = _correct_away(event, _record(event, players), players, monkeypatch)
+    raw_update(correction, status=MatchStatus.CONFIRMED)
+    chained = _member(event, players[0].account)
+
+    assert organizer_change_refusal(chained, match=correction, today=WITHIN) is None
+
+
+def test_a_disputed_correction_that_adds_the_member_is_refused(
     event: Event, players: list[Player]
 ) -> None:
     match = _record(event, players)
-    outsider = PlayerFactory.create()
-    member = _member(event, outsider.account)
+    raw_update(match, status=MatchStatus.DISPUTED)
+    own = PlayerFactory.create()
+    member = _member(event, own.account)
 
+    assert organizer_change_refusal(member, match=match, today=WITHIN) is None
     assert (
         organizer_change_refusal(
-            member, match=match, new_player_ids=[outsider.pk], today=WITHIN
+            member, match=match, new_player_ids=[own.pk], today=WITHIN
         )
         == OrganizerChangeRefusal.DENIED
     )
+
+
+def test_a_playing_member_past_the_window_gets_window_closed(
+    event: Event, players: list[Player]
+) -> None:
+    match = _record(event, players)
+    playing = _member(event, players[0].account)
+
+    assert (
+        organizer_change_refusal(playing, match=match, today=PAST)
+        == OrganizerChangeRefusal.WINDOW_CLOSED
+    )
     assert (
         organizer_change_refusal(
-            member, event_id=event.pk, new_player_ids=[outsider.pk], today=WITHIN
+            playing,
+            event_id=event.pk,
+            new_player_ids=[players[0].pk],
+            today=PAST,
         )
+        == OrganizerChangeRefusal.WINDOW_CLOSED
+    )
+
+
+def test_a_playing_member_in_trial_gets_trial(players: list[Player]) -> None:
+    organizer = verified_organizer(trial=True)
+    event: Event = EventFactory.create(
+        organizer=organizer, start_date=date(2026, 5, 1), end_date=END_DATE
+    )
+    match = _record(event, players)
+    playing = _member(event, players[0].account)
+
+    assert (
+        organizer_change_refusal(playing, match=match, today=WITHIN)
+        == OrganizerChangeRefusal.TRIAL
+    )
+    assert (
+        organizer_change_refusal(
+            playing,
+            event_id=event.pk,
+            new_player_ids=[players[0].pk],
+            today=WITHIN,
+        )
+        == OrganizerChangeRefusal.TRIAL
+    )
+
+
+def test_a_disputed_match_with_a_playing_member_past_the_window_is_still_denied(
+    event: Event, players: list[Player]
+) -> None:
+    match = _record(event, players)
+    raw_update(match, status=MatchStatus.DISPUTED)
+    playing = _member(event, players[0].account)
+
+    assert (
+        organizer_change_refusal(playing, match=match, today=PAST)
         == OrganizerChangeRefusal.DENIED
     )
 
