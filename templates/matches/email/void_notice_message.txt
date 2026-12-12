@@ -5,5 +5,7 @@ Match {{ code }}, played {{ played_on|date:"F j, Y" }}
 Scores: {{ scores }}
 View the match: {{ url }}
 
-If you think the match should not have been voided, contact the organizer that ran the event. If you think the organizer is at fault, you can report the organizer to OPEN from the app.{% endblock content %}
+{% if upheld %}A player disputed this void. The organizer reviewed it and kept the void.
+
+{% endif %}{% if dispute_until %}If you think the match should not have been voided, you can dispute the void from the match's page until {{ dispute_until|date:"F j, Y" }} (UTC). The organizer then reviews it. If you think the organizer is at fault, you can report the organizer to OPEN from the app.{% else %}If you think the match should not have been voided, contact the organizer that ran the event. If you think the organizer is at fault, you can report the organizer to OPEN from the app.{% endif %}{% endblock content %}
 {% block reason %}You received this email because an event organizer voided a match you played in on OPEN. These notices are always sent, so you can catch a wrong change.{% endblock reason %}

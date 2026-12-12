@@ -69,6 +69,8 @@ CONTEXT: dict[str, Any] = {
     "follow_up": "A made-up follow-up.",
     "player_code": "P-MADE",
     "upload_blocked": False,
+    "dispute_until": date(2026, 12, 2),
+    "upheld": True,
     # The notice digest (#37): one section of each kind.
     "any_player": True,
     "any_organizer": True,
@@ -83,11 +85,14 @@ CONTEXT: dict[str, Any] = {
                     "url": _URL,
                     "ends_on": date(2026, 11, 30),
                     "as_organizer": True,
+                    "dispute_until": date(2026, 12, 2),
+                    "upheld": True,
                 }
             ],
         }
         for kind in (
             "match_voided",
+            "match_void_disputed",
             "match_disputed",
             "match_held",
             "match_confirmation_requested",
@@ -150,7 +155,8 @@ def test_every_email_is_found() -> None:
     assert "matches/email/recorded_notice" in prefixes
     assert "matches/email/void_notice" in prefixes
     assert "matches/email/notice_digest" in prefixes
-    assert len(prefixes) == 19, prefixes
+    assert "matches/email/void_dispute_notice" in prefixes
+    assert len(prefixes) == 20, prefixes
 
 
 @pytest.mark.parametrize("prefix", _email_prefixes())

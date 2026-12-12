@@ -4748,6 +4748,7 @@
           "match_held",
           "match_recorded",
           "match_voided",
+          "match_void_disputed",
           "data_export_ready"
         ],
         "title": "NotificationKind",
@@ -22743,7 +22744,7 @@
     },
     "/api/v1/push/config": {
       "get": {
-        "description": "Whether push notifications are on, and the key to subscribe with.\n\nPass `public_key` as the `applicationServerKey` to\n`PushManager.subscribe()` with `userVisibleOnly: true`, then send the\nsubscription to `register_push_subscription`.\n\nEach push is a JSON object encrypted for the device (RFC 8291,\n`aes128gcm`) with two fields and nothing else, so a locked screen\nnever shows a name, a score, or another person's text:\n\n- `kind`: `match_confirmation_requested`, `match_disputed`,\n  `match_held`, `match_recorded`, `match_voided`, or\n  `data_export_ready` when the\n  push is about one notification, or `notifications` when it groups\n  several (one push per device per event, however many matches).\n- `url`: the app path to open: `/matches/{OPEN Code}` for a match\n  kind, or `/notifications` for `data_export_ready` and for a\n  grouped push.\n\nShow fixed wording for the kind. A push expires after a day, and a\nlater push with the same `Topic` replaces one not yet delivered.",
+        "description": "Whether push notifications are on, and the key to subscribe with.\n\nPass `public_key` as the `applicationServerKey` to\n`PushManager.subscribe()` with `userVisibleOnly: true`, then send the\nsubscription to `register_push_subscription`.\n\nEach push is a JSON object encrypted for the device (RFC 8291,\n`aes128gcm`) with two fields and nothing else, so a locked screen\nnever shows a name, a score, or another person's text:\n\n- `kind`: `match_confirmation_requested`, `match_disputed`,\n  `match_held`, `match_recorded`, `match_voided`,\n  `match_void_disputed`, or `data_export_ready` when the\n  push is about one notification, or `notifications` when it groups\n  several (one push per device per event, however many matches).\n- `url`: the app path to open: `/matches/{OPEN Code}` for a match\n  kind, or `/notifications` for `data_export_ready` and for a\n  grouped push.\n\nShow fixed wording for the kind. A push expires after a day, and a\nlater push with the same `Topic` replaces one not yet delivered.",
         "operationId": "get_push_config",
         "parameters": [],
         "responses": {

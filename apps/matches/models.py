@@ -813,7 +813,7 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
         on_delete=models.PROTECT,
         related_name="corrected_by",
         error_messages=_MATCH_MESSAGES,
-        help_text="The voided match this match corrects, set only by edit_match()",
+        help_text="The voided match this match corrects, set only by the workflow",
     )
     submission_batch = models.ForeignKey(
         SubmissionBatch,
@@ -1803,6 +1803,7 @@ class NoticeKind(models.TextChoices):
     MATCH_HELD = "match_held", "Match held"
     MATCH_RECORDED = "match_recorded", "Match recorded"
     MATCH_VOIDED = "match_voided", "Match voided"
+    MATCH_VOID_DISPUTED = "match_void_disputed", "Match void disputed"
 
 
 class NoticeDigestEntry(models.Model):

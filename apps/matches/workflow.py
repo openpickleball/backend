@@ -191,6 +191,7 @@ from apps.matches.notices import (
     schedule_dispute_notices,
     schedule_recorded_notice,
     schedule_release_notices,
+    schedule_void_dispute_notices,
     schedule_void_notice,
 )
 from apps.matches.permissions import (
@@ -989,7 +990,8 @@ def dispute_void(match: Match, *, actor: Actor) -> Match:
     players may each dispute it. A player disputes a void once: a repeat,
     also after they withdrew, changes nothing. Each dispute writes one
     ``match.void_dispute`` Audit Event. It takes no reason, as
-    ``dispute_match`` takes none.
+    ``dispute_match`` takes none. The dispute that opens a case queues the
+    void dispute notices (``schedule_void_dispute_notices``) after commit.
 
     Who could settle it does not matter here: with nobody, the dispute
     ends by withdrawal or expiry (ADR 0131).
@@ -1012,6 +1014,9 @@ def dispute_void(match: Match, *, actor: Actor) -> Match:
             raise MatchStateError
         VoidDispute.objects.create(match=locked, player=player)
         _record_void_dispute(locked, AuditAction.MATCH_VOID_DISPUTE, actor=actor)
+        if all(row.outcome for row in rows):
+            # It opens the case; a player who joins an open one tells nobody.
+            schedule_void_dispute_notices(locked)
         return locked
 
 
@@ -1427,8 +1432,9 @@ def uphold_void(match: Match, *, actor: Actor, reason: str) -> Match:
     For an actor ``settles_void_dispute`` allows (``MatchActionDenied``
     otherwise), with a reason (``ReasonRequired``), while a dispute of the
     void is open (``MatchStateError``). Every open dispute closes as
-    upheld, with one ``match.void_dispute_outcome`` Audit Event. No signal:
-    nothing that counts changes. The lock order and the second check are
+    upheld, with one ``match.void_dispute_outcome`` Audit Event, and its
+    players get the void notice again after commit, which says so. No
+    signal: nothing that counts changes. The lock order and the second check are
     ``resolve_dispute``'s, with the dispute rows last. Call it in its own
     transaction.
     """
@@ -1465,6 +1471,7 @@ def uphold_void(match: Match, *, actor: Actor, reason: str) -> Match:
             outcome=VoidDisputeOutcome.UPHELD,
             reason=reason,
         )
+        schedule_void_notice(locked, player_ids={row.player_id for row in rows})
         return locked
 
 

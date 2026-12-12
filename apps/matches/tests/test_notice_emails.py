@@ -232,7 +232,7 @@ def test_template_files_are_clean() -> None:
 
     # The dispute, hold, recorded match (#208), and void (#566) notices,
     # three files each.
-    assert len(files) == 12
+    assert len(files) == 15
     for path in files:
         assert_clean_template(path)
 

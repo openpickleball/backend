@@ -1,6 +1,6 @@
 """The match emails: the confirmation request (issue #36), the dispute
 and hold notices (#272), the recorded match notice (#208), the void
-notice (#566), and the notice digest (#37).
+notice (#566), the void dispute notice (#586), and the notice digest (#37).
 
 They render only. ``apps.matches.notices`` stores each notice for the
 digest, and the digest task (``apps.matches.digest``) renders one email
@@ -12,14 +12,26 @@ the notice digest.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 
 from apps.emails.rendering import render_email
-from apps.matches.models import Match, MatchStatus, MatchType, Team
+from apps.matches.models import (
+    Match,
+    MatchStatus,
+    MatchType,
+    Team,
+    VoidDispute,
+    VoidDisputeOutcome,
+)
+from apps.matches.permissions import (
+    organizer_voided_at,
+    participant_player,
+    void_disputable_until,
+)
 from apps.players.models import Player
 
 if TYPE_CHECKING:
@@ -30,12 +42,14 @@ DISPUTE_NOTICE = "matches/email/dispute_notice"
 HOLD_NOTICE = "matches/email/hold_notice"
 RECORDED_NOTICE = "matches/email/recorded_notice"
 VOID_NOTICE = "matches/email/void_notice"
+VOID_DISPUTE_NOTICE = "matches/email/void_dispute_notice"
 NOTICE_DIGEST = "matches/email/notice_digest"
 
 # The digest's sections, in the order the email lists them: the kinds of
 # apps.matches.models.NoticeKind.
 DIGEST_SECTION_ORDER = (
     "match_voided",
+    "match_void_disputed",
     "match_disputed",
     "match_held",
     "match_confirmation_requested",
@@ -266,8 +280,11 @@ def render_void_notice(
     ``team`` is the recipient's team in the match, whose scores come
     first. The email lists the match's OPEN Code, date, scores, and a link
     to it (``match_url``), says it no longer counts, and tells the player
-    how to raise a wrong void: with the organizer, or by reporting the
-    organizer to OPEN. It names no player, location, submitter, Event,
+    how to raise a wrong void: by disputing it until the date shown, when
+    they can (#586), else with the organizer, or by reporting the
+    organizer to OPEN. It says so when the organizer reviewed a dispute and
+    kept the void. All of it is read from the stored match, so the same
+    notice is right whenever it is sent. It names no player, location, submitter, Event,
     Club, or Organizer, and never quotes the Organizer's reason.
 
     Refuses, with fixed text that names no address or code: an inactive
@@ -287,8 +304,71 @@ def render_void_notice(
         "played_on": match.played_on,
         "scores": scores,
         "url": match_url(match),
+        **_void_context(account, match),
     }
     return render_email(VOID_NOTICE, account.email, context)
+
+
+def _void_context(account: "_User", match: Match) -> dict[str, object]:
+    """What a void notice says about disputing the void of ``match`` (#586).
+
+    ``dispute_until`` is the last day ``account`` can dispute it, by
+    ``dispute_void``'s rules, else None. ``upheld`` is true once the
+    Organizer reviewed a dispute and kept the void."""
+    rows = list(
+        VoidDispute.objects.filter(match_id=match.pk).values_list(
+            "player_id", "outcome"
+        )
+    )
+    upheld = any(outcome == VoidDisputeOutcome.UPHELD for _, outcome in rows)
+    context: dict[str, object] = {"dispute_until": None, "upheld": upheld}
+    if any(outcome not in ("", VoidDisputeOutcome.WITHDRAWN) for _, outcome in rows):
+        return context
+    player = participant_player(account, match)
+    if player is None or any(player_id == player.pk for player_id, _ in rows):
+        return context
+    voided_at = organizer_voided_at(match)
+    if voided_at is not None:
+        until = void_disputable_until(voided_at)
+        if datetime.now(UTC).date() <= until:
+            context["dispute_until"] = until
+    return context
+
+
+def render_void_dispute_notice(
+    account: "_User", match: Match, *, team: str | None, ends_on: date
+) -> EmailMultiAlternatives:
+    """Tell ``account`` that a player disputed the Organizer's void of
+    ``match`` (#586, ADR 0131).
+
+    As ``render_dispute_notice``: ``team`` is None for a member of the
+    Event's Organizer who may settle it. ``ends_on`` is the date the
+    dispute ends on its own; the void then stands. It names no player,
+    location, Event, Club, or Organizer, never says who disputed, and
+    quotes no reason.
+
+    Refuses, with fixed text: an inactive Account, a match with no open
+    dispute of its void, and a match with no games.
+    """
+    if not account.is_active:
+        raise ValueError("A void dispute notice needs an active account.")
+    if (
+        match.status != MatchStatus.VOIDED
+        or not VoidDispute.objects.filter(match_id=match.pk, outcome="").exists()
+    ):
+        raise ValueError("A void dispute notice needs a void with an open dispute.")
+    scores = _scores(match, team)
+    if not scores:
+        raise ValueError("A void dispute notice needs a match with games.")
+    context: dict[str, object] = {
+        "code": str(match.public_code),
+        "played_on": match.played_on,
+        "scores": scores,
+        "url": match_url(match),
+        "ends_on": ends_on,
+        "as_organizer": team is None,
+    }
+    return render_email(VOID_DISPUTE_NOTICE, account.email, context)
 
 
 @dataclass(frozen=True)
@@ -314,8 +394,8 @@ def render_notice_digest(
     matches, in the order to list them. Each section has one fixed
     paragraph drawn from its notice's own email, then each match's OPEN
     Code, date, scores (the recipient's team first, or team A first for
-    an Organizer member), the date a dispute or hold ends on its own,
-    and ``match_url``. It names no player, location, submitter, Event,
+    an Organizer member), the date a dispute or hold ends on its own, the
+    last day to dispute a void (#586), and ``match_url``. It names no player, location, submitter, Event,
     Club, or Organizer, and quotes no text another person wrote.
 
     Refuses, with fixed text: an inactive Account, no matches, an unknown
@@ -345,6 +425,11 @@ def render_notice_digest(
                     "url": match_url(line.match),
                     "ends_on": line.ends_on,
                     "as_organizer": line.team is None,
+                    **(
+                        _void_context(account, line.match)
+                        if kind == "match_voided"
+                        else {}
+                    ),
                 }
             )
         if lines:
