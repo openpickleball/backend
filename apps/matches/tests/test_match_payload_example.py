@@ -28,10 +28,13 @@ from apps.clubs.tests.factories import (
 from apps.matches.models import Match, MatchStatus
 from apps.matches.submission_format import MatchSubmissionIn, SubmittedMatchOut
 from apps.matches.tests.factories import direct_application
+from apps.partners.approval import set_scope_set
 from apps.partners.models import PartnerApplication
+from apps.partners.scopes import ScopeSet
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
     approved_application,
+    reviewer,
 )
 from apps.platform_links.services import confirm_link, create_link
 from apps.players.models import Player
@@ -41,6 +44,7 @@ DOC = settings.BASE_DIR / "docs" / "partners" / "match-payload.md"
 HEADING = "### A worked example"
 MATCHES = "/api/v1/partner/matches"
 PLATFORM_ID = "made-up-organizer-7743"
+CLIENT_SECRET = "made-up-secret-561"
 
 
 def _examples() -> list[dict[str, Any]]:
@@ -59,7 +63,7 @@ def _with_real_codes(body: dict[str, Any]) -> tuple[dict[str, Any], list[Player]
     return {**body, "team_a": team_a, "team_b": team_b}, players
 
 
-def _post(application: PartnerApplication, path: str, body: dict[str, Any]) -> Any:
+def _token(application: PartnerApplication) -> str:
     raw = secrets.token_urlsafe(32)
     token = get_access_token_model()(
         application=application,
@@ -68,12 +72,21 @@ def _post(application: PartnerApplication, path: str, body: dict[str, Any]) -> A
     )
     set_token_value(token, raw)
     token.save()
-    return Client().post(
+    return raw
+
+
+def _send(raw: str, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    return Client().generic(
+        method,
         path,
-        body,
+        "" if body is None else json.dumps(body),
         content_type="application/json",
         headers={"Authorization": f"Bearer {raw}"},
     )
+
+
+def _post(application: PartnerApplication, path: str, body: dict[str, Any]) -> Any:
+    return _send(_token(application), "POST", path, body)
 
 
 def test_the_request_is_a_direct_match_in_the_open_format() -> None:
@@ -212,3 +225,53 @@ def test_the_same_request_again_names_the_external_id() -> None:
         "duplicate_match",
         [("external_id", "duplicate_external_id")],
     )
+
+
+@pytest.mark.django_db
+def test_a_narrowed_scope_set_ends_every_match_request_as_documented() -> None:
+    """A token issued before the narrowing loses the reads too."""
+    request, _answer = _examples()
+    body, _players = _with_real_codes(request)
+    application = direct_application(
+        client_secret=CLIENT_SECRET, requested_scope_set=ScopeSet.SUBMITTER
+    )
+    raw = _token(application)
+    path = f"{MATCHES}/{_send(raw, 'POST', MATCHES, body).json()['code']}"
+    correction = {
+        "played_on": body["played_on"],
+        "format": body["format"],
+        "games": [{"team_a": 11, "team_b": 1}],
+    }
+    assert _send(raw, "GET", path).status_code == 200
+
+    set_scope_set(
+        application,
+        actor=reviewer(),
+        scope_set=ScopeSet.READ_ONLY,
+        reason="Made-up narrowing reason.",
+    )
+
+    for method, url, sent in (
+        ("GET", path, None),
+        ("GET", MATCHES, None),
+        ("POST", MATCHES, {**body, "external_id": "made-up-after-narrowing"}),
+        ("PATCH", path, correction),
+        ("DELETE", path, None),
+    ):
+        response = _send(raw, method, url, sent)
+        assert _refusal(response) == (403, "insufficient_scope", []), (method, url)
+    for scope in ("matches:read", "matches:write"):
+        response = Client().post(
+            "/oauth/token/",
+            {
+                "grant_type": "client_credentials",
+                "client_id": application.client_id,
+                "client_secret": CLIENT_SECRET,
+                "scope": scope,
+            },
+        )
+        assert (response.status_code, response.json()["error"]) == (
+            400,
+            "invalid_scope",
+        )
+    assert Match.objects.get().status == MatchStatus.PENDING

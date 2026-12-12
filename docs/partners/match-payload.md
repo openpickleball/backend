@@ -73,7 +73,13 @@ The API has no read that shows the approval. To see whether your application has
 
 The approval ends when a moderator withdraws it, or narrows your application's Scope Set so that it no longer holds `matches:write`. Widening the Scope Set later does not bring it back: two moderators must approve it again.
 
-If a moderator withdraws this approval, new matches with no Event get 403 `forbidden`, and corrections and voids of the earlier ones get 404. You can still read them. If your application is suspended or revoked, its tokens stop working, so every request gets 401. Either way, matches already recorded stay, pending ones included.
+If a moderator withdraws this approval, new matches with no Event get 403 `forbidden`, and corrections and voids of the earlier ones get 404. You can still read them.
+
+If a moderator narrows your Scope Set, you lose more than this approval. The only narrower set today, `read_only`, holds no match scope. A token you already have then gets 403 `insufficient_scope` on every match request: reads, new matches (with or without an Event), corrections, and voids. Asking `/oauth/token/` for a new token with a match scope gets 400 `invalid_scope`.
+
+If your application is suspended or revoked, its tokens stop working, so every request gets 401.
+
+In every case, matches already recorded stay, pending ones included.
 
 ### A worked example
 
@@ -152,13 +158,13 @@ If you see one of these on a match for an Event, check first that you sent `even
 ### How OPEN treats these matches
 
 - **Pending.** Every match with no Event is recorded `pending`. It counts toward ratings once at least one player on each team confirms it in OPEN. Your application cannot confirm it. A pending match that no one confirms can expire and be voided, like any pending match.
-- **Telling the players.** OPEN sends the players no confirmation request and no notice that you recorded the match. Ask them in your own app to open OPEN and confirm it. OPEN does tell them when the match is held as a possible duplicate.
+- **Telling the players.** OPEN sends the players no confirmation request and no notice that you recorded the match. Ask them in your own app to open OPEN and confirm it. OPEN does tell them when the match is held as a possible duplicate, and when a player disputes it, it tells the players of the other team.
 - **No Club.** A `club` gets 403 `forbidden`.
 - **Players.** Name each player by OPEN Code, or by your `platform_player_id` for a player who linked through Log in with OPEN (see "Player references").
 - **Duplicates.** An exact duplicate of a stored match is a 409, as for any match. A match with no Event never confirms a pending match the players reported themselves: it is refused as a duplicate match. A near duplicate is recorded and held for review, as for any match.
 - **Disputes.** A player may dispute it. Only the players settle a dispute on it: they withdraw it, or it expires. While it is disputed, your correction or void gets 409 `conflict`.
 - **Reads.** The reads show it with `event` null and your `match_type`. You can still read it after a moderator withdraws your approval to submit directly.
-- **Changes.** You can correct or void it only while your application is still approved to submit directly. Otherwise both get 404. A correction keeps its `match_type` and is `pending` again.
+- **Changes.** You can correct or void it only while your application is still approved to submit directly. After a moderator withdraws the approval, both get 404. For a narrowed Scope Set, a suspension, or a revocation, see "Approval to submit directly". A correction keeps its `match_type` and is `pending` again.
 
 ### Who sees your application's name
 

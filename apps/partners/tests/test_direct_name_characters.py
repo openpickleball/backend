@@ -114,6 +114,8 @@ def test_an_approval_in_force_stays_in_force() -> None:
     line = str(model_admin.direct_check(application))
     assert "Would not be approved today" in line
     assert DIRECT_NAME_CHARACTERS in line
+    # The name is read-only until this complete approval is withdrawn too.
+    assert "Withdraw any direct submission approval, pending or complete" in line
 
 
 def test_registration_still_takes_such_a_name() -> None:

@@ -281,7 +281,7 @@ DIRECT_NO_NAME = "Give the application a name first: it is shown on its direct m
 DIRECT_NAME_CHARACTERS = (
     "The application's name has an invisible, text direction, or line break "
     "character, and players see the name on its direct matches. Withdraw any "
-    "pending first direct submission approval, then edit the name."
+    "direct submission approval, pending or complete, then edit the name."
 )
 DIRECT_SAME_MODERATOR = (
     "Direct submission needs a second approval from a different moderator."
