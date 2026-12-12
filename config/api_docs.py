@@ -114,9 +114,9 @@ API_TAGS: list[dict[str, str]] = [
         "name": "log in with open",
         "description": (
             "Log in with OPEN. GET /api/v1/me, GET /api/v1/me/eligibility, and "
-            "PUT /api/v1/me/platform-link take PartnerAuth and are part of the partner contract; the link "
-            "request and linked app operations serve the OPEN app's consent "
-            "and settings screens and are not."
+            "PUT /api/v1/me/platform-link take PartnerAuth and are part of the "
+            "partner contract; the link request and linked app operations "
+            "serve the OPEN app's consent and settings screens and are not."
         ),
     },
     {

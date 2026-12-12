@@ -7,6 +7,7 @@
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: another Account gets a player's doubles category ratings, and their history rows, only while `gender_division_visibility` shows it the division, and a player aged 13 to 17 cannot widen `gender_division_visibility`)
 - Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: `view_as=signed_in` on the profile shows a player their own profile as another signed-in Account sees it)
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: the doubles category values `gender_division_visibility` covers are category stats, not official OPEN ratings)
+- Amended by: [ADR 0132](0132-a-players-age-and-what-partners-see.md) (#563: the profile also shows the age, so the "never the age" rule here no longer holds; `50+` is the only age group; a partner reads the age and gender division of a player who allowed it)
 
 This answers issue #404.
 

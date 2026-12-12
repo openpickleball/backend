@@ -15,6 +15,7 @@
 - Amended by: [ADR 0107](0107-profile-pictures-behind-a-setting.md) (#169: a player's profile picture is an identifying personal data field, shown to signed-in Accounts behind `picture_visibility`, never to partners, and never uploaded before 18)
 - Amended by: [ADR 0119](0119-no-derived-legal-name.md) (no legal name, stored or derived: the first and last name serve identity checks and Organizer verification, and only the player and the audited reveal see them)
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: players aged 13 to 17 are shared with partners like adults, outside their privacy settings; a Player under 13 or with a removed birth year and month still is not)
+- Amended by: [ADR 0132](0132-a-players-age-and-what-partners-see.md) (#563: a profile shows signed-in Accounts the age of a player 18 or over and the one age group, `50+`, behind `age_group_visibility`; a partner reads the age and gender division of a player, aged 13 to 17 included, only with that player's own Log in with OPEN token holding `eligibility:read`)
 
 ## Context
 

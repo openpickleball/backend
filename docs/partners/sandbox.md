@@ -42,6 +42,8 @@ The credentials and platform player IDs are fixed. OPEN Codes are random, so the
 
 `sandbox-player-9` is a made-up player aged 15. Partners see a player aged 13 to 17 like an adult: the OPEN Code, the ratings, and your own platform player ID. To see `found: false` in a ratings lookup, send a platform player ID that no player is linked to, such as `sandbox-player-unlinked`.
 
+The sandbox has no player sign-in, so it cannot show Log in with OPEN or the operations that need a player's token: `GET /api/v1/me`, `GET /api/v1/me/eligibility` (the player's age and gender division), and `PUT /api/v1/me/platform-link`.
+
 A ratings lookup by platform player ID also needs the Organizer's OPEN Code, for example `/api/v1/partner/ratings?organizer=<Organizer code>&platform_player_id=sandbox-player-1`. Without `organizer` it answers 422.
 
 The data also holds Event matches your application already submitted (external IDs starting `sandbox-seed-`), one of them disputed and one voided. That prefix is reserved for the seed: do not give your own matches external IDs that start with `sandbox-seed-`, or the check below will not count them.
