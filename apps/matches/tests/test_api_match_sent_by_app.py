@@ -474,13 +474,14 @@ def test_loading_reads_the_apps_name_and_no_other_column(
     assert "client_secret" not in sql
 
 
-# Query counts measured on main before the field was added (#561).
+# Query counts measured on main before the field was added (#561), and the one
+# query that has since loaded every page's void disputes (#586).
 MAIN_QUERIES = {
-    "/api/v1/me/matches": 11,
-    "/api/v1/me/matches/awaiting-confirmation": 10,
-    "/api/v1/me/matches/disputes": 10,
+    "/api/v1/me/matches": 12,
+    "/api/v1/me/matches/awaiting-confirmation": 11,
+    "/api/v1/me/matches/disputes": 11,
 }
-MAIN_HISTORY_QUERIES = 10
+MAIN_HISTORY_QUERIES = 11
 
 
 def _mixed(app: PartnerApplication, event: Event, viewer: Player, sets: int) -> None:

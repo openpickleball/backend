@@ -21,8 +21,16 @@ from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organizer
 from apps.events.models import Event
-from apps.matches.models import Match, MatchStatus, VoidDispute
-from apps.matches.tests.factories import void_for_test
+from apps.matches.models import (
+    Match,
+    MatchFormat,
+    MatchStatus,
+    MatchType,
+    SubmissionBatch,
+    VoidDispute,
+)
+from apps.matches.tests.conftest import WORKFLOW_PLAYED_ON
+from apps.matches.tests.factories import direct_application, void_for_test
 from apps.matches.tests.test_organizer_event_matches import signed_in
 from apps.matches.tests.void_dispute_builders import (
     REASON,
@@ -33,7 +41,14 @@ from apps.matches.tests.void_dispute_builders import (
     organizer_void,
     unverify,
 )
-from apps.matches.workflow import dispute_void, expire_disputes_and_holds
+from apps.matches.workflow import (
+    dispute_void,
+    edit_match,
+    expire_disputes_and_holds,
+    void_match,
+    void_submission_batch,
+)
+from apps.partners.tests.factories import approved_application
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 from config.api import api
@@ -170,6 +185,49 @@ def test_a_void_that_is_not_the_organizers_own_cannot_be_disputed(
     assert confirmed.status_code == response.status_code == 409
     assert response.json()["code"] == "conflict"
     assert _read(players[0].account, match)["void_dispute"] is None
+
+
+@pytest.mark.parametrize("how", ["app_void", "app_correction", "bulk_void"])
+def test_a_voided_direct_match_has_no_void_to_dispute(
+    how: str, players: list[Player], member: User, moderator: User
+) -> None:
+    """A direct match has no Event, so no Organizer voided it (ADR 0128)."""
+    app = direct_application(name="Made-up Ladder")
+    batch = SubmissionBatch.objects.create(submitted_by_application=app)
+    match = event_match(
+        None,  # type: ignore[arg-type]
+        players,
+        None,  # type: ignore[arg-type]
+        submitted_by_application=app,
+        match_type=MatchType.LEAGUE,
+        submission_batch=batch if how == "bulk_void" else None,
+    )
+    if how == "app_void":
+        void_match(match, actor=app)
+    elif how == "app_correction":
+        edit_match(
+            match,
+            actor=app,
+            format=MatchFormat.DOUBLES,
+            team_a=players[:2],
+            team_b=players[2:],
+            games=((11, 1), (11, 2)),
+            played_on=WORKFLOW_PLAYED_ON,
+        )
+    else:
+        void_submission_batch(batch, actor=moderator, reason=REASON)
+    player = signed_in(players[0].account)
+
+    seen = _read(players[0].account, match)
+    refused = _post(player, match.public_code)
+
+    assert seen["status"] == "voided"
+    assert seen["sent_by_app"] == {"name": "Made-up Ladder"}
+    assert seen["void_dispute"] is None
+    assert (refused.status_code, refused.json()["code"]) == (409, "conflict")
+    assert _post(signed_in(member), match.public_code).status_code == 404
+    assert not VoidDispute.objects.exists()
+    assert _codes(players[0].account, MINE) == []
 
 
 def test_the_window_closes_after_thirty_days(
@@ -487,6 +545,36 @@ def test_the_lists_hold_open_void_disputes_only(
 
     assert _codes(players[0].account, MINE) == []
     assert _codes(member, ORGANIZER) == []
+
+
+@pytest.mark.parametrize("step", ["withdraw", "upheld", "restored", "correction"])
+def test_an_event_match_an_app_sent_shows_no_app_while_its_void_is_disputed(
+    step: str, event: Event, players: list[Player], member: User
+) -> None:
+    """``sent_by_app`` is for direct matches only (#561)."""
+    match = event_match(
+        event,
+        players,
+        None,  # type: ignore[arg-type]
+        submitted_by_application=approved_application(organizer=event.organizer),
+    )
+    organizer_void(match, member)
+    player, settler = signed_in(players[0].account), signed_in(member)
+
+    opened = _post(player, match.public_code)
+    [mine] = player.get(MINE).json()["items"]
+    [organizers] = settler.get(ORGANIZER).json()["items"]
+    if step == "withdraw":
+        ended = _post(player, match.public_code, "withdraw")
+    elif step == "correction":
+        ended = _post(settler, match.public_code, step, _correction(players))
+    else:
+        ended = _resolve(settler, match, step)
+
+    assert (opened.status_code, ended.status_code) == (200, 200)
+    for shown in (opened.json(), mine, organizers, ended.json()):
+        assert shown["event"]["code"] == event.public_code
+        assert shown["sent_by_app"] is None
 
 
 def test_the_organizer_list_leaves_out_what_the_member_cannot_settle(
