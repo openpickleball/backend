@@ -137,6 +137,10 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   a direct match, with or without a Club (#555). A legacy club-only
   match, and an Event match whose Organizer is not verified, have no
   level: nobody vouches for them.
+- ``settles_void_dispute``: who settles the players' dispute of a void the
+  Event's Organizer made itself (#586, ADR 0131): ``settles_dispute``'s
+  rule, for a member only. ``organizer_voided_at`` says which void that
+  is, and ``void_disputable_until`` until when it may be disputed.
 - ``is_moderator``: an active Account with the ``matches.moderate_match``
   permission. A moderator's only match actions are the bulk void
   (``void_submission_batch``, ``void_submitter_matches``) and the bulk
@@ -838,8 +842,10 @@ def _dispute_settled(match_pk: int) -> bool:
     nothing once its dispute ends: a ``dispute.outcome`` event (the
     dispute was resolved), or a ``match.edit`` event whose ``before``
     status is disputed (a correction ended it, the Organizer's or a
-    player's). Each is written in the transaction that settled the
-    dispute. A withdrawn dispute writes neither, so it does not count.
+    player's), or a ``match.void_dispute_outcome`` event (a member settled
+    the players' dispute of a void, #586). Each is written in the
+    transaction that settled the dispute. A withdrawn or expired dispute
+    writes none of them, so it does not count.
     """
     return (
         AuditEvent.objects.filter(
@@ -848,7 +854,12 @@ def _dispute_settled(match_pk: int) -> bool:
             target_object_id__in=[str(pk) for pk in _correction_chain(match_pk)],
         )
         .filter(
-            Q(action=AuditAction.DISPUTE_OUTCOME)
+            Q(
+                action__in=(
+                    AuditAction.DISPUTE_OUTCOME,
+                    AuditAction.MATCH_VOID_DISPUTE_OUTCOME,
+                )
+            )
             | Q(
                 action=AuditAction.MATCH_EDIT,
                 before__status=MatchStatus.DISPUTED.value,
@@ -901,6 +912,24 @@ def settles_dispute(
         # An application: it has no Player.
         return True
     return not _plays_in(account.pk, match.pk, new_player_ids)
+
+
+def settles_void_dispute(
+    actor: Actor, match: Match, *, new_player_ids: Collection[int] = ()
+) -> bool:
+    """True when ``actor`` may settle the players' dispute of the Event's
+    Organizer's void of ``match`` (#586, ADR 0131).
+
+    ``settles_dispute``'s rule, for a member only, never an application: a
+    member of the Event's verified Organizer out of its trial, with MFA and
+    no New Member Hold, not for a trial match, and with no Player in the
+    match's correction chain or among ``new_player_ids``. The member who
+    voided the match may settle it. The change window does not apply.
+    Whether a dispute is open is not checked here.
+    """
+    return _account(actor) is not None and settles_dispute(
+        actor, match, new_player_ids=new_player_ids
+    )
 
 
 def _self_reported_q() -> Q:
@@ -981,6 +1010,50 @@ ORGANIZER_VOID_RULE = "organizer_void"
 # How long after an Event's end date its Organizer may still add, correct,
 # or void its matches (#566). After that, changes go through disputes.
 ORGANIZER_CHANGE_WINDOW_DAYS = 30
+
+
+# How long after an Organizer's own void a player of the match may dispute
+# it (#586, ADR 0131), counted from the void's Audit Event by UTC date.
+VOID_DISPUTE_WINDOW_DAYS = 30
+
+
+def void_disputable_until(voided_at: datetime) -> date:
+    """The last UTC day a void made at ``voided_at`` may be disputed (#586)."""
+    return voided_at.astimezone(UTC).date() + timedelta(days=VOID_DISPUTE_WINDOW_DAYS)
+
+
+def organizer_void_events() -> QuerySet[AuditEvent]:
+    """The ``match.void`` events of Organizers' own voids
+    (``ORGANIZER_VOID_RULE``), the only voids players may dispute (#586)."""
+    return AuditEvent.objects.filter(
+        target_content_type__app_label=Match._meta.app_label,
+        target_content_type__model=Match._meta.model_name,
+        action=AuditAction.MATCH_VOID,
+        after__rule=ORGANIZER_VOID_RULE,
+    )
+
+
+def organizer_voided_at(match: Match) -> datetime | None:
+    """When the Event's Organizer voided the stored ``match``, if that void
+    is one its players may dispute, else None (#586, ADR 0131).
+
+    The match is voided, no match corrects it, and its ``match.void`` event
+    names the Organizer's own void. Anything else (a partner's void, a
+    moderator's bulk void, an expiry, a settled dispute, a corrected match,
+    and any void from before the rule was stored) gives None. The window is
+    not checked here (``void_disputable_until``). Read by id.
+    """
+    if not Match.objects.filter(
+        pk=match.pk, status=MatchStatus.VOIDED, corrected_by__isnull=True
+    ).exists():
+        return None
+    voided_at: datetime | None = (
+        organizer_void_events()
+        .filter(target_object_id=str(match.pk))
+        .values_list("created_at", flat=True)
+        .first()
+    )
+    return voided_at
 
 
 def window_closed_after(end_date: date, today: date | None = None) -> bool:
