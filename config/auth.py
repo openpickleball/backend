@@ -233,6 +233,10 @@ class SessionTokenAuth(XSessionTokenAuth):
 
     openapi_in: str = "header"
     openapi_name: str = "X-Session-Token"
+    openapi_description: str = (
+        "OPEN app only. The session token of the OPEN app's app client, from a "
+        "login at /_allauth/app/v1/. Partners use PartnerAuth."
+    )
 
     def __init__(self, *, hold_for_agreements: bool = True) -> None:
         super().__init__()
@@ -274,6 +278,11 @@ class SessionAuth(NinjaSessionAuth):
     OpenAPI security scheme's name. ``hold_for_agreements=False`` skips
     the agreements check only (``account_auth_unheld``).
     """
+
+    openapi_description: str = (
+        "OPEN app only. The session cookie of the OPEN app's browser client, "
+        "from a login at /_allauth/browser/v1/. Partners use PartnerAuth."
+    )
 
     def __init__(self, *, hold_for_agreements: bool = True) -> None:
         super().__init__()

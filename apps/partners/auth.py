@@ -193,13 +193,22 @@ class PartnerAuth(HttpOAuth2):
 
     The OpenAPI security scheme is named ``PartnerAuth`` (HTTP bearer), and
     each operation's security requirement lists its scopes
-    (``config.api``).
+    (``config.api``). It stays ``http`` bearer rather than ``oauth2``
+    flows: oasdiff reports a scheme type change as breaking for the
+    partner contract (ADR 0129), so the description says how to get a
+    token instead.
     """
 
     openapi_description = (
-        "An OAuth 2.0 access token from /oauth/token/, issued to an approved "
-        "Partner Application, sent as `Authorization: Bearer <token>`. Each "
-        "operation lists the scopes its token must hold."
+        "An OAuth 2.0 access token issued to an approved Partner Application, "
+        "sent as `Authorization: Bearer <token>`. Get one with POST "
+        "/oauth/token/: the `client_credentials` grant with your client ID, "
+        "client secret, and the `scope` you need, or, for Log in with OPEN, the "
+        "authorization code grant with PKCE from /oauth/authorize/. Each "
+        "operation lists the scopes its token must hold. On the API reference "
+        "page (/api/v1/docs), choose Authorize and paste only the token; the "
+        "page keeps it in memory, never in storage. Step by step: "
+        "https://partner.openpb.org/guides/integration/#2-get-an-access-token"
     )
 
     def __init__(

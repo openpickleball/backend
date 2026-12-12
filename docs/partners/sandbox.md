@@ -56,11 +56,11 @@ curl -s -u open-sandbox-client:<client secret> -d grant_type=client_credentials 
 curl -s -H "Authorization: Bearer <access token>" http://localhost:8000/api/v1/partner/matches
 ```
 
-The interactive API docs are at `http://localhost:8000/api/v1/docs`. The match format is in the match payload documentation (`docs/partners/match-payload.md`).
+The interactive API docs are at `http://localhost:8000/api/v1/docs`. In the sandbox, Try it out sends every method, writes included; on `https://api.openpb.org` it sends only GET requests. The match format is in the match payload documentation (`docs/partners/match-payload.md`).
 
 ## Same behavior as production
 
-The sandbox runs the production code with the production defaults: the same throttles, token lifetime, error codes, and idempotency rules. Only the data and the approval differ: the sandbox application is approved with every scope, with no review.
+The sandbox runs the production code with the production defaults: the same throttles, token lifetime, error codes, and idempotency rules. Three things differ: the data, the approval (the sandbox application is approved with every scope, with no review), and the API reference pages, whose Try it out sends every method in the sandbox and only GET requests on production.
 
 Emails print to the worker's log (`docker compose logs worker`).
 

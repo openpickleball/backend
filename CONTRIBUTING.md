@@ -142,7 +142,8 @@ uv run python scripts/audit_dependencies.py
 
 ## API schema
 
-- `openapi/openapi.json` is the API's OpenAPI document. A command generates it. Never edit it by hand.
+- `openapi/openapi.json` is the API's OpenAPI document. A command generates it. Never edit it by hand. Its `servers` always names production, `https://api.openpb.org`, whatever `BACKEND_URL` you export with; the served document names `BACKEND_URL` (ADR 0129).
+- The docs page's description, tags, contact, and license are in `config/api_docs.py`. A new tag needs an entry in `API_TAGS`, with a one-line description, ending with `APP_ONLY` when only the OPEN app uses it.
 - Regenerate it whenever you change an operation, a schema, or the API's title, version, or description, and commit it with the change:
 
 ```bash

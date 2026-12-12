@@ -55,7 +55,14 @@ PERMISSIONS_POLICY_FEATURES = (
 
 # The admin's login page at the made-up private path both drives set (#101).
 ADMIN_LOGIN = f"/{PRODUCTION_LIKE['ADMIN_URL']}login/"
-PAGES = ("/api/v1/health/live", ADMIN_LOGIN, "/_allauth/openapi.html")
+PAGES = (
+    "/api/v1/health/live",
+    ADMIN_LOGIN,
+    "/_allauth/openapi.html",
+    # The API reference and its document (#578).
+    "/api/v1/docs",
+    "/api/v1/openapi.json",
+)
 
 # A refused age saves the signup refusal flag in the session.
 AGE_CHECK = "/_allauth/browser/v1/auth/signup/age-check"
