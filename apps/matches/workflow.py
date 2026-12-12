@@ -165,6 +165,8 @@ from apps.matches.models import (
     MatchVouch,
     SubmissionBatch,
     Team,
+    VoidDispute,
+    VoidDisputeOutcome,
     direct_match_q,
 )
 from apps.matches.notices import (
@@ -191,8 +193,10 @@ from apps.matches.permissions import (
     manages_event_matches,
     moderates,
     organizer_change_refusal,
+    organizer_voided_at,
     participant_player,
     settles_dispute,
+    void_disputable_until,
     vouch_level,
 )
 from apps.matches.services import (
@@ -899,6 +903,132 @@ def void_match(
         )
         if as_organizer:
             schedule_void_notice(locked)
+        return locked
+
+
+def _open_void_disputes(locked: Match) -> list[VoidDispute]:
+    """The open dispute rows of a voided match's void, oldest first, locked.
+
+    Call it under the match's lineup and row locks: the rows always come
+    last in the lock order (ADR 0131).
+    """
+    return list(
+        VoidDispute.objects.select_for_update()
+        .filter(match=locked, outcome="")
+        .order_by("pk")
+    )
+
+
+def _close_void_disputes(
+    rows: Iterable[VoidDispute], outcome: VoidDisputeOutcome
+) -> None:
+    """Close locked open rows with ``outcome``."""
+    VoidDispute.objects.filter(pk__in=[row.pk for row in rows], outcome="").update(
+        outcome=outcome, closed_at=timezone.now()
+    )
+
+
+_VOID_DISPUTE_OPEN = "open"
+
+
+def _record_void_dispute(
+    locked: Match,
+    action: AuditAction,
+    *,
+    actor: Actor | None,
+    outcome: VoidDisputeOutcome | None = None,
+    corrected_by: Match | None = None,
+    reason: str = "",
+) -> None:
+    """Write one void dispute Audit Event on the voided match.
+
+    ``before`` and ``after`` hold only ``void_dispute``: ``open``, or how it
+    ended. A settlement that made a match adds its OPEN Code.
+    """
+    after: dict[str, object] = {"void_dispute": outcome or _VOID_DISPUTE_OPEN}
+    if corrected_by is not None:
+        after["corrected_by"] = corrected_by.public_code
+    record_event(
+        action=action,
+        target=locked,
+        before=None if outcome is None else {"void_dispute": _VOID_DISPUTE_OPEN},
+        after=after,
+        reason=reason,
+        **audit_actor(actor),
+    )
+
+
+def dispute_void(match: Match, *, actor: Actor) -> Match:
+    """Record a player's dispute of the Organizer's void of ``match`` (#586).
+
+    Only a participant may (``MatchActionDenied`` otherwise), and only of a
+    void the Event's Organizer made itself that no match corrects
+    (``organizer_voided_at``), until ``VOID_DISPUTE_WINDOW_DAYS`` days after
+    it by UTC date. Anything else gets ``MatchStateError``, and so does
+    every player once a dispute of the void was settled or expired: that
+    answer is final. The match stays voided and no signal is sent. Several
+    players may each dispute it. A player disputes a void once: a repeat,
+    also after they withdrew, changes nothing. Each dispute writes one
+    ``match.void_dispute`` Audit Event. It takes no reason, as
+    ``dispute_match`` takes none.
+
+    Who could settle it does not matter here: with nobody, the dispute
+    ends by withdrawal or expiry (ADR 0131).
+    """
+    _saved(match)
+    player = participant_player(actor, match)
+    if player is None:
+        raise MatchActionDenied
+    with transaction.atomic():
+        locked = _lock(match)
+        voided_at = organizer_voided_at(locked)
+        if voided_at is None:
+            raise MatchStateError
+        rows = list(VoidDispute.objects.filter(match=locked).order_by("pk"))
+        if any(row.outcome not in ("", VoidDisputeOutcome.WITHDRAWN) for row in rows):
+            raise MatchStateError
+        if any(row.player_id == player.pk for row in rows):
+            return locked
+        if timezone.now().astimezone(UTC).date() > void_disputable_until(voided_at):
+            raise MatchStateError
+        VoidDispute.objects.create(match=locked, player=player)
+        _record_void_dispute(locked, AuditAction.MATCH_VOID_DISPUTE, actor=actor)
+        return locked
+
+
+def withdraw_void_dispute(match: Match, *, actor: Actor) -> Match:
+    """A player withdraws their open dispute of the void of ``match`` (#586).
+
+    It closes only their own row, with one ``match.void_dispute_withdraw``
+    Audit Event. The void stands either way, so there is no signal and no
+    notice. A repeat changes nothing. Only a participant may
+    (``MatchActionDenied``); one with no open dispute gets
+    ``MatchStateError``.
+    """
+    _saved(match)
+    player = participant_player(actor, match)
+    if player is None:
+        raise MatchActionDenied
+    with transaction.atomic():
+        locked = _lock(match)
+        row = (
+            VoidDispute.objects.select_for_update()
+            .filter(match=locked, player=player)
+            .first()
+        )
+        if row is None:
+            raise MatchStateError
+        if row.outcome == VoidDisputeOutcome.WITHDRAWN:
+            return locked
+        if row.outcome:
+            raise MatchStateError
+        _close_void_disputes([row], VoidDisputeOutcome.WITHDRAWN)
+        _record_void_dispute(
+            locked,
+            AuditAction.MATCH_VOID_DISPUTE_WITHDRAW,
+            actor=actor,
+            outcome=VoidDisputeOutcome.WITHDRAWN,
+        )
         return locked
 
 
