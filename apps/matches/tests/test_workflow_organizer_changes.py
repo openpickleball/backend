@@ -3,8 +3,8 @@
 ``edit_match`` and ``void_match`` with ``as_organizer=True`` take a
 required reason for a pending, confirmed, or disputed match, and apply
 ``permissions.manages_event_matches`` before anything is read and again
-under the locks. A member may change a match they play in, except a
-disputed one (#596). The other paths are unchanged. Made-up data only.
+under the locks. A member may change a match they play in, except one
+with a dispute, open or settled (#596). The other paths are unchanged. Made-up data only.
 """
 
 from collections.abc import Callable

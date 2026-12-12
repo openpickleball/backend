@@ -125,9 +125,9 @@ True)``, each with a required reason but the add. The three changes apply
 unknown-code 404, an Organizer in its trial or a trial match the 409
 ``organizer_trial``, and a change more than 30 days after the Event's end
 date the 409 ``change_window_closed``. A member may add, correct, and
-void a match they played in, except a disputed one, which is the
-unknown-code 404 for a member who plays in it or whose correction adds
-them (#596). The services check the rule again under the locks.
+void a match they played in, except one with a dispute, open or settled,
+which is the unknown-code 404 for a member who plays in it or whose
+correction adds them (#596). The services check the rule again under the locks.
 The add, the correction, and the void also need a recent two-factor step:
 each calls ``config.auth.require_step_up`` right after
 ``request_account`` and before any lookup, as ``create_results_file``
@@ -1278,8 +1278,11 @@ def create_event_match(
     add a match you played in. The body
     is create_match's; the date must be within the Event's dates. Its
     players get the recorded match notice and can dispute it. The answer
-    is 201 with the new match, or 200 when it repeats a pending match of
-    the Event exactly, which it then confirms. Refusals: 403
+    is 201 with the new match, or 200 when it repeats a pending match
+    exactly (the Event's or a player's own report), which it then
+    confirms. It never confirms a match you played in that was disputed,
+    unless the dispute was withdrawn: that is 409 duplicate_match, and the
+    other team or another member confirms it. Refusals: 403
     reauthentication_required when the session's latest two-factor step
     is older than a few minutes, before any lookup: confirm through
     auth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404
@@ -1333,9 +1336,10 @@ def correct_event_match(
     match's Event, with two-factor authentication, once the organizer's
     trial has ended, for a match not recorded during it, and until 30
     days after the Event's end date (UTC). You may change a match you
-    played in, except a disputed one: settling a dispute on a match you
-    play in, or with a correction that adds you, is for another member,
-    and you get 404 as for an unknown code. A pending, confirmed, or
+    played in, except one that is disputed or whose dispute was settled:
+    that match, and a correction that adds you to it, is for another
+    member, and you get 404 as for an unknown code. A withdrawn dispute
+    does not count. A pending, confirmed, or
     disputed match may be corrected: it is voided and the correction, given as for a new
     match, is returned. The correction is confirmed, or pending when the
     match was pending. A scoring type, game target, win-by, or score cap
@@ -1383,9 +1387,9 @@ def void_event_match(
     match's Event, with two-factor authentication, once the organizer's
     trial has ended, for a match not recorded during it, and until 30
     days after the Event's end date (UTC). You may change a match you
-    played in, except a disputed one: settling a dispute on a match you
-    play in is for another member, and you get 404 as for an unknown
-    code. A pending, confirmed, or disputed match may be voided. The
+    played in, except one that is disputed or whose dispute was settled:
+    that is for another member, and you get 404 as for an unknown code. A
+    withdrawn dispute does not count. A pending, confirmed, or disputed match may be voided. The
     reason is required and is kept in the match's audit log, which cannot
     be erased, so do not name a player in it. Each player whose account
     is active gets the void notice: an email and an in-app notification,

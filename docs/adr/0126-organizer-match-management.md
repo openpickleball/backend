@@ -5,7 +5,7 @@
 - Amends: [ADR 0034](0034-lowest-level-resolution.md) (who may store a free-text reason)
 - Amended by: [ADR 0127](0127-notice-digest-and-daily-email-budget.md) (the void notice waits for the hourly digest)
 - Amended by: issue #585, 2026-12-11 (the CSV upload applies the change window, but neither the trial rule nor the own-player rule; see "Amendment: CSV uploads")
-- Amended by: [ADR 0130](0130-organizer-members-change-matches-they-played-in.md) (issue #596: a member may add, correct, and void a match they played in, except settling a dispute on it)
+- Amended by: [ADR 0130](0130-organizer-members-change-matches-they-played-in.md) (issue #596: a member may add, correct, and void a match they played in, except one with a dispute, open or settled; so a member who plays also stores a reason)
 
 This answers issue #566. The project owner's decisions are in the issue comments of 2026-12-10.
 

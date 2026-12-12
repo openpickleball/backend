@@ -36,13 +36,20 @@ States and transitions:
   correction is always pending, with the corrector's confirmation, and
   the corrector's Account is its submitter (the maintainer's decision on
   #267). Every other edit keeps the old match's submitter (ADR 0013).
+  On the Organizer's route (``as_organizer=True``, #566) a member
+  ``manages_event_matches`` allows corrects a pending, confirmed, or
+  disputed match of its Event, always with a reason.
 - ``void_match`` (#33): an actor ``can_void_match`` allows (the approved
   application that submitted the match while the Event's verified
   Organizer owns or granted it, or a member of that Organizer whose
   Player is not in the match's correction chain) voids a pending or
   confirmed match, with no reason. A disputed match goes through
   ``resolve_dispute`` with outcome voided, under its rules. The partner
-  DELETE calls it.
+  DELETE calls it. On the Organizer's route (``as_organizer=True``, #566)
+  a member ``manages_event_matches`` allows voids a match of its Event,
+  and a reason is required for every status. On that route a member may
+  correct or void a match they play in, except one with a dispute, open
+  or settled (#596, ADR 0130).
 - ``expire_unconfirmed_matches``: with ``MATCH_CONFIRMATION_EXPIRY_DAYS``
   set, voids pending matches older than that.
 - ``expire_disputes_and_holds``: voids a disputed match whose first open
@@ -986,10 +993,11 @@ def edit_match(
     #566) the actor must pass ``permissions.manages_event_matches`` for
     the match and the new players: a member of the Event's verified
     Organizer out of its trial, within the change window, the match not a
-    trial match, and, for a disputed match, not playing in its correction
-    chain or the new teams (ADR 0034's conflict rule; #596). The rule reads
-    the stored status, so a dispute that commits before the row lock
-    refuses a member who plays. Anyone else gets ``MatchActionDenied``. The rule is
+    trial match, and, for a match with a dispute, open or settled, not
+    playing in its correction chain or the new teams (ADR 0034's conflict
+    rule; #596). The rule reads the stored status and the audit log, so a
+    dispute that commits before the row lock refuses a member who plays.
+    Anyone else gets ``MatchActionDenied``. The rule is
     checked first and again under the locks, after the Organizer row's
     share lock, where an Organizer found in its trial also refuses it. A
     pending, confirmed, or disputed match may be corrected, and a reason
