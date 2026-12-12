@@ -24,12 +24,12 @@ then the report rows (``delete_reporter_reports``), so the orders agree
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.db import IntegrityError, transaction
-from django.db.models import CharField, Count, Q
+from django.db.models import CharField, Count, Q, QuerySet
 from django.db.models.functions import Cast
 from django.utils import timezone
 
@@ -289,6 +289,46 @@ class OrganizerReview:
     signal_flags: int
 
 
+def _void_cases(
+    match_ids: QuerySet[Any], *, since: datetime, now: datetime
+) -> tuple[int, int]:
+    """How many void dispute cases opened, and how many ended because every
+    player withdrew, from ``since`` to ``now`` (#586).
+
+    Each player's dispute and withdrawal is its own Audit Event, but the
+    players of one void share one case, as for an ordinary dispute. So the
+    events are followed in the order written, from before ``since``, to see
+    which one opened a case and which one ended it.
+    """
+    opened = withdrawn = 0
+    open_disputes: dict[str, int] = {}
+    for target, action, created_at in (
+        AuditEvent.objects.filter(
+            target_content_type=ContentType.objects.get_for_model(Match),
+            target_object_id__in=match_ids,
+            action__in=(
+                AuditAction.MATCH_VOID_DISPUTE,
+                AuditAction.MATCH_VOID_DISPUTE_WITHDRAW,
+                AuditAction.MATCH_VOID_DISPUTE_OUTCOME,
+                AuditAction.MATCH_VOID_DISPUTE_EXPIRE,
+            ),
+        )
+        .order_by("pk")
+        .values_list("target_object_id", "action", "created_at")
+    ):
+        before = open_disputes.get(target, 0)
+        counted = since <= created_at <= now
+        if action == AuditAction.MATCH_VOID_DISPUTE:
+            open_disputes[target] = before + 1
+            opened += counted and before == 0
+        elif action == AuditAction.MATCH_VOID_DISPUTE_WITHDRAW:
+            open_disputes[target] = before - 1
+            withdrawn += counted and before == 1
+        else:
+            open_disputes[target] = 0
+    return opened, withdrawn
+
+
 def organizer_review(
     organizer: Organizer, *, now: datetime | None = None
 ) -> OrganizerReview:
@@ -332,10 +372,6 @@ def organizer_review(
             "pk",
             filter=Q(action=AuditAction.MATCH_EXPIRE, after__rule="dispute"),
         ),
-        void_opened=Count("pk", filter=Q(action=AuditAction.MATCH_VOID_DISPUTE)),
-        void_withdrawn=Count(
-            "pk", filter=Q(action=AuditAction.MATCH_VOID_DISPUTE_WITHDRAW)
-        ),
         void_upheld=Count(
             "pk",
             filter=Q(
@@ -357,6 +393,7 @@ def organizer_review(
             "pk", filter=Q(action=AuditAction.MATCH_VOID_DISPUTE_EXPIRE)
         ),
     )
+    void_opened, void_withdrawn = _void_cases(match_ids, since=since, now=now)
     signal_flags = MatchFlag.objects.filter(
         match__in=matches,
         reason__in=SIGNAL_FLAG_REASONS,
@@ -377,8 +414,8 @@ def organizer_review(
         disputes_confirmed=counts["confirmed"],
         disputes_voided=counts["voided"],
         disputes_expired=counts["expired"],
-        void_disputes_opened=counts["void_opened"],
-        void_disputes_withdrawn=counts["void_withdrawn"],
+        void_disputes_opened=void_opened,
+        void_disputes_withdrawn=void_withdrawn,
         void_disputes_upheld=counts["void_upheld"],
         void_disputes_reversed=counts["void_reversed"],
         void_disputes_expired=counts["void_expired"],
