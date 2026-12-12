@@ -7,6 +7,7 @@ other players only as match responses show them. Made-up data only.
 import json
 from datetime import date, timedelta
 from typing import Any
+from unittest import mock
 
 import pytest
 from allauth.account.models import EmailAddress
@@ -36,14 +37,19 @@ from apps.matches.models import (
     Match,
     MatchFlag,
     MatchFormat,
+    MatchType,
     MatchVouch,
     ResultsFile,
     SubmissionBatch,
 )
 from apps.matches.schemas import PRIVATE_PLAYER_NAME
 from apps.matches.services import record_match
+from apps.matches.tests.factories import direct_application
 from apps.matches.workflow import confirm_match
-from apps.partners.tests.factories import PartnerApplicationFactory
+from apps.partners.tests.factories import (
+    OrganizerApplicationGrantFactory,
+    PartnerApplicationFactory,
+)
 from apps.players.models import DEPRECATED_PRIVACY_SETTINGS, Player
 from apps.players.tests.factories import PlayerFactory
 from apps.ratings.models import RatingChangeKind
@@ -217,6 +223,44 @@ def test_matches_show_other_players_only_as_match_responses_do() -> None:
         gone.display_name,
     ):
         assert leaked not in text
+
+
+def test_a_direct_match_names_the_app_that_sent_it() -> None:
+    """Null on every other match (#561, ADR 0128). No format bump: a new
+    key takes nothing from a reader."""
+    name = "Zanzibarro Quillfeather Ladder"
+    application = direct_application(name=name)
+    player, other = PlayerFactory.create(), PlayerFactory.create()
+    event = EventFactory.create(organizer=verified_organizer())
+    OrganizerApplicationGrantFactory.create(
+        organizer=event.organizer, application=application
+    )
+    common: dict[str, Any] = {
+        "format": MatchFormat.SINGLES,
+        "team_a": [player],
+        "team_b": [other],
+        "games": ((11, 7),),
+        "submitted_by_application": application,
+    }
+    direct = record_match(
+        **common, played_on=date(2026, 5, 1), match_type=MatchType.LEAGUE
+    ).match
+    from_event = record_match(**common, played_on=date(2026, 5, 2), event=event).match
+    own = _self_match([player, other], date(2026, 5, 3))
+
+    data = _json(build_export(player.account))
+
+    assert {m["code"]: m["sent_by_app"] for m in data["matches"]} == {
+        direct.public_code: {"name": name},
+        from_event.public_code: None,
+        own.public_code: None,
+    }
+    assert data["format_version"] == "4"
+    # The submitted matches are the player's own, so they name no app.
+    assert data["submitted_matches"] == [
+        {"match": own.public_code, "submitted_at": mock.ANY}
+    ]
+    assert application.client_id not in json.dumps(data)
 
 
 def test_confirmations_submitted_matches_and_vouches() -> None:
