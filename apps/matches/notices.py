@@ -80,6 +80,14 @@ whose Account is active. A member's correction
 sends it only to the old match's players the correction dropped. A
 partner application's void or correction sends none.
 
+Void dispute notices (#586, ADR 0131): when a player's dispute of an
+Organizer's void opens a case, ``dispute_void`` calls
+``schedule_void_dispute_notices``. It tells each member who may settle it
+and each other player, once per case: a player who joins an open case, or
+withdraws, tells nobody. A void a member upholds is told again, with the
+void notice, to the players whose dispute was open (``uphold_void``). A
+match that replaces the void is told like any match an Organizer records.
+
 Digest (#37, ADR 0127): no notice queues an email of its own. Each
 recipient's notice is stored as one ``NoticeDigestEntry`` per match it
 lists (the Account, the kind, the match, the recipient's team, and a
@@ -131,10 +139,12 @@ from apps.matches.models import (
     MatchVouch,
     NoticeDigestEntry,
     NoticeKind,
+    VoidDispute,
 )
 from apps.matches.permissions import (
     participant_player,
     settles_dispute,
+    settles_void_dispute,
     vouch_level,
 )
 from apps.notifications import services as notification_services
@@ -177,6 +187,12 @@ def schedule_void_notice(
     ``player_ids`` (a correction's dropped players)."""
     only = None if player_ids is None else sorted(player_ids)
     transaction.on_commit(partial(send_void_notice, match.pk, player_ids=only))
+
+
+def schedule_void_dispute_notices(match: Match) -> None:
+    """Queue the void dispute notices for ``match`` once the transaction
+    commits (#586)."""
+    transaction.on_commit(partial(send_void_dispute_notices, match.pk))
 
 
 def schedule_release_notices(match_ids: list[int]) -> None:
@@ -443,6 +459,72 @@ def send_void_notice(
         return _failed(match_pk, exc)
     finally:
         notification_services.queue_push(made)
+
+
+def send_void_dispute_notices(match_pk: int) -> int:
+    """Store the notices that a player disputed the void of match
+    ``match_pk`` (#586), for the digest (#37). Returns how many.
+
+    For each member who may settle it (``settles_void_dispute``), and each
+    participant whose Account is active and who has not disputed the void.
+    Runs after the dispute committed, so it stores nothing once no dispute
+    of the void is open.
+    """
+    # The broad catch is safe for the same reasons as in
+    # send_dispute_notices.
+    made: list[int] = []
+    try:
+        return _send_void_dispute_notices(match_pk, made)
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception as exc:
+        return _failed(match_pk, exc)
+    finally:
+        notification_services.queue_push(made)
+
+
+def _send_void_dispute_notices(match_pk: int, made: list[int]) -> int:
+    match = Match.objects.filter(pk=match_pk, status=MatchStatus.VOIDED).first()
+    if match is None:
+        return 0
+    rows = list(
+        VoidDispute.objects.filter(match=match).values_list("player_id", "outcome")
+    )
+    if not any(outcome == "" for _, outcome in rows):
+        return 0
+    disputed = {player_id for player_id, _ in rows}
+    seen: set[int] = set()
+    count = 0
+    for participant in _participants(match):
+        account = participant.player.account
+        if account.pk in seen:
+            continue
+        # A member who plays never settles it, so is told only as a player.
+        seen.add(account.pk)
+        if participant.player_id in disputed or not account.is_active:
+            continue
+        count += _queue_one(
+            match.pk,
+            partial(
+                _one, NoticeKind.MATCH_VOID_DISPUTED, account, match, participant.team
+            ),
+            made,
+        )
+    for member in _organizer_members(match):
+        if member.pk in seen:
+            continue
+        count += _queue_one(
+            match.pk,
+            partial(_organizer_void_dispute_notice, member, match),
+            made,
+        )
+    return count
+
+
+def _organizer_void_dispute_notice(member: "_User", match: Match) -> _Notice | None:
+    if not settles_void_dispute(member, match):
+        return None
+    return _one(NoticeKind.MATCH_VOID_DISPUTED, member, match, None)
 
 
 def _organizer_members(match: Match) -> list["_User"]:

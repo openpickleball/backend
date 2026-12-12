@@ -813,7 +813,7 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
         on_delete=models.PROTECT,
         related_name="corrected_by",
         error_messages=_MATCH_MESSAGES,
-        help_text="The voided match this match corrects, set only by edit_match()",
+        help_text="The voided match this match corrects, set only by the workflow",
     )
     submission_batch = models.ForeignKey(
         SubmissionBatch,
@@ -1484,6 +1484,88 @@ class MatchVouch(_LinkMessagesModel, _InsertOnlyModel):
         return f"{self.match.public_code} vouch"
 
 
+class VoidDisputeOutcome(models.TextChoices):
+    """How a player's dispute of an Organizer's void ended (#586)."""
+
+    WITHDRAWN = "withdrawn", "Withdrawn"
+    UPHELD = "upheld", "Upheld"
+    RESTORED = "restored", "Restored"
+    CORRECTED = "corrected", "Corrected"
+    EXPIRED = "expired", "Expired"
+
+
+class VoidDispute(_LinkMessagesModel):
+    """One Player's dispute of an Organizer's void of their Match (#586).
+
+    See CONTEXT.md, Void Dispute, and ADR 0131. The Match stays voided: a
+    void dispute is tracked beside it and never changes the ledger. The
+    case on a Match is open while any of its rows is open (``outcome``
+    blank). A Player disputes a void at most once. Like ``MatchFlag``, the
+    row is not part of the ledger and changes once, when it closes: the
+    Audit Events keep the history. Only ``apps.matches.workflow`` writes
+    these rows.
+
+    It is apart from ``MatchConfirmation``, whose rows are the disputes of
+    a match that was not voided: a Player who disputed the match earlier
+    and withdrew may still dispute its void.
+    """
+
+    match = models.ForeignKey(
+        Match,
+        on_delete=models.PROTECT,
+        related_name="void_disputes",
+        error_messages=_MATCH_MESSAGES,
+    )
+    player = models.ForeignKey(
+        "players.Player",
+        on_delete=models.PROTECT,
+        related_name="void_disputes",
+        error_messages=_PLAYER_MESSAGES,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    outcome = models.CharField(
+        max_length=10,
+        choices=VoidDisputeOutcome,
+        blank=True,
+        default="",
+        error_messages=CHOICE_MESSAGES,
+    )
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(outcome="") | Q(outcome__in=VoidDisputeOutcome.values),
+                name="matches_voiddispute_outcome_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(outcome="", closed_at__isnull=True)
+                | (~Q(outcome="") & Q(closed_at__isnull=False)),
+                name="matches_voiddispute_closed_with_outcome",
+                violation_error_message=(
+                    "A closed void dispute has both an outcome and a time."
+                ),
+            ),
+            models.UniqueConstraint(
+                fields=("match", "player"),
+                name="matches_voiddispute_once_per_player",
+                violation_error_message="This player already disputed this void.",
+            ),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            # The daily expiry and the lists read only the open rows.
+            models.Index(
+                fields=["created_at"],
+                condition=Q(outcome=""),
+                name="matches_voiddispute_open_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The match code, never the Player's name.
+        return f"{self.match.public_code} void dispute"
+
+
 # A Results File's location is stored on each of its matches.
 MATCH_LOCATION_MAX: int = Match._meta.get_field("location").max_length or 0
 
@@ -1721,6 +1803,7 @@ class NoticeKind(models.TextChoices):
     MATCH_HELD = "match_held", "Match held"
     MATCH_RECORDED = "match_recorded", "Match recorded"
     MATCH_VOIDED = "match_voided", "Match voided"
+    MATCH_VOID_DISPUTED = "match_void_disputed", "Match void disputed"
 
 
 class NoticeDigestEntry(models.Model):

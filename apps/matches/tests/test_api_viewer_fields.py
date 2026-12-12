@@ -45,6 +45,7 @@ MATCH_KEYS = {
     "club",
     "sent_by_app",
     "viewer_state",
+    "void_dispute",
 } | VIEWER_KEYS
 
 

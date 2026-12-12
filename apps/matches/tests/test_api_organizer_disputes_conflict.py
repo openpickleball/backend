@@ -164,5 +164,5 @@ def test_the_list_query_count_does_not_grow_with_its_rows(event: Event) -> None:
     assert len(_codes(free)) == 8
     # Session, Account, the two-factor requirement check (ADR 0043), the
     # viewer's Player id for ``viewer_state`` (#423), the list, its count,
-    # and three prefetches.
-    assert small == large == 9
+    # and four prefetches.
+    assert small == large == 10

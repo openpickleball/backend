@@ -72,6 +72,7 @@ def test_match_out_lists_teams_games_and_settings(
         "sent_by_app": None,
         "created_at": pending.created_at,
         "viewer_state": "needs-you",
+        "void_dispute": None,
     }
 
 
@@ -252,6 +253,7 @@ def test_match_out_has_only_the_documented_fields() -> None:
         "sent_by_app",
         "created_at",
         "viewer_state",
+        "void_dispute",
     }
     assert set(TeamConfirmationsOut.model_fields) == {"a", "b"}
     assert set(MatchEventOut.model_fields) == {"code", "name", "organizer"}

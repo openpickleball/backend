@@ -1,0 +1,1 @@
+{% autoescape off %}{% if as_organizer %}A match your organizer voided was disputed on OPEN{% else %}A voided match you played in was disputed on OPEN{% endif %}{% endautoescape %}

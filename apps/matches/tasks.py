@@ -57,7 +57,9 @@ def expire_disputes_and_holds() -> int:
     a possible duplicate flag open for longer than MATCH_DUPLICATE_HOLD_DAYS
     whose earlier match is confirmed (never one held against a pending or
     disputed earlier match; a correction keeps its original's place in
-    that order while its chain keeps the same teams and date). Takes no
+    that order while its chain keeps the same teams and date). A player's
+    dispute of an organizer's void that nobody settled within
+    MATCH_DISPUTE_EXPIRY_DAYS closes, and the void stands (#586). Takes no
     arguments and returns only the count. Safe to run twice: a match
     already voided, or locked by another run, is skipped. A match that
     fails is logged by id and skipped, and the task then fails with

@@ -35,8 +35,8 @@ NOT_FOUND = {"code": "not_found", "message": "Not found.", "errors": []}
 # Match by code, the Account's active check, the viewer's Player, the
 # viewer's rating change for the match (#500), the viewer's Player id for
 # ``viewer_state`` (#423), the Match again, then its participants, games,
-# and confirmations.
-QUERIES = 12
+# confirmations, and void disputes.
+QUERIES = 13
 
 
 def signed_in(account: Any) -> Client:

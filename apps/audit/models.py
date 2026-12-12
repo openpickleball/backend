@@ -36,6 +36,13 @@ class AuditAction(models.TextChoices):
     MATCH_DISPUTE_WITHDRAW = "match.dispute_withdraw", "Match dispute withdrawn"
     MATCH_VOID = "match.void", "Match voided"
     MATCH_EXPIRE = "match.expire", "Match expired"
+    MATCH_VOID_DISPUTE = "match.void_dispute", "Organizer void disputed"
+    MATCH_VOID_DISPUTE_WITHDRAW = (
+        "match.void_dispute_withdraw",
+        "Void dispute withdrawn",
+    )
+    MATCH_VOID_DISPUTE_OUTCOME = "match.void_dispute_outcome", "Void dispute outcome"
+    MATCH_VOID_DISPUTE_EXPIRE = "match.void_dispute_expire", "Void dispute expired"
     DISPUTE_OUTCOME = "dispute.outcome", "Dispute outcome"
     MATCH_FLAG_RESOLVE = "match.flag_resolve", "Match flag resolved"
     MATCH_VOUCH = "match.vouch", "Match vouched for"

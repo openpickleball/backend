@@ -217,7 +217,7 @@ def test_a_member_in_trial_may_list(players: list[Player]) -> None:
 # The list's queries for any number of matches, with or without Results
 # Files: the session and the Account, the Event and the member check, the
 # page's count and matches, and the prefetches.
-LIST_QUERIES = 13
+LIST_QUERIES = 14
 
 
 @pytest.mark.parametrize(("singles", "uploaded"), [(1, 0), (0, 1), (4, 3)])

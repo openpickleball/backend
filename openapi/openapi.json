@@ -647,6 +647,13 @@
             "title": "Submitted Matches",
             "type": "array"
           },
+          "void_disputes": {
+            "items": {
+              "$ref": "#/components/schemas/ExportVoidDisputeOut"
+            },
+            "title": "Void Disputes",
+            "type": "array"
+          },
           "vouches": {
             "items": {
               "$ref": "#/components/schemas/ExportVouchOut"
@@ -669,6 +676,7 @@
           "matches",
           "confirmations",
           "vouches",
+          "void_disputes",
           "submitted_matches",
           "submission_batches",
           "ratings",
@@ -1064,6 +1072,17 @@
             ],
             "description": "The match's one state from your side, null when you did not play in it. When the match is in several states, the first of these wins: voided, disputed, needs-you (pending and nobody on your team has confirmed it, or held as a possible duplicate and nobody on your team has vouched for it), on-hold (held, and your team has vouched or cannot vouch), waiting (pending, your team confirmed it, the other team has not), confirmed. list_my_matches' show filter lists a match only under this value."
           },
+          "void_dispute": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoidDisputeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The dispute of the organizer's void, for a match the event's organizer voided itself. Null for any other match, and when you neither played in it nor can settle the dispute."
+          },
           "win_by": {
             "$ref": "#/components/schemas/WinBy"
           }
@@ -1089,6 +1108,7 @@
           "sent_by_app",
           "created_at",
           "viewer_state",
+          "void_dispute",
           "results_file"
         ],
         "title": "EventMatchOut",
@@ -1704,6 +1724,17 @@
             ],
             "description": "The match's one state from your side, null when you did not play in it. When the match is in several states, the first of these wins: voided, disputed, needs-you (pending and nobody on your team has confirmed it, or held as a possible duplicate and nobody on your team has vouched for it), on-hold (held, and your team has vouched or cannot vouch), waiting (pending, your team confirmed it, the other team has not), confirmed. list_my_matches' show filter lists a match only under this value."
           },
+          "void_dispute": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoidDisputeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The dispute of the organizer's void, for a match the event's organizer voided itself. Null for any other match, and when you neither played in it nor can settle the dispute."
+          },
           "win_by": {
             "$ref": "#/components/schemas/WinBy"
           }
@@ -1729,6 +1760,7 @@
           "sent_by_app",
           "created_at",
           "viewer_state",
+          "void_dispute",
           "match_type",
           "location",
           "played_at",
@@ -2949,6 +2981,53 @@
         "title": "ExportVerificationRequestOut",
         "type": "object"
       },
+      "ExportVoidDisputeOut": {
+        "description": "One dispute the Player made of an organizer's void of their match.",
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while it is open.",
+            "title": "Closed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "match": {
+            "description": "The voided match's OPEN Code.",
+            "title": "Match",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoidDisputeOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How it ended; null while it is open."
+          }
+        },
+        "required": [
+          "match",
+          "created_at",
+          "closed_at",
+          "outcome"
+        ],
+        "title": "ExportVoidDisputeOut",
+        "type": "object"
+      },
       "ExportVouchOut": {
         "description": "One vouch the Account gave for a held match.",
         "properties": {
@@ -3912,7 +3991,7 @@
         "type": "string"
       },
       "MatchOut": {
-        "description": "A match, its teams, and its games, as the signed-in Account sees it.\n\n``my_team`` is the viewer's own team, null when the viewer's Player did\nnot play in the match. ``my_decision`` is the latest confirm, dispute,\nor withdraw this player recorded on the match, ``none`` when they\nrecorded none or did not play. A repeated decision is not recorded\nagain, so confirming again after a dispute that the Event's verified\norganizer resolved still shows ``dispute``. An organizer's confirmation is not a player\ndecision: a player who confirms as a member of the match's Event\nOrganizer still shows ``none``. For a participant, ``confirmed_by_team``\nsays whether a player on each team recorded a confirmation (a dispute is\nnot a confirmation); it is null for anyone else. A confirmation still\nshows in ``confirmed_by_team`` after the same player disputes, and\nafter they withdraw that dispute, since a recorded decision is never\nremoved: a player who confirmed, disputed, then withdrew shows\n``withdraw`` while their confirmation stays in ``confirmed_by_team``.\nIt counts player confirmations only: a match confirmed by an organizer,\nor a correction, can be confirmed with both false, so\nread ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.\n``event`` is the Event the match was recorded under, null for a match\nwith none, and ``club`` the match's own Club, null for a match with\nnone. ``sent_by_app`` is the app that sent a match with no Event\n(\"Sent by [name]\"), whatever the app's approval is now. It is null for\nevery other match: one with an Event, even when an app sent it, and one\nthe players reported themselves, which is the only match whose\n``event``, ``club``, and ``sent_by_app`` are all null.\n``viewer_state`` is the match's one state from the viewer's\nside, null when the viewer's Player did not play in it.",
+        "description": "A match, its teams, and its games, as the signed-in Account sees it.\n\n``my_team`` is the viewer's own team, null when the viewer's Player did\nnot play in the match. ``my_decision`` is the latest confirm, dispute,\nor withdraw this player recorded on the match, ``none`` when they\nrecorded none or did not play. A repeated decision is not recorded\nagain, so confirming again after a dispute that the Event's verified\norganizer resolved still shows ``dispute``. An organizer's confirmation is not a player\ndecision: a player who confirms as a member of the match's Event\nOrganizer still shows ``none``. For a participant, ``confirmed_by_team``\nsays whether a player on each team recorded a confirmation (a dispute is\nnot a confirmation); it is null for anyone else. A confirmation still\nshows in ``confirmed_by_team`` after the same player disputes, and\nafter they withdraw that dispute, since a recorded decision is never\nremoved: a player who confirmed, disputed, then withdrew shows\n``withdraw`` while their confirmation stays in ``confirmed_by_team``.\nIt counts player confirmations only: a match confirmed by an organizer,\nor a correction, can be confirmed with both false, so\nread ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.\n``event`` is the Event the match was recorded under, null for a match\nwith none, and ``club`` the match's own Club, null for a match with\nnone. ``sent_by_app`` is the app that sent a match with no Event\n(\"Sent by [name]\"), whatever the app's approval is now. It is null for\nevery other match: one with an Event, even when an app sent it, and one\nthe players reported themselves, which is the only match whose\n``event``, ``club``, and ``sent_by_app`` are all null.\n``viewer_state`` is the match's one state from the viewer's\nside, null when the viewer's Player did not play in it.\n``void_dispute`` is the players' dispute of the organizer's void.",
         "properties": {
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
@@ -4039,6 +4118,17 @@
             ],
             "description": "The match's one state from your side, null when you did not play in it. When the match is in several states, the first of these wins: voided, disputed, needs-you (pending and nobody on your team has confirmed it, or held as a possible duplicate and nobody on your team has vouched for it), on-hold (held, and your team has vouched or cannot vouch), waiting (pending, your team confirmed it, the other team has not), confirmed. list_my_matches' show filter lists a match only under this value."
           },
+          "void_dispute": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoidDisputeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The dispute of the organizer's void, for a match the event's organizer voided itself. Null for any other match, and when you neither played in it nor can settle the dispute."
+          },
           "win_by": {
             "$ref": "#/components/schemas/WinBy"
           }
@@ -4063,7 +4153,8 @@
           "club",
           "sent_by_app",
           "created_at",
-          "viewer_state"
+          "viewer_state",
+          "void_dispute"
         ],
         "title": "MatchOut",
         "type": "object"
@@ -4456,6 +4547,17 @@
             ],
             "description": "The match's one state from your side, null when you did not play in it. When the match is in several states, the first of these wins: voided, disputed, needs-you (pending and nobody on your team has confirmed it, or held as a possible duplicate and nobody on your team has vouched for it), on-hold (held, and your team has vouched or cannot vouch), waiting (pending, your team confirmed it, the other team has not), confirmed. list_my_matches' show filter lists a match only under this value."
           },
+          "void_dispute": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoidDisputeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The dispute of the organizer's void, for a match the event's organizer voided itself. Null for any other match, and when you neither played in it nor can settle the dispute."
+          },
           "win_by": {
             "$ref": "#/components/schemas/WinBy"
           }
@@ -4481,6 +4583,7 @@
           "sent_by_app",
           "created_at",
           "viewer_state",
+          "void_dispute",
           "rating_change"
         ],
         "title": "MyMatchOut",
@@ -4617,6 +4720,17 @@
         "title": "MyPlayerOut",
         "type": "object"
       },
+      "MyVoidDispute": {
+        "description": "Your own dispute of an organizer's void of a match you played in.",
+        "enum": [
+          "none",
+          "open",
+          "withdrawn",
+          "closed"
+        ],
+        "title": "MyVoidDispute",
+        "type": "string"
+      },
       "NameFormat": {
         "description": "How the display name shows the last name (issue #354, ADR 0062).\n\n``FIRST_LAST_INITIAL`` is the more private one: the first name and the\nlast name's initial.",
         "enum": [
@@ -4634,6 +4748,7 @@
           "match_held",
           "match_recorded",
           "match_voided",
+          "match_void_disputed",
           "data_export_ready"
         ],
         "title": "NotificationKind",
@@ -8868,6 +8983,117 @@
         "title": "Visibility",
         "type": "string"
       },
+      "VoidDisputeOut": {
+        "description": "The players' dispute of the organizer's void of a match (#586).\n\nIt never says which players disputed the void, only whether you did.",
+        "properties": {
+          "can_dispute_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last date (UTC) you can dispute the void. Null when you cannot: you did not play in the match, you disputed the void already, the time is over, or a dispute of it was settled.",
+            "title": "Can Dispute Until"
+          },
+          "ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The date (UTC) an open dispute ends by itself when nobody settles it; the void then stands. Null when none is open.",
+            "title": "Ends On"
+          },
+          "my_dispute": {
+            "$ref": "#/components/schemas/MyVoidDispute"
+          },
+          "open": {
+            "description": "Whether a player's dispute waits for the organizer. The match stays voided meanwhile.",
+            "title": "Open",
+            "type": "boolean"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoidDisputeResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the dispute ended, for every player: the organizer upheld the void, restored the match or corrected it (each as a new confirmed match), or nobody settled it in time. Null while it is open, when nobody disputed the void, and when every player withdrew."
+          }
+        },
+        "required": [
+          "open",
+          "ends_on",
+          "can_dispute_until",
+          "my_dispute",
+          "outcome"
+        ],
+        "title": "VoidDisputeOut",
+        "type": "object"
+      },
+      "VoidDisputeOutcome": {
+        "description": "How a player's dispute of an Organizer's void ended (#586).",
+        "enum": [
+          "withdrawn",
+          "upheld",
+          "restored",
+          "corrected",
+          "expired"
+        ],
+        "title": "VoidDisputeOutcome",
+        "type": "string"
+      },
+      "VoidDisputeResolutionIn": {
+        "description": "The Organizer's decision on a disputed void, and why.\n\nThe reason is stored in the match's audit log, which cannot be\nerased, so it should not name a player.",
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/VoidResolution"
+          },
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "reason"
+        ],
+        "title": "VoidDisputeResolutionIn",
+        "type": "object"
+      },
+      "VoidDisputeResult": {
+        "description": "How the players' dispute of an organizer's void ended.",
+        "enum": [
+          "upheld",
+          "restored",
+          "corrected",
+          "expired"
+        ],
+        "title": "VoidDisputeResult",
+        "type": "string"
+      },
+      "VoidResolution": {
+        "description": "How the Event's Organizer settles the dispute of its void, other\nthan with a corrected match.",
+        "enum": [
+          "restored",
+          "upheld"
+        ],
+        "title": "VoidResolution",
+        "type": "string"
+      },
       "WinBy": {
         "description": "The margin a game is won by (#564). The engine's ``GameFormat.win_by``.",
         "enum": [
@@ -10968,7 +11194,7 @@
     },
     "/api/v1/matches/{code}/dispute": {
       "post": {
-        "description": "Dispute a match you played in.\n\nA disputed match stops counting. For a match with an Event, the\nEvent's organizer then settles it, except during the organizer's\ntrial and for a match recorded in it: then only a withdrawal or the\ndispute period ends it. You can withdraw your dispute\n(``/withdraw-dispute``), and for a self-reported match you can\ncorrect it yourself (``/correction``).\n\nDisputing again changes nothing, also after you withdrew your dispute. A voided match cannot be disputed\n(409). Anyone who did not play in the match gets 404, as for an\nunknown code.",
+        "description": "Dispute a match you played in.\n\nA disputed match stops counting. For a match with an Event, the\nEvent's organizer then settles it, except during the organizer's\ntrial and for a match recorded in it: then only a withdrawal or the\ndispute period ends it. You can withdraw your dispute\n(``/withdraw-dispute``), and for a self-reported match you can\ncorrect it yourself (``/correction``).\n\nDisputing again changes nothing, also after you withdrew your\ndispute. A voided match gets 409: when the Event's organizer voided it\nitself, dispute the void with ``dispute_match_void`` instead. Anyone\nwho did not play in the match gets 404, as for an unknown code.",
         "operationId": "dispute_match",
         "parameters": [
           {
@@ -11351,6 +11577,520 @@
           }
         ],
         "summary": "Resolve Match Dispute",
+        "tags": [
+          "matches"
+        ]
+      }
+    },
+    "/api/v1/matches/{code}/void-dispute": {
+      "post": {
+        "description": "Dispute an organizer's decision to void a match you played in.\n\nFor a match the organizer of its event voided itself, up to 30 days\nafter the void. The match stays voided while the organizer looks at\nit. The organizer then keeps the void, restores the match, or corrects\nit. When nobody settles the dispute within the dispute period\n(30 days by default), it ends and the void stands. ``void_dispute`` in the\nresponse shows its state and its dates.\n\nYou can dispute a void once, also after you withdrew. Disputing again\nchanges nothing. 409 when the match is not voided, when anything else\nvoided it, when the time to dispute is over, and when a dispute of the\nvoid was already settled. Anyone who did not play in the match gets\n404, as for an unknown code.",
+        "operationId": "dispute_match_void",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a match. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "M-7K3M-QX9R-D2KR"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a match. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "M-7K3M-QX9R-D2KR"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Only a signed-in browser session request without a valid CSRF token. A caller who may not change this match gets 404, as for an unknown code. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "conflict"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Dispute Match Void",
+        "tags": [
+          "matches"
+        ]
+      }
+    },
+    "/api/v1/matches/{code}/void-dispute/correction": {
+      "post": {
+        "description": "Settle the players' dispute of your organizer's void with a\ncorrected match.\n\nFor the members ``resolve_void_dispute`` allows, who do not play in\nthe corrected match either. Use it when the match should count, but\nnot as it was recorded. The corrected match is recorded as a new\nconfirmed match and returned; the old one stays voided. What the body\nleaves out, its location, its labels, and its order come from the\nvoided match, as for ``correct_disputed_match``. A player of the voided\nmatch the correction leaves out, whose account is active, gets the\nvoid notice. The correction also needs the consent of every club the\nmatch names to your organizer; without it you get 404 as well. The\nreason is required and is kept in the match's audit log, which cannot\nbe erased, so do not name a player in it.\n\n409 when no dispute of the void is open, and (``duplicate_match``)\nwhen the corrected result is already recorded. Anyone else gets 404,\nas for an unknown code.",
+        "operationId": "correct_disputed_void",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a match. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "M-7K3M-QX9R-D2KR"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a match. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "M-7K3M-QX9R-D2KR"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisputeCorrectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Only a signed-in browser session request without a valid CSRF token. A caller who may not change this match gets 404, as for an unknown code. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "x-error-codes": [
+              "conflict",
+              "duplicate_match"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Correct Disputed Void",
+        "tags": [
+          "matches"
+        ]
+      }
+    },
+    "/api/v1/matches/{code}/void-dispute/resolve": {
+      "post": {
+        "description": "Settle the players' dispute of your organizer's void.\n\nFor a member of the verified organizer that ran the match's event,\nwith two-factor authentication, who did not play in the match, once\nthe organizer's trial has ended and for a match not recorded during\nit. The member who voided the match may settle it. The change window\nof the event does not apply.\n\n``upheld`` keeps the match voided and returns it. ``restored`` records\nthe match again as a new confirmed match, with the same players,\nscores, and event, and returns the new match: a voided match never\nchanges, so the old one stays voided. ``restored`` also needs the\nconsent of every club the match names to your organizer; without it\nyou get 404 as well, and the dispute stays open. ``upheld`` does not\nneed it. The reason is required and is kept in the match's audit log,\nwhich cannot be erased, so do not name a player in it.\n\n409 when no dispute of the void is open, and (``duplicate_match``)\nwhen the same result was recorded again meanwhile; the dispute then\nstays open. ``restored`` checks the recorded match against today's\nrules. When one refuses it, for example because the event's dates\nchanged, you get 422 with each error under ``match``, such as\n``match.played_on``, nothing is recorded, and the dispute stays open:\nrecord the right result with ``correct_disputed_void``, or keep the\nvoid with ``upheld``. Anyone else gets 404, as for an unknown code.",
+        "operationId": "resolve_void_dispute",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a match. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "M-7K3M-QX9R-D2KR"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a match. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "M-7K3M-QX9R-D2KR"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidDisputeResolutionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Only a signed-in browser session request without a valid CSRF token. A caller who may not change this match gets 404, as for an unknown code. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "x-error-codes": [
+              "conflict",
+              "duplicate_match"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid, or the recorded match cannot be restored as it is. Each error of the recorded match has a field under `match`, such as `match.played_on`; one of the request has a field under `body`."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Resolve Void Dispute",
+        "tags": [
+          "matches"
+        ]
+      }
+    },
+    "/api/v1/matches/{code}/void-dispute/withdraw": {
+      "post": {
+        "description": "Withdraw your dispute of an organizer's void.\n\nThe match stays voided. Another player's dispute stays open. You\ncannot dispute the same void again. Withdrawing again changes nothing.\n409 when you did not dispute the void, or your dispute already ended.\nAnyone who did not play in the match gets 404, as for an unknown code.",
+        "operationId": "withdraw_void_dispute",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a match. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "M-7K3M-QX9R-D2KR"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a match. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "M-7K3M-QX9R-D2KR"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Only a signed-in browser session request without a valid CSRF token. A caller who may not change this match gets 404, as for an unknown code. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "x-error-codes": [
+              "conflict"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Withdraw Void Dispute",
         "tags": [
           "matches"
         ]
@@ -12969,6 +13709,216 @@
           }
         ],
         "summary": "List Organizer Disputes",
+        "tags": [
+          "matches"
+        ]
+      }
+    },
+    "/api/v1/me/matches/organizer-void-disputes": {
+      "get": {
+        "description": "The voids of your organizers that players dispute and you can\nsettle, newest first.\n\nLists each match your organizer voided while a player's dispute of\nthat void is open, by the rules of ``list_organizer_disputes``: you\nare a member of the verified organizer, with two-factor\nauthentication, you did not play in the match or a version of it, and\nneither the organizer nor the match is in a trial. Anyone else gets an\nempty page. A match leaves the list once its dispute is settled or\nends.",
+        "operationId": "list_organizer_void_disputes",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedMatchOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Organizer Void Disputes",
+        "tags": [
+          "matches"
+        ]
+      }
+    },
+    "/api/v1/me/matches/void-disputes": {
+      "get": {
+        "description": "The matches you played in whose void is disputed, newest first.\n\nLists each match an organizer voided while a player's dispute of that\nvoid is open, whether you or another player of the match disputed it\n(``void_dispute.my_dispute`` says which). A match leaves the list once\nthe dispute is withdrawn, settled, or ends.",
+        "operationId": "list_my_void_disputes",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedMatchOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List My Void Disputes",
         "tags": [
           "matches"
         ]
@@ -15990,7 +16940,7 @@
     },
     "/api/v1/organizer/matches/{code}/void": {
       "post": {
-        "description": "Void a match of your Event. It stops counting at once.\n\nFor a member, either role, of the verified organizer that runs the\nmatch's Event, with two-factor authentication, once the organizer's\ntrial has ended, for a match not recorded during it, and until 30\ndays after the Event's end date (UTC). You may change a match you\nplayed in, except one that is disputed or whose dispute was settled:\nthat is for another member, and you get 404 as for an unknown code. A\nwithdrawn dispute does not count. A pending, confirmed, or disputed match may be voided. The\nreason is required and is kept in the match's audit log, which cannot\nbe erased, so do not name a player in it. Each player whose account\nis active gets the void notice: an email and an in-app notification,\nand a push where the player turned it on. Refusals: 403\nreauthentication_required when the session's latest two-factor step\nis older than a few minutes, before any lookup: confirm through\nauth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404\nfor anyone else, a match with no Event, or an unknown code; 409\norganizer_trial; 409 change_window_closed; 409 conflict for a voided\nmatch; 422 for a missing or bad reason.",
+        "description": "Void a match of your Event. It stops counting at once.\n\nFor a member, either role, of the verified organizer that runs the\nmatch's Event, with two-factor authentication, once the organizer's\ntrial has ended, for a match not recorded during it, and until 30\ndays after the Event's end date (UTC). You may change a match you\nplayed in, except one that is disputed or whose dispute was settled:\nthat is for another member, and you get 404 as for an unknown code. A\nwithdrawn dispute does not count. A pending, confirmed, or disputed match may be voided. The\nreason is required and is kept in the match's audit log, which cannot\nbe erased, so do not name a player in it. Each player whose account\nis active gets the void notice: an email and an in-app notification,\nand a push where the player turned it on. For 30 days after the void,\na player of the match can dispute it (``dispute_match_void``), unless\nthe void settled a dispute of the match; it stays voided meanwhile.\nRefusals: 403\nreauthentication_required when the session's latest two-factor step\nis older than a few minutes, before any lookup: confirm through\nauth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404\nfor anyone else, a match with no Event, or an unknown code; 409\norganizer_trial; 409 change_window_closed; 409 conflict for a voided\nmatch; 422 for a missing or bad reason.",
         "operationId": "void_event_match",
         "parameters": [
           {
@@ -21794,7 +22744,7 @@
     },
     "/api/v1/push/config": {
       "get": {
-        "description": "Whether push notifications are on, and the key to subscribe with.\n\nPass `public_key` as the `applicationServerKey` to\n`PushManager.subscribe()` with `userVisibleOnly: true`, then send the\nsubscription to `register_push_subscription`.\n\nEach push is a JSON object encrypted for the device (RFC 8291,\n`aes128gcm`) with two fields and nothing else, so a locked screen\nnever shows a name, a score, or another person's text:\n\n- `kind`: `match_confirmation_requested`, `match_disputed`,\n  `match_held`, `match_recorded`, `match_voided`, or\n  `data_export_ready` when the\n  push is about one notification, or `notifications` when it groups\n  several (one push per device per event, however many matches).\n- `url`: the app path to open: `/matches/{OPEN Code}` for a match\n  kind, or `/notifications` for `data_export_ready` and for a\n  grouped push.\n\nShow fixed wording for the kind. A push expires after a day, and a\nlater push with the same `Topic` replaces one not yet delivered.",
+        "description": "Whether push notifications are on, and the key to subscribe with.\n\nPass `public_key` as the `applicationServerKey` to\n`PushManager.subscribe()` with `userVisibleOnly: true`, then send the\nsubscription to `register_push_subscription`.\n\nEach push is a JSON object encrypted for the device (RFC 8291,\n`aes128gcm`) with two fields and nothing else, so a locked screen\nnever shows a name, a score, or another person's text:\n\n- `kind`: `match_confirmation_requested`, `match_disputed`,\n  `match_held`, `match_recorded`, `match_voided`,\n  `match_void_disputed`, or `data_export_ready` when the\n  push is about one notification, or `notifications` when it groups\n  several (one push per device per event, however many matches).\n- `url`: the app path to open: `/matches/{OPEN Code}` for a match\n  kind, or `/notifications` for `data_export_ready` and for a\n  grouped push.\n\nShow fixed wording for the kind. A push expires after a day, and a\nlater push with the same `Topic` replaces one not yet delivered.",
         "operationId": "get_push_config",
         "parameters": [],
         "responses": {

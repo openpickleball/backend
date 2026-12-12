@@ -57,6 +57,15 @@ Organizers' Events are at /api/v1/me/matches/organizer-disputes, and the
 disputed matches the signed-in Account's Player played in are at
 /api/v1/me/matches/disputes (#272).
 
+A participant disputes the void their Event's Organizer made itself
+(``dispute_match_void``) and withdraws that (``withdraw_void_dispute``,
+#586, ADR 0131). A member ``permissions.settles_void_dispute`` allows
+upholds the void or restores the match (``resolve_void_dispute``), or
+records a corrected one (``correct_disputed_void``), with a required
+reason; anyone else gets the unknown-code 404. The open ones are at
+/api/v1/me/matches/void-disputes for the players and at
+/api/v1/me/matches/organizer-void-disputes for those members.
+
 The matches awaiting the signed-in player's confirmation are at
 /api/v1/me/matches/awaiting-confirmation (``me_router``): pending matches
 the player played in that nobody on their team has confirmed yet
@@ -189,7 +198,7 @@ match (hard rule 7).
 """
 
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Annotated, cast
+from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
@@ -249,6 +258,7 @@ from apps.matches.permissions import (
     organizer_change_refusal,
     participant_player,
     settles_dispute,
+    settles_void_dispute,
 )
 from apps.matches.schemas import (
     DisputeCorrectionIn,
@@ -260,6 +270,8 @@ from apps.matches.schemas import (
     MatchOut,
     MatchVoidIn,
     ResultsFileOut,
+    VoidDisputeResolutionIn,
+    VoidResolution,
     match_out,
     results_file_out,
     with_event_match_details,
@@ -312,6 +324,10 @@ def request_account(request: HttpRequest) -> "_User":
     return cast("_User", request.auth)  # type: ignore[attr-defined]
 
 
+# Where the services put an issue of the match as a whole.
+_MATCH_FIELD = "match"
+
+
 def _kept_score_cap(
     payload: MatchCreateIn | PartnerMatchCorrectionIn, match: Match
 ) -> int | None:
@@ -333,6 +349,22 @@ def _in_body(error: MatchValidationError) -> MatchValidationError:
             MatchIssue(f"body.{issue.field}", issue.code, issue.message)
             if issue.field.split(".", 1)[0] in _BODY_FIELDS
             else issue
+            for issue in error.issues
+        ]
+    )
+
+
+def _on_recorded_match(error: MatchValidationError) -> MatchValidationError:
+    """The error with each issue located under ``match``, the recorded
+    match, for a request whose body holds none of its content (#586).
+
+    An issue of the match as a whole already has that location.
+    """
+    return MatchValidationError(
+        [
+            issue
+            if issue.field == _MATCH_FIELD
+            else MatchIssue(f"{_MATCH_FIELD}.{issue.field}", issue.code, issue.message)
             for issue in error.issues
         ]
     )
@@ -508,6 +540,24 @@ _STATE_OPENAPI = conflict_responses(ConflictCode.CONFLICT, extra=_CHANGE_OPENAPI
 _CORRECTION_OPENAPI = conflict_responses(
     ConflictCode.CONFLICT, ConflictCode.DUPLICATE_MATCH, extra=_CHANGE_OPENAPI
 )
+_VOID_RESOLUTION_RESPONSES = {**_CHANGE_RESPONSES, 422: ErrorResponse}
+_VOID_RESOLUTION_OPENAPI = conflict_responses(
+    ConflictCode.CONFLICT,
+    ConflictCode.DUPLICATE_MATCH,
+    extra={
+        "responses": {
+            **_CHANGE_OPENAPI["responses"],
+            422: {
+                "description": (
+                    "The request is not valid, or the recorded match cannot "
+                    "be restored as it is. Each error of the recorded match "
+                    "has a field under `match`, such as `match.played_on`; "
+                    "one of the request has a field under `body`."
+                )
+            },
+        }
+    },
+)
 
 
 def _change(
@@ -562,9 +612,10 @@ def dispute_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     (``/withdraw-dispute``), and for a self-reported match you can
     correct it yourself (``/correction``).
 
-    Disputing again changes nothing, also after you withdrew your dispute. A voided match cannot be disputed
-    (409). Anyone who did not play in the match gets 404, as for an
-    unknown code.
+    Disputing again changes nothing, also after you withdrew your
+    dispute. A voided match gets 409: when the Event's organizer voided it
+    itself, dispute the void with ``dispute_match_void`` instead. Anyone
+    who did not play in the match gets 404, as for an unknown code.
     """
     return _change(request, code, workflow.dispute_match)
 
@@ -672,6 +723,46 @@ def correct_match(
     return match_out(_loaded(corrected, account), account)
 
 
+def _corrected_content(
+    match: Match, payload: DisputeCorrectionIn, teams: dict[str, list[Player]]
+) -> dict[str, Any]:
+    """An Organizer's corrected content of ``match``, as the workflow's
+    services take it.
+
+    A scoring type, game target, win-by, or score cap left out is the
+    match's, not the default for a new match; best_of is inferred as usual.
+    The location, labels, and order are the match's, and its time of play
+    when the date is unchanged.
+    """
+    same_day = payload.played_on == match.played_on
+    return {
+        "format": payload.format,
+        "team_a": teams["team_a"],
+        "team_b": teams["team_b"],
+        "games": [(game.team_a, game.team_b) for game in payload.games],
+        "played_on": payload.played_on,
+        "best_of": payload.best_of,
+        "game_target": (
+            payload.game_target
+            if payload.game_target is not None
+            else match.game_target
+        ),
+        "scoring_type": (
+            payload.scoring_type
+            if payload.scoring_type is not None
+            else match.scoring_type
+        ),
+        "win_by": payload.win_by if payload.win_by is not None else match.win_by,
+        "score_cap": _kept_score_cap(payload, match),
+        "played_at": match.played_at if same_day else None,
+        "played_at_utc_offset": match.played_at_utc_offset if same_day else None,
+        "location": match.location,
+        "event_label": match.event_label,
+        "bracket_label": match.bracket_label,
+        "sequence": match.sequence,
+    }
+
+
 def _organizer_correction(
     match: Match,
     account: "_User",
@@ -685,45 +776,18 @@ def _organizer_correction(
     correction.
 
     Shared by ``correct_disputed_match`` and, with ``as_organizer``,
-    ``correct_event_match`` (#566). A scoring type, game target, win-by,
-    or score cap left out is the match's, not the default for a new
-    match; best_of is inferred as usual. The location, labels, and order
-    are the match's, and its time of play when the date is unchanged. A
-    refused actor gets the unknown-code 404; a validation issue is placed
-    in the body.
+    ``correct_event_match`` (#566). What the body leaves out comes from the
+    match (``_corrected_content``). A refused actor gets the unknown-code
+    404; a validation issue is placed in the body.
     """
-    same_day = payload.played_on == match.played_on
     try:
         with transaction.atomic():
             return workflow.edit_match(
                 match,
                 actor=account,
                 reason=payload.reason,
-                format=payload.format,
-                team_a=teams["team_a"],
-                team_b=teams["team_b"],
-                games=[(game.team_a, game.team_b) for game in payload.games],
-                played_on=payload.played_on,
-                best_of=payload.best_of,
-                game_target=(
-                    payload.game_target
-                    if payload.game_target is not None
-                    else match.game_target
-                ),
-                scoring_type=(
-                    payload.scoring_type
-                    if payload.scoring_type is not None
-                    else match.scoring_type
-                ),
-                win_by=payload.win_by if payload.win_by is not None else match.win_by,
-                score_cap=_kept_score_cap(payload, match),
-                played_at=match.played_at if same_day else None,
-                played_at_utc_offset=(match.played_at_utc_offset if same_day else None),
-                location=match.location,
-                event_label=match.event_label,
-                bracket_label=match.bracket_label,
-                sequence=match.sequence,
                 as_organizer=as_organizer,
+                **_corrected_content(match, payload, teams),
             )
     except MatchActionDenied:
         raise Http404 from None
@@ -823,6 +887,157 @@ def correct_disputed_match(
         # Checked above under no lock: the match stopped being disputed
         # before the edit read it.
         raise workflow.MatchStateError from None
+    return match_out(_loaded(corrected, account), account)
+
+
+@router.post(
+    "/{code}/void-dispute",
+    response=_CHANGE_RESPONSES,
+    operation_id="dispute_match_void",
+    openapi_extra=_STATE_OPENAPI,
+)
+def dispute_match_void(request: HttpRequest, code: MatchCode) -> MatchOut:
+    """Dispute an organizer's decision to void a match you played in.
+
+    For a match the organizer of its event voided itself, up to 30 days
+    after the void. The match stays voided while the organizer looks at
+    it. The organizer then keeps the void, restores the match, or corrects
+    it. When nobody settles the dispute within the dispute period
+    (30 days by default), it ends and the void stands. ``void_dispute`` in the
+    response shows its state and its dates.
+
+    You can dispute a void once, also after you withdrew. Disputing again
+    changes nothing. 409 when the match is not voided, when anything else
+    voided it, when the time to dispute is over, and when a dispute of the
+    void was already settled. Anyone who did not play in the match gets
+    404, as for an unknown code.
+    """
+    return _change(request, code, workflow.dispute_void)
+
+
+@router.post(
+    "/{code}/void-dispute/withdraw",
+    response=_CHANGE_RESPONSES,
+    operation_id="withdraw_void_dispute",
+    openapi_extra=_STATE_OPENAPI,
+)
+def withdraw_void_dispute(request: HttpRequest, code: MatchCode) -> MatchOut:
+    """Withdraw your dispute of an organizer's void.
+
+    The match stays voided. Another player's dispute stays open. You
+    cannot dispute the same void again. Withdrawing again changes nothing.
+    409 when you did not dispute the void, or your dispute already ended.
+    Anyone who did not play in the match gets 404, as for an unknown code.
+    """
+    return _change(request, code, workflow.withdraw_void_dispute)
+
+
+def _settled_void(request: HttpRequest, code: str) -> tuple["_User", Match]:
+    """The signed-in Account and the match whose disputed void it settles.
+
+    As ``_settled_match``: anyone ``settles_void_dispute`` refuses gets the
+    unknown-code 404 before anything else is read.
+    """
+    account = request_account(request)
+    match = get_by_public_code(Match.objects.all(), code)
+    if not settles_void_dispute(account, match):
+        raise Http404
+    return account, match
+
+
+@router.post(
+    "/{code}/void-dispute/resolve",
+    response=_VOID_RESOLUTION_RESPONSES,
+    operation_id="resolve_void_dispute",
+    openapi_extra=_VOID_RESOLUTION_OPENAPI,
+)
+def resolve_void_dispute(
+    request: HttpRequest, code: MatchCode, payload: VoidDisputeResolutionIn
+) -> MatchOut:
+    """Settle the players' dispute of your organizer's void.
+
+    For a member of the verified organizer that ran the match's event,
+    with two-factor authentication, who did not play in the match, once
+    the organizer's trial has ended and for a match not recorded during
+    it. The member who voided the match may settle it. The change window
+    of the event does not apply.
+
+    ``upheld`` keeps the match voided and returns it. ``restored`` records
+    the match again as a new confirmed match, with the same players,
+    scores, and event, and returns the new match: a voided match never
+    changes, so the old one stays voided. ``restored`` also needs the
+    consent of every club the match names to your organizer; without it
+    you get 404 as well, and the dispute stays open. ``upheld`` does not
+    need it. The reason is required and is kept in the match's audit log,
+    which cannot be erased, so do not name a player in it.
+
+    409 when no dispute of the void is open, and (``duplicate_match``)
+    when the same result was recorded again meanwhile; the dispute then
+    stays open. ``restored`` checks the recorded match against today's
+    rules. When one refuses it, for example because the event's dates
+    changed, you get 422 with each error under ``match``, such as
+    ``match.played_on``, nothing is recorded, and the dispute stays open:
+    record the right result with ``correct_disputed_void``, or keep the
+    void with ``upheld``. Anyone else gets 404, as for an unknown code.
+    """
+    account, match = _settled_void(request, code)
+    settle = (
+        workflow.uphold_void
+        if payload.outcome == VoidResolution.UPHELD
+        else workflow.restore_voided_match
+    )
+    try:
+        with transaction.atomic():
+            settled = settle(match, actor=account, reason=payload.reason)
+    except MatchActionDenied:
+        raise Http404 from None
+    except MatchValidationError as error:
+        raise _on_recorded_match(error) from None
+    return match_out(_loaded(settled, account), account)
+
+
+@router.post(
+    "/{code}/void-dispute/correction",
+    response=_CHANGE_RESPONSES,
+    operation_id="correct_disputed_void",
+    openapi_extra=_CORRECTION_OPENAPI,
+)
+def correct_disputed_void(
+    request: HttpRequest, code: MatchCode, payload: DisputeCorrectionIn
+) -> MatchOut:
+    """Settle the players' dispute of your organizer's void with a
+    corrected match.
+
+    For the members ``resolve_void_dispute`` allows, who do not play in
+    the corrected match either. Use it when the match should count, but
+    not as it was recorded. The corrected match is recorded as a new
+    confirmed match and returned; the old one stays voided. What the body
+    leaves out, its location, its labels, and its order come from the
+    voided match, as for ``correct_disputed_match``. A player of the voided
+    match the correction leaves out, whose account is active, gets the
+    void notice. The correction also needs the consent of every club the
+    match names to your organizer; without it you get 404 as well. The
+    reason is required and is kept in the match's audit log, which cannot
+    be erased, so do not name a player in it.
+
+    409 when no dispute of the void is open, and (``duplicate_match``)
+    when the corrected result is already recorded. Anyone else gets 404,
+    as for an unknown code.
+    """
+    account, match = _settled_void(request, code)
+    teams = _resolve_teams(payload, corrected=match)
+    try:
+        with transaction.atomic():
+            corrected = workflow.correct_voided_match(
+                match,
+                actor=account,
+                reason=payload.reason,
+                **_corrected_content(match, payload, teams),
+            )
+    except MatchActionDenied:
+        raise Http404 from None
+    except MatchValidationError as error:
+        raise _in_body(error) from None
     return match_out(_loaded(corrected, account), account)
 
 
@@ -930,6 +1145,53 @@ def list_my_disputes(request: HttpRequest) -> QuerySet[Match]:
     return with_match_details(disputed, viewer).order_by(
         "-played_on", "-created_at", "-pk"
     )
+
+
+@me_router.get(
+    "/matches/void-disputes",
+    response={200: list[MatchOut]},
+    operation_id="list_my_void_disputes",
+)
+@paginate(MatchHistoryPagination)
+def list_my_void_disputes(request: HttpRequest) -> QuerySet[Match]:
+    """The matches you played in whose void is disputed, newest first.
+
+    Lists each match an organizer voided while a player's dispute of that
+    void is open, whether you or another player of the match disputed it
+    (``void_dispute.my_dispute`` says which). A match leaves the list once
+    the dispute is withdrawn, settled, or ends.
+    """
+    viewer = request_account(request)
+    player = Player.objects.filter(account=viewer).first()
+    if player is None:
+        return Match.objects.none()
+    return with_match_details(workflow.my_void_disputes(player), viewer).order_by(
+        "-played_on", "-created_at", "-pk"
+    )
+
+
+@me_router.get(
+    "/matches/organizer-void-disputes",
+    response={200: list[MatchOut]},
+    operation_id="list_organizer_void_disputes",
+)
+@paginate(MatchHistoryPagination)
+def list_organizer_void_disputes(request: HttpRequest) -> QuerySet[Match]:
+    """The voids of your organizers that players dispute and you can
+    settle, newest first.
+
+    Lists each match your organizer voided while a player's dispute of
+    that void is open, by the rules of ``list_organizer_disputes``: you
+    are a member of the verified organizer, with two-factor
+    authentication, you did not play in the match or a version of it, and
+    neither the organizer nor the match is in a trial. Anyone else gets an
+    empty page. A match leaves the list once its dispute is settled or
+    ends.
+    """
+    viewer = request_account(request)
+    return with_match_details(
+        workflow.organizer_void_disputes(viewer), viewer
+    ).order_by("-played_on", "-created_at", "-pk")
 
 
 @me_router.get(
@@ -1394,7 +1656,10 @@ def void_event_match(
     reason is required and is kept in the match's audit log, which cannot
     be erased, so do not name a player in it. Each player whose account
     is active gets the void notice: an email and an in-app notification,
-    and a push where the player turned it on. Refusals: 403
+    and a push where the player turned it on. For 30 days after the void,
+    a player of the match can dispute it (``dispute_match_void``), unless
+    the void settled a dispute of the match; it stays voided meanwhile.
+    Refusals: 403
     reauthentication_required when the session's latest two-factor step
     is older than a few minutes, before any lookup: confirm through
     auth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404

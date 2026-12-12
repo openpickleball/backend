@@ -4,6 +4,7 @@
 - Date: 2026-12-11
 - Amends: [ADR 0126](0126-organizer-match-management.md) (its "Who" bar, its "Reasons" rule, and the #585 amendment's rule that the single-match operations refuse a member's own result). "Reasons" let only an actor that meets the dispute-settling bar store free text; now a member who plays in the match also stores the required reason when they correct or void it outside a dispute.
 - Amends: [ADR 0013](0013-match-confirmation-and-changes.md) (an exact duplicate from a member who plays in the pending match no longer confirms it when a dispute on its correction chain was settled or corrected away)
+- Amended by: [ADR 0131](0131-players-dispute-an-organizers-void.md) (issue #586: a settled dispute of a void also counts as settled, and a void can be disputed)
 
 This answers issue #596. The project owner's decision is on issue #585: "Organizers are vetted. They should be able to upload their own matches. The risk for fraud is low."
 

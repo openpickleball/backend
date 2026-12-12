@@ -41,6 +41,8 @@ from apps.matches.models import (
     MatchVouch,
     ResultsFile,
     SubmissionBatch,
+    VoidDispute,
+    VoidDisputeOutcome,
 )
 from apps.matches.schemas import PRIVATE_PLAYER_NAME
 from apps.matches.services import record_match
@@ -285,6 +287,32 @@ def test_confirmations_submitted_matches_and_vouches() -> None:
         later.public_code,
     ]
     assert [v["match"] for v in data["vouches"]] == [held.public_code]
+
+
+def test_void_disputes_are_the_player_s_own() -> None:
+    player, other = PlayerFactory.create(), PlayerFactory.create()
+    open_one = _self_match([player, other], date(2026, 5, 1))
+    closed = _self_match([player, other], date(2026, 5, 2))
+    closed_at = timezone.now()
+    VoidDispute.objects.create(match=open_one, player=player)
+    VoidDispute.objects.create(
+        match=closed,
+        player=player,
+        outcome=VoidDisputeOutcome.UPHELD,
+        closed_at=closed_at,
+    )
+    VoidDispute.objects.create(match=closed, player=other)
+
+    data = _json(build_export(player.account))
+
+    assert [
+        (row["match"], row["outcome"], row["closed_at"] is None)
+        for row in data["void_disputes"]
+    ] == [(open_one.public_code, None, True), (closed.public_code, "upheld", False)]
+    assert all(
+        set(row) == {"match", "created_at", "closed_at", "outcome"}
+        for row in data["void_disputes"]
+    )
 
 
 def test_submission_batches_and_results_files_show_codes_and_dates() -> None:

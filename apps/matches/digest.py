@@ -66,6 +66,7 @@ from apps.matches.emails import (
     NOTICE_DIGEST,
     RECORDED_NOTICE,
     TEMPLATE_PREFIX,
+    VOID_DISPUTE_NOTICE,
     VOID_NOTICE,
     DigestLine,
     render_confirmation_request,
@@ -73,6 +74,7 @@ from apps.matches.emails import (
     render_hold_notice,
     render_notice_digest,
     render_recorded_notice,
+    render_void_dispute_notice,
     render_void_notice,
 )
 from apps.matches.models import (
@@ -81,9 +83,15 @@ from apps.matches.models import (
     MatchStatus,
     NoticeDigestEntry,
     NoticeKind,
+    VoidDispute,
 )
 from apps.matches.notices import _side_vouched
-from apps.matches.permissions import participant_player, settles_dispute, vouch_level
+from apps.matches.permissions import (
+    participant_player,
+    settles_dispute,
+    settles_void_dispute,
+    vouch_level,
+)
 from apps.players.models import Player
 
 if TYPE_CHECKING:
@@ -411,6 +419,20 @@ def _dispute_ends_on(entry: NoticeDigestEntry) -> date | None:
     return (started.astimezone(UTC) + timedelta(days=days)).date()
 
 
+def _void_dispute_ends_on(entry: NoticeDigestEntry) -> date | None:
+    """The day the open dispute of the match's void ends on its own (#586),
+    None when no dispute of it is open."""
+    from apps.matches.workflow import void_dispute_ends_on
+
+    opened_at = (
+        VoidDispute.objects.filter(match_id=entry.match_id, outcome="")
+        .order_by("pk")
+        .values_list("created_at", flat=True)
+        .first()
+    )
+    return None if opened_at is None else void_dispute_ends_on(opened_at)
+
+
 def _disputer_team(entry: NoticeDigestEntry) -> str | None:
     """The team of the player who opened the match's current dispute, the
     team ``send_dispute_notices`` leaves out, also after that player
@@ -487,12 +509,30 @@ def _still_true(entry: NoticeDigestEntry, account: "_User") -> bool:
                 )
             )
         case NoticeKind.MATCH_VOIDED:
+            # A match that replaced it (#586) with this player in it tells
+            # them itself, as a recorded match.
+            played = MatchParticipant.objects.filter(
+                player__account_id=entry.account_id
+            )
             return (
                 match.status == MatchStatus.VOIDED
-                and MatchParticipant.objects.filter(
-                    match_id=match.pk, player__account_id=entry.account_id
-                ).exists()
+                and played.filter(match_id=match.pk).exists()
+                and not played.filter(match__corrects_id=match.pk).exists()
             )
+        case NoticeKind.MATCH_VOID_DISPUTED:
+            if _void_dispute_ends_on(entry) is None:
+                return False
+            if entry.team:
+                # As send_void_dispute_notices: a player who has not
+                # disputed the void.
+                player = participant_player(account, match)
+                return (
+                    player is not None
+                    and not VoidDispute.objects.filter(
+                        match_id=match.pk, player_id=player.pk
+                    ).exists()
+                )
+            return settles_void_dispute(account, match)
     return False
 
 
@@ -500,6 +540,8 @@ def _line(entry: NoticeDigestEntry) -> DigestLine:
     ends_on = entry.ends_on
     if entry.kind == NoticeKind.MATCH_DISPUTED:
         ends_on = _dispute_ends_on(entry)
+    elif entry.kind == NoticeKind.MATCH_VOID_DISPUTED:
+        ends_on = _void_dispute_ends_on(entry)
     return DigestLine(entry.match, entry.team or None, ends_on)
 
 
@@ -555,6 +597,14 @@ def _render_single(
             ends_on=line.ends_on,
         )
         return message, DISPUTE_NOTICE
+    if entry.kind == NoticeKind.MATCH_VOID_DISPUTED:
+        message = render_void_dispute_notice(
+            account,
+            line.match,
+            team=line.team,
+            ends_on=line.ends_on,
+        )
+        return message, VOID_DISPUTE_NOTICE
     message = render_hold_notice(
         account,
         line.match,
