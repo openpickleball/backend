@@ -25,7 +25,7 @@ from apps.clubs.tests.factories import (
 )
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
-from apps.matches.models import Match, MatchFormat, MatchStatus
+from apps.matches.models import Match, MatchFormat, MatchStatus, MatchType
 from apps.matches.permissions import (
     ORGANIZER_CHANGE_WINDOW_DAYS,
     OrganizerChangeRefusal,
@@ -34,7 +34,11 @@ from apps.matches.permissions import (
 )
 from apps.matches.services import record_match
 from apps.matches.tests.clock import pin_today
-from apps.matches.tests.factories import MatchFactory, raw_update
+from apps.matches.tests.factories import (
+    MatchFactory,
+    direct_application,
+    raw_update,
+)
 from apps.matches.workflow import edit_match
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
@@ -457,6 +461,37 @@ def test_a_match_with_no_event_is_refused(players: list[Player]) -> None:
 
     assert (
         organizer_change_refusal(_member(other), match=match, today=WITHIN)
+        == OrganizerChangeRefusal.DENIED
+    )
+
+
+@pytest.mark.parametrize("plays", [False, True])
+@pytest.mark.parametrize(
+    "status", [MatchStatus.PENDING, MatchStatus.CONFIRMED, MatchStatus.DISPUTED]
+)
+def test_a_direct_match_is_refused_to_an_organizer_member(
+    event: Event, players: list[Player], status: str, plays: bool
+) -> None:
+    # A direct match has no Event, so no Organizer (ADR 0128, #555): a
+    # member may change their own matches (#596) only on their Events.
+    match = record_match(
+        format=MatchFormat.SINGLES,
+        team_a=players[:1],
+        team_b=players[1:],
+        games=((11, 7),),
+        played_on=PLAYED_ON,
+        submitted_by_application=direct_application(),
+        match_type=MatchType.TOURNAMENT,
+    ).match
+    raw_update(match, status=status)
+    member = _member(event, players[0].account if plays else None)
+
+    assert (
+        organizer_change_refusal(member, match=match, today=WITHIN)
+        == OrganizerChangeRefusal.DENIED
+    )
+    assert (
+        organizer_change_refusal(member, event_id=event.pk, match=match, today=WITHIN)
         == OrganizerChangeRefusal.DENIED
     )
 
