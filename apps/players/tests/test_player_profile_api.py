@@ -26,7 +26,7 @@ from apps.public_ids.codes import CodeType, generate
 pytestmark = pytest.mark.django_db
 
 NOT_FOUND = {"code": "not_found", "message": "Not found.", "errors": []}
-# A fixed date, so the age group below never changes with the calendar.
+# A fixed date, so the age below never changes with the calendar.
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
 
 
@@ -55,7 +55,7 @@ def profile(client: Client, code: str) -> Any:
 
 @pytest.fixture
 def player() -> Player:
-    # Born March 1980: 46 on the fixed date, in the 35+ age group (#404).
+    # Born March 1980: 46 on the fixed date, so in no age group (#563).
     return PlayerFactory.create(
         display_name="Robin Q.",
         city="Springfield",
@@ -71,7 +71,7 @@ def viewer() -> Client:
     return signed_in(UserFactory.create())
 
 
-def test_another_account_sees_code_name_city_region_age_group_and_division(
+def test_another_account_sees_code_name_city_region_age_and_division(
     player: Player, viewer: Client
 ) -> None:
     response = profile(viewer, player.public_code)
@@ -83,7 +83,8 @@ def test_another_account_sees_code_name_city_region_age_group_and_division(
         "city": "Springfield",
         "region": "Ohio",
         "home_club": None,
-        "age_group": "35+",
+        "age": 46,
+        "age_group": None,
         "gender_division": "womens",
         # Pictures are off in tests (#169).
         "picture": None,
@@ -134,14 +135,15 @@ def test_the_profile_never_shows_other_personal_fields(
 ) -> None:
     body = profile(viewer, player.public_code).json()
 
-    # The age group and gender division (issue #404), never the first or last name,
-    # the birth year or month, or the age.
+    # The age (issue #563), age group, and gender division (issue #404), never
+    # the first or last name or the birth year or month.
     assert set(body) == {
         "code",
         "display_name",
         "city",
         "region",
         "home_club",
+        "age",
         "age_group",
         "gender_division",
         "picture",

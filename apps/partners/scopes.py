@@ -22,7 +22,10 @@ only while its application is approved, linking-approved
 approval, not the Scope Set, so a read-only platform can link; the Scope
 Set still governs client credentials tokens (``scopes_for``).
 ``CONSENT_DESCRIPTIONS`` tells the player, in plain language, what each
-linking scope lets the platform see.
+linking scope lets the platform see. A token never gains a scope: a
+player who linked before a scope existed is asked again when the platform
+asks for it (ADR 0116). ``eligibility:read`` is a scope of its own for that
+reason (#563, ADR 0132).
 
 This module imports no models: settings import it.
 """
@@ -45,6 +48,7 @@ class Scope(StrEnum):
     MATCHES_WRITE = "matches:write"
     RATINGS_READ = "ratings:read"
     PROFILE_READ = "profile:read"
+    ELIGIBILITY_READ = "eligibility:read"
     WEBHOOKS_MANAGE = "webhooks:manage"
 
 
@@ -57,6 +61,10 @@ SCOPE_DESCRIPTIONS: Mapping[Scope, str] = MappingProxyType(
         Scope.PROFILE_READ: (
             "Read the OPEN ID and profile link of the player who linked their account."
         ),
+        Scope.ELIGIBILITY_READ: (
+            "Read the OPEN ID, age, and gender division of the player who "
+            "linked their account, to check event eligibility."
+        ),
         Scope.WEBHOOKS_MANAGE: "Set up and change webhooks.",
     }
 )
@@ -64,7 +72,9 @@ SCOPE_DESCRIPTIONS: Mapping[Scope, str] = MappingProxyType(
 
 # The only scopes a token issued for a player may hold (#75). Never a
 # write or webhook scope.
-LINKING_SCOPES: frozenset[Scope] = frozenset({Scope.PROFILE_READ, Scope.RATINGS_READ})
+LINKING_SCOPES: frozenset[Scope] = frozenset(
+    {Scope.PROFILE_READ, Scope.RATINGS_READ, Scope.ELIGIBILITY_READ}
+)
 
 # What the player sees on the consent screen, for each linking scope.
 CONSENT_DESCRIPTIONS: Mapping[Scope, str] = MappingProxyType(
@@ -73,6 +83,10 @@ CONSENT_DESCRIPTIONS: Mapping[Scope, str] = MappingProxyType(
             "See your OPEN player ID and the link to your OPEN profile."
         ),
         Scope.RATINGS_READ: "See OPEN ratings, yours included, as any partner can.",
+        Scope.ELIGIBILITY_READ: (
+            "See your OPEN player ID, age, and gender division, to check which "
+            "events you can enter, whatever your OPEN privacy settings say."
+        ),
     }
 )
 

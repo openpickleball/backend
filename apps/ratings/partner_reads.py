@@ -16,8 +16,8 @@ whichever players are shown, so its query count depends only on the
 request's shape. Ratings are returned as stored (hard rule 2).
 
 Only the ``SHARED_KEYS`` formats (singles and doubles) are read, in SQL:
-a doubles category names the player's gender division, which no partner
-output may carry (ADR 0024, ADR 0009), as player search limits other
+a doubles category names the player's gender division, which no
+rating read may give a partner (ADR 0024, ADR 0009), as player search limits other
 viewers to the same keys.
 """
 

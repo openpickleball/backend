@@ -97,6 +97,23 @@ def test_every_tag_has_a_one_line_description() -> None:
         assert "\n" not in description, tag["name"]
 
 
+def test_the_log_in_tag_names_every_partner_operation(client: Client) -> None:
+    document = _document(client)
+    (description,) = [
+        tag["description"]
+        for tag in document["tags"]
+        if tag["name"] == "log in with open"
+    ]
+    for path, item in document["paths"].items():
+        for method, operation in item.items():
+            if operation["tags"] != ["log in with open"]:
+                continue
+            if any("PartnerAuth" in entry for entry in operation["security"]):
+                assert f"{method.upper()} {path}" in re.findall(
+                    r"[A-Z]+ /api/v1/[a-z-/]+", description
+                )
+
+
 def test_app_only_tags_say_so() -> None:
     for tag in API_TAGS:
         if tag["name"] in NOT_APP_ONLY:

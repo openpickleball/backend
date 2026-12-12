@@ -9,13 +9,13 @@ from django.utils import timezone
 from apps.players import age
 from apps.players.age import (
     ADULT_AGE,
-    AGE_GROUPS,
     MINIMUM_AGE,
     age_group,
     age_limit_date,
     age_on,
     is_minor,
     is_old_enough,
+    shown_age,
 )
 
 
@@ -134,49 +134,88 @@ def test_age_module_does_not_import_accounts() -> None:
     assert "apps.accounts" not in Path(age.__file__).read_text()
 
 
-# Age groups (issue #404)
-
-
-def test_age_groups_are_the_organizer_bands() -> None:
-    assert AGE_GROUPS == ((18, "18+"), (35, "35+"), (50, "50+"), (65, "65+"))
+# The one age group, 50+ (issues #404 and #563)
 
 
 @pytest.mark.parametrize(
     ("birth_year", "birth_month", "on", "expected"),
     [
-        # 13 to 17 have no age group.
+        # 13 to 17, 18, and 35 have no age group.
         (2012, 4, date(2025, 4, 30), None),
-        # Born 30 June 2007: 18 on 30 June 2025, not the day before.
-        (2007, 6, date(2025, 6, 29), None),
-        (2007, 6, date(2025, 6, 30), "18+"),
-        # 19 to 34 stay 18+.
-        (2006, 6, date(2025, 6, 30), "18+"),
-        # Born 31 January 1990: 35 on 31 January 2025.
-        (1990, 1, date(2025, 1, 30), "18+"),
-        (1990, 1, date(2025, 1, 31), "35+"),
+        (2007, 6, date(2025, 6, 30), None),
+        (1990, 1, date(2025, 1, 31), None),
+        # Born 30 June 1976: 50 on 30 June 2026, not the day before.
+        (1976, 6, date(2026, 6, 29), None),
+        (1976, 6, date(2026, 6, 30), "50+"),
         # Born 29 February 1976: 50 counts from 1 March in a common year.
-        (1976, 2, date(2026, 2, 28), "35+"),
+        (1976, 2, date(2026, 2, 28), None),
         (1976, 2, date(2026, 3, 1), "50+"),
-        # Born 31 December 1960: 65 on 31 December 2025.
+        # No upper limit: 64, 65, and 96 are all 50+.
         (1960, 12, date(2025, 12, 30), "50+"),
-        (1960, 12, date(2025, 12, 31), "65+"),
-        (1930, 5, date(2026, 11, 17), "65+"),
+        (1960, 12, date(2025, 12, 31), "50+"),
+        (1930, 5, date(2026, 11, 17), "50+"),
         # A future birth month.
         (2027, 1, date(2026, 11, 17), None),
     ],
 )
-def test_age_group_is_the_highest_band_reached(
+def test_age_group_is_50_plus_from_50(
     birth_year: int, birth_month: int, on: date, expected: str | None
 ) -> None:
     assert age_group(birth_year, birth_month, on) == expected
 
 
+def test_50_plus_is_the_only_age_group() -> None:
+    on = date(2026, 12, 31)
+
+    labels = {age: age_group(2026 - age, 12, on) for age in range(121)}
+
+    assert labels == {age: "50+" if age >= 50 else None for age in range(121)}
+
+
 def test_age_group_defaults_to_the_age_limit_date(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Born 31 May 1991: 35 on 31 May 2026 at UTC-12.
-    _at(monkeypatch, datetime(2026, 5, 31, 5, 0, tzinfo=UTC))
-    assert age_group(1991, 5) == "18+"
+    # Born 31 May 1976: 50 on 31 May 2026 at UTC-12.
+    _at(monkeypatch, datetime(2026, 5, 31, 11, 59, tzinfo=UTC))
+    assert age_group(1976, 5) is None
 
     _at(monkeypatch, datetime(2026, 5, 31, 12, 0, tzinfo=UTC))
-    assert age_group(1991, 5) == "35+"
+    assert age_group(1976, 5) == "50+"
+
+
+# The age OPEN's app shows (issue #563)
+
+
+@pytest.mark.parametrize(
+    ("birth_year", "birth_month", "on", "expected"),
+    [
+        # Under 18 it is never shown.
+        (2012, 4, date(2025, 4, 30), None),
+        (2007, 6, date(2025, 6, 29), None),
+        (2007, 6, date(2025, 6, 30), 18),
+        # Born 29 February 2008: 18 counts from 1 March in a common year.
+        (2008, 2, date(2026, 2, 28), None),
+        (2008, 2, date(2026, 3, 1), 18),
+        (1976, 6, date(2026, 6, 29), 49),
+        (1976, 6, date(2026, 6, 30), 50),
+        (1930, 5, date(2026, 11, 17), 96),
+        # Under 13 and a future birth month, both wrong values.
+        (2020, 1, date(2026, 11, 17), None),
+        (2027, 1, date(2026, 11, 17), None),
+    ],
+)
+def test_shown_age_is_whole_years_from_18(
+    birth_year: int, birth_month: int, on: date, expected: int | None
+) -> None:
+    assert shown_age(birth_year, birth_month, on) == expected
+
+
+def test_shown_age_defaults_to_the_age_limit_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Born 31 May 2008: 18 on 31 May 2026 at UTC-12.
+    _at(monkeypatch, datetime(2026, 5, 31, 11, 59, tzinfo=UTC))
+    assert shown_age(2008, 5) is None
+
+    _at(monkeypatch, datetime(2026, 5, 31, 12, 0, tzinfo=UTC))
+    assert shown_age(2008, 5) == 18

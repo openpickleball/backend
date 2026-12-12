@@ -114,7 +114,7 @@ ENCRYPTED_CHECKED_FIELDS = (*BIRTH_FIELDS, *ENCRYPTED_TEXT_FIELDS)
 # none (ADR 0002). Confirmed match history, rating history, and current
 # Ratings have none either: every signed-in Account sees them (ADR 0097).
 # ``gender_division_visibility`` and ``age_group_visibility`` cover the
-# gender division and age group on the profile (#404).
+# gender division, and the age and age group, on the profile (#404, #563).
 # ``search_visibility`` decides whether the player appears in player
 # search at all (#323): it hides no detail, but is a visibility level like
 # the rest. The two ranking settings (#322, ADR 0077, ADR 0103) decide
@@ -619,10 +619,11 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         default=Visibility.PRIVATE,
         error_messages=_CHOICE_MESSAGES,
     )
-    # The gender division and the age group on the profile (issue #404).
+    # The gender division, and the age with its group, on the profile
+    # (issues #404 and #563). ``age_group_visibility`` covers both.
     # The gender division setting also covers the doubles category stats
     # another Account sees (ADR 0097), so a player aged 13 to 17 cannot
-    # widen it (``update_privacy``, PR #487); the age group is an ordinary
+    # widen it (``update_privacy``, PR #487); the age is an ordinary
     # setting. Their model default is private, so a row made outside
     # ``create_player()`` fails closed; ``create_player()`` sets them for an
     # adult.

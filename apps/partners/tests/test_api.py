@@ -41,6 +41,7 @@ from apps.partners.registration import (
     ORGANIZER_UNKNOWN,
     SUSPENDED_MESSAGE,
 )
+from apps.partners.schemas import PartnerApplicationRegisterIn
 from apps.partners.scopes import ScopeSet
 from apps.partners.tests.factories import PartnerApplicationFactory, reviewer
 from apps.public_ids.codes import CodeType, generate
@@ -236,6 +237,16 @@ def test_a_bad_field_gets_422_without_its_value(
         if isinstance(value, str) and len(value) > 3:
             assert value not in response.content.decode()
     assert not PartnerApplication.objects.exists()
+
+
+def test_the_sharing_rules_say_when_age_and_division_are_shared() -> None:
+    text = " ".join((PartnerApplicationRegisterIn.__doc__ or "").split())
+
+    never, allowed = text.split("partner sharing rules", 1)[1].split("It shares", 1)
+    assert "gender division" not in never
+    assert "birth year and month" in never
+    assert "age and gender division only" in allowed
+    assert "Log in with OPEN" in allowed
 
 
 def test_the_sharing_rules_must_be_given() -> None:

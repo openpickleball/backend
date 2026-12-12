@@ -19,15 +19,9 @@ from django.utils import timezone
 MINIMUM_AGE = 13
 ADULT_AGE = 18
 
-# The age groups a profile shows (issue #404), lowest first: the organizer
-# convention, each band open-ended above its lower bound. A player under
-# the first bound (13 to 17) has none.
-AGE_GROUPS: tuple[tuple[int, str], ...] = (
-    (ADULT_AGE, "18+"),
-    (35, "35+"),
-    (50, "50+"),
-    (65, "65+"),
-)
+# The one age group (issue #563, ADR 0132): 50 or older, no upper limit.
+FIFTY_PLUS_AGE = 50
+FIFTY_PLUS = "50+"
 
 # The earliest time zone in use (Baker Island, UTC-12).
 _EARLIEST_OFFSET = timedelta(hours=-12)
@@ -74,15 +68,20 @@ def is_adult(birth_year: int, birth_month: int, on: date | None = None) -> bool:
     return age_on(birth_year, birth_month, on or age_limit_date()) >= ADULT_AGE
 
 
-def age_group(birth_year: int, birth_month: int, on: date | None = None) -> str | None:
-    """The highest age group whose lower bound the player has reached on
-    ``on`` (the age limit date), or None when the player is under them all.
+def shown_age(birth_year: int, birth_month: int, on: date | None = None) -> int | None:
+    """The age in whole years OPEN's app may show on ``on`` (the age limit
+    date), or None under 18, for every viewer (issue #563, ADR 0132).
 
-    Only the label leaves this function: never return or show the age.
+    For a player's profile only. An age changes once a year, so a viewer
+    who looks often learns the birth month and year: never put it in
+    search, a ranking, or any other list.
     """
     years = age_on(birth_year, birth_month, on or age_limit_date())
-    label = None
-    for lower_bound, band in AGE_GROUPS:
-        if years >= lower_bound:
-            label = band
-    return label
+    return years if years >= ADULT_AGE else None
+
+
+def age_group(birth_year: int, birth_month: int, on: date | None = None) -> str | None:
+    """``50+`` when the player is 50 or older on ``on`` (the age limit
+    date), else None. It is the only age group (issue #563, ADR 0132)."""
+    years = age_on(birth_year, birth_month, on or age_limit_date())
+    return FIFTY_PLUS if years >= FIFTY_PLUS_AGE else None

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Extends: [ADR 0005](0005-api-versioning-and-error-format.md)
+- Amended by: [ADR 0132](0132-a-players-age-and-what-partners-see.md) (#563: a third Log in with OPEN operation, `GET /api/v1/me/eligibility`, is in the partner contract)
 
 The owner decided on #521 on 2026-12-07. The decision below follows that comment. The tooling it names (the CI check, the changelog, the headers) is built in later pull requests.
 

@@ -5,7 +5,9 @@ ID, only when the Player has an active Account and a birth year and month
 that were not removed (#190, ADR 0059). A player aged 13 to 17 is shared
 like an adult (ADR 0123): their before-18 privacy settings change what
 other players see in OPEN, not what a partner sees, which is only the
-OPEN Code, ratings, and the platform's own player ID. Every Player whose
+OPEN Code, ratings, and the platform's own player ID, and, with the
+player's own token holding ``eligibility:read``, their age and gender
+division (ADR 0132). Every Player whose
 birth year and month were removed, and every Player whose Account is
 inactive, is left out of all partner sharing. So is a Player whose stored
 birth year and month make them under 13, a wrong value found before the

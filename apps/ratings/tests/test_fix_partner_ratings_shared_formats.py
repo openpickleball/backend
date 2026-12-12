@@ -1,7 +1,7 @@
 """Partner rating reads show only singles and doubles (#83).
 
 A doubles category rating (mixed, men's, or women's doubles) names the
-player's gender division, which no partner output may carry. Player
+player's gender division, which no rating read gives a partner. Player
 search limits other viewers to ``SHARED_KEYS`` for the same reason. The
 batch lookup, by code and by platform player ID, one player's ratings,
 and their rating history must leave every category out, with a history

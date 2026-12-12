@@ -176,3 +176,4 @@ Add each record here when it merges.
 - [0128. Approved apps submit matches directly](0128-approved-apps-submit-matches-directly.md) (issue #553)
 - [0129. The API reference page at /api/v1/docs](0129-api-reference-page.md) (issue #578)
 - [0130. Organizer members change matches they played in](0130-organizer-members-change-matches-they-played-in.md) (issue #596)
+- [0132. A player's age, the 50+ age group, and what partners see](0132-a-players-age-and-what-partners-see.md) (issue #563)

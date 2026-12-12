@@ -26,6 +26,7 @@ from apps.audit.models import AuditAction, AuditEvent
 from apps.exports.builder import build_export
 from apps.partners import linking
 from apps.partners.models import LinkConsent, LinkRequest, PartnerApplication
+from apps.partners.scopes import CONSENT_DESCRIPTIONS, Scope
 from apps.partners.tests.factories import (
     LINKING_REDIRECT_URI,
     LINKING_SECRET,
@@ -39,6 +40,7 @@ from apps.partners.tests.linking_flow import (
     base,
     consent_handle,
     deny,
+    link_request,
     pkce,
     query,
     signed_in,
@@ -56,6 +58,7 @@ AccessToken = get_access_token_model()
 
 PROFILE = "profile:read"
 BOTH = "profile:read ratings:read"
+ELIGIBILITY = "eligibility:read profile:read ratings:read"
 
 
 @pytest.fixture(autouse=True)
@@ -313,6 +316,43 @@ def test_a_new_scope_goes_to_the_consent_page_and_approval_adds_it(
     assert consent.scope == BOTH
     assert consent.first_granted_at == first.first_granted_at
     assert consent.granted_at > first.granted_at
+
+
+def test_an_old_consent_does_not_cover_eligibility(
+    application: PartnerApplication, client: Client
+) -> None:
+    # A link made before eligibility:read (issue #563): its consent page
+    # never mentioned the age, so the player is asked.
+    _consent(client, application, BOTH)
+    Grant.objects.all().delete()
+
+    handle = _goes_to_consent(client.get(authorize_url(application, scope=ELIGIBILITY)))
+
+    assert not Grant.objects.exists()
+    shown = link_request(client, handle).json()["scopes"]
+    assert {
+        "scope": "eligibility:read",
+        "description": CONSENT_DESCRIPTIONS[Scope.ELIGIBILITY_READ],
+    } in shown
+    assert approve(client, handle).status_code == 200
+    assert LinkConsent.objects.get().scope == ELIGIBILITY
+    Grant.objects.all().delete()
+
+    _direct_code(client.get(authorize_url(application, scope=ELIGIBILITY)))
+
+    assert Grant.objects.get().scope == ELIGIBILITY
+
+
+def test_denying_eligibility_keeps_the_old_consent(
+    application: PartnerApplication, client: Client
+) -> None:
+    _consent(client, application, BOTH)
+    handle = _goes_to_consent(client.get(authorize_url(application, scope=ELIGIBILITY)))
+
+    deny(client, handle)
+
+    assert LinkConsent.objects.get().scope == BOTH
+    _goes_to_consent(client.get(authorize_url(application, scope=ELIGIBILITY)))
 
 
 def test_approving_fewer_scopes_keeps_the_ones_already_allowed(

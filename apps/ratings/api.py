@@ -101,7 +101,7 @@ a signed-in Account: a player is shown only when
 history only when ``rating_history_shared_with_partners`` does. Any other
 player is answered exactly like an unknown one. Only the singles and
 doubles formats (``SHARED_KEYS``) are read, in SQL: a doubles category
-names the player's gender division, which no partner output carries
+names the player's gender division, which no rating read gives a partner
 (ADR 0024). A partner history item has no match field
 (``PartnerRatingHistoryItemOut``). The batch takes at most
 ``PARTNER_RATINGS_MAX`` values, and platform player IDs only with an
