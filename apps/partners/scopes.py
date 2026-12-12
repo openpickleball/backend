@@ -62,8 +62,8 @@ SCOPE_DESCRIPTIONS: Mapping[Scope, str] = MappingProxyType(
             "Read the OPEN ID and profile link of the player who linked their account."
         ),
         Scope.ELIGIBILITY_READ: (
-            "Read the age and gender division of the player who linked their "
-            "account, to check event eligibility."
+            "Read the OPEN ID, age, and gender division of the player who "
+            "linked their account, to check event eligibility."
         ),
         Scope.WEBHOOKS_MANAGE: "Set up and change webhooks.",
     }
@@ -84,8 +84,8 @@ CONSENT_DESCRIPTIONS: Mapping[Scope, str] = MappingProxyType(
         ),
         Scope.RATINGS_READ: "See OPEN ratings, yours included, as any partner can.",
         Scope.ELIGIBILITY_READ: (
-            "See your age and gender division, to check which events you can "
-            "enter, whatever your OPEN privacy settings say."
+            "See your OPEN player ID, age, and gender division, to check which "
+            "events you can enter, whatever your OPEN privacy settings say."
         ),
     }
 )

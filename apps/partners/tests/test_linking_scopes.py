@@ -53,8 +53,8 @@ def test_the_linking_scopes_are_the_three_player_reads() -> None:
 
 def test_the_consent_text_for_eligibility_names_what_is_shared_and_why() -> None:
     assert CONSENT_DESCRIPTIONS[Scope.ELIGIBILITY_READ] == (
-        "See your age and gender division, to check which events you can "
-        "enter, whatever your OPEN privacy settings say."
+        "See your OPEN player ID, age, and gender division, to check which "
+        "events you can enter, whatever your OPEN privacy settings say."
     )
 
 
