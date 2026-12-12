@@ -8665,7 +8665,7 @@
         "type": "string"
       },
       "SubmittedMatchOut": {
-        "description": "A match a partner submitted, as OPEN recorded it.\n\n``code`` is the match's OPEN Code. ``held`` is true while an open\npossible duplicate flag holds it from counting. ``event`` is the\nEvent's OPEN Code, null when the stored match has none: a submission\nthat confirmed an existing pending match returns that match as\nstored, with its own ``external_id``, Event, and team order. ``scoring_type``,\n``best_of``, ``game_target``, ``win_by``, and ``score_cap`` (null for\nno cap) are the values OPEN stored, with the\ndefaults and inference applied. ``correction`` is the OPEN Code of the\nmatch that corrected this one (#32), only when the same application\nsubmitted that correction, else null. It is always null in the\nsubmission response.",
+        "description": "A match a partner submitted, as OPEN recorded it.\n\n``code`` is the match's OPEN Code. ``held`` is true while an open\npossible duplicate flag holds it from counting. ``event`` is the\nEvent's OPEN Code, null when the stored match has none: a submission\nthat confirmed an existing pending match returns that match as\nstored, with its own ``external_id``, Event, and team order. ``scoring_type``,\n``best_of``, ``game_target``, ``win_by``, and ``score_cap`` (null for\nno cap) are the values OPEN stored, with the\ndefaults and inference applied. ``match_type`` is the stored kind of\nplay: your own label for a match with no Event, the Event's kind when\nthe match was recorded for a match with one, and ``self_reported``\nonly when your submission confirmed a match the players reported\nthemselves. ``correction`` is the OPEN Code of the match that\ncorrected this one (#32), only when the same application submitted\nthat correction, else null. It is always null in the submission\nresponse.",
         "properties": {
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
@@ -8745,6 +8745,9 @@
             "title": "Location",
             "type": "string"
           },
+          "match_type": {
+            "$ref": "#/components/schemas/MatchType"
+          },
           "played_on": {
             "format": "date",
             "title": "Played On",
@@ -8805,6 +8808,7 @@
           "games",
           "event_label",
           "bracket_label",
+          "match_type",
           "created_at"
         ],
         "title": "SubmittedMatchOut",

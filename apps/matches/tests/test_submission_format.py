@@ -26,6 +26,7 @@ from apps.matches.models import (
     Match,
     MatchFormat,
     MatchStatus,
+    MatchType,
     ScoringType,
     SubmissionBatch,
     Team,
@@ -644,9 +645,11 @@ def test_submitted_match_out_shows_the_recorded_match(
         "games",
         "event_label",
         "bracket_label",
+        "match_type",
         "created_at",
         "correction",
     }
+    assert data["match_type"] == event.kind
     assert data["correction"] is None
     assert data["code"] == match.public_code
     assert data["external_id"] == submission.external_id
@@ -740,6 +743,8 @@ def test_confirming_a_pending_self_report_returns_it_as_stored(
     assert out.event is None
     assert out.external_id == ""
     assert out.status == MatchStatus.CONFIRMED
+    # As stored: the players' own report keeps its type.
+    assert out.match_type == MatchType.SELF_REPORTED
 
 
 def test_length_messages_use_the_right_article() -> None:
