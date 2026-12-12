@@ -35,15 +35,15 @@ pytestmark = pytest.mark.django_db
 REASON = "Made-up direct submission review reason."
 # One made-up name per kind of refused character, by its code point.
 REFUSED = {
-    "right-to-left override": "Wexelby‮ Ladder",
-    "right-to-left mark": "Wexelby‏ Ladder",
-    "isolate": "Wexelby⁦ Ladder",
-    "zero width space": "Wexelby​ Ladder",
-    "zero width joiner": "Wexelby‍ Ladder",
-    "soft hyphen": "Wexel­by Ladder",
-    "byte order mark": "﻿Wexelby Ladder",
-    "line separator": "Wexelby Ladder",
-    "paragraph separator": "Wexelby Ladder",
+    "right-to-left override": "Wexelby\u202e Ladder",
+    "right-to-left mark": "Wexelby\u200f Ladder",
+    "isolate": "Wexelby\u2066 Ladder",
+    "zero width space": "Wexelby\u200b Ladder",
+    "zero width joiner": "Wexelby\u200d Ladder",
+    "soft hyphen": "Wexel\u00adby Ladder",
+    "byte order mark": "\ufeffWexelby Ladder",
+    "line separator": "Wexelby\u2028Ladder",
+    "paragraph separator": "Wexelby\u2029Ladder",
     "line feed": "Wexelby\nLadder",
     "next line": "Wexelby\u0085Ladder",
 }

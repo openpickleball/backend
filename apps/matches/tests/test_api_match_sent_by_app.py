@@ -309,8 +309,7 @@ def test_the_holds_list_shows_the_app_under_match(
     items = _items(players[0].account, "/api/v1/me/matches/holds")
 
     shown = {item["match"]["code"]: item["match"]["sent_by_app"] for item in items}
-    assert shown[direct.public_code] == {"name": APP_NAME}
-    assert shown.get(own.public_code) is None
+    assert shown == {direct.public_code: {"name": APP_NAME}, own.public_code: None}
 
 
 def test_the_event_side_lists_show_no_app(
