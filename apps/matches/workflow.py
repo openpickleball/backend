@@ -69,7 +69,9 @@ States and transitions:
   correction keeps its original's place in that order while its chain
   keeps the same teams and date. That ends the flag's hold on the
   earlier match, which counts again unless another open flag still holds
-  it (ADR 0034).
+  it (ADR 0034). It also closes a dispute of an Organizer's void that
+  nobody settled in ``MATCH_DISPUTE_EXPIRY_DAYS``; that void stands
+  (#586).
 - ``vouch_for_match``: an actor says a match held by a possible duplicate
   flag is not a duplicate (ADR 0034, #270), at the match's own level
   (``vouch_level``): an Event match by its Event's verified Organizer, a
@@ -2358,8 +2360,15 @@ def expire_disputes_and_holds(now: datetime | None = None) -> int:
     ``expire_unconfirmed_matches`` does: lineup lock tried, never waited
     for, then the row lock with skip locked, then the rule checked again.
     One ``match.expire`` Audit Event, no actor, whose ``after`` names the
-    rule. Running twice is safe. Returns how many matches were voided. A
-    match that fails is logged by id and skipped; after both rules ran,
+    rule. Running twice is safe.
+
+    Last, it closes each open dispute of an Organizer's void (#586, ADR
+    0131) whose oldest dispute still open is older than
+    ``MATCH_DISPUTE_EXPIRY_DAYS``. That match is already voided and stays
+    so: one ``match.void_dispute_expire`` Audit Event, no actor, no signal.
+
+    Returns how many matches were voided and void disputes closed. A
+    match that fails is logged by id and skipped; after every rule ran,
     the run raises ``ExpiryFailed`` with how many failed.
     """
     now = now or timezone.now()
@@ -2401,6 +2410,17 @@ def expire_disputes_and_holds(now: datetime | None = None) -> int:
     )
     expired += held_expired
     failed += held_failed
+    void_disputed = list(
+        VoidDispute.objects.filter(outcome="", created_at__lt=dispute_cutoff)
+        .order_by("match_id")
+        .values_list("match_id", flat=True)
+        .distinct()
+    )
+    void_expired, void_failed = _expire_each(
+        void_disputed, lambda pk: _expire_void_dispute(pk, dispute_cutoff)
+    )
+    expired += void_expired
+    failed += void_failed
     if expired:
         logger.info("Expired %d disputed or held matches.", expired)
     if failed:
@@ -2580,6 +2600,29 @@ def _expire_dispute(pk: int, cutoff: datetime) -> bool:
             actor=None,
             reason="",
             rule="dispute",
+        )
+        return True
+
+
+def _expire_void_dispute(pk: int, cutoff: datetime) -> bool:
+    """Close one match's open void dispute that began before ``cutoff``.
+
+    It begins with the oldest dispute still open. The match row is locked,
+    never written.
+    """
+    with transaction.atomic():
+        locked = _lock_for_expiry(pk, Q(status=MatchStatus.VOIDED))
+        if locked is None:
+            return False
+        rows = _open_void_disputes(locked)
+        if not rows or rows[0].created_at >= cutoff:
+            return False
+        _close_void_disputes(rows, VoidDisputeOutcome.EXPIRED)
+        _record_void_dispute(
+            locked,
+            AuditAction.MATCH_VOID_DISPUTE_EXPIRE,
+            actor=None,
+            outcome=VoidDisputeOutcome.EXPIRED,
         )
         return True
 
