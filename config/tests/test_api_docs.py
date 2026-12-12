@@ -199,9 +199,9 @@ def test_partner_auth_says_how_to_get_a_token(client: Client) -> None:
         assert needle in description, needle
     # A plain-text link: compare whole URLs, never a substring.
     links = set(re.findall(r"https://\S+", description))
-    assert (
-        "https://partner.openpb.org/guides/integration/#2-get-an-access-token" in links
-    )
+    assert {
+        "https://partner.openpb.org/guides/integration/#2-get-an-access-token"
+    } <= links
 
 
 @pytest.mark.parametrize("name", ["SessionAuth", "SessionTokenAuth"])
@@ -263,6 +263,8 @@ def test_the_account_document_links_back(client: Client) -> None:
     # Markdown link targets, compared whole, never as substrings.
     links = set(re.findall(r"\]\((\S+?)\)", description))
 
-    assert "https://api.openpb.org/api/v1/docs" in links
-    assert "https://partner.openpb.org/" in links
+    assert {
+        "https://api.openpb.org/api/v1/docs",
+        "https://partner.openpb.org/",
+    } <= links
     assert "only GET requests" in description
