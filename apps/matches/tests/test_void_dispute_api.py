@@ -298,6 +298,37 @@ def test_a_correction_that_names_the_settling_member_is_refused(
     assert response.status_code == 404
 
 
+@pytest.mark.parametrize(
+    ("change", "status"),
+    [
+        ({}, 409),
+        ({"games": [{"team_a": 11, "team_b": 11}]}, 409),
+        ({"team_a": ["P-0000-0000", "P-0000-0001"]}, 422),
+    ],
+)
+def test_with_nothing_disputed_both_corrections_answer_alike(
+    voided: Match,
+    event: Event,
+    players: list[Player],
+    member: User,
+    change: dict[str, Any],
+    status: int,
+) -> None:
+    live = event_match(event, players, member, games=((11, 8), (11, 9)))
+    client = signed_in(member)
+    body = _correction(players, **change)
+
+    void = _post(client, voided.public_code, "correction", body)
+    match = client.post(
+        f"/api/v1/matches/{live.public_code}/dispute-correction",
+        body,
+        content_type="application/json",
+    )
+
+    assert void.status_code == match.status_code == status
+    assert void.json() == match.json()
+
+
 def test_a_bad_correction_names_the_body_field(
     disputed: Match, players: list[Player], member: User
 ) -> None:
