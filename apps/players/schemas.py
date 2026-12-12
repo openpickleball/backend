@@ -4,11 +4,11 @@ The signed-in Account's own Player (``MyPlayerOut``) shows every profile
 field and privacy setting, to that Account only. No schema here carries a
 row id. Another Account's view of a player
 (``PlayerProfileOut``) holds only the OPEN Code, the display name, and the
-city and region, the home club, the gender division, and the age group
-when the player's privacy settings let the viewer see them: never the
-first or last name, the birth year or month, or the age (ADR 0009). The age group
-is a band computed here from the birth year and month (issue #404), so the
-age never leaves the server.
+city and region, the home club, the gender division, the age, and the age
+group when the player's privacy settings let the viewer see them: never the
+first or last name or the birth year or month (ADR 0009). The age and the
+age group are worked out here from the birth year and month, and are null
+for a player under 18, for every viewer (issue #563, ADR 0132).
 """
 
 from datetime import datetime
@@ -19,7 +19,7 @@ from pydantic import BeforeValidator, ConfigDict, StrictInt
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
-from apps.players.age import age_group
+from apps.players.age import age_group, age_limit_date, shown_age
 from apps.players.models import (
     SET_ONCE_CODE,
     SET_ONCE_MESSAGES,
@@ -106,11 +106,12 @@ _GENDER_DIVISION_VISIBILITY = (
     "settings."
 )
 _AGE_GROUP_VISIBILITY = (
-    "Who may see the player's age group on their profile: signed_in for any "
-    "signed-in player, private for only the player. A player who joined at "
-    "13 to 17 starts with private and keeps it at 18 until they change it; "
-    "the player may change it at any age. The age group is never shown "
-    "before 19, whatever this setting, and the age itself never is."
+    "Who may see the player's age and age group on their profile: signed_in "
+    "for any signed-in player, private for only the player. A player who "
+    "joined at 13 to 17 starts with private and keeps it at 18 until they "
+    "change it; the player may change it at any age. Neither is shown to "
+    "anyone before 18, whatever this setting. It does not cover a partner "
+    "application the player allowed to see their age through Log in with OPEN."
 )
 
 _CITY_REGION_VISIBILITY = (
@@ -426,10 +427,10 @@ class PlayerProfileOut(Schema):
     are empty, so the answer never tells the two apart. ``home_club`` is
     null when the player's ``home_club_visibility`` hides it from the
     viewer, and when the player has none, alike (issue #157).
-    ``gender_division`` and ``age_group`` (issue #404) are null when their
+    ``gender_division``, ``age``, and ``age_group`` are null when their
     settings hide them from the viewer, and when the birth year and month
-    or the gender division were removed, alike; ``age_group`` is null too
-    before 19.
+    or the gender division were removed, alike; ``age`` and ``age_group``
+    are null too before 18, for every viewer.
     """
 
     code: str
@@ -444,12 +445,18 @@ class PlayerProfileOut(Schema):
             "match's Club."
         )
     )
+    age: int | None = Field(
+        description=(
+            "The player's age in whole years, while their privacy settings "
+            "let the viewer see it; null otherwise, before 18, and when it "
+            "is not known. A player counts as born on the last day of their "
+            "birth month."
+        )
+    )
     age_group: str | None = Field(
         description=(
-            "The player's age group (18+, 35+, 50+, or 65+: the highest one "
-            "they have reached), while their privacy settings let the viewer "
-            "see it; null otherwise, before 18, and when it is not known. "
-            "Never the age."
+            "The player's age group: 50+ from age 50, the only one, under "
+            "the same privacy setting as the age; null otherwise."
         )
     )
     gender_division: str | None = Field(
@@ -473,15 +480,24 @@ def player_profile_out(player: Player, viewer: "_User") -> PlayerProfileOut:
     club_shown = privacy.visible_to("home_club_visibility", viewer)
     known = _division_and_birth_known(player)
     division_shown = known and privacy.visible_to("gender_division_visibility", viewer)
-    group_shown = known and privacy.visible_to("age_group_visibility", viewer)
+    age_shown = known and privacy.visible_to("age_group_visibility", viewer)
+    # One date for both, so one answer never straddles a birthday.
+    today = age_limit_date()
     return PlayerProfileOut(
         code=player.public_code,
         display_name=player.display_name,
         city=(player.city or None) if shown else None,
         region=(player.region or None) if shown else None,
         home_club=home_club_out(player) if club_shown else None,
+        age=(
+            shown_age(player.birth_year, player.birth_month, today)
+            if age_shown
+            else None
+        ),
         age_group=(
-            age_group(player.birth_year, player.birth_month) if group_shown else None
+            age_group(player.birth_year, player.birth_month, today)
+            if age_shown
+            else None
         ),
         gender_division=player.gender_division if division_shown else None,
         picture=picture_out(player, viewer),
@@ -491,7 +507,7 @@ def player_profile_out(player: Player, viewer: "_User") -> PlayerProfileOut:
 def _division_and_birth_known(player: Player) -> bool:
     """Whether the birth year and month and the gender division are all
     set: a Player who had any of them removed (Account deletion, the
-    under-13 removal) shows neither the age group nor the gender division
+    under-13 removal) shows no age, age group, or gender division
     (issue #404)."""
     return (
         player.birth_year is not None

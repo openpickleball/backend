@@ -38,10 +38,10 @@ Account is inactive gets the same 404 as an unknown or malformed code
 club (issue #157) while ``home_club_visibility`` lets the viewer. That
 setting covers the home club only: the match history still names each
 match's Club. It shows the gender division while
-``gender_division_visibility`` lets the viewer, and the age group (a band
-from the birth year and month, never the age, and none before 19) while
-``age_group_visibility`` does (issue #404); a Player whose birth year and
-month or gender division were removed shows neither.
+``gender_division_visibility`` lets the viewer, and the age in whole years
+and the age group (``50+`` or none) while ``age_group_visibility`` does,
+never before 18 (issues #404 and #563, ADR 0132); a Player whose birth year
+and month or gender division were removed shows none of them.
 
 The signed-in Account's own Player is at /api/v1/me/player (``me_router``,
 issue #124). Verifying the login address usually makes it from the
@@ -516,9 +516,9 @@ def get_player(
     request: HttpRequest, code: PlayerCode, view_as: ViewAs | None = _VIEW_AS_QUERY
 ) -> PlayerProfileOut:
     """A player's OPEN Code and display name, and their city and region,
-    home club, gender division, and age group when the player's privacy
-    settings let the viewer see them. The age group is never shown before
-    19, and the age never is.
+    home club, gender division, age, and age group when the player's
+    privacy settings let the viewer see them. The age and the age group
+    are never shown before 18, not even to the player.
 
     A player whose Account is inactive gets the same 404 as an unknown or
     malformed code. With ``view_as=signed_in``, the player sees their own

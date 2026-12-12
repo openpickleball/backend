@@ -1,21 +1,25 @@
-"""The age group and gender division on a player's profile (issue #404).
+"""The age, age group, and gender division on a player's profile (issues
+#404 and #563).
 
 ``GET /api/v1/players/{code}`` shows the gender division while
-``gender_division_visibility`` lets the viewer, and the age group (a band
-from the birth year and month, never the age) while
-``age_group_visibility`` does. The age group is never shown before 19,
-whatever the setting. A player aged 13 to 17 cannot turn the gender
+``gender_division_visibility`` lets the viewer, and the age in whole years
+and the age group (``50+`` from 50, else null) while
+``age_group_visibility`` does. Neither is ever shown before 18, not even
+to the player, whatever the setting. A player aged 13 to 17 cannot turn the gender
 division on (PR #487). A Player whose birth year and month or gender
-division were removed shows neither. Hidden and missing look alike
+division were removed shows none of them. Hidden and missing look alike
 (null). ``PATCH /api/v1/me/player`` changes both settings. Made-up data
 only.
 """
 
+import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from itertools import chain, repeat
 from typing import Any
 
 import pytest
+from django.conf import settings
 from django.core.cache import cache
 from django.test import Client
 from django.utils import timezone
@@ -23,8 +27,10 @@ from django.utils import timezone
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
 from apps.players.models import Player, Visibility
+from apps.players.schemas import player_profile_out
 from apps.players.services import GENDER_DIVISION_FROM_18_MESSAGE, update_privacy
 from apps.players.tests.factories import PlayerFactory
+from config.api import api
 
 pytestmark = pytest.mark.django_db
 
@@ -61,18 +67,19 @@ def profile(client: Client, player: Player) -> Any:
     return client.get(f"/api/v1/players/{player.public_code}")
 
 
-def shown(client: Client, player: Player) -> tuple[str | None, str | None]:
+def shown(client: Client, player: Player) -> tuple[int | None, str | None, str | None]:
+    """The age, the age group, and the gender division of the answer."""
     response = profile(client, player)
     assert response.status_code == 200
     body = response.json()
-    return body["age_group"], body["gender_division"]
+    return body["age"], body["age_group"], body["gender_division"]
 
 
-def _hide(player: Player, *settings: str) -> None:
+def _hide(player: Player, *names: str) -> None:
     update_privacy(
         player=player,
         actor=player.account,
-        changes=dict.fromkeys(settings, Visibility.PRIVATE),
+        changes=dict.fromkeys(names, Visibility.PRIVATE),
     )
 
 
@@ -85,18 +92,27 @@ def adult() -> Player:
 
 
 @pytest.fixture
+def senior() -> Player:
+    # 52 on the fixed date.
+    return PlayerFactory.create(birth_year=1974, birth_month=3, gender_division="mens")
+
+
+@pytest.fixture
 def viewer() -> Client:
     return signed_in(UserFactory.create())
 
 
-def test_another_account_sees_both_while_signed_in(
-    adult: Player, viewer: Client
+def test_another_account_sees_the_age_and_division_while_signed_in(
+    adult: Player, senior: Player, viewer: Client
 ) -> None:
-    assert shown(viewer, adult) == ("35+", "womens")
+    assert shown(viewer, adult) == (46, None, "womens")
+    assert shown(viewer, senior) == (52, "50+", "mens")
 
 
-def test_the_profile_shows_no_age_or_birth_date(adult: Player, viewer: Client) -> None:
-    body = profile(viewer, adult).json()
+def test_the_profile_shows_the_age_and_no_birth_date(
+    senior: Player, viewer: Client
+) -> None:
+    body = profile(viewer, senior).json()
 
     assert set(body) == {
         "code",
@@ -104,6 +120,7 @@ def test_the_profile_shows_no_age_or_birth_date(adult: Player, viewer: Client) -
         "city",
         "region",
         "home_club",
+        "age",
         "age_group",
         "gender_division",
         "picture",
@@ -117,41 +134,53 @@ def test_the_profile_shows_no_age_or_birth_date(adult: Player, viewer: Client) -
     }
     assert fixed == {
         "home_club": None,
-        "age_group": "35+",
-        "gender_division": "womens",
+        "age": 52,
+        "age_group": "50+",
+        "gender_division": "mens",
         "picture": None,
     }
-    assert "46" not in str(fixed)
-    assert "1980" not in str(fixed)
+    assert "1974" not in str(fixed)
 
 
 def test_a_private_gender_division_is_null(adult: Player, viewer: Client) -> None:
     _hide(adult, "gender_division_visibility")
 
-    assert shown(viewer, adult) == ("35+", None)
+    assert shown(viewer, adult) == (46, None, None)
 
 
-def test_a_private_age_group_is_null(adult: Player, viewer: Client) -> None:
-    _hide(adult, "age_group_visibility")
+def test_a_private_age_is_null_with_its_group(senior: Player, viewer: Client) -> None:
+    _hide(senior, "age_group_visibility")
 
-    assert shown(viewer, adult) == (None, "womens")
-
-
-def test_the_player_sees_both_while_private(adult: Player) -> None:
-    _hide(adult, "gender_division_visibility", "age_group_visibility")
-
-    assert shown(signed_in(adult.account), adult) == ("35+", "womens")
+    assert shown(viewer, senior) == (None, None, "mens")
 
 
-def test_a_minor_starts_with_neither(viewer: Client) -> None:
+def test_the_player_sees_them_all_while_private(senior: Player) -> None:
+    _hide(senior, "gender_division_visibility", "age_group_visibility")
+
+    assert shown(signed_in(senior.account), senior) == (52, "50+", "mens")
+
+
+def test_the_preview_shows_the_age_another_account_sees(
+    senior: Player, viewer: Client
+) -> None:
+    owner = signed_in(senior.account)
+    path = f"/api/v1/players/{senior.public_code}"
+    assert owner.get(f"{path}?view_as=signed_in").json()["age"] == 52
+
+    _hide(senior, "age_group_visibility")
+
+    body = owner.get(f"{path}?view_as=signed_in").json()
+    assert (body["age"], body["age_group"]) == (None, None)
+    assert body == viewer.get(path).json()
+
+
+def test_a_minor_starts_with_none(viewer: Client) -> None:
     minor = PlayerFactory.create(minor=True, gender_division="mens")
 
-    assert shown(viewer, minor) == (None, None)
+    assert shown(viewer, minor) == (None, None, None)
 
 
-def test_a_minor_who_turns_the_age_group_on_shows_nothing_yet(
-    viewer: Client,
-) -> None:
+def test_a_minor_who_turns_the_age_on_shows_nothing_yet(viewer: Client) -> None:
     minor = PlayerFactory.create(minor=True, gender_division="mens")
     update_privacy(
         player=minor,
@@ -159,62 +188,99 @@ def test_a_minor_who_turns_the_age_group_on_shows_nothing_yet(
         changes={"age_group_visibility": Visibility.SIGNED_IN},
     )
 
-    assert shown(viewer, minor) == (None, None)
-    # Not even the player gets an age group before 19.
-    assert shown(signed_in(minor.account), minor) == (None, "mens")
-
-
-def test_an_18_year_old_shows_18_plus(viewer: Client) -> None:
-    # Born March 2008: 18 on the fixed date, created as an adult.
-    player = PlayerFactory.create(
-        birth_year=2008, birth_month=3, gender_division="mens"
-    )
-
-    assert shown(viewer, player) == ("18+", "mens")
+    assert shown(viewer, minor) == (None, None, None)
+    # Not even the player gets an age before 18.
+    assert shown(signed_in(minor.account), minor) == (None, None, "mens")
 
 
 @pytest.mark.parametrize(
     ("birth_year", "before", "after"),
     [
-        (2008, None, "18+"),
-        (1991, "18+", "35+"),
-        (1976, "35+", "50+"),
-        (1961, "50+", "65+"),
+        (2008, (None, None), (18, None)),
+        (1991, (34, None), (35, None)),
+        (1976, (49, None), (50, "50+")),
+        (1961, (64, "50+"), (65, "50+")),
     ],
 )
-def test_the_age_group_changes_on_the_last_day_of_the_birth_month(
+def test_the_age_changes_on_the_last_day_of_the_birth_month(
     monkeypatch: pytest.MonkeyPatch,
     viewer: Client,
     birth_year: int,
-    before: str | None,
-    after: str,
+    before: tuple[int | None, str | None],
+    after: tuple[int | None, str | None],
 ) -> None:
     player = PlayerFactory.create(
         birth_year=birth_year, birth_month=6, gender_division="womens"
     )
 
     _at(monkeypatch, BEFORE_JUNE_30)
-    assert shown(viewer, player) == (before, "womens")
+    assert shown(viewer, player) == (*before, "womens")
 
     _at(monkeypatch, JUNE_30)
-    assert shown(viewer, player) == (after, "womens")
+    assert shown(viewer, player) == (*after, "womens")
+
+
+def test_a_player_who_joined_at_17_stays_hidden_at_18(
+    monkeypatch: pytest.MonkeyPatch, viewer: Client
+) -> None:
+    # Nothing widens at 18 (ADR 0031): only the player turns the age on.
+    _at(monkeypatch, BEFORE_JUNE_30)
+    player = PlayerFactory.create(birth_year=2008, birth_month=6)
+
+    _at(monkeypatch, JUNE_30)
+
+    assert shown(viewer, player)[:2] == (None, None)
+    assert shown(signed_in(player.account), player)[:2] == (18, None)
+
+
+def test_one_answer_never_straddles_a_birthday(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    player = PlayerFactory.create(birth_year=1976, birth_month=6)
+    loaded = Player.objects.select_related("account", "privacy").get(pk=player.pk)
+    # The birthday begins just after the clock is first read.
+    moments = chain([BEFORE_JUNE_30], repeat(JUNE_30))
+    monkeypatch.setattr(timezone, "now", lambda: next(moments))
+
+    answer = player_profile_out(loaded, player.account)
+
+    assert (answer.age, answer.age_group) == (49, None)
+
+
+def test_the_profile_takes_four_queries(
+    senior: Player, viewer: Client, django_assert_num_queries: Any
+) -> None:
+    profile(viewer, senior)
+
+    with django_assert_num_queries(4):
+        assert profile(viewer, senior).status_code == 200
+
+
+@pytest.mark.parametrize("index", [0, 1], ids=["committed", "live"])
+def test_the_document_names_no_dropped_age_group(index: int) -> None:
+    committed = (settings.BASE_DIR / "openapi" / "openapi.json").read_text()
+    text = [committed, json.dumps(api.get_openapi_schema())][index]
+
+    assert "50+" in text
+    for dropped in ("18+", "35+", "65+", "before 19", "Never the age"):
+        assert dropped not in text
 
 
 @pytest.mark.parametrize("field", ["birth_year", "birth_month"])
-def test_a_removed_birth_year_or_month_shows_neither(
+def test_a_removed_birth_year_or_month_shows_none(
     adult: Player, viewer: Client, field: str
 ) -> None:
     Player.objects.filter(pk=adult.pk).update(**{field: None})
 
-    assert shown(viewer, adult) == (None, None)
-    assert shown(signed_in(adult.account), adult) == (None, None)
+    assert shown(viewer, adult) == (None, None, None)
+    assert shown(signed_in(adult.account), adult) == (None, None, None)
 
 
-def test_a_removed_gender_division_shows_neither(adult: Player, viewer: Client) -> None:
+def test_a_removed_gender_division_shows_none(adult: Player, viewer: Client) -> None:
     Player.objects.filter(pk=adult.pk).update(gender_division="")
 
-    assert shown(viewer, adult) == (None, None)
-    assert shown(signed_in(adult.account), adult) == (None, None)
+    assert shown(viewer, adult) == (None, None, None)
+    assert shown(signed_in(adult.account), adult) == (None, None, None)
 
 
 def test_an_inactive_player_gets_404(adult: Player, viewer: Client) -> None:
@@ -262,7 +328,7 @@ def test_patch_changes_both_settings(adult: Player, viewer: Client) -> None:
         "gender_division_visibility": "private",
         "age_group_visibility": "private",
     }
-    assert shown(viewer, adult) == (None, None)
+    assert shown(viewer, adult) == (None, None, None)
 
 
 def test_a_minor_may_not_turn_the_gender_division_on(viewer: Client) -> None:
@@ -285,7 +351,7 @@ def test_a_minor_may_not_turn_the_gender_division_on(viewer: Client) -> None:
             GENDER_DIVISION_FROM_18_MESSAGE,
         )
     ]
-    assert shown(viewer, minor) == (None, None)
+    assert shown(viewer, minor) == (None, None, None)
 
 
 @pytest.mark.parametrize(

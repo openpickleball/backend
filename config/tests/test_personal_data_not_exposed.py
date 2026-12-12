@@ -8,11 +8,12 @@ returned only by ``create_my_player``, ``get_my_player``,
 the Account's own waiting signup details (``get_my_signup_details``,
 #476), and in the Account's own data export (``download_data_export``,
 #39).
-The age group, derived from the birth year and month, is guarded the
-same way. The one exception is a player's profile (``get_player``),
-which shows the gender division and the age group, and nothing else of
-these, while the player's ``gender_division_visibility`` and
-``age_group_visibility`` let the viewer (issue #404). Every other
+The age and the age group, derived from the birth year and month, are
+guarded the same way. The one exception is a player's profile
+(``get_player``), which shows the gender division, the age, and the age
+group, and nothing else of these, while the player's
+``gender_division_visibility`` and ``age_group_visibility`` let the viewer
+(issues #404 and #563, ADR 0132). Every other
 operation's responses are walked in the committed OpenAPI document and in
 the live one, and two operations that show other players, and allauth's
 session payload, are called. Made-up data only.
@@ -43,8 +44,10 @@ PERSONAL = frozenset(
         "birth_year",
         "birth_month",
         "gender_division",
-        # Derived from the encrypted birth year and month (issue #404).
+        # Derived from the encrypted birth year and month (issues #404 and
+        # #563).
         "age_group",
+        "age",
     }
 )
 OWN_PLAYER_OPERATIONS = frozenset(
@@ -59,10 +62,10 @@ OWN_PLAYER_OPERATIONS = frozenset(
         "upload_my_player_picture",
     }
 )
-# A player's profile may show the gender division and the age group only
-# (issue #404).
-PROFILE_OPERATION = "get_player"
-PROFILE_ALLOWED = frozenset({"gender_division", "age_group"})
+# The only other operations that may show any of these, each with exactly
+# what it may show (issues #404 and #563, ADR 0132).
+PROFILE_ALLOWED = frozenset({"gender_division", "age", "age_group"})
+ALLOWED: dict[str, frozenset[str]] = {"get_player": PROFILE_ALLOWED}
 FIRST_NAME, LAST_NAME = "Orvanthe", "Made-up Legal"
 FULL_NAME = f"{FIRST_NAME} {LAST_NAME}"
 
@@ -117,7 +120,7 @@ def test_no_other_operation_documents_personal_data(index: int) -> None:
         if operation_id in OWN_PLAYER_OPERATIONS:
             continue
         reachable = set(_keys(document, operation.get("responses", {}), set()))
-        allowed = PROFILE_ALLOWED if operation_id == PROFILE_OPERATION else set()
+        allowed = ALLOWED.get(operation_id, frozenset())
         assert not (PERSONAL - allowed) & reachable, operation_id
         checked.add(operation_id)
     assert {"get_player", "search_players", "get_player_ratings"} <= checked
@@ -125,8 +128,8 @@ def test_no_other_operation_documents_personal_data(index: int) -> None:
 
 @pytest.mark.parametrize("index", [0, 1], ids=["committed", "live"])
 def test_the_own_player_operations_are_the_only_ones(index: int) -> None:
-    # Guards the test above: it must skip exactly these operations, and the
-    # profile may hold only the gender division and the age group.
+    # Guards the test above: it must skip exactly these operations, and each
+    # allowed one must hold exactly what it may.
     document = _documents()[index]
     holders = {
         operation_id: PERSONAL
@@ -134,8 +137,8 @@ def test_the_own_player_operations_are_the_only_ones(index: int) -> None:
         for operation_id, operation in _operations(document)
     }
     holders = {name: found for name, found in holders.items() if found}
-    assert set(holders) == OWN_PLAYER_OPERATIONS | {PROFILE_OPERATION}
-    assert holders[PROFILE_OPERATION] == PROFILE_ALLOWED
+    assert set(holders) == OWN_PLAYER_OPERATIONS | set(ALLOWED)
+    assert {name: holders[name] for name in ALLOWED} == ALLOWED
 
 
 @pytest.fixture
@@ -161,8 +164,8 @@ def test_a_profile_returns_no_personal_data(
     response = client.get(f"/api/v1/players/{code}")
 
     assert response.status_code == 200
-    # The gender division and the age group only, while their settings let
-    # the viewer (#404).
+    # The gender division, the age, and the age group only, while their
+    # settings let the viewer (#404, #563).
     assert _found(response.json()) == PROFILE_ALLOWED
     assert FULL_NAME not in response.content.decode()
     assert LAST_NAME not in response.content.decode()
