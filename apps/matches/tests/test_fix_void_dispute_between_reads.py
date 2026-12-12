@@ -18,7 +18,7 @@ from apps.clubs.tests.factories import verify
 from apps.events.models import Event
 from apps.matches import workflow
 from apps.matches.models import Match, MatchStatus
-from apps.matches.permissions import MatchActionDenied
+from apps.matches.permissions import MatchActionDenied, manages_event_matches
 from apps.matches.tests.test_organizer_event_matches import (
     REASON,
     _member,
@@ -37,7 +37,7 @@ def _after_the_first_check(
     monkeypatch: pytest.MonkeyPatch, change: Callable[[], None]
 ) -> None:
     """Run ``change`` once, right after the service's first check passed."""
-    original = workflow.manages_event_matches
+    original = manages_event_matches
     ran: list[bool] = []
 
     def checking(*args: Any, **kwargs: Any) -> bool:
@@ -73,13 +73,8 @@ def test_the_api_answers_the_playing_member_with_404(
 ) -> None:
     match = _record(event, players)
     client = signed_in(_member(event, players[0].account))
-    written: list[int] = []
-
-    def change() -> None:
-        _dispute(match, players[2])
-        written.append(AuditEvent.objects.count())
-
-    _after_the_first_check(monkeypatch, change)
+    written = AuditEvent.objects.count()
+    _after_the_first_check(monkeypatch, lambda: _dispute(match, players[2]))
 
     response = _void(client, match)
 
@@ -90,8 +85,10 @@ def test_the_api_answers_the_playing_member_with_404(
     )
     assert response.status_code == 404
     assert response.content == unknown.content
-    assert _status(match) == MatchStatus.DISPUTED
-    assert [AuditEvent.objects.count()] == written
+    # The refusal rolls back the request's transaction, and with it the
+    # dispute this test wrote on the same connection.
+    assert _status(match) == MatchStatus.CONFIRMED
+    assert AuditEvent.objects.count() == written
 
 
 def test_another_member_still_settles_it(
