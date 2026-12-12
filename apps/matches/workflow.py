@@ -172,6 +172,7 @@ from apps.matches.permissions import (
     MatchActionDenied,
     MatchPermissionDenied,
     MatchSubmission,
+    OrganizerChangeRefusal,
     can_change_match,
     can_confirm_as_organizer,
     can_correct_as_player,
@@ -181,6 +182,7 @@ from apps.matches.permissions import (
     is_moderator,
     manages_event_matches,
     moderates,
+    organizer_change_refusal,
     participant_player,
     settles_dispute,
     vouch_level,
@@ -771,8 +773,10 @@ def void_match(
     Any other match takes no reason (``ReasonRefused``, nothing written).
     A pending or confirmed match is voided with one ``match.void`` Audit
     Event, ``match_changed`` with ``change=void`` when it was counting,
-    and ``release`` for each match it no longer holds. A voided match,
-    and one that became disputed before the lock, get ``MatchStateError``.
+    and ``release`` for each match it no longer holds. A voided match
+    gets ``MatchStateError``, and so does one that became disputed after
+    the status was read and before the lock, for an actor the check under
+    the lock still allows (try again: it is then settled as above).
 
     Lock order, as ``edit_match``: the acting Account, the Event row's
     share lock, the lineup advisory lock, the match row, then the
@@ -786,9 +790,11 @@ def void_match(
     and again under the locks, after the Organizer row's share lock,
     where an Organizer found in its trial also refuses it
     (``MatchActionDenied``). A member may void a match they play in,
-    except a disputed one (ADR 0034's conflict rule; #596): the rule reads
-    the stored status, so a dispute that commits before the lock refuses
-    a member who plays. A reason is then required for every status
+    except one with a dispute, open or settled (ADR 0034's conflict rule;
+    #596): the rule reads the stored status and the audit log, so a
+    dispute that commits at any point before the lock refuses a member
+    who plays with ``MatchActionDenied``, never ``MatchStateError``. A
+    reason is then required for every status
     (``ReasonRequired``, after a voided match's ``MatchStateError``): a
     disputed match goes through ``resolve_dispute`` with outcome voided,
     any other gets one ``match.void`` Audit Event with the reason. Either
@@ -809,6 +815,15 @@ def void_match(
     if as_organizer and not reason.strip():
         raise ReasonRequired
     if status == MatchStatus.DISPUTED:
+        if (
+            as_organizer
+            and organizer_change_refusal(actor, match=match)
+            == OrganizerChangeRefusal.DENIED
+        ):
+            # A dispute that committed since the first check refuses a
+            # member who plays, as under the lock (#596). A trial is not
+            # DENIED, so it stays the state error below.
+            raise MatchActionDenied
         if not settles_dispute(actor, match):
             raise MatchStateError
         if not reason.strip():
