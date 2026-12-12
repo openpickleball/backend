@@ -23,16 +23,20 @@ from config.api import OpenNinjaAPI, api
 MATCH_OPERATIONS = {
     "confirm_match",
     "correct_disputed_match",
+    "correct_disputed_void",
     "correct_event_match",
     "correct_match",
     "create_match",
     "dispute_match",
+    "dispute_match_void",
     "resolve_match_dispute",
+    "resolve_void_dispute",
     "update_partner_match",
     "void_event_match",
     "void_partner_match",
     "vouch_for_match",
     "withdraw_match_dispute",
+    "withdraw_void_dispute",
 }
 # The only first-party modules that may name the code.
 # config/error_codes.py documents the code for partners (#520); it raises nothing.

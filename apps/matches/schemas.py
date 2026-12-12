@@ -22,7 +22,7 @@ disputed, though a participant can sometimes infer it (ADR 0015).
 
 import unicodedata
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated
 
@@ -45,11 +45,20 @@ from apps.matches.models import (
     ResultsFileStatus,
     ScoringType,
     Team,
+    VoidDispute,
+    VoidDisputeOutcome,
     WinBy,
     direct_match_q,
 )
+from apps.matches.permissions import void_disputable_until
 from apps.matches.results_files import ResultRow
-from apps.matches.workflow import MyMatchState, viewer_player_id, viewer_state
+from apps.matches.workflow import (
+    MyMatchState,
+    viewer_player_id,
+    viewer_state,
+    void_dispute_annotations,
+    void_dispute_ends_on,
+)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -196,6 +205,25 @@ class DisputeOutcome(StrEnum):
     VOIDED = "voided"
 
 
+class VoidResolution(StrEnum):
+    """How the Event's Organizer settles the dispute of its void, other
+    than with a corrected match."""
+
+    RESTORED = "restored"
+    UPHELD = "upheld"
+
+
+class VoidDisputeResolutionIn(Schema):
+    """The Organizer's decision on a disputed void, and why.
+
+    The reason is stored in the match's audit log, which cannot be
+    erased, so it should not name a player.
+    """
+
+    outcome: VoidResolution
+    reason: ReasonText
+
+
 class DisputeResolutionIn(Schema):
     """The Organizer's decision on a disputed match, and why.
 
@@ -290,6 +318,63 @@ class MatchAppOut(Schema):
     name: str
 
 
+class MyVoidDispute(StrEnum):
+    """Your own dispute of an organizer's void of a match you played in."""
+
+    # You have not disputed it, or you did not play in the match.
+    NONE = "none"
+    OPEN = "open"
+    WITHDRAWN = "withdrawn"
+    # It ended without your withdrawing it: ``outcome`` says how.
+    CLOSED = "closed"
+
+
+class VoidDisputeResult(StrEnum):
+    """How the players' dispute of an organizer's void ended."""
+
+    UPHELD = "upheld"
+    RESTORED = "restored"
+    CORRECTED = "corrected"
+    EXPIRED = "expired"
+
+
+class VoidDisputeOut(Schema):
+    """The players' dispute of the organizer's void of a match (#586).
+
+    It never says which players disputed the void, only whether you did.
+    """
+
+    open: bool = Field(
+        description=(
+            "Whether a player's dispute waits for the organizer. The match "
+            "stays voided meanwhile."
+        )
+    )
+    ends_on: date | None = Field(
+        description=(
+            "The date (UTC) an open dispute ends by itself when nobody "
+            "settles it; the void then stands. Null when none is open."
+        )
+    )
+    can_dispute_until: date | None = Field(
+        description=(
+            "The last date (UTC) you can dispute the void. Null when you "
+            "cannot: you did not play in the match, you disputed the void "
+            "already, the time is over, or a dispute of it was settled."
+        )
+    )
+    my_dispute: MyVoidDispute
+    outcome: VoidDisputeResult | None = Field(
+        description=(
+            "How the dispute ended, for every player: the organizer upheld "
+            "the void, restored the match or corrected it (each as a new "
+            "confirmed match), or nobody settled it in time. Null while it "
+            "is open, when nobody disputed the void, and when every player "
+            "withdrew."
+        )
+    )
+
+
 class MatchOut(Schema):
     """A match, its teams, and its games, as the signed-in Account sees it.
 
@@ -319,6 +404,7 @@ class MatchOut(Schema):
     ``event``, ``club``, and ``sent_by_app`` are all null.
     ``viewer_state`` is the match's one state from the viewer's
     side, null when the viewer's Player did not play in it.
+    ``void_dispute`` is the players' dispute of the organizer's void.
     """
 
     code: str
@@ -353,13 +439,21 @@ class MatchOut(Schema):
             "value."
         )
     )
+    void_dispute: VoidDisputeOut | None = Field(
+        description=(
+            "The dispute of the organizer's void, for a match the event's "
+            "organizer voided itself. Null for any other match, and when you "
+            "neither played in it nor can settle the dispute."
+        )
+    )
 
 
 def with_match_details(
     queryset: QuerySet[Match], viewer: "_User | None"
 ) -> QuerySet[Match]:
     """Prefetch what ``match_out`` reads, in a fixed number of queries,
-    and annotate each match's ``viewer_state`` for ``viewer`` in SQL.
+    and annotate each match's ``viewer_state``, and what its
+    ``void_dispute`` needs, for ``viewer`` in SQL.
 
     ``sending_app_name`` is the sending application's name on a direct
     match, null on any other. It is an annotation, not a loaded
@@ -369,7 +463,10 @@ def with_match_details(
     participants = MatchParticipant.objects.select_related("player__account")
     confirmations = MatchConfirmation.objects.order_by("pk")
     return (
-        queryset.annotate(viewer_state=viewer_state(viewer_player_id(viewer)))
+        queryset.annotate(
+            viewer_state=viewer_state(viewer_player_id(viewer)),
+            **void_dispute_annotations(viewer),
+        )
         .annotate(
             sending_app_name=Case(
                 When(direct_match_q(), then=F("submitted_by_application__name")),
@@ -385,6 +482,9 @@ def with_match_details(
             Prefetch("games", queryset=Game.objects.order_by("game_number"))
         )
         .prefetch_related(Prefetch("confirmations", queryset=confirmations))
+        .prefetch_related(
+            Prefetch("void_disputes", queryset=VoidDispute.objects.order_by("pk"))
+        )
     )
 
 
@@ -455,6 +555,61 @@ def _viewer_fields(
     )
 
 
+def _void_dispute_out(match: Match, viewer: "_User | None") -> VoidDisputeOut | None:
+    """The dispute of the Organizer's void as ``viewer`` sees it (#586).
+
+    Shown to a player of the match and to a member who may settle it, for
+    a void ``with_match_details`` found to be the Organizer's own.
+    """
+    voided_at: datetime | None = match.organizer_voided_at  # type: ignore[attr-defined]
+    if voided_at is None:
+        return None
+    own_id = next(
+        (
+            p.player_id
+            for p in match.participants.all()
+            if viewer is not None and p.player.account_id == viewer.pk
+        ),
+        None,
+    )
+    if own_id is None and not match.viewer_settles_void:  # type: ignore[attr-defined]
+        return None
+    rows = list(match.void_disputes.all())
+    open_rows = [row for row in rows if not row.outcome]
+    # Every dispute open when the case ended has the same outcome.
+    ended = next(
+        (
+            VoidDisputeResult(row.outcome)
+            for row in rows
+            if row.outcome not in ("", VoidDisputeOutcome.WITHDRAWN)
+        ),
+        None,
+    )
+    mine = next((row for row in rows if row.player_id == own_id), None)
+    if mine is None:
+        my_dispute = MyVoidDispute.NONE
+    elif not mine.outcome:
+        my_dispute = MyVoidDispute.OPEN
+    elif mine.outcome == VoidDisputeOutcome.WITHDRAWN:
+        my_dispute = MyVoidDispute.WITHDRAWN
+    else:
+        my_dispute = MyVoidDispute.CLOSED
+    until = void_disputable_until(voided_at)
+    can_dispute = (
+        own_id is not None
+        and mine is None
+        and ended is None
+        and datetime.now(UTC).date() <= until
+    )
+    return VoidDisputeOut(
+        open=bool(open_rows),
+        ends_on=void_dispute_ends_on(open_rows[0].created_at) if open_rows else None,
+        can_dispute_until=until if can_dispute else None,
+        my_dispute=my_dispute,
+        outcome=ended,
+    )
+
+
 def _event_out(match: Match) -> MatchEventOut | None:
     event = match.event
     if event is None:
@@ -482,9 +637,9 @@ def match_out(match: Match, viewer: "_User | None") -> MatchOut:
     """The response for ``match`` as ``viewer`` sees it.
 
     Reads the participants, their players and Accounts, the games, the
-    confirmations, the Event, its Organizer, and the Club, and the
-    annotations, so load the match through ``with_match_details`` for the
-    same ``viewer`` first.
+    confirmations, the void disputes, the Event, its Organizer, and the
+    Club, and the annotations, so load the match through
+    ``with_match_details`` for the same ``viewer`` first.
     """
     # Set by ``with_match_details``; a match loaded without it has none,
     # and reading it then raises rather than guessing a state.
@@ -517,6 +672,7 @@ def match_out(match: Match, viewer: "_User | None") -> MatchOut:
         sent_by_app=_app_out(match),
         created_at=match.created_at,
         viewer_state=None if state is None else MyMatchState(state),
+        void_dispute=_void_dispute_out(match, viewer),
     )
 
 

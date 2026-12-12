@@ -147,8 +147,10 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import connection, models, transaction
 from django.db.models import (
+    BooleanField,
     Case,
     CharField,
+    DateTimeField,
     Exists,
     OuterRef,
     Q,
@@ -208,6 +210,7 @@ from apps.matches.permissions import (
     manages_event_matches,
     moderates,
     organizer_change_refusal,
+    organizer_void_events,
     organizer_voided_at,
     participant_player,
     settles_dispute,
@@ -2049,21 +2052,79 @@ def organizer_disputes(account: "_User") -> QuerySet[Match]:
     a member (ADR 0034, the maintainer's decision on #272). The rule runs
     in the database in one query, with no check per row.
     """
+    return _organizer_settles(account.pk).filter(status=MatchStatus.DISPUTED)
+
+
+def organizer_void_disputes(account: "_User") -> QuerySet[Match]:
+    """The voided matches with an open dispute of the Organizer's void that
+    ``account`` may settle (#586). Read only: ``organizer_disputes``'s rule
+    (``settles_void_dispute``), in the database in one query."""
+    return _organizer_settles(account.pk).filter(_open_void_dispute_q())
+
+
+def my_void_disputes(player: Player) -> QuerySet[Match]:
+    """The voided matches ``player`` played in with an open dispute of the
+    Organizer's void, whichever of its players opened it (#586)."""
+    return Match.objects.filter(_open_void_dispute_q(), participants__player=player)
+
+
+def _open_void_dispute_q() -> Q:
+    return Q(
+        Exists(VoidDispute.objects.filter(match=OuterRef("pk"), outcome="")),
+        status=MatchStatus.VOIDED,
+    )
+
+
+def void_dispute_annotations(
+    viewer: "_User | None",
+) -> dict[str, Case]:
+    """What a response needs to show a void dispute (#586), to annotate on
+    Matches: ``organizer_voided_at``, when the Event's Organizer voided the
+    match itself (NULL for any other match), and ``viewer_settles_void``,
+    whether ``viewer`` passes ``settles_void_dispute``'s rule for it.
+
+    Both are worked out only for a voided match, in the list's own query.
+    """
+    voided_at = (
+        organizer_void_events()
+        .filter(target_object_id=Cast(OuterRef("pk"), CharField()))
+        .order_by("pk")
+        .values("created_at")[:1]
+    )
+    settles: Exists | Value = Value(False)
+    if viewer is not None and viewer.pk is not None:
+        settles = Exists(_organizer_settles(viewer.pk).filter(pk=OuterRef("pk")))
+    return {
+        "organizer_voided_at": Case(
+            When(status=MatchStatus.VOIDED, then=Subquery(voided_at)),
+            default=Value(None),
+            output_field=DateTimeField(),
+        ),
+        "viewer_settles_void": Case(
+            When(status=MatchStatus.VOIDED, then=settles),
+            default=Value(False),
+            output_field=BooleanField(),
+        ),
+    }
+
+
+def _organizer_settles(account_pk: int) -> QuerySet[Match]:
+    """The Event matches the Account passes the Organizer part of
+    ``settles_dispute`` for, whatever their status."""
     return (
         Match.objects.filter(
             # The same member row: no New Member Hold in force (#232).
             not_held("event__organizer__members__"),
-            status=MatchStatus.DISPUTED,
             event__organizer__verified_at__isnull=False,
             # No trial match, and no Organizer in its trial (#371), as in
             # settles_dispute.
             event__organizer__trial_ended_at__isnull=False,
             organizer_trial=False,
-            event__organizer__members__account=account,
+            event__organizer__members__account_id=account_pk,
             # Organizer authority needs MFA (ADR 0043), as in settles_dispute.
             event__organizer__members__account_id__in=accounts_with_mfa(),
         )
-        .exclude(pk__in=_conflicted_chain_ids(account.pk))
+        .exclude(pk__in=_conflicted_chain_ids(account_pk))
         .distinct()
     )
 
@@ -2602,6 +2663,13 @@ def _expire_dispute(pk: int, cutoff: datetime) -> bool:
             rule="dispute",
         )
         return True
+
+
+def void_dispute_ends_on(opened_at: datetime) -> date:
+    """The UTC day from which the expiry closes a void dispute whose oldest
+    open dispute was made at ``opened_at`` (#586)."""
+    days = settings.MATCH_DISPUTE_EXPIRY_DAYS
+    return (opened_at.astimezone(UTC) + timedelta(days=days)).date()
 
 
 def _expire_void_dispute(pk: int, cutoff: datetime) -> bool:
