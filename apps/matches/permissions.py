@@ -856,6 +856,23 @@ def _dispute_settled(match_pk: int) -> bool:
     )
 
 
+def settled_own_dispute(actor: Actor, match: Match) -> bool:
+    """True when ``actor`` is an Account that plays in the saved ``match``'s
+    correction chain, and a dispute on that chain was settled (#596).
+
+    ``record_match``'s duplicate path then never lets it confirm the
+    match alone. Read from the database by ids; the audit log only for an
+    Account that plays.
+    """
+    account = _account(actor)
+    return (
+        account is not None
+        and match.pk is not None
+        and _plays_in(account.pk, match.pk, ())
+        and _dispute_settled(match.pk)
+    )
+
+
 def settles_dispute(
     actor: Actor, match: Match, *, new_player_ids: Collection[int] = ()
 ) -> bool:

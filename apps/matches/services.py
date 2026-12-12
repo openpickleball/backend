@@ -139,6 +139,7 @@ from apps.matches.permissions import (
     MatchSubmission,
     check_can_create_match,
     has_direct_authority,
+    settled_own_dispute,
 )
 from apps.matches.signals import MatchChange, match_changed, match_confirmed
 from apps.matches.unusual import (
@@ -1686,7 +1687,11 @@ def _confirm_pending_duplicate(existing: Match, actor: "Actor") -> Match | None:
     confirmed Match that ``actor`` itself confirmed (a retry of the same
     submission) is returned unchanged, with no new Audit Event, signal, or
     notice. A Match it confirms schedules the recorded match notice for
-    its players (``schedule_recorded_notice``, #208).
+    its players (``schedule_recorded_notice``, #208). Raises
+    ``DuplicateMatchError`` for a pending match no duplicate confirms: a
+    trial or direct match, and, for an actor who plays in it, one whose
+    correction chain had a dispute that was settled or corrected away
+    (``settled_own_dispute``, #596).
     """
     locked = Match.objects.select_for_update().get(pk=existing.pk)
     if locked.status == MatchStatus.CONFIRMED and _confirmed_by(locked, actor):
@@ -1699,6 +1704,11 @@ def _confirm_pending_duplicate(existing: Match, actor: "Actor") -> Match | None:
         # A trial match counts only on its players' confirmations or a
         # moderator's release, never on an Organizer's duplicate (#371),
         # and so does a direct match (ADR 0128, #555; #558 may change it).
+        raise duplicate_error(locked, actor)
+    if settled_own_dispute(actor, locked):
+        # The actor plays in it and the other team disputed it, or a match
+        # it corrects: only the other team, or another member, confirms it
+        # (ADR 0034's own-result rule, #596).
         raise duplicate_error(locked, actor)
     before = snapshot(locked, ["status"])
     locked.status = MatchStatus.CONFIRMED
@@ -1970,7 +1980,10 @@ def record_match(
     (no Event, no Club, decision F1) is created pending. Such a submitter's
     exact duplicate of a pending Match, sent without a batch, confirms
     that Match the same way instead of raising,
-    and returns it with ``created=False``. A retry of that submission by the
+    and returns it with ``created=False``, unless the submitter plays in
+    it and a dispute on it, or on a match it corrects, was settled or
+    corrected away (``settled_own_dispute``, #596), which raises. A retry
+    of that submission by the
     same submitter returns the same result, with no new Audit Event or
     signal. The submission's external id is not stored on that Match, so
     the application may use it again later (accepted). An exact duplicate
