@@ -1026,6 +1026,16 @@
           "scoring_type": {
             "$ref": "#/components/schemas/ScoringType"
           },
+          "sent_by_app": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchAppOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/MatchStatus"
           },
@@ -1076,6 +1086,7 @@
           "confirmed_by_team",
           "event",
           "club",
+          "sent_by_app",
           "created_at",
           "viewer_state",
           "results_file"
@@ -1655,6 +1666,16 @@
           "scoring_type": {
             "$ref": "#/components/schemas/ScoringType"
           },
+          "sent_by_app": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchAppOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/MatchStatus"
           },
@@ -1705,6 +1726,7 @@
           "confirmed_by_team",
           "event",
           "club",
+          "sent_by_app",
           "created_at",
           "viewer_state",
           "match_type",
@@ -3625,6 +3647,20 @@
         "title": "MarkedReadOut",
         "type": "object"
       },
+      "MatchAppOut": {
+        "description": "The app that sent a direct match, by its current name.\n\n``name`` is plain text the app's owner chose: show it as text, never\nas markup. It is empty only when staff cleared it.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "MatchAppOut",
+        "type": "object"
+      },
       "MatchClubOut": {
         "description": "The Club a match names: its OPEN Code and name.",
         "properties": {
@@ -3876,7 +3912,7 @@
         "type": "string"
       },
       "MatchOut": {
-        "description": "A match, its teams, and its games, as the signed-in Account sees it.\n\n``my_team`` is the viewer's own team, null when the viewer's Player did\nnot play in the match. ``my_decision`` is the latest confirm, dispute,\nor withdraw this player recorded on the match, ``none`` when they\nrecorded none or did not play. A repeated decision is not recorded\nagain, so confirming again after a dispute that the Event's verified\norganizer resolved still shows ``dispute``. An organizer's confirmation is not a player\ndecision: a player who confirms as a member of the match's Event\nOrganizer still shows ``none``. For a participant, ``confirmed_by_team``\nsays whether a player on each team recorded a confirmation (a dispute is\nnot a confirmation); it is null for anyone else. A confirmation still\nshows in ``confirmed_by_team`` after the same player disputes, and\nafter they withdraw that dispute, since a recorded decision is never\nremoved: a player who confirmed, disputed, then withdrew shows\n``withdraw`` while their confirmation stays in ``confirmed_by_team``.\nIt counts player confirmations only: a match confirmed by an organizer,\nor a correction, can be confirmed with both false, so\nread ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.\n``event`` is the Event the match was recorded under, null for a match\nwith none, and ``club`` the match's own Club, null for a match with\nnone. ``viewer_state`` is the match's one state from the viewer's\nside, null when the viewer's Player did not play in it.",
+        "description": "A match, its teams, and its games, as the signed-in Account sees it.\n\n``my_team`` is the viewer's own team, null when the viewer's Player did\nnot play in the match. ``my_decision`` is the latest confirm, dispute,\nor withdraw this player recorded on the match, ``none`` when they\nrecorded none or did not play. A repeated decision is not recorded\nagain, so confirming again after a dispute that the Event's verified\norganizer resolved still shows ``dispute``. An organizer's confirmation is not a player\ndecision: a player who confirms as a member of the match's Event\nOrganizer still shows ``none``. For a participant, ``confirmed_by_team``\nsays whether a player on each team recorded a confirmation (a dispute is\nnot a confirmation); it is null for anyone else. A confirmation still\nshows in ``confirmed_by_team`` after the same player disputes, and\nafter they withdraw that dispute, since a recorded decision is never\nremoved: a player who confirmed, disputed, then withdrew shows\n``withdraw`` while their confirmation stays in ``confirmed_by_team``.\nIt counts player confirmations only: a match confirmed by an organizer,\nor a correction, can be confirmed with both false, so\nread ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.\n``event`` is the Event the match was recorded under, null for a match\nwith none, and ``club`` the match's own Club, null for a match with\nnone. ``sent_by_app`` is the app that sent a match with no Event\n(\"Sent by [name]\"), whatever the app's approval is now. It is null for\nevery other match: one with an Event, even when an app sent it, and one\nthe players reported themselves, which is the only match whose\n``event``, ``club``, and ``sent_by_app`` are all null.\n``viewer_state`` is the match's one state from the viewer's\nside, null when the viewer's Player did not play in it.",
         "properties": {
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
@@ -3965,6 +4001,16 @@
           "scoring_type": {
             "$ref": "#/components/schemas/ScoringType"
           },
+          "sent_by_app": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchAppOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/MatchStatus"
           },
@@ -4015,6 +4061,7 @@
           "confirmed_by_team",
           "event",
           "club",
+          "sent_by_app",
           "created_at",
           "viewer_state"
         ],
@@ -4371,6 +4418,16 @@
           "scoring_type": {
             "$ref": "#/components/schemas/ScoringType"
           },
+          "sent_by_app": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchAppOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/MatchStatus"
           },
@@ -4421,6 +4478,7 @@
           "confirmed_by_team",
           "event",
           "club",
+          "sent_by_app",
           "created_at",
           "viewer_state",
           "rating_change"

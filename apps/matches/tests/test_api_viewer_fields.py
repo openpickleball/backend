@@ -43,6 +43,7 @@ MATCH_KEYS = {
     "games",
     "event",
     "club",
+    "sent_by_app",
     "viewer_state",
 } | VIEWER_KEYS
 
