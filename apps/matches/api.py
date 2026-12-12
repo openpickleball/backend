@@ -1280,9 +1280,10 @@ def create_event_match(
     players get the recorded match notice and can dispute it. The answer
     is 201 with the new match, or 200 when it repeats a pending match
     exactly (the Event's or a player's own report), which it then
-    confirms. It never confirms a match you played in that was disputed,
-    unless the dispute was withdrawn: that is 409 duplicate_match, and the
-    other team or another member confirms it. Refusals: 403
+    confirms. It never confirms a match you played in when that match, or
+    an earlier match it corrects, was disputed, unless the dispute was
+    withdrawn: that is 409 duplicate_match, and a player on each team, or
+    another member, confirms it. Refusals: 403
     reauthentication_required when the session's latest two-factor step
     is older than a few minutes, before any lookup: confirm through
     auth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404

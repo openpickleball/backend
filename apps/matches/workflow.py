@@ -799,9 +799,12 @@ def void_match(
     (``MatchActionDenied``). A member may void a match they play in,
     except one with a dispute, open or settled (ADR 0034's conflict rule;
     #596): the rule reads the stored status and the audit log, so a
-    dispute that commits at any point before the lock refuses a member
-    who plays with ``MatchActionDenied``, never ``MatchStateError``. A
-    reason is then required for every status
+    dispute that commits before the lock, and is still open or was
+    settled, refuses a member who plays with ``MatchActionDenied``. Two
+    answers can come before that refusal: a blank reason's
+    ``ReasonRequired``, and ``MatchStateError`` when the dispute is
+    withdrawn again between the checks. A reason is then required for
+    every status
     (``ReasonRequired``, after a voided match's ``MatchStateError``): a
     disputed match goes through ``resolve_dispute`` with outcome voided,
     any other gets one ``match.void`` Audit Event with the reason. Either

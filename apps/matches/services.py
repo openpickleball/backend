@@ -1706,9 +1706,10 @@ def _confirm_pending_duplicate(existing: Match, actor: "Actor") -> Match | None:
         # and so does a direct match (ADR 0128, #555; #558 may change it).
         raise duplicate_error(locked, actor)
     if settled_own_dispute(actor, locked):
-        # The actor plays in it and the other team disputed it, or a match
-        # it corrects: only the other team, or another member, confirms it
-        # (ADR 0034's own-result rule, #596).
+        # The actor plays in it, and a dispute on it or on an earlier match
+        # of its chain was settled or corrected away: a player on each
+        # team, or another member, confirms it (ADR 0034's own-result rule,
+        # #596).
         raise duplicate_error(locked, actor)
     before = snapshot(locked, ["status"])
     locked.status = MatchStatus.CONFIRMED
