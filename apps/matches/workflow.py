@@ -175,6 +175,7 @@ from apps.matches.notices import (
     schedule_void_notice,
 )
 from apps.matches.permissions import (
+    ORGANIZER_VOID_RULE,
     Actor,
     MatchActionDenied,
     MatchPermissionDenied,
@@ -732,8 +733,8 @@ def _void(
 ) -> None:
     """Void a locked match, audit it, and send its signals.
 
-    ``rule``, when given, names the expiry rule in the Audit Event's
-    ``after``.
+    ``rule``, when given, names the expiry rule, or the Organizer's own
+    void (``ORGANIZER_VOID_RULE``), in the Audit Event's ``after``.
     """
     was_counting = locked.is_counted()
     linked = _counting(_linked(locked))
@@ -807,7 +808,9 @@ def void_match(
     every status
     (``ReasonRequired``, after a voided match's ``MatchStateError``): a
     disputed match goes through ``resolve_dispute`` with outcome voided,
-    any other gets one ``match.void`` Audit Event with the reason. Either
+    any other gets one ``match.void`` Audit Event with the reason, whose
+    ``after`` names the rule ``organizer_void``, the only void its players
+    can dispute (#586, ADR 0131). Either
     way, each participant whose Account is active gets the void notice
     after commit (``notices.schedule_void_notice``).
     """
@@ -891,6 +894,8 @@ def void_match(
             action=AuditAction.MATCH_VOID,
             actor=actor,
             reason=reason if as_organizer else "",
+            # Only this void may be disputed afterward (#586, ADR 0131).
+            rule=ORGANIZER_VOID_RULE if as_organizer else None,
         )
         if as_organizer:
             schedule_void_notice(locked)

@@ -971,6 +971,13 @@ def corrects_as_player(
     return player
 
 
+# The rule a member's own void of an undisputed match stores in its
+# ``match.void`` event's ``after`` (``workflow.void_match`` with
+# ``as_organizer=True``). No other void has it: a moderator's bulk void, a
+# partner's void, and voids from before #586 have none, so they are never
+# taken for one (ADR 0131).
+ORGANIZER_VOID_RULE = "organizer_void"
+
 # How long after an Event's end date its Organizer may still add, correct,
 # or void its matches (#566). After that, changes go through disputes.
 ORGANIZER_CHANGE_WINDOW_DAYS = 30
