@@ -614,8 +614,8 @@ def dispute_match(request: HttpRequest, code: MatchCode) -> MatchOut:
 
     Disputing again changes nothing, also after you withdrew your
     dispute. A voided match gets 409: when the Event's organizer voided it
-    itself, dispute the void with ``dispute_match_void`` instead. Anyone who did not play in the match gets 404, as for an
-    unknown code.
+    itself, dispute the void with ``dispute_match_void`` instead. Anyone
+    who did not play in the match gets 404, as for an unknown code.
     """
     return _change(request, code, workflow.dispute_match)
 
@@ -965,9 +965,11 @@ def resolve_void_dispute(
     ``upheld`` keeps the match voided and returns it. ``restored`` records
     the match again as a new confirmed match, with the same players,
     scores, and event, and returns the new match: a voided match never
-    changes, so the old one stays voided. The reason is required and is
-    kept in the match's audit log, which cannot be erased, so do not name
-    a player in it.
+    changes, so the old one stays voided. ``restored`` also needs the
+    consent of every club the match names to your organizer; without it
+    you get 404 as well, and the dispute stays open. ``upheld`` does not
+    need it. The reason is required and is kept in the match's audit log,
+    which cannot be erased, so do not name a player in it.
 
     409 when no dispute of the void is open, and (``duplicate_match``)
     when the same result was recorded again meanwhile; the dispute then
