@@ -58,6 +58,8 @@ curl -s -u open-sandbox-client:<client secret> -d grant_type=client_credentials 
 curl -s -H "Authorization: Bearer <access token>" http://localhost:8000/api/v1/partner/matches
 ```
 
+The interactive API docs are at `http://localhost:8000/api/v1/docs`. In the sandbox, Try it out sends every method, writes included; on `https://api.openpb.org` it sends only GET requests. The match format is in the match payload documentation (`docs/partners/match-payload.md`).
+
 ## Send a match with no Event
 
 The sandbox application is also approved to submit matches directly, so you can try a match with no Event. "Matches with no Event" in the match payload documentation (`docs/partners/match-payload.md`) explains these matches. Use two OPEN Codes that setup printed:
@@ -71,10 +73,6 @@ It answers 201 with `status` `pending`. Three things to know:
 - Name the players by OPEN Code. The seeded platform player IDs (`sandbox-player-1` and the rest) come from the Organizer's links, which count only for its Events. On a match with no Event they fail with `unmapped_player`.
 - If you forget `event` on an Event match here, you get 422 `match_type_required`. In production, an application that is not approved to submit directly gets 403 `forbidden` for the same mistake.
 - A sandbox set up with an older image does not have this approval. Every match with no Event then gets 403 `forbidden`. Start it with a newer image and reset it (see "Reset").
-
-## Find the API docs
-
-The interactive API docs are at `http://localhost:8000/api/v1/docs`. In the sandbox, Try it out sends every method, writes included; on `https://api.openpb.org` it sends only GET requests. The match format is in the match payload documentation (`docs/partners/match-payload.md`).
 
 ## Same behavior as production
 
