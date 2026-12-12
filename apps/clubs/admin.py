@@ -321,6 +321,14 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
                 ("Disputes resolved as confirmed", review.disputes_confirmed),
                 ("Disputes resolved as voided", review.disputes_voided),
                 ("Disputes expired", review.disputes_expired),
+                ("Void disputes opened", review.void_disputes_opened),
+                ("Void disputes withdrawn", review.void_disputes_withdrawn),
+                ("Void disputes upheld", review.void_disputes_upheld),
+                (
+                    "Voids reversed after a dispute",
+                    review.void_disputes_reversed,
+                ),
+                ("Void disputes expired", review.void_disputes_expired),
                 ("Signal flags", review.signal_flags),
             ),
         )

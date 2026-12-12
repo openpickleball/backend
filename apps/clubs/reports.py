@@ -43,7 +43,13 @@ from apps.clubs.models import (
     OrganizerReport,
     OrganizerReportReason,
 )
-from apps.matches.models import SIGNAL_FLAG_REASONS, Match, MatchFlag, MatchStatus
+from apps.matches.models import (
+    SIGNAL_FLAG_REASONS,
+    Match,
+    MatchFlag,
+    MatchStatus,
+    VoidDisputeOutcome,
+)
 from apps.players.models import Player
 
 if TYPE_CHECKING:
@@ -260,7 +266,10 @@ class OrganizerReview:
     the Organizer's Events, read from their Audit Events: disputes opened
     (``match.dispute``), withdrawn (``match.dispute_withdraw``), resolved
     as confirmed or voided (``dispute.outcome``), and expired
-    (``match.expire`` by the dispute rule), and the flags on those
+    (``match.expire`` by the dispute rule), the players' disputes of the
+    Organizer's own voids (#586: ``match.void_dispute`` and its withdraw,
+    outcome, and expire events; reversed means restored or corrected), and
+    the flags on those
     matches whose reason is a signal (``SIGNAL_FLAG_REASONS``).
     """
 
@@ -272,6 +281,11 @@ class OrganizerReview:
     disputes_confirmed: int
     disputes_voided: int
     disputes_expired: int
+    void_disputes_opened: int
+    void_disputes_withdrawn: int
+    void_disputes_upheld: int
+    void_disputes_reversed: int
+    void_disputes_expired: int
     signal_flags: int
 
 
@@ -318,6 +332,30 @@ def organizer_review(
             "pk",
             filter=Q(action=AuditAction.MATCH_EXPIRE, after__rule="dispute"),
         ),
+        void_opened=Count("pk", filter=Q(action=AuditAction.MATCH_VOID_DISPUTE)),
+        void_withdrawn=Count(
+            "pk", filter=Q(action=AuditAction.MATCH_VOID_DISPUTE_WITHDRAW)
+        ),
+        void_upheld=Count(
+            "pk",
+            filter=Q(
+                action=AuditAction.MATCH_VOID_DISPUTE_OUTCOME,
+                after__void_dispute=VoidDisputeOutcome.UPHELD,
+            ),
+        ),
+        void_reversed=Count(
+            "pk",
+            filter=Q(
+                action=AuditAction.MATCH_VOID_DISPUTE_OUTCOME,
+                after__void_dispute__in=[
+                    VoidDisputeOutcome.RESTORED,
+                    VoidDisputeOutcome.CORRECTED,
+                ],
+            ),
+        ),
+        void_expired=Count(
+            "pk", filter=Q(action=AuditAction.MATCH_VOID_DISPUTE_EXPIRE)
+        ),
     )
     signal_flags = MatchFlag.objects.filter(
         match__in=matches,
@@ -339,5 +377,10 @@ def organizer_review(
         disputes_confirmed=counts["confirmed"],
         disputes_voided=counts["voided"],
         disputes_expired=counts["expired"],
+        void_disputes_opened=counts["void_opened"],
+        void_disputes_withdrawn=counts["void_withdrawn"],
+        void_disputes_upheld=counts["void_upheld"],
+        void_disputes_reversed=counts["void_reversed"],
+        void_disputes_expired=counts["void_expired"],
         signal_flags=signal_flags,
     )
