@@ -14,11 +14,12 @@ Organizer is verified through ``verify_organizer()`` by a sandbox
 moderator Account, links are made and confirmed through the platform
 link services by the Organizer's admin, and matches go through
 ``record_match()``, ``dispute_match()``, and ``void_match()``, the
-paths real data takes. Three steps are test setup, not real paths, done
+paths real data takes. Four steps are test setup, not real paths, done
 with ``update_fields`` exactly as the test helpers do: the Organizer's
 trial ends at once (``end_trial_for_test``), the application is approved
 with every scope and no moderator review, as ADR 0114 decides for the
-sandbox, and it stays marked ``is_sandbox`` (so it acts only in a sandbox
+sandbox, it is approved for direct submission the same way, so a partner
+can try a match with no Event (#561, ADR 0128), and it stays marked ``is_sandbox`` (so it acts only in a sandbox
 deployment, ``PartnerApplication.is_approved``). One made-up player is
 aged 15, to show that a partner sees a player aged 13 to 17 like an
 adult (ADR 0123).
@@ -64,7 +65,7 @@ from apps.matches.models import (
 )
 from apps.matches.services import record_match
 from apps.matches.workflow import dispute_match, void_match
-from apps.partners.models import APPROVAL_FIELDS, PartnerApplication
+from apps.partners.models import APPROVAL_FIELDS, DIRECT_FIELDS, PartnerApplication
 from apps.partners.scopes import SCOPE_SETS, ScopeSet
 from apps.platform_links.models import PlatformPlayerLink
 from apps.platform_links.services import confirm_link, create_link
@@ -242,8 +243,9 @@ def _organizer(owner: "_User", moderator: "_User") -> Organizer:
 def _application(
     owner: "_User", organizer: Organizer, moderator: "_User"
 ) -> PartnerApplication:
-    """The sandbox application, approved with every scope, still marked
-    ``is_sandbox`` (test setup: no moderator review, ADR 0114)."""
+    """The sandbox application, approved with every scope and for direct
+    submission (#561), still marked ``is_sandbox`` (test setup: no
+    moderator review, ADR 0114)."""
     application = PartnerApplication(
         name=APPLICATION_NAME,
         client_id=SANDBOX_CLIENT_ID,
@@ -259,6 +261,11 @@ def _application(
     application.approved_by = moderator
     application.scope_set = ScopeSet.SUBMITTER
     application.save(update_fields=list(APPROVAL_FIELDS))
+    # Direct submission after production approval, as a check constraint
+    # requires.
+    application.direct_approved_at = timezone.now()
+    application.direct_approved_by = moderator
+    application.save(update_fields=list(DIRECT_FIELDS))
     return application
 
 
