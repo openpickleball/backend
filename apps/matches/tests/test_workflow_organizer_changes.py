@@ -3,7 +3,8 @@
 ``edit_match`` and ``void_match`` with ``as_organizer=True`` take a
 required reason for a pending, confirmed, or disputed match, and apply
 ``permissions.manages_event_matches`` before anything is read and again
-under the locks. The other paths are unchanged. Made-up data only.
+under the locks. A member may change a match they play in, except one
+with a dispute, open or settled (#596). The other paths are unchanged. Made-up data only.
 """
 
 from collections.abc import Callable
@@ -207,28 +208,88 @@ def test_as_organizer_and_as_player_together_is_an_error(
         _edit(match, _member(event), players, as_player=True)
 
 
-def test_a_member_who_plays_is_refused(event: Event, players: list[Player]) -> None:
-    match = _record(event, players)
+@pytest.mark.parametrize(
+    ("status", "correction_status"),
+    [
+        (MatchStatus.PENDING, MatchStatus.PENDING),
+        (MatchStatus.CONFIRMED, MatchStatus.CONFIRMED),
+    ],
+)
+def test_a_member_who_plays_corrects_a_pending_or_confirmed_match(
+    event: Event, players: list[Player], status: str, correction_status: str
+) -> None:
+    match = _in_status(event, players, status)
+    playing = _member(event, players[0].account)
 
-    with pytest.raises(MatchActionDenied):
-        _edit(match, _member(event, players[0].account), players)
+    corrected = _edit(match, playing, players)
 
-    assert _status(match) == MatchStatus.CONFIRMED
+    assert _status(match) == MatchStatus.VOIDED
+    assert corrected.status == correction_status
+    assert corrected.corrects_id == match.pk
+    [edit] = _events(match, AuditAction.MATCH_EDIT)
+    assert edit.reason == REASON
+    assert edit.actor_user_id == playing.pk
 
 
-def test_a_member_whose_player_joins_the_new_teams_is_refused(
+def test_a_member_may_add_their_own_player_in_a_correction(
     event: Event, players: list[Player]
 ) -> None:
     match = _record(event, players)
     newcomer = PlayerFactory.create()
+    member = _member(event, newcomer.account)
+
+    corrected = _edit(match, member, players, team_b=[newcomer])
+
+    assert _status(match) == MatchStatus.VOIDED
+    assert corrected.status == MatchStatus.CONFIRMED
+    assert corrected.participants.filter(player=newcomer).exists()
+
+
+def test_a_member_who_plays_may_not_correct_a_disputed_match(
+    event: Event, players: list[Player]
+) -> None:
+    match = _in_status(event, players, MatchStatus.DISPUTED)
+    written = AuditEvent.objects.count()
 
     with pytest.raises(MatchActionDenied):
-        _edit(
-            match,
-            _member(event, newcomer.account),
-            players,
-            team_b=[newcomer],
-        )
+        _edit(match, _member(event, players[1].account), players)
+
+    assert _status(match) == MatchStatus.DISPUTED
+    assert AuditEvent.objects.count() == written
+    assert not Match.objects.filter(corrects=match).exists()
+
+
+def test_a_disputed_correction_adding_the_member_is_refused(
+    event: Event, players: list[Player]
+) -> None:
+    match = _in_status(event, players, MatchStatus.DISPUTED)
+    newcomer = PlayerFactory.create()
+    written = AuditEvent.objects.count()
+
+    with pytest.raises(MatchActionDenied):
+        _edit(match, _member(event, newcomer.account), players, team_b=[newcomer])
+
+    assert _status(match) == MatchStatus.DISPUTED
+    assert AuditEvent.objects.count() == written
+
+
+def test_a_dispute_before_the_row_lock_refuses_a_playing_member_s_correction(
+    event: Event, players: list[Player], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    match = _record(event, players)
+    playing = _member(event, players[0].account)
+    _during(
+        monkeypatch,
+        "_lock_row",
+        lambda: raw_update(match, status=MatchStatus.DISPUTED),
+    )
+
+    with pytest.raises(MatchActionDenied):
+        _edit(match, playing, players)
+
+    assert _status(match) != MatchStatus.VOIDED
+    assert not Match.objects.filter(corrects=match).exists()
+    assert _events(match, AuditAction.MATCH_EDIT) == []
 
 
 def test_a_trial_match_is_refused(players: list[Player]) -> None:
@@ -343,8 +404,25 @@ def test_a_voided_match_gets_a_state_error_before_the_reason(
         void_match(match, actor=_member(event), reason="", as_organizer=True)
 
 
-def test_a_member_who_plays_may_not_void(event: Event, players: list[Player]) -> None:
-    match = _record(event, players)
+@pytest.mark.parametrize("status", [MatchStatus.PENDING, MatchStatus.CONFIRMED])
+def test_a_member_who_plays_voids_a_pending_or_confirmed_match(
+    event: Event, players: list[Player], status: str
+) -> None:
+    match = _in_status(event, players, status)
+    playing = _member(event, players[1].account)
+
+    void_match(match, actor=playing, reason=REASON, as_organizer=True)
+
+    assert _status(match) == MatchStatus.VOIDED
+    [voided] = _events(match, AuditAction.MATCH_VOID)
+    assert voided.reason == REASON
+    assert voided.actor_user_id == playing.pk
+
+
+def test_a_member_who_plays_may_not_void_a_disputed_match(
+    event: Event, players: list[Player]
+) -> None:
+    match = _in_status(event, players, MatchStatus.DISPUTED)
 
     with pytest.raises(MatchActionDenied):
         void_match(
@@ -353,6 +431,28 @@ def test_a_member_who_plays_may_not_void(event: Event, players: list[Player]) ->
             reason=REASON,
             as_organizer=True,
         )
+
+    assert _status(match) == MatchStatus.DISPUTED
+    assert _events(match, AuditAction.DISPUTE_OUTCOME) == []
+    assert _events(match, AuditAction.MATCH_VOID) == []
+
+
+def test_a_dispute_before_the_lock_refuses_a_playing_member_s_void(
+    event: Event, players: list[Player], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    match = _record(event, players)
+    playing = _member(event, players[1].account)
+    _during(
+        monkeypatch,
+        "_lock",
+        lambda: raw_update(match, status=MatchStatus.DISPUTED),
+    )
+
+    with pytest.raises(MatchActionDenied):
+        void_match(match, actor=playing, reason=REASON, as_organizer=True)
+
+    assert _status(match) != MatchStatus.VOIDED
+    assert _events(match, AuditAction.MATCH_VOID) == []
 
 
 @pytest.mark.parametrize("status", [MatchStatus.CONFIRMED, MatchStatus.DISPUTED])

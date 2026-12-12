@@ -106,8 +106,10 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   (``Match.organizer_trial``) or while the Organizer is in its trial
   (#371, ADR 0064), which also refuses ``settles_dispute`` and the
   Organizer level of ``vouch_level`` for those matches. ``record_match``'s
-  duplicate path confirms one too, except for an Organizer in its trial
-  or a pending trial match: a permitted submitter of a match with
+  duplicate path confirms one too, except for an Organizer in its trial,
+  a pending trial match, a pending direct match (ADR 0128, #555), or an
+  Account that plays in a match whose chain had a settled dispute
+  (``settled_own_dispute``, #596, ADR 0130): a permitted submitter of a match with
   an Event, so one with event authority and the Clubs' consent, whose
   exact duplicate matches a pending match confirms it (ADR 0013, ADR
   0021), except in a Submission Batch: a batch submission never confirms
@@ -154,19 +156,24 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
 ``organizer_change_refusal`` decides who adds, corrects, and voids an
 Event's matches as its Organizer (#566), and why it refuses: a member
 (either role) of the Event's verified Organizer, with MFA and no New
-Member Hold, that ``can_change_match`` allows for a stored match, whose
-Player is in no match of the match's correction chain and not among the
-new players (``DENIED`` otherwise; an application is always denied); then
-not while the Organizer is in its trial nor for a trial match
-(``TRIAL``); then only until ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after
-the Event's end date, in UTC (``WINDOW_CLOSED``). ``manages_event_matches``
+Member Hold, that ``can_change_match`` allows for a stored match, and,
+for a match with a dispute, open or settled, whose Player is in no match
+of its correction chain and not among the new players (``DENIED``
+otherwise; an application is always denied); then not while the Organizer is in its
+trial nor for a trial match (``TRIAL``); then only until
+``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the Event's end date, in UTC
+(``WINDOW_CLOSED``). Organizers are vetted, so a member may add,
+correct, and void a match they played in (#585, #596); changing a
+disputed match settles it, and changing it once another member settled
+it overturns that, and no one settles a dispute on their own result
+(``settles_dispute``'s rule, ADR 0034). A dispute its players withdrew
+does not count. ``manages_event_matches``
 is True when it refuses nothing. ``workflow.edit_match`` and
 ``workflow.void_match`` apply it with ``as_organizer=True``. Its window
 rule (``window_closed_after``, on the end date it reads with the trial in
-one query) and its own-player rule for new players (``own_player_ids``)
-are public helpers. The CSV upload (``apps.matches.results_files``)
-applies only the window, through ``change_window_closed``: neither the
-trial rule nor the own-player rule, since Organizers are vetted (#585).
+one query) is a public helper. The CSV upload
+(``apps.matches.results_files``) applies only the window, through
+``change_window_closed``, not the trial rule.
 
 A refused workflow action raises ``MatchActionDenied``, with fixed text
 that never says which rule failed or what state the match is in.
@@ -195,6 +202,7 @@ from django.db.models import Q, QuerySet
 from oauth2_provider.models import get_application_model
 
 from apps.accounts.mfa import accounts_with_mfa
+from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.models import (
     Club,
     ClubOrganizerGrant,
@@ -207,6 +215,7 @@ from apps.matches.models import (
     DIRECT_MATCH_TYPES,
     Match,
     MatchParticipant,
+    MatchStatus,
     MatchType,
     direct_match_q,
 )
@@ -821,6 +830,51 @@ def _plays_in(account_pk: int, match_pk: int, new_player_ids: Collection[int]) -
     ).exists()
 
 
+def _dispute_settled(match_pk: int) -> bool:
+    """True when a dispute on any match of ``match_pk``'s correction chain
+    was settled (#596).
+
+    The record is the append-only audit log, since a match's status says
+    nothing once its dispute ends: a ``dispute.outcome`` event (the
+    dispute was resolved), or a ``match.edit`` event whose ``before``
+    status is disputed (a correction ended it, the Organizer's or a
+    player's). Each is written in the transaction that settled the
+    dispute. A withdrawn dispute writes neither, so it does not count.
+    """
+    return (
+        AuditEvent.objects.filter(
+            target_content_type__app_label=Match._meta.app_label,
+            target_content_type__model=Match._meta.model_name,
+            target_object_id__in=[str(pk) for pk in _correction_chain(match_pk)],
+        )
+        .filter(
+            Q(action=AuditAction.DISPUTE_OUTCOME)
+            | Q(
+                action=AuditAction.MATCH_EDIT,
+                before__status=MatchStatus.DISPUTED.value,
+            )
+        )
+        .exists()
+    )
+
+
+def settled_own_dispute(actor: Actor, match: Match) -> bool:
+    """True when ``actor`` is an Account that plays in the saved ``match``'s
+    correction chain, and a dispute on that chain was settled (#596).
+
+    ``record_match``'s duplicate path then never lets it confirm the
+    match alone. Read from the database by ids; the audit log only for an
+    Account that plays.
+    """
+    account = _account(actor)
+    return (
+        account is not None
+        and match.pk is not None
+        and _plays_in(account.pk, match.pk, ())
+        and _dispute_settled(match.pk)
+    )
+
+
 def settles_dispute(
     actor: Actor, match: Match, *, new_player_ids: Collection[int] = ()
 ) -> bool:
@@ -948,23 +1002,6 @@ def change_window_closed(event_id: int, *, today: date | None = None) -> bool:
     return window_closed_after(end_date, today)
 
 
-def own_player_ids(account_id: int, player_ids: Collection[int]) -> set[int]:
-    """The ids among ``player_ids`` whose Player belongs to the Account
-    ``account_id`` (#566, #585), read from the database.
-
-    The own-player rule: an Organizer member does not add their own
-    result in a single-match operation. ``organizer_change_refusal``
-    applies it; the CSV upload does not (#585).
-    """
-    if not player_ids:
-        return set()
-    return set(
-        Player.objects.filter(
-            pk__in=list(player_ids), account_id=account_id
-        ).values_list("pk", flat=True)
-    )
-
-
 class OrganizerChangeRefusal(StrEnum):
     """Why ``organizer_change_refusal`` refuses an Organizer's change (#566)."""
 
@@ -992,26 +1029,35 @@ def organizer_change_refusal(
       refused: this is a first-party rule); no Event; not a member (either
       role) of the Event's verified Organizer with MFA and no New Member
       Hold (``_account_event_authority``); for a match, ``can_change_match``
-      refuses it; the Account has a Player in the match's correction chain
-      or among ``new_player_ids`` (the own-result rule of
-      ``settles_dispute``).
+      refuses it; for a match with a dispute, open or settled, the
+      Account has a Player in its correction chain or among
+      ``new_player_ids`` (the own-result rule of ``settles_dispute``: a
+      change of a disputed match settles it, and a later change overturns
+      what another member settled, ADR 0034). Settled means settled on
+      any match of the chain (``_dispute_settled``); a withdrawn dispute
+      does not count. A member may otherwise add, correct, and void a
+      match they play in (#596), so a new match's ``new_player_ids`` are
+      not read.
     - ``TRIAL``: the Organizer is in its trial, or the stored match is a
       trial match.
     - ``WINDOW_CLOSED``: ``today`` (UTC, today by default) is more than
       ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the Event's end date.
 
-    Everything is read from the database by ids.
+    Everything is read from the database by ids, the stored status
+    included, so a check under the match's row lock sees a dispute that
+    committed after an earlier check.
     """
     account = _account(actor)
     if account is None:
         return OrganizerChangeRefusal.DENIED
     trial_match = False
+    disputed = False
     if match is not None:
         if match.pk is None:
             return OrganizerChangeRefusal.DENIED
         stored = (
             Match.objects.filter(pk=match.pk)
-            .values("event_id", "organizer_trial")
+            .values("event_id", "organizer_trial", "status")
             .first()
         )
         if stored is None or stored["event_id"] is None:
@@ -1020,15 +1066,20 @@ def organizer_change_refusal(
             return OrganizerChangeRefusal.DENIED
         event_id = stored["event_id"]
         trial_match = bool(stored["organizer_trial"])
+        disputed = stored["status"] == MatchStatus.DISPUTED
     if event_id is None or not _account_event_authority(account, event_id):
         return OrganizerChangeRefusal.DENIED
     if match is not None:
-        if not can_change_match(actor, match) or _plays_in(
-            account.pk, match.pk, new_player_ids
+        if not can_change_match(actor, match):
+            return OrganizerChangeRefusal.DENIED
+        # Changing a disputed match settles the dispute, and changing it
+        # later overturns the settlement: neither for a member who plays in
+        # it or joins it (ADR 0034; #596 keeps this). The audit log is read
+        # only for such a member.
+        if _plays_in(account.pk, match.pk, new_player_ids) and (
+            disputed or _dispute_settled(match.pk)
         ):
             return OrganizerChangeRefusal.DENIED
-    elif own_player_ids(account.pk, new_player_ids):
-        return OrganizerChangeRefusal.DENIED
     stored_event = (
         Event.objects.filter(pk=event_id)
         .values("end_date", "organizer__trial_ended_at")
