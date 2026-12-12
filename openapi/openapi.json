@@ -6858,6 +6858,40 @@
         "title": "PlayerCreateIn",
         "type": "object"
       },
+      "PlayerEligibilityOut": {
+        "description": "What your application needs to check the linked player's event\neligibility.",
+        "properties": {
+          "age": {
+            "description": "The player's age in whole years, 13 or older. OPEN does not store the day of birth, so a player counts as born on the last day of their birth month. The age changes when that date begins at UTC-12 (12:00 UTC).",
+            "title": "Age",
+            "type": "integer"
+          },
+          "gender_division": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's gender division, mens or womens. Null when it is not known.",
+            "title": "Gender Division"
+          },
+          "player": {
+            "description": "The player's OPEN Code.",
+            "title": "Player",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player",
+          "age",
+          "gender_division"
+        ],
+        "title": "PlayerEligibilityOut",
+        "type": "object"
+      },
       "PlayerPartnerStatsOut": {
         "description": "A player's record with each partner in counted doubles matches.",
         "properties": {
@@ -11586,6 +11620,91 @@
           }
         ],
         "summary": "Get Linked Player",
+        "tags": [
+          "log in with open"
+        ]
+      }
+    },
+    "/api/v1/me/eligibility": {
+      "get": {
+        "description": "The age and gender division of the player who linked their OPEN\naccount to your application, to check which events they can enter.\nNeeds a token the player issued, with `eligibility:read`.\n\nThe player allows this on the consent page, so the answer does not\ndepend on their OPEN privacy settings, and it covers players aged 13\nto 17. A player who linked without this scope is asked when you send\nthem through Log in with OPEN again with it. A refresh never adds it.",
+        "operationId": "get_linked_player_eligibility",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerEligibilityOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `player_token_required`: the access token was not issued for a player through Log in with OPEN (a client credentials token), or OPEN does not share that player with partners. It never says which. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "eligibility:read"
+            ]
+          }
+        ],
+        "summary": "Get Linked Player Eligibility",
         "tags": [
           "log in with open"
         ]

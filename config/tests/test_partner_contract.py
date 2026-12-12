@@ -50,8 +50,9 @@ def test_the_contract_is_every_partner_auth_operation_and_nothing_else() -> None
         if any("PartnerAuth" in entry for entry in operation.get("security", []))
     }
     assert kept == expected
-    # The two Log in with OPEN operations are inside it (ADR 0121, "Scope").
+    # The three Log in with OPEN operations are inside it (ADR 0121, "Scope").
     assert ("get", "/api/v1/me") in kept
+    assert ("get", "/api/v1/me/eligibility") in kept
     assert ("put", "/api/v1/me/platform-link") in kept
     assert all(
         path.startswith("/api/v1/partner/") or path.startswith("/api/v1/me")

@@ -490,6 +490,26 @@ def test_a_refresh_keeps_only_linking_scopes(application: PartnerApplication) ->
     assert response.json()["scope"] == "profile:read"
 
 
+def test_a_refresh_naming_eligibility_never_adds_it(
+    application: PartnerApplication,
+) -> None:
+    # A token from before eligibility:read (issue #563).
+    first = _pair(application)
+
+    response = Client().post(
+        TOKEN_URL,
+        {
+            "grant_type": "refresh_token",
+            "refresh_token": first["refresh_token"],
+            "scope": "eligibility:read profile:read ratings:read",
+        },
+        headers={"Authorization": _basic(application.client_id)},
+    )
+
+    _refused(response, 400, "invalid_scope")
+    assert not AccessToken.objects.filter(scope__contains="eligibility").exists()
+
+
 def test_a_refresh_by_a_public_client_is_refused(
     application: PartnerApplication,
 ) -> None:

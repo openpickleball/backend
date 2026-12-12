@@ -43,8 +43,26 @@ def _application(
     )
 
 
-def test_the_linking_scopes_are_profile_read_and_ratings_read() -> None:
-    assert {Scope.PROFILE_READ, Scope.RATINGS_READ} == LINKING_SCOPES
+def test_the_linking_scopes_are_the_three_player_reads() -> None:
+    assert {
+        Scope.PROFILE_READ,
+        Scope.RATINGS_READ,
+        Scope.ELIGIBILITY_READ,
+    } == LINKING_SCOPES
+
+
+def test_the_consent_text_for_eligibility_names_what_is_shared_and_why() -> None:
+    assert CONSENT_DESCRIPTIONS[Scope.ELIGIBILITY_READ] == (
+        "See your age and gender division, to check which events you can "
+        "enter, whatever your OPEN privacy settings say."
+    )
+
+
+def test_no_other_consent_text_mentions_age_or_division() -> None:
+    for scope, description in CONSENT_DESCRIPTIONS.items():
+        if scope != Scope.ELIGIBILITY_READ:
+            assert " age" not in description
+            assert "division" not in description
 
 
 def test_no_write_or_webhook_scope_is_a_linking_scope() -> None:

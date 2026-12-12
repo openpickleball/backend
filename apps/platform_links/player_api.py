@@ -3,10 +3,17 @@
 
 A platform that a player linked through Log in with OPEN calls these
 server to server with the player's access token (``PartnerAuth`` with
-``profile:read``, the per-application ``partner_throttle``):
+``profile:read``, or ``eligibility:read`` where named, and the
+per-application ``partner_throttle``):
 
 - ``GET /api/v1/me`` (``get_linked_player``): the player's OPEN Code and
   public profile URL, and nothing else.
+- ``GET /api/v1/me/eligibility`` (``get_linked_player_eligibility``, with
+  ``eligibility:read``): the player's OPEN Code, age, and gender
+  division, to check event eligibility, whatever the player's OPEN
+  privacy settings and for a player aged 13 to 17 too (#563, ADR 0132).
+  The player's own token is the proof that they allowed it: never give
+  either field to a client credentials token, whatever link exists.
 - ``PUT /api/v1/me/platform-link`` (``set_platform_link``): the
   platform's own player ID for that player (owner's decision on #75,
   point 2: sent after the token exchange, never through the browser).
@@ -28,6 +35,8 @@ repeats a submitted platform player ID but the 200 or 201 body, which
 echoes the ID the platform sent for its own player.
 """
 
+from datetime import date
+
 from django.conf import settings
 from django.http import HttpRequest
 from django.views.decorators.cache import never_cache
@@ -43,6 +52,7 @@ from apps.partners.auth import (
 )
 from apps.partners.scopes import Scope
 from apps.platform_links import services
+from apps.players.age import age_limit_date, age_on
 from apps.players.models import Player
 from apps.players.sharing import shared_with_partners
 from config.api_errors import ErrorResponse
@@ -52,6 +62,7 @@ from config.throttling import partner_throttle
 linked_player_router = Router(tags=["log in with open"])
 
 _PROFILE_AUTH = PartnerAuth(scopes=[Scope.PROFILE_READ])
+_ELIGIBILITY_AUTH = PartnerAuth(scopes=[Scope.ELIGIBILITY_READ])
 
 _PLAYER_TOKEN_REQUIRED = (
     "Code `player_token_required`: the access token was not issued for a"
@@ -75,6 +86,26 @@ class LinkedPlayerOut(Schema):
     profile_url: str = Field(description="The player's public profile page.")
 
 
+class PlayerEligibilityOut(Schema):
+    """What your application needs to check the linked player's event
+    eligibility."""
+
+    player: str = Field(description="The player's OPEN Code.")
+    age: int = Field(
+        description=(
+            "The player's age in whole years, 13 or older. OPEN does not "
+            "store the day of birth, so a player counts as born on the last "
+            "day of their birth month. The age changes when that date begins "
+            "at UTC-12 (12:00 UTC)."
+        )
+    )
+    gender_division: str | None = Field(
+        description=(
+            "The player's gender division, mens or womens. Null when it is not known."
+        )
+    )
+
+
 class PlatformLinkIn(Schema):
     """Your application's own player ID for the linked player."""
 
@@ -88,17 +119,20 @@ class PlatformLinkOut(Schema):
     platform_player_id: str
 
 
-def _linked_player(request: HttpRequest) -> Player:
-    """The token's Player, when OPEN shares it with partners, else
-    ``PlayerTokenRequired``."""
+def _linked_player(
+    request: HttpRequest, *fields: str, on: date | None = None
+) -> Player:
+    """The token's Player, when OPEN shares it with partners on ``on`` (the
+    age limit date by default), else ``PlayerTokenRequired``. ``fields``
+    names what to load beside the fields the sharing rule reads."""
     account = token_account(request)
     player = (
         Player.objects.select_related("account")
-        .only("public_code", "birth_year", "birth_month", "account__is_active")
+        .only("public_code", "birth_year", "birth_month", "account__is_active", *fields)
         .filter(account_id=account.pk)
         .first()
     )
-    if player is None or not shared_with_partners(player):
+    if player is None or not shared_with_partners(player, on):
         raise PlayerTokenRequired
     return player
 
@@ -121,6 +155,35 @@ def get_linked_player(request: HttpRequest) -> LinkedPlayerOut:
     return LinkedPlayerOut(
         player=player.public_code,
         profile_url=f"{settings.OPEN_PUBLIC_PROFILE_URL}{player.public_code}",
+    )
+
+
+@linked_player_router.get(
+    "/eligibility",
+    response={200: PlayerEligibilityOut, 403: ErrorResponse},
+    auth=_ELIGIBILITY_AUTH,
+    throttle=partner_throttle,
+    operation_id="get_linked_player_eligibility",
+    openapi_extra=_FORBIDDEN_OPENAPI,
+)
+@decorate_view(never_cache)
+def get_linked_player_eligibility(request: HttpRequest) -> PlayerEligibilityOut:
+    """The age and gender division of the player who linked their OPEN
+    account to your application, to check which events they can enter.
+    Needs a token the player issued, with `eligibility:read`.
+
+    The player allows this on the consent page, so the answer does not
+    depend on their OPEN privacy settings, and it covers players aged 13
+    to 17. A player who linked without this scope is asked when you send
+    them through Log in with OPEN again with it. A refresh never adds it.
+    """
+    # One date for the sharing rule and the age.
+    today = age_limit_date()
+    player = _linked_player(request, "gender_division", on=today)
+    return PlayerEligibilityOut(
+        player=player.public_code,
+        age=age_on(player.birth_year, player.birth_month, today),
+        gender_division=player.gender_division or None,
     )
 
 
