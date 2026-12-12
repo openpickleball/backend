@@ -69,7 +69,8 @@ the browser session only. The signed-in player's linked apps
 removing one) are at /api/v1/me/linked-apps. The linked player for a
 platform's Log in with
 OPEN token (`apps.platform_links.player_api.linked_player_router`, #75)
-is at /api/v1/me and /api/v1/me/platform-link, with `PartnerAuth`.
+is at /api/v1/me, /api/v1/me/eligibility (#563), and
+/api/v1/me/platform-link, with `PartnerAuth`.
 
 An app may add a second router when some of its operations belong under a
 different prefix. `apps.matches.api.me_router` does this: it holds the
@@ -736,6 +737,7 @@ api.add_router("partner/", partners_partner_router)
 api.add_router("clubs", club_router)
 # No trailing slash either: the ranking is GET /api/v1/rankings.
 api.add_router("rankings", rankings_router)
-# No trailing slash: the linked player is GET /api/v1/me (#75), and its
+# No trailing slash: the linked player is GET /api/v1/me (#75), their age
+# and gender division GET /api/v1/me/eligibility (#563), and the platform's
 # link PUT /api/v1/me/platform-link.
 api.add_router("me", linked_player_router)

@@ -103,7 +103,8 @@ _GENDER_DIVISION_VISIBILITY = (
     "hides the player's mixed, men's, and women's doubles category stats, "
     "and their rows in the rating history, from other players (ADR 0097). "
     "Rankings exist only for singles and doubles, and follow their own "
-    "settings."
+    "settings. It does not cover a partner application the player allowed to "
+    "see their gender division through Log in with OPEN."
 )
 _AGE_GROUP_VISIBILITY = (
     "Who may see the player's age and age group on their profile: signed_in "
@@ -449,8 +450,9 @@ class PlayerProfileOut(Schema):
         description=(
             "The player's age in whole years, while their privacy settings "
             "let the viewer see it; null otherwise, before 18, and when it "
-            "is not known. A player counts as born on the last day of their "
-            "birth month."
+            "is not known. OPEN does not store the day of birth, so a player "
+            "counts as born on the last day of their birth month. The age "
+            "changes when that date begins at UTC-12 (12:00 UTC)."
         )
     )
     age_group: str | None = Field(

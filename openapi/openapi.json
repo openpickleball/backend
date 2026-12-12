@@ -6949,7 +6949,7 @@
                 "type": "null"
               }
             ],
-            "description": "The player's age in whole years, while their privacy settings let the viewer see it; null otherwise, before 18, and when it is not known. A player counts as born on the last day of their birth month.",
+            "description": "The player's age in whole years, while their privacy settings let the viewer see it; null otherwise, before 18, and when it is not known. OPEN does not store the day of birth, so a player counts as born on the last day of their birth month. The age changes when that date begins at UTC-12 (12:00 UTC).",
             "title": "Age"
           },
           "age_group": {
@@ -7417,7 +7417,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Rankings exist only for singles and doubles, and follow their own settings."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Rankings exist only for singles and doubles, and follow their own settings. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
           },
           "home_club_visibility": {
             "anyOf": [
@@ -7505,7 +7505,7 @@
           },
           "gender_division_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Rankings exist only for singles and doubles, and follow their own settings."
+            "description": "Who may see the player's gender division on their profile: signed_in for any signed-in player, private for only the player. A player who joined at 13 to 17 starts with private and keeps it at 18 until they change it. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted. Private also hides the player's mixed, men's, and women's doubles category stats, and their rows in the rating history, from other players (ADR 0097). Rankings exist only for singles and doubles, and follow their own settings. It does not cover a partner application the player allowed to see their gender division through Log in with OPEN."
           },
           "home_club_visibility": {
             "$ref": "#/components/schemas/Visibility",

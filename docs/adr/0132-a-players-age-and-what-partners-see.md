@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-12
-- Amends: [ADR 0009](0009-personal-data.md), [ADR 0064](0064-organizer-and-application-vetting.md) (the partner sharing rules), [ADR 0080](0080-profile-age-group-and-gender-division.md) (replaces its "never the age" rule and its age bands), [ADR 0086](0086-partner-rating-reads.md), [ADR 0115](0115-log-in-with-open.md), and [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md)
+- Amends: [ADR 0009](0009-personal-data.md), [ADR 0064](0064-organizer-and-application-vetting.md) (the partner sharing rules), [ADR 0080](0080-profile-age-group-and-gender-division.md) (replaces its "never the age" rule and its age bands), [ADR 0086](0086-partner-rating-reads.md), [ADR 0115](0115-log-in-with-open.md), [ADR 0121](0121-partner-api-versioning-and-deprecation.md) (a third Log in with OPEN operation is in the partner contract), and [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md)
 
 This answers issue #563.
 
@@ -27,7 +27,7 @@ The owner left three points to this record: which players it covers, which partn
 - **The age.** `GET /api/v1/players/{code}` (`get_player`) returns `age`, in whole years, while `age_group_visibility` lets the viewer. It is null under 18 for every viewer, the player included.
 - **One age group.** `age_group` is `50+` from age 50, with no upper limit, and null below. `18+`, `35+`, and `65+` are gone. A player aged 65 or older shows `50+`.
 - **One setting for both.** `age_group_visibility` keeps its name and covers `age` and `age_group`. No stored setting changes. A player who joined at 13 to 17 stays at "Only me" at 18 until they change it (ADR 0031). A player aged 13 to 17 who sets it to "Signed-in players" shows their age to others once they are 18.
-- **How the age is worked out.** The same way as every age limit (ADR 0017): the player counts as born on the last day of their birth month, on the date at UTC-12. So an age changes at 12:00 UTC on that day. A player born in February of a leap year has their birthday on March 1 in a common year.
+- **How the age is worked out.** The same way as every age limit (ADR 0017): the player counts as born on the last day of their birth month, on the date at UTC-12. So an age changes at 12:00 UTC on that day. A player born in February of a leap year has their birthday on March 1 in a common year. A player born in February of a common year changes age on February 28 in every year, leap years included.
 - **Removed data.** A Player whose birth year and month or gender division were removed shows no age, age group, or division.
 
 ### For partners
