@@ -68,10 +68,11 @@ The sandbox application is also approved to submit matches directly, so you can 
 curl -s -X POST -H "Authorization: Bearer <access token>" -H "Content-Type: application/json" -d '{"external_id": "my-first-direct-match", "match_type": "league", "played_on": "2026-06-01", "format": "singles", "team_a": [{"code": "<first OPEN Code>"}], "team_b": [{"code": "<second OPEN Code>"}], "games": [{"team_a": 11, "team_b": 7}]}' http://localhost:8000/api/v1/partner/matches
 ```
 
-It answers 201 with `status` `pending`. Three things to know:
+It answers 201 with `status` `pending`. Some things to know:
 
 - Name the players by OPEN Code. The seeded platform player IDs (`sandbox-player-1` and the rest) come from the Organizer's links, which count only for its Events. On a match with no Event they fail with `unmapped_player`.
-- If you forget `event` on an Event match here, you get 422 `match_type_required`. In production, an application that is not approved to submit directly gets 403 `forbidden` for the same mistake.
+- Sending the same request twice gives 409 `duplicate_match`, with `duplicate_external_id` on `external_id`. Use a new `external_id` for each match.
+- If you forget `event` on an Event match, the answer depends on the match. With a `club` it is 403 `forbidden`. With players named by the seeded platform player IDs it is 422 `unmapped_player`. With players named by OPEN Code and no `club` it is 422 `match_type_required`, or a match recorded with no Event if you sent a `match_type`. In production, an application that is not approved to submit directly gets 403 `forbidden` every time.
 - A sandbox set up with an older image does not have this approval. Every match with no Event then gets 403 `forbidden`. Start it with a newer image and reset it (see "Reset").
 
 ## Same behavior as production

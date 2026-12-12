@@ -17,7 +17,7 @@ from django.core.management import CommandError, call_command
 from django.test import Client, override_settings
 from django.utils import timezone
 
-from apps.clubs.models import MemberRole, Organizer, OrganizerMember
+from apps.clubs.models import Club, MemberRole, Organizer, OrganizerMember
 from apps.events.models import Event
 from apps.matches.models import Match, MatchFormat, MatchStatus
 from apps.matches.permissions import has_direct_authority
@@ -375,4 +375,40 @@ def test_a_forgotten_event_asks_for_a_match_type(seeded: str) -> None:
     assert response.status_code == 422, response.content
     assert [(item["field"], item["code"]) for item in response.json()["errors"]] == [
         ("body.match_type", "match_type_required")
+    ]
+
+
+def test_a_forgotten_event_with_a_club_is_forbidden(seeded: str) -> None:
+    body = _direct_body(club=Club.objects.get(name=seed.CLUB_NAME).public_code)
+    del body["match_type"]
+
+    response = _submit(_partner(seeded, "matches:write"), body)
+
+    assert response.status_code == 403, response.content
+    assert response.json()["code"] == "forbidden"
+
+
+def test_a_forgotten_event_with_a_seeded_platform_id_names_the_player(
+    seeded: str,
+) -> None:
+    body = _direct_body(team_b=[{"platform_player_id": "sandbox-player-2"}])
+    del body["match_type"]
+
+    response = _submit(_partner(seeded, "matches:write"), body)
+
+    assert response.status_code == 422, response.content
+    assert [(item["field"], item["code"]) for item in response.json()["errors"]] == [
+        ("body.team_b.0", "unmapped_player")
+    ]
+
+
+def test_the_same_direct_match_again_names_the_external_id(seeded: str) -> None:
+    partner = _partner(seeded, "matches:write")
+    assert _submit(partner, _direct_body()).status_code == 201
+
+    response = _submit(partner, _direct_body())
+
+    assert response.status_code == 409, response.content
+    assert [(item["field"], item["code"]) for item in response.json()["errors"]] == [
+        ("external_id", "duplicate_external_id")
     ]

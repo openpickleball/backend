@@ -440,7 +440,8 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         422,
         "A match with no Event needs a `match_type`.",
         Retry.AFTER_FIX,
-        "Send `match_type`: `tournament`, `league`, or `rec_verified`.",
+        "Send `event` if the match belongs to an Event. If it has no Event, send "
+        "`match_type`: `tournament`, `league`, or `rec_verified`.",
     ),
     ErrorCode(
         "match_type_with_event",

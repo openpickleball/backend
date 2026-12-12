@@ -19,17 +19,28 @@ from django.test import Client
 from django.utils import timezone
 from oauth2_provider.models import get_access_token_model, set_token_value
 
+from apps.accounts.tests.factories import UserFactory
+from apps.clubs.tests.factories import (
+    ClubFactory,
+    OrganizerMemberFactory,
+    verified_organizer,
+)
 from apps.matches.models import Match, MatchStatus
 from apps.matches.submission_format import MatchSubmissionIn, SubmittedMatchOut
 from apps.matches.tests.factories import direct_application
 from apps.partners.models import PartnerApplication
-from apps.partners.tests.factories import approved_application
+from apps.partners.tests.factories import (
+    OrganizerApplicationGrantFactory,
+    approved_application,
+)
+from apps.platform_links.services import confirm_link, create_link
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 
 DOC = settings.BASE_DIR / "docs" / "partners" / "match-payload.md"
 HEADING = "### A worked example"
 MATCHES = "/api/v1/partner/matches"
+PLATFORM_ID = "made-up-organizer-7743"
 
 
 def _examples() -> list[dict[str, Any]]:
@@ -111,17 +122,93 @@ def test_the_check_tells_an_app_without_the_approval() -> None:
     assert not Match.objects.exists()
 
 
+def _refusal(response: Any) -> tuple[int, str, list[tuple[str, str]]]:
+    data = response.json()
+    errors = [(item["field"], item["code"]) for item in data["errors"]]
+    return response.status_code, data["code"], errors
+
+
+def _forgotten_event() -> tuple[dict[str, Any], list[Player]]:
+    """The example as an Event match whose ``event`` was left out."""
+    request, _answer = _examples()
+    body, players = _with_real_codes(request)
+    del body["match_type"]
+    return body, players
+
+
 @pytest.mark.django_db
-def test_a_forgotten_event_answers_as_documented() -> None:
+def test_a_forgotten_event_without_the_approval_is_forbidden() -> None:
+    body, _players = _forgotten_event()
+
+    response = _post(approved_application(), MATCHES, body)
+
+    assert _refusal(response) == (403, "forbidden", [])
+
+
+@pytest.mark.django_db
+def test_a_forgotten_event_with_a_club_is_forbidden_even_with_the_approval() -> None:
+    body, _players = _forgotten_event()
+    body["club"] = ClubFactory.create().public_code
+
+    response = _post(direct_application(), MATCHES, body)
+
+    assert _refusal(response) == (403, "forbidden", [])
+
+
+@pytest.mark.django_db
+def test_a_forgotten_event_with_an_organizers_id_names_the_player_only() -> None:
+    """The players are looked up before ``match_type`` is checked."""
+    body, players = _forgotten_event()
+    application = direct_application()
+    organizer = verified_organizer()
+    OrganizerApplicationGrantFactory.create(
+        organizer=organizer, application=application
+    )
+    member = UserFactory.create()
+    OrganizerMemberFactory.create(organizer=organizer, account=member)
+    for step in (create_link, confirm_link):
+        step(
+            member,
+            organizer.pk,
+            client_id=application.client_id,
+            platform_player_id=PLATFORM_ID,
+            player_code=players[1].public_code,
+        )
+    body["team_b"] = [{"platform_player_id": PLATFORM_ID}]
+
+    response = _post(application, MATCHES, body)
+
+    assert _refusal(response) == (
+        422,
+        "validation_error",
+        [("body.team_b.0", "unmapped_player")],
+    )
+
+
+@pytest.mark.django_db
+def test_a_forgotten_event_with_every_player_found_asks_for_a_match_type() -> None:
+    body, _players = _forgotten_event()
+
+    response = _post(direct_application(), MATCHES, body)
+
+    assert _refusal(response) == (
+        422,
+        "validation_error",
+        [("body.match_type", "match_type_required")],
+    )
+
+
+@pytest.mark.django_db
+def test_the_same_request_again_names_the_external_id() -> None:
     request, _answer = _examples()
     body, _players = _with_real_codes(request)
-    del body["match_type"]
+    application = direct_application()
+    assert _post(application, MATCHES, body).status_code == 201
 
-    refused = _post(approved_application(), MATCHES, body)
-    asked = _post(direct_application(), MATCHES, body)
+    response = _post(application, MATCHES, body)
 
-    assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
-    assert asked.status_code == 422
-    assert [(item["field"], item["code"]) for item in asked.json()["errors"]] == [
-        ("body.match_type", "match_type_required")
-    ]
+    assert _refusal(response) == (
+        409,
+        "duplicate_match",
+        [("external_id", "duplicate_external_id")],
+    )

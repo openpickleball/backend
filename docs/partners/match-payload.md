@@ -67,7 +67,11 @@ Your application decides which of its own users may submit. OPEN does not check 
 
 This approval is separate from your application's production approval, and it comes after it. Two different OPEN moderators give it. Your application needs the `submitter` Scope Set, which holds `matches:write`, and a name that is safe to show to players: not a person's name, and with no invisible or text direction characters.
 
-The API has no request for this approval and no read that shows it. To see whether your application has it, send one match with no Event and no `club` to `POST /api/v1/partner/matches/bulk/check`, which records nothing. An item that fails with `forbidden` means your application does not have the approval.
+To ask for it, open an issue at https://github.com/openpickleball/partner-docs/issues. Say what your application does and which kinds of matches it would send, and give its `client_id`. The issue is public: never put a client secret or any player's data in it.
+
+The API has no read that shows the approval. To see whether your application has it, send one match with no Event and no `club` to `POST /api/v1/partner/matches/bulk/check`, which records nothing. An item that fails with `forbidden` means your application does not have the approval.
+
+The approval ends when a moderator withdraws it, or narrows your application's Scope Set so that it no longer holds `matches:write`. Widening the Scope Set later does not bring it back: two moderators must approve it again.
 
 If a moderator withdraws this approval, new matches with no Event get 403 `forbidden`, and corrections and voids of the earlier ones get 404. You can still read them. If your application is suspended or revoked, its tokens stop working, so every request gets 401. Either way, matches already recorded stay, pending ones included.
 
@@ -137,15 +141,18 @@ You can try this in the [partner sandbox](sandbox.md), whose application already
 
 ### If you forget the Event
 
-A match meant for an Event but sent without `event` is read as a match with no Event. So the error is not about `body.event`:
+A match meant for an Event but sent without `event` is read as a match with no Event, so no error names `body.event`. The answer depends on your application and on the rest of the match. OPEN checks in this order, and the first case that fits answers:
 
-- Your application has no approval to submit directly: 403 `forbidden`. If you see it on a match for an Event, check that you sent `event`.
-- Your application has the approval: 422 `match_type_required` on `body.match_type`. If you also sent a `match_type`, OPEN records the match with no Event.
+1. Your application has no approval to submit directly, or the match names a `club`: 403 `forbidden`. With a `club` you get this even when your application has the approval.
+2. A player is named by a `platform_player_id` that only an Organizer linked: 422 `unmapped_player` on that player, such as `body.team_b.0`. Nothing mentions the match type.
+3. Every player is found and there is no `club`: 422 `match_type_required` on `body.match_type`. If you also sent a `match_type`, there is no error: OPEN records the match with no Event.
+
+If you see one of these on a match for an Event, check first that you sent `event`.
 
 ### How OPEN treats these matches
 
 - **Pending.** Every match with no Event is recorded `pending`. It counts toward ratings once at least one player on each team confirms it in OPEN. Your application cannot confirm it. A pending match that no one confirms can expire and be voided, like any pending match.
-- **Telling the players.** OPEN does not tell the players when you record the match. Ask them in your own app to open OPEN and confirm it.
+- **Telling the players.** OPEN sends the players no confirmation request and no notice that you recorded the match. Ask them in your own app to open OPEN and confirm it. OPEN does tell them when the match is held as a possible duplicate.
 - **No Club.** A `club` gets 403 `forbidden`.
 - **Players.** Name each player by OPEN Code, or by your `platform_player_id` for a player who linked through Log in with OPEN (see "Player references").
 - **Duplicates.** An exact duplicate of a stored match is a 409, as for any match. A match with no Event never confirms a pending match the players reported themselves: it is refused as a duplicate match. A near duplicate is recorded and held for review, as for any match.
