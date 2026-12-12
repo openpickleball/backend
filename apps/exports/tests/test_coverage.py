@@ -31,6 +31,7 @@ EXPORTED: dict[tuple[str, str], str] = {
     ("matches.MatchParticipant", "player"): "matches",
     ("matches.MatchConfirmation", "player"): "confirmations",
     ("matches.MatchVouch", "account"): "vouches",
+    ("matches.VoidDispute", "player"): "void_disputes",
     ("ratings.RatingState", "player"): "ratings",
     ("ratings.RatingHistory", "player"): "rating_history",
     ("audit.AuditEvent", "actor_user"): "audit_events",

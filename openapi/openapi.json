@@ -647,6 +647,13 @@
             "title": "Submitted Matches",
             "type": "array"
           },
+          "void_disputes": {
+            "items": {
+              "$ref": "#/components/schemas/ExportVoidDisputeOut"
+            },
+            "title": "Void Disputes",
+            "type": "array"
+          },
           "vouches": {
             "items": {
               "$ref": "#/components/schemas/ExportVouchOut"
@@ -669,6 +676,7 @@
           "matches",
           "confirmations",
           "vouches",
+          "void_disputes",
           "submitted_matches",
           "submission_batches",
           "ratings",
@@ -2947,6 +2955,53 @@
           "closed_at"
         ],
         "title": "ExportVerificationRequestOut",
+        "type": "object"
+      },
+      "ExportVoidDisputeOut": {
+        "description": "One dispute the Player made of an organizer's void of their match.",
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while it is open.",
+            "title": "Closed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "match": {
+            "description": "The voided match's OPEN Code.",
+            "title": "Match",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VoidDisputeOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How it ended; null while it is open."
+          }
+        },
+        "required": [
+          "match",
+          "created_at",
+          "closed_at",
+          "outcome"
+        ],
+        "title": "ExportVoidDisputeOut",
         "type": "object"
       },
       "ExportVouchOut": {
@@ -8866,6 +8921,18 @@
           "private"
         ],
         "title": "Visibility",
+        "type": "string"
+      },
+      "VoidDisputeOutcome": {
+        "description": "How a player's dispute of an Organizer's void ended (#586).",
+        "enum": [
+          "withdrawn",
+          "upheld",
+          "restored",
+          "corrected",
+          "expired"
+        ],
+        "title": "VoidDisputeOutcome",
         "type": "string"
       },
       "WinBy": {

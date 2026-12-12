@@ -90,6 +90,7 @@ from apps.exports.schemas import (
     ExportSubmissionBatchOut,
     ExportSubmittedMatchOut,
     ExportVerificationRequestOut,
+    ExportVoidDisputeOut,
     ExportVouchOut,
     OAuthRecordKind,
     VerificationRequestStatus,
@@ -106,6 +107,8 @@ from apps.matches.models import (
     ResultsFile,
     ResultsFileStatus,
     SubmissionBatch,
+    VoidDispute,
+    VoidDisputeOutcome,
 )
 from apps.matches.schemas import match_out, with_match_details
 from apps.notifications.models import Notification, PushSubscription
@@ -158,6 +161,7 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         matches=_matches(player, account),
         confirmations=_confirmations(player),
         vouches=_vouches(account),
+        void_disputes=_void_disputes(player),
         submitted_matches=_submitted_matches(account),
         submission_batches=_submission_batches(account),
         ratings=_ratings(player),
@@ -361,6 +365,26 @@ def _vouches(account: "_User") -> list[ExportVouchOut]:
     )
     return [
         ExportVouchOut(match=row.match.public_code, created_at=row.created_at)
+        for row in rows
+    ]
+
+
+def _void_disputes(player: Player | None) -> list[ExportVoidDisputeOut]:
+    if player is None:
+        return []
+    rows = (
+        VoidDispute.objects.filter(player=player)
+        .select_related("match")
+        .only("created_at", "closed_at", "outcome", "match__public_code")
+        .order_by("created_at", "pk")
+    )
+    return [
+        ExportVoidDisputeOut(
+            match=row.match.public_code,
+            created_at=row.created_at,
+            closed_at=row.closed_at,
+            outcome=VoidDisputeOutcome(row.outcome) if row.outcome else None,
+        )
         for row in rows
     ]
 

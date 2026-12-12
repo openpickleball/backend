@@ -25,6 +25,7 @@ from apps.matches.models import (
     MatchType,
     RatingFormat,
     ResultsFileStatus,
+    VoidDisputeOutcome,
 )
 from apps.matches.schemas import MatchOut
 from apps.players.models import PictureReportReason
@@ -136,6 +137,17 @@ class ExportVouchOut(Schema):
 
     match: str = Field(description="The match's OPEN Code.")
     created_at: datetime
+
+
+class ExportVoidDisputeOut(Schema):
+    """One dispute the Player made of an organizer's void of their match."""
+
+    match: str = Field(description="The voided match's OPEN Code.")
+    created_at: datetime
+    closed_at: datetime | None = Field(description="Null while it is open.")
+    outcome: VoidDisputeOutcome | None = Field(
+        description="How it ended; null while it is open."
+    )
 
 
 class ExportSubmittedMatchOut(Schema):
@@ -478,6 +490,7 @@ class DataExportOut(Schema):
     matches: list[ExportMatchOut]
     confirmations: list[ExportConfirmationOut]
     vouches: list[ExportVouchOut]
+    void_disputes: list[ExportVoidDisputeOut]
     submitted_matches: list[ExportSubmittedMatchOut]
     submission_batches: list[ExportSubmissionBatchOut]
     ratings: dict[RatingFormat, ExportRatingOut]
