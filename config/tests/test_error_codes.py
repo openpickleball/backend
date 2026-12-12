@@ -58,6 +58,12 @@ RFC_6749_TOKEN_ERRORS = {
 }
 
 
+def test_insufficient_scope_says_how_a_player_allows_a_new_scope() -> None:
+    (entry,) = [e for e in API_ERROR_CODES if e.code == "insufficient_scope"]
+
+    assert "Log in with OPEN" in entry.action
+
+
 def _operations() -> list[Operation]:
     return [
         operation

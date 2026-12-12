@@ -5748,7 +5748,7 @@
       },
       "PartnerApplicationRegisterIn": {
         "additionalProperties": false,
-        "description": "A new Partner Application, owned by the signed-in Account.\n\n- ``name``: 1 to 255 characters after trimming, no control characters.\n  Shown to OPEN staff and to you.\n- ``purpose``: what the application is for, 1 to 1000 characters,\n  line breaks and tabs allowed. Moderators read it.\n- ``requested_scope_set``: ``read_only`` or ``submitter``. Approval\n  grants it or a narrower one.\n- ``security_contact_email``: where OPEN writes about a security\n  problem with the application.\n- ``redirect_uris``: optional, up to 10 https links with no fragment.\n  Client credentials need none. Log in with OPEN needs at least one\n  at its approval, every one https, and sends the player's browser\n  only to one of them, matched as the exact string.\n- ``organizer``: optional, the OPEN Code of a verified Organizer you\n  are an admin of, which then owns the application. Without one the\n  application is a platform, which acts only for Organizers that\n  grant it, and needs two moderators to approve it.\n- ``sharing_rules_accepted``: must be ``true``: you accept OPEN's\n  partner sharing rules (OPEN never shares a player's birth year and\n  month, city or region, gender division, or picture, and never a\n  player whose data was removed or whose Account is inactive).",
+        "description": "A new Partner Application, owned by the signed-in Account.\n\n- ``name``: 1 to 255 characters after trimming, no control characters.\n  Shown to OPEN staff and to you.\n- ``purpose``: what the application is for, 1 to 1000 characters,\n  line breaks and tabs allowed. Moderators read it.\n- ``requested_scope_set``: ``read_only`` or ``submitter``. Approval\n  grants it or a narrower one.\n- ``security_contact_email``: where OPEN writes about a security\n  problem with the application.\n- ``redirect_uris``: optional, up to 10 https links with no fragment.\n  Client credentials need none. Log in with OPEN needs at least one\n  at its approval, every one https, and sends the player's browser\n  only to one of them, matched as the exact string.\n- ``organizer``: optional, the OPEN Code of a verified Organizer you\n  are an admin of, which then owns the application. Without one the\n  application is a platform, which acts only for Organizers that\n  grant it, and needs two moderators to approve it.\n- ``sharing_rules_accepted``: must be ``true``: you accept OPEN's\n  partner sharing rules (OPEN never shares a player's birth year and\n  month, city or region, or picture, and never a player whose data was\n  removed or whose Account is inactive. It shares a player's age and\n  gender division only when that player allowed your application to see\n  them through Log in with OPEN, to check event eligibility).",
         "properties": {
           "name": {
             "maxLength": 255,
@@ -22022,7 +22022,7 @@
       "name": "partner"
     },
     {
-      "description": "Log in with OPEN. GET /api/v1/me and PUT /api/v1/me/platform-link take PartnerAuth and are part of the partner contract; the link request and linked app operations serve the OPEN app's consent and settings screens and are not.",
+      "description": "Log in with OPEN. GET /api/v1/me, GET /api/v1/me/eligibility, and PUT /api/v1/me/platform-link take PartnerAuth and are part of the partner contract; the link request and linked app operations serve the OPEN app's consent and settings screens and are not.",
       "name": "log in with open"
     },
     {

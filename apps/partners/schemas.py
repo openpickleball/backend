@@ -99,8 +99,10 @@ class PartnerApplicationRegisterIn(Schema):
       grant it, and needs two moderators to approve it.
     - ``sharing_rules_accepted``: must be ``true``: you accept OPEN's
       partner sharing rules (OPEN never shares a player's birth year and
-      month, city or region, gender division, or picture, and never a
-      player whose data was removed or whose Account is inactive).
+      month, city or region, or picture, and never a player whose data was
+      removed or whose Account is inactive. It shares a player's age and
+      gender division only when that player allowed your application to see
+      them through Log in with OPEN, to check event eligibility).
     """
 
     model_config = ConfigDict(extra="forbid")

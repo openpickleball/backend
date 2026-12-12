@@ -66,7 +66,7 @@ The top-level `code` of an error from a partner operation, by status.
 | Code | Meaning | Retry? | What to do |
 | --- | --- | --- | --- |
 | `forbidden` | Your application may not do this, for example submit a match for this Event, or a match with no Event without approval to submit matches directly. A match with no Event may not name a Club. It never says which rule refused it. | Only after something changes in OPEN. | Check that the Event's Organizer owns or granted your application and is verified, and that the match's Club allows that Organizer. For a match with no Event, check that your application is approved to submit matches directly and leave out `club`. Do not retry until that changes. |
-| `insufficient_scope` | The access token is valid but does not hold a scope this operation needs. The `WWW-Authenticate` header names the operation's scopes. | Yes, with a new access token. | Ask for a token with the scope. If your application's Scope Set does not hold it, ask OPEN for production access with a wider set. |
+| `insufficient_scope` | The access token is valid but does not hold a scope this operation needs. The `WWW-Authenticate` header names the operation's scopes. | Yes, with a new access token. | Ask for a token with the scope. If your application's Scope Set does not hold it, ask OPEN for production access with a wider set. For a player's token, send the player through Log in with OPEN again with the scope: a refresh never adds one. |
 | `player_token_required` | The operation needs a player's token from Log in with OPEN, and this token has none (a client credentials token), or the player is not shared with partners. It never says which. | No. | Use the access token from the player's Log in with OPEN sign-in. |
 
 ### 404 Not Found

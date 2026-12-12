@@ -117,7 +117,9 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "needs. The `WWW-Authenticate` header names the operation's scopes.",
         Retry.NEW_TOKEN,
         "Ask for a token with the scope. If your application's Scope Set "
-        "does not hold it, ask OPEN for production access with a wider set.",
+        "does not hold it, ask OPEN for production access with a wider set. "
+        "For a player's token, send the player through Log in with OPEN again "
+        "with the scope: a refresh never adds one.",
     ),
     ErrorCode(
         "player_token_required",
