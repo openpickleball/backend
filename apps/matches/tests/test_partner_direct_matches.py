@@ -196,6 +196,79 @@ def test_a_direct_match_answers_201_pending_with_no_event(
     assert match.status == MatchStatus.PENDING
 
 
+@pytest.mark.parametrize("match_type", DirectMatchType.values)
+def test_the_answer_and_the_reads_show_the_match_type(
+    match_type: str, app: PartnerApplication, players: list[Player]
+) -> None:
+    """The label the app sent, in the 201, both reads, and a correction."""
+    sent = _post(app, _payload(players, match_type=match_type))
+    code = sent.json()["code"]
+
+    single = _get(app, f"{MATCHES}/{code}")
+    (listed,) = _get(app, MATCHES).json()["items"]
+    corrected = _patch(
+        app,
+        code,
+        {
+            "played_on": PLAYED_ON.isoformat(),
+            "format": "singles",
+            "games": [{"team_a": 11, "team_b": 3}],
+        },
+    )
+
+    assert corrected.status_code == 200
+    for body in (sent.json(), single.json(), listed, corrected.json()):
+        assert body["match_type"] == match_type
+        assert body["event"] is None
+
+
+def test_an_event_match_shows_the_events_kind_as_its_type(
+    app: PartnerApplication, players: list[Player]
+) -> None:
+    event = _granted_event(app)
+    body = _payload(players, event=event.public_code)
+    del body["match_type"]
+
+    response = _post(app, body)
+
+    assert response.status_code == 201
+    assert response.json()["match_type"] == event.kind
+
+
+def test_a_confirmed_self_report_answers_with_its_own_type(
+    app: PartnerApplication, players: list[Player]
+) -> None:
+    event = _granted_event(app)
+    record_match(
+        format=MatchFormat.SINGLES,
+        team_a=players[:1],
+        team_b=players[1:2],
+        games=((11, 7),),
+        played_on=PLAYED_ON,
+        submitted_by_user=players[0].account,
+    )
+    body = _payload(players, event=event.public_code)
+    del body["match_type"]
+
+    response = _post(app, body)
+
+    assert response.status_code == 200
+    assert response.json()["match_type"] == MatchType.SELF_REPORTED
+
+
+def test_no_partner_answer_names_the_app(players: list[Player]) -> None:
+    """The app knows its own name: only the players' reads show it (#561)."""
+    name = "Zanzibarro Quillfeather Ladder"
+    application = direct_application(name=name)
+    code = _submitted(application, players)
+
+    for path in (MATCHES, f"{MATCHES}/{code}"):
+        content = _get(application, path).content.decode()
+        assert code in content
+        assert name not in content
+        assert "sent_by_app" not in content
+
+
 def test_an_explicit_null_event_is_a_direct_match(
     app: PartnerApplication, players: list[Player]
 ) -> None:

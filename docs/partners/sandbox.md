@@ -60,9 +60,24 @@ curl -s -H "Authorization: Bearer <access token>" http://localhost:8000/api/v1/p
 
 The interactive API docs are at `http://localhost:8000/api/v1/docs`. In the sandbox, Try it out sends every method, writes included; on `https://api.openpb.org` it sends only GET requests. The match format is in the match payload documentation (`docs/partners/match-payload.md`).
 
+## Send a match with no Event
+
+The sandbox application is also approved to submit matches directly, so you can try a match with no Event. "Matches with no Event" in the match payload documentation (`docs/partners/match-payload.md`) explains these matches. Use two OPEN Codes that setup printed:
+
+```bash
+curl -s -X POST -H "Authorization: Bearer <access token>" -H "Content-Type: application/json" -d '{"external_id": "my-first-direct-match", "match_type": "league", "played_on": "2026-06-01", "format": "singles", "team_a": [{"code": "<first OPEN Code>"}], "team_b": [{"code": "<second OPEN Code>"}], "games": [{"team_a": 11, "team_b": 7}]}' http://localhost:8000/api/v1/partner/matches
+```
+
+It answers 201 with `status` `pending`. Some things to know:
+
+- Name the players by OPEN Code. The seeded platform player IDs (`sandbox-player-1` and the rest) come from the Organizer's links, which count only for its Events. On a match with no Event they fail with `unmapped_player`.
+- Sending the same request twice gives 409 `duplicate_match`, with `duplicate_external_id` on `external_id`. Use a new `external_id` for each match.
+- If you forget `event` on an Event match, the answer depends on the match. With a `club` it is 403 `forbidden`. With players named by the seeded platform player IDs it is 422 `unmapped_player`. With players named by OPEN Code and no `club` it is 422 `match_type_required`, or a match recorded with no Event if you sent a `match_type`. In production, an application that is not approved to submit directly gets 403 `forbidden` every time.
+- A sandbox set up with an older image does not have this approval. Every match with no Event then gets 403 `forbidden`. Start it with a newer image and reset it (see "Reset").
+
 ## Same behavior as production
 
-The sandbox runs the production code with the production defaults: the same throttles, token lifetime, error codes, and idempotency rules. Three things differ: the data, the approval (the sandbox application is approved with every scope, with no review), and the API reference pages, whose Try it out sends every method in the sandbox and only GET requests on production.
+The sandbox runs the production code with the production defaults: the same throttles, token lifetime, error codes, and idempotency rules. Three things differ: the data, the approval (the sandbox application is approved with every scope and to submit matches directly, with no review), and the API reference pages, whose Try it out sends every method in the sandbox and only GET requests on production.
 
 Emails print to the worker's log (`docker compose logs worker`).
 

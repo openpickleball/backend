@@ -18,8 +18,9 @@ This amends ADR 0015: first-party match responses also show the match's Event, i
 - `MatchOut` gains `event` and `club`, each null when the match has none.
 - `event` holds the Event's OPEN Code, its name, and `organizer`, the Organizer's OPEN Code (the value `report_organizer` takes). It never holds the Organizer's name, which still goes only to the Organizer's own members (ADR 0050).
 - `club` holds the match's own Club (`Match.club`): its OPEN Code and name. A Club is a place or group, not a person, so it is not personal data (`docs/privacy/personal-data-inventory.md`).
+- `sent_by_app` (added for #561, ADR 0128) is an object with one key, `name`: the name of the Partner Application that sent a direct match (no Event). It is null for every other match, an Event match an application sent included, so a self-reported match is the only one with `event`, `club`, and `sent_by_app` all null, and the only one a player may correct. The name is read live and shows whatever the application's approval is now, because who sent a match is a fact about the match, and a null would make the match look self-reported. A name staff cleared shows as an empty string, never null. The `client_id` is left out: no player action takes it.
 - The new fields add no viewer rule: whoever a response already shows the match to sees them, on every operation that returns `MatchOut`. `MatchOut` still never returns `rating_format` (ADR 0024) or a row id (ADR 0008).
-- `with_match_details` loads the Event, its Organizer, and the Club with the match, so a page of matches takes the same number of queries whatever its size.
+- `with_match_details` loads the Event, its Organizer, and the Club with the match, and the application's name as an annotation (never the application's row, which holds its secret hashes), so a page of matches takes the same number of queries whatever its size.
 
 ## Consequences
 

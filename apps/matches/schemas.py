@@ -6,10 +6,13 @@ participant whose Account is inactive: ADR 0002 shows a Player's name only
 while their Account is active, so they show as ``PRIVATE_PLAYER_NAME``
 with no code, unless the viewer is that participant's own Account.
 
-No schema here carries a row id, the submitter, a flag, or any personal
-field other than a display name. A match names its Event (OPEN Code and
-name), the Event's Organizer by OPEN Code only, never its name, and its
-Club (OPEN Code and name), for any viewer who gets the match (#302).
+No schema here carries a row id, the submitting Account, a flag, or any
+personal field other than a display name. A match names its Event (OPEN
+Code and name), the Event's Organizer by OPEN Code only, never its name,
+and its Club (OPEN Code and name), for any viewer who gets the match
+(#302). A direct match (no Event, sent by a Partner Application, ADR
+0128) names that application, by its name only, never its ``client_id``
+(#561).
 Confirmation state shows only as values derived for the viewer (issue
 #193): their own team, their own latest decision, and, for a
 participant, whether each team has a confirmation.
@@ -23,7 +26,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated
 
-from django.db.models import Prefetch, QuerySet
+from django.db.models import Case, CharField, F, Prefetch, QuerySet, When
 from ninja import Schema
 from pydantic import AfterValidator, BeforeValidator, Field
 from pydantic_core import PydanticCustomError
@@ -43,6 +46,7 @@ from apps.matches.models import (
     ScoringType,
     Team,
     WinBy,
+    direct_match_q,
 )
 from apps.matches.results_files import ResultRow
 from apps.matches.workflow import MyMatchState, viewer_player_id, viewer_state
@@ -276,6 +280,16 @@ class MatchClubOut(Schema):
     name: str
 
 
+class MatchAppOut(Schema):
+    """The app that sent a direct match, by its current name.
+
+    ``name`` is plain text the app's owner chose: show it as text, never
+    as markup. It is empty only when staff cleared it.
+    """
+
+    name: str
+
+
 class MatchOut(Schema):
     """A match, its teams, and its games, as the signed-in Account sees it.
 
@@ -298,7 +312,12 @@ class MatchOut(Schema):
     read ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.
     ``event`` is the Event the match was recorded under, null for a match
     with none, and ``club`` the match's own Club, null for a match with
-    none. ``viewer_state`` is the match's one state from the viewer's
+    none. ``sent_by_app`` is the app that sent a match with no Event
+    ("Sent by [name]"), whatever the app's approval is now. It is null for
+    every other match: one with an Event, even when an app sent it, and one
+    the players reported themselves, which is the only match whose
+    ``event``, ``club``, and ``sent_by_app`` are all null.
+    ``viewer_state`` is the match's one state from the viewer's
     side, null when the viewer's Player did not play in it.
     """
 
@@ -319,6 +338,7 @@ class MatchOut(Schema):
     confirmed_by_team: TeamConfirmationsOut | None
     event: MatchEventOut | None
     club: MatchClubOut | None
+    sent_by_app: MatchAppOut | None
     created_at: datetime
     viewer_state: MyMatchState | None = Field(
         description=(
@@ -341,11 +361,22 @@ def with_match_details(
     """Prefetch what ``match_out`` reads, in a fixed number of queries,
     and annotate each match's ``viewer_state`` for ``viewer`` in SQL.
 
+    ``sending_app_name`` is the sending application's name on a direct
+    match, null on any other. It is an annotation, not a loaded
+    application, so no client secret is ever read.
+
     Reads the viewer's Player id here, one query, before the list runs."""
     participants = MatchParticipant.objects.select_related("player__account")
     confirmations = MatchConfirmation.objects.order_by("pk")
     return (
         queryset.annotate(viewer_state=viewer_state(viewer_player_id(viewer)))
+        .annotate(
+            sending_app_name=Case(
+                When(direct_match_q(), then=F("submitted_by_application__name")),
+                default=None,
+                output_field=CharField(),
+            )
+        )
         .select_related("event__organizer", "club")
         .prefetch_related(
             Prefetch("participants", queryset=participants.order_by("pk"))
@@ -440,13 +471,20 @@ def _club_out(match: Match) -> MatchClubOut | None:
     return MatchClubOut(code=club.public_code, name=club.name)
 
 
+def _app_out(match: Match) -> MatchAppOut | None:
+    # Set by ``with_match_details``, as ``viewer_state`` is. A blank name
+    # is still an app: null would say the players reported the match.
+    name: str | None = match.sending_app_name  # type: ignore[attr-defined]
+    return None if name is None else MatchAppOut(name=name)
+
+
 def match_out(match: Match, viewer: "_User | None") -> MatchOut:
     """The response for ``match`` as ``viewer`` sees it.
 
     Reads the participants, their players and Accounts, the games, the
-    confirmations, and the Event, its Organizer, and the Club, so load
-    the match through ``with_match_details`` for the same ``viewer``
-    first.
+    confirmations, the Event, its Organizer, and the Club, and the
+    annotations, so load the match through ``with_match_details`` for the
+    same ``viewer`` first.
     """
     # Set by ``with_match_details``; a match loaded without it has none,
     # and reading it then raises rather than guessing a state.
@@ -476,6 +514,7 @@ def match_out(match: Match, viewer: "_User | None") -> MatchOut:
         confirmed_by_team=confirmed_by_team,
         event=_event_out(match),
         club=_club_out(match),
+        sent_by_app=_app_out(match),
         created_at=match.created_at,
         viewer_state=None if state is None else MyMatchState(state),
     )

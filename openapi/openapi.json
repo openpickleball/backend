@@ -1026,6 +1026,16 @@
           "scoring_type": {
             "$ref": "#/components/schemas/ScoringType"
           },
+          "sent_by_app": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchAppOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/MatchStatus"
           },
@@ -1076,6 +1086,7 @@
           "confirmed_by_team",
           "event",
           "club",
+          "sent_by_app",
           "created_at",
           "viewer_state",
           "results_file"
@@ -1655,6 +1666,16 @@
           "scoring_type": {
             "$ref": "#/components/schemas/ScoringType"
           },
+          "sent_by_app": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchAppOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/MatchStatus"
           },
@@ -1705,6 +1726,7 @@
           "confirmed_by_team",
           "event",
           "club",
+          "sent_by_app",
           "created_at",
           "viewer_state",
           "match_type",
@@ -3625,6 +3647,20 @@
         "title": "MarkedReadOut",
         "type": "object"
       },
+      "MatchAppOut": {
+        "description": "The app that sent a direct match, by its current name.\n\n``name`` is plain text the app's owner chose: show it as text, never\nas markup. It is empty only when staff cleared it.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "MatchAppOut",
+        "type": "object"
+      },
       "MatchClubOut": {
         "description": "The Club a match names: its OPEN Code and name.",
         "properties": {
@@ -3876,7 +3912,7 @@
         "type": "string"
       },
       "MatchOut": {
-        "description": "A match, its teams, and its games, as the signed-in Account sees it.\n\n``my_team`` is the viewer's own team, null when the viewer's Player did\nnot play in the match. ``my_decision`` is the latest confirm, dispute,\nor withdraw this player recorded on the match, ``none`` when they\nrecorded none or did not play. A repeated decision is not recorded\nagain, so confirming again after a dispute that the Event's verified\norganizer resolved still shows ``dispute``. An organizer's confirmation is not a player\ndecision: a player who confirms as a member of the match's Event\nOrganizer still shows ``none``. For a participant, ``confirmed_by_team``\nsays whether a player on each team recorded a confirmation (a dispute is\nnot a confirmation); it is null for anyone else. A confirmation still\nshows in ``confirmed_by_team`` after the same player disputes, and\nafter they withdraw that dispute, since a recorded decision is never\nremoved: a player who confirmed, disputed, then withdrew shows\n``withdraw`` while their confirmation stays in ``confirmed_by_team``.\nIt counts player confirmations only: a match confirmed by an organizer,\nor a correction, can be confirmed with both false, so\nread ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.\n``event`` is the Event the match was recorded under, null for a match\nwith none, and ``club`` the match's own Club, null for a match with\nnone. ``viewer_state`` is the match's one state from the viewer's\nside, null when the viewer's Player did not play in it.",
+        "description": "A match, its teams, and its games, as the signed-in Account sees it.\n\n``my_team`` is the viewer's own team, null when the viewer's Player did\nnot play in the match. ``my_decision`` is the latest confirm, dispute,\nor withdraw this player recorded on the match, ``none`` when they\nrecorded none or did not play. A repeated decision is not recorded\nagain, so confirming again after a dispute that the Event's verified\norganizer resolved still shows ``dispute``. An organizer's confirmation is not a player\ndecision: a player who confirms as a member of the match's Event\nOrganizer still shows ``none``. For a participant, ``confirmed_by_team``\nsays whether a player on each team recorded a confirmation (a dispute is\nnot a confirmation); it is null for anyone else. A confirmation still\nshows in ``confirmed_by_team`` after the same player disputes, and\nafter they withdraw that dispute, since a recorded decision is never\nremoved: a player who confirmed, disputed, then withdrew shows\n``withdraw`` while their confirmation stays in ``confirmed_by_team``.\nIt counts player confirmations only: a match confirmed by an organizer,\nor a correction, can be confirmed with both false, so\nread ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.\n``event`` is the Event the match was recorded under, null for a match\nwith none, and ``club`` the match's own Club, null for a match with\nnone. ``sent_by_app`` is the app that sent a match with no Event\n(\"Sent by [name]\"), whatever the app's approval is now. It is null for\nevery other match: one with an Event, even when an app sent it, and one\nthe players reported themselves, which is the only match whose\n``event``, ``club``, and ``sent_by_app`` are all null.\n``viewer_state`` is the match's one state from the viewer's\nside, null when the viewer's Player did not play in it.",
         "properties": {
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
@@ -3965,6 +4001,16 @@
           "scoring_type": {
             "$ref": "#/components/schemas/ScoringType"
           },
+          "sent_by_app": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchAppOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/MatchStatus"
           },
@@ -4015,6 +4061,7 @@
           "confirmed_by_team",
           "event",
           "club",
+          "sent_by_app",
           "created_at",
           "viewer_state"
         ],
@@ -4371,6 +4418,16 @@
           "scoring_type": {
             "$ref": "#/components/schemas/ScoringType"
           },
+          "sent_by_app": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchAppOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/MatchStatus"
           },
@@ -4421,6 +4478,7 @@
           "confirmed_by_team",
           "event",
           "club",
+          "sent_by_app",
           "created_at",
           "viewer_state",
           "rating_change"
@@ -5748,7 +5806,7 @@
       },
       "PartnerApplicationRegisterIn": {
         "additionalProperties": false,
-        "description": "A new Partner Application, owned by the signed-in Account.\n\n- ``name``: 1 to 255 characters after trimming, no control characters.\n  Shown to OPEN staff and to you.\n- ``purpose``: what the application is for, 1 to 1000 characters,\n  line breaks and tabs allowed. Moderators read it.\n- ``requested_scope_set``: ``read_only`` or ``submitter``. Approval\n  grants it or a narrower one.\n- ``security_contact_email``: where OPEN writes about a security\n  problem with the application.\n- ``redirect_uris``: optional, up to 10 https links with no fragment.\n  Client credentials need none. Log in with OPEN needs at least one\n  at its approval, every one https, and sends the player's browser\n  only to one of them, matched as the exact string.\n- ``organizer``: optional, the OPEN Code of a verified Organizer you\n  are an admin of, which then owns the application. Without one the\n  application is a platform, which acts only for Organizers that\n  grant it, and needs two moderators to approve it.\n- ``sharing_rules_accepted``: must be ``true``: you accept OPEN's\n  partner sharing rules (OPEN never shares a player's birth year and\n  month, city or region, or picture, and never a player whose data was\n  removed or whose Account is inactive. It shares a player's age and\n  gender division only when that player allowed your application to see\n  them through Log in with OPEN, to check event eligibility).",
+        "description": "A new Partner Application, owned by the signed-in Account.\n\n- ``name``: 1 to 255 characters after trimming, no control characters.\n  Shown to OPEN staff, to you, and to members of an Organizer that\n  owns or grants the application. Players see it when the\n  application asks to link their account (the Log in with OPEN\n  consent page), in their list of linked apps, and in their own data\n  export. If the application submits matches with no Event, every\n  signed-in player who can see one of them sees the name too. Do not\n  use a person's name.\n- ``purpose``: what the application is for, 1 to 1000 characters,\n  line breaks and tabs allowed. Moderators read it.\n- ``requested_scope_set``: ``read_only`` or ``submitter``. Approval\n  grants it or a narrower one.\n- ``security_contact_email``: where OPEN writes about a security\n  problem with the application.\n- ``redirect_uris``: optional, up to 10 https links with no fragment.\n  Client credentials need none. Log in with OPEN needs at least one\n  at its approval, every one https, and sends the player's browser\n  only to one of them, matched as the exact string.\n- ``organizer``: optional, the OPEN Code of a verified Organizer you\n  are an admin of, which then owns the application. Without one the\n  application is a platform, which acts only for Organizers that\n  grant it, and needs two moderators to approve it.\n- ``sharing_rules_accepted``: must be ``true``: you accept OPEN's\n  partner sharing rules (OPEN never shares a player's birth year and\n  month, city or region, or picture, and never a player whose data was\n  removed or whose Account is inactive. It shares a player's age and\n  gender division only when that player allowed your application to see\n  them through Log in with OPEN, to check event eligibility).",
         "properties": {
           "name": {
             "maxLength": 255,
@@ -8607,7 +8665,7 @@
         "type": "string"
       },
       "SubmittedMatchOut": {
-        "description": "A match a partner submitted, as OPEN recorded it.\n\n``code`` is the match's OPEN Code. ``held`` is true while an open\npossible duplicate flag holds it from counting. ``event`` is the\nEvent's OPEN Code, null when the stored match has none: a submission\nthat confirmed an existing pending match returns that match as\nstored, with its own ``external_id``, Event, and team order. ``scoring_type``,\n``best_of``, ``game_target``, ``win_by``, and ``score_cap`` (null for\nno cap) are the values OPEN stored, with the\ndefaults and inference applied. ``correction`` is the OPEN Code of the\nmatch that corrected this one (#32), only when the same application\nsubmitted that correction, else null. It is always null in the\nsubmission response.",
+        "description": "A match a partner submitted, as OPEN recorded it.\n\n``code`` is the match's OPEN Code. ``held`` is true while an open\npossible duplicate flag holds it from counting. ``event`` is the\nEvent's OPEN Code, null when the stored match has none: a submission\nthat confirmed an existing pending match returns that match as\nstored, with its own ``external_id``, Event, and team order. ``scoring_type``,\n``best_of``, ``game_target``, ``win_by``, and ``score_cap`` (null for\nno cap) are the values OPEN stored, with the\ndefaults and inference applied. ``match_type`` is the stored kind of\nplay: your own label for a match with no Event, the Event's kind when\nthe match was recorded for a match with one, and ``self_reported``\nonly when your submission confirmed a match the players reported\nthemselves. ``correction`` is the OPEN Code of the match that\ncorrected this one (#32), only when the same application submitted\nthat correction, else null. It is always null in the submission\nresponse.",
         "properties": {
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
@@ -8687,6 +8745,9 @@
             "title": "Location",
             "type": "string"
           },
+          "match_type": {
+            "$ref": "#/components/schemas/MatchType"
+          },
           "played_on": {
             "format": "date",
             "title": "Played On",
@@ -8747,6 +8808,7 @@
           "games",
           "event_label",
           "bracket_label",
+          "match_type",
           "created_at"
         ],
         "title": "SubmittedMatchOut",

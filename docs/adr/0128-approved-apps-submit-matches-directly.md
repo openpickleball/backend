@@ -19,7 +19,9 @@ The project owner decided on 2026-12-08 to move trust for app submissions to the
 - An app with direct authority may record a match with no Event and no Organizer (a direct match). The app decides which of its own users may submit. OPEN does not check that per person.
 - A submission with no Event is checked against the app's direct authority in place of Event authority. The app reads its own direct matches, as it reads the matches it submitted for Events (ADR 0085), and corrects or voids one (ADR 0090) only while it has direct authority (#555, #558).
 - Direct authority is its own approval stage, beside the Scope Set. Two different moderators approve it, with a reason and an Audit Event. `matches:write` alone is not enough. Apps approved before this change have no direct authority until they are approved this way (#554).
+- The local partner sandbox's seeded application has a completed direct approval with no review, as it has its production approval (ADR 0114), so a partner can try a direct match (#561). It acts only in a sandbox deployment.
 - At that approval, moderators refuse an app name that is a person's name, because players see the name (see What players see).
+- The approval also refuses, with fixed text, a name with a character the moderators cannot see: a control, zero width, or text direction character, or a line or paragraph separator (#561). Such a name would show players something other than what the moderators read. It is an approval-time rule, so it never ends an approval in force, and registration does not have it, because some scripts and joined emoji need these characters. Whether a visible name misleads, for example by looking like OPEN's own, stays the moderators' judgment.
 
 ### Match type
 
@@ -64,9 +66,10 @@ The project owner decided on 2026-12-08 to move trust for app submissions to the
 
 ### What players see
 
-- A match page shows "Sent by [app name]" where it shows the Event and Organizer today. Anyone who may read the match (ADR 0097) sees it.
+- A match page shows "Sent by [app name]" where it shows the Event and Organizer today. Anyone who may read the match (ADR 0097) sees it. The API field is `sent_by_app` on `MatchOut`, an object with one key, `name` (#561, ADR 0053). It holds the app's current name, whatever the app's approval is now, and is null for every match that is not a direct match. It never holds the `client_id`.
 - Players get ADR 0041's notice for a direct match created confirmed. A trial direct match's notice asks them to confirm it, as for an Organizer's trial match (ADR 0064).
 - Notices and emails name no app, as they name no Organizer today (ADR 0041) (#561, frontend#548).
+- A direct match's recorded notice offers the dispute only, and leaves out the sentence about reporting the Organizer (#561). There is nothing to report: no Organizer stands behind the match, and OPEN has no "report an app" flow. Bad data is handled by disputes, the app review (#560), suspension, and revocation. No direct match gets that notice yet (#557 adds it), and the dispute and hold notices a direct match does get offer no report today.
 
 ### The Organizer path is unchanged
 
@@ -80,7 +83,7 @@ The project owner decided on 2026-12-08 to move trust for app submissions to the
 - Who may submit stays a security-sensitive area (hard rule 8), so every new approval, grant, and revocation records an Audit Event.
 - The app's name becomes visible to players, hence the refusal of a person's name at approval.
 - The code, `CONTEXT.md`, `CLAUDE.md`, the personal data inventory, and the published submission format change in the issues that build this (#554 to #561). Nothing is built by this record.
-- Left to the issues that build this: may players correct a direct match with no Club, as they correct a self-reported match today (ADR 0034, #267), when this record ends a direct match's dispute only by withdrawal, the app's correction or void, or expiry (#558)? Does a self-reported match an app confirms through the duplicate path get ADR 0041's notice, as one an Organizer confirms does (#558)? What does a direct match's notice offer in place of reporting the Organizer (ADR 0037), since it has none (#561)?
+- Left to the issues that build this: may players correct a direct match with no Club, as they correct a self-reported match today (ADR 0034, #267), when this record ends a direct match's dispute only by withdrawal, the app's correction or void, or expiry (#558)? Does a self-reported match an app confirms through the duplicate path get ADR 0041's notice, as one an Organizer confirms does (#558)?
 
 ## Alternatives considered
 

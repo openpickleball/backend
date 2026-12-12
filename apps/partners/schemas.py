@@ -82,7 +82,13 @@ class PartnerApplicationRegisterIn(Schema):
     """A new Partner Application, owned by the signed-in Account.
 
     - ``name``: 1 to 255 characters after trimming, no control characters.
-      Shown to OPEN staff and to you.
+      Shown to OPEN staff, to you, and to members of an Organizer that
+      owns or grants the application. Players see it when the
+      application asks to link their account (the Log in with OPEN
+      consent page), in their list of linked apps, and in their own data
+      export. If the application submits matches with no Event, every
+      signed-in player who can see one of them sees the name too. Do not
+      use a person's name.
     - ``purpose``: what the application is for, 1 to 1000 characters,
       line breaks and tabs allowed. Moderators read it.
     - ``requested_scope_set``: ``read_only`` or ``submitter``. Approval

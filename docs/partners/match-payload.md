@@ -59,18 +59,129 @@ A name never finds or creates a player (decision F5). OPEN does not accept playe
 
 ## Matches with no Event
 
-An application that OPEN's moderators approved to submit matches directly (ADR 0128) may send a match with no Event. Two moderators approve that, apart from your application's own approval. Leave out `event` (or send null) and send `match_type`, one of `tournament`, `league`, or `rec_verified`, to say what kind of play it was. OPEN stores that label, and the rating engine weighs the match by it.
+An application that OPEN's moderators approved to submit matches directly (ADR 0128) may send a match with no Event. Leave out `event` (or send null) and send `match_type`, one of `tournament`, `league`, or `rec_verified`, to say what kind of play it was. OPEN stores that label, and the rating engine weighs the match by it.
 
-- **Pending.** Every match with no Event is recorded `pending`. It counts toward ratings once at least one player on each team confirms it in OPEN. Your application cannot confirm it. A pending match that no one confirms can expire and be voided, like any pending match. OPEN does not yet send the players a confirmation request for it.
-- **No Club.** A match with no Event may not name a Club for now. A `club` gets 403 `forbidden`.
+Your application decides which of its own users may submit. OPEN does not check each person, and it can suspend an application that sends bad results.
+
+### Approval to submit directly
+
+This approval is separate from your application's production approval, and it comes after it. Two different OPEN moderators give it. Your application needs the `submitter` Scope Set, which holds `matches:write`, and a name that is safe to show to players: not a person's name, and with no invisible or text direction characters.
+
+To ask for it, open an issue at https://github.com/openpickleball/partner-docs/issues. Say what your application does and which kinds of matches it would send, and give its `client_id`. The issue is public: never put a client secret or any player's data in it.
+
+The API has no read that shows the approval. To see whether your application has it, send one match with no Event and no `club` to `POST /api/v1/partner/matches/bulk/check`, which records nothing. An item that fails with `forbidden` means your application does not have the approval.
+
+The approval ends when a moderator withdraws it, or narrows your application's Scope Set so that it no longer holds `matches:write`. Widening the Scope Set later does not bring it back: two moderators must approve it again.
+
+If a moderator withdraws this approval, new matches with no Event get 403 `forbidden`, and corrections and voids of the earlier ones get 404. You can still read them.
+
+If a moderator narrows your Scope Set, you lose more than this approval. The only narrower set today, `read_only`, holds no match scope. A token you already have then gets 403 `insufficient_scope` on every match request: reads, new matches (with or without an Event), corrections, and voids. Asking `/oauth/token/` for a new token with a match scope gets 400 `invalid_scope`.
+
+If your application is suspended or revoked, its tokens stop working, so every request gets 401.
+
+In every case, matches already recorded stay, pending ones included.
+
+### A worked example
+
+Get an access token with your client ID and secret:
+
+```bash
+curl -s -u <client_id>:<client_secret> -d grant_type=client_credentials -d "scope=matches:read matches:write" https://api.openpb.org/oauth/token/
+```
+
+Send the match to `POST /api/v1/partner/matches`, with the token in the `Authorization: Bearer` header and `Content-Type: application/json`:
+
+```json
+{
+  "external_id": "ladder-2026-0417",
+  "match_type": "league",
+  "played_on": "2026-06-01",
+  "location": "Made-up Park",
+  "format": "singles",
+  "team_a": [{"code": "P-Z06Z-RMX0"}],
+  "team_b": [{"code": "P-4QT7-H2NZ"}],
+  "games": [
+    {"team_a": 11, "team_b": 7},
+    {"team_a": 9, "team_b": 11},
+    {"team_a": 11, "team_b": 5}
+  ]
+}
+```
+
+OPEN answers 201 with the match as it stored it:
+
+```json
+{
+  "code": "M-7XK2-M9D3-T6QZ",
+  "external_id": "ladder-2026-0417",
+  "status": "pending",
+  "held": false,
+  "event": null,
+  "club": null,
+  "played_on": "2026-06-01",
+  "location": "Made-up Park",
+  "format": "singles",
+  "scoring_type": "side_out",
+  "best_of": 3,
+  "game_target": 11,
+  "win_by": 2,
+  "score_cap": null,
+  "team_a": [{"code": "P-Z06Z-RMX0", "platform_player_id": null}],
+  "team_b": [{"code": "P-4QT7-H2NZ", "platform_player_id": null}],
+  "games": [
+    {"number": 1, "team_a": 11, "team_b": 7},
+    {"number": 2, "team_a": 9, "team_b": 11},
+    {"number": 3, "team_a": 11, "team_b": 5}
+  ],
+  "event_label": "",
+  "bracket_label": "",
+  "match_type": "league",
+  "created_at": "2026-06-01T18:30:00Z",
+  "correction": null
+}
+```
+
+Keep the `code`. Read the match later with `GET /api/v1/partner/matches/{code}`: its `status` becomes `confirmed` once a player on each team confirms it.
+
+You can try this in the [partner sandbox](sandbox.md), whose application already has the approval.
+
+### If you forget the Event
+
+A match meant for an Event but sent without `event` is read as a match with no Event, so no error names `body.event`. The answer depends on your application and on the rest of the match. OPEN checks in this order, and the first case that fits answers:
+
+1. Your application has no approval to submit directly, or the match names a `club`: 403 `forbidden`. With a `club` you get this even when your application has the approval.
+2. A player is named by a `platform_player_id` that only an Organizer linked: 422 `unmapped_player` on that player, such as `body.team_b.0`. Nothing mentions the match type.
+3. Every player is found and there is no `club`: 422 `match_type_required` on `body.match_type`. If you also sent a `match_type`, there is no error: OPEN records the match with no Event.
+
+If you see one of these on a match for an Event, check first that you sent `event`.
+
+### How OPEN treats these matches
+
+- **Pending.** Every match with no Event is recorded `pending`. It counts toward ratings once at least one player on each team confirms it in OPEN. Your application cannot confirm it. A pending match that no one confirms can expire and be voided, like any pending match.
+- **Telling the players.** OPEN sends the players no confirmation request and no notice that you recorded the match. Ask them in your own app to open OPEN and confirm it. OPEN does tell them when the match is held as a possible duplicate, and when a player disputes it, it tells the players of the other team.
+- **No Club.** A `club` gets 403 `forbidden`.
 - **Players.** Name each player by OPEN Code, or by your `platform_player_id` for a player who linked through Log in with OPEN (see "Player references").
 - **Duplicates.** An exact duplicate of a stored match is a 409, as for any match. A match with no Event never confirms a pending match the players reported themselves: it is refused as a duplicate match. A near duplicate is recorded and held for review, as for any match.
 - **Disputes.** A player may dispute it. Only the players settle a dispute on it: they withdraw it, or it expires. While it is disputed, your correction or void gets 409 `conflict`.
-- **Reads.** The reads show it with `event` null. You can still read it after your approval to submit directly ends.
-- **Changes.** You can correct or void it only while your application is still approved to submit directly. A correction keeps its `match_type` and is `pending` again.
-- **When approval ends.** If your application is suspended or revoked, or its approval to submit directly is withdrawn, new matches with no Event get 403, and corrections and voids of them get 404. Matches already recorded stay.
+- **Reads.** The reads show it with `event` null and your `match_type`. You can still read it after a moderator withdraws your approval to submit directly.
+- **Changes.** You can correct or void it only while your application is still approved to submit directly. After a moderator withdraws the approval, both get 404. For a narrowed Scope Set, a suspension, or a revocation, see "Approval to submit directly". A correction keeps its `match_type` and is `pending` again.
 
-Some of this will change as the work in OPEN's epic #552 lands: Clubs on these matches (#556), a trial period and confirmation requests (#557), more ways to end a dispute or hold (#558), and the full guide (#561).
+### Who sees your application's name
+
+OPEN shows the players who sent the match. On a match with no Event, every signed-in player who can see the match sees your application's name. Its players see it in any status, and other signed-in players see it once the match is confirmed. The player's own data export holds the name too. No OPEN notice or email names your application. The name stays on matches already recorded, even after your application is suspended or revoked.
+
+OPEN does not show players your name on a match with an Event. They see the Event there.
+
+### Not available yet
+
+None of this works today:
+
+- naming a Club on a match with no Event;
+- a trial period, after which your matches count without the players' confirmation;
+- a confirmation request from OPEN to the players of a match with no Event;
+- confirming a match the players reported themselves with a match that has no Event;
+- settling a dispute, or vouching for a held match, from your application;
+- voiding your pending matches when your application is revoked: they stay pending.
 
 ## Teams and games
 
@@ -97,9 +208,10 @@ A recorded match returns `SubmittedMatchOut`:
 
 - `code`: the match's OPEN Code.
 - `external_id`: your ID, as OPEN stored it.
-- `status`: `confirmed` for a match from a verified Organizer, or `pending` while that Organizer is in its trial period. A match with no Event is always `pending` when recorded.
+- `status`: `confirmed` for a match from a verified Organizer, or `pending` while that Organizer is in its trial period. A match with no Event is `pending` (see "Matches with no Event").
 - `held`: true while a possible duplicate holds the match from counting. A voided match is never held.
 - `event`, `club`, `played_on`, `location`, `format`, `scoring_type`, `best_of`, `game_target`, `win_by`, `score_cap`, `event_label`, `bracket_label`: the stored values. `score_cap` is null for no cap.
+- `match_type`: the kind of play OPEN stored. It is your own label for a match with no Event, and the Event's kind when the match was recorded for a match with one. It is `self_reported` only when your submission confirmed a match the players reported themselves (see below).
 - `team_a`, `team_b`: each player as `code` and `platform_player_id`. `code` is null for a player OPEN does not show to partners. `platform_player_id` is your ID for that player when the player linked it through Log in with OPEN or the Event's Organizer has a confirmed link for it, else null. On a match with no Event, only the player's own link counts. It is always null for a player whose birth year and month were removed and a player who deleted their OPEN account. A player aged 13 to 17 is shown like an adult.
 - `games`: each game's `number`, `team_a`, and `team_b`.
 - `created_at`: when OPEN recorded the match.
@@ -113,7 +225,7 @@ Every error body is an `ErrorResponse`: `code`, `message`, and `errors`, a list 
 
 - **422, `validation_error`.** One item per problem. `field` is the path in the body, such as `body.games.1` or `body.team_b.0`. Common codes: `unknown_player` (no player has this OPEN Code), `unmapped_player` (no confirmed link for this platform player ID; not checked while the event is unknown), `unknown_event`, `unknown_club`, `player_reference`, `team_size`, `too_many_games`, `no_games`, `cannot_infer`, `target_not_reached`, `future_date`, and `outside_event_dates`. On `body.match_type`: `match_type_required` (a match with no Event and no `match_type`) and `match_type_with_event` (a `match_type` sent with an `event`). A `match_type` that is not one of the three labels, `self_reported` included, fails while the body is read, with code `enum`, the code a bad `format` gets. A refused `external_id` or `platform_player_id` gets `blank`, `whitespace`, `invalid` (a control character), or `too_long`. A refused `location` or label gets `invalid` or `too_long`, and a list over its limit gets `too_long`.
 - **409, `duplicate_match`.** One item. Field `match` with code `duplicate_match` when the same teams, date, and scores were already recorded, or field `external_id` with code `duplicate_external_id` when your application already used that `external_id`. The item has `existing_code`, the earlier match's OPEN Code, when you may know it. A repeated `external_id` always names it, except a repeat of an earlier match within one bulk check, which names no code (see "Checking a bulk request").
-- **403, `forbidden`.** Your application may not submit this match, for example for this Event, or with no Event without approval to submit directly, or with no Event and a Club. The message never says which rule refused it. An unknown Event, Club, or player code is a 422. See "Order of checks" below.
+- **403, `forbidden`.** Your application may not submit this match, for example for this Event, or with no Event without approval to submit directly (which is also the answer when you forget `event`, see "If you forget the Event"), or with no Event and a Club. The message never says which rule refused it. An unknown Event, Club, or player code is a 422. See "Order of checks" below.
 - **Bulk (#72).** Each match that fails is reported as a `SubmissionFailureOut`: your `external_id` (null when the item had none that passes the `external_id` rules) and the same `code`, `message`, and `errors` the single endpoint would return for that match, with each body field path under the match's place in the request (`body.matches.3.games.1` for the fourth match). A duplicate's item keeps its field, `match` or `external_id`. Each match is recorded on its own, so one failure does not stop the others. See "Bulk requests" below.
 
 ## Which Organizers your application acts for
@@ -241,4 +353,4 @@ An organizer's CSV upload fills the same fields. The full format is `docs/csv-fo
 | `teamAGame1`, `teamBGame1` to `teamAGame5`, `teamBGame5` | `games` |
 | `playerA1`, `playerA2`, `playerB1`, `playerB2` | none: a name check only |
 
-The upload sets `event`, `location`, `game_target`, `win_by`, and `score_cap` once for the whole file, and OPEN infers `best_of`. A CSV row has no `external_id`, no `club`, and no `bracket_label`.
+The upload sets `event`, `location`, `game_target`, `win_by`, and `score_cap` once for the whole file, and OPEN infers `best_of`. A CSV row has no `external_id`, no `club`, and no `bracket_label`. The file always belongs to an Event, so it has no `match_type` either, and a match with no Event goes through the API only.

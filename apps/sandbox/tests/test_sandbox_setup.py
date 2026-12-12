@@ -9,15 +9,18 @@ credentials and the OPEN Codes, and writes nothing on a second run.
 import base64
 from collections.abc import Iterator
 from io import StringIO
+from typing import Any
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.test import Client, override_settings
+from django.utils import timezone
 
-from apps.clubs.models import MemberRole, Organizer, OrganizerMember
+from apps.clubs.models import Club, MemberRole, Organizer, OrganizerMember
 from apps.events.models import Event
 from apps.matches.models import Match, MatchFormat, MatchStatus
+from apps.matches.permissions import has_direct_authority
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import SCOPE_SETS, ScopeSet
 from apps.platform_links.models import PlatformPlayerLink
@@ -95,6 +98,20 @@ def test_the_application_is_approved_with_every_scope(seeded: str) -> None:
     )
     # Stored hashed, never as plain text.
     assert application.client_secret != seed.SANDBOX_CLIENT_SECRET
+
+
+def test_the_application_may_submit_directly(seeded: str) -> None:
+    """A completed approval, as two moderators would leave it (#561)."""
+    application = PartnerApplication.objects.get(client_id=seed.SANDBOX_CLIENT_ID)
+
+    assert application.direct_approved_at is not None
+    assert application.direct_approved_by_id is not None
+    assert application.direct_first_approved_at is None
+    assert application.direct_first_approved_by_id is None
+    assert has_direct_authority(application) is True
+    # It acts only in a sandbox deployment (ADR 0114).
+    with override_settings(OPEN_SANDBOX=False):
+        assert has_direct_authority(application) is False
 
 
 def test_the_owner_administers_the_verified_organizer(seeded: str) -> None:
@@ -249,11 +266,11 @@ def test_the_printed_credentials_get_a_token_with_every_scope(seeded: str) -> No
     assert listed.json()["items"]
 
 
-def _partner(seeded: str) -> Client:
+def _partner(seeded: str, scope: str = "ratings:read") -> Client:
     pair = f"{seed.SANDBOX_CLIENT_ID}:{seed.SANDBOX_CLIENT_SECRET}".encode()
     response = Client().post(
         "/oauth/token/",
-        {"grant_type": "client_credentials", "scope": "ratings:read"},
+        {"grant_type": "client_credentials", "scope": scope},
         headers={"Authorization": f"Basic {base64.b64encode(pair).decode()}"},
     )
     assert response.status_code == 200, response.content
@@ -306,3 +323,92 @@ def test_the_partner_api_shows_the_player_aged_15_like_an_adult(
         "sandbox-player-9": True,
         "sandbox-player-unlinked": False,
     }
+
+
+def _direct_body(**overrides: Any) -> dict[str, Any]:
+    """A match with no Event between two seeded players, by OPEN Code."""
+    body: dict[str, Any] = {
+        "external_id": "made-up-direct-1",
+        "match_type": "league",
+        "played_on": timezone.localdate().isoformat(),
+        "format": "singles",
+        "team_a": [{"code": _code("sandbox-player-1")}],
+        "team_b": [{"code": _code("sandbox-player-2")}],
+        "games": [{"team_a": 11, "team_b": 7}],
+    }
+    return {**body, **overrides}
+
+
+def _submit(partner: Client, body: dict[str, Any]) -> Any:
+    return partner.post(
+        "/api/v1/partner/matches", body, content_type="application/json"
+    )
+
+
+def test_the_sandbox_takes_a_direct_match_by_open_code(seeded: str) -> None:
+    response = _submit(_partner(seeded, "matches:write"), _direct_body())
+
+    assert response.status_code == 201, response.content
+    assert response.json()["event"] is None
+    assert response.json()["match_type"] == "league"
+    assert response.json()["status"] == MatchStatus.PENDING
+
+
+def test_a_seeded_platform_id_finds_no_one_on_a_direct_match(seeded: str) -> None:
+    """The seeded links are the Organizer's, which count for its Events."""
+    body = _direct_body(team_b=[{"platform_player_id": "sandbox-player-2"}])
+
+    response = _submit(_partner(seeded, "matches:write"), body)
+
+    assert response.status_code == 422, response.content
+    assert [(item["field"], item["code"]) for item in response.json()["errors"]] == [
+        ("body.team_b.0", "unmapped_player")
+    ]
+
+
+def test_a_forgotten_event_asks_for_a_match_type(seeded: str) -> None:
+    body = _direct_body()
+    del body["match_type"]
+
+    response = _submit(_partner(seeded, "matches:write"), body)
+
+    assert response.status_code == 422, response.content
+    assert [(item["field"], item["code"]) for item in response.json()["errors"]] == [
+        ("body.match_type", "match_type_required")
+    ]
+
+
+def test_a_forgotten_event_with_a_club_is_forbidden(seeded: str) -> None:
+    body = _direct_body(club=Club.objects.get(name=seed.CLUB_NAME).public_code)
+    del body["match_type"]
+
+    response = _submit(_partner(seeded, "matches:write"), body)
+
+    assert response.status_code == 403, response.content
+    assert response.json()["code"] == "forbidden"
+
+
+def test_a_forgotten_event_with_a_seeded_platform_id_names_the_player(
+    seeded: str,
+) -> None:
+    body = _direct_body(team_b=[{"platform_player_id": "sandbox-player-2"}])
+    del body["match_type"]
+
+    response = _submit(_partner(seeded, "matches:write"), body)
+
+    assert response.status_code == 422, response.content
+    assert [(item["field"], item["code"]) for item in response.json()["errors"]] == [
+        ("body.team_b.0", "unmapped_player")
+    ]
+
+
+def test_the_same_direct_match_again_names_the_external_id(seeded: str) -> None:
+    partner = _partner(seeded, "matches:write")
+    assert _submit(partner, _direct_body()).status_code == 201
+
+    response = _submit(partner, _direct_body())
+
+    assert response.status_code == 409, response.content
+    assert [(item["field"], item["code"]) for item in response.json()["errors"]] == [
+        ("external_id", "duplicate_external_id")
+    ]

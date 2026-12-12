@@ -104,6 +104,7 @@ from apps.matches.models import (
     MatchFormat,
     MatchParticipant,
     MatchStatus,
+    MatchType,
     ScoringType,
     SubmissionBatch,
     Team,
@@ -767,10 +768,14 @@ class SubmittedMatchOut(Schema):
     stored, with its own ``external_id``, Event, and team order. ``scoring_type``,
     ``best_of``, ``game_target``, ``win_by``, and ``score_cap`` (null for
     no cap) are the values OPEN stored, with the
-    defaults and inference applied. ``correction`` is the OPEN Code of the
-    match that corrected this one (#32), only when the same application
-    submitted that correction, else null. It is always null in the
-    submission response.
+    defaults and inference applied. ``match_type`` is the stored kind of
+    play: your own label for a match with no Event, the Event's kind when
+    the match was recorded for a match with one, and ``self_reported``
+    only when your submission confirmed a match the players reported
+    themselves. ``correction`` is the OPEN Code of the match that
+    corrected this one (#32), only when the same application submitted
+    that correction, else null. It is always null in the submission
+    response.
     """
 
     code: str
@@ -792,6 +797,7 @@ class SubmittedMatchOut(Schema):
     games: list[GameOut]
     event_label: str
     bracket_label: str
+    match_type: MatchType
     created_at: datetime
     correction: str | None = None
 
@@ -838,6 +844,7 @@ def submitted_match_out(
         ],
         event_label=match.event_label,
         bracket_label=match.bracket_label,
+        match_type=MatchType(match.match_type),
         created_at=match.created_at,
         correction=correction,
     )

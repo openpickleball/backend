@@ -16,6 +16,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.matches.models import Match
 from apps.matches.schemas import (
     PRIVATE_PLAYER_NAME,
+    MatchAppOut,
     MatchClubOut,
     MatchEventOut,
     MatchOut,
@@ -68,6 +69,7 @@ def test_match_out_lists_teams_games_and_settings(
         "confirmed_by_team": {"a": False, "b": False},
         "event": None,
         "club": None,
+        "sent_by_app": None,
         "created_at": pending.created_at,
         "viewer_state": "needs-you",
     }
@@ -247,9 +249,11 @@ def test_match_out_has_only_the_documented_fields() -> None:
         "confirmed_by_team",
         "event",
         "club",
+        "sent_by_app",
         "created_at",
         "viewer_state",
     }
     assert set(TeamConfirmationsOut.model_fields) == {"a", "b"}
     assert set(MatchEventOut.model_fields) == {"code", "name", "organizer"}
     assert set(MatchClubOut.model_fields) == {"code", "name"}
+    assert set(MatchAppOut.model_fields) == {"name"}
