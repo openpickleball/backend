@@ -182,6 +182,28 @@ def test_one_failed_case_is_logged_by_id_and_the_others_expire(
     assert "made-up failure text" not in caplog.text
 
 
+def test_an_expired_case_closes_at_the_run_s_own_time(disputed: Match) -> None:
+    now = timezone.now() + timedelta(days=31)
+
+    assert expire_disputes_and_holds(now) == 1
+
+    assert VoidDispute.objects.get(match=disputed).closed_at == now
+
+
+def test_the_run_logs_the_void_disputes_it_closed(
+    disputed: Match, caplog: pytest.LogCaptureFixture
+) -> None:
+    age_disputes(disputed, _days_ago(31))
+
+    with caplog.at_level(logging.INFO, logger="apps.matches.workflow"):
+        expire_disputes_and_holds()
+
+    assert (
+        "Voided 0 disputed or held matches and closed 1 void disputes."
+        in caplog.messages
+    )
+
+
 def test_the_soft_time_limit_stops_the_run(
     disputed: Match, monkeypatch: pytest.MonkeyPatch
 ) -> None:

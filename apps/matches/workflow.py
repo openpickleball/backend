@@ -940,11 +940,14 @@ def _open_void_disputes(locked: Match) -> list[VoidDispute]:
 
 
 def _close_void_disputes(
-    rows: Iterable[VoidDispute], outcome: VoidDisputeOutcome
+    rows: Iterable[VoidDispute],
+    outcome: VoidDisputeOutcome,
+    *,
+    closed_at: datetime | None = None,
 ) -> None:
-    """Close locked open rows with ``outcome``."""
+    """Close locked open rows with ``outcome``, at ``closed_at`` (now)."""
     VoidDispute.objects.filter(pk__in=[row.pk for row in rows], outcome="").update(
-        outcome=outcome, closed_at=timezone.now()
+        outcome=outcome, closed_at=closed_at or timezone.now()
     )
 
 
@@ -2485,15 +2488,18 @@ def expire_disputes_and_holds(now: datetime | None = None) -> int:
         .distinct()
     )
     void_expired, void_failed = _expire_each(
-        void_disputed, lambda pk: _expire_void_dispute(pk, dispute_cutoff)
+        void_disputed, lambda pk: _expire_void_dispute(pk, dispute_cutoff, now)
     )
-    expired += void_expired
     failed += void_failed
-    if expired:
-        logger.info("Expired %d disputed or held matches.", expired)
+    if expired or void_expired:
+        logger.info(
+            "Voided %d disputed or held matches and closed %d void disputes.",
+            expired,
+            void_expired,
+        )
     if failed:
         raise ExpiryFailed(len(failed))
-    return expired
+    return expired + void_expired
 
 
 def _open_holds(cutoff: datetime) -> QuerySet[MatchFlag]:
@@ -2679,8 +2685,9 @@ def void_dispute_ends_on(opened_at: datetime) -> date:
     return (opened_at.astimezone(UTC) + timedelta(days=days)).date()
 
 
-def _expire_void_dispute(pk: int, cutoff: datetime) -> bool:
-    """Close one match's open void dispute that began before ``cutoff``.
+def _expire_void_dispute(pk: int, cutoff: datetime, now: datetime) -> bool:
+    """Close, at ``now``, one match's open void dispute that began before
+    ``cutoff``.
 
     It begins with the oldest dispute still open. The match row is locked,
     never written.
@@ -2692,7 +2699,7 @@ def _expire_void_dispute(pk: int, cutoff: datetime) -> bool:
         rows = _open_void_disputes(locked)
         if not rows or rows[0].created_at >= cutoff:
             return False
-        _close_void_disputes(rows, VoidDisputeOutcome.EXPIRED)
+        _close_void_disputes(rows, VoidDisputeOutcome.EXPIRED, closed_at=now)
         _record_void_dispute(
             locked,
             AuditAction.MATCH_VOID_DISPUTE_EXPIRE,
