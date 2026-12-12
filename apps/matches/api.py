@@ -612,8 +612,9 @@ def dispute_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     (``/withdraw-dispute``), and for a self-reported match you can
     correct it yourself (``/correction``).
 
-    Disputing again changes nothing, also after you withdrew your dispute. A voided match cannot be disputed
-    (409). Anyone who did not play in the match gets 404, as for an
+    Disputing again changes nothing, also after you withdrew your
+    dispute. A voided match gets 409: when the Event's organizer voided it
+    itself, dispute the void with ``dispute_match_void`` instead. Anyone who did not play in the match gets 404, as for an
     unknown code.
     """
     return _change(request, code, workflow.dispute_match)
@@ -902,7 +903,7 @@ def dispute_match_void(request: HttpRequest, code: MatchCode) -> MatchOut:
     after the void. The match stays voided while the organizer looks at
     it. The organizer then keeps the void, restores the match, or corrects
     it. When nobody settles the dispute within the dispute period
-    (30 days), it ends and the void stands. ``void_dispute`` in the
+    (30 days by default), it ends and the void stands. ``void_dispute`` in the
     response shows its state and its dates.
 
     You can dispute a void once, also after you withdrew. Disputing again
@@ -1653,7 +1654,10 @@ def void_event_match(
     reason is required and is kept in the match's audit log, which cannot
     be erased, so do not name a player in it. Each player whose account
     is active gets the void notice: an email and an in-app notification,
-    and a push where the player turned it on. Refusals: 403
+    and a push where the player turned it on. For 30 days after the void,
+    a player of the match can dispute it (``dispute_match_void``), unless
+    the void settled a dispute of the match; it stays voided meanwhile.
+    Refusals: 403
     reauthentication_required when the session's latest two-factor step
     is older than a few minutes, before any lookup: confirm through
     auth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404
