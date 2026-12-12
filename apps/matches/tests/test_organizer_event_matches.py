@@ -4,7 +4,7 @@ A member of the Event's verified Organizer lists every match of the
 Event, adds one, corrects one, and voids one. The changes need the
 Organizer out of its trial, the match not a trial match, and today within
 30 days of the Event's end. A member may change a match they play in,
-except a disputed one (#596). Anyone else gets the same 404 as an unknown
+except one with a dispute, open or settled (#596). Anyone else gets the same 404 as an unknown
 code. Made-up data only.
 """
 
@@ -34,11 +34,18 @@ from apps.clubs.tests.factories import (
 )
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
-from apps.matches.models import Match, MatchFlag, MatchFormat, MatchStatus
+from apps.matches.models import (
+    Match,
+    MatchFlag,
+    MatchFormat,
+    MatchStatus,
+    MatchType,
+    NoticeDigestEntry,
+)
 from apps.matches.results_files import process_results_file
 from apps.matches.services import record_match
 from apps.matches.tests.clock import pin_today
-from apps.matches.tests.factories import void_for_test
+from apps.matches.tests.factories import direct_application, raw_update, void_for_test
 from apps.matches.tests.results_file_builders import row, upload
 from apps.matches.workflow import dispute_match
 from apps.notifications.models import Notification, NotificationKind
@@ -307,8 +314,6 @@ def test_the_same_match_again_is_a_duplicate(
 def test_adding_the_exact_pending_match_confirms_it_with_200(
     event: Event, players: list[Player]
 ) -> None:
-    from apps.matches.tests.factories import raw_update
-
     pending = _record(event, players)
     raw_update(pending, status=MatchStatus.PENDING)
     body = _body(
@@ -321,6 +326,28 @@ def test_adding_the_exact_pending_match_confirms_it_with_200(
     assert response.status_code == 200, response.json()
     assert response.json()["code"] == pending.public_code
     assert _status(pending) == MatchStatus.CONFIRMED
+
+
+def test_a_member_who_plays_repeats_a_pending_match_with_200(
+    event: Event, players: list[Player]
+) -> None:
+    pending = _record(event, players)
+    raw_update(pending, status=MatchStatus.PENDING)
+    body = _body(
+        players,
+        games=[{"team_a": 11, "team_b": 7}, {"team_a": 11, "team_b": 9}],
+    )
+    member = _member(event, players[0].account)
+    client = signed_in(member)
+
+    first = _add(client, event, body)
+    again = _add(client, event, body)
+
+    assert first.status_code == again.status_code == 200, first.json()
+    assert first.json()["code"] == again.json()["code"] == pending.public_code
+    assert _status(pending) == MatchStatus.CONFIRMED
+    confirm = (AuditAction.MATCH_CONFIRM, "", True)
+    assert _audit_of(pending, member).count(confirm) == 1
 
 
 def test_a_member_who_plays_adds_a_confirmed_match(
@@ -633,16 +660,27 @@ def _unknown_404(client: Client, path: str, body: dict[str, Any]) -> Any:
     )
 
 
+def _notice_counts() -> tuple[int, int]:
+    return Notification.objects.count(), NoticeDigestEntry.objects.count()
+
+
+@pytest.mark.digest_waits
 def test_a_member_who_plays_gets_404_on_a_disputed_match(
-    event: Event, players: list[Player]
+    event: Event,
+    players: list[Player],
+    django_capture_on_commit_callbacks: Any,
 ) -> None:
-    match = dispute_match(_record(event, players), actor=players[2].account)
+    with django_capture_on_commit_callbacks(execute=True):
+        match = dispute_match(_record(event, players), actor=players[2].account)
     client = signed_in(_member(event, players[0].account))
     written = AuditEvent.objects.count()
+    noticed = _notice_counts()
+    assert min(noticed) > 0
     correct_body = _body(players, reason=REASON)
 
-    corrected = _correct(client, match, correct_body)
-    voided = _void(client, match)
+    with django_capture_on_commit_callbacks(execute=True):
+        corrected = _correct(client, match, correct_body)
+        voided = _void(client, match)
 
     unknown_correct = _unknown_404(
         client, "/api/v1/organizer/matches/{code}/correction", correct_body
@@ -655,18 +693,26 @@ def test_a_member_who_plays_gets_404_on_a_disputed_match(
     assert voided.content == unknown_void.content
     assert _status(match) == MatchStatus.DISPUTED
     assert AuditEvent.objects.count() == written
+    assert _notice_counts() == noticed
 
 
+@pytest.mark.digest_waits
 def test_a_disputed_correction_that_adds_the_member_gets_404(
-    event: Event, players: list[Player]
+    event: Event,
+    players: list[Player],
+    django_capture_on_commit_callbacks: Any,
 ) -> None:
-    match = dispute_match(_record(event, players), actor=players[2].account)
+    with django_capture_on_commit_callbacks(execute=True):
+        match = dispute_match(_record(event, players), actor=players[2].account)
     newcomer = PlayerFactory.create()
     body = _body(players, reason=REASON)
     body["team_b"] = [players[2].public_code, newcomer.public_code]
     client = signed_in(_member(event, newcomer.account))
+    noticed = _notice_counts()
+    assert min(noticed) > 0
 
-    response = _correct(client, match, body)
+    with django_capture_on_commit_callbacks(execute=True):
+        response = _correct(client, match, body)
 
     assert response.status_code == 404
     assert (
@@ -676,6 +722,51 @@ def test_a_disputed_correction_that_adds_the_member_gets_404(
         ).content
     )
     assert _status(match) == MatchStatus.DISPUTED
+    assert _notice_counts() == noticed
+
+
+def _assert_unknown_404s(client: Client, match: Match, body: dict[str, Any]) -> None:
+    path = "/api/v1/organizer/matches/{code}"
+    corrected, voided = _correct(client, match, body), _void(client, match)
+    assert corrected.status_code == voided.status_code == 404
+    assert corrected.content == _unknown_404(client, f"{path}/correction", body).content
+    assert (
+        voided.content
+        == _unknown_404(client, f"{path}/void", {"reason": REASON}).content
+    )
+
+
+def test_a_playing_member_s_disputed_match_is_404_in_the_trial_too(
+    players: list[Player],
+) -> None:
+    trial_event: Event = EventFactory.create(organizer=verified_organizer(trial=True))
+    match = dispute_match(_record(trial_event, players), actor=players[2].account)
+    client = signed_in(_member(trial_event, players[0].account))
+
+    _assert_unknown_404s(client, match, _body(players, reason=REASON))
+
+    assert _status(match) == MatchStatus.DISPUTED
+
+
+@pytest.mark.parametrize("plays", [True, False])
+def test_a_direct_match_gets_404(
+    event: Event, players: list[Player], plays: bool
+) -> None:
+    direct = record_match(
+        format=MatchFormat.DOUBLES,
+        team_a=players[:2],
+        team_b=players[2:],
+        games=GAMES,
+        played_on=PLAYED_ON,
+        submitted_by_application=direct_application(),
+        match_type=MatchType.TOURNAMENT,
+    ).match
+    status = _status(direct)
+    client = signed_in(_member(event, players[0].account if plays else None))
+
+    _assert_unknown_404s(client, direct, _body(players, reason=REASON))
+
+    assert _status(direct) == status
 
 
 def test_a_playing_member_gets_the_window_and_trial_409s(
