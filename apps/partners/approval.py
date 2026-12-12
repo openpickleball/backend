@@ -74,9 +74,10 @@ in an approval's ``after`` and ``credentials_ended`` in a withdrawal's.
 Direct submission (#554, ADR 0128) needs its own approval too
 (``DIRECT_FIELDS``): ``approve_direct`` needs the rules of
 ``direct_problem`` (production approval, not suspended or revoked, a
-Scope Set that holds ``matches:write``, a name that is not blank, an
-owner Account that is active with MFA, and, for an Organizer-owned application, a verified owning
-Organizer that the owner still administers) and the same actor rules.
+Scope Set that holds ``matches:write``, a name that is not blank and has
+no character a moderator cannot see, an owner Account that is active with
+MFA, and, for an Organizer-owned application, a verified owning Organizer
+that the owner still administers) and the same actor rules.
 Every application, platform or Organizer-owned, needs two different
 moderators: the first records a pending first approval, and a second
 completes it while the first moderator still may review it. It sends no
@@ -92,6 +93,7 @@ records one Audit Event (``oauth_app.direct_approve`` and
 the direct fields, plus ``stage`` in an approval's ``after``.
 """
 
+import unicodedata
 from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -276,6 +278,10 @@ DIRECT_NEEDS_MATCHES_WRITE = (
     "Direct submission needs a Scope Set that holds matches:write."
 )
 DIRECT_NO_NAME = "Give the application a name first: it is shown on its direct matches."
+DIRECT_NAME_CHARACTERS = (
+    "The application's name has an invisible, text direction, or line break "
+    "character. Remove it first: players see the name on its direct matches."
+)
 DIRECT_SAME_MODERATOR = (
     "Direct submission needs a second approval from a different moderator."
 )
@@ -283,6 +289,12 @@ DIRECT_FIRST_STALE = (
     "The first direct submission approval no longer counts. Withdraw it, "
     "then two moderators approve again."
 )
+
+
+# Characters that show as nothing, or change how the text around them shows:
+# controls and lone surrogates, which registration refuses too, then format
+# characters (zero width, text direction) and line and paragraph separators.
+_HIDDEN_CATEGORIES = frozenset({"Cc", "Cs", "Cf", "Zl", "Zp"})
 
 
 def is_platform(application: PartnerApplication) -> bool:
@@ -334,9 +346,21 @@ def direct_problem(application: PartnerApplication) -> str | None:
     if not application.name.strip():
         # Shown on its direct matches, and read-only once approved.
         return DIRECT_NO_NAME
+    if _has_hidden_characters(application.name):
+        # The moderators judge the name by reading it, then it is public.
+        return DIRECT_NAME_CHARACTERS
     if not _owner_ok(application):
         return OWNER_PROBLEM
     return _organizer_problem(application)
+
+
+def _has_hidden_characters(name: str) -> bool:
+    """Whether ``name`` may show differently from what it holds (#561).
+
+    Only direct submission asks this. Registration does not: some scripts
+    and joined emoji need these characters, and most applications never
+    submit directly."""
+    return any(unicodedata.category(char) in _HIDDEN_CATEGORIES for char in name)
 
 
 def direct_first_counts(application: PartnerApplication) -> bool:

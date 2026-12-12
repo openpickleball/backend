@@ -20,6 +20,7 @@ The project owner decided on 2026-12-08 to move trust for app submissions to the
 - A submission with no Event is checked against the app's direct authority in place of Event authority. The app reads its own direct matches, as it reads the matches it submitted for Events (ADR 0085), and corrects or voids one (ADR 0090) only while it has direct authority (#555, #558).
 - Direct authority is its own approval stage, beside the Scope Set. Two different moderators approve it, with a reason and an Audit Event. `matches:write` alone is not enough. Apps approved before this change have no direct authority until they are approved this way (#554).
 - At that approval, moderators refuse an app name that is a person's name, because players see the name (see What players see).
+- The approval also refuses, with fixed text, a name with a character the moderators cannot see: a control, zero width, or text direction character, or a line or paragraph separator (#561). Such a name would show players something other than what the moderators read. It is an approval-time rule, so it never ends an approval in force, and registration does not have it, because some scripts and joined emoji need these characters. Whether a visible name misleads, for example by looking like OPEN's own, stays the moderators' judgment.
 
 ### Match type
 
