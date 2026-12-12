@@ -11841,7 +11841,7 @@
     },
     "/api/v1/matches/{code}/void-dispute/resolve": {
       "post": {
-        "description": "Settle the players' dispute of your organizer's void.\n\nFor a member of the verified organizer that ran the match's event,\nwith two-factor authentication, who did not play in the match, once\nthe organizer's trial has ended and for a match not recorded during\nit. The member who voided the match may settle it. The change window\nof the event does not apply.\n\n``upheld`` keeps the match voided and returns it. ``restored`` records\nthe match again as a new confirmed match, with the same players,\nscores, and event, and returns the new match: a voided match never\nchanges, so the old one stays voided. The reason is required and is\nkept in the match's audit log, which cannot be erased, so do not name\na player in it.\n\n409 when no dispute of the void is open, and (``duplicate_match``)\nwhen the same result was recorded again meanwhile; the dispute then\nstays open. Anyone else gets 404, as for an unknown code.",
+        "description": "Settle the players' dispute of your organizer's void.\n\nFor a member of the verified organizer that ran the match's event,\nwith two-factor authentication, who did not play in the match, once\nthe organizer's trial has ended and for a match not recorded during\nit. The member who voided the match may settle it. The change window\nof the event does not apply.\n\n``upheld`` keeps the match voided and returns it. ``restored`` records\nthe match again as a new confirmed match, with the same players,\nscores, and event, and returns the new match: a voided match never\nchanges, so the old one stays voided. The reason is required and is\nkept in the match's audit log, which cannot be erased, so do not name\na player in it.\n\n409 when no dispute of the void is open, and (``duplicate_match``)\nwhen the same result was recorded again meanwhile; the dispute then\nstays open. ``restored`` checks the recorded match against today's\nrules. When one refuses it, for example because the event's dates\nchanged, you get 422 with each error under ``match``, such as\n``match.played_on``, nothing is recorded, and the dispute stays open:\nrecord the right result with ``correct_disputed_void``, or keep the\nvoid with ``upheld``. Anyone else gets 404, as for an unknown code.",
         "operationId": "resolve_void_dispute",
         "parameters": [
           {
@@ -11937,7 +11937,7 @@
                 }
               }
             },
-            "description": "The request is not valid."
+            "description": "The request is not valid, or the recorded match cannot be restored as it is. Each error of the recorded match has a field under `match`, such as `match.played_on`; one of the request has a field under `body`."
           },
           "429": {
             "content": {

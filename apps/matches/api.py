@@ -324,6 +324,10 @@ def request_account(request: HttpRequest) -> "_User":
     return cast("_User", request.auth)  # type: ignore[attr-defined]
 
 
+# Where the services put an issue of the match as a whole.
+_MATCH_FIELD = "match"
+
+
 def _kept_score_cap(
     payload: MatchCreateIn | PartnerMatchCorrectionIn, match: Match
 ) -> int | None:
@@ -345,6 +349,22 @@ def _in_body(error: MatchValidationError) -> MatchValidationError:
             MatchIssue(f"body.{issue.field}", issue.code, issue.message)
             if issue.field.split(".", 1)[0] in _BODY_FIELDS
             else issue
+            for issue in error.issues
+        ]
+    )
+
+
+def _on_recorded_match(error: MatchValidationError) -> MatchValidationError:
+    """The error with each issue located under ``match``, the recorded
+    match, for a request whose body holds none of its content (#586).
+
+    An issue of the match as a whole already has that location.
+    """
+    return MatchValidationError(
+        [
+            issue
+            if issue.field == _MATCH_FIELD
+            else MatchIssue(f"{_MATCH_FIELD}.{issue.field}", issue.code, issue.message)
             for issue in error.issues
         ]
     )
@@ -519,6 +539,24 @@ _CHANGE_OPENAPI = {
 _STATE_OPENAPI = conflict_responses(ConflictCode.CONFLICT, extra=_CHANGE_OPENAPI)
 _CORRECTION_OPENAPI = conflict_responses(
     ConflictCode.CONFLICT, ConflictCode.DUPLICATE_MATCH, extra=_CHANGE_OPENAPI
+)
+_VOID_RESOLUTION_RESPONSES = {**_CHANGE_RESPONSES, 422: ErrorResponse}
+_VOID_RESOLUTION_OPENAPI = conflict_responses(
+    ConflictCode.CONFLICT,
+    ConflictCode.DUPLICATE_MATCH,
+    extra={
+        "responses": {
+            **_CHANGE_OPENAPI["responses"],
+            422: {
+                "description": (
+                    "The request is not valid, or the recorded match cannot "
+                    "be restored as it is. Each error of the recorded match "
+                    "has a field under `match`, such as `match.played_on`; "
+                    "one of the request has a field under `body`."
+                )
+            },
+        }
+    },
 )
 
 
@@ -908,9 +946,9 @@ def _settled_void(request: HttpRequest, code: str) -> tuple["_User", Match]:
 
 @router.post(
     "/{code}/void-dispute/resolve",
-    response=_CHANGE_RESPONSES,
+    response=_VOID_RESOLUTION_RESPONSES,
     operation_id="resolve_void_dispute",
-    openapi_extra=_CORRECTION_OPENAPI,
+    openapi_extra=_VOID_RESOLUTION_OPENAPI,
 )
 def resolve_void_dispute(
     request: HttpRequest, code: MatchCode, payload: VoidDisputeResolutionIn
@@ -932,7 +970,12 @@ def resolve_void_dispute(
 
     409 when no dispute of the void is open, and (``duplicate_match``)
     when the same result was recorded again meanwhile; the dispute then
-    stays open. Anyone else gets 404, as for an unknown code.
+    stays open. ``restored`` checks the recorded match against today's
+    rules. When one refuses it, for example because the event's dates
+    changed, you get 422 with each error under ``match``, such as
+    ``match.played_on``, nothing is recorded, and the dispute stays open:
+    record the right result with ``correct_disputed_void``, or keep the
+    void with ``upheld``. Anyone else gets 404, as for an unknown code.
     """
     account, match = _settled_void(request, code)
     settle = (
@@ -945,6 +988,8 @@ def resolve_void_dispute(
             settled = settle(match, actor=account, reason=payload.reason)
     except MatchActionDenied:
         raise Http404 from None
+    except MatchValidationError as error:
+        raise _on_recorded_match(error) from None
     return match_out(_loaded(settled, account), account)
 
 
