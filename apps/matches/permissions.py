@@ -144,8 +144,9 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
 - ``is_moderator``: an active Account with the ``matches.moderate_match``
   permission. A moderator's only match actions are the bulk void
   (``void_submission_batch``, ``void_submitter_matches``) and the bulk
-  release of a trial Organizer's pending trial matches
-  (``release_submission_batch``, ``release_organizer_matches``, #371):
+  release of pending trial matches, an Organizer's or an application's
+  (``release_submission_batch``, ``release_organizer_matches``, #371,
+  ``release_application_matches``, #557):
   moderators do not confirm, resolve, edit, or void a single match, and
   resolve no flag (#273, ADR 0034).
 - ``moderates``: the bulk void's rule for each match, and part of the

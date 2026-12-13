@@ -149,7 +149,7 @@ OPEN answers 201 with the match as it stored it:
 }
 ```
 
-Keep the `code`. Read the match later with `GET /api/v1/partner/matches/{code}`: its `status` becomes `confirmed` once a player on each team confirms it.
+Keep the `code`. Read the match later with `GET /api/v1/partner/matches/{code}`: during your trial, its `status` becomes `confirmed` once a player on each team confirms it or an OPEN moderator releases it. After your trial, the answer above says `confirmed` at once.
 
 You can try this in the [partner sandbox](sandbox.md), whose application already has the approval.
 
