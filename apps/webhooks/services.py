@@ -30,8 +30,12 @@ throttle there and raises to stop the request. Every refusal is one
 so the API does not help map a network. The check is never trusted later:
 a delivery resolves and checks again.
 
-Locks: the application ``FOR NO KEY UPDATE``, then the endpoint ``FOR
-UPDATE``. Approval, suspension, and revocation take the application
+Locks: the application ``FOR NO KEY UPDATE``, then the endpoint ``FOR NO
+KEY UPDATE``, or ``FOR UPDATE`` to delete it. A change that wrote an event
+to the endpoint holds it ``FOR KEY SHARE`` until it commits
+(``apps.webhooks.outbox``), and a replay is one long transaction. An
+update and a rotation do not wait for it. A delete does, and holds the
+application meanwhile. Approval, suspension, and revocation take the application
 ``FOR UPDATE``, so under the lock its approval and scope are read again:
 one that commits first wins (``ApplicationNotApproved``, ``ScopeLost``).
 Token requests and match submissions take the application only ``FOR KEY
@@ -257,7 +261,7 @@ def delete_endpoint(application: PartnerApplication, code: str) -> None:
     """Remove the endpoint, its URL, its secrets, and its waiting events.
     Its Audit Events stay."""
     with transaction.atomic():
-        locked, endpoint = _lock_own(application, code)
+        locked, endpoint = _lock_own(application, code, delete=True)
         record_event(
             action=AuditAction.WEBHOOK_DELETE,
             target=endpoint,
@@ -346,12 +350,14 @@ def _lock_application(application: PartnerApplication) -> PartnerApplication:
 
 
 def _lock_own(
-    application: PartnerApplication, code: str
+    application: PartnerApplication, code: str, *, delete: bool = False
 ) -> tuple[PartnerApplication, WebhookEndpoint]:
-    """The application and its endpoint with ``code``, both locked."""
+    """The application and its endpoint with ``code``, both locked: the
+    endpoint ``FOR UPDATE`` to delete it, else ``FOR NO KEY UPDATE``,
+    which does not wait for a transaction that wrote an event to it."""
     locked = _lock_application(application)
     endpoint = (
-        WebhookEndpoint.objects.select_for_update()
+        WebhookEndpoint.objects.select_for_update(no_key=not delete)
         .filter(application_id=locked.pk, public_code=code)
         .first()
     )

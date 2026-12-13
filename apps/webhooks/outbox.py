@@ -13,9 +13,12 @@ for as little as it can: it locks only the chosen endpoints, ``FOR KEY
 SHARE`` in id order, and asks the rules again under that lock. An
 endpoint cannot then be deleted before its event is written, which would
 fail the whole change on the foreign key. Two changes never wait for each
-other here, since the lock is shared. They wait for an endpoint's owner
-changing it (``apps.webhooks.services``), who holds it and waits for
-nothing a change holds.
+other here, since the lock is shared. An update or a secret rotation of an
+endpoint (``apps.webhooks.services``) takes a lock that does not conflict,
+so neither side waits. An event written while its endpoint is being turned
+off is dropped by the check before sending. A delete conflicts: it waits
+for a change that wrote to the endpoint, a whole replay included, and a
+change waits for a delete, which waits for nothing that change holds.
 
 A waiting event can outlast what its application may read.
 ``recheck_event`` asks the rules again before it is sent.

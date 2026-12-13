@@ -97,18 +97,26 @@ def test_an_endpoint_deleted_meanwhile_does_not_fail_the_change(
     assert [event.endpoint for event in WebhookEvent.objects.all()] == [kept]
 
 
-def test_an_endpoint_turned_off_meanwhile_gets_no_event(
+def test_an_endpoint_turned_off_meanwhile_does_not_keep_its_event(
     application: PartnerApplication, match: Match
 ) -> None:
+    """The change does not wait for the owner, so it can still write the
+    event. The check before sending then drops it."""
     endpoint = endpoint_for(application)
 
-    def turn_off() -> None:
-        locked = WebhookEndpoint.objects.select_for_update().get(pk=endpoint.pk)
-        locked.disabled_at = timezone.now()
-        locked.save(update_fields=["disabled_at"])
+    waited = _waited(
+        lambda: services.update_endpoint(
+            application,
+            endpoint.public_code,
+            active=False,
+            before_lookup=lambda: None,
+        ),
+        lambda: _emit(match),
+    )
 
-    _waited(turn_off, lambda: _emit(match))
-
+    assert waited < HOLD_SECONDS / 2
+    event = WebhookEvent.objects.get()
+    assert outbox.recheck_event(event.pk) is False
     assert WebhookEvent.objects.count() == 0
 
 
