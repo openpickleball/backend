@@ -21,6 +21,7 @@ from typing import Any
 
 from django import forms
 from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied
 from django.db.models import QuerySet
 from django.http import HttpRequest
 from oauth2_provider.admin import ApplicationAdmin
@@ -51,6 +52,7 @@ from apps.partners.approval import (
     withdraw_linking,
 )
 from apps.partners.models import (
+    _NOT_IN_FULL_SAVE,
     DIRECT_FIELDS,
     LINKING_FIELDS,
     REVIEW_PERMISSION,
@@ -264,6 +266,65 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         ):
             return (*fields, *_REVIEWED_LINKS)
         return fields
+
+    def _refuse_stale_reviewed_fields(
+        self,
+        request: HttpRequest,
+        obj: PartnerApplication,
+        form: forms.ModelForm[PartnerApplication],
+    ) -> None:
+        """Lock the stored row and refuse a save that would change a field
+        that is read-only on it now (#615).
+
+        The change page chose its read-only fields from the row it loaded,
+        and a full save writes every loaded field. So a review, or an
+        Account deletion, that committed since would be overwritten, by an
+        edit or by the old value the form still holds. Such a save is
+        refused whole, never saved in part: the Audit Event and the success
+        message would name a change that was not made. A read-only field
+        with the same value refuses nothing.
+
+        Account deletion also clears the name of an application that was
+        never approved, where the name stays editable: a form loaded before
+        that is refused too, so the name does not come back.
+        """
+        # FOR NO KEY UPDATE: it waits for the FOR UPDATE that a review and
+        # Account deletion take, and it is the lock the save's own UPDATE
+        # takes on this row, so it adds no lock order. The owner is read
+        # after it, in its own query (never select_related: a join would
+        # return the owner as it was before the wait).
+        stored = (
+            PartnerApplication.objects.select_for_update(no_key=True, of=("self",))
+            .filter(pk=obj.pk)
+            .first()
+        )
+        if stored is None:
+            raise PermissionDenied
+        guarded = set(self.get_readonly_fields(request, stored))
+        if _owner_deleted(stored) and form.initial.get("name", obj.name) != stored.name:
+            guarded.add("name")
+        for field in PartnerApplication._meta.concrete_fields:
+            if (
+                field.name in guarded
+                # A full save never writes these.
+                and field.name not in _NOT_IN_FULL_SAVE
+                and field.value_from_object(obj) != field.value_from_object(stored)
+            ):
+                raise PermissionDenied
+
+    def save_model(
+        self,
+        request: HttpRequest,
+        obj: PartnerApplication,
+        form: forms.ModelForm[PartnerApplication],
+        change: bool,
+    ) -> None:
+        """Save a change only when it leaves alone what a review relied on
+        (``_refuse_stale_reviewed_fields``). Django's change view runs this
+        in its transaction, so the lock lasts until the change commits."""
+        if change:
+            self._refuse_stale_reviewed_fields(request, obj, form)
+        super().save_model(request, obj, form, change)
 
     def has_review_permission(self, request: HttpRequest) -> bool:
         """Django shows an action marked ``permissions=["review"]`` only
