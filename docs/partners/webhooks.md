@@ -45,6 +45,8 @@ The answer is a 201 with the endpoint and its signing `secret` (the values here 
 }
 ```
 
+The secret is in the [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks) format for a shared secret: `whsec_`, then 32 random bytes in standard base64, which can hold `+`, `/`, and `=`. How OPEN will sign events is not set yet. This page will say when it is.
+
 Store the secret at once. OPEN shows it only in this answer and never again. If you lose the answer, do not send the request again, since that registers a second endpoint. Find the endpoint in the list and rotate its secret.
 
 An application may keep 5 endpoints by default. One that is turned off counts too. The next one gets a 409 with code `webhook_endpoint_limit`.
@@ -53,10 +55,16 @@ An application may keep 5 endpoints by default. One that is turned off counts to
 
 - It must use https, on port 443.
 - It must have no user name or password.
+- It must have no `#fragment`. A fragment is never sent to a server.
 - It must be at most 2048 characters.
+- It must have no spaces, line breaks, or backslashes.
+- Its path and query must be plain ASCII. Percent-encode everything else, so `é` is `%C3%A9`. Each `%` must be followed by two hex digits.
+- Its host must be an ordinary host name: letters, digits, and hyphens, in parts split by dots, with no dot at the end and no underscore. A part must not start or end with a hyphen. Write an international name in its `xn--` form.
 - Its name must resolve in public DNS, and only to public addresses.
 
 Any other URL gets a 422 on `body.url` with code `webhook_url`. The answer never says which rule refused it. OPEN checks the URL when you register it and when you change it. It will check again each time it sends.
+
+OPEN looks the name up each time it checks a URL. So registering endpoints and changing their URLs has a lower limit of its own: 5 a minute and 50 a day for your application by default. Past it you get a 429 with code `throttled` and a `Retry-After` header. A URL refused as written, such as one with `http://`, does not count.
 
 ## Events
 
@@ -89,5 +97,10 @@ A delete removes the endpoint with its URL and secrets. It cannot be undone.
 2. Deploy the new secret to your receiver before the old one ends.
 
 Only one old secret is kept. If you rotate again during that time, the secret you just replaced becomes the old one, and the one before it ends at once.
+
+If you lose the answer to a rotation, your receiver still has the old secret, which works until `previous_secret_expires_at`. Do not rotate again right away: that ends the old secret at once, and your receiver cannot check events until it has the newest one. Choose one of these before the old secret ends:
+
+- **No gap:** register a second endpoint with the same URL and events, and store its secret. Make your receiver accept either secret, then delete the first endpoint. While both exist, an event may reach you twice.
+- **Short gap:** rotate again, and give your receiver the new secret at once.
 
 If a secret leaked, rotate twice, then use the secret from the second answer. The leaked one ends at the second rotation.
