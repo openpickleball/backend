@@ -203,6 +203,12 @@ def delete_events(events: "QuerySet[WebhookEvent]") -> None:
     WebhookEvent.objects.filter(pk__in=ids).delete()
 
 
+def delete_events_for_player(player_id: int) -> None:
+    """Delete the player's rating events (Account deletion, ADR 0048).
+    Call it under the Player lock."""
+    delete_events(WebhookEvent.objects.filter(player_id=player_id))
+
+
 def sweep_events() -> int:
     """Delete every event older than ``WEBHOOK_EVENT_RETENTION_DAYS``, and
     return how many. It works in batches and skips a row another

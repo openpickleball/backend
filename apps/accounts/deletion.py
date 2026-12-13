@@ -31,6 +31,8 @@
   with no event of their own;
 - its Player's stored rating percentiles (#57, ADR 0109,
   ``delete_percentiles_for_player``), with no event of their own;
+- its Player's webhook events that wait to be sent (#85, ADR 0135,
+  ``delete_events_for_player``), with no Audit Event of their own;
 - the Picture Reports it filed (an open one is closed first, with an
   Audit Event), and its Player's profile picture (#169, ADR 0107): every
   open report on it is closed with rule ``player_deleted``, its key and
@@ -155,6 +157,7 @@ from apps.players.pictures import clear_for_removal as clear_picture_for_removal
 from apps.players.pictures import close_open_reports as close_open_picture_reports
 from apps.ratings.cache import invalidate_on_commit, player_scope
 from apps.ratings.percentiles import delete_percentiles_for_player
+from apps.webhooks.outbox import delete_events_for_player
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
@@ -302,6 +305,10 @@ def delete_account(
             # its own Player lock, before any write, and its final delete
             # then drops what it wrote.
             delete_percentiles_for_player(player.pk)
+            # Rating events waiting to be sent (#85, ADR 0135), under the
+            # Player lock a rating change takes first, so none is written
+            # after this.
+            delete_events_for_player(player.pk)
             # The profile picture (#169, ADR 0107): open reports on it
             # close, with no actor so no export shows them, and its
             # objects are deleted after commit.
