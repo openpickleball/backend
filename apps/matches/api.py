@@ -261,6 +261,7 @@ from apps.matches.permissions import (
     in_direct_trial,
     organizer_change_refusal,
     participant_player,
+    settles_direct_dispute,
     settles_dispute,
     settles_void_dispute,
 )
@@ -2043,13 +2044,16 @@ def update_partner_match(
         # In its trial an application changes none of its direct matches
         # (#558). Before any player is resolved too.
         raise workflow.MatchStateError
-    if match.status == MatchStatus.DISPUTED and not settles_dispute(application, match):
-        # Only the Organizer level settles a dispute; during the trial, and
-        # for a direct match with no Event (#555), the players do (ADR
-        # 0064). Checked before the players are resolved and before the
-        # reason rule, as the void does. An application
-        # has no Player, so the new teams cannot change the answer;
-        # edit_match checks again with them.
+    if match.status == MatchStatus.DISPUTED and not (
+        settles_dispute(application, match)
+        or settles_direct_dispute(application, match)
+    ):
+        # Only the Organizer level settles an Event match's dispute; during
+        # the Organizer's trial the players do (ADR 0064). Out of its own
+        # trial the application corrects its disputed direct match (#558).
+        # Checked before the players are resolved and before the reason
+        # rule, as the void does. An application has no Player, so the new
+        # teams cannot change the answer; edit_match checks again with them.
         raise workflow.MatchStateError
     try:
         resolved = resolve_correction(

@@ -21,6 +21,7 @@ from apps.matches.tests.factories import (
 from apps.matches.tests.test_partner_direct_matches import (
     MATCHES,
     PLAYED_ON,
+    _fields,
     _headers,
     _never,
     _patch,
@@ -132,4 +133,42 @@ def test_after_its_trial_the_app_voids_a_match_sent_in_it(
     end_direct_trial_for_test(in_trial)
 
     assert _void(in_trial, match).status_code == 204
+    assert _status(match) == MatchStatus.VOIDED
+
+
+# A disputed match, out of the trial (criterion 6).
+
+
+def _disputed(application: PartnerApplication, players: list[Player]) -> Match:
+    return dispute_match(_sent(application, players), actor=players[1].account)
+
+
+def test_a_disputed_match_is_voided_with_a_reason(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    match = _disputed(trusted, players)
+
+    refused = _void(trusted, match)
+    assert refused.status_code == 422
+    assert _fields(refused) == {("body.reason", "reason_required")}
+    assert _status(match) == MatchStatus.DISPUTED
+
+    assert _void(trusted, match, {"reason": REASON}).status_code == 204
+    assert _status(match) == MatchStatus.VOIDED
+
+
+def test_a_correction_of_a_disputed_match_is_pending(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    match = _disputed(trusted, players)
+    code = str(match.public_code)
+
+    refused = _patch(trusted, code, _correction())
+    assert refused.status_code == 422
+    assert _fields(refused) == {("body.reason", "reason_required")}
+
+    response = _patch(trusted, code, _correction(reason=REASON))
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "pending"
     assert _status(match) == MatchStatus.VOIDED

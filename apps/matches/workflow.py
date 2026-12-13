@@ -229,6 +229,7 @@ from apps.matches.permissions import (
     organizer_void_events,
     organizer_voided_at,
     participant_player,
+    settles_direct_dispute,
     settles_dispute,
     settles_void_dispute,
     void_disputable_until,
@@ -793,7 +794,15 @@ def resolve_dispute(
     is active (#566); a partner application's sends none.
     """
     _saved(match)
-    if not settles_dispute(actor, match) or (
+
+    def settles(target: Match) -> bool:
+        # The app's own direct match: it takes its result back, and never
+        # confirms one a player disputed (#558).
+        return settles_dispute(actor, target) or (
+            outcome == MatchStatus.VOIDED and settles_direct_dispute(actor, target)
+        )
+
+    if not settles(match) or (
         as_organizer and not manages_event_matches(actor, match=match)
     ):
         raise MatchActionDenied
@@ -819,9 +828,11 @@ def resolve_dispute(
         locked = _lock(match)
         try:
             hold_organizer_trial(event_id)
+            if event_id is None and locked.submitted_by_application_id is not None:
+                _hold_direct_change(locked)
         except MatchPermissionDenied:
             raise MatchActionDenied from None
-        if not settles_dispute(actor, locked) or (
+        if not settles(locked) or (
             as_organizer and not manages_event_matches(actor, match=locked)
         ):
             raise MatchActionDenied
@@ -1020,7 +1031,7 @@ def void_match(
             # member who plays, as under the lock (#596). A trial is not
             # DENIED, so it stays the state error below.
             raise MatchActionDenied
-        if not settles_dispute(actor, match):
+        if not (settles_dispute(actor, match) or settles_direct_dispute(actor, match)):
             raise MatchStateError
         if not reason.strip():
             raise ReasonRequired
@@ -1418,17 +1429,17 @@ def edit_match(
         # A voided match never changes: its 409 comes before the reason
         # rule and validation (checked again under the lock).
         raise MatchStateError
-    if direct_application is not None and not player_path:
+    if (
+        direct_application is not None
+        and not player_path
+        and in_direct_trial(direct_application)
+    ):
         # In its trial an app changes none of its direct matches, whatever
         # the status (#558). Its 409 comes before the reason rule and
         # validation, as for a voided match (again under the lock).
-        if in_direct_trial(direct_application):
-            raise MatchStateError
-        # A direct match has no Organizer level, so nobody settles its
-        # dispute by an edit (#555).
-        if stored.status == MatchStatus.DISPUTED:
-            raise MatchStateError
-    # The Event's verified Organizer settling a dispute (ADR 0034) gives a
+        raise MatchStateError
+    # The Event's verified Organizer settling a dispute (ADR 0034), or the
+    # app correcting its own disputed direct match (#558), gives a
     # reason. The status read here only decides whether a reason may be
     # given; it is checked again under the lock.
     # The Organizer's own correction (#566) takes a reason whatever the
@@ -1436,7 +1447,10 @@ def edit_match(
     settles = as_organizer or (
         not player_path
         and stored.status == MatchStatus.DISPUTED
-        and settles_dispute(actor, match, new_player_ids=new_player_ids)
+        and (
+            settles_dispute(actor, match, new_player_ids=new_player_ids)
+            or settles_direct_dispute(actor, match)
+        )
     )
     _check_reason(settles, reason)
     if settles and not reason.strip():
@@ -1503,6 +1517,12 @@ def edit_match(
                 # #558): a suspension or withdrawal that committed meanwhile
                 # refuses the edit, and so does a trial.
                 _hold_direct_change(locked)
+                # The correction of a disputed match waits for its players,
+                # also when the match had counted: sending the same scores
+                # again must not settle what a player disputed (#558).
+                application_trial = (
+                    application_trial or locked.status == MatchStatus.DISPUTED
+                )
         except MatchPermissionDenied:
             raise MatchActionDenied from None
         # The Organizer's rule again under the Organizer row's share lock
