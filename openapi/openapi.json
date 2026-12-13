@@ -9228,7 +9228,7 @@
           },
           "events": {
             "items": {
-              "$ref": "#/components/schemas/WebhookEvent"
+              "$ref": "#/components/schemas/WebhookEventType"
             },
             "title": "Events",
             "type": "array"
@@ -9296,7 +9296,7 @@
           },
           "events": {
             "items": {
-              "$ref": "#/components/schemas/WebhookEvent"
+              "$ref": "#/components/schemas/WebhookEventType"
             },
             "title": "Events",
             "type": "array"
@@ -9375,7 +9375,7 @@
         "title": "WebhookEndpointUpdateIn",
         "type": "object"
       },
-      "WebhookEvent": {
+      "WebhookEventType": {
         "description": "What an endpoint can ask to hear about. Stored in this order.",
         "enum": [
           "rating.updated",
@@ -9383,7 +9383,7 @@
           "match.updated",
           "match.deleted"
         ],
-        "title": "WebhookEvent",
+        "title": "WebhookEventType",
         "type": "string"
       },
       "WinBy": {

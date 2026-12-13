@@ -39,7 +39,7 @@ def generate_secret() -> str:
     return SECRET_PREFIX + base64.b64encode(random_bytes).decode("ascii")
 
 
-class WebhookEvent(models.TextChoices):
+class WebhookEventType(models.TextChoices):
     """What an endpoint can ask to hear about. Stored in this order."""
 
     RATING_UPDATED = "rating.updated", "Rating updated"
@@ -60,7 +60,9 @@ class WebhookEndpoint(PublicCodeModel):
     )
     # Encrypted: a webhook URL often holds a secret in its path or query.
     url = EncryptedTextField()
-    events = ArrayField(models.CharField(max_length=32, choices=WebhookEvent.choices))
+    events = ArrayField(
+        models.CharField(max_length=32, choices=WebhookEventType.choices)
+    )
     secret = EncryptedTextField()
     # The secret the latest rotation replaced, valid until the expiry. It
     # stays on the row, unused, until the next rotation.

@@ -8,7 +8,7 @@ import pytest
 from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
-from apps.webhooks.models import WebhookEndpoint, WebhookEvent, generate_secret
+from apps.webhooks.models import WebhookEndpoint, WebhookEventType, generate_secret
 from apps.webhooks.tests.factories import URL, WebhookEndpointFactory
 
 
@@ -85,7 +85,7 @@ def test_the_database_refuses_a_half_written_row(values: dict[str, object]) -> N
 
 
 def test_the_events_are_the_four_the_issue_names() -> None:
-    assert WebhookEvent.values == [
+    assert WebhookEventType.values == [
         "rating.updated",
         "match.confirmed",
         "match.updated",

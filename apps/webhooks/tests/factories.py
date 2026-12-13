@@ -11,7 +11,7 @@ from oauth2_provider.models import get_access_token_model, set_token_value
 from apps.accounts.models import User
 from apps.partners.models import PartnerApplication
 from apps.partners.tests.factories import approved_application
-from apps.webhooks.models import WebhookEndpoint, WebhookEvent, generate_secret
+from apps.webhooks.models import WebhookEndpoint, WebhookEventType, generate_secret
 
 # The path is a marker: no answer but the owner's, and no log line or Audit
 # Event, may hold it.
@@ -28,7 +28,7 @@ class WebhookEndpointFactory(DjangoModelFactory[WebhookEndpoint]):
     # factory_boy's declarations carry no type hints.
     application = LazyFunction(approved_application)  # type: ignore[no-untyped-call]
     url = URL
-    events = LazyFunction(lambda: [WebhookEvent.MATCH_CONFIRMED])  # type: ignore[no-untyped-call]
+    events = LazyFunction(lambda: [WebhookEventType.MATCH_CONFIRMED])  # type: ignore[no-untyped-call]
     secret = LazyFunction(generate_secret)  # type: ignore[no-untyped-call]
 
 

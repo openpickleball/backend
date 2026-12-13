@@ -64,7 +64,7 @@ from apps.outbound_http.client import (
 )
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import Scope, scopes_for
-from apps.webhooks.models import WebhookEndpoint, WebhookEvent, generate_secret
+from apps.webhooks.models import WebhookEndpoint, WebhookEventType, generate_secret
 from config.conflicts import ConflictCode
 
 # Fixed texts, never a submitted value.
@@ -160,7 +160,7 @@ def create_endpoint(
     application: PartnerApplication,
     *,
     url: str,
-    events: Iterable[WebhookEvent],
+    events: Iterable[WebhookEventType],
     before_lookup: Callable[[], None],
 ) -> IssuedSecret:
     """Register ``url`` for ``events``. See the module docstring."""
@@ -188,7 +188,7 @@ def update_endpoint(
     code: str,
     *,
     url: str | None = None,
-    events: Iterable[WebhookEvent] | None = None,
+    events: Iterable[WebhookEventType] | None = None,
     active: bool | None = None,
     before_lookup: Callable[[], None],
 ) -> WebhookEndpoint:
@@ -353,10 +353,10 @@ def _lock_own(
     return locked, endpoint
 
 
-def _in_order(events: Iterable[WebhookEvent]) -> list[str]:
-    """The events' values in ``WebhookEvent``'s order, each once."""
+def _in_order(events: Iterable[WebhookEventType]) -> list[str]:
+    """The events' values in ``WebhookEventType``'s order, each once."""
     wanted = set(events)
-    return [event.value for event in WebhookEvent if event in wanted]
+    return [event.value for event in WebhookEventType if event in wanted]
 
 
 def _state(endpoint: WebhookEndpoint) -> dict[str, Any]:

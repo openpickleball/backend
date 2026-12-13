@@ -18,7 +18,7 @@ from apps.partners.scopes import ScopeSet
 from apps.partners.tests.factories import approved_application
 from apps.public_ids.codes import CodeType, generate
 from apps.webhooks import services
-from apps.webhooks.models import WebhookEndpoint, WebhookEvent
+from apps.webhooks.models import WebhookEndpoint, WebhookEventType
 from apps.webhooks.tests.factories import URL, URL_MARKER, WebhookEndpointFactory
 from apps.webhooks.tests.resolver import FakeResolver, uncounted
 
@@ -39,7 +39,7 @@ def _create(application: PartnerApplication) -> services.IssuedSecret:
     return services.create_endpoint(
         application,
         url=URL,
-        events=[WebhookEvent.MATCH_CONFIRMED],
+        events=[WebhookEventType.MATCH_CONFIRMED],
         before_lookup=uncounted,
     )
 
@@ -53,7 +53,7 @@ def test_create_stores_the_endpoint_and_returns_its_secret() -> None:
     issued = services.create_endpoint(
         application,
         url=URL,
-        events=[WebhookEvent.MATCH_DELETED, WebhookEvent.RATING_UPDATED],
+        events=[WebhookEventType.MATCH_DELETED, WebhookEventType.RATING_UPDATED],
         before_lookup=uncounted,
     )
 
@@ -174,7 +174,7 @@ def test_update_changes_what_is_given_and_records_it() -> None:
         endpoint.application,
         endpoint.public_code,
         url=OTHER_URL,
-        events=[WebhookEvent.MATCH_UPDATED, WebhookEvent.MATCH_CONFIRMED],
+        events=[WebhookEventType.MATCH_UPDATED, WebhookEventType.MATCH_CONFIRMED],
         active=False,
         before_lookup=uncounted,
     )
@@ -215,7 +215,7 @@ def test_an_update_that_changes_nothing_records_and_resolves_nothing(
         endpoint.application,
         endpoint.public_code,
         url=URL,
-        events=[WebhookEvent.MATCH_CONFIRMED],
+        events=[WebhookEventType.MATCH_CONFIRMED],
         active=False,
         before_lookup=uncounted,
     )

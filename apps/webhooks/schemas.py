@@ -15,7 +15,7 @@ from ninja import Field, Schema
 from pydantic import BeforeValidator, WithJsonSchema
 from pydantic_core import PydanticCustomError
 
-from apps.webhooks.models import WebhookEndpoint, WebhookEvent
+from apps.webhooks.models import WebhookEndpoint, WebhookEventType
 from apps.webhooks.services import (
     INVALID_URL_MESSAGE,
     URL_MAX_LENGTH,
@@ -38,16 +38,16 @@ def _url(value: object) -> str:
     return value
 
 
-def _events(value: object) -> list[WebhookEvent]:
+def _events(value: object) -> list[WebhookEventType]:
     if not isinstance(value, list):
         raise PydanticCustomError("invalid", _EVENTS_LIST)
     if not value:
         raise PydanticCustomError("too_short", _EVENTS_EMPTY)
-    if any(item not in WebhookEvent.values for item in value):
+    if any(item not in WebhookEventType.values for item in value):
         raise PydanticCustomError("invalid_choice", _EVENTS_UNKNOWN)
     if len(set(value)) != len(value):
         raise PydanticCustomError("invalid", _EVENTS_TWICE)
-    return [WebhookEvent(item) for item in value]
+    return [WebhookEventType(item) for item in value]
 
 
 def _active(value: object) -> bool:
@@ -68,7 +68,7 @@ _URL_SCHEMA: Final[dict[str, Any]] = {
 }
 _EVENTS_SCHEMA: Final[dict[str, Any]] = {
     "type": "array",
-    "items": {"type": "string", "enum": WebhookEvent.values},
+    "items": {"type": "string", "enum": WebhookEventType.values},
     "minItems": 1,
     "uniqueItems": True,
     "description": "The events the endpoint is for, each named once.",
@@ -86,7 +86,7 @@ class WebhookEndpointCreateIn(Schema):
         repr=False
     )
     events: Annotated[
-        list[WebhookEvent], BeforeValidator(_events), WithJsonSchema(_EVENTS_SCHEMA)
+        list[WebhookEventType], BeforeValidator(_events), WithJsonSchema(_EVENTS_SCHEMA)
     ]
 
 
@@ -99,7 +99,7 @@ class WebhookEndpointUpdateIn(Schema):
         Field(default_factory=lambda: None, repr=False)
     )
     events: Annotated[
-        list[WebhookEvent] | None,
+        list[WebhookEventType] | None,
         BeforeValidator(_events),
         WithJsonSchema(_EVENTS_SCHEMA),
     ] = Field(default_factory=lambda: None)
@@ -114,7 +114,7 @@ class WebhookEndpointOut(Schema):
 
     code: str = Field(description="The endpoint's OPEN Code.")
     url: str = Field(repr=False)
-    events: list[WebhookEvent]
+    events: list[WebhookEventType]
     active: bool = Field(description="False while the endpoint is off.")
     created_at: datetime
     disabled_at: datetime | None = Field(
