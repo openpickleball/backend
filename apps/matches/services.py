@@ -953,7 +953,8 @@ INACTIVE_PLAYER_MESSAGE = "No player has this OPEN Code."
 def hold_submitting_account(account: object) -> None:
     """Lock an acting Account's row ``FOR KEY SHARE`` and check it is active.
 
-    Call first in a write transaction that records or corrects a Match.
+    Call first in a write transaction that records, corrects, voids, or
+    settles a Match, or confirms an application's trial match (#559).
     Raises ``MatchPermissionDenied`` (fixed text) for an Account that is
     gone or inactive under the lock. Anything that is not a saved Account
     (an application, None) is left alone.

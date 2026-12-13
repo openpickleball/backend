@@ -91,8 +91,9 @@ States and transitions:
   stopped. The match admin queues ``apps.matches.tasks.run_bulk_void``.
 - ``start_revocation_void`` (#559, ADR 0128): stores such a run for the
   trial matches of an application a moderator is revoking. It voids the
-  ones that never counted: the pending ones, and the disputed ones that
-  were pending when their dispute began.
+  ones still waiting for confirmation: the pending ones, and the disputed
+  ones that were pending when their dispute began. A confirmed one stays,
+  and one on hold still counts when its hold ends.
 - ``release_submission_batch``, ``release_organizer_matches`` (#371,
   ADR 0064), and ``release_application_matches`` (#557, ADR 0128): a
   moderator confirms the pending trial matches of one Submission Batch,
@@ -111,7 +112,9 @@ release of trial matches (#371), which apply
 ``apps.matches.permissions.moderates`` to each match: a match whose
 correction chain holds the moderator's own Player is refused, and so is
 a match an open flag links to such a match when voiding it would end
-that hold (#326).
+that hold (#326). The one exception is a revocation's run (#559), which
+asks neither: its voids follow from the revocation, not from a
+moderator's judgment of a match.
 
 Each service checks permission first and raises ``MatchActionDenied``
 (fixed text) before it reveals anything about the match. It then locks
@@ -2947,8 +2950,8 @@ class BulkVoidResult:
     match).
 
     For a revocation's run (#559), ``skipped`` is every trial match of the
-    application left as it was: already voided, confirmed, or disputed
-    after it counted. ``refused`` is always 0.
+    application left as it was: already voided, confirmed (held or not),
+    or disputed after it was confirmed. ``refused`` is always 0.
     """
 
     voided: int
@@ -3130,7 +3133,7 @@ def revocation_void_matches(application: "PartnerApplication") -> QuerySet[Match
     """``application``'s trial matches (#557) a revocation may void: the
     pending and the disputed ones, in row order. Those of an earlier trial
     are found too. Read only. ``_void_for_revocation`` decides for each
-    disputed one whether it ever counted."""
+    disputed one whether it was pending when its dispute began."""
     return Match.objects.filter(
         submitted_by_application_id=application.pk,
         application_trial=True,
@@ -3143,7 +3146,9 @@ def start_revocation_void(
 ) -> BulkVoidRun | None:
     """Store the run that voids the trial matches of an application being
     revoked (#559, ADR 0128), voiding nothing yet. None, storing nothing,
-    when no match is in scope.
+    when no match is in scope. The run voids only the matches still
+    waiting for confirmation (``_void_for_revocation``): a confirmed one on
+    hold is left alone and counts if its hold ends.
 
     Only ``apps.partners.approval.revoke_application`` calls it, inside
     the revocation's transaction and with the application row held ``FOR
@@ -3247,12 +3252,14 @@ def run_bulk_void(
     match left in scope that is not voided counts as refused. A
     revocation's run (#559) skips this check: its voids follow from the
     revocation, so they go on when the moderator who revoked the
-    application loses that role. Otherwise
-    each match goes through ``_void_one`` in its own transaction, with the
-    run's progress. When none is left, the run finishes: under its row
-    lock, one ``match.bulk_void`` Audit Event, recorded every run, names
-    the target (the batch or the submitter, for a revocation the
-    application), the scope, the date, and the three counts, with the moderator's reason, and ``finished_at`` is set.
+    application loses that role.
+
+    Otherwise each match goes through ``_void_one`` in its own
+    transaction, with the run's progress. When none is left, the run
+    finishes: under its row lock, one ``match.bulk_void`` Audit Event,
+    recorded every run, names the target (the batch or the submitter, for
+    a revocation the application), the scope, the date, and the three
+    counts, with the moderator's reason, and ``finished_at`` is set.
     The recorded match notices of the batches whose Results Files the
     run failed are queued in the same transaction, on commit
     (``_notify_left_counting``).
@@ -3466,23 +3473,29 @@ def _void_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
 
 def _void_for_revocation(match: Match, *, actor: Actor, reason: str) -> None:
     """Void one trial match of a revoked application, in its own
-    transaction, when it never counted (#559, ADR 0128).
+    transaction, when it still waits for confirmation (#559, ADR 0128).
 
     Decided under the match's lineup and row locks. A pending match is
     voided. A disputed one is voided only when it was pending as its
-    current dispute began (the ``match.dispute`` event's ``before``), since
-    withdrawing that dispute would make it pending again. Any other match
-    raises ``MatchStateError`` and is left alone: a voided one, a confirmed
-    one, held or not, and a disputed one that was confirmed, whose players
-    may still withdraw the dispute. So is a disputed match with no
-    ``match.dispute`` event (a row written outside the services): nothing
-    returns it to counting.
+    current dispute began (the ``match.dispute`` event's ``before``),
+    since withdrawing that dispute would make it pending again. Any other
+    match raises ``MatchStateError`` and is left alone: a voided one, a
+    confirmed one, held or not, and a disputed one that was confirmed,
+    whose players may still withdraw the dispute. A confirmed one on hold
+    counts if its hold ends, since players on both teams confirmed it. A
+    disputed match with no ``match.dispute`` event (a row written outside
+    the services) is left alone too: nothing returns it to counting.
 
     ``moderates`` is not asked, unlike ``_void_as_moderator``: the void
-    follows from the revocation, with no exception, and these matches
-    never counted. The void is one ``match.void`` Audit Event with the
-    run's reason and ``after.rule = "application_revoked"``. It tells no
-    player, as a partner's own void does not (ADR 0126).
+    follows from the revocation, with no exception, and no match it voids
+    was confirmed. So the void can end a hold on another match, even one
+    the revoking moderator plays in, which the bulk void refuses (#326).
+    That is accepted: the other match was confirmed on its own, the
+    revocation is permanent and audited, and refusing would leave a bad
+    application's match holding a real one. The void is one ``match.void``
+    Audit Event with the run's reason and ``after.rule =
+    "application_revoked"``. It tells no player, as a partner's own void
+    does not (ADR 0126).
     """
     with transaction.atomic():
         locked = _lock(match)

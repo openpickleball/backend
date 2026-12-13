@@ -156,7 +156,10 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   match, the matches it corrects, and the matches that correct it) does
   not moderate it, so no one voids their own result as moderator (hard
   rule 8). The bulk void services check ``is_moderator`` first, then
-  apply ``moderates`` to each match.
+  apply ``moderates`` to each match. The one exception is the run a
+  revoked application's trial matches need (#559, ADR 0128): it asks
+  neither, since its voids follow from the revocation
+  (``workflow._void_for_revocation``).
 
 ``organizer_change_refusal`` decides who adds, corrects, and voids an
 Event's matches as its Organizer (#566), and why it refuses: a member

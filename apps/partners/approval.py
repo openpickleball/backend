@@ -49,10 +49,10 @@ Suspension can be undone; revocation is permanent. Both end every token
 of the application at once (``revoke_tokens``), and ``is_approved`` turns
 false, so ``PartnerAuth``, the token endpoint, and
 ``apps.matches.permissions`` refuse it. Revocation also clears the Log in
-with OPEN approval, and voids the application's trial matches that never
-counted, in the background (#559, ADR 0128). Both also delete the application's remembered Link
-Consents (#76, ADR 0116), so after an unsuspension every player is asked
-again.
+with OPEN approval, and voids the application's trial matches still
+waiting for confirmation, in the background (#559, ADR 0128). Both also
+delete the application's remembered Link Consents (#76, ADR 0116), so
+after an unsuspension every player is asked again.
 
 Log in with OPEN (#75) needs its own approval (``LINKING_FIELDS``), at the
 same bar as production approval: ``approve_linking`` needs the rules of
@@ -616,10 +616,10 @@ def revoke_application(
     Consents (#76). False, recording nothing, when it is already
     revoked.
 
-    Its trial matches that never counted are voided in the background
-    (#559, ADR 0128): when it has one waiting, the run is stored in this
-    transaction and queued on commit. The row lock held here comes last in
-    the match services' lock order, so nothing here locks a Match."""
+    Its trial matches still waiting for confirmation are voided in the
+    background (#559, ADR 0128): when it may have one, the run is stored
+    in this transaction and queued on commit. The row lock held here comes
+    last in the match services' lock order, so nothing here locks a Match."""
     # Imported here: apps.matches imports this app's models.
     from apps.matches.tasks import queue_bulk_void
     from apps.matches.workflow import start_revocation_void

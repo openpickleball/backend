@@ -70,18 +70,19 @@ Lock order: the Account row (``FOR UPDATE``, as ``create_player`` takes
 it, and before ``report_organizer`` can take it ``FOR KEY SHARE``), then
 the Player row (``FOR UPDATE``, so ``record_match`` and ``edit_match``,
 which take the acting Account and then the Players ``FOR KEY SHARE``,
-wait and then see the Account inactive), then every Organizer of its memberships and
-of its reports by id (``FOR UPDATE``, as ``unverify_organizer`` and
-``apps.audit.access`` take an Organizer before its report or membership
-rows), then the membership and report rows, then the Account's Partner
-Applications by id (``FOR UPDATE``). The Player's rating percentiles are
-deleted under the Player lock, locked by row id first. The percentile
-refresh (#57) takes each Player whose rows it writes ``FOR KEY SHARE``
-before any write, so it never writes this Player's rows while deletion
-holds the Player. Its deletes take no Player lock and may hold this
-Player's rows while deletion waits on them; that is safe because both
-lock percentile rows in row id order and neither then needs the other's
-Player lock.
+wait and then see the Account inactive, as does ``confirm_match`` of an
+application's trial match, which takes the acting Account the same way,
+#559), then every Organizer of its memberships and of its reports by id
+(``FOR UPDATE``, as ``unverify_organizer`` and ``apps.audit.access``
+take an Organizer before its report or membership rows), then the
+membership and report rows, then the Account's Partner Applications by
+id (``FOR UPDATE``). The Player's rating percentiles are deleted under
+the Player lock, locked by row id first. The percentile refresh (#57)
+takes each Player whose rows it writes ``FOR KEY SHARE`` before any
+write, so it never writes this Player's rows while deletion holds the
+Player. Its deletes take no Player lock and may hold this Player's rows
+while deletion waits on them; that is safe because both lock percentile
+rows in row id order and neither then needs the other's Player lock.
 """
 
 import secrets

@@ -1,10 +1,11 @@
-"""Revoking an application voids its trial matches that never counted
-(#559, ADR 0128, ADR 0125).
+"""Revoking an application voids its trial matches still waiting for
+confirmation (#559, ADR 0128, ADR 0125).
 
 The revocation stores a ``BulkVoidRun`` with the ``revocation`` scope and
 the background task voids each pending trial match, and each disputed one
 that was pending when its dispute began. Until it has, no player can
-confirm one. A match that counted before the revocation is left alone.
+confirm one. A match confirmed before the revocation is left alone, held
+or not.
 Made-up data only.
 """
 
@@ -186,7 +187,7 @@ def test_a_revocation_with_no_match_waiting_stores_no_run(
 # What the run voids
 
 
-def test_a_revocation_voids_the_matches_that_never_counted(
+def test_a_revocation_voids_the_matches_still_waiting(
     application: PartnerApplication,
     players: list[Player],
     revoker: User,
@@ -222,7 +223,7 @@ def test_a_revocation_voids_the_matches_that_never_counted(
     }
 
 
-def test_a_revocation_keeps_every_match_that_counted(
+def test_a_revocation_keeps_every_confirmed_match(
     application: PartnerApplication,
     players: list[Player],
     revoker: User,
@@ -254,7 +255,7 @@ def test_only_the_latest_dispute_decides(
     application: PartnerApplication, players: list[Player], revoker: User
 ) -> None:
     """Disputed while pending, withdrawn, confirmed, then disputed again:
-    it counted, so it stays."""
+    it was confirmed, so it stays."""
     match = _record(application, players)
     dispute_match(match, actor=players[1].account)
     withdraw_dispute(match, actor=players[1].account)
@@ -327,6 +328,48 @@ def test_voiding_a_trial_match_ends_its_hold_on_another_match(
     assert signals.changes(counted) == [MatchChange.HOLD, MatchChange.RELEASE]
 
 
+def test_a_confirmed_match_the_run_frees_from_its_hold_counts(
+    application: PartnerApplication, players: list[Player], revoker: User
+) -> None:
+    """Players on both teams confirmed it while it was held, so it does not
+    rest on the application's word."""
+    wrong = _record(application, players, games=((11, 2), (11, 3)))
+    right = _record(application, players)
+    _confirm(right, players)
+    assert _status(right) == MatchStatus.CONFIRMED
+    assert not right.is_counted()
+    run = _revoke(application, revoker)
+    assert run is not None
+    assert not right.is_counted()
+
+    # ``right`` is after the last waiting match, so the run never reads it.
+    assert workflow.run_bulk_void(run.pk) == BulkVoidResult(1, 0, 0)
+
+    assert _status(wrong) == MatchStatus.VOIDED
+    assert _status(right) == MatchStatus.CONFIRMED
+    assert Match.objects.counted().filter(pk=right.pk).exists()
+
+
+def test_a_void_ends_a_hold_on_a_match_the_revoker_plays_in(
+    application: PartnerApplication, players: list[Player], revoker: User
+) -> None:
+    """The bulk void refuses this (#326). A revocation does not: the other
+    match was confirmed on its own (ADR 0128)."""
+    Player.objects.filter(pk=players[0].pk).update(account=revoker)
+    players = [Player.objects.get(pk=player.pk) for player in players]
+    own = _record(direct_application(trial=False), players)
+    waiting = _record(application, players, games=((11, 2), (11, 3)))
+    assert _status(own) == MatchStatus.CONFIRMED
+    assert not own.is_counted()
+    run = _revoke(application, revoker)
+    assert run is not None
+
+    assert workflow.run_bulk_void(run.pk) == BulkVoidResult(1, 0, 0)
+
+    assert _status(waiting) == MatchStatus.VOIDED
+    assert Match.objects.counted().filter(pk=own.pk).exists()
+
+
 def test_a_revocation_never_touches_an_event_match_or_another_applications(
     application: PartnerApplication, players: list[Player], revoker: User
 ) -> None:
@@ -354,7 +397,7 @@ def test_the_revoker_playing_in_a_match_does_not_keep_it(
     application: PartnerApplication, players: list[Player], revoker: User
 ) -> None:
     """The void follows from the revocation, not from a judgement of the
-    match, and the match never counted."""
+    match, and the match was never confirmed."""
     Player.objects.filter(pk=players[0].pk).update(account=revoker)
     match = _record(application, [Player.objects.get(pk=p.pk) for p in players])
     run = _revoke(application, revoker)

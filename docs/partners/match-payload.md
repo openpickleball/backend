@@ -89,7 +89,7 @@ If your application is suspended or revoked, its tokens stop working, so every r
 
 In every case but a revocation, matches already recorded stay, pending ones included. While your application is suspended, players can still confirm your pending matches.
 
-A revocation is permanent. It voids the matches with no Event from your trial period that never counted: the pending ones, and the disputed ones that no one had confirmed before the dispute. From then on no one can confirm them. The voids run in the background, so they can take a few minutes. Matches that already counted stay. OPEN does not tell the players about these voids.
+A revocation is permanent. It voids the matches with no Event from your trial period that still wait for confirmation: the pending ones, and the disputed ones that were still pending when the dispute began. From then on no one can confirm them. The voids run in the background, so they can take a few minutes. Confirmed matches stay. One that is on hold as a possible duplicate counts if its hold ends. OPEN does not tell the players about these voids.
 
 ### A worked example
 
