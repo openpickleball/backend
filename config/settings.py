@@ -175,6 +175,23 @@ def _seconds(
     return int(value)
 
 
+def _whole_number(name: str, default: int, minimum: int, maximum: int) -> int:
+    """A whole number from ``minimum`` to ``maximum`` (at most 1,000,000),
+    or ``default`` when unset or empty. Only ASCII digits, at most 7,
+    checked before the conversion. The error names the variable and the
+    range and never echoes the value.
+    """
+    value = _raw(name).strip()
+    if not value:
+        return default
+    if not re.fullmatch(r"[0-9]{1,7}", value) or not minimum <= int(value) <= maximum:
+        raise ImproperlyConfigured(
+            f"Set {name} to a whole number from {minimum} to {maximum}, or "
+            "leave it empty (see .env.example)."
+        )
+    return int(value)
+
+
 _MAX_HOURS = 8760
 
 
@@ -1037,6 +1054,11 @@ WEBHOOK_ENDPOINTS_PER_APPLICATION = _version("WEBHOOK_ENDPOINTS_PER_APPLICATION"
 # rotation (#84), so a partner can switch without dropping events. 0 ends
 # it at rotation. Unset or empty gives 24.
 WEBHOOK_SECRET_OVERLAP_HOURS = _hours("WEBHOOK_SECRET_OVERLAP_HOURS", 24)
+# How many times OPEN tries to send one webhook event (#86, ADR 0136). At
+# the default, 8, the last try comes 18 to 23 hours after the first. With
+# more than 10 the last ones could pass WEBHOOK_SEND_WINDOW_HOURS. Unset or
+# empty gives 8.
+WEBHOOK_MAX_ATTEMPTS = _whole_number("WEBHOOK_MAX_ATTEMPTS", 8, 1, 10)
 
 # Every record goes to stdout as one JSON object per line, with an
 # allowlist of fields and the message scrubbed (config/logging.py, #66,
@@ -2290,6 +2312,31 @@ NOTIFICATIONS_PER_ACCOUNT = 500
 # days after the change, sent or not.
 WEBHOOK_EVENT_RETENTION_DAYS = 30
 
+# Sending webhook events (#86, ADR 0136), fixed here too. The wait after a
+# failed try starts at WEBHOOK_RETRY_BASE_SECONDS and grows by
+# WEBHOOK_RETRY_FACTOR up to WEBHOOK_RETRY_MAX_SECONDS, plus up to a
+# quarter more at random: about 1, 3, 9, 27, 81, and 243 minutes, then 12
+# hours. A receiver's Retry-After can make it longer, up to the same limit.
+WEBHOOK_RETRY_BASE_SECONDS = 60
+WEBHOOK_RETRY_FACTOR = 3
+WEBHOOK_RETRY_MAX_SECONDS = 12 * 3600
+# An event this old is never sent. It is marked expired.
+WEBHOOK_SEND_WINDOW_HOURS = 72
+# How long a try that was started keeps any other run from sending the same
+# event. Longer than the task's hard time limit, so it only runs out when
+# the worker was killed, and then the event is sent again.
+WEBHOOK_LEASE_SECONDS = 600
+# One slow receiver must not hold the worker (production runs one child
+# process). No new try to an endpoint starts once its tries of the last
+# minute took this long, and after a failure it rests: 1 minute, then
+# twice as long each time, up to WEBHOOK_REST_MAX_SECONDS.
+WEBHOOK_ENDPOINT_SECONDS_PER_MINUTE = 30
+WEBHOOK_REST_MAX_SECONDS = 1800
+# How many due events the minute's beat task queues, for one endpoint and
+# in all.
+WEBHOOK_DISPATCH_PER_ENDPOINT = 200
+WEBHOOK_DISPATCH_TOTAL = 1000
+
 
 # Internationalization
 # https://docs.djangoproject.com/en/5.2/topics/i18n/
@@ -2471,23 +2518,6 @@ SERVER_EMAIL = DEFAULT_FROM_EMAIL
 # a worker past the send task's time limit. anymail's HTTP backends have
 # their own timeout.
 EMAIL_TIMEOUT = 10
-
-
-def _whole_number(name: str, default: int, minimum: int, maximum: int) -> int:
-    """A whole number from ``minimum`` to ``maximum`` (at most 1,000,000),
-    or ``default`` when unset or empty. Only ASCII digits, at most 7,
-    checked before the conversion. The error names the variable and the
-    range and never echoes the value.
-    """
-    value = _raw(name).strip()
-    if not value:
-        return default
-    if not re.fullmatch(r"[0-9]{1,7}", value) or not minimum <= int(value) <= maximum:
-        raise ImproperlyConfigured(
-            f"Set {name} to a whole number from {minimum} to {maximum}, or "
-            "leave it empty (see .env.example)."
-        )
-    return int(value)
 
 
 # The daily send budget (#37, ADR 0127). Every email counts toward

@@ -12,13 +12,17 @@ from django.utils import timezone
 from apps.matches.tests.factories import MatchFactory
 from apps.players.tests.factories import PlayerFactory
 from apps.webhooks.models import (
+    DeliveryError,
+    WebhookDelivery,
     WebhookEndpoint,
     WebhookEvent,
+    WebhookEventStatus,
     WebhookEventType,
     generate_secret,
 )
 from apps.webhooks.tests.factories import (
     URL,
+    WebhookDeliveryFactory,
     WebhookEndpointFactory,
     WebhookEventFactory,
 )
@@ -174,3 +178,134 @@ def test_an_endpoints_events_go_with_it() -> None:
 
 def test_events_have_no_admin_page() -> None:
     assert not site.is_registered(WebhookEvent)
+
+
+# Whether an event is due, and its tries (#86, ADR 0136)
+
+
+@pytest.mark.django_db
+def test_a_new_event_is_due_at_once() -> None:
+    before = timezone.now()
+
+    event = WebhookEventFactory.create()
+
+    event.refresh_from_db()
+    assert (event.status, event.attempts) == (WebhookEventStatus.PENDING, 0)
+    assert event.next_attempt_at is not None
+    assert before <= event.next_attempt_at <= timezone.now()
+    assert event.finished_at is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("status", "due", "finished", "fits"),
+    [
+        (status, due, finished, fits)
+        for status in WebhookEventStatus
+        for due in (True, False)
+        for finished in (True, False)
+        for fits in [
+            due and not finished
+            if status == WebhookEventStatus.PENDING
+            else finished and not due
+        ]
+    ],
+)
+def test_an_event_has_a_due_time_only_while_it_is_pending(
+    status: str, due: bool, finished: bool, fits: bool
+) -> None:
+    now = timezone.now()
+    values = {
+        "status": status,
+        "next_attempt_at": now if due else None,
+        "finished_at": now if finished else None,
+    }
+    if fits:
+        assert WebhookEventFactory.create(**values).pk
+        return
+    with pytest.raises(IntegrityError), transaction.atomic():
+        WebhookEventFactory.create(**values)
+
+
+@pytest.mark.django_db
+def test_the_release_before_this_one_can_still_write_both_rows() -> None:
+    """The migration runs before the new web process starts. An insert from
+    the old code names none of the new columns. If it failed, it would roll
+    back the match or rating change it came with."""
+    old_event = WebhookEventFactory.create()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO webhooks_webhookendpoint"
+            " (public_code, application_id, url, events, secret, created_at)"
+            " SELECT 'W-0000-0000', application_id, url, events, secret, created_at"
+            " FROM webhooks_webhookendpoint WHERE id = %s",
+            [old_event.endpoint_id],
+        )
+        cursor.execute(
+            "INSERT INTO webhooks_webhookevent"
+            " (event_id, endpoint_id, event_type, payload, match_id, created_at)"
+            " SELECT gen_random_uuid(), endpoint_id, event_type, payload, match_id,"
+            " created_at FROM webhooks_webhookevent WHERE id = %s",
+            [old_event.pk],
+        )
+
+    endpoint = WebhookEndpoint.objects.get(public_code="W-0000-0000")
+    assert (endpoint.failures_in_a_row, endpoint.resting_until) == (0, None)
+    event = WebhookEvent.objects.exclude(pk=old_event.pk).get()
+    assert (event.status, event.attempts) == (WebhookEventStatus.PENDING, 0)
+    assert event.next_attempt_at is not None
+    assert event.finished_at is None
+
+
+@pytest.mark.django_db
+def test_a_try_is_recorded_once_and_shows_only_its_event_id_and_number() -> None:
+    delivery = WebhookDeliveryFactory.create()
+
+    assert str(delivery) == f"{delivery.event_id} try 1"
+    assert repr(delivery) == f"<WebhookDelivery: {delivery.event_id} try 1>"
+    with pytest.raises(IntegrityError), transaction.atomic():
+        WebhookDeliveryFactory.create(webhook_event=delivery.webhook_event)
+    WebhookDeliveryFactory.create(webhook_event=delivery.webhook_event, attempt=2)
+
+
+def test_a_try_stores_nothing_of_the_body_the_url_or_the_answer() -> None:
+    """Only these columns: a row can outlive its event, so nothing on it
+    may lead to a player or a match."""
+    assert {field.name for field in WebhookDelivery._meta.get_fields()} == {
+        "id",
+        "webhook_event",
+        "event_id",
+        "endpoint",
+        "event_type",
+        "attempt",
+        "started_at",
+        "duration_ms",
+        "status_code",
+        "error",
+    }
+    assert DeliveryError.values == [
+        "timeout",
+        "tls",
+        "connection",
+        "protocol",
+        "dns",
+        "refused",
+        "interrupted",
+    ]
+
+
+@pytest.mark.django_db
+def test_a_try_outlives_its_event_but_not_its_endpoint() -> None:
+    delivery = WebhookDeliveryFactory.create()
+    assert delivery.webhook_event is not None
+
+    delivery.webhook_event.delete()
+    delivery.refresh_from_db()
+    assert delivery.webhook_event is None
+
+    delivery.endpoint.delete()
+    assert not WebhookDelivery.objects.exists()
+
+
+def test_tries_have_no_admin_page() -> None:
+    assert not site.is_registered(WebhookDelivery)

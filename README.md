@@ -175,6 +175,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `PARTNER_CLIENT_SECRET_OVERLAP_HOURS` | Hours a Partner Application's previous client secret still works after its owner rotates it (#118). 0 ends it at rotation. Default 24. | no | no | `24` | default |
 | `WEBHOOK_ENDPOINTS_PER_APPLICATION` | Webhook endpoints a Partner Application may keep before creating another is refused (#84). Default 5. | no | no | `5` | default |
 | `WEBHOOK_SECRET_OVERLAP_HOURS` | Hours a webhook endpoint's old signing secret stays valid after a rotation (#84). 0 ends it at rotation. Default 24. | no | no | `24` | default |
+| `WEBHOOK_MAX_ATTEMPTS` | Times OPEN tries to send one webhook event (#86), 1 to 10. With 8 tries the last one comes 18 to 23 hours after the first. Default 8. | no | no | `8` | default |
 | `API_WEBHOOK_URL_CHECK_THROTTLE_PER_MINUTE` | Webhook URL checks that resolve a name, per Partner Application per minute (#84), counted after the ownership check. Default 5. | no | no | `5` | default |
 | `API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY` | The same, per day. Default 50. | no | no | `50` | default |
 | `SENTRY_DSN` | Sentry's project DSN (#65). Empty means Sentry is off and nothing is sent. | no | yes | `https://<public key>@<host>/<project id>` | console |
