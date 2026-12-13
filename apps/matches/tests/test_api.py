@@ -347,6 +347,20 @@ def test_invalid_choice_is_a_422(players: list[Player]) -> None:
     assert not Match.objects.exists()
 
 
+def test_a_bad_format_has_the_code_invalid_choice(players: list[Player]) -> None:
+    response = submit(signed_in(players[0].account), payload(players, format="quads"))
+
+    assert response.status_code == 422
+    assert response.json()["errors"] == [
+        {
+            "field": "body.format",
+            "code": "invalid_choice",
+            "message": "Input should be 'singles' or 'doubles'",
+        }
+    ]
+    assert not Match.objects.exists()
+
+
 def test_exact_duplicate_gets_409(players: list[Player]) -> None:
     first = submit(signed_in(players[0].account), payload(players))
     assert first.status_code == 201

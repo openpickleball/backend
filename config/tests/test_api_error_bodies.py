@@ -2,6 +2,7 @@
 built in one place for the handlers and the bulk endpoint (#72), so a
 bulk failure carries exactly the body the single endpoint returns."""
 
+import pytest
 from ninja.errors import ValidationError
 
 from apps.matches.permissions import MatchPermissionDenied
@@ -43,7 +44,7 @@ def test_a_match_validation_error_lists_each_issue() -> None:
     )
 
 
-def test_a_pydantic_error_copies_only_location_type_and_message() -> None:
+def test_a_pydantic_error_copies_only_location_code_and_message() -> None:
     error = ValidationError(
         [
             {
@@ -64,11 +65,33 @@ def test_a_pydantic_error_copies_only_location_type_and_message() -> None:
         errors=[
             FieldError(
                 field="body.matches.3.format",
-                code="enum",
+                code="invalid_choice",
                 message="Input should be 'singles' or 'doubles'",
             )
         ],
     )
+
+
+@pytest.mark.parametrize(
+    ("error_type", "code"),
+    [
+        ("enum", "invalid_choice"),
+        ("literal_error", "invalid_choice"),
+        ("int_parsing", "int_parsing"),
+        ("player_reference", "player_reference"),
+    ],
+)
+def test_only_the_choice_types_get_another_code(error_type: str, code: str) -> None:
+    error = ValidationError(
+        [{"loc": ("body", "made_up"), "type": error_type, "msg": "Made-up text."}]
+    )
+
+    body = error_body(error)
+
+    assert body is not None
+    assert body.errors == [
+        FieldError(field="body.made_up", code=code, message="Made-up text.")
+    ]
 
 
 def test_a_permission_refusal_is_forbidden_with_no_items() -> None:
