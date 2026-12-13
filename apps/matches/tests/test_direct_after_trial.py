@@ -15,13 +15,14 @@ from unittest import mock
 
 import pytest
 from django.contrib.contenttypes.models import ContentType
+from django.core import mail
 from django.utils import timezone
 
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.tests.factories import ClubFactory, verified_organizer
 from apps.events.tests.factories import EventFactory
-from apps.matches import services
+from apps.matches import notices, services
 from apps.matches.models import (
     Match,
     MatchFlag,
@@ -35,12 +36,19 @@ from apps.matches.permissions import (
     in_direct_trial,
     settles_direct_dispute,
 )
-from apps.matches.services import record_match
+from apps.matches.services import (
+    DuplicateKind,
+    DuplicateMatchError,
+    RecordedMatch,
+    record_match,
+)
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON, SignalLog
+from apps.matches.tests.digest import run_digests
 from apps.matches.tests.factories import (
     MatchFactory,
     direct_application,
     end_direct_trial_for_test,
+    raw_update,
 )
 from apps.matches.workflow import (
     MatchStateError,
@@ -683,3 +691,235 @@ def test_in_the_trial_the_audit_event_names_the_trial(
 
     [event] = _events(again, AuditAction.MATCH_TRIAL_RECORD)
     assert event.after == {"status": "pending", "rule": "trial"}
+
+
+# An exact duplicate of a player's pending self-report (criteria 1 and 2).
+
+
+def _record(
+    application: PartnerApplication, players: list[Player], **values: Any
+) -> RecordedMatch:
+    return record_match(
+        submitted_by_application=application,
+        match_type=MatchType.LEAGUE,
+        **_content(players, **values),
+    )
+
+
+def _report(players: list[Player], **values: Any) -> Match:
+    """A player's own pending match, as a submission records it."""
+    match = record_match(
+        submitted_by_user=players[0].account, **_content(players, **values)
+    ).match
+    return confirm_match(match, actor=players[0].account)
+
+
+@pytest.mark.parametrize("swapped", [False, True], ids=["as_reported", "swapped"])
+def test_the_apps_duplicate_confirms_a_players_report(
+    swapped: bool,
+    trusted: PartnerApplication,
+    players: list[Player],
+    signals: SignalLog,
+) -> None:
+    report = _report(players)
+    values = _swapped_teams(players) if swapped else {}
+
+    recorded = _record(trusted, players, external_id="made-up-first", **values)
+
+    assert (recorded.match.pk, recorded.created) == (report.pk, False)
+    report.refresh_from_db()
+    assert report.status == MatchStatus.CONFIRMED
+    assert report.match_type == MatchType.SELF_REPORTED
+    assert report.submitted_by_application_id is None
+    assert report.is_counted()
+    assert signals.confirmed == [report.pk]
+    [event] = _events(report, AuditAction.MATCH_CONFIRM)
+    assert event.actor_application_id == trusted.pk
+    assert event.before == {"status": "pending"}
+    assert event.after == {"status": "confirmed", "rule": "direct_duplicate"}
+    assert Match.objects.count() == 1
+
+
+def test_a_retry_of_it_writes_nothing_new(
+    trusted: PartnerApplication, players: list[Player], signals: SignalLog
+) -> None:
+    report = _report(players)
+    _record(trusted, players)
+    before = _written()
+
+    again = _record(trusted, players)
+
+    assert (again.match.pk, again.created) == (report.pk, False)
+    assert _written() == before
+    assert signals.confirmed == [report.pk]
+
+
+def test_an_event_duplicate_keeps_its_audit_event(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    organizer = verified_organizer()
+    OrganizerApplicationGrantFactory.create(organizer=organizer, application=trusted)
+    event = EventFactory.create(organizer=organizer)
+    report = _report(players)
+
+    record_match(submitted_by_application=trusted, event=event, **_content(players))
+
+    [confirmed] = _events(report, AuditAction.MATCH_CONFIRM)
+    assert confirmed.after == {"status": "confirmed"}
+
+
+def _refused(
+    application: PartnerApplication, players: list[Player], existing: Match
+) -> None:
+    """The duplicate is refused without a code, and nothing is written."""
+    before, status = _written(), _status(existing)
+
+    with pytest.raises(DuplicateMatchError) as error:
+        _record(application, players)
+
+    assert error.value.kind == DuplicateKind.DUPLICATE_MATCH
+    assert error.value.existing_code is None
+    assert _written() == before
+    assert _status(existing) == status
+
+
+def test_in_its_trial_it_confirms_no_report(
+    in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    _refused(in_trial, players, _report(players))
+
+
+def test_a_batch_confirms_no_report(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    report = _report(players)
+    batch = SubmissionBatch.objects.create(submitted_by_application=trusted)
+
+    with pytest.raises(DuplicateMatchError):
+        _record(trusted, players, submission_batch=batch)
+
+    assert _status(report) == MatchStatus.PENDING
+
+
+def test_it_confirms_no_disputed_report(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    report = _report(players)
+    dispute_match(report, actor=players[2].account)
+
+    _refused(trusted, players, report)
+
+
+def test_a_report_whose_dispute_was_withdrawn_is_confirmed(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    report = _report(players)
+    dispute_match(report, actor=players[2].account)
+    withdraw_dispute(report, actor=players[2].account)
+
+    assert _record(trusted, players).match.pk == report.pk
+    assert _status(report) == MatchStatus.CONFIRMED
+
+
+def test_it_confirms_no_report_whose_dispute_was_corrected_away(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    report = _report(players, games=OTHER_GAMES)
+    dispute_match(report, actor=players[2].account)
+    corrected = edit_match(
+        report, actor=players[0].account, as_player=True, **_content(players)
+    )
+    assert corrected.status == MatchStatus.PENDING
+
+    _refused(trusted, players, corrected)
+
+
+def test_it_confirms_no_other_apps_pending_match(
+    in_trial: PartnerApplication, trusted: PartnerApplication, players: list[Player]
+) -> None:
+    _refused(trusted, players, _send(in_trial, players))
+
+
+def test_it_confirms_no_pending_direct_match_without_the_trial_flag(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    """A pending direct match that is not a trial match, which only a raw
+    write makes."""
+    match = _send(direct_application(trial=False), players)
+    raw_update(match, status=MatchStatus.PENDING)
+
+    _refused(trusted, players, match)
+
+
+def test_it_confirms_no_report_that_repeats_its_own_trial_match(
+    in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    """A report of the same match with other scores: the app's own copy
+    still waits for the players, so it does not vouch for this one."""
+    _after_trial(in_trial, players)
+    report = _report(players, games=OTHER_GAMES)
+    before = _written()
+
+    with pytest.raises(DuplicateMatchError):
+        _record(in_trial, players, games=OTHER_GAMES)
+
+    assert _written() == before
+    assert _status(report) == MatchStatus.PENDING
+
+
+def test_a_report_of_a_voided_trial_match_waits_for_its_players(
+    in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    match = _after_trial(in_trial, players)
+    void_match(match, actor=in_trial)
+
+    _refused(in_trial, players, _report(players))
+
+
+# What its players are told (L8): nothing about an organizer.
+
+
+def _bodies(account: Any) -> str:
+    parts: list[str] = []
+    for message in mail.outbox:
+        if message.to == [account.email]:
+            parts.append(str(message.body))
+            parts += [str(html) for html, _ in getattr(message, "alternatives", [])]
+    return "\n".join(parts).lower()
+
+
+def test_the_notice_of_a_confirmed_report_claims_no_organizer(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    report = _report(players)
+    with mock.patch.object(services, "schedule_recorded_notice") as scheduled:
+        _record(trusted, players)
+    scheduled.assert_called_once()
+
+    notices.send_recorded_notice(report.pk)
+
+    for player in players:
+        body = _bodies(player.account)
+        assert str(report.public_code).lower() in body
+        assert "was recorded on open" in body
+        assert "organizer" not in body
+
+
+@pytest.mark.digest_waits
+def test_the_digest_of_a_confirmed_report_claims_no_organizer(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    report = _report(players)
+    _record(trusted, players)
+    other = _report(players, games=OTHER_GAMES, played_on=WORKFLOW_PLAYED_ON + DAY)
+    _confirm(other, players[2])
+    dispute_match(other, actor=players[0].account)
+    notices.send_recorded_notice(report.pk)
+    notices.send_dispute_notices(other.pk, "A")
+
+    run_digests()
+
+    body = _bodies(players[2].account)
+    assert str(report.public_code).lower() in body
+    assert str(other.public_code).lower() in body
+    assert "an event organizer recorded" not in body

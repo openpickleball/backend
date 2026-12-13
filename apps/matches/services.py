@@ -127,6 +127,7 @@ from apps.matches.models import (
     MatchFormat,
     MatchParticipant,
     MatchStatus,
+    MatchType,
     RatingFormat,
     ScoringType,
     SubmissionBatch,
@@ -140,10 +141,12 @@ from apps.matches.notices import (
     schedule_trial_notice,
 )
 from apps.matches.permissions import (
+    DIRECT_DUPLICATE_RULE,
     Actor,
     MatchPermissionDenied,
     MatchSubmission,
     check_can_create_match,
+    dispute_settled,
     has_direct_authority,
     settled_own_dispute,
 )
@@ -1835,8 +1838,16 @@ def _confirmed_by(match: Match, actor: "Actor") -> bool:
     return events.filter(actor_user_id=actor.pk).exists()
 
 
-def _confirm_pending_duplicate(existing: Match, actor: "Actor") -> Match | None:
+def _confirm_pending_duplicate(
+    existing: Match, actor: "Actor", *, direct: bool = False
+) -> Match | None:
     """Confirm ``existing`` if it is still pending, under a row lock.
+
+    ``direct`` is True for an application's direct submission (#558): it
+    confirms only a player's self-report (an Account's, with no Event and
+    no Club) whose correction chain had no dispute settled or corrected
+    away (``dispute_settled``). Its Audit Event's ``after`` names the rule
+    ``direct_duplicate``.
 
     Returns the confirmed Match, or None when it is no longer pending. A
     confirmed Match that ``actor`` itself confirmed (a retry of the same
@@ -1867,14 +1878,28 @@ def _confirm_pending_duplicate(existing: Match, actor: "Actor") -> Match | None:
         # team, or another member, confirms it (ADR 0034's own-result rule,
         # #596).
         raise duplicate_error(locked, actor)
+    if direct and (
+        locked.match_type != MatchType.SELF_REPORTED
+        or locked.event_id is not None
+        or locked.club_id is not None
+        or locked.submitted_by_user_id is None
+        or dispute_settled(locked.pk)
+    ):
+        # A direct submission confirms only a player's own report, and
+        # none whose players disputed it before a correction: that one
+        # waits for a player on each team (#558).
+        raise duplicate_error(locked, actor)
     before = snapshot(locked, ["status"])
     locked.status = MatchStatus.CONFIRMED
     locked.save(update_fields=["status"])
+    after = snapshot(locked, ["status"])
+    if direct:
+        after["rule"] = DIRECT_DUPLICATE_RULE
     record_event(
         action=AuditAction.MATCH_CONFIRM,
         target=locked,
         before=before,
-        after=snapshot(locked, ["status"]),
+        after=after,
         **audit_actor(actor),
     )
     match_confirmed.send(sender=Match, match=locked)
@@ -2291,24 +2316,27 @@ def record_match(
         confirms = (trusted or direct) and not (trial or application_trial)
         # A batch submission never confirms a pending match: it is reported
         # as a duplicate instead (ADR 0036). Nor does an Organizer in its
-        # trial: its duplicate raises too (#371). Nor does a direct
-        # submission, in its trial or not (#557; #558 may change it).
+        # trial: its duplicate raises too (#371). Nor does an application
+        # in its trial, or one repeating a result that rests on its
+        # players (#558).
         existing = check_duplicates(
             draft,
             submitter,
             may_confirm=(
-                trusted
-                and confirms
-                and submitter is not None
-                and submission_batch is None
+                confirms and submitter is not None and submission_batch is None
             ),
         )
         if existing is not None and submitter is not None:
             # The match may change while this call waits for its row lock
             # (a void, a confirmation). The lineup lock stops any new
-            # duplicate from appearing, so one more look is enough.
+            # duplicate from appearing, so one more look is enough. For a
+            # direct submission this locks a Match row after the
+            # application row. No cycle forms: every path takes the lineup
+            # lock, which this call holds, before that Match row.
             for _attempt in range(2):
-                confirmed = _confirm_pending_duplicate(existing, submitter)
+                confirmed = _confirm_pending_duplicate(
+                    existing, submitter, direct=direct
+                )
                 if confirmed is not None:
                     return RecordedMatch(match=confirmed, created=False)
                 existing = exact_duplicate(draft)

@@ -13,7 +13,8 @@ from django.test import Client
 
 from apps.audit.models import AuditEvent
 from apps.matches import api as matches_api
-from apps.matches.models import Match, MatchStatus
+from apps.matches.models import Match, MatchFormat, MatchStatus
+from apps.matches.services import record_match
 from apps.matches.tests.factories import (
     direct_application,
     end_direct_trial_for_test,
@@ -216,3 +217,62 @@ def test_a_new_match_after_the_trial_is_confirmed(
 
     assert response.status_code == 201
     assert response.json()["status"] == "confirmed"
+
+
+# An exact duplicate of a player's pending self-report (criteria 1 and 2).
+
+
+@pytest.fixture
+def report(players: list[Player]) -> Match:
+    """A player's pending singles match, as ``_payload`` sends it."""
+    return record_match(
+        format=MatchFormat.SINGLES,
+        team_a=players[:1],
+        team_b=players[1:2],
+        games=((11, 7),),
+        played_on=PLAYED_ON,
+        submitted_by_user=players[0].account,
+    ).match
+
+
+def test_the_apps_duplicate_confirms_a_players_report_with_a_200(
+    trusted: PartnerApplication, players: list[Player], report: Match
+) -> None:
+    swapped = _payload(
+        players,
+        team_a=[{"code": players[1].public_code}],
+        team_b=[{"code": players[0].public_code}],
+        games=[{"team_a": 7, "team_b": 11}],
+    )
+    for body in (swapped, swapped, _payload(players)):
+        response = _post(trusted, body)
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["code"] == report.public_code
+        assert data["status"] == "confirmed"
+        assert data["match_type"] == "self_reported"
+        assert data["external_id"] == ""
+        assert data["event"] is None
+
+    assert Match.objects.count() == 1
+
+
+def test_in_its_trial_the_duplicate_of_a_report_is_a_409(
+    in_trial: PartnerApplication, players: list[Player], report: Match
+) -> None:
+    response = _post(in_trial, _payload(players))
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "duplicate_match"
+    assert "existing_code" not in response.json()["errors"][0]
+    assert _status(report) == MatchStatus.PENDING
+
+
+def test_a_bulk_duplicate_of_a_report_fails(
+    trusted: PartnerApplication, players: list[Player], report: Match
+) -> None:
+    response = _post(trusted, {"matches": [_payload(players)]}, path=BULK)
+
+    assert [item["code"] for item in response.json()["failed"]] == ["duplicate_match"]
+    assert _status(report) == MatchStatus.PENDING

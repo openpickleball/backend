@@ -1056,6 +1056,11 @@ def corrects_as_player(
 # taken for one (ADR 0131).
 ORGANIZER_VOID_RULE = "organizer_void"
 
+# The rule in the ``match.confirm`` event's ``after`` when an application's
+# direct submission confirmed a player's pending self-report (#558). No
+# Organizer confirmed it, so its notice claims none (``matches.emails``).
+DIRECT_DUPLICATE_RULE = "direct_duplicate"
+
 # How long after an Event's end date its Organizer may still add, correct,
 # or void its matches (#566). After that, changes go through disputes.
 ORGANIZER_CHANGE_WINDOW_DAYS = 30

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 
+from apps.audit.models import AuditAction, AuditEvent
 from apps.emails.rendering import render_email
 from apps.matches.models import (
     Match,
@@ -28,6 +29,7 @@ from apps.matches.models import (
     VoidDisputeOutcome,
 )
 from apps.matches.permissions import (
+    DIRECT_DUPLICATE_RULE,
     organizer_voided_at,
     participant_player,
     void_disputable_until,
@@ -227,9 +229,20 @@ def render_hold_notice(
 
 
 def _is_direct(match: Match) -> bool:
-    """True for a direct match (``direct_match_q``): an app sent it, and no
-    organizer recorded it (#557, ADR 0128)."""
-    return match.event_id is None and match.submitted_by_application_id is not None
+    """True when an app, not an organizer, made ``match`` count: a direct
+    match (``direct_match_q``, #557, ADR 0128), or a player's report an
+    app's direct submission confirmed (``DIRECT_DUPLICATE_RULE``, #558)."""
+    if match.event_id is not None:
+        return False
+    if match.submitted_by_application_id is not None:
+        return True
+    return AuditEvent.objects.filter(
+        target_content_type__app_label=Match._meta.app_label,
+        target_content_type__model=Match._meta.model_name,
+        target_object_id=str(match.pk),
+        action=AuditAction.MATCH_CONFIRM,
+        after__rule=DIRECT_DUPLICATE_RULE,
+    ).exists()
 
 
 def render_recorded_notice(
@@ -239,7 +252,8 @@ def render_recorded_notice(
 
     A match from a verified Organizer's Event (or an approved application
     acting for it) counts at once, without the players' confirmation, and
-    so does a direct match out of its application's trial (#557) and a
+    so does a direct match out of its application's trial (#557), a
+    player's report such an application confirmed (#558), and a
     trial match a moderator released (#371), so the players are
     told and can dispute a wrong one (ADR 0041). A pending trial match
     gets the confirmation request instead. No organizer stands behind a

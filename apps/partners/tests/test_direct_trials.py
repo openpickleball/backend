@@ -105,6 +105,17 @@ def _record(application: PartnerApplication, players: list[Player], day: int) ->
     ).match
 
 
+def _record_new(application: PartnerApplication, players: list[Player]) -> Match:
+    """Another match of the same teams: another date and other scores, so
+    it repeats no match of the trial (#558)."""
+    return record_match(
+        **_teams(players, 9),
+        games=((11, 2), (11, 3)),
+        submitted_by_application=application,
+        match_type=MatchType.LEAGUE,
+    ).match
+
+
 def _confirm(match: Match, players: list[Player]) -> None:
     confirm_match(match, actor=players[0].account)
     confirm_match(match, actor=players[2].account)
@@ -165,7 +176,7 @@ def test_a_match_recorded_after_the_end_is_confirmed(
     _two_confirmed(application, players)
     end_direct_trials(now=_due(application))
 
-    assert _record(application, players, 9).status == MatchStatus.CONFIRMED
+    assert _record_new(application, players).status == MatchStatus.CONFIRMED
 
 
 def test_one_moment_too_early_keeps_the_trial(
@@ -327,7 +338,7 @@ def test_an_ended_trial_stays_ended_through_a_suspension(
     unsuspend_application(reviewed, actor=reviewer(), reason=REASON)
 
     reviewed.refresh_from_db()
-    assert _record(reviewed, players, 9).status == MatchStatus.CONFIRMED
+    assert _record_new(reviewed, players).status == MatchStatus.CONFIRMED
 
 
 @pytest.mark.parametrize("how", ["withdrawn", "narrowed"])

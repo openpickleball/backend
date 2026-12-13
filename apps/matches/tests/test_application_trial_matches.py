@@ -268,13 +268,15 @@ def test_a_near_duplicate_out_of_the_trial_is_confirmed_and_held(
     assert not match.is_counted()
 
 
-def test_out_of_the_trial_it_never_confirms_a_players_pending_match(
+def test_out_of_the_trial_it_confirms_a_players_pending_match(
     trusted: PartnerApplication, pending: Match, players: list[Player]
 ) -> None:
-    with pytest.raises(DuplicateMatchError):
-        _record(trusted, players)
+    """The project owner's decision on #558; its limits are in
+    ``test_direct_after_trial.py``."""
+    recorded = _record(trusted, players)
 
-    assert _status(pending) == MatchStatus.PENDING
+    assert recorded == pending
+    assert _status(pending) == MatchStatus.CONFIRMED
 
 
 def test_its_exact_duplicate_is_refused(
