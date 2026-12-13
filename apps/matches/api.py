@@ -104,8 +104,9 @@ each is vouched for at its own level (ADR 0034, #270):
 ``vouch_for_match`` (``workflow.vouch_for_match``) lets the Event's
 verified Organizer vouch for an Event match (``permissions.settles_dispute``),
 and one player of each team vouch for a self-reported match, a trial
-match (#371), or a direct match (#555); a Club-only match with no Event,
-which is not direct, has no level. Anyone else gets the
+match (#371), or a direct match (#555); the application that sent a direct
+match vouches through ``vouch_for_partner_match`` below (#558); a
+Club-only match with no Event, which is not direct, has no level. Anyone else gets the
 unknown-code 404 before the match's status or flags are read. Once both
 matches of a flag are vouched for, the flag is resolved and both count
 again when confirmed. The held matches the signed-in Account may vouch
@@ -156,7 +157,8 @@ transaction. With no Event (ADR 0128, #555) the Event step is skipped and
 the authority is direct authority for a match with no Club
 (``permissions.can_submit_direct``), the same 403 before any lookup; the
 match is recorded pending while the application is in its trial, and
-confirmed after it (#557). A new match answers 201, and a confirmed
+confirmed after it (#557), unless it repeats a result that rests on its
+players (#558). A new match answers 201, and a confirmed
 pending self-reported match 200. ``get_partner_match`` and
 ``list_partner_matches`` (``matches:read``) read only the application's
 own submissions whose Event's Organizer still owns it or grants it, and
@@ -170,8 +172,13 @@ match only while it has direct authority (``can_change_match``): anything
 else is the same 404, checked before any body field is resolved. A correction goes
 through ``workflow.edit_match`` (the old match is voided and a new one
 references it) and a void through ``workflow.void_match``. A disputed
-match needs a reason and the Organizer level (``settles_dispute``, else
-409); any other match takes none (422 on ``body.reason``).
+match needs a reason and the Organizer level (``settles_dispute``), or,
+for a direct match, its application out of its trial
+(``settles_direct_dispute``, #558), else 409; any other match takes none (422 on ``body.reason``). In its trial the application changes none
+of its direct matches (409). ``vouch_for_partner_match`` (POST
+/matches/{code}/vouch, ``matches:write``, #558) vouches for its own
+direct match on a hold (``permissions.vouch_level``); a match with an
+Event is the same 404, and a trial match 409.
 
 ``submit_partner_matches_bulk`` (``POST /api/v1/partner/matches/bulk``,
 ``matches:write``, #72, ADR 0091) takes 1 to 100 matches (a 422 on
@@ -1062,7 +1069,8 @@ def vouch_for_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     that ran it whose player is in no match of the match's correction
     chain, once its trial has ended. A match with no Event, and a match
     recorded during its organizer's trial, are vouched for by one player
-    of each team. A match with a club and no Event that no app sent
+    of each team, or by the app that sent it directly, through the partner
+    API. A match with a club and no Event that no app sent
     directly has no level: nobody vouches for it, and a hold against it ends
     only when a match is voided or the hold period ends. Once both
     matches are vouched for, each counts again once it is confirmed and
@@ -1751,14 +1759,22 @@ def submit_partner_match(
     with `match_type` instead; such a match never names a Club. It is
     `confirmed`, or, while your application is in its trial period,
     `pending` until a player on each team confirms it or an OPEN
-    moderator releases it. When your match is
+    moderator releases it. After your trial period it is still `pending`
+    when it repeats a match of yours that its players decide: one that was
+    recorded `pending` for them, or one a player disputed. A match repeats
+    it with the same players on the same date, or with the same teams and
+    scores at most 30 days apart, also after that match was voided.
+
+    When your match is
     already in OPEN as a pending match the players reported themselves,
-    with the same players, date, and scores, your submission for an
-    Event confirms that match instead and answers 200 with it as stored: its own
+    with the same players, date, and scores, your submission
+    confirms that match instead and answers 200 with it as stored: its own
     `external_id` (empty), no Event, and its players' team order. That
     match is not your application's submission, so the reads do not list
-    it. A submission with no Event never confirms a match: its exact
-    duplicate of any stored match that is not voided answers 409.
+    it. A submission with no Event confirms no match, and gets the 409 of
+    an exact duplicate, while your application is in its trial period,
+    when it repeats a match as above, or when a player disputed the
+    reported match.
 
     The checks run in this order: the body, then the Event (an unknown
     Event is a 422 on `body.event`, and nothing else is checked), then
@@ -1843,7 +1859,8 @@ def submit_partner_matches_bulk(
     match as a duplicate. The exception is a match played more than 30
     days ago (UTC) by then: it fails with `too_old`, recorded or not, so
     list it by external ID. A bulk request never confirms a pending match
-    the players reported themselves: that match fails as a duplicate.
+    the players reported themselves: that match fails as a duplicate. A
+    match with no Event gets the status the single endpoint gives it.
     The matches one request records form one batch, and each player gets
     one notice for the whole batch. The request counts once against your
     application's rate limit. Rating updates run after the request, not
@@ -2012,9 +2029,10 @@ def update_partner_match(
     The old match then names it as its `correction`. The correction keeps
     the match's `external_id`, Event, and Club, and, for a match with no
     Event, its `match_type`. The correction of a match with no Event is
-    `pending` when the old match was, when your application is in its trial
-    period, or when the match was recorded during it, and `confirmed`
-    otherwise. Give the date,
+    `pending` when the old match was, when the old match was disputed or
+    recorded for its players to decide, or when the corrected match
+    repeats one its players decide (see `submit_partner_match`), and
+    `confirmed` otherwise. Give the date,
     format, and games whole. A team left out keeps the match's players on that
     team, including a player OPEN no longer shares with you (shown with a
     null `code`). A location, scoring type, game target, or label left out
@@ -2024,11 +2042,14 @@ def update_partner_match(
 
     A disputed match is corrected only with a `reason`, which is kept in
     the match's audit log and cannot be erased, so do not name a player in
-    it. Its correction is confirmed. While the Event's Organizer is in its
+    it. The correction of a disputed match is confirmed for a match with an
+    Event, and waits for the players for one with no Event. While the
+    Event's Organizer is in its
     trial period, or for a match recorded during it, a disputed match gets
     409: the players settle it. Any other match takes no reason (422). A
-    voided match gets 409. A disputed match with no Event gets 409: the
-    players settle it. Another application's match, a match for an
+    voided match gets 409. While your application is in its trial period,
+    every match with no Event gets 409, whatever its status: its players
+    confirm or dispute it. Another application's match, a match for an
     Event whose Organizer no longer owns or grants your application, or
     is no longer verified, a match with no Event after your approval to
     submit directly ends, and an unknown code all get the same 404. So
@@ -2140,8 +2161,11 @@ def void_partner_match(
     kept in the match's audit log and cannot be erased, so do not name a
     player in it. While the Event's Organizer is in its trial period, or
     for a match recorded during it, a disputed match gets 409: the players
-    settle it. A disputed match with no Event gets 409 too. Any other
-    match takes no reason (422). A voided match gets 409. Another
+    settle it. While your application is in its trial period, every match
+    with no Event gets 409, whatever its status. Any other
+    match takes no reason (422). A voided match gets 409. Voiding a match
+    its players decide and sending it again does not confirm it: the new
+    one is `pending` (see `submit_partner_match`). Another
     application's match, a match for an Event whose Organizer no longer
     owns or grants your application, or is no longer verified, a match
     with no Event after your approval to submit directly ends, and an
@@ -2158,6 +2182,52 @@ def void_partner_match(
     except (workflow.ReasonRefused, workflow.ReasonRequired) as error:
         raise _reason_error(error) from None
     return Status(204, None)
+
+
+@partner_router.post(
+    "/matches/{code}/vouch",
+    response=_PARTNER_CHANGE_RESPONSES,
+    auth=PartnerAuth(scopes=[Scope.MATCHES_WRITE]),
+    throttle=partner_throttle,
+    operation_id="vouch_for_partner_match",
+    openapi_extra=conflict_responses(ConflictCode.CONFLICT),
+)
+def vouch_for_partner_match(request: HttpRequest, code: MatchCode) -> SubmittedMatchOut:
+    """Vouch that a held match your application sent is not a duplicate.
+
+    Only for a match with no Event. A match with the same teams and date
+    as another, with other scores, is `held`: neither counts until each is
+    vouched for. Your vouch covers your match. The other match needs its
+    own, from its players, its organizer, or the application that sent it.
+    Once both have one, each counts again once it is confirmed and nothing
+    else holds it. The response is your match only: the other one is never
+    named. A vouch cannot be undone. Vouching again records nothing new
+    unless another hold has opened on the match since.
+
+    Your players may vouch for the match too. Only they may while your
+    application is in its trial period, and for a match that waited for
+    its players when it was recorded: those get 409. So do a voided match
+    and one nothing holds. A match with an Event, another application's
+    match, a match after your approval to submit directly ends, and an
+    unknown code all get the same 404.
+    """
+    application = partner_application(request)
+    match = _changeable_match(application, code)
+    if match.event is not None:
+        # Its Organizer's members vouch for it (#270).
+        raise Http404
+    if match.application_trial or in_direct_trial(application):
+        # The app may read this match, so it learns why: the players
+        # decide. The service refuses both too.
+        raise workflow.MatchStateError
+    try:
+        with transaction.atomic():
+            workflow.vouch_for_match(match, actor=application)
+    except MatchActionDenied:
+        raise Http404 from None
+    loaded = partner_matches(application).get(pk=match.pk)
+    (out,) = partner_matches_out(application, [loaded])
+    return out
 
 
 # The list's filters are separate query parameters, not one schema, so a

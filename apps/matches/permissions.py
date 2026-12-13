@@ -58,7 +58,7 @@ application records a direct match: no Event, an application submitter
 (``apps.matches.models.direct_match_q``), and the app's label as its
 type. It reads its own direct matches (``partner_readable``) even after
 its direct authority ends, and changes or voids one only while it has
-direct authority.
+direct authority and is out of its trial (``in_direct_trial``, #558).
 
 ``can_create_match`` needs event authority and club consent for a match
 with an Event. ``can_submit_for_event`` is event authority alone, which
@@ -112,7 +112,9 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   (``settled_own_dispute``, #596, ADR 0130): a permitted submitter of a match with
   an Event, so one with event authority and the Clubs' consent, whose
   exact duplicate matches a pending match confirms it (ADR 0013, ADR
-  0021), except in a Submission Batch: a batch submission never confirms
+  0021), and an application with direct authority out of its trial, whose
+  direct submission confirms only a player's self-report (#558), except
+  in a Submission Batch: a batch submission never confirms
   a pending match and is refused as a duplicate (ADR 0036).
 - ``settles_dispute``: the Event's verified Organizer settling a dispute
   (ADR 0034): an actor ``can_change_match`` allows that also passes
@@ -137,9 +139,12 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   conflict rule of ``settles_dispute`` (``VouchLevel.ORGANIZER``). A
   self-reported match, and a trial match (#371), are vouched for by
   their players (``participant_player``, ``VouchLevel.PLAYER``), and so is
-  a direct match, with or without a Club (#555). A legacy club-only
-  match, and an Event match whose Organizer is not verified, have no
-  level: nobody vouches for them.
+  a direct match, with or without a Club (#555). The application that
+  submitted a direct match vouches for it too (``ORGANIZER``, #558), out
+  of its trial, and never for a trial match or one with a Club; that one
+  vouch covers the match's whole side (``direct_app_vouch_q``). A legacy
+  club-only match, and an Event match whose Organizer is not verified,
+  have no level: nobody vouches for them.
 - ``settles_void_dispute``: who settles the players' dispute of a void the
   Event's Organizer made itself (#586, ADR 0131): ``settles_dispute``'s
   rule, for a member only. ``organizer_voided_at`` says which void that
@@ -209,7 +214,7 @@ from typing import TYPE_CHECKING, ClassVar, cast
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
-from django.db.models import Q, QuerySet
+from django.db.models import F, Q, QuerySet
 from oauth2_provider.models import get_application_model
 
 from apps.accounts.mfa import accounts_with_mfa
@@ -327,8 +332,9 @@ def has_direct_authority(actor: object) -> bool:
     included. One query, so every condition comes from one snapshot of the
     row and a suspension that commits meanwhile cannot pass half of it.
 
-    ``can_create_match``, ``can_submit_direct``, ``can_change_match``, and
-    ``can_void_match`` call it for a match with no Event (#555).
+    ``can_create_match``, ``can_submit_direct``, ``can_change_match``,
+    ``can_void_match``, ``settles_direct_dispute``, and ``vouch_level``
+    need it for a match with no Event (#555, #558).
     """
     application = _saved_application(actor)
     if application is None:
@@ -1005,7 +1011,8 @@ def _direct(match: Match) -> bool:
 def can_correct_as_player(actor: Actor, match: Match) -> bool:
     """True when ``actor`` is a participant of the saved, self-reported
     ``match`` (no Event, no Club, type ``self_reported``), so may correct
-    it as a player (#267). Never a direct match (#555; #558 decides).
+    it as a player (#267). Never a direct match: its application
+    corrects it, and its players dispute it (#555, #558).
 
     The teams of the correction are checked by ``corrects_as_player``.
     Read from the database by ids.
@@ -1258,6 +1265,18 @@ class VouchLevel(StrEnum):
     PLAYER = "player"
 
 
+def direct_app_vouch_q() -> Q:
+    """For a ``MatchVouch`` queryset: the vouch of the application that
+    submitted the direct match, not a trial match (#558). One covers that
+    match's whole side, so no player of it is asked to vouch again. Every
+    reader of vouches uses this one rule."""
+    return Q(
+        match__event__isnull=True,
+        match__application_trial=False,
+        application_id=F("match__submitted_by_application_id"),
+    )
+
+
 def vouch_level(actor: Actor, match: Match) -> VouchLevel | None:
     """The level at which ``actor`` vouches for the saved ``match``, or None.
 
@@ -1268,8 +1287,12 @@ def vouch_level(actor: Actor, match: Match) -> VouchLevel | None:
     Organizer. ``PLAYER`` for a self-reported match (no Event, no Club),
     and for a trial match (``organizer_trial``, #371, which has no
     Organizer level), and for a direct match, with or without a Club
-    (``direct_match_q``, ADR 0128, #555; the app's own vouch is #558),
-    when the actor is a participant (``participant_player``). None for
+    (``direct_match_q``, ADR 0128, #555),
+    when the actor is a participant (``participant_player``).
+    ``ORGANIZER`` also for the application that submitted a direct match
+    it may settle a dispute of (``settles_direct_dispute``: out of its
+    trial, direct authority now, no Club), unless it is a trial match:
+    that one stays with its players, also after the trial (#558). None for
     everyone else, and for every actor on a legacy club-only match. The
     match's status and flags are not checked here. Everything is read from
     the database by ids.
@@ -1277,6 +1300,11 @@ def vouch_level(actor: Actor, match: Match) -> VouchLevel | None:
     if match.pk is None:
         return None
     if settles_dispute(actor, match):
+        return VouchLevel.ORGANIZER
+    if (
+        settles_direct_dispute(actor, match)
+        and not Match.objects.filter(pk=match.pk, application_trial=True).exists()
+    ):
         return VouchLevel.ORGANIZER
     if participant_player(actor, match) is not None and (
         _self_reported(match)

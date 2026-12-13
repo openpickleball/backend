@@ -51,7 +51,8 @@ Last, for a new match with an Event (a trusted submitter's, which counts
 at once, or, during its Organizer's trial, once its players confirm it,
 ADR 0064), and for a new direct match (no Event, from an application with
 direct authority, ADR 0128, #555, which follows the application's trial
-the same way, #557), it takes the submitter's advisory
+the same way, #557, and out of it still waits for its players when it
+repeats a result that rests on them, ``repeats_unsettled``, #558), it takes the submitter's advisory
 lock and writes one
 signal-only ``unusual_submission`` flag per unusual submission rule that
 fires (``apps.matches.unusual``, #206, ADR 0049). Such a flag holds
@@ -103,7 +104,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 from oauth2_provider.models import get_application_model
 
@@ -1462,10 +1463,16 @@ def hold_direct_authority(application: "PartnerApplication") -> bool:
     which nothing new is locked. ``edit_match`` takes it after the
     lineup locks, the Match row lock, the Players' share locks, and
     ``hold_organizer_trial``; ``void_match`` after the lineup lock, the
-    Match row lock, and ``hold_organizer_trial``; a moderator's release
+    Match row lock, and ``hold_organizer_trial``, and so does
+    ``resolve_dispute`` for a direct match; ``vouch_for_match`` by the
+    application after the lineup lock and the Match row lock, before the
+    flag rows (#558); a moderator's release
     of an application's trial match (#557) after the lineup lock and the
     Match row lock. So the application row is always locked after any
-    Match or Player row, and a path that holds an application row ``FOR
+    Match or Player row, with one exception: ``record_match`` then locks
+    the pending duplicate its direct submission confirms (#558), which
+    waits on no one, since every path to that row takes the lineup lock
+    it already holds. A path that holds an application row ``FOR
     UPDATE`` (the approval service, the trial end, and Account deletion)
     must never then lock a Match or Player row, or take a lineup lock: it
     would wait on a transaction that waits on it. That is why a revocation
@@ -1571,9 +1578,8 @@ def near_duplicates(draft: MatchDraft) -> list[Match]:
     return _near_matches(draft.keys_a, draft.keys_b, draft.match.played_on)
 
 
-def _rests_on_players() -> Q:
-    """A match whose result its players decide, for a ``Match`` queryset
-    (#558): a trial match of either kind, in any status, or a disputed or
+def _rest_on_players(matches: "QuerySet[Match]") -> "QuerySet[Match]":
+    """Those of ``matches`` whose result their players decide (#558): a trial match of either kind, in any status, or a disputed or
     voided match with a dispute its player never withdrew."""
     withdrawn = MatchConfirmation.objects.filter(
         match=OuterRef("match"),
@@ -1585,19 +1591,19 @@ def _rests_on_players() -> Q:
         match=OuterRef("pk"),
         decision=ConfirmationDecision.DISPUTE,
     )
-    return (
+    return matches.filter(
         Q(application_trial=True)
         | Q(organizer_trial=True)
         | (
             Q(status__in=(MatchStatus.DISPUTED, MatchStatus.VOIDED))
-            & Exists(standing_dispute)
+            & Q(Exists(standing_dispute))
         )
     )
 
 
 def repeats_unsettled(draft: MatchDraft, application: "PartnerApplication") -> bool:
     """True when ``draft`` repeats a result of ``application``'s that rests
-    on its players (``_rests_on_players``, #558).
+    on its players (``_rest_on_players``, #558).
 
     It repeats an earlier match of the application with the same players
     on the same date, whatever the teams and scores, or with the same two
@@ -1617,11 +1623,12 @@ def repeats_unsettled(draft: MatchDraft, application: "PartnerApplication") -> b
     near = timedelta(days=MATCH_MAX_AGE_DAYS)
     players = {*draft.keys_a, *draft.keys_b}
     earlier = (
-        Match.objects.filter(
-            _rests_on_players(),
-            submitted_by_application_id=application.pk,
-            participants__player_id=draft.keys_a[0],
-            played_on__range=(match.played_on - near, match.played_on + near),
+        _rest_on_players(
+            Match.objects.filter(
+                submitted_by_application_id=application.pk,
+                participants__player_id=draft.keys_a[0],
+                played_on__range=(match.played_on - near, match.played_on + near),
+            )
         )
         .order_by("pk")
         .prefetch_related("participants", "games")
@@ -1752,7 +1759,7 @@ def insert_draft(
     schedules the recorded match notice for
     its players (``schedule_recorded_notice``, #208); a batch path sends
     one notice per player for the whole batch instead. A trial match
-    (``organizer_trial``, #371, or ``application_trial``, #557) is written
+    (``organizer_trial``, #371, or ``application_trial``, #557, #558) is written
     pending, and outside a batch it
     schedules the confirmation request for its players instead
     (``schedule_trial_notice``).
@@ -2164,10 +2171,15 @@ def record_match(
     #555) stores the app's ``match_type`` label and follows the
     application's trial the same way (#557): in it, a trial match
     (``application_trial``), pending with one ``match.trial_record``, and
-    out of it confirmed, with its ``match.confirm`` and signal. In or out
-    of the trial, its submission never confirms a
-    pending exact duplicate, and no submitter's duplicate confirms a
-    pending direct match: both raise ``DuplicateMatchError``. The app's
+    out of it confirmed, with its ``match.confirm`` and signal, unless it
+    repeats a result of the application's that rests on its players
+    (``repeats_unsettled``, #558): then it is a trial match too
+    (``after.rule`` is ``repeat``). Out of the trial its exact duplicate,
+    sent without a batch, confirms a player's pending self-report
+    (``_confirm_pending_duplicate``, #558), but not when it repeats such
+    a result. In the trial it confirms none, and no submitter's duplicate
+    confirms a pending direct match: both raise ``DuplicateMatchError``.
+    The app's
     direct authority and trial are read again under its row's share lock
     (``hold_direct_authority``), after the Players' share locks and
     before the submitter lock, so a suspension or withdrawal that commits
@@ -2278,7 +2290,8 @@ def record_match(
     # A direct match (ADR 0128, #555): no Event, from an application with
     # direct authority, checked above and again under the application
     # row's lock below. It is created confirmed unless the app is in its
-    # trial (read under that lock, #557), and gets the unusual submission
+    # trial (read under that lock, #557) or repeats a result that rests on
+    # its players (#558), and gets the unusual submission
     # flags.
     direct = event is None and submitted_by_application is not None
     submitter: Actor | None = submitted_by_user or submitted_by_application

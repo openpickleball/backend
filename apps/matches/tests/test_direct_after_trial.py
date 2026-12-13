@@ -24,17 +24,21 @@ from apps.clubs.tests.factories import ClubFactory, verified_organizer
 from apps.events.tests.factories import EventFactory
 from apps.matches import notices, services
 from apps.matches.models import (
+    FlagResolution,
     Match,
     MatchFlag,
     MatchFormat,
     MatchStatus,
     MatchType,
+    MatchVouch,
     SubmissionBatch,
 )
 from apps.matches.permissions import (
     MatchActionDenied,
+    VouchLevel,
     in_direct_trial,
     settles_direct_dispute,
+    vouch_level,
 )
 from apps.matches.services import (
     DuplicateKind,
@@ -42,6 +46,7 @@ from apps.matches.services import (
     RecordedMatch,
     record_match,
 )
+from apps.matches.signals import MatchChange
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON, SignalLog
 from apps.matches.tests.digest import run_digests
 from apps.matches.tests.factories import (
@@ -52,13 +57,17 @@ from apps.matches.tests.factories import (
 )
 from apps.matches.workflow import (
     MatchStateError,
+    MyMatchState,
     ReasonRefused,
     ReasonRequired,
     confirm_match,
     dispute_match,
     edit_match,
+    matches_vouched_at_own_level,
+    my_matches,
     resolve_dispute,
     void_match,
+    vouch_for_match,
     withdraw_dispute,
 )
 from apps.partners.models import PartnerApplication
@@ -923,3 +932,215 @@ def test_the_digest_of_a_confirmed_report_claims_no_organizer(
     assert str(report.public_code).lower() in body
     assert str(other.public_code).lower() in body
     assert "an event organizer recorded" not in body
+
+
+# Vouching (criteria 3 and 4).
+
+
+def _counted_report(players: list[Player], **values: Any) -> Match:
+    report = _report(players, **values)
+    confirm_match(report, actor=players[2].account)
+    report.refresh_from_db()
+    return report
+
+
+def _flag(later: Match, earlier: Match) -> MatchFlag:
+    return MatchFlag.objects.get(match=later, duplicate_of=earlier)
+
+
+@pytest.fixture
+def held(
+    trusted: PartnerApplication, players: list[Player]
+) -> tuple[Match, Match, MatchFlag]:
+    """The app's confirmed match, held with a player's counted report of
+    other scores."""
+    report = _counted_report(players, games=OTHER_GAMES)
+    match = _send(trusted, players)
+    assert match.status == MatchStatus.CONFIRMED
+    assert not match.is_counted()
+    return match, report, _flag(match, report)
+
+
+def test_the_app_vouches_for_its_own_match(
+    held: tuple[Match, Match, MatchFlag],
+    trusted: PartnerApplication,
+    players: list[Player],
+    signals: SignalLog,
+) -> None:
+    match, report, flag = held
+    signals.changed.clear()
+    assert vouch_level(trusted, match) is VouchLevel.ORGANIZER
+
+    vouch_for_match(match, actor=trusted)
+
+    [row] = MatchVouch.objects.filter(match=match)
+    assert (row.flag_id, row.application_id, row.account_id) == (
+        flag.pk,
+        trusted.pk,
+        None,
+    )
+    [event] = AuditEvent.objects.filter(action=AuditAction.MATCH_VOUCH)
+    assert event.actor_application_id == trusted.pk
+    assert not Match.objects.get(pk=match.pk).is_counted()
+
+    vouch_for_match(report, actor=players[0].account)
+    vouch_for_match(report, actor=players[3].account)
+
+    flag.refresh_from_db()
+    assert flag.resolution == FlagResolution.APPROVED
+    assert Match.objects.get(pk=match.pk).is_counted()
+    assert Match.objects.get(pk=report.pk).is_counted()
+    assert signals.changes(match) == [MatchChange.RELEASE]
+    assert signals.changes(report) == [MatchChange.RELEASE]
+
+
+def test_a_repeated_app_vouch_writes_nothing(
+    held: tuple[Match, Match, MatchFlag], trusted: PartnerApplication
+) -> None:
+    vouch_for_match(held[0], actor=trusted)
+    before = _written()
+
+    vouch_for_match(held[0], actor=trusted)
+
+    assert _written() == before
+    assert MatchVouch.objects.count() == 1
+
+
+def test_the_players_may_still_vouch_for_it(
+    held: tuple[Match, Match, MatchFlag], players: list[Player]
+) -> None:
+    match, report, flag = held
+    for made in (match, report):
+        vouch_for_match(made, actor=players[0].account)
+        vouch_for_match(made, actor=players[2].account)
+
+    flag.refresh_from_db()
+    assert flag.resolution == FlagResolution.APPROVED
+
+
+def test_no_player_is_asked_for_a_vouch_the_app_gave(
+    held: tuple[Match, Match, MatchFlag],
+    trusted: PartnerApplication,
+    players: list[Player],
+) -> None:
+    match, report, flag = held
+    asked = {match.pk, report.pk}
+
+    def needs_vouch(player: Player) -> set[int]:
+        listed = my_matches(player, [MyMatchState.NEEDS_YOU])
+        return set(listed.values_list("pk", flat=True))
+
+    for player in players:
+        assert needs_vouch(player) == asked
+
+    vouch_for_match(match, actor=trusted)
+
+    for player, team in zip(players, "AABB", strict=True):
+        assert player.account is not None
+        assert needs_vouch(player) == {report.pk}
+        assert matches_vouched_at_own_level([match, report], player.account) == {
+            match.pk
+        }
+        assert notices._side_vouched(flag, match, team)
+        assert not notices._side_vouched(flag, report, team)
+
+
+def test_an_app_vouch_never_covers_the_other_match(
+    held: tuple[Match, Match, MatchFlag],
+    trusted: PartnerApplication,
+) -> None:
+    match, report, flag = held
+
+    with pytest.raises(MatchActionDenied):
+        vouch_for_match(report, actor=trusted)
+    vouch_for_match(match, actor=trusted)
+
+    flag.refresh_from_db()
+    assert flag.resolved_at is None
+
+
+def test_the_app_vouches_for_both_its_own_matches(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    first = _send(trusted, players)
+    second = _send(trusted, players, games=OTHER_GAMES)
+
+    vouch_for_match(first, actor=trusted)
+    vouch_for_match(second, actor=trusted)
+
+    assert first.is_counted()
+    assert second.is_counted()
+
+
+def _refuses_a_vouch(
+    application: PartnerApplication, match: Match, error: type[Exception]
+) -> None:
+    before = _written()
+    assert vouch_level(application, match) is None
+    with pytest.raises(error):
+        vouch_for_match(match, actor=application)
+    assert _written() == before
+    assert not MatchVouch.objects.exists()
+
+
+def test_in_its_trial_the_app_vouches_for_nothing(
+    held: tuple[Match, Match, MatchFlag],
+    trusted: PartnerApplication,
+    in_trial: PartnerApplication,
+    players: list[Player],
+) -> None:
+    match, report, _hold = held
+    trial_match = _send(in_trial, players, games=((11, 4), (11, 5)))
+    _new_trial(trusted)
+
+    _refuses_a_vouch(trusted, match, MatchActionDenied)
+    _refuses_a_vouch(trusted, report, MatchActionDenied)
+    _refuses_a_vouch(in_trial, trial_match, MatchActionDenied)
+
+
+def test_after_its_trial_the_app_vouches_for_no_trial_match(
+    in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    _counted_report(players, games=OTHER_GAMES)
+    match = _send(in_trial, players)
+    _confirm(match, players[0], players[2])
+    end_direct_trial_for_test(in_trial)
+
+    _refuses_a_vouch(in_trial, match, MatchActionDenied)
+
+
+def test_the_app_vouches_for_no_match_of_anothers_or_with_a_club(
+    held: tuple[Match, Match, MatchFlag], trusted: PartnerApplication
+) -> None:
+    other = direct_application(trial=False)
+    with_club = MatchFactory.create(
+        direct=True, submitted_by_application=trusted, club=ClubFactory.create()
+    )
+
+    _refuses_a_vouch(other, held[0], MatchActionDenied)
+    _refuses_a_vouch(trusted, with_club, MatchActionDenied)
+
+
+def test_without_its_approval_the_app_vouches_for_nothing(
+    held: tuple[Match, Match, MatchFlag], trusted: PartnerApplication
+) -> None:
+    _withdraw(trusted)
+
+    _refuses_a_vouch(trusted, held[0], MatchActionDenied)
+
+
+def test_a_vouch_outlives_the_apps_approval(
+    held: tuple[Match, Match, MatchFlag],
+    trusted: PartnerApplication,
+    players: list[Player],
+) -> None:
+    """As a confirmation row does (ADR 0034)."""
+    match, report, flag = held
+    vouch_for_match(match, actor=trusted)
+    _withdraw(trusted)
+
+    vouch_for_match(report, actor=players[1].account)
+    vouch_for_match(report, actor=players[2].account)
+
+    flag.refresh_from_db()
+    assert flag.resolution == FlagResolution.APPROVED

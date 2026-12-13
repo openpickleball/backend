@@ -61,7 +61,7 @@ through the player's own links only; a team left out keeps the stored
 match's team.
 ``PartnerMatchVoidIn`` is the optional body of its void
 (``void_partner_match``). Both take a ``reason`` only for a disputed
-match.
+match, with or without an Event (#558).
 
 ``player_ref`` shows each player's ``platform_player_id`` only through
 ``shared_platform_player_ids``, which leaves out players whose birth

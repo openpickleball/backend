@@ -11,7 +11,8 @@ passing meanwhile.
 While it is in its trial, a direct match it records is a trial match
 (``Match.application_trial``): created pending, it counts once a player
 on each team confirms it or a moderator releases it
-(``apps.matches.workflow``). The Organizer trial (``apps.clubs.trials``,
+(``apps.matches.workflow``), and the application corrects and voids none
+of its direct matches (#558). The Organizer trial (``apps.clubs.trials``,
 #371) is the pattern, with its own settings.
 
 The daily task ``end_direct_trials`` ends a trial only when all of these

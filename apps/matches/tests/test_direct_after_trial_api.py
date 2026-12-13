@@ -12,8 +12,11 @@ import pytest
 from django.test import Client
 
 from apps.audit.models import AuditEvent
+from apps.clubs.tests.factories import verified_organizer
+from apps.events.tests.factories import EventFactory
 from apps.matches import api as matches_api
-from apps.matches.models import Match, MatchFormat, MatchStatus
+from apps.matches import workflow
+from apps.matches.models import Match, MatchFormat, MatchStatus, MatchVouch
 from apps.matches.services import record_match
 from apps.matches.tests.factories import (
     direct_application,
@@ -32,6 +35,7 @@ from apps.matches.tests.test_partner_direct_matches import (
 )
 from apps.matches.workflow import confirm_match, dispute_match
 from apps.partners.models import PartnerApplication
+from apps.partners.tests.factories import OrganizerApplicationGrantFactory
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 
@@ -276,3 +280,127 @@ def test_a_bulk_duplicate_of_a_report_fails(
 
     assert [item["code"] for item in response.json()["failed"]] == ["duplicate_match"]
     assert _status(report) == MatchStatus.PENDING
+
+
+# Vouching (criteria 3 and 4).
+
+
+def _vouch(application: PartnerApplication, match: Match) -> "Response":
+    return _post(application, {}, path=f"{MATCHES}/{match.public_code}/vouch")
+
+
+def _other_scores(players: list[Player]) -> Match:
+    """A player's confirmed report of the same match with other scores."""
+    match = record_match(
+        format=MatchFormat.SINGLES,
+        team_a=players[:1],
+        team_b=players[1:2],
+        games=((11, 2),),
+        played_on=PLAYED_ON,
+        submitted_by_user=players[0].account,
+    ).match
+    for player in players[:2]:
+        confirm_match(match, actor=player.account)
+    return match
+
+
+def test_the_app_vouches_and_the_hold_ends(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    report = _other_scores(players)
+    match = _sent(trusted, players)
+    assert not match.is_counted()
+    for player in players[:2]:
+        workflow.vouch_for_match(report, actor=player.account)
+
+    response = _vouch(trusted, match)
+
+    assert response.status_code == 200
+    data = response.json()
+    assert (data["code"], data["status"]) == (match.public_code, "confirmed")
+    assert data["held"] is False
+    assert str(report.public_code) not in response.content.decode()
+    assert Match.objects.get(pk=match.pk).is_counted()
+    assert Match.objects.get(pk=report.pk).is_counted()
+
+    again = _vouch(trusted, match)
+    assert (again.status_code, again.json()["code"]) == (409, "conflict")
+
+
+def test_a_match_nothing_holds_or_a_voided_one_takes_no_vouch(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    match = _sent(trusted, players)
+    assert _vouch(trusted, match).status_code == 409
+    assert _void(trusted, match).status_code == 204
+
+    response = _vouch(trusted, match)
+
+    assert (response.status_code, response.json()["code"]) == (409, "conflict")
+
+
+@pytest.mark.parametrize("after", [False, True], ids=["in_trial", "after_trial"])
+def test_a_trial_match_takes_no_app_vouch(
+    after: bool, in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    _other_scores(players)
+    match = _sent(in_trial, players)
+    if after:
+        end_direct_trial_for_test(in_trial)
+
+    response = _vouch(in_trial, match)
+
+    assert (response.status_code, response.json()["code"]) == (409, "conflict")
+    assert not MatchVouch.objects.exists()
+
+
+def test_in_a_new_trial_an_older_match_takes_no_app_vouch(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    _other_scores(players)
+    match = _sent(trusted, players)
+    PartnerApplication.objects.filter(pk=trusted.pk).update(direct_trial_ended_at=None)
+
+    response = _vouch(trusted, match)
+
+    assert (response.status_code, response.json()["code"]) == (409, "conflict")
+    assert not MatchVouch.objects.exists()
+
+
+def test_every_other_match_is_the_unknown_code_404(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    report = _other_scores(players)
+    of_another = _sent(direct_application(trial=False), players)
+    organizer = verified_organizer()
+    OrganizerApplicationGrantFactory.create(organizer=organizer, application=trusted)
+    own_event_match = record_match(
+        format=MatchFormat.SINGLES,
+        team_a=players[:1],
+        team_b=players[1:2],
+        games=((11, 5),),
+        played_on=PLAYED_ON,
+        event=EventFactory.create(organizer=organizer),
+        submitted_by_application=trusted,
+    ).match
+
+    unknown = _post(trusted, {}, path=f"{MATCHES}/M-ZZZZZZZZ/vouch")
+    assert unknown.status_code == 404
+    for match in (report, of_another, own_event_match):
+        response = _vouch(trusted, match)
+        assert response.status_code == 404
+        assert response.json() == unknown.json()
+    assert not MatchVouch.objects.exists()
+
+
+def test_without_the_approval_a_vouch_is_a_404(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    _other_scores(players)
+    match = _sent(trusted, players)
+    PartnerApplication.objects.filter(pk=trusted.pk).update(
+        direct_approved_at=None, direct_approved_by=None, direct_trial_ended_at=None
+    )
+
+    assert _vouch(trusted, match).status_code == 404
+    assert not MatchVouch.objects.exists()
