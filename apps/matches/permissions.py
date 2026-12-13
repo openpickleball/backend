@@ -121,6 +121,9 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   dispute or corrects a disputed match, with a required reason. A match
   with no Event, a trial match, and any match of an Organizer in its
   trial have no Organizer level.
+- ``settles_direct_dispute``: the application that submitted a direct
+  match ending its dispute by voiding or correcting it, with a required
+  reason, only out of its trial (#558). It never confirms one.
 - ``can_correct_as_player`` and ``corrects_as_player``: a participant
   correcting a self-reported match (no Event, no Club, type
   ``self_reported``, so never a direct match, #555) with the same two
@@ -338,6 +341,25 @@ def has_direct_authority(actor: object) -> bool:
     return (
         _acting(application)
         .filter(direct_approved_at__isnull=False, scope_set__in=writing_sets)
+        .exists()
+    )
+
+
+def in_direct_trial(application: "PartnerApplication") -> bool:
+    """True while the stored ``application`` is in its direct submission
+    trial (#557): approved for it, with an empty ``direct_trial_ended_at``.
+
+    Read from the database by id. Not a check of direct authority
+    (``has_direct_authority``). ``services.hold_direct_authority`` reads
+    the same under the row's share lock.
+    """
+    return (
+        type(application)
+        .objects.filter(
+            pk=application.pk,
+            direct_approved_at__isnull=False,
+            direct_trial_ended_at__isnull=True,
+        )
         .exists()
     )
 
@@ -838,7 +860,7 @@ def _plays_in(account_pk: int, match_pk: int, new_player_ids: Collection[int]) -
     ).exists()
 
 
-def _dispute_settled(match_pk: int) -> bool:
+def dispute_settled(match_pk: int) -> bool:
     """True when a dispute on any match of ``match_pk``'s correction chain
     was settled (#596).
 
@@ -886,7 +908,7 @@ def settled_own_dispute(actor: Actor, match: Match) -> bool:
         account is not None
         and match.pk is not None
         and _plays_in(account.pk, match.pk, ())
-        and _dispute_settled(match.pk)
+        and dispute_settled(match.pk)
     )
 
 
@@ -916,6 +938,29 @@ def settles_dispute(
         # An application: it has no Player.
         return True
     return not _plays_in(account.pk, match.pk, new_player_ids)
+
+
+def settles_direct_dispute(actor: Actor, match: Match) -> bool:
+    """True when ``actor`` ends a dispute on its own direct ``match`` by
+    voiding or correcting it (#558, ADR 0128).
+
+    That is the application that submitted it, while ``can_change_match``
+    allows it (no Event, no Club, a direct label, direct authority now),
+    and only out of its trial. It is the app taking its own result back,
+    never the Organizer level (``settles_dispute``): no one confirms a
+    disputed direct match this way, and the correction waits for the
+    players. The match's status is not checked here. Everything is read
+    from the database by ids.
+    """
+    if match.pk is None:
+        return False
+    application = _application(actor)
+    return (
+        application is not None
+        and _direct(match)
+        and _application_changes(application, match.pk)
+        and not in_direct_trial(application)
+    )
 
 
 def settles_void_dispute(
@@ -1118,7 +1163,7 @@ def organizer_change_refusal(
       ``new_player_ids`` (the own-result rule of ``settles_dispute``: a
       change of a disputed match settles it, and a later change overturns
       what another member settled, ADR 0034). Settled means settled on
-      any match of the chain (``_dispute_settled``); a withdrawn dispute
+      any match of the chain (``dispute_settled``); a withdrawn dispute
       does not count. A member may otherwise add, correct, and void a
       match they play in (#596), so a new match's ``new_player_ids`` are
       not read.
@@ -1161,7 +1206,7 @@ def organizer_change_refusal(
         # it or joins it (ADR 0034; #596 keeps this). The audit log is read
         # only for such a member.
         if _plays_in(account.pk, match.pk, new_player_ids) and (
-            disputed or _dispute_settled(match.pk)
+            disputed or dispute_settled(match.pk)
         ):
             return OrganizerChangeRefusal.DENIED
     stored_event = (
