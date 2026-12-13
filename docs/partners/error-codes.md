@@ -82,6 +82,7 @@ The top-level `code` of an error from a partner operation, by status.
 | `conflict` | The match's status does not allow this change. It never says which status. | No. | Read the match to see its current status before you change it. |
 | `duplicate_match` | The match repeats one already recorded, or its external ID does. | No. | The match is already recorded: do not send it again. When the error item has `existing_code`, that is the earlier match's OPEN Code. A repeated `external_id` after a timeout means your first request was recorded. |
 | `platform_link_taken` | The player already links another platform player ID for your application, or another player links this one. | No. | Check which player this platform player ID belongs to on your platform. Do not retry. |
+| `webhook_endpoint_limit` | Your application already has as many webhook endpoints as it may keep. | Only after something changes in OPEN. | Delete an endpoint you no longer use, or change one instead of creating another. One that is turned off counts too. |
 
 ### 413 Content Too Large
 
@@ -110,13 +111,13 @@ The `code` of an item in `errors`. A 422 `validation_error` carries one item per
 | `duplicate_match` | 409 | On field `match`: the same teams, date, and scores were already recorded. | No. | Do not send the match again. Use `existing_code` when the item has it. |
 | `duplicate_external_id` | 409 | On field `external_id`: your application already used this `external_id`. | No. | The earlier match is recorded. Use a new `external_id` only for a different match. |
 | `missing` | 422 | A required value is missing. | Only after you fix the request. | Send the value. |
-| `invalid` | 422 | The value is not valid: the wrong type or shape, a character not allowed (such as a control character), or an Organizer that does not act for your application. | Only after you fix the request. | Fix the value the item's `field` names. |
+| `invalid` | 422 | The value is not valid: the wrong type or shape, a webhook event named twice, a character not allowed (such as a control character), or an Organizer that does not act for your application. | Only after you fix the request. | Fix the value the item's `field` names. |
 | `blank` | 422 | The value is empty or only spaces. | Only after you fix the request. | Send a value, or leave the field out where it is optional. |
 | `whitespace` | 422 | The value starts or ends with a space. | Only after you fix the request. | Trim the value. |
 | `too_long` | 422 | The value or list is over its limit. | Only after you fix the request. | Shorten the value, or split the list over several requests. |
 | `too_short` | 422 | The list has no values. | Only after you fix the request. | Send at least one value. |
 | `match_count` | 422 | A bulk request has no matches or more than 100. | Only after you fix the request. | Send from 1 to 100 matches per request. |
-| `invalid_choice` | 422 | The value is not one of the allowed choices, such as a `format`, `scoring_type`, `game_target`, `win_by`, `best_of`, or `match_type` (`self_reported` is not a choice there), or a `status` filter. | Only after you fix the request. | Send one of the values the API reference lists. |
+| `invalid_choice` | 422 | The value is not one of the allowed choices, such as a `format`, `scoring_type`, `game_target`, `win_by`, `best_of`, or `match_type` (`self_reported` is not a choice there), a webhook endpoint's `events`, or a `status` filter. | Only after you fix the request. | Send one of the values the API reference lists. |
 | `player_reference` | 422 | A player reference must have exactly one of `code` and `platform_player_id`. | Only after you fix the request. | Send either the player's OPEN Code or your platform player ID. |
 | `unknown_player` | 422 | No player has this OPEN Code, or the player's account is not active. | Only after you fix the request. | Check the code. Do not retry with the same code. |
 | `unmapped_player` | 422 | No confirmed link maps this platform player ID to a player for the Event's Organizer, or the linked player's account is not active. On a match with no Event, only the player's own Log in with OPEN link counts, never an Organizer's. Not checked while the Event is unknown. | Only after something changes in OPEN. | If the player has no link, ask the Organizer to link and confirm the player, or have the player link through Log in with OPEN, then send the match again. For a match with no Event, the player must link through Log in with OPEN, or send the player's OPEN Code. A player whose account is not active cannot be named. |
@@ -145,6 +146,7 @@ The `code` of an item in `errors`. A 422 `validation_error` carries one item per
 | `match_type_with_event` | 422 | A match with an Event takes its match type from the Event. | Only after you fix the request. | Leave out `match_type` when you send an `event`. |
 | `reason_required` | 422 | A disputed match is corrected or voided only with a `reason`. | Only after you fix the request. | Send a `reason` in the JSON body. Never name a player in it. |
 | `reason_refused` | 422 | A `reason` was sent for a match that is not disputed. | Only after you fix the request. | Leave `reason` out. |
+| `webhook_url` | 422 | The webhook URL may not be used. It must be https on port 443, at most 2048 characters, with no user name or password, and its name must resolve to public addresses only. It never says which rule refused it. | Only after you fix the request. | Check each of these rules. If the name is new, check that public DNS answers it, then send the request again. |
 
 ## Token endpoint errors
 

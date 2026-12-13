@@ -158,6 +158,12 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "Check which player this platform player ID belongs to on your "
         "platform. Do not retry.",
     ),
+    _conflict(
+        ConflictCode.WEBHOOK_ENDPOINT_LIMIT,
+        Retry.AFTER_CHANGE,
+        "Delete an endpoint you no longer use, or change one instead of "
+        "creating another. One that is turned off counts too.",
+    ),
     ErrorCode(
         "too_large",
         413,
@@ -213,9 +219,9 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
     ErrorCode(
         "invalid",
         422,
-        "The value is not valid: the wrong type or shape, a character not "
-        "allowed (such as a control character), or an Organizer that does "
-        "not act for your application.",
+        "The value is not valid: the wrong type or shape, a webhook event "
+        "named twice, a character not allowed (such as a control character), "
+        "or an Organizer that does not act for your application.",
         Retry.AFTER_FIX,
         "Fix the value the item's `field` names.",
     ),
@@ -259,7 +265,8 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         422,
         "The value is not one of the allowed choices, such as a `format`, "
         "`scoring_type`, `game_target`, `win_by`, `best_of`, or `match_type` "
-        "(`self_reported` is not a choice there), or a `status` filter.",
+        "(`self_reported` is not a choice there), a webhook endpoint's "
+        "`events`, or a `status` filter.",
         Retry.AFTER_FIX,
         "Send one of the values the API reference lists.",
     ),
@@ -480,6 +487,17 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         Retry.AFTER_FIX,
         "Leave `reason` out.",
     ),
+    ErrorCode(
+        "webhook_url",
+        422,
+        "The webhook URL may not be used. It must be https on port 443, at "
+        "most 2048 characters, with no user name or password, and its name "
+        "must resolve to public addresses only. It never says which rule "
+        "refused it.",
+        Retry.AFTER_FIX,
+        "Check each of these rules. If the name is new, check that public "
+        "DNS answers it, then send the request again.",
+    ),
 )
 
 # The OAuth errors of /oauth/token/ (RFC 6749, section 5.2), and the
@@ -607,6 +625,8 @@ FIELD_CODE_MODULES: Final[tuple[str, ...]] = (
     "apps/platform_links/schemas.py",
     "apps/ratings/api.py",
     "apps/ratings/schemas.py",
+    "apps/webhooks/api.py",
+    "apps/webhooks/schemas.py",
 )
 
 REGENERATE: Final = "uv run python manage.py export_error_codes"

@@ -3,9 +3,10 @@ writes a match. Made-up data only.
 
 The read-only Scope Set holds ``ratings:read`` and ``webhooks:manage``,
 never ``matches:write``. Its token works on every partner rating read,
-the batch lookup by body included, and every operation that changes
-anything (every other non-GET operation in the API) refuses it with 401
-or 403.
+the batch lookup by body included, and on its own webhook endpoints
+(#84), which hold no player, match, or rating. Every other operation that
+changes anything (every other non-GET operation in the API) refuses it
+with 401 or 403.
 
 It can never gain ``matches:write`` without a new review. Existing tests
 already pin each part of that:
@@ -58,6 +59,16 @@ _PATH_PARAMETER = re.compile(r"\{[^}]+\}")
 # nothing.
 READS_BY_BODY = {"lookup_partner_ratings_by_body"}
 
+# The writes ``webhooks:manage`` allows: the application's own webhook
+# endpoints (#84), and nothing else.
+WEBHOOK_WRITES = {
+    "create_webhook_endpoint",
+    "update_webhook_endpoint",
+    "delete_webhook_endpoint",
+    "rotate_webhook_secret",
+}
+LEFT_OUT = READS_BY_BODY | WEBHOOK_WRITES
+
 
 @pytest.fixture(autouse=True)
 def _clear_cache() -> Iterator[None]:
@@ -109,16 +120,16 @@ def _non_gets() -> list[tuple[str, str, str]]:
 
 
 def _writes() -> list[tuple[str, str, str]]:
-    """Every non-GET operation but the reads in ``READS_BY_BODY``."""
-    return [entry for entry in _non_gets() if entry[0] not in READS_BY_BODY]
+    """Every non-GET operation but the ones in ``LEFT_OUT``."""
+    return [entry for entry in _non_gets() if entry[0] not in LEFT_OUT]
 
 
-def test_the_reads_left_out_exist_and_are_the_only_ones_left_out() -> None:
+def test_the_operations_left_out_exist_and_are_the_only_ones_left_out() -> None:
     every = _non_gets()
     walked = _writes()
 
-    assert {operation_id for operation_id, _, _ in every} >= READS_BY_BODY
-    assert len(every) - len(walked) == len(READS_BY_BODY)
+    assert {operation_id for operation_id, _, _ in every} >= LEFT_OUT
+    assert len(every) - len(walked) == len(LEFT_OUT)
 
 
 def test_the_walk_covers_the_match_writes() -> None:

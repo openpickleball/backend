@@ -33,7 +33,9 @@ at /api/v1/partner/matches/{code}, and its rating reads
 (`apps.ratings.api.partner_router`, #83) at /api/v1/partner/ratings and
 /api/v1/partner/players/{code}/ratings and .../rating-history, and the
 Organizers it acts for (`apps.partners.api.partner_router`, #231) at
-/api/v1/partner/organizers. An Organizer's Partner Applications and its
+/api/v1/partner/organizers, and its webhook endpoints
+(`apps.webhooks.api.partner_router`, #84) at /api/v1/partner/webhooks.
+An Organizer's Partner Applications and its
 Organizer Application Grants (`apps.partners.organizer_api.organizer_router`,
 #231) are at /api/v1/organizer/organizers/{code}/partner-applications
 and .../application-grants.
@@ -187,6 +189,7 @@ from apps.ratings.api import partner_router as ratings_partner_router
 from apps.ratings.api import rankings_router
 from apps.ratings.api import router as ratings_router
 from apps.ratings.api import status_router as ratings_status_router
+from apps.webhooks.api import partner_router as webhooks_partner_router
 from config.api_docs import (
     API_CONTACT,
     API_DESCRIPTION,
@@ -732,6 +735,7 @@ api.add_router("organizers/", organizers_router)
 api.add_router("partner/", matches_partner_router)
 api.add_router("partner/", ratings_partner_router)
 api.add_router("partner/", partners_partner_router)
+api.add_router("partner/", webhooks_partner_router)
 # No trailing slash: the create is POST /api/v1/clubs, and a "clubs/"
 # prefix would make it /api/v1/clubs/ (the bare path then redirects).
 api.add_router("clubs", club_router)
