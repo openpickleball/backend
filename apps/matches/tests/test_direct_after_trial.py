@@ -9,13 +9,14 @@ one they disputed) never counts on the application's word alone, however
 it is sent again. Made-up data only.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from unittest import mock
 
 import pytest
 from django.contrib.contenttypes.models import ContentType
 from django.core import mail
+from django.test import override_settings
 from django.utils import timezone
 
 from apps.accounts.tests.factories import UserFactory
@@ -63,6 +64,8 @@ from apps.matches.workflow import (
     confirm_match,
     dispute_match,
     edit_match,
+    expire_disputes_and_holds,
+    expire_unconfirmed_matches,
     matches_vouched_at_own_level,
     my_matches,
     resolve_dispute,
@@ -70,10 +73,12 @@ from apps.matches.workflow import (
     vouch_for_match,
     withdraw_dispute,
 )
+from apps.partners.approval import revoke_application
 from apps.partners.models import PartnerApplication
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
     approved_application,
+    reviewer,
 )
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
@@ -1144,3 +1149,90 @@ def test_a_vouch_outlives_the_apps_approval(
 
     flag.refresh_from_db()
     assert flag.resolution == FlagResolution.APPROVED
+
+
+# How disputes and holds end with no moderator (criterion 9).
+
+
+def _days_on(days: int) -> datetime:
+    return timezone.now() + timedelta(days=days)
+
+
+def test_a_dispute_nobody_ends_expires_and_a_resend_waits(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    match = _disputed(trusted, players)
+
+    assert expire_disputes_and_holds(now=_days_on(31)) == 1
+
+    assert _status(match) == MatchStatus.VOIDED
+    _waits(_send(trusted, players))
+
+
+def test_a_hold_behind_a_confirmed_match_ends_at_the_period(
+    held: tuple[Match, Match, MatchFlag],
+) -> None:
+    match, report, _hold = held
+
+    assert expire_disputes_and_holds(now=_days_on(31)) == 1
+
+    assert _status(match) == MatchStatus.VOIDED
+    assert Match.objects.get(pk=report.pk).is_counted()
+
+
+@override_settings(MATCH_CONFIRMATION_EXPIRY_DAYS=10)
+def test_a_hold_behind_a_pending_match_ends_once_that_expires(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    report = _report(players, games=OTHER_GAMES)
+    match = _send(trusted, players)
+    assert not match.is_counted()
+
+    assert expire_unconfirmed_matches(now=_days_on(11)) == 1
+
+    assert _status(report) == MatchStatus.VOIDED
+    assert Match.objects.get(pk=match.pk).is_counted()
+
+
+@override_settings(MATCH_CONFIRMATION_EXPIRY_DAYS=10)
+def test_a_trial_match_that_expired_sent_again_is_pending(
+    in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    match = _after_trial(in_trial, players)
+
+    assert expire_unconfirmed_matches(now=_days_on(11)) == 1
+
+    assert _status(match) == MatchStatus.VOIDED
+    _waits(_send(in_trial, players))
+
+
+# A revocation (criterion 11, #559).
+
+
+def test_a_revocation_voids_the_repeats_and_corrections_still_waiting(
+    in_trial: PartnerApplication,
+    players: list[Player],
+    django_capture_on_commit_callbacks: Any,
+) -> None:
+    void_match(_after_trial(in_trial, players), actor=in_trial)
+    repeat = _send(in_trial, players)
+    others = [PlayerFactory.create() for _ in range(4)]
+    corrected = edit_match(
+        _disputed(in_trial, others),
+        actor=in_trial,
+        reason=REASON,
+        **_content(others, games=OTHER_GAMES),
+    )
+    counted = _send(in_trial, [PlayerFactory.create() for _ in range(4)])
+    for match in (repeat, corrected):
+        assert _status(match) == MatchStatus.PENDING
+
+    with django_capture_on_commit_callbacks(execute=True):
+        assert revoke_application(in_trial, actor=reviewer(), reason=REASON)
+
+    for match in (repeat, corrected):
+        assert _status(match) == MatchStatus.VOIDED
+        player = match.participants.all()[0].player
+        with pytest.raises(MatchStateError):
+            confirm_match(match, actor=player.account)
+    assert _status(counted) == MatchStatus.CONFIRMED
