@@ -277,7 +277,9 @@ def _without_query(url: str) -> str:
     return without_link_handle(f"{parts.scheme}://{parts.netloc}{parts.path}")
 
 
-def _origin(url: str) -> str:
+def _origin(url: object) -> str:
+    if not isinstance(url, str):
+        return FILTERED
     try:
         parts = urlsplit(url)
         host = parts.hostname or ""
@@ -349,6 +351,14 @@ def _span_attribute(
     return True, _scrub(value)
 
 
+# What the SDK's HTTP integrations call the URL and its parts in a
+# breadcrumb: sentry-sdk 3's names and the older ones.
+_URL_KEYS: Final = frozenset({"url", "url.full"})
+_URL_PART_KEYS: Final = frozenset(
+    {"http.query", "http.fragment", "url.path", "url.query", "url.fragment"}
+)
+
+
 def _scrub_breadcrumb(crumb: dict[str, Any]) -> dict[str, Any]:
     category = str(crumb.get("category") or "")
     if category == "redis" and isinstance(crumb.get("message"), str):
@@ -357,9 +367,9 @@ def _scrub_breadcrumb(crumb: dict[str, Any]) -> dict[str, Any]:
     elif category in {"httplib", "http"} and isinstance(crumb.get("data"), dict):
         data = crumb["data"]
         crumb["data"] = {
-            key: (_origin(value) if key == "url" and isinstance(value, str) else value)
+            key: (_origin(value) if key in _URL_KEYS else value)
             for key, value in data.items()
-            if key not in {"http.query", "http.fragment"}
+            if key not in _URL_PART_KEYS
         }
     return cast(dict[str, Any], _scrub(crumb))
 
