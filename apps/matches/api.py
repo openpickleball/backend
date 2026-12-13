@@ -622,7 +622,10 @@ def dispute_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     trial and for a match recorded in it: then only a withdrawal or the
     dispute period ends it. You can withdraw your dispute
     (``/withdraw-dispute``), and for a self-reported match you can
-    correct it yourself (``/correction``).
+    correct it yourself (``/correction``). A match an app sent directly,
+    with no Event, can also be voided or corrected by that app once its
+    trial period is over; it can never confirm the disputed result, and
+    a corrected match waits for its players.
 
     Disputing again changes nothing, also after you withdrew your
     dispute. A voided match gets 409: when the Event's organizer voided it
@@ -1274,11 +1277,13 @@ def list_my_matches(
     - disputed: the match is disputed.
     - needs-you: you have something to do. The match is pending and
       nobody on your team has confirmed it yet, or it is held as a
-      possible duplicate and nobody on your team has vouched for it. Only
-      a match with no Event and no Club, or one recorded during its
+      possible duplicate and neither your team nor the app that sent it
+      directly has vouched for it. Only a match with no Event and no
+      Club, one an app sent directly, or one recorded during its
       organizer's trial, is ever held for you to vouch for.
     - on-hold: a possible duplicate hold keeps the match from counting,
-      and your team has vouched for it or cannot vouch for it.
+      and your team, or the app that sent it directly, has vouched for
+      it, or your team cannot vouch for it.
     - waiting: the match is pending, your team has confirmed it, and the
       other team has not yet.
     - confirmed: the match is confirmed.
@@ -1761,9 +1766,13 @@ def submit_partner_match(
     `pending` until a player on each team confirms it or an OPEN
     moderator releases it. After your trial period it is still `pending`
     when it repeats a match of yours that its players decide: one that was
-    recorded `pending` for them, or one a player disputed. A match repeats
+    recorded `pending` for them, one a player disputed, or a match the
+    players reported that your submission confirmed and a player then
+    disputed. A match repeats
     it with the same players on the same date, or with the same teams and
-    scores at most 30 days apart, also after that match was voided.
+    scores at most 30 days apart, also after that match was voided. Only
+    a player on each team can confirm such a match: a moderator releases
+    only matches recorded during your trial period.
 
     When your match is
     already in OPEN as a pending match the players reported themselves,
@@ -2032,7 +2041,8 @@ def update_partner_match(
     `pending` when the old match was, when the old match was disputed or
     recorded for its players to decide, or when the corrected match
     repeats one its players decide (see `submit_partner_match`), and
-    `confirmed` otherwise. Give the date,
+    `confirmed` otherwise. A `pending` correction of a match with no Event
+    counts only once a player on each team confirms it. Give the date,
     format, and games whole. A team left out keeps the match's players on that
     team, including a player OPEN no longer shares with you (shown with a
     null `code`). A location, scoring type, game target, or label left out
@@ -2165,7 +2175,8 @@ def void_partner_match(
     with no Event gets 409, whatever its status. Any other
     match takes no reason (422). A voided match gets 409. Voiding a match
     its players decide and sending it again does not confirm it: the new
-    one is `pending` (see `submit_partner_match`). Another
+    one is `pending` until a player on each team confirms it (see
+    `submit_partner_match`). Another
     application's match, a match for an Event whose Organizer no longer
     owns or grants your application, or is no longer verified, a match
     with no Event after your approval to submit directly ends, and an

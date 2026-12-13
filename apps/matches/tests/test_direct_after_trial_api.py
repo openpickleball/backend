@@ -404,3 +404,24 @@ def test_without_the_approval_a_vouch_is_a_404(
 
     assert _vouch(trusted, match).status_code == 404
     assert not MatchVouch.objects.exists()
+
+
+def test_a_bulk_resend_of_a_disputed_match_is_pending(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    match = _disputed(trusted, players)
+    assert _void(trusted, match, {"reason": REASON}).status_code == 204
+    items = [
+        _payload(players),
+        _payload(players, games=[{"team_a": 11, "team_b": 1}]),
+        _payload(players[2:]),
+    ]
+
+    response = _post(trusted, {"matches": items}, path=BULK)
+
+    assert response.json()["failed"] == []
+    statuses = [
+        Match.objects.get(public_code=item["code"]).status
+        for item in response.json()["succeeded"]
+    ]
+    assert statuses == ["pending", "pending", "confirmed"]

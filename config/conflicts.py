@@ -146,7 +146,10 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
         "your application already has as many webhook endpoints as it may keep."
     ),
     ConflictCode.CONFLICT: (
-        "the match's status does not allow this change. It never says which status."
+        "the match does not allow this change now. Its status can be the cause. "
+        "So can a trial period: an application in one changes no match it sent "
+        "with no Event. An application's vouch also gets it for a match its "
+        "players decide. It never says which cause applied."
     ),
     ConflictCode.DUPLICATE_MATCH: (
         "the match repeats one already recorded, or its external ID does."

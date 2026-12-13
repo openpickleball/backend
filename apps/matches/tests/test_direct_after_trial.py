@@ -4,9 +4,10 @@ with players' self-reports (#558, ADR 0128).
 In its trial it changes none of its direct matches. Out of it, its exact
 duplicate confirms a player's pending self-report, it vouches for its own
 matches, and it ends a dispute by a void or a correction, never by
-confirming. A result that still rests on its players (a trial match, or
-one they disputed) never counts on the application's word alone, however
-it is sent again. Made-up data only.
+confirming. What it sends again after a result came to rest on its players
+(a trial match, or one they disputed) waits for them too. A near copy that
+already counted before the dispute stays, and its players can dispute it.
+Made-up data only.
 """
 
 from datetime import date, datetime, timedelta
@@ -23,7 +24,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.tests.factories import ClubFactory, verified_organizer
 from apps.events.tests.factories import EventFactory
-from apps.matches import notices, services
+from apps.matches import emails, notices, services
 from apps.matches.models import (
     FlagResolution,
     Match,
@@ -890,7 +891,7 @@ def test_a_report_of_a_voided_trial_match_waits_for_its_players(
     _refused(in_trial, players, _report(players))
 
 
-# What its players are told (L8): nothing about an organizer.
+# What its players are told: nothing about an organizer.
 
 
 def _bodies(account: Any) -> str:
@@ -1236,3 +1237,61 @@ def test_a_revocation_voids_the_repeats_and_corrections_still_waiting(
         with pytest.raises(MatchStateError):
             confirm_match(match, actor=player.account)
     assert _status(counted) == MatchStatus.CONFIRMED
+
+
+# The hold notice says who can vouch.
+
+NEEDS_BOTH = "One player from each team needs to vouch."
+APP_CAN_TOO = (
+    "One player from each team needs to vouch, unless the app that sent the "
+    "match vouches for it."
+)
+
+
+def _hold_notice(match: Match, player: Player) -> list[str]:
+    message = emails.render_hold_notice(
+        player.account, match, team="A", ends_on=WORKFLOW_PLAYED_ON
+    )
+    [(html, _mimetype)] = message.alternatives
+    return [str(message.body), str(html)]
+
+
+def test_the_hold_notice_says_the_app_can_vouch(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    for body in _hold_notice(_send(trusted, players), players[0]):
+        assert APP_CAN_TOO in body
+        assert NEEDS_BOTH not in body
+        assert trusted.name not in body
+
+
+def test_the_hold_notice_leaves_other_matches_to_their_players(
+    in_trial: PartnerApplication, trusted: PartnerApplication, players: list[Player]
+) -> None:
+    with_club = MatchFactory.create(
+        direct=True, submitted_by_application=trusted, club=ClubFactory.create()
+    )
+    for match in (
+        _send(in_trial, players),
+        _report(players, games=OTHER_GAMES),
+        with_club,
+    ):
+        for body in _hold_notice(match, players[0]):
+            assert NEEDS_BOTH in body
+            assert "unless the app" not in body
+
+
+def test_only_the_recorded_section_asks_who_recorded_a_match(
+    players: list[Player],
+) -> None:
+    report = _report(players)
+    line = emails.DigestLine(match=report, team="A", ends_on=None)
+
+    with mock.patch.object(emails, "_is_direct", return_value=False) as asked:
+        emails.render_notice_digest(
+            players[0].account, {"match_confirmation_requested": [line]}
+        )
+        asked.assert_not_called()
+        emails.render_notice_digest(players[0].account, {"match_recorded": [line]})
+
+    asked.assert_called_once_with(report)

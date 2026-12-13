@@ -27,6 +27,7 @@ from apps.matches.models import (
     Team,
     VoidDispute,
     VoidDisputeOutcome,
+    direct_match_q,
 )
 from apps.matches.permissions import (
     DIRECT_DUPLICATE_RULE,
@@ -183,6 +184,15 @@ def _notice(
             club__isnull=True,
             match_type=MatchType.SELF_REPORTED,
         ).exists()
+    else:
+        # The app that sent a direct match can vouch for it, unless it is
+        # a trial match or names a Club (permissions.vouch_level, #558).
+        context["app_can_vouch"] = Match.objects.filter(
+            direct_match_q(),
+            pk=match.pk,
+            application_trial=False,
+            club__isnull=True,
+        ).exists()
     return render_email(prefix, account.email, context)
 
 
@@ -218,7 +228,9 @@ def render_hold_notice(
 
     As ``render_dispute_notice``, with ``ends_on`` the date from which the
     hold ends on its own when the earlier of the two matches is confirmed
-    (ADR 0034). The other match is never named. Refuses an inactive
+    (ADR 0034). The other match is never named. For a direct match its app
+    can vouch for (#558), the email says so, and never names the app.
+    Refuses an inactive
     Account, a voided match, and a match with no games, with fixed text.
     """
     if not account.is_active:
@@ -470,10 +482,10 @@ def render_notice_digest(
                     "kind": kind,
                     "matches": lines,
                     # The recorded section claims an organizer only when
-                    # one recorded every match in it (#557).
-                    "any_direct": any(
-                        _is_direct(line.match) for line in sections[kind]
-                    ),
+                    # one recorded every match in it (#557). No other
+                    # section asks, so none reads the audit log for it.
+                    "any_direct": kind == "match_recorded"
+                    and any(_is_direct(line.match) for line in sections[kind]),
                 }
             )
     context = {

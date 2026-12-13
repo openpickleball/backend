@@ -11067,7 +11067,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `duplicate_match`: the match repeats one already recorded, or its external ID does. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `duplicate_match`: the match repeats one already recorded, or its external ID does. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied.",
             "x-error-codes": [
               "duplicate_match",
               "conflict"
@@ -11301,7 +11301,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied.",
             "x-error-codes": [
               "conflict"
             ]
@@ -11434,7 +11434,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "description": "Conflict. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
             "x-error-codes": [
               "conflict",
               "duplicate_match"
@@ -11486,7 +11486,7 @@
     },
     "/api/v1/matches/{code}/dispute": {
       "post": {
-        "description": "Dispute a match you played in.\n\nA disputed match stops counting. For a match with an Event, the\nEvent's organizer then settles it, except during the organizer's\ntrial and for a match recorded in it: then only a withdrawal or the\ndispute period ends it. You can withdraw your dispute\n(``/withdraw-dispute``), and for a self-reported match you can\ncorrect it yourself (``/correction``).\n\nDisputing again changes nothing, also after you withdrew your\ndispute. A voided match gets 409: when the Event's organizer voided it\nitself, dispute the void with ``dispute_match_void`` instead. Anyone\nwho did not play in the match gets 404, as for an unknown code.",
+        "description": "Dispute a match you played in.\n\nA disputed match stops counting. For a match with an Event, the\nEvent's organizer then settles it, except during the organizer's\ntrial and for a match recorded in it: then only a withdrawal or the\ndispute period ends it. You can withdraw your dispute\n(``/withdraw-dispute``), and for a self-reported match you can\ncorrect it yourself (``/correction``). A match an app sent directly,\nwith no Event, can also be voided or corrected by that app once its\ntrial period is over; it can never confirm the disputed result, and\na corrected match waits for its players.\n\nDisputing again changes nothing, also after you withdrew your\ndispute. A voided match gets 409: when the Event's organizer voided it\nitself, dispute the void with ``dispute_match_void`` instead. Anyone\nwho did not play in the match gets 404, as for an unknown code.",
         "operationId": "dispute_match",
         "parameters": [
           {
@@ -11558,7 +11558,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied.",
             "x-error-codes": [
               "conflict"
             ]
@@ -11691,7 +11691,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "description": "Conflict. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
             "x-error-codes": [
               "conflict",
               "duplicate_match"
@@ -11825,7 +11825,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied.",
             "x-error-codes": [
               "conflict"
             ]
@@ -11948,7 +11948,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied.",
             "x-error-codes": [
               "conflict"
             ]
@@ -12081,7 +12081,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "description": "Conflict. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
             "x-error-codes": [
               "conflict",
               "duplicate_match"
@@ -12215,7 +12215,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "description": "Conflict. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
             "x-error-codes": [
               "conflict",
               "duplicate_match"
@@ -12339,7 +12339,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied.",
             "x-error-codes": [
               "conflict"
             ]
@@ -12462,7 +12462,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied.",
             "x-error-codes": [
               "conflict"
             ]
@@ -12585,7 +12585,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied.",
             "x-error-codes": [
               "conflict"
             ]
@@ -13459,7 +13459,7 @@
     },
     "/api/v1/me/matches": {
       "get": {
-        "description": "The matches you played in, newest first, filtered by state and format.\n\nWithout show, every match you played in is listed, whatever its\nstatus. Each show value lists the matches whose viewer_state is that\nvalue, so a filter lists exactly the matches with that tag. A match\ncan meet more than one of these, and then its viewer_state is the\nfirst it meets, in this order:\n\n- voided: the match is voided.\n- disputed: the match is disputed.\n- needs-you: you have something to do. The match is pending and\n  nobody on your team has confirmed it yet, or it is held as a\n  possible duplicate and nobody on your team has vouched for it. Only\n  a match with no Event and no Club, or one recorded during its\n  organizer's trial, is ever held for you to vouch for.\n- on-hold: a possible duplicate hold keeps the match from counting,\n  and your team has vouched for it or cannot vouch for it.\n- waiting: the match is pending, your team has confirmed it, and the\n  other team has not yet.\n- confirmed: the match is confirmed.\n\nRepeat show to combine values: a match with any of them is listed.\nEvery value together lists every match you played in, each once.\n\nAdd format to list only your singles or only your doubles matches. It\ntakes one value and combines with show: a match is listed when it has\nthe format and any of the states. Without format, both are listed.\n\ncount is the number of matches listed. An unknown value gets a 422.\nOnly matches you played in are listed. An Account with no player gets\nan empty page.\n\nEach match carries rating_change: the change it made to your rating in\nsingles for a singles match and in overall doubles for every doubles\nmatch (plain, mixed, men's, or women's; overall doubles is the official\nrating, and the mixed, men's, and women's values are category stats),\nexactly the delta your rating\nhistory shows for this match in that format, with the rating's\nprovisional label and the demonstration\nlabel. Every rating is a demonstration rating while the engine is a\ndemonstration package. It is null when the match does not count now\n(pending, disputed, voided, or on hold) and when no live update of\nyour rating names it (not applied yet, or rated only by a replay).",
+        "description": "The matches you played in, newest first, filtered by state and format.\n\nWithout show, every match you played in is listed, whatever its\nstatus. Each show value lists the matches whose viewer_state is that\nvalue, so a filter lists exactly the matches with that tag. A match\ncan meet more than one of these, and then its viewer_state is the\nfirst it meets, in this order:\n\n- voided: the match is voided.\n- disputed: the match is disputed.\n- needs-you: you have something to do. The match is pending and\n  nobody on your team has confirmed it yet, or it is held as a\n  possible duplicate and neither your team nor the app that sent it\n  directly has vouched for it. Only a match with no Event and no\n  Club, one an app sent directly, or one recorded during its\n  organizer's trial, is ever held for you to vouch for.\n- on-hold: a possible duplicate hold keeps the match from counting,\n  and your team, or the app that sent it directly, has vouched for\n  it, or your team cannot vouch for it.\n- waiting: the match is pending, your team has confirmed it, and the\n  other team has not yet.\n- confirmed: the match is confirmed.\n\nRepeat show to combine values: a match with any of them is listed.\nEvery value together lists every match you played in, each once.\n\nAdd format to list only your singles or only your doubles matches. It\ntakes one value and combines with show: a match is listed when it has\nthe format and any of the states. Without format, both are listed.\n\ncount is the number of matches listed. An unknown value gets a 422.\nOnly matches you played in are listed. An Account with no player gets\nan empty page.\n\nEach match carries rating_change: the change it made to your rating in\nsingles for a singles match and in overall doubles for every doubles\nmatch (plain, mixed, men's, or women's; overall doubles is the official\nrating, and the mixed, men's, and women's values are category stats),\nexactly the delta your rating\nhistory shows for this match in that format, with the rating's\nprovisional label and the demonstration\nlabel. Every rating is a demonstration rating while the engine is a\ndemonstration package. It is null when the match does not count now\n(pending, disputed, voided, or on hold) and when no live update of\nyour rating names it (not applied yet, or rated only by a replay).",
         "operationId": "list_my_matches",
         "parameters": [
           {
@@ -17195,7 +17195,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `organizer_trial`: the organizer is in its trial, or the match was recorded during it. Code `change_window_closed`: the Event ended more than 30 days ago, so its matches cannot change. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "description": "Conflict. Code `organizer_trial`: the organizer is in its trial, or the match was recorded during it. Code `change_window_closed`: the Event ended more than 30 days ago, so its matches cannot change. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
             "x-error-codes": [
               "organizer_trial",
               "change_window_closed",
@@ -17331,7 +17331,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `organizer_trial`: the organizer is in its trial, or the match was recorded during it. Code `change_window_closed`: the Event ended more than 30 days ago, so its matches cannot change. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `organizer_trial`: the organizer is in its trial, or the match was recorded during it. Code `change_window_closed`: the Event ended more than 30 days ago, so its matches cannot change. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied.",
             "x-error-codes": [
               "organizer_trial",
               "change_window_closed",
@@ -20318,7 +20318,7 @@
         ]
       },
       "post": {
-        "description": "Submit one match in the open submission format, version 1.\n\nA new match answers 201. Its status is `confirmed`, or `pending` while\nthe Event's Organizer is in its trial period. An application approved\nto submit matches directly may leave out `event` and label the match\nwith `match_type` instead; such a match never names a Club. It is\n`confirmed`, or, while your application is in its trial period,\n`pending` until a player on each team confirms it or an OPEN\nmoderator releases it. After your trial period it is still `pending`\nwhen it repeats a match of yours that its players decide: one that was\nrecorded `pending` for them, or one a player disputed. A match repeats\nit with the same players on the same date, or with the same teams and\nscores at most 30 days apart, also after that match was voided.\n\nWhen your match is\nalready in OPEN as a pending match the players reported themselves,\nwith the same players, date, and scores, your submission\nconfirms that match instead and answers 200 with it as stored: its own\n`external_id` (empty), no Event, and its players' team order. That\nmatch is not your application's submission, so the reads do not list\nit. A submission with no Event confirms no match, and gets the 409 of\nan exact duplicate, while your application is in its trial period,\nwhen it repeats a match as above, or when a player disputed the\nreported match.\n\nThe checks run in this order: the body, then the Event (an unknown\nEvent is a 422 on `body.event`, and nothing else is checked), then\nyour application's authority for that Event (403 before any player,\nClub, or platform player ID is looked up), then the players and the\nClub (422), then the match itself (403, 422, or 409). With no Event,\nthe Event step is skipped, and the authority check is your\napplication's approval to submit directly, with no Club (the same\n403); a platform player ID then finds only a player who linked it\nthrough Log in with OPEN. A repeated `external_id` is a 409 that\nnames the earlier match. A match sent again more than 30 days after\nit was played (UTC) gets 422 `too_old` instead of a 200 or a 409,\nrecorded or not: list your matches by `external_id` to see whether\nit was recorded. The list leaves out a match the players reported\nthemselves that your submission confirmed (the 200).",
+        "description": "Submit one match in the open submission format, version 1.\n\nA new match answers 201. Its status is `confirmed`, or `pending` while\nthe Event's Organizer is in its trial period. An application approved\nto submit matches directly may leave out `event` and label the match\nwith `match_type` instead; such a match never names a Club. It is\n`confirmed`, or, while your application is in its trial period,\n`pending` until a player on each team confirms it or an OPEN\nmoderator releases it. After your trial period it is still `pending`\nwhen it repeats a match of yours that its players decide: one that was\nrecorded `pending` for them, one a player disputed, or a match the\nplayers reported that your submission confirmed and a player then\ndisputed. A match repeats\nit with the same players on the same date, or with the same teams and\nscores at most 30 days apart, also after that match was voided. Only\na player on each team can confirm such a match: a moderator releases\nonly matches recorded during your trial period.\n\nWhen your match is\nalready in OPEN as a pending match the players reported themselves,\nwith the same players, date, and scores, your submission\nconfirms that match instead and answers 200 with it as stored: its own\n`external_id` (empty), no Event, and its players' team order. That\nmatch is not your application's submission, so the reads do not list\nit. A submission with no Event confirms no match, and gets the 409 of\nan exact duplicate, while your application is in its trial period,\nwhen it repeats a match as above, or when a player disputed the\nreported match.\n\nThe checks run in this order: the body, then the Event (an unknown\nEvent is a 422 on `body.event`, and nothing else is checked), then\nyour application's authority for that Event (403 before any player,\nClub, or platform player ID is looked up), then the players and the\nClub (422), then the match itself (403, 422, or 409). With no Event,\nthe Event step is skipped, and the authority check is your\napplication's approval to submit directly, with no Club (the same\n403); a platform player ID then finds only a player who linked it\nthrough Log in with OPEN. A repeated `external_id` is a 409 that\nnames the earlier match. A match sent again more than 30 days after\nit was played (UTC) gets 422 `too_old` instead of a 200 or a 409,\nrecorded or not: list your matches by `external_id` to see whether\nit was recorded. The list leaves out a match the players reported\nthemselves that your submission confirmed (the 200).",
         "operationId": "submit_partner_match",
         "parameters": [],
         "requestBody": {
@@ -20656,7 +20656,7 @@
     },
     "/api/v1/partner/matches/{code}": {
       "delete": {
-        "description": "Void a match your application submitted. Answers 204.\n\nThe match stays in OPEN as voided, and a read of its code shows that;\nit no longer counts. The body is optional. A disputed match is voided\nonly with a `reason` in a JSON body (`{\"reason\": \"...\"}`), which is\nkept in the match's audit log and cannot be erased, so do not name a\nplayer in it. While the Event's Organizer is in its trial period, or\nfor a match recorded during it, a disputed match gets 409: the players\nsettle it. While your application is in its trial period, every match\nwith no Event gets 409, whatever its status. Any other\nmatch takes no reason (422). A voided match gets 409. Voiding a match\nits players decide and sending it again does not confirm it: the new\none is `pending` (see `submit_partner_match`). Another\napplication's match, a match for an Event whose Organizer no longer\nowns or grants your application, or is no longer verified, a match\nwith no Event after your approval to submit directly ends, and an\nunknown code all get the same 404.",
+        "description": "Void a match your application submitted. Answers 204.\n\nThe match stays in OPEN as voided, and a read of its code shows that;\nit no longer counts. The body is optional. A disputed match is voided\nonly with a `reason` in a JSON body (`{\"reason\": \"...\"}`), which is\nkept in the match's audit log and cannot be erased, so do not name a\nplayer in it. While the Event's Organizer is in its trial period, or\nfor a match recorded during it, a disputed match gets 409: the players\nsettle it. While your application is in its trial period, every match\nwith no Event gets 409, whatever its status. Any other\nmatch takes no reason (422). A voided match gets 409. Voiding a match\nits players decide and sending it again does not confirm it: the new\none is `pending` until a player on each team confirms it (see\n`submit_partner_match`). Another\napplication's match, a match for an Event whose Organizer no longer\nowns or grants your application, or is no longer verified, a match\nwith no Event after your approval to submit directly ends, and an\nunknown code all get the same 404.",
         "operationId": "void_partner_match",
         "parameters": [
           {
@@ -20754,7 +20754,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied.",
             "x-error-codes": [
               "conflict"
             ]
@@ -20925,7 +20925,7 @@
         ]
       },
       "patch": {
-        "description": "Correct a match your application submitted.\n\nOPEN never edits a match in place. The match is voided and a\ncorrection is recorded with a new OPEN Code, which this answers with.\nThe old match then names it as its `correction`. The correction keeps\nthe match's `external_id`, Event, and Club, and, for a match with no\nEvent, its `match_type`. The correction of a match with no Event is\n`pending` when the old match was, when the old match was disputed or\nrecorded for its players to decide, or when the corrected match\nrepeats one its players decide (see `submit_partner_match`), and\n`confirmed` otherwise. Give the date,\nformat, and games whole. A team left out keeps the match's players on that\nteam, including a player OPEN no longer shares with you (shown with a\nnull `code`). A location, scoring type, game target, or label left out\nkeeps the match's value, and a missing best-of is inferred from the\ngames. The correction is checked like a new submission: invalid scores\nget 422, and a correction that repeats another match gets 409.\n\nA disputed match is corrected only with a `reason`, which is kept in\nthe match's audit log and cannot be erased, so do not name a player in\nit. The correction of a disputed match is confirmed for a match with an\nEvent, and waits for the players for one with no Event. While the\nEvent's Organizer is in its\ntrial period, or for a match recorded during it, a disputed match gets\n409: the players settle it. Any other match takes no reason (422). A\nvoided match gets 409. While your application is in its trial period,\nevery match with no Event gets 409, whatever its status: its players\nconfirm or dispute it. Another application's match, a match for an\nEvent whose Organizer no longer owns or grants your application, or\nis no longer verified, a match with no Event after your approval to\nsubmit directly ends, and an unknown code all get the same 404. So\ndoes a correction of a match whose Club, or whose Event's Club, has\nsince removed its grant to the Organizer.",
+        "description": "Correct a match your application submitted.\n\nOPEN never edits a match in place. The match is voided and a\ncorrection is recorded with a new OPEN Code, which this answers with.\nThe old match then names it as its `correction`. The correction keeps\nthe match's `external_id`, Event, and Club, and, for a match with no\nEvent, its `match_type`. The correction of a match with no Event is\n`pending` when the old match was, when the old match was disputed or\nrecorded for its players to decide, or when the corrected match\nrepeats one its players decide (see `submit_partner_match`), and\n`confirmed` otherwise. A `pending` correction of a match with no Event\ncounts only once a player on each team confirms it. Give the date,\nformat, and games whole. A team left out keeps the match's players on that\nteam, including a player OPEN no longer shares with you (shown with a\nnull `code`). A location, scoring type, game target, or label left out\nkeeps the match's value, and a missing best-of is inferred from the\ngames. The correction is checked like a new submission: invalid scores\nget 422, and a correction that repeats another match gets 409.\n\nA disputed match is corrected only with a `reason`, which is kept in\nthe match's audit log and cannot be erased, so do not name a player in\nit. The correction of a disputed match is confirmed for a match with an\nEvent, and waits for the players for one with no Event. While the\nEvent's Organizer is in its\ntrial period, or for a match recorded during it, a disputed match gets\n409: the players settle it. Any other match takes no reason (422). A\nvoided match gets 409. While your application is in its trial period,\nevery match with no Event gets 409, whatever its status: its players\nconfirm or dispute it. Another application's match, a match for an\nEvent whose Organizer no longer owns or grants your application, or\nis no longer verified, a match with no Event after your approval to\nsubmit directly ends, and an unknown code all get the same 404. So\ndoes a correction of a match whose Club, or whose Event's Club, has\nsince removed its grant to the Organizer.",
         "operationId": "update_partner_match",
         "parameters": [
           {
@@ -21023,7 +21023,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
+            "description": "Conflict. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied. Code `duplicate_match`: the match repeats one already recorded, or its external ID does.",
             "x-error-codes": [
               "conflict",
               "duplicate_match"
@@ -21162,7 +21162,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `conflict`: the match's status does not allow this change. It never says which status.",
+            "description": "Conflict. Code `conflict`: the match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied.",
             "x-error-codes": [
               "conflict"
             ]
