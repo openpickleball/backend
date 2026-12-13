@@ -9167,7 +9167,7 @@
             "uniqueItems": true
           },
           "url": {
-            "description": "A public https URL on port 443, with no user name or password, whose name resolves to public addresses only.",
+            "description": "A public https URL on port 443, with no user name, password, or #fragment, whose name resolves to public addresses only.",
             "examples": [
               "https://hooks.example.com/open"
             ],
@@ -9304,7 +9304,7 @@
             "title": "Previous Secret Expires At"
           },
           "secret": {
-            "description": "The signing secret, shown once.",
+            "description": "The signing secret, shown once: `whsec_` and standard base64.",
             "title": "Secret",
             "type": "string"
           },
@@ -9351,7 +9351,7 @@
             "uniqueItems": true
           },
           "url": {
-            "description": "A public https URL on port 443, with no user name or password, whose name resolves to public addresses only.",
+            "description": "A public https URL on port 443, with no user name, password, or #fragment, whose name resolves to public addresses only.",
             "examples": [
               "https://hooks.example.com/open"
             ],
@@ -21771,7 +21771,7 @@
         ]
       },
       "post": {
-        "description": "Register a URL for events.\n\nOPEN does not send events yet: you can register now, and nothing\narrives until a later release.\n\nThe URL must be https on port 443, with no user name or password, and\nits name must resolve to public addresses only. Any other URL is a 422\nwith code `webhook_url`, which never says why. The answer holds the\nsigning `secret`, once: store it now, since OPEN never shows it again.\nIf you lose the answer, find the endpoint in the list and rotate its\nsecret. 409 when your application already has as many endpoints as it\nmay keep (5 by default); one that is turned off counts too.",
+        "description": "Register a URL for events.\n\nOPEN does not send events yet: you can register now, and nothing\narrives until a later release.\n\nThe URL must be https on port 443, with no user name, password, or\n`#fragment`, and its name must resolve to public addresses only. Any\nother URL is a 422 with code `webhook_url`, which never says why. The answer holds the\nsigning `secret`, once: store it now, since OPEN never shows it again.\nIf you lose the answer, find the endpoint in the list and rotate its\nsecret. 409 when your application already has as many endpoints as it\nmay keep (5 by default); one that is turned off counts too.\n\nOPEN looks the URL's name up, so creates and URL changes that need a\nlookup share a lower limit of their own (5 a minute and 50 a day by\ndefault). Past it the answer is a 429 with a `Retry-After` header.",
         "operationId": "create_webhook_endpoint",
         "parameters": [],
         "requestBody": {
@@ -21889,7 +21889,7 @@
     },
     "/api/v1/partner/webhooks/{code}": {
       "delete": {
-        "description": "Delete an endpoint with its URL and signing secrets.\n\nTo stop events for a while, set `active` to false instead. Another\napplication's endpoint and an unknown code get the same 404.",
+        "description": "Delete an endpoint with its URL and signing secrets.\n\nThis cannot be undone. To turn an endpoint off and keep it, set\n`active` to false instead. OPEN does not send events yet, on or off.\nAnother\napplication's endpoint and an unknown code get the same 404.",
         "operationId": "delete_webhook_endpoint",
         "parameters": [
           {
@@ -22128,7 +22128,7 @@
         ]
       },
       "patch": {
-        "description": "Change an endpoint's URL, its events, or whether it is on.\n\nSend only what changes. `events` replaces the whole list. A new `url`\nis checked as at registration, and keeps the signing secret: rotate\nthe secret too if the old receiver should not have it. Another\napplication's endpoint and an unknown code get the same 404.",
+        "description": "Change an endpoint's URL, its events, or whether it is on.\n\nSend only what changes. `events` replaces the whole list. A new `url`\nis checked and limited as at registration, and keeps the signing\nsecret: rotate\nthe secret too if the old receiver should not have it. Another\napplication's endpoint and an unknown code get the same 404.",
         "operationId": "update_webhook_endpoint",
         "parameters": [
           {

@@ -248,6 +248,8 @@ REFUSED_URLS = [
     "https://hooks.example.com/\x00",
     "https://hooks.example.com/a\r\nX-Made-Up: 1",
     " https://hooks.example.com/open",
+    "https://hooks.example.com/open#part",
+    "https://hooks.example.com/open#",
     "https://[hooks.example.com/open",
     "https://hooks.example.com:port/open",
     "not a url",
@@ -409,6 +411,94 @@ def test_past_the_limit_is_a_409_with_its_own_code(
     # A delete makes room.
     _call(token, "DELETE", f"/{endpoint.public_code}")
     assert _call(token, "POST", "", BODY).status_code == 201
+
+
+# The lookups: few, and only for who may make them
+
+
+def _refused(response: "Response") -> bool:
+    if response.status_code != 429:
+        return False
+    assert response.json()["code"] == "throttled"
+    assert int(response["Retry-After"]) >= 1
+    return True
+
+
+def _other_url(number: int) -> dict[str, str]:
+    return {"url": f"https://other.example.com/{number}"}
+
+
+@override_settings(WEBHOOK_ENDPOINTS_PER_APPLICATION=1)
+def test_an_application_at_its_limit_resolves_and_counts_nothing(
+    endpoint: WebhookEndpoint, token: str, webhook_resolver: FakeResolver
+) -> None:
+    for _ in range(7):
+        assert _call(token, "POST", "", BODY).status_code == 409
+
+    assert webhook_resolver.checked == []
+
+
+@override_settings(API_WEBHOOK_URL_CHECK_THROTTLE_PER_MINUTE=2)
+def test_creates_and_url_changes_share_one_budget_of_lookups(
+    endpoint: WebhookEndpoint, token: str, webhook_resolver: FakeResolver
+) -> None:
+    path = f"/{endpoint.public_code}"
+
+    assert _call(token, "POST", "", BODY).status_code == 201
+    assert _call(token, "PATCH", path, _other_url(1)).status_code == 200
+    assert _refused(_call(token, "POST", "", BODY))
+    assert _refused(_call(token, "PATCH", path, _other_url(2)))
+
+    assert len(webhook_resolver.checked) == 2
+    assert WebhookEndpoint.objects.count() == 2
+    # Nothing else is limited by it.
+    assert (
+        _call(token, "PATCH", path, {**_other_url(1), "active": False}).status_code
+        == 200
+    )
+    assert _call(token, "POST", f"{path}/rotate-secret").status_code == 200
+    # Another application has its own budget.
+    other = access_token(approved_application())
+    assert _call(other, "POST", "", BODY).status_code == 201
+
+
+@override_settings(API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY=1)
+def test_the_day_limits_lookups_too(token: str) -> None:
+    assert _call(token, "POST", "", BODY).status_code == 201
+    assert _refused(_call(token, "POST", "", BODY))
+
+
+@override_settings(API_WEBHOOK_URL_CHECK_THROTTLE_PER_MINUTE=1)
+def test_a_refused_name_counts(token: str, webhook_resolver: FakeResolver) -> None:
+    webhook_resolver.refused_hosts["hooks.example.com"] = RefusalReason.DNS
+
+    assert _call(token, "POST", "", BODY).status_code == 422
+    assert _refused(_call(token, "POST", "", BODY))
+
+
+@override_settings(API_WEBHOOK_URL_CHECK_THROTTLE_PER_MINUTE=1)
+def test_a_request_that_resolves_nothing_is_not_counted(
+    endpoint: WebhookEndpoint, token: str
+) -> None:
+    other = approved_application()
+    theirs = WebhookEndpointFactory.create(application=other)
+    for code in (theirs.public_code, generate(CodeType.WEBHOOK_ENDPOINT), "nope"):
+        assert _call(token, "PATCH", f"/{code}", _other_url(1)).status_code == 404
+    for url in (
+        "http://a.example.com/",
+        "https://10.0.0.8/",
+        "https://a.example.com/#b",
+    ):
+        assert _call(token, "POST", "", {**BODY, "url": url}).status_code == 422
+    # An address needs no lookup.
+    literal = {"url": "https://93.184.215.14/"}
+    assert _call(token, "PATCH", f"/{endpoint.public_code}", literal).status_code == 200
+
+    assert _call(token, "POST", "", BODY).status_code == 201
+    # Once the budget is used, a code the caller does not own is still a 404.
+    assert _refused(_call(token, "POST", "", BODY))
+    path = f"/{theirs.public_code}"
+    assert _call(token, "PATCH", path, _other_url(2)).status_code == 404
 
 
 # Secrets and URLs stay where they belong

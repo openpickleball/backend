@@ -11,11 +11,13 @@ from django.db import connection, transaction
 from django.test import override_settings
 from django.utils import timezone
 
+from apps.outbound_http.client import Destination, validate_url
 from apps.partners.models import PartnerApplication
 from apps.partners.tests.factories import approved_application
 from apps.webhooks import services
 from apps.webhooks.models import WebhookEndpoint, WebhookEvent
 from apps.webhooks.tests.factories import URL, WebhookEndpointFactory
+from apps.webhooks.tests.resolver import uncounted
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -66,7 +68,10 @@ def _while_held(
 
 def _create(application: PartnerApplication) -> None:
     services.create_endpoint(
-        application, url=URL, events=[WebhookEvent.MATCH_CONFIRMED]
+        application,
+        url=URL,
+        events=[WebhookEvent.MATCH_CONFIRMED],
+        before_lookup=uncounted,
     )
 
 
@@ -112,6 +117,85 @@ def test_a_rotation_that_races_a_delete_finds_nothing() -> None:
     )
 
     assert not WebhookEndpoint.objects.exists()
+
+
+def _on_another_connection(action: Callable[[], None]) -> None:
+    """Run ``action`` to its commit on a second connection."""
+    errors: list[BaseException] = []
+
+    def other() -> None:
+        try:
+            action()
+        except BaseException as error:
+            errors.append(error)
+        finally:
+            connection.close()
+
+    thread = threading.Thread(target=other)
+    thread.start()
+    thread.join(timeout=10)
+    # An update that held a lock during its check would block the action.
+    assert not thread.is_alive()
+    assert errors == []
+
+
+def _update_while(
+    endpoint: WebhookEndpoint,
+    action: Callable[[], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Update the URL, with ``action`` committed during the URL check,
+    between the update's two passes."""
+    checked: list[str] = []
+
+    def check(url: str) -> Destination:
+        checked.append(url)
+        _on_another_connection(action)
+        return validate_url(url)
+
+    monkeypatch.setattr(services, "_public_destination", check)
+    try:
+        services.update_endpoint(
+            endpoint.application,
+            endpoint.public_code,
+            url="https://other.example.com/hook",
+            active=False,
+            before_lookup=uncounted,
+        )
+    finally:
+        assert len(checked) == 1
+
+
+def test_an_update_whose_endpoint_is_deleted_during_the_check_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    endpoint = WebhookEndpointFactory.create()
+
+    def delete() -> None:
+        services.delete_endpoint(endpoint.application, endpoint.public_code)
+
+    with pytest.raises(services.NotFound):
+        _update_while(endpoint, delete, monkeypatch)
+
+    assert not WebhookEndpoint.objects.exists()
+
+
+def test_an_update_whose_application_is_suspended_during_the_check_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    endpoint = WebhookEndpointFactory.create()
+
+    def suspend() -> None:
+        PartnerApplication.objects.filter(pk=endpoint.application_id).update(
+            suspended_at=timezone.now()
+        )
+
+    with pytest.raises(services.ApplicationNotApproved):
+        _update_while(endpoint, suspend, monkeypatch)
+
+    stored = WebhookEndpoint.objects.get()
+    assert stored.url == URL
+    assert stored.is_active
 
 
 def test_a_change_waits_for_a_suspension_and_is_refused() -> None:

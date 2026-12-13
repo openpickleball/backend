@@ -185,7 +185,8 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "throttled",
         429,
         "Your application sent more requests than its limit for a minute or "
-        "a day. Every token of the application shares one budget.",
+        "a day. Every token of the application shares one budget. Webhook "
+        "URL checks have a lower limit of their own.",
         Retry.AFTER_WAIT,
         "Wait the number of seconds in the `Retry-After` header, then send "
         "the request again. Slow down or batch your requests.",
@@ -491,9 +492,11 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "webhook_url",
         422,
         "The webhook URL may not be used. It must be https on port 443, at "
-        "most 2048 characters, with no user name or password, and its name "
-        "must resolve to public addresses only. It never says which rule "
-        "refused it.",
+        "most 2048 characters, with no user name, password, `#fragment`, "
+        "space, or backslash, with an ordinary host name, and with "
+        "everything in the path and query but plain ASCII percent-encoded. "
+        "Its name must resolve to public addresses only. The answer never "
+        "says which rule refused it.",
         Retry.AFTER_FIX,
         "Check each of these rules. If the name is new, check that public "
         "DNS answers it, then send the request again.",

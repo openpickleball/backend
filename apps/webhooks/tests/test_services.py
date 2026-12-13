@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import pytest
 from django.contrib.contenttypes.models import ContentType
+from django.db import DatabaseError
 from django.test import override_settings
 from django.utils import timezone
 
@@ -19,7 +20,7 @@ from apps.public_ids.codes import CodeType, generate
 from apps.webhooks import services
 from apps.webhooks.models import WebhookEndpoint, WebhookEvent
 from apps.webhooks.tests.factories import URL, URL_MARKER, WebhookEndpointFactory
-from apps.webhooks.tests.resolver import FakeResolver
+from apps.webhooks.tests.resolver import FakeResolver, uncounted
 
 pytestmark = pytest.mark.django_db
 
@@ -36,7 +37,10 @@ def _events() -> list[AuditEvent]:
 
 def _create(application: PartnerApplication) -> services.IssuedSecret:
     return services.create_endpoint(
-        application, url=URL, events=[WebhookEvent.MATCH_CONFIRMED]
+        application,
+        url=URL,
+        events=[WebhookEvent.MATCH_CONFIRMED],
+        before_lookup=uncounted,
     )
 
 
@@ -50,6 +54,7 @@ def test_create_stores_the_endpoint_and_returns_its_secret() -> None:
         application,
         url=URL,
         events=[WebhookEvent.MATCH_DELETED, WebhookEvent.RATING_UPDATED],
+        before_lookup=uncounted,
     )
 
     stored = WebhookEndpoint.objects.get()
@@ -143,7 +148,9 @@ def _change(change: str, application: PartnerApplication, code: str) -> None:
         case "create":
             _create(application)
         case "update":
-            services.update_endpoint(application, code, url=OTHER_URL, active=False)
+            services.update_endpoint(
+                application, code, url=OTHER_URL, active=False, before_lookup=uncounted
+            )
         case "delete":
             services.delete_endpoint(application, code)
         case _:
@@ -169,6 +176,7 @@ def test_update_changes_what_is_given_and_records_it() -> None:
         url=OTHER_URL,
         events=[WebhookEvent.MATCH_UPDATED, WebhookEvent.MATCH_CONFIRMED],
         active=False,
+        before_lookup=uncounted,
     )
 
     stored = WebhookEndpoint.objects.get()
@@ -190,7 +198,9 @@ def test_update_changes_what_is_given_and_records_it() -> None:
 def test_turning_an_endpoint_on_again_clears_disabled_at() -> None:
     endpoint = WebhookEndpointFactory.create(disabled_at=timezone.now())
 
-    services.update_endpoint(endpoint.application, endpoint.public_code, active=True)
+    services.update_endpoint(
+        endpoint.application, endpoint.public_code, active=True, before_lookup=uncounted
+    )
 
     assert WebhookEndpoint.objects.get().disabled_at is None
 
@@ -207,6 +217,7 @@ def test_an_update_that_changes_nothing_records_and_resolves_nothing(
         url=URL,
         events=[WebhookEvent.MATCH_CONFIRMED],
         active=False,
+        before_lookup=uncounted,
     )
 
     assert WebhookEndpoint.objects.get().disabled_at == disabled_at
@@ -222,7 +233,11 @@ def test_update_checks_a_new_url_and_keeps_the_old_one_when_refused(
 
     with pytest.raises(services.InvalidURL):
         services.update_endpoint(
-            endpoint.application, endpoint.public_code, url=OTHER_URL, active=False
+            endpoint.application,
+            endpoint.public_code,
+            url=OTHER_URL,
+            active=False,
+            before_lookup=uncounted,
         )
 
     stored = WebhookEndpoint.objects.get()
@@ -236,11 +251,35 @@ def test_a_url_is_never_resolved_inside_a_service_transaction(
 ) -> None:
     issued = _create(approved_application())
     services.update_endpoint(
-        issued.endpoint.application, issued.endpoint.public_code, url=OTHER_URL
+        issued.endpoint.application,
+        issued.endpoint.public_code,
+        url=OTHER_URL,
+        before_lookup=uncounted,
     )
 
     # The test's own transaction, and no savepoint of the service's.
     assert webhook_resolver.depths == [0, 0]
+
+
+# A change and its Audit Event are written together
+
+
+@pytest.mark.parametrize("change", ["create", "update", "delete", "rotate"])
+def test_a_change_rolls_back_when_its_event_cannot_be_written(
+    change: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    endpoint = WebhookEndpointFactory.create()
+
+    def fail(**kwargs: object) -> None:
+        raise DatabaseError("made up")
+
+    monkeypatch.setattr(services, "record_event", fail)
+
+    with pytest.raises(DatabaseError, match="made up"):
+        _change(change, endpoint.application, endpoint.public_code)
+
+    _assert_unchanged(endpoint)
+    assert WebhookEndpoint.objects.get().url == URL
 
 
 # Another application's endpoint

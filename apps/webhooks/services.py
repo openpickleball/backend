@@ -10,7 +10,8 @@ one are the same ``NotFound``.
 
 - ``create_endpoint``: a new endpoint and its signing secret, which only
   this result and a rotation's hold. ``LimitReached`` at
-  ``WEBHOOK_ENDPOINTS_PER_APPLICATION``.
+  ``WEBHOOK_ENDPOINTS_PER_APPLICATION``, read before the URL check, so a
+  full application resolves nothing, and again under the lock.
 - ``update_endpoint``: any of the URL, the events, and the active flag.
 - ``delete_endpoint``: removes the row and its secrets.
 - ``rotate_secret``: a new signing secret. The old one stays valid for
@@ -21,10 +22,13 @@ one are the same ``NotFound``.
 URL check: ``_public_destination`` (the outbound client's registration
 check, ADR 0065) resolves the name, so it runs outside any transaction,
 never while a lock is held, and for an update only after the endpoint was
-found and only when the URL changes. Every refusal is one ``InvalidURL``
-with fixed text: never the reason, the host, or an address, so the API
-does not help map a network. The check is never trusted later: a delivery
-resolves and checks again.
+found and only when the URL changes. A slow lookup holds a web worker, so
+``create_endpoint`` and ``update_endpoint`` take ``before_lookup``, called
+just before a name is resolved and never otherwise: the API counts its
+throttle there and raises to stop the request. Every refusal is one
+``InvalidURL`` with fixed text: never the reason, the host, or an address,
+so the API does not help map a network. The check is never trusted later:
+a delivery resolves and checks again.
 
 Locks: the application ``FOR NO KEY UPDATE``, then the endpoint ``FOR
 UPDATE``. Approval, suspension, and revocation take the application
@@ -39,7 +43,7 @@ on, whether the URL changed, and when the old secret ends. Never the URL
 or a secret. An update that changes nothing records none.
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final
@@ -56,6 +60,7 @@ from apps.outbound_http.client import (
     Destination,
     OutboundHTTPError,
     validate_destination,
+    validate_url,
 )
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import Scope, scopes_for
@@ -64,7 +69,7 @@ from config.conflicts import ConflictCode
 
 # Fixed texts, never a submitted value.
 INVALID_URL_MESSAGE: Final = (
-    "Give a public https URL on port 443, with no user name or password."
+    "Give a public https URL on port 443, with no user name, password, or #fragment."
 )
 LIMIT_MESSAGE: Final = "Your application has as many webhook endpoints as it may keep."
 
@@ -113,11 +118,23 @@ def _public_destination(url: str) -> Destination:
     return validate_destination(url)
 
 
-def _check_url(url: str) -> None:
+def _check_url(url: str, before_lookup: Callable[[], None]) -> None:
     """``InvalidURL`` unless OPEN may send to ``url``. Resolves its name,
-    so never call it inside a transaction."""
-    if len(url) > URL_MAX_LENGTH:
+    so never call it inside a transaction.
+
+    The syntax comes first, so ``before_lookup`` runs only when a name is
+    about to be resolved: not for a URL refused as written, nor for an IP
+    address. A ``#fragment`` is refused here, not in the shared client:
+    no request ever carries one, so an endpoint with one is a mistake.
+    """
+    if len(url) > URL_MAX_LENGTH or "#" in url:
         raise InvalidURL
+    try:
+        needs_lookup = validate_url(url).ip_literal is None
+    except (OutboundHTTPError, ValueError):
+        raise InvalidURL from None
+    if needs_lookup:
+        before_lookup()
     try:
         _public_destination(url)
     except (OutboundHTTPError, ValueError):
@@ -140,15 +157,20 @@ def get_endpoint(application: PartnerApplication, code: str) -> WebhookEndpoint:
 
 
 def create_endpoint(
-    application: PartnerApplication, *, url: str, events: Iterable[WebhookEvent]
+    application: PartnerApplication,
+    *,
+    url: str,
+    events: Iterable[WebhookEvent],
+    before_lookup: Callable[[], None],
 ) -> IssuedSecret:
     """Register ``url`` for ``events``. See the module docstring."""
-    _check_url(url)
+    _refuse_past_limit(application)
+    _check_url(url, before_lookup)
     secret = generate_secret()
     with transaction.atomic():
         locked = _lock_application(application)
-        if own_endpoints(locked).count() >= settings.WEBHOOK_ENDPOINTS_PER_APPLICATION:
-            raise LimitReached
+        # Again, now that no other create can run.
+        _refuse_past_limit(locked)
         endpoint = WebhookEndpoint.objects.create(
             application=locked, url=url, events=_in_order(events), secret=secret
         )
@@ -168,6 +190,7 @@ def update_endpoint(
     url: str | None = None,
     events: Iterable[WebhookEvent] | None = None,
     active: bool | None = None,
+    before_lookup: Callable[[], None],
 ) -> WebhookEndpoint:
     """Change what is given (None keeps it) and return the endpoint.
 
@@ -180,7 +203,7 @@ def update_endpoint(
     endpoint = _write_update(application, code, url, wanted, active, url_checked=False)
     if endpoint is None:
         assert url is not None
-        _check_url(url)
+        _check_url(url, before_lookup)
         endpoint = _write_update(
             application, code, url, wanted, active, url_checked=True
         )
@@ -289,6 +312,14 @@ def signing_secrets(
     ):
         return (endpoint.secret,)
     return (endpoint.secret, endpoint.previous_secret)
+
+
+def _refuse_past_limit(application: PartnerApplication) -> None:
+    """``LimitReached`` when the application keeps as many as it may. One
+    that is off counts."""
+    limit = settings.WEBHOOK_ENDPOINTS_PER_APPLICATION
+    if own_endpoints(application).count() >= limit:
+        raise LimitReached
 
 
 def _lock_application(application: PartnerApplication) -> PartnerApplication:

@@ -1747,6 +1747,16 @@ API_CLUB_INVITE_THROTTLE_PER_DAY = _rate("API_CLUB_INVITE_THROTTLE_PER_DAY", 20)
 API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR = _rate(
     "API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR", 5
 )
+# Webhook URL checks per Partner Application per minute and per day (#84):
+# a create or a URL change that is about to resolve a name, counted after
+# the ownership check and apart from the partner throttle, since a slow
+# name lookup holds a web worker.
+API_WEBHOOK_URL_CHECK_THROTTLE_PER_MINUTE = _rate(
+    "API_WEBHOOK_URL_CHECK_THROTTLE_PER_MINUTE", 5
+)
+API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY = _rate(
+    "API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY", 50
+)
 # Player rankings (#259, ADR 0074): requests per Account to the ranking
 # operation, its own throttle in place of the Account throttle; the
 # largest page; how deep any ranking goes (offset plus limit); and the

@@ -62,8 +62,8 @@ _URL_SCHEMA: Final[dict[str, Any]] = {
     "maxLength": URL_MAX_LENGTH,
     "examples": ["https://hooks.example.com/open"],
     "description": (
-        "A public https URL on port 443, with no user name or password, "
-        "whose name resolves to public addresses only."
+        "A public https URL on port 443, with no user name, password, or "
+        "#fragment, whose name resolves to public addresses only."
     ),
 }
 _EVENTS_SCHEMA: Final[dict[str, Any]] = {
@@ -132,7 +132,10 @@ class WebhookEndpointSecretOut(WebhookEndpointOut):
     """An endpoint with its new signing secret, shown only here, once.
     Store it now: OPEN never shows it again."""
 
-    secret: str = Field(repr=False, description="The signing secret, shown once.")
+    secret: str = Field(
+        repr=False,
+        description="The signing secret, shown once: `whsec_` and standard base64.",
+    )
 
 
 def endpoint_out(endpoint: WebhookEndpoint) -> WebhookEndpointOut:

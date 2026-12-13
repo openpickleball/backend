@@ -16,6 +16,10 @@ from apps.outbound_http import client
 from apps.outbound_http.client import Destination, DestinationRefused, RefusalReason
 
 
+def uncounted() -> None:
+    """A ``before_lookup`` for a test of the service, with no throttle."""
+
+
 @dataclass
 class FakeResolver:
     """Made-up name lookups, answering what a test sets."""
