@@ -940,6 +940,16 @@
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
           },
+          "can_dispute": {
+            "description": "Whether you can dispute this match now (dispute_match). False when you did not play in it, when it is voided, and when you disputed it before: each player can dispute a match once, and a dispute you withdrew or the organizer settled counts. It does not cover disputing an organizer's void: for that, read void_dispute.",
+            "title": "Can Dispute",
+            "type": "boolean"
+          },
+          "can_withdraw_dispute": {
+            "description": "Whether you have an open dispute of this match that you can withdraw now (withdraw_match_dispute). False when you did not play in it, when you have not disputed it, and when your dispute was withdrawn or settled, even while another player's dispute is open.",
+            "title": "Can Withdraw Dispute",
+            "type": "boolean"
+          },
           "club": {
             "anyOf": [
               {
@@ -1110,6 +1120,8 @@
           "created_at",
           "viewer_state",
           "void_dispute",
+          "can_dispute",
+          "can_withdraw_dispute",
           "results_file"
         ],
         "title": "EventMatchOut",
@@ -1556,6 +1568,16 @@
             "title": "Bracket Label",
             "type": "string"
           },
+          "can_dispute": {
+            "description": "Whether you can dispute this match now (dispute_match). False when you did not play in it, when it is voided, and when you disputed it before: each player can dispute a match once, and a dispute you withdrew or the organizer settled counts. It does not cover disputing an organizer's void: for that, read void_dispute.",
+            "title": "Can Dispute",
+            "type": "boolean"
+          },
+          "can_withdraw_dispute": {
+            "description": "Whether you have an open dispute of this match that you can withdraw now (withdraw_match_dispute). False when you did not play in it, when you have not disputed it, and when your dispute was withdrawn or settled, even while another player's dispute is open.",
+            "title": "Can Withdraw Dispute",
+            "type": "boolean"
+          },
           "club": {
             "anyOf": [
               {
@@ -1762,6 +1784,8 @@
           "created_at",
           "viewer_state",
           "void_dispute",
+          "can_dispute",
+          "can_withdraw_dispute",
           "match_type",
           "location",
           "played_at",
@@ -3999,6 +4023,16 @@
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
           },
+          "can_dispute": {
+            "description": "Whether you can dispute this match now (dispute_match). False when you did not play in it, when it is voided, and when you disputed it before: each player can dispute a match once, and a dispute you withdrew or the organizer settled counts. It does not cover disputing an organizer's void: for that, read void_dispute.",
+            "title": "Can Dispute",
+            "type": "boolean"
+          },
+          "can_withdraw_dispute": {
+            "description": "Whether you have an open dispute of this match that you can withdraw now (withdraw_match_dispute). False when you did not play in it, when you have not disputed it, and when your dispute was withdrawn or settled, even while another player's dispute is open.",
+            "title": "Can Withdraw Dispute",
+            "type": "boolean"
+          },
           "club": {
             "anyOf": [
               {
@@ -4157,7 +4191,9 @@
           "sent_by_app",
           "created_at",
           "viewer_state",
-          "void_dispute"
+          "void_dispute",
+          "can_dispute",
+          "can_withdraw_dispute"
         ],
         "title": "MatchOut",
         "type": "object"
@@ -4418,6 +4454,16 @@
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
           },
+          "can_dispute": {
+            "description": "Whether you can dispute this match now (dispute_match). False when you did not play in it, when it is voided, and when you disputed it before: each player can dispute a match once, and a dispute you withdrew or the organizer settled counts. It does not cover disputing an organizer's void: for that, read void_dispute.",
+            "title": "Can Dispute",
+            "type": "boolean"
+          },
+          "can_withdraw_dispute": {
+            "description": "Whether you have an open dispute of this match that you can withdraw now (withdraw_match_dispute). False when you did not play in it, when you have not disputed it, and when your dispute was withdrawn or settled, even while another player's dispute is open.",
+            "title": "Can Withdraw Dispute",
+            "type": "boolean"
+          },
           "club": {
             "anyOf": [
               {
@@ -4588,6 +4634,8 @@
           "created_at",
           "viewer_state",
           "void_dispute",
+          "can_dispute",
+          "can_withdraw_dispute",
           "rating_change"
         ],
         "title": "MyMatchOut",

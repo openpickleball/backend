@@ -147,6 +147,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import connection, models, transaction
 from django.db.models import (
+    BigIntegerField,
     BooleanField,
     Case,
     CharField,
@@ -483,8 +484,10 @@ def dispute_match(match: Match, *, actor: Actor) -> Match:
         # A participant disputes a match once. A repeat, even after the
         # Event's Organizer resolved the dispute as confirmed, changes
         # nothing.
-        added = _record_decision(locked, player, ConfirmationDecision.DISPUTE)
-        if not added or locked.status == MatchStatus.DISPUTED:
+        if not can_dispute(locked.status, player.pk, _confirmations(locked)):
+            return locked
+        _record_decision(locked, player, ConfirmationDecision.DISPUTE)
+        if locked.status == MatchStatus.DISPUTED:
             return locked
         was_counting = locked.is_counted()
         before = _set_status(locked, MatchStatus.DISPUTED)
@@ -512,12 +515,95 @@ def dispute_match(match: Match, *, actor: Actor) -> Match:
 
 
 @dataclass(frozen=True)
-class _DisputePeriod:
+class OpenDisputes:
+    """The disputes open in a match's current disputed period
+    (``open_disputes_of``), in id order, and the period's opening row."""
+
+    open_disputes: list[MatchConfirmation]
+    opening_pk: int | None
+
+
+def open_disputes_of(
+    confirmations: Iterable[MatchConfirmation], opener_id: int | None
+) -> OpenDisputes:
+    """Which disputes of a match are open. Reads only its arguments.
+
+    ``confirmations`` are all the match's rows in id order, and
+    ``opener_id`` is the Player whose dispute began the period
+    (``_dispute_period``), None when unknown. The opener's dispute row is
+    the opening row. The open disputes are the dispute rows from it on
+    whose player has not withdrawn. Rows before it belong to an earlier
+    period that a resolution settled, so they are never open again. With
+    no opening row (rows written outside the services), every dispute row
+    not withdrawn counts as open and ``opening_pk`` is None.
+
+    Only ids are compared, never times. One match's rows are written under
+    its row lock, so id order is insertion order.
+    """
+    rows = list(confirmations)
+    disputes = [row for row in rows if row.decision == ConfirmationDecision.DISPUTE]
+    withdrawn = {
+        row.player_id for row in rows if row.decision == ConfirmationDecision.WITHDRAW
+    }
+    opening_pk = next(
+        (
+            row.pk
+            for row in disputes
+            if opener_id is not None and row.player_id == opener_id
+        ),
+        None,
+    )
+    return OpenDisputes(
+        [
+            row
+            for row in disputes
+            if row.player_id not in withdrawn
+            and (opening_pk is None or row.pk >= opening_pk)
+        ],
+        opening_pk,
+    )
+
+
+def can_dispute(
+    status: str, player_id: int, confirmations: Iterable[MatchConfirmation]
+) -> bool:
+    """Whether ``dispute_match`` records a new dispute for a participant.
+
+    The match is not voided, and the player has no dispute row on it: a
+    withdrawn or settled dispute is still their one dispute. The service
+    and the match responses share this rule (#619).
+    """
+    return status != MatchStatus.VOIDED and not any(
+        row.player_id == player_id and row.decision == ConfirmationDecision.DISPUTE
+        for row in confirmations
+    )
+
+
+def can_withdraw_dispute(status: str, player_id: int, disputes: OpenDisputes) -> bool:
+    """Whether ``withdraw_dispute`` records a new withdrawal for a participant.
+
+    The match is disputed and the player's own dispute is open in the
+    current period. With no opening row the period's disputes are unknown,
+    so nobody may withdraw (fail closed). The service and the match
+    responses share this rule (#619).
+    """
+    return (
+        status == MatchStatus.DISPUTED
+        and disputes.opening_pk is not None
+        and any(row.player_id == player_id for row in disputes.open_disputes)
+    )
+
+
+@dataclass(frozen=True)
+class _DisputePeriod(OpenDisputes):
     """The current disputed period of a match (``_dispute_period``)."""
 
     event: AuditEvent | None
-    open_disputes: list[MatchConfirmation]
-    opening_pk: int | None
+
+
+def _confirmations(match: Match) -> list[MatchConfirmation]:
+    """The match's confirmation rows, read now, in id order."""
+    return list(MatchConfirmation.objects.filter(match_id=match.pk).order_by("pk"))
 
 
 def _dispute_period(match: Match) -> _DisputePeriod:
@@ -526,18 +612,11 @@ def _dispute_period(match: Match) -> _DisputePeriod:
     The period starts at the match's latest ``match.dispute`` Audit Event
     (by id: every change into disputed writes exactly one). Its actor is
     the Account whose Player wrote the period's first dispute row, the
-    opening row. The open disputes are the match's dispute rows from the
-    opening row on, by id, whose player has not withdrawn, in id order.
-    Rows before the opening row belong to an earlier period that a
-    resolution settled, so they are never open again. With no event or no
-    opening row (rows written outside the services), every dispute row not
-    withdrawn counts as open and ``opening_pk`` is None. Both callers then
-    fail closed: ``withdraw_dispute`` refuses every withdrawal, so the
-    match stays disputed until a resolution or expiry, and
+    opening row. ``open_disputes_of`` says which disputes are open. With no
+    event or no opening row (rows written outside the services) both
+    callers fail closed: ``withdraw_dispute`` refuses every withdrawal, so
+    the match stays disputed until a resolution or expiry, and
     ``dispute_started_at`` uses the event's time (the later, safe start).
-
-    Only ids are compared, never times. One match's rows are written under
-    its row lock, so id order is insertion order.
     """
     event = (
         _match_events()
@@ -545,23 +624,39 @@ def _dispute_period(match: Match) -> _DisputePeriod:
         .order_by("-pk")
         .first()
     )
-    disputes = MatchConfirmation.objects.filter(
-        match_id=match.pk, decision=ConfirmationDecision.DISPUTE
-    )
-    opening_pk: int | None = None
+    opener_id: int | None = None
     if event is not None and event.actor_user_id is not None:
-        opening_pk = (
-            disputes.filter(player__account_id=event.actor_user_id)
+        opener_id = (
+            Player.objects.filter(account_id=event.actor_user_id)
             .values_list("pk", flat=True)
             .first()
         )
-    if opening_pk is not None:
-        disputes = disputes.filter(pk__gte=opening_pk)
-    withdrawn = MatchConfirmation.objects.filter(
-        match_id=match.pk, decision=ConfirmationDecision.WITHDRAW
-    ).values("player_id")
-    open_disputes = list(disputes.exclude(player_id__in=withdrawn).order_by("pk"))
-    return _DisputePeriod(event, open_disputes, opening_pk)
+    disputes = open_disputes_of(_confirmations(match), opener_id)
+    return _DisputePeriod(disputes.open_disputes, disputes.opening_pk, event)
+
+
+def dispute_opener_annotation() -> Case:
+    """The id of the Player whose dispute began a match's current disputed
+    period, to annotate on Matches: the Player of the actor of its latest
+    ``match.dispute`` Audit Event, as ``_dispute_period`` finds it.
+
+    Worked out only for a disputed match, in the list's own query. NULL
+    for any other match, and when the event or its Player is unknown.
+    """
+    opener = (
+        _match_events()
+        .filter(
+            action=AuditAction.MATCH_DISPUTE,
+            target_object_id=Cast(OuterRef("pk"), CharField()),
+        )
+        .order_by("-pk")
+        .values("actor_user__player")[:1]
+    )
+    return Case(
+        When(status=MatchStatus.DISPUTED, then=Subquery(opener)),
+        default=Value(None),
+        output_field=BigIntegerField(),
+    )
 
 
 def withdraw_dispute(match: Match, *, actor: Actor) -> Match:
@@ -600,18 +695,12 @@ def withdraw_dispute(match: Match, *, actor: Actor) -> Match:
             match=locked, player=player, decision=ConfirmationDecision.WITHDRAW
         ).exists():
             return locked
-        if locked.status != MatchStatus.DISPUTED:
-            raise MatchStateError
         period = _dispute_period(locked)
-        event, open_disputes = period.event, period.open_disputes
-        # With no opening row the period's disputes are unknown, so no
-        # withdrawal may end it (fail closed): a resolution or expiry does.
-        if event is None or period.opening_pk is None:
-            raise MatchStateError
-        if not any(row.player_id == player.pk for row in open_disputes):
+        event = period.event
+        if event is None or not can_withdraw_dispute(locked.status, player.pk, period):
             raise MatchStateError
         _record_decision(locked, player, ConfirmationDecision.WITHDRAW)
-        if any(row.player_id != player.pk for row in open_disputes):
+        if any(row.player_id != player.pk for row in period.open_disputes):
             return locked
         was_confirmed = (event.before or {}).get("status") == MatchStatus.CONFIRMED
         status = MatchStatus.CONFIRMED if was_confirmed else MatchStatus.PENDING

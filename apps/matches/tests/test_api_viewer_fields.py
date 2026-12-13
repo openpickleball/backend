@@ -46,6 +46,8 @@ MATCH_KEYS = {
     "sent_by_app",
     "viewer_state",
     "void_dispute",
+    "can_dispute",
+    "can_withdraw_dispute",
 } | VIEWER_KEYS
 
 
