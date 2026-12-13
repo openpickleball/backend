@@ -112,8 +112,9 @@ SECRET_ROTATION_FIELDS = (
 # Left out of a full save of an existing application: the review fields,
 # the request, the previous secret, and is_sandbox, which approval sets
 # (a stale copy must not put an approved application back in the sandbox:
-# the owner's MFA rule in apps.accounts.mfa reads it).
-_NOT_IN_FULL_SAVE = (
+# the owner's MFA rule in apps.accounts.mfa reads it). The admin reads it
+# too, to know which fields a save writes (#615).
+NOT_IN_FULL_SAVE = (
     *REVIEW_FIELDS,
     *LINKING_FIELDS,
     *DIRECT_FIELDS,
@@ -752,7 +753,7 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
                 for field in self._meta.concrete_fields
                 if not field.primary_key
                 and field.attname not in deferred
-                and field.name not in _NOT_IN_FULL_SAVE
+                and field.name not in NOT_IN_FULL_SAVE
                 and not (keep_secret and field.name == "client_secret")
             ]
         super().save(*args, **kwargs)
