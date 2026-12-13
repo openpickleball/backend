@@ -2,7 +2,6 @@
 
 import base64
 import re
-import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -120,7 +119,6 @@ def test_the_documented_code_accepts_either_secret_of_a_rotation(held: str) -> N
     [
         {"body": b'{"name":"\xc3\xa9","rating":5.5}'},
         {"webhook-id": "0b8f1c52-6a53-4c0e-9d0a-3f6f1d1b7a12"},
-        {"webhook-timestamp": str(int(time.time()) - 1)},
         {"webhook-signature": ""},
         {"webhook-signature": "v1,"},
         {"webhook-signature": ONE_SIGNATURE},
@@ -133,8 +131,17 @@ def test_the_documented_code_refuses_anything_else(change: dict[str, Any]) -> No
     changed = {**signed.headers, "secret": ONE, "body": signed.body, **change}
     secret, body = changed.pop("secret"), changed.pop("body")
 
-    with pytest.raises(ValueError, match=r"No signature matches|invalid literal"):
+    with pytest.raises(ValueError, match=r"No signature matches"):
         _documented_verify()(secret, changed, body)
+
+
+def test_the_documented_code_refuses_another_timestamp() -> None:
+    now = _now()
+    signed = _signed(ONE, at=now)
+    other = {"webhook-timestamp": str(int(now.timestamp()) - 1)}
+
+    with pytest.raises(ValueError, match=r"No signature matches"):
+        _documented_verify()(ONE, {**signed.headers, **other}, signed.body)
 
 
 @pytest.mark.parametrize("minutes", [-6, 6])

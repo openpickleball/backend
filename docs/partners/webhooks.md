@@ -227,10 +227,6 @@ def verify(secret, headers, body):
     timestamp = headers.get("webhook-timestamp", "")
     signatures = headers.get("webhook-signature", "")
 
-    # An old request someone recorded and sends again fails here.
-    if abs(time.time() - int(timestamp)) > TOLERANCE_SECONDS:
-        raise ValueError("The timestamp is too far from now.")
-
     key = base64.b64decode(secret.removeprefix("whsec_"))
     signed = f"{event_id}.{timestamp}.".encode() + body
     digest = hmac.new(key, signed, hashlib.sha256).digest()
@@ -243,6 +239,11 @@ def verify(secret, headers, body):
         for given in signatures.split(" ")
     ):
         raise ValueError("No signature matches.")
+
+    # Read the timestamp only now: the signature shows that OPEN wrote it.
+    # An old request someone recorded and sends again fails here.
+    if abs(time.time() - int(timestamp)) > TOLERANCE_SECONDS:
+        raise ValueError("The timestamp is too far from now.")
     return json.loads(body)
 ```
 

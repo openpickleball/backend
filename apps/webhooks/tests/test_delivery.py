@@ -47,6 +47,9 @@ from apps.webhooks.tests.factories import (
 from apps.webhooks.tests.receiver import Answer, FakeReceiver
 from apps.webhooks.tests.resolver import uncounted
 
+# Read before ``_no_jitter`` replaces it.
+REAL_JITTER = delivery._jitter
+
 pytestmark = pytest.mark.django_db
 
 
@@ -310,17 +313,16 @@ def test_the_waits_grow_and_the_last_failure_ends_it(
 def test_the_random_part_only_makes_a_wait_longer(
     monkeypatch: pytest.MonkeyPatch, webhook_receiver: FakeReceiver
 ) -> None:
-    monkeypatch.undo()
-    monkeypatch.setattr(delivery, "_post", webhook_receiver.post)
-    parts = [delivery._jitter() for _ in range(200)]
+    parts = [REAL_JITTER() for _ in range(200)]
     assert min(parts) >= 0
     assert max(parts) <= 0.25
     assert len(set(parts)) > 1
 
-    monkeypatch.setattr(delivery, "_jitter", lambda: 0.25)
     webhook_receiver.answers = [500]
     event = match_event()
-    tasks.deliver_event(event.pk)
+    with monkeypatch.context() as longest:
+        longest.setattr(delivery, "_jitter", lambda: 0.25)
+        tasks.deliver_event(event.pk)
     assert _wait_minutes(event) == pytest.approx(1.25, abs=0.05)
 
 
