@@ -192,10 +192,12 @@ def test_the_matches_were_submitted_by_the_application(seeded: str) -> None:
     assert statuses.count(MatchStatus.CONFIRMED) == len(statuses) - 2
 
 
-def test_the_matches_stay_within_the_age_limit_past_midnight(seeded: str) -> None:
+def test_the_matches_stay_within_the_age_limit_past_midnight(sandbox: None) -> None:
     """A run that crosses midnight UTC still records every match, so each
     was played at least a day inside the 30-day limit (#594)."""
+    # Read before the seed: the test itself may cross midnight.
     oldest = earliest_played_on(timezone.localdate())
+    _setup()
 
     assert all(match.played_on > oldest for match in Match.objects.all())
 
