@@ -69,7 +69,7 @@ The project owner decided on 2026-12-08 to move trust for app submissions to the
 - A match page shows "Sent by [app name]" where it shows the Event and Organizer today. Anyone who may read the match (ADR 0097) sees it. The API field is `sent_by_app` on `MatchOut`, an object with one key, `name` (#561, ADR 0053). It holds the app's current name, whatever the app's approval is now, and is null for every match that is not a direct match. It never holds the `client_id`.
 - Players get ADR 0041's notice for a direct match created confirmed. A trial direct match's notice asks them to confirm it, as for an Organizer's trial match (ADR 0064).
 - Notices and emails name no app, as they name no Organizer today (ADR 0041) (#561, frontend#548).
-- A direct match's recorded notice offers the dispute only, and leaves out the sentence about reporting the Organizer (#561). There is nothing to report: no Organizer stands behind the match, and OPEN has no "report an app" flow. Bad data is handled by disputes, the app review (#560), suspension, and revocation. No direct match gets that notice yet (#557 adds it), and the dispute and hold notices a direct match does get offer no report today.
+- A direct match's recorded notice offers the dispute only, and leaves out the sentence about reporting the Organizer (#561). There is nothing to report: no Organizer stands behind the match, and OPEN has no "report an app" flow. Bad data is handled by disputes, the app review (#560), suspension, and revocation. Since #557, a direct match created confirmed, and a trial one a moderator releases, gets that notice. The dispute and hold notices a direct match does get offer no report today.
 
 ### The Organizer path is unchanged
 

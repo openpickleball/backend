@@ -1357,9 +1357,10 @@ def edit_match(
             trial = hold_organizer_trial(stored.event_id) or stored.organizer_trial
             application_trial = stored.application_trial
             if direct_application is not None and not player_path:
-                # The app's direct authority and its trial (#557) again under its row's share
-                # lock, in the trial's slot (ADR 0128, #555): a suspension
-                # or withdrawal that committed meanwhile refuses the edit.
+                # The app's direct authority and its trial (#557) again under
+                # its row's share lock, in the trial's slot (ADR 0128, #555):
+                # a suspension or withdrawal that committed meanwhile refuses
+                # the edit, and a trial end is seen.
                 application_trial = (
                     hold_direct_authority(direct_application) or application_trial
                 )
@@ -3264,8 +3265,8 @@ class BulkReleaseResult:
     else while the run went on. ``refused``: the actor may not release it
     (``_releases``), its Organizer is no longer verified (checked under
     the Organizer's share lock), its application has no direct authority
-    (checked under the application's share lock, #557), or the actor stopped being a moderator
-    partway through the run.
+    (checked under the application's share lock, #557), or the actor
+    stopped being a moderator partway through the run.
     """
 
     released: int

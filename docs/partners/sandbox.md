@@ -68,7 +68,7 @@ The sandbox application is also approved to submit matches directly, so you can 
 curl -s -X POST -H "Authorization: Bearer <access token>" -H "Content-Type: application/json" -d '{"external_id": "my-first-direct-match", "match_type": "league", "played_on": "<a recent date, YYYY-MM-DD>", "format": "singles", "team_a": [{"code": "<first OPEN Code>"}], "team_b": [{"code": "<second OPEN Code>"}], "games": [{"team_a": 11, "team_b": 7}]}' http://localhost:8000/api/v1/partner/matches
 ```
 
-It answers 201 with `status` `pending`. Some things to know:
+It answers 201 with `status` `pending`, because the sandbox application is in its trial period and stays in it ("The trial period" in the same document). In production, the trial period ends, and a match then answers `confirmed`. Some things to know:
 
 - Name the players by OPEN Code. The seeded platform player IDs (`sandbox-player-1` and the rest) come from the Organizer's links, which count only for its Events. On a match with no Event they fail with `unmapped_player`.
 - Sending the same request twice gives 409 `duplicate_match`, with `duplicate_external_id` on `external_id`, while the date played is within the last 30 days. Use a new `external_id` for each match.

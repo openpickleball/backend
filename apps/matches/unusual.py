@@ -5,7 +5,8 @@ Organizer's member, or an approved application acting for it, ADR 0021)
 and counts at once, or, during its Organizer's trial, once a player on
 each team confirms it (ADR 0064). A direct match (no Event, from an
 application with direct authority, ADR 0128, #555) is a trusted
-submission too, pending until its players confirm it (decision D1).
+submission too, and counts the same way: at once, or, during the
+application's trial, once its players confirm it (#557).
 ``record_match()`` calls ``flag_unusual_submission``
 on each new one, last in its write transaction, under the submitter's
 advisory lock, and it writes one ``unusual_submission`` flag per rule
