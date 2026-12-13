@@ -87,10 +87,11 @@ while deletion waits on them; that is safe because both lock percentile
 rows in row id order and neither then needs the other's Player lock.
 The Player's webhook events (#85) are deleted under the Player lock too,
 locked by row id first: a rating change takes the Player before it writes
-one. A webhook task and an endpoint's delete may hold some of these rows
-while deletion waits on them. The task holds one row and then waits for no
-lock, an endpoint's delete locks them in row id order too, and the sweep
-skips a locked row.
+one. The record of each try to send one (#86) goes with it, and is only
+written under the event's lock. A webhook task and an endpoint's delete
+may hold some of these rows while deletion waits on them. The task holds
+one event, which it locks last, and then waits for no lock, an endpoint's
+delete locks them in row id order too, and the sweep skips a locked row.
 """
 
 import secrets

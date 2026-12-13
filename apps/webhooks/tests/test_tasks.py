@@ -26,13 +26,18 @@ from apps.platform_links import services as links
 from apps.players.tests.factories import PlayerFactory
 from apps.webhooks import outbox, tasks
 from apps.webhooks.models import (
+    WebhookDelivery,
     WebhookEndpoint,
     WebhookEvent,
     WebhookEventStatus,
     WebhookEventType,
 )
 from apps.webhooks.tests.builders import endpoint_for, link_player
-from apps.webhooks.tests.factories import URL_MARKER, WebhookEventFactory
+from apps.webhooks.tests.factories import (
+    URL_MARKER,
+    WebhookDeliveryFactory,
+    WebhookEventFactory,
+)
 from config.celery import app as celery_app
 
 pytestmark = pytest.mark.django_db
@@ -240,6 +245,38 @@ def test_the_sweep_deletes_more_than_one_batch(
 
     assert outbox.sweep_events() == 5
     assert WebhookEvent.objects.count() == 0
+
+
+def test_the_sweep_deletes_an_events_tries_with_it() -> None:
+    old = WebhookEventFactory.create(created_at=timezone.now() - timedelta(days=31))
+    for number in (1, 2):
+        WebhookDeliveryFactory.create(webhook_event=old, attempt=number)
+    kept = WebhookDeliveryFactory.create()
+
+    tasks.sweep_events()
+
+    assert list(WebhookDelivery.objects.all()) == [kept]
+
+
+def test_the_sweep_deletes_the_old_tries_of_events_that_were_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(outbox, "SWEEP_BATCH", 2)
+    now = timezone.now()
+    limit = timedelta(days=settings.WEBHOOK_EVENT_RETENTION_DAYS)
+    for _ in range(5):
+        WebhookDeliveryFactory.create(started_at=now - limit - timedelta(minutes=1))
+    young = WebhookDeliveryFactory.create(started_at=now - limit + timedelta(hours=1))
+    # A try whose event is still there goes only with it.
+    event = WebhookEventFactory.create()
+    held = WebhookDeliveryFactory.create(
+        webhook_event=event, started_at=now - timedelta(days=400)
+    )
+    WebhookEvent.objects.exclude(pk=event.pk).delete()
+
+    tasks.sweep_events()
+
+    assert set(WebhookDelivery.objects.all()) == {young, held}
 
 
 def test_the_sweep_runs_daily() -> None:
