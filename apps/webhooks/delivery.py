@@ -27,6 +27,9 @@ One worker process serves every partner, so an endpoint gets only
 ``WEBHOOK_ENDPOINT_SECONDS_PER_MINUTE`` of it, and rests after a failure.
 An event whose endpoint rests stays due and uses up no try.
 
+``queue_due_events`` runs each minute and queues what is due: an event
+whose wait is over, whose lease ran out, or whose queue message was lost.
+
 Never log a URL, a host, a secret, a signature, or a body: only the
 event's row id, the number of the try, and a status code or a kind of
 error.
@@ -45,8 +48,10 @@ from typing import Final
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.db import connection, transaction
-from django.db.models import Q, QuerySet, Sum
+from django.db.models import F, Q, QuerySet, Sum, Window
+from django.db.models.functions import RowNumber
 from django.utils import timezone
+from kombu.exceptions import OperationalError
 
 from apps.outbound_http.client import (
     DestinationRefused,
@@ -73,6 +78,14 @@ _RETRY_STATUSES: Final = frozenset({408, 425, 429})
 _JITTER: Final = 0.25
 # One Retry-After rests a whole endpoint for an hour at most.
 _REST_FROM_RETRY_AFTER_MAX: Final = timedelta(hours=1)
+# A new event has a message of its own, so only one this old without a try
+# lost it.
+_OWN_MESSAGE: Final = timedelta(minutes=2)
+# How long a message of the minute's run lives. The next run queues the
+# event again, so a busy worker never collects copies.
+_MESSAGE_SECONDS: Final = 55
+# How many old events are marked expired in one transaction.
+EXPIRE_BATCH: Final = 1000
 # Longer than any number of seconds or HTTP date.
 _RETRY_AFTER_LENGTH: Final = 40
 
@@ -131,11 +144,75 @@ def due_events(now: datetime) -> "QuerySet[WebhookEvent]":
     An event with no try yet is always due. Its time was written by another
     process, whose clock can be a little ahead of this one.
     """
+    return _ready(now).filter(
+        Q(endpoint__resting_until__isnull=True) | Q(endpoint__resting_until__lte=now)
+    )
+
+
+def _ready(now: datetime) -> "QuerySet[WebhookEvent]":
+    """The pending events that no wait and no running try holds back."""
     return WebhookEvent.objects.filter(
         Q(attempts=0) | Q(next_attempt_at__lte=now),
-        Q(endpoint__resting_until__isnull=True) | Q(endpoint__resting_until__lte=now),
         status=WebhookEventStatus.PENDING,
     )
+
+
+def queue_due_events() -> None:
+    """Queue ``deliver_event`` for what is due, and mark the events that
+    are too old to send as expired.
+
+    The endpoints take turns: first the longest due event of each, then the
+    second of each, up to ``WEBHOOK_DISPATCH_PER_ENDPOINT`` each and
+    ``WEBHOOK_DISPATCH_TOTAL`` in all. So one partner's backlog never keeps
+    another partner's event out. A broker error ends the run; the next one
+    finds the same events."""
+    from apps.webhooks.tasks import deliver_event
+
+    now = timezone.now()
+    _expire_old_events(now)
+    due = (
+        due_events(now)
+        .filter(Q(attempts__gt=0) | Q(created_at__lte=now - _OWN_MESSAGE))
+        .annotate(
+            place=Window(
+                RowNumber(),
+                partition_by=F("endpoint_id"),
+                order_by=[F("next_attempt_at").asc(), F("pk").asc()],
+            )
+        )
+        .filter(place__lte=settings.WEBHOOK_DISPATCH_PER_ENDPOINT)
+        .order_by("place", "next_attempt_at", "pk")
+        .values_list("pk", flat=True)[: settings.WEBHOOK_DISPATCH_TOTAL]
+    )
+    for event_id in list(due):
+        try:
+            deliver_event.apply_async((event_id,), expires=_MESSAGE_SECONDS)
+        except (OperationalError, OSError) as exc:
+            logger.error("Could not queue due webhook events (%s).", type(exc).__name__)
+            return
+
+
+def _expire_old_events(now: datetime) -> None:
+    """Mark the events past ``WEBHOOK_SEND_WINDOW_HOURS`` as expired, in
+    batches, resting endpoints' included. An event another transaction
+    holds is left for the next run, so this never waits for a deletion."""
+    old = _ready(now).filter(
+        created_at__lte=now - timedelta(hours=settings.WEBHOOK_SEND_WINDOW_HOURS)
+    )
+    while True:
+        with transaction.atomic():
+            ids = list(
+                old.select_for_update(skip_locked=True)
+                .order_by("pk")
+                .values_list("pk", flat=True)[:EXPIRE_BATCH]
+            )
+            WebhookEvent.objects.filter(pk__in=ids).update(
+                status=WebhookEventStatus.EXPIRED,
+                next_attempt_at=None,
+                finished_at=now,
+            )
+        if len(ids) < EXPIRE_BATCH:
+            return
 
 
 def _claim(event_id: int) -> _Try | None:

@@ -27,6 +27,16 @@ def deliver_event(event_id: int) -> None:
 
 
 @shared_task(
+    name="apps.webhooks.tasks.send_due_events", soft_time_limit=45, time_limit=55
+)
+def send_due_events() -> None:
+    """Each minute: queue ``deliver_event`` for every event that is due
+    (``delivery.queue_due_events``). Safe to run twice: a second message
+    for an event finds it claimed or sent."""
+    delivery.queue_due_events()
+
+
+@shared_task(
     name="apps.webhooks.tasks.sweep_events", soft_time_limit=240, time_limit=300
 )
 def sweep_events() -> None:

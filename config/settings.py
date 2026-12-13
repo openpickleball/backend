@@ -1569,6 +1569,14 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=50),
         "options": {"expire_seconds": 3600},
     },
+    # Queues each webhook event that is due: after a wait between tries, or
+    # when its queue message was lost (#86, ADR 0136). A run missed for 55
+    # seconds is dropped; the next one finds the same events.
+    "send-due-webhook-events": {
+        "task": "apps.webhooks.tasks.send_due_events",
+        "schedule": crontab(),
+        "options": {"expire_seconds": 55},
+    },
     # Deletes webhook events past the retention period (#85, ADR 0135). A
     # run missed for an hour is dropped.
     "sweep-webhook-events": {

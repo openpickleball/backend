@@ -177,8 +177,8 @@ def _record(
 
 def _enqueue(event_id: int) -> None:
     """Queue the event's task. A broker error (an outage) is logged by row
-    id and class only, and the change stays committed. The row stays too:
-    #86 queues it again."""
+    id and class only, and the change stays committed. The row stays due
+    too, and ``delivery.queue_due_events`` queues it again."""
     from apps.webhooks.tasks import deliver_event
 
     try:
@@ -192,8 +192,8 @@ def _enqueue(event_id: int) -> None:
 def recheck_event(event_id: int) -> bool:
     """Ask the rules again about one waiting event: True when it may go.
 
-    Call it before every try to send an event (#86), and then read the
-    body from the row, never from a copy loaded before. It deletes an
+    ``delivery`` calls it before every try to send an event, and then reads
+    the body from the row, never from a copy loaded before. It deletes an
     event whose endpoint may no longer have it. It keeps a rating event
     whose application may no longer read the match behind the change, since
     the rating is still the application's to know, but takes the match out
