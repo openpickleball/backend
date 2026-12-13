@@ -31,7 +31,9 @@ their own:
 
 Recorded match notices (#208, ADR 0041) tell the players of a match a
 trusted submitter recorded, which counts without their confirmation, so
-they can dispute a wrong one:
+they can dispute a wrong one. A player's report that a duplicate confirmed
+is told too, and OPEN rates it only once a player on each team confirms it
+(ADR 0024), which its email says:
 
 - ``insert_draft`` (so ``record_match`` and ``edit_match``) calls
   ``schedule_recorded_notice`` when it writes a confirmed match with an

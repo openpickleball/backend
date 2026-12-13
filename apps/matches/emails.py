@@ -17,11 +17,14 @@ from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
+from django.db.models import F
 
 from apps.audit.models import AuditAction, AuditEvent
 from apps.emails.rendering import render_email
 from apps.matches.models import (
+    ConfirmationDecision,
     Match,
+    MatchConfirmation,
     MatchStatus,
     MatchType,
     Team,
@@ -257,6 +260,47 @@ def _is_direct(match: Match) -> bool:
     ).exists()
 
 
+def _rating_waits(matches: Sequence[Match]) -> dict[int, set[str]]:
+    """The ``self_reported`` ones of ``matches`` that OPEN does not rate
+    yet, by row id, each with the teams that confirmed it (#558).
+
+    The engine rates a self-reported match only once a player on each team
+    has a ``confirm`` row (ADR 0024, ``self_reported_unconfirmed``), also
+    when an organizer's or an app's exact duplicate made it confirmed. One
+    query for all of them, and none when no match is self-reported.
+    """
+    waits: dict[int, set[str]] = {
+        match.pk: set()
+        for match in matches
+        if match.match_type == MatchType.SELF_REPORTED
+    }
+    if not waits:
+        return waits
+    confirmed = MatchConfirmation.objects.filter(
+        match__in=waits,
+        decision=ConfirmationDecision.CONFIRM,
+        match__participants__player=F("player"),
+    ).values_list("match_id", "match__participants__team")
+    for match_id, team in confirmed:
+        waits[match_id].add(team)
+    return {pk: teams for pk, teams in waits.items() if len(teams) < len(Team)}
+
+
+def _rating_wait(
+    match: Match, team: str | None, waits: Mapping[int, set[str]]
+) -> dict[str, bool]:
+    """What a recorded notice says about rating ``match``: that it waits
+    for a player on each team, and, when ``team`` has not confirmed it and
+    still can, to confirm it. A disputed match cannot be confirmed."""
+    waiting = match.pk in waits
+    return {
+        "rating_waits": waiting,
+        "asks_to_confirm": waiting
+        and match.status == MatchStatus.CONFIRMED
+        and team not in waits[match.pk],
+    }
+
+
 def render_recorded_notice(
     player: Player, matches: Sequence[Match]
 ) -> EmailMultiAlternatives:
@@ -270,7 +314,10 @@ def render_recorded_notice(
     told and can dispute a wrong one (ADR 0041). A pending trial match
     gets the confirmation request instead. No organizer stands behind a
     direct match, so for one the email claims none and offers no report
-    (``_is_direct``); it never names the app. Each
+    (``_is_direct``); it never names the app. A player's report that
+    still lacks a confirmation from a team is not rated yet
+    (``_rating_waits``), so it gets a line that says so, and the
+    introduction claims "without your confirmation" only for the others. Each
     Match is listed in the order given, as in the confirmation request:
     its OPEN Code, date, scores from the Player's side, and a link to it
     (``match_url``). The email names no player, location, submitter,
@@ -288,7 +335,8 @@ def render_recorded_notice(
         raise ValueError("A recorded match notice needs at least one match.")
     if len({match.pk for match in matches}) != len(matches):
         raise ValueError("A recorded match notice lists each match once.")
-    lines = []
+    waits = _rating_waits(matches)
+    lines: list[dict[str, object]] = []
     for match in matches:
         team = (
             match.participants.filter(player=player)
@@ -301,9 +349,10 @@ def render_recorded_notice(
             raise ValueError(
                 "A recorded match notice is only for confirmed or disputed matches."
             )
-        lines.append(
-            _line_for(match, team, "A recorded match notice needs a match with games.")
+        line = _line_for(
+            match, team, "A recorded match notice needs a match with games."
         )
+        lines.append({**vars(line), **_rating_wait(match, team, waits)})
     direct = [_is_direct(match) for match in matches]
     return render_email(
         RECORDED_NOTICE,
@@ -312,6 +361,8 @@ def render_recorded_notice(
             "matches": lines,
             "any_direct": any(direct),
             "all_direct": all(direct),
+            "any_rating_waits": bool(waits),
+            "all_rating_waits": len(waits) == len(matches),
         },
     )
 
@@ -439,7 +490,8 @@ def render_notice_digest(
     paragraph drawn from its notice's own email, then each match's OPEN
     Code, date, scores (the recipient's team first, or team A first for
     an Organizer member), the date a dispute or hold ends on its own, the
-    last day to dispute a void (#586), and ``match_url``. It names no player, location, submitter, Event,
+    last day to dispute a void (#586), that a recorded report is not rated
+    yet (``_rating_waits``), and ``match_url``. It names no player, location, submitter, Event,
     Club, or Organizer, and quotes no text another person wrote.
 
     Refuses, with fixed text: an inactive Account, no matches, an unknown
@@ -455,6 +507,12 @@ def render_notice_digest(
     any_player = any_organizer = False
     for kind in DIGEST_SECTION_ORDER:
         lines = []
+        # Only the recorded section says when a match is rated (#558).
+        waits = (
+            _rating_waits([line.match for line in sections.get(kind, ())])
+            if kind == "match_recorded"
+            else {}
+        )
         for line in sections.get(kind, ()):
             any_player |= line.team is not None
             any_organizer |= line.team is None
@@ -469,6 +527,7 @@ def render_notice_digest(
                     "url": match_url(line.match),
                     "ends_on": line.ends_on,
                     "as_organizer": line.team is None,
+                    **_rating_wait(line.match, line.team, waits),
                     **(
                         _void_context(account, line.match)
                         if kind == "match_voided"
@@ -486,6 +545,8 @@ def render_notice_digest(
                     # section asks, so none reads the audit log for it.
                     "any_direct": kind == "match_recorded"
                     and any(_is_direct(line.match) for line in sections[kind]),
+                    "any_rating_waits": bool(waits),
+                    "all_rating_waits": len(waits) == len(lines),
                 }
             )
     context = {
