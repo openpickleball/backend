@@ -54,7 +54,7 @@ _GRANTED: Final = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 
 def _scope_set(value: object) -> ScopeSet:
     if not isinstance(value, str) or value not in _GRANTED:
-        raise PydanticCustomError("scope_set", NO_SCOPE_SET)
+        raise PydanticCustomError("invalid_choice", NO_SCOPE_SET)
     return ScopeSet(value)
 
 
