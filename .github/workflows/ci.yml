@@ -16,8 +16,9 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The job names are meant to be required status checks on main, so a
-# change that renames a job must also update the main ruleset.
+# The main ruleset requires lint, types, test, and image, so a change that
+# renames one of them must also update the ruleset. test-checks and
+# test-shard are not required themselves: test fails unless they succeed.
 jobs:
   lint:
     name: lint
