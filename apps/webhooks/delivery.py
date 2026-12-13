@@ -90,6 +90,9 @@ _RETRY_STATUSES: Final = frozenset({408, 425, 429})
 _JITTER: Final = 0.25
 # One Retry-After rests a whole endpoint for an hour at most.
 _REST_FROM_RETRY_AFTER_MAX: Final = timedelta(hours=1)
+# Failures in a row are counted up to here: far past the longest rest, and
+# far below what the column can hold.
+_FAILURES_COUNTED: Final = 1000
 # A new event has a message of its own, so only one this old without a try
 # lost it.
 _OWN_MESSAGE: Final = timedelta(minutes=2)
@@ -458,7 +461,9 @@ def _apply_to_endpoint(
         rest = timedelta(seconds=min(doubled, settings.WEBHOOK_REST_MAX_SECONDS))
         asked = min(answer.retry_after, _REST_FROM_RETRY_AFTER_MAX)
         endpoint.resting_until = now + max(rest, asked)
-        endpoint.failures_in_a_row += 1
+        endpoint.failures_in_a_row = min(
+            endpoint.failures_in_a_row + 1, _FAILURES_COUNTED
+        )
     elif answer.status_code is None:
         # OPEN refused the URL, so nothing is known of the receiver.
         return
