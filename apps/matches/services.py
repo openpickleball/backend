@@ -103,6 +103,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import IntegrityError, connection, transaction
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from oauth2_provider.models import get_application_model
 
@@ -116,10 +117,12 @@ from apps.matches.models import (
     MAX_GAMES,
     MAX_UTC_OFFSET_MINUTES,
     BestOf,
+    ConfirmationDecision,
     FlagReason,
     Game,
     GameTarget,
     Match,
+    MatchConfirmation,
     MatchFlag,
     MatchFormat,
     MatchParticipant,
@@ -1565,6 +1568,84 @@ def near_duplicates(draft: MatchDraft) -> list[Match]:
     return _near_matches(draft.keys_a, draft.keys_b, draft.match.played_on)
 
 
+def _rests_on_players() -> Q:
+    """A match whose result its players decide, for a ``Match`` queryset
+    (#558): a trial match of either kind, in any status, or a disputed or
+    voided match with a dispute its player never withdrew."""
+    withdrawn = MatchConfirmation.objects.filter(
+        match=OuterRef("match"),
+        player=OuterRef("player"),
+        decision=ConfirmationDecision.WITHDRAW,
+    )
+    standing_dispute = MatchConfirmation.objects.filter(
+        ~Exists(withdrawn),
+        match=OuterRef("pk"),
+        decision=ConfirmationDecision.DISPUTE,
+    )
+    return (
+        Q(application_trial=True)
+        | Q(organizer_trial=True)
+        | (
+            Q(status__in=(MatchStatus.DISPUTED, MatchStatus.VOIDED))
+            & Exists(standing_dispute)
+        )
+    )
+
+
+def repeats_unsettled(draft: MatchDraft, application: "PartnerApplication") -> bool:
+    """True when ``draft`` repeats a result of ``application``'s that rests
+    on its players (``_rests_on_players``, #558).
+
+    It repeats an earlier match of the application with the same players
+    on the same date, whatever the teams and scores, or with the same two
+    teams and scores, in either order, at most ``MATCH_MAX_AGE_DAYS`` days
+    away. Such a direct match waits for its players, so voiding a match
+    and sending it again, or sending a near copy first, never makes it
+    count on the application's word. The earlier match's status does not
+    matter. Both ways a direct match is written, ``record_match`` and
+    ``edit_match``, call it.
+
+    Reads only. Call it after ``hold_direct_authority`` found the trial
+    over: a trial match still being written holds that row's share lock
+    and the trial's end waits for it, so every match sent in the trial is
+    committed and seen.
+    """
+    match = draft.match
+    near = timedelta(days=MATCH_MAX_AGE_DAYS)
+    players = {*draft.keys_a, *draft.keys_b}
+    earlier = (
+        Match.objects.filter(
+            _rests_on_players(),
+            submitted_by_application_id=application.pk,
+            participants__player_id=draft.keys_a[0],
+            played_on__range=(match.played_on - near, match.played_on + near),
+        )
+        .order_by("pk")
+        .prefetch_related("participants", "games")
+    )
+    for candidate in earlier:
+        teams: dict[str, list[int]] = {Team.A: [], Team.B: []}
+        for participant in candidate.participants.all():
+            teams[participant.team].append(participant.player_id)
+        if (
+            candidate.played_on == match.played_on
+            and {*teams[Team.A], *teams[Team.B]} == players
+        ):
+            return True
+        games = sorted(candidate.games.all(), key=lambda game: game.game_number)
+        # The fingerprint it would have on the draft's date: the same two
+        # teams and scores, in either order.
+        moved = match_fingerprint(
+            teams[Team.A],
+            teams[Team.B],
+            match.played_on,
+            [(game.team_a_score, game.team_b_score) for game in games],
+        )
+        if moved == match.fingerprint:
+            return True
+    return False
+
+
 def duplicate_error(existing: Match, viewer: "Actor | None") -> DuplicateMatchError:
     """The error for an exact duplicate of ``existing``.
 
@@ -2193,12 +2274,19 @@ def record_match(
         # 0064), after the Players' locks as Account deletion orders them.
         trial = trusted and hold_organizer_trial(event.pk if event else None)
         application_trial = False
+        trial_rule = "trial"
         if direct:
             # The app's direct authority and its trial, again under its row's share
             # lock, in the trial's slot: after the Players' locks, before
             # the submitter lock (ADR 0128, #555).
             assert submitted_by_application is not None
             application_trial = hold_direct_authority(submitted_by_application)
+            if not application_trial and repeats_unsettled(
+                draft, submitted_by_application
+            ):
+                # Out of the trial, a result that rests on its players
+                # still does when it is sent again (#558).
+                application_trial, trial_rule = True, "repeat"
         # A trusted submitter's match counts at once, outside its trial.
         confirms = (trusted or direct) and not (trial or application_trial)
         # A batch submission never confirms a pending match: it is reported
@@ -2253,7 +2341,7 @@ def record_match(
                 action=AuditAction.MATCH_TRIAL_RECORD,
                 target=match,
                 before=None,
-                after={**snapshot(match, ["status"]), "rule": "trial"},
+                after={**snapshot(match, ["status"]), "rule": trial_rule},
                 **audit_actor(submitter),
             )
         send_holds(held)

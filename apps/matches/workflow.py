@@ -254,6 +254,7 @@ from apps.matches.services import (
     lock_draft,
     near_duplicates,
     refuse_inactive_players,
+    repeats_unsettled,
     share_lock_event,
     stored_lineup_lock_key,
     try_advisory_lock,
@@ -1519,9 +1520,12 @@ def edit_match(
                 _hold_direct_change(locked)
                 # The correction of a disputed match waits for its players,
                 # also when the match had counted: sending the same scores
-                # again must not settle what a player disputed (#558).
+                # again must not settle what a player disputed (#558). So
+                # does a correction into a result that rests on its players.
                 application_trial = (
-                    application_trial or locked.status == MatchStatus.DISPUTED
+                    application_trial
+                    or locked.status == MatchStatus.DISPUTED
+                    or repeats_unsettled(draft, direct_application)
                 )
         except MatchPermissionDenied:
             raise MatchActionDenied from None

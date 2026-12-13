@@ -19,6 +19,7 @@ from apps.matches.tests.factories import (
     end_direct_trial_for_test,
 )
 from apps.matches.tests.test_partner_direct_matches import (
+    BULK,
     MATCHES,
     PLAYED_ON,
     _fields,
@@ -172,3 +173,46 @@ def test_a_correction_of_a_disputed_match_is_pending(
     assert response.status_code == 200
     assert response.json()["status"] == "pending"
     assert _status(match) == MatchStatus.VOIDED
+
+
+# The same result sent again after the trial (criterion 7).
+
+
+def _voided_trial_match(
+    application: PartnerApplication, players: list[Player]
+) -> Match:
+    match = _sent(application, players)
+    end_direct_trial_for_test(application)
+    assert _void(application, match).status_code == 204
+    return match
+
+
+@pytest.mark.parametrize("games", [(11, 7), (11, 4)], ids=["same", "other_scores"])
+@pytest.mark.parametrize("path", [MATCHES, BULK], ids=["single", "bulk"])
+def test_a_voided_trial_match_sent_again_is_pending(
+    path: str,
+    games: tuple[int, int],
+    in_trial: PartnerApplication,
+    players: list[Player],
+) -> None:
+    _voided_trial_match(in_trial, players)
+    item = _payload(players, games=[{"team_a": games[0], "team_b": games[1]}])
+    body = item if path == MATCHES else {"matches": [item]}
+
+    response = _post(in_trial, body, path=path)
+
+    assert response.status_code == (201 if path == MATCHES else 200)
+    again = Match.objects.get(external_id=item["external_id"])
+    assert again.status == MatchStatus.PENDING
+    assert again.application_trial is True
+
+
+def test_a_new_match_after_the_trial_is_confirmed(
+    in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    _voided_trial_match(in_trial, players)
+
+    response = _post(in_trial, _payload(players[2:]))
+
+    assert response.status_code == 201
+    assert response.json()["status"] == "confirmed"

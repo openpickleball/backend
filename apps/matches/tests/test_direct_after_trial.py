@@ -9,6 +9,7 @@ one they disputed) never counts on the application's word alone, however
 it is sent again. Made-up data only.
 """
 
+from datetime import date, timedelta
 from typing import Any
 from unittest import mock
 
@@ -21,7 +22,14 @@ from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.tests.factories import ClubFactory, verified_organizer
 from apps.events.tests.factories import EventFactory
 from apps.matches import services
-from apps.matches.models import Match, MatchFlag, MatchFormat, MatchStatus, MatchType
+from apps.matches.models import (
+    Match,
+    MatchFlag,
+    MatchFormat,
+    MatchStatus,
+    MatchType,
+    SubmissionBatch,
+)
 from apps.matches.permissions import (
     MatchActionDenied,
     in_direct_trial,
@@ -43,10 +51,15 @@ from apps.matches.workflow import (
     edit_match,
     resolve_dispute,
     void_match,
+    withdraw_dispute,
 )
 from apps.partners.models import PartnerApplication
-from apps.partners.tests.factories import approved_application
+from apps.partners.tests.factories import (
+    OrganizerApplicationGrantFactory,
+    approved_application,
+)
 from apps.players.models import Player
+from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -375,3 +388,298 @@ def test_another_app_ends_no_dispute(
         resolve_dispute(match, actor=other, outcome=MatchStatus.VOIDED, reason=REASON)
 
     assert _status(match) == MatchStatus.DISPUTED
+
+
+# The same result again still waits for its players (criteria 7 and 8).
+
+DAY = timedelta(days=1)
+
+
+def _after_trial(
+    application: PartnerApplication, players: list[Player], status: str = "pending"
+) -> Match:
+    """A match sent in the trial, in ``status``, after the trial ended."""
+    match = _in_status(application, players, status)
+    end_direct_trial_for_test(application)
+    return match
+
+
+def _waits(match: Match) -> None:
+    """``match`` is a pending trial match, recorded as a repeat."""
+    match.refresh_from_db()
+    assert match.status == MatchStatus.PENDING
+    assert match.application_trial is True
+    assert _events(match, AuditAction.MATCH_CONFIRM) == []
+    [event] = _events(match, AuditAction.MATCH_TRIAL_RECORD)
+    assert event.after == {"status": "pending", "rule": "repeat"}
+
+
+def _swapped_teams(players: list[Player]) -> dict[str, Any]:
+    return {
+        "team_a": players[2:],
+        "team_b": players[:2],
+        "games": tuple((b, a) for a, b in WORKFLOW_GAMES),
+    }
+
+
+# What an app might change in a result it sends again.
+RESENDS: dict[str, Any] = {
+    "identical": lambda players: {},
+    "another_external_id": lambda players: {"external_id": "made-up-resend"},
+    "other_scores": lambda players: {"games": OTHER_GAMES},
+    "swapped_teams": _swapped_teams,
+    "swapped_teams_near_date": lambda players: {
+        **_swapped_teams(players),
+        "played_on": WORKFLOW_PLAYED_ON + DAY,
+    },
+    "swapped_partners": lambda players: {
+        "team_a": [players[0], players[2]],
+        "team_b": [players[1], players[3]],
+        "games": OTHER_GAMES,
+    },
+    "day_before": lambda players: {"played_on": WORKFLOW_PLAYED_ON - DAY},
+    "last_near_day": lambda players: {"played_on": WORKFLOW_PLAYED_ON + 30 * DAY},
+    "other_label": lambda players: {"match_type": MatchType.TOURNAMENT},
+}
+
+
+@pytest.fixture
+def real_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real length of "near" dates, with the age limit still off."""
+    monkeypatch.setattr(services, "MATCH_MAX_AGE_DAYS", 30)
+    monkeypatch.setattr(services, "earliest_played_on", lambda received_on: date.min)
+
+
+@pytest.mark.usefixtures("real_window")
+@pytest.mark.parametrize("resend", RESENDS)
+def test_a_voided_trial_match_sent_again_is_pending(
+    resend: str,
+    in_trial: PartnerApplication,
+    players: list[Player],
+    signals: SignalLog,
+) -> None:
+    match = _after_trial(in_trial, players)
+    void_match(match, actor=in_trial)
+
+    again = _send(in_trial, players, **RESENDS[resend](players))
+
+    _waits(again)
+    assert signals.confirmed == []
+
+
+@pytest.mark.usefixtures("real_window")
+@pytest.mark.parametrize("resend", ["other_scores", "swapped_partners", "day_before"])
+@pytest.mark.parametrize("status", STATUSES)
+def test_a_copy_sent_before_the_void_is_pending(
+    status: str, resend: str, in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    match = _after_trial(in_trial, players, status)
+
+    copy = _send(in_trial, players, **RESENDS[resend](players))
+    void_match(
+        match, actor=in_trial, reason=REASON if status.startswith("disputed") else ""
+    )
+
+    _waits(copy)
+    assert not copy.is_counted()
+
+
+def test_repeated_voids_and_resends_stay_pending(
+    in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    match = _after_trial(in_trial, players)
+    for _ in range(3):
+        void_match(match, actor=in_trial)
+        match = _send(in_trial, players)
+        _waits(match)
+
+
+def test_a_resend_counts_once_its_players_confirm_it(
+    in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    match = _after_trial(in_trial, players)
+    void_match(match, actor=in_trial)
+    again = _send(in_trial, players)
+
+    _confirm(again, players[1], players[2])
+
+    assert _status(again) == MatchStatus.CONFIRMED
+
+
+def test_a_disputed_match_voided_and_sent_again_is_pending(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    match = _disputed(trusted, players)
+    void_match(match, actor=trusted, reason=REASON)
+
+    _waits(_send(trusted, players))
+
+
+def test_a_copy_of_a_match_under_dispute_is_pending(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    _disputed(trusted, players)
+
+    _waits(_send(trusted, players, games=OTHER_GAMES))
+
+
+def test_one_withdrawal_of_two_disputes_is_not_enough(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    match = _disputed(trusted, players)
+    dispute_match(match, actor=players[0].account)
+    withdraw_dispute(match, actor=players[3].account)
+    void_match(match, actor=trusted, reason=REASON)
+
+    _waits(_send(trusted, players))
+
+
+def test_a_withdrawn_dispute_leaves_the_match_the_apps(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    match = _disputed(trusted, players)
+    withdraw_dispute(match, actor=players[3].account)
+    void_match(match, actor=trusted)
+
+    assert _send(trusted, players).status == MatchStatus.CONFIRMED
+
+
+def test_a_resend_in_a_batch_is_pending(
+    in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    match = _after_trial(in_trial, players)
+    void_match(match, actor=in_trial)
+    batch = SubmissionBatch.objects.create(submitted_by_application=in_trial)
+
+    _waits(_send(in_trial, players, submission_batch=batch))
+
+
+def test_an_event_match_from_an_organizers_trial_sent_again_is_pending(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    organizer = verified_organizer(trial=True)
+    OrganizerApplicationGrantFactory.create(organizer=organizer, application=trusted)
+    event = EventFactory.create(organizer=organizer)
+    match = record_match(
+        submitted_by_application=trusted, event=event, **_content(players)
+    ).match
+    assert match.organizer_trial is True
+    void_match(match, actor=trusted)
+
+    _waits(_send(trusted, players))
+
+
+# A correction into the refused result.
+
+
+@pytest.mark.usefixtures("real_window")
+@pytest.mark.parametrize("resend", ["identical", "other_scores", "swapped_partners"])
+def test_an_unrelated_match_corrected_into_it_is_pending(
+    resend: str,
+    in_trial: PartnerApplication,
+    players: list[Player],
+    signals: SignalLog,
+) -> None:
+    match = _after_trial(in_trial, players)
+    void_match(match, actor=in_trial)
+    others = [PlayerFactory.create() for _ in range(4)]
+    unrelated = _send(in_trial, others)
+    assert unrelated.status == MatchStatus.CONFIRMED
+    signals.confirmed.clear()
+
+    corrected = edit_match(
+        unrelated,
+        actor=in_trial,
+        **_content(players, **RESENDS[resend](players)),
+    )
+
+    corrected.refresh_from_db()
+    assert corrected.status == MatchStatus.PENDING
+    assert corrected.application_trial is True
+    assert signals.confirmed == []
+
+
+def test_after_the_trial_a_correction_of_a_trial_match_is_pending(
+    in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    match = _after_trial(in_trial, players, "confirmed")
+    others = [PlayerFactory.create() for _ in range(4)]
+
+    corrected = edit_match(match, actor=in_trial, **_content(others))
+
+    assert corrected.status == MatchStatus.PENDING
+    assert corrected.application_trial is True
+
+
+# A truly new match, and an ordinary correction (criterion 8).
+
+
+@pytest.mark.usefixtures("real_window")
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"games": OTHER_GAMES, "played_on": WORKFLOW_PLAYED_ON + DAY},
+        {"played_on": WORKFLOW_PLAYED_ON + 31 * DAY},
+        {"played_on": WORKFLOW_PLAYED_ON - 31 * DAY},
+    ],
+    ids=["other_date_and_scores", "31_days_later", "31_days_earlier"],
+)
+def test_the_same_teams_in_another_match_count_at_once(
+    change: dict[str, Any], in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    _after_trial(in_trial, players)
+
+    assert _send(in_trial, players, **change).status == MatchStatus.CONFIRMED
+
+
+def test_other_players_count_at_once(
+    in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    _after_trial(in_trial, players)
+    substitute = PlayerFactory.create()
+
+    match = _send(in_trial, [*players[:3], substitute])
+
+    assert match.status == MatchStatus.CONFIRMED
+    assert match.application_trial is False
+
+
+def test_another_apps_trial_match_changes_nothing(
+    in_trial: PartnerApplication, trusted: PartnerApplication, players: list[Player]
+) -> None:
+    _send(in_trial, players)
+
+    match = _send(trusted, players, games=OTHER_GAMES)
+
+    assert match.status == MatchStatus.CONFIRMED
+
+
+def test_the_apps_own_confirmed_match_may_be_voided_and_sent_again(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    match = _send(trusted, players)
+    void_match(match, actor=trusted)
+
+    assert _send(trusted, players).status == MatchStatus.CONFIRMED
+
+
+def test_a_correction_of_a_confirmed_match_stays_confirmed(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    match = _send(trusted, players)
+
+    corrected = edit_match(match, actor=trusted, **_content(players, games=OTHER_GAMES))
+
+    assert corrected.status == MatchStatus.CONFIRMED
+    assert corrected.application_trial is False
+
+
+def test_in_the_trial_the_audit_event_names_the_trial(
+    in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    _send(in_trial, players)
+
+    again = _send(in_trial, players, games=OTHER_GAMES)
+
+    [event] = _events(again, AuditAction.MATCH_TRIAL_RECORD)
+    assert event.after == {"status": "pending", "rule": "trial"}
