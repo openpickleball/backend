@@ -61,7 +61,7 @@ A platform that shows an OPEN rating needs to hear when it changes. A message se
 
 - A change to a match or a rating now depends on the outbox. An error there rolls the change back, as ADR 0013 chose.
 - A write to an endpoint can make a match or a rating change wait for as long as that write takes. No name is looked up during it (ADR 0134).
-- A replay that changes many ratings writes many rows and queues many tasks. Nothing groups them yet.
+- A replay that changes many ratings writes many rows and queues many tasks. Nothing groups them yet. While the broker is down, each of those tries to queue a task takes about half a second before it fails.
 - An application learns that a match it submitted was voided, but not why or by whom.
 - An event can be up to 30 days old when #86 first sends. #86 must decide what to do with events that waited.
 - Whether an event reaches a partner within five minutes cannot be shown until #86 sends.

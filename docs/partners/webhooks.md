@@ -124,7 +124,7 @@ Events can arrive late, twice, or out of order. Compare `updated_at` with what y
     "rating": 3.56,
     "reliability": 43.5,
     "reliability_level": "building",
-    "imported_reliability": 0.0,
+    "imported_reliability": null,
     "provisional": true,
     "established": false,
     "official": true,
@@ -170,6 +170,8 @@ You get an event only when one of the rating's values, its labels, or `spec_vers
 | `match` | The match's OPEN Code. Read the match with it for its players and scores. |
 | `external_id` | Your own ID for the match. |
 | `status` | The match's status after the change. It is `voided` in `match.deleted`. |
+
+A confirmed match can be on hold as a possible duplicate, and then it does not count yet. The event does not say so. Read the match and check `held`.
 
 `match.confirmed` can come more than once for one match, for example after a dispute ends and the match is confirmed again.
 
