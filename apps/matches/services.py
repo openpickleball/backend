@@ -104,7 +104,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Exists, OuterRef, Q, QuerySet
+from django.db.models import CharField, Exists, OuterRef, Q, QuerySet
+from django.db.models.functions import Cast
 from django.utils import timezone
 from oauth2_provider.models import get_application_model
 
@@ -1578,35 +1579,57 @@ def near_duplicates(draft: MatchDraft) -> list[Match]:
     return _near_matches(draft.keys_a, draft.keys_b, draft.match.played_on)
 
 
-def _rest_on_players(matches: "QuerySet[Match]") -> "QuerySet[Match]":
-    """Those of ``matches`` whose result their players decide (#558): a
-    trial match of either kind, in any status, or a disputed or voided
-    match with a dispute its player never withdrew."""
+def _rest_on_players(
+    matches: "QuerySet[Match]", application: "PartnerApplication"
+) -> "QuerySet[Match]":
+    """Those of ``matches`` whose result ``application`` must leave to
+    their players (#558).
+
+    - A match it submitted: a trial match of either kind, in any status,
+      or one with a standing dispute.
+    - A player's report its duplicate confirmed (a ``match.confirm`` event
+      of its own with the rule ``DIRECT_DUPLICATE_RULE``): only with a
+      standing dispute.
+
+    A standing dispute is on a disputed or voided match, from a player who
+    never withdrew it. Only the application's own actions are read, on
+    purpose: a report it never touched is left out, so a ``pending``
+    answer never tells it about another's dispute.
+    """
     withdrawn = MatchConfirmation.objects.filter(
         match=OuterRef("match"),
         player=OuterRef("player"),
         decision=ConfirmationDecision.WITHDRAW,
     )
-    standing_dispute = MatchConfirmation.objects.filter(
+    disputes = MatchConfirmation.objects.filter(
         ~Exists(withdrawn),
         match=OuterRef("pk"),
         decision=ConfirmationDecision.DISPUTE,
     )
+    confirmed_by_it = AuditEvent.objects.filter(
+        target_content_type__app_label=Match._meta.app_label,
+        target_content_type__model=Match._meta.model_name,
+        target_object_id=Cast(OuterRef("pk"), CharField()),
+        action=AuditAction.MATCH_CONFIRM,
+        actor_application_id=application.pk,
+        after__rule=DIRECT_DUPLICATE_RULE,
+    )
+    own = Q(submitted_by_application_id=application.pk)
+    standing_dispute = Q(status__in=(MatchStatus.DISPUTED, MatchStatus.VOIDED)) & Q(
+        Exists(disputes)
+    )
     return matches.filter(
-        Q(application_trial=True)
-        | Q(organizer_trial=True)
-        | (
-            Q(status__in=(MatchStatus.DISPUTED, MatchStatus.VOIDED))
-            & Q(Exists(standing_dispute))
-        )
+        (own & (Q(application_trial=True) | Q(organizer_trial=True)))
+        | (standing_dispute & (own | Q(Exists(confirmed_by_it))))
     )
 
 
 def repeats_unsettled(draft: MatchDraft, application: "PartnerApplication") -> bool:
     """True when ``draft`` repeats a result of ``application``'s that rests
-    on its players (``_rest_on_players``, #558).
+    on its players (``_rest_on_players``, #558): a match it submitted, or
+    a player's report its duplicate confirmed.
 
-    It repeats an earlier match of the application with the same players
+    It repeats such an earlier match with the same players
     on the same date, whatever the teams and scores, or with the same two
     teams and scores, in either order, at most ``MATCH_MAX_AGE_DAYS`` days
     away. Such a direct match waits for its players, so voiding a match
@@ -1626,10 +1649,10 @@ def repeats_unsettled(draft: MatchDraft, application: "PartnerApplication") -> b
     earlier = (
         _rest_on_players(
             Match.objects.filter(
-                submitted_by_application_id=application.pk,
                 participants__player_id=draft.keys_a[0],
                 played_on__range=(match.played_on - near, match.played_on + near),
-            )
+            ),
+            application,
         )
         .order_by("pk")
         .prefetch_related("participants", "games")
