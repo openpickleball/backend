@@ -953,7 +953,8 @@ INACTIVE_PLAYER_MESSAGE = "No player has this OPEN Code."
 def hold_submitting_account(account: object) -> None:
     """Lock an acting Account's row ``FOR KEY SHARE`` and check it is active.
 
-    Call first in a write transaction that records or corrects a Match.
+    Call first in a write transaction that records, corrects, voids, or
+    settles a Match, or confirms an application's trial match (#559).
     Raises ``MatchPermissionDenied`` (fixed text) for an Account that is
     gone or inactive under the lock. Anything that is not a saved Account
     (an application, None) is left alone.
@@ -1459,11 +1460,12 @@ def hold_direct_authority(application: "PartnerApplication") -> bool:
     of an application's trial match (#557) after the lineup lock and the
     Match row lock. So the application row is always locked after any
     Match or Player row, and a path that holds an application row ``FOR
-    UPDATE`` (the approval service, the trial end, Account deletion, and
-    any later one such as #559's revocation voids) must never then lock a
-    Match or Player row, or take a lineup lock: it would wait on a
-    transaction that waits on it. Account deletion locks the
-    Player before the Account's applications, which keeps that order.
+    UPDATE`` (the approval service, the trial end, and Account deletion)
+    must never then lock a Match or Player row, or take a lineup lock: it
+    would wait on a transaction that waits on it. That is why a revocation
+    only stores the run that voids the trial matches (#559). Account
+    deletion locks the Player before the Account's applications, which
+    keeps that order.
     """
     pk_column = application._meta.pk.column
     assert pk_column is not None
@@ -1481,6 +1483,29 @@ def hold_direct_authority(application: "PartnerApplication") -> bool:
     # Direct authority needs the direct approval, so an empty trial end
     # means the application is in its trial.
     return bool(row[0])
+
+
+def hold_revocation(application: "PartnerApplication") -> bool:
+    """Share-lock the application row and say whether it is revoked (#559).
+
+    Takes the row ``FOR KEY SHARE``, in ``hold_direct_authority``'s place
+    in the lock order: last, after the lineup lock and the Match row. So a
+    revocation that commits while this call waits is seen, and one that
+    starts later waits for this transaction. A suspended application is
+    not revoked. A row that is gone counts as revoked.
+    """
+    pk_column = application._meta.pk.column
+    assert pk_column is not None
+    quote = connection.ops.quote_name
+    table, column = quote(application._meta.db_table), quote(pk_column)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT revoked_at IS NOT NULL FROM {table} "
+            f"WHERE {column} = %s FOR KEY SHARE",
+            [application.pk],
+        )
+        row = cursor.fetchone()
+    return row is None or bool(row[0])
 
 
 def lock_draft(draft: MatchDraft, *, also: Sequence[int] = ()) -> None:

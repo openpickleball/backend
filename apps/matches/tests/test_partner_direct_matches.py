@@ -47,11 +47,13 @@ from apps.matches.permissions import MatchPermissionDenied
 from apps.matches.services import record_match
 from apps.matches.submission_format import MatchSubmissionIn
 from apps.matches.tests.factories import direct_application
+from apps.partners.approval import suspend_application
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import ScopeSet
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
     approved_application,
+    reviewer,
 )
 from apps.platform_links import services as links
 from apps.players.models import Player
@@ -713,6 +715,29 @@ def test_another_apps_direct_match_is_404_and_not_listed(
     assert _patch(other, code, _correction()).status_code == 404
     assert _delete(other, code).status_code == 404
     assert Match.objects.get(public_code=code).status == MatchStatus.PENDING
+
+
+def test_a_suspended_application_changes_nothing_and_its_trial_match_waits(
+    app: PartnerApplication, players: list[Player]
+) -> None:
+    """Every write is refused, and the players can still confirm (#559)."""
+    code = _post(app, _payload(players)).json()["code"]
+    suspend_application(app, actor=reviewer(), reason="Made-up reason.")
+
+    # A token made after the suspension: the application itself is refused.
+    for response in (
+        _post(app, _payload(players, games=[{"team_a": 11, "team_b": 2}])),
+        _patch(app, code, _correction()),
+        _delete(app, code),
+    ):
+        assert response.status_code == 401
+
+    match = Match.objects.get()
+    assert (match.public_code, match.status) == (code, MatchStatus.PENDING)
+    for player in players[:2]:
+        workflow.confirm_match(match, actor=player.account)
+    match.refresh_from_db()
+    assert match.status == MatchStatus.CONFIRMED
 
 
 def _list_queries(application: PartnerApplication) -> int:

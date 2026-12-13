@@ -87,7 +87,9 @@ If a moderator narrows your Scope Set, you lose more than this approval. The onl
 
 If your application is suspended or revoked, its tokens stop working, so every request gets 401.
 
-In every case, matches already recorded stay, pending ones included.
+In every case but a revocation, matches already recorded stay, pending ones included. While your application is suspended, players can still confirm your pending matches.
+
+A revocation is permanent. It voids the matches with no Event from your trial period that still wait for confirmation: the pending ones, and the disputed ones that were still pending when the dispute began. From then on no one can confirm them. The voids run in the background, so they can take a few minutes. Confirmed matches stay. One that is on hold as a possible duplicate counts if its hold ends. OPEN does not tell the players about these voids.
 
 ### A worked example
 
@@ -202,8 +204,7 @@ None of this works today:
 
 - naming a Club on a match with no Event;
 - confirming a match the players reported themselves with a match that has no Event;
-- settling a dispute, or vouching for a held match, from your application;
-- voiding your pending matches when your application is revoked: they stay pending.
+- settling a dispute, or vouching for a held match, from your application.
 
 ## Teams and games
 

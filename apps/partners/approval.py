@@ -49,9 +49,10 @@ Suspension can be undone; revocation is permanent. Both end every token
 of the application at once (``revoke_tokens``), and ``is_approved`` turns
 false, so ``PartnerAuth``, the token endpoint, and
 ``apps.matches.permissions`` refuse it. Revocation also clears the Log in
-with OPEN approval. Both also delete the application's remembered Link
-Consents (#76, ADR 0116), so after an unsuspension every player is asked
-again.
+with OPEN approval, and voids the application's trial matches still
+waiting for confirmation, in the background (#559, ADR 0128). Both also
+delete the application's remembered Link Consents (#76, ADR 0116), so
+after an unsuspension every player is asked again.
 
 Log in with OPEN (#75) needs its own approval (``LINKING_FIELDS``), at the
 same bar as production approval: ``approve_linking`` needs the rules of
@@ -613,7 +614,16 @@ def revoke_application(
     first approval, suspension, an open production access request, and
     the Log in with OPEN approval, end every token, and delete its Link
     Consents (#76). False, recording nothing, when it is already
-    revoked."""
+    revoked.
+
+    Its trial matches still waiting for confirmation are voided in the
+    background (#559, ADR 0128): when it may have one, the run is stored
+    in this transaction and queued on commit. The row lock held here comes
+    last in the match services' lock order, so nothing here locks a Match."""
+    # Imported here: apps.matches imports this app's models.
+    from apps.matches.tasks import queue_bulk_void
+    from apps.matches.workflow import start_revocation_void
+
     reason = _check_reason(reason)
     account = _check_actor(actor)
     with transaction.atomic():
@@ -641,6 +651,9 @@ def revoke_application(
                 *_LINKING_SNAPSHOT_FIELDS,
             ]
         )
+        run = start_revocation_void(locked, actor=account, reason=reason)
+        if run is not None:
+            queue_bulk_void(run)
         ended = revoke_tokens(locked)
         delete_link_consents(locked)
         record_event(
