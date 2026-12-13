@@ -118,6 +118,10 @@ _Avoid_: direct access, trusted app, Event authority (that is the authority an O
 The time after each direct submission approval of a Partner Application during which its Direct Matches do not count on its word (ADR 0128, #557). It works as the **Organizer Trial** does, with its own settings. A Direct Match recorded in that time is a trial match: pending until a player on each team confirms it, or a moderator releases it, and so is every Correction of it. The application never confirms it. The trial ends on its own when enough trial matches are confirmed, enough days have passed, and no dispute or duplicate hold is open on the application's Direct Matches, and only while it has Direct Authority. A suspension keeps it, in trial or ended. Once the approval is withdrawn or cleared by a narrower Scope Set, a new approval starts a new trial. It applies to every application the same way, so it is not a penalty. It does not touch matches the application submits for an Event. Backend: `partners.PartnerApplication.direct_trial_ended_at`, `matches.Match.application_trial`.
 _Avoid_: probation, partner trial, sandbox (that is the local partner sandbox).
 
+**Webhook Endpoint**:
+An https URL that a Partner Application registers to hear from OPEN, with the events it asks for and a signing secret (#84, ADR 0134). It belongs to that one application, which alone sees and changes it, up to a limit per application. The secret is shown once, when the endpoint is created or its secret is rotated; after a rotation the old secret stays valid for a short overlap. OPEN does not send events yet (#85, #86). Backend: `webhooks.WebhookEndpoint`.
+_Avoid_: hook, callback, subscription (that is a browser's push subscription).
+
 **Organizer Application Grant**:
 An Organizer's permission for one Partner Application to act for it: once the application is approved and while the Organizer is verified, the application may submit and confirm matches for the Organizer's Events, and correct or void the ones it submitted (ADR 0090), as an application the Organizer owns may. During the Organizer's trial, the matches it submits wait for the players or a moderator's Release, and it never confirms a trial match (ADR 0064). A platform that serves many Organizers holds one grant from each. It replaced the Club Application Grant (ADR 0021). Backend: `partners.OrganizerApplicationGrant`.
 _Avoid_: authorization, Club Application Grant (removed), consent (that is a **Link Consent**, a player's approval of a linked app).
@@ -154,7 +158,7 @@ One browser's permission to receive web push for an Account, registered after th
 _Avoid_: device token, device registration.
 
 **OPEN Code**:
-The public identifier OPEN issues to a Player, Club, Event, Organizer, or Match, such as `P-7K3M-QX9H`. A type prefix, random characters, and a check character. It never changes and is never issued again. APIs, exports, and URLs use it; row ids never appear in the API. An External ID comes from another system and is only used for matching; an OPEN Code is OPEN's own. Backend: `public_code`, `public_ids.PublicCodeModel` (ADR 0008).
+The public identifier OPEN issues to a Player, Club, Event, Organizer, Match, Results File, or Webhook Endpoint, such as `P-7K3M-QX9H`. A type prefix, random characters, and a check character. It never changes and is never issued again. APIs, exports, and URLs use it; row ids never appear in the API. An External ID comes from another system and is only used for matching; an OPEN Code is OPEN's own. Backend: `public_code`, `public_ids.PublicCodeModel` (ADR 0008).
 _Avoid_: OPEN ID, player ID, row id.
 
 ## Matches and results

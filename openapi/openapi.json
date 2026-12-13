@@ -9147,6 +9147,234 @@
         "title": "VoidResolution",
         "type": "string"
       },
+      "WebhookEndpointCreateIn": {
+        "description": "A new webhook endpoint.",
+        "properties": {
+          "events": {
+            "description": "The events the endpoint is for, each named once.",
+            "items": {
+              "enum": [
+                "rating.updated",
+                "match.confirmed",
+                "match.updated",
+                "match.deleted"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Events",
+            "type": "array",
+            "uniqueItems": true
+          },
+          "url": {
+            "description": "A public https URL on port 443, with no user name, password, or #fragment, whose name resolves to public addresses only.",
+            "examples": [
+              "https://hooks.example.com/open"
+            ],
+            "format": "uri",
+            "maxLength": 2048,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "events"
+        ],
+        "title": "WebhookEndpointCreateIn",
+        "type": "object"
+      },
+      "WebhookEndpointOut": {
+        "description": "One of your application's webhook endpoints. Never its signing\nsecret.",
+        "properties": {
+          "active": {
+            "description": "False while the endpoint is off.",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "code": {
+            "description": "The endpoint's OPEN Code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "disabled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the endpoint was turned off, or null while it is on.",
+            "title": "Disabled At"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/WebhookEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "previous_secret_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the signing secret the latest rotation replaced stops being valid, or null when it already has or there is none.",
+            "title": "Previous Secret Expires At"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "url",
+          "events",
+          "active",
+          "created_at",
+          "disabled_at",
+          "previous_secret_expires_at"
+        ],
+        "title": "WebhookEndpointOut",
+        "type": "object"
+      },
+      "WebhookEndpointSecretOut": {
+        "description": "An endpoint with its new signing secret, shown only here, once.\nStore it now: OPEN never shows it again.",
+        "properties": {
+          "active": {
+            "description": "False while the endpoint is off.",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "code": {
+            "description": "The endpoint's OPEN Code.",
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "disabled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the endpoint was turned off, or null while it is on.",
+            "title": "Disabled At"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/WebhookEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "previous_secret_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the signing secret the latest rotation replaced stops being valid, or null when it already has or there is none.",
+            "title": "Previous Secret Expires At"
+          },
+          "secret": {
+            "description": "The signing secret, shown once: `whsec_` and standard base64.",
+            "title": "Secret",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "url",
+          "events",
+          "active",
+          "created_at",
+          "disabled_at",
+          "previous_secret_expires_at",
+          "secret"
+        ],
+        "title": "WebhookEndpointSecretOut",
+        "type": "object"
+      },
+      "WebhookEndpointUpdateIn": {
+        "description": "What to change. A field left out keeps its value; a null is\nrefused.",
+        "properties": {
+          "active": {
+            "description": "False turns the endpoint off and true turns it on again.",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "events": {
+            "description": "The events the endpoint is for, each named once.",
+            "items": {
+              "enum": [
+                "rating.updated",
+                "match.confirmed",
+                "match.updated",
+                "match.deleted"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Events",
+            "type": "array",
+            "uniqueItems": true
+          },
+          "url": {
+            "description": "A public https URL on port 443, with no user name, password, or #fragment, whose name resolves to public addresses only.",
+            "examples": [
+              "https://hooks.example.com/open"
+            ],
+            "format": "uri",
+            "maxLength": 2048,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "title": "WebhookEndpointUpdateIn",
+        "type": "object"
+      },
+      "WebhookEvent": {
+        "description": "What an endpoint can ask to hear about. Stored in this order.",
+        "enum": [
+          "rating.updated",
+          "match.confirmed",
+          "match.updated",
+          "match.deleted"
+        ],
+        "title": "WebhookEvent",
+        "type": "string"
+      },
       "WinBy": {
         "description": "The margin a game is won by (#564). The engine's ``GameFormat.win_by``.",
         "enum": [
@@ -21454,6 +21682,710 @@
         ]
       }
     },
+    "/api/v1/partner/webhooks": {
+      "get": {
+        "description": "Your application's webhook endpoints, oldest first. Never a signing\nsecret.",
+        "operationId": "list_webhook_endpoints",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WebhookEndpointOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "webhooks:manage"
+            ]
+          }
+        ],
+        "summary": "List Webhook Endpoints",
+        "tags": [
+          "partner"
+        ]
+      },
+      "post": {
+        "description": "Register a URL for events.\n\nOPEN does not send events yet: you can register now, and nothing\narrives until a later release.\n\nThe URL must be https on port 443, with no user name, password, or\n`#fragment`, and its name must resolve to public addresses only. Any\nother URL is a 422 with code `webhook_url`, which never says why. The\nanswer holds the signing `secret`, once: store it now, since OPEN\nnever shows it again. If you lose the answer, find the endpoint in the\nlist and rotate its secret. 409 when your application already has as\nmany endpoints as it may keep (5 by default); one that is turned off\ncounts too.\n\nOPEN looks up the URL's host name, so creates and URL changes that need a\nlookup share a lower limit of their own (5 a minute and 50 a day by\ndefault). Past it the answer is a 429 with a `Retry-After` header.",
+        "operationId": "create_webhook_endpoint",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEndpointCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookEndpointSecretOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `webhook_endpoint_limit`: your application already has as many webhook endpoints as it may keep.",
+            "x-error-codes": [
+              "webhook_endpoint_limit"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "webhooks:manage"
+            ]
+          }
+        ],
+        "summary": "Create Webhook Endpoint",
+        "tags": [
+          "partner"
+        ]
+      }
+    },
+    "/api/v1/partner/webhooks/{code}": {
+      "delete": {
+        "description": "Delete an endpoint with its URL and signing secrets.\n\nThis cannot be undone. To turn an endpoint off and keep it, set\n`active` to false instead. OPEN does not send events yet, on or off.\nAnother application's endpoint and an unknown code get the same 404.",
+        "operationId": "delete_webhook_endpoint",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a webhook_endpoint. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "W-7K3M-QX9B"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a webhook_endpoint. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "W-7K3M-QX9B"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "webhooks:manage"
+            ]
+          }
+        ],
+        "summary": "Delete Webhook Endpoint",
+        "tags": [
+          "partner"
+        ]
+      },
+      "get": {
+        "description": "One of your application's webhook endpoints. Never its signing\nsecret. Another application's endpoint and an unknown code get the\nsame 404.",
+        "operationId": "get_webhook_endpoint",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a webhook_endpoint. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "W-7K3M-QX9B"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a webhook_endpoint. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "W-7K3M-QX9B"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookEndpointOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "webhooks:manage"
+            ]
+          }
+        ],
+        "summary": "Get Webhook Endpoint",
+        "tags": [
+          "partner"
+        ]
+      },
+      "patch": {
+        "description": "Change an endpoint's URL, its events, or whether it is on.\n\nSend only what changes. `events` replaces the whole list. A new `url`\nis checked and limited as at registration, and keeps the signing\nsecret: rotate the secret too if the old receiver should not have it.\nAnother application's endpoint and an unknown code get the same 404.",
+        "operationId": "update_webhook_endpoint",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a webhook_endpoint. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "W-7K3M-QX9B"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a webhook_endpoint. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "W-7K3M-QX9B"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEndpointUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookEndpointOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "webhooks:manage"
+            ]
+          }
+        ],
+        "summary": "Update Webhook Endpoint",
+        "tags": [
+          "partner"
+        ]
+      }
+    },
+    "/api/v1/partner/webhooks/{code}/rotate-secret": {
+      "post": {
+        "description": "Give an endpoint a new signing secret.\n\nThe answer holds the new `secret`, once: store it now. The old one\nstays valid until `previous_secret_expires_at` (24 hours by default).\nOnce OPEN sends events, each one during that time is signed with both,\nso you can switch without dropping any. Rotating again during that\ntime ends the older secret at once: only the secret the latest\nrotation replaced is kept. Another application's endpoint and an\nunknown code get the same 404.",
+        "operationId": "rotate_webhook_secret",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a webhook_endpoint. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "W-7K3M-QX9B"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a webhook_endpoint. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "W-7K3M-QX9B"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookEndpointSecretOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "webhooks:manage"
+            ]
+          }
+        ],
+        "summary": "Rotate Webhook Secret",
+        "tags": [
+          "partner"
+        ]
+      }
+    },
     "/api/v1/players/search": {
       "get": {
         "description": "Find players by the start of a word in their display name.\n\nFor picking an opponent or partner. Players whose Account is inactive\nnever appear, nor does a player whose privacy.search_visibility is\nprivate, to anyone, the player included. Every player aged 13 to 17\nstarts private. A player left out can still be named in a match by\nOPEN Code. Limited per Account to 30 searches a minute and 300 a\nday; past that the answer is 429 with a Retry-After header.\n\nEach result carries the player's city and region only while the player's\nown setting shows them to you, exactly as their profile does, and their\ncurrent singles and doubles ratings, exactly as the rating lookup does\nwithout the lookup's percentile (your own result also has your doubles\ncategory stats). A player who\njoined at 13 to 17 shows no city or region, at 18 too, until they change\nthat setting. Each rating comes with its reliability: the OPEN standard\nrequires any app that shows an OPEN rating to show its reliability next\nto it. A rating that is not established is shown as provisional.\nConfirmed self-reported matches count, but less than matches from an\norganized event. The reliability rules for players with only\nself-reported matches will tighten later, so their reliability may drop.\nEvery rating is a demonstration rating while the engine is a\ndemonstration package.",
@@ -23083,7 +24015,7 @@
   ],
   "tags": [
     {
-      "description": "The partner contract (ADR 0121): submit, correct, void, and read the application's own matches, read shared players' ratings, and list the Organizers it acts for. Every operation takes PartnerAuth.",
+      "description": "The partner contract (ADR 0121): submit, correct, void, and read the application's own matches, read shared players' ratings, list the Organizers it acts for, and register its webhook endpoints. Every operation takes PartnerAuth.",
       "name": "partner"
     },
     {

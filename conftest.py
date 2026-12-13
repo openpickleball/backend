@@ -13,7 +13,8 @@ request returns, as a commit would; tests that read allauth's emails use
 it (the accounts tests always do). `breach_service` stands in for the
 breached password service in every test, so none reaches the network.
 `verification_network` does the same for the Organizer evidence checks'
-web pages and DNS lookups (#373), and `push_service` for web push (#369).
+web pages and DNS lookups (#373), `push_service` for web push (#369), and
+`webhook_resolver` for the webhook URL check's name lookup (#84).
 The 30-day limit on a match's date played (#594) is off unless a test is
 marked `match_age_limit`.
 `--shard K/N` runs one part of the suite, as each CI shard job does (#606).
@@ -41,6 +42,8 @@ from apps.matches import services
 from apps.matches.tests.digest import flush_digests_after_notices
 from apps.notifications import push, subscriptions
 from apps.notifications.tests.push_service import FakePushService
+from apps.webhooks import services as webhook_services
+from apps.webhooks.tests.resolver import FakeResolver
 from config.api import api
 from config.tests.sharding import parse_shard, shard_of
 from config.throttling import MINUTE, FixedWindowThrottle
@@ -224,6 +227,20 @@ def push_service(monkeypatch: pytest.MonkeyPatch) -> FakePushService:
     )
     monkeypatch.setattr(push, "_post", service.post)
     return service
+
+
+@pytest.fixture(autouse=True)
+def webhook_resolver(monkeypatch: pytest.MonkeyPatch) -> FakeResolver:
+    """The webhook URL check's name lookup, replaced for every test (#84).
+
+    No test asks a real nameserver. A name is public unless a test lists
+    it in ``webhook_resolver.refused_hosts``.
+    """
+    resolver = FakeResolver()
+    monkeypatch.setattr(
+        webhook_services, "_public_destination", resolver.public_destination
+    )
+    return resolver
 
 
 @pytest.fixture(autouse=True)

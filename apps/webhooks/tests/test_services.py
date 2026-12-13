@@ -1,0 +1,396 @@
+"""The webhook endpoint service (#84): its rules, locks, and Audit Events."""
+
+import json
+from datetime import timedelta
+
+import pytest
+from django.contrib.contenttypes.models import ContentType
+from django.db import DatabaseError
+from django.test import override_settings
+from django.utils import timezone
+
+from apps.accounts.deletion import delete_account
+from apps.accounts.tests.factories import UserFactory
+from apps.audit.models import AuditAction, AuditEvent
+from apps.outbound_http.client import RefusalReason
+from apps.partners.models import PartnerApplication
+from apps.partners.scopes import ScopeSet
+from apps.partners.tests.factories import approved_application
+from apps.public_ids.codes import CodeType, generate
+from apps.webhooks import services
+from apps.webhooks.models import WebhookEndpoint, WebhookEvent
+from apps.webhooks.tests.factories import URL, URL_MARKER, WebhookEndpointFactory
+from apps.webhooks.tests.resolver import FakeResolver, uncounted
+
+pytestmark = pytest.mark.django_db
+
+OTHER_URL = f"https://other.example.com/{URL_MARKER}"
+
+
+def _events() -> list[AuditEvent]:
+    return list(
+        AuditEvent.objects.filter(
+            target_content_type=ContentType.objects.get_for_model(WebhookEndpoint)
+        ).order_by("pk")
+    )
+
+
+def _create(application: PartnerApplication) -> services.IssuedSecret:
+    return services.create_endpoint(
+        application,
+        url=URL,
+        events=[WebhookEvent.MATCH_CONFIRMED],
+        before_lookup=uncounted,
+    )
+
+
+# Create
+
+
+def test_create_stores_the_endpoint_and_returns_its_secret() -> None:
+    application = approved_application()
+
+    issued = services.create_endpoint(
+        application,
+        url=URL,
+        events=[WebhookEvent.MATCH_DELETED, WebhookEvent.RATING_UPDATED],
+        before_lookup=uncounted,
+    )
+
+    stored = WebhookEndpoint.objects.get()
+    assert stored.application_id == application.pk
+    assert stored.url == URL
+    assert stored.secret == issued.secret
+    # One fixed order, whatever the caller sent.
+    assert stored.events == ["rating.updated", "match.deleted"]
+    assert stored.is_active
+    assert issued.secret not in repr(issued)
+
+
+def test_create_records_one_event_by_the_application() -> None:
+    application = approved_application()
+
+    issued = _create(application)
+
+    (event,) = _events()
+    assert event.action == AuditAction.WEBHOOK_CREATE
+    assert event.actor_application_id == application.pk
+    assert event.actor_user_id is None
+    assert event.target_object_id == str(issued.endpoint.pk)
+    assert event.before is None
+    assert event.after == {"events": ["match.confirmed"], "active": True}
+
+
+def test_create_refuses_a_url_the_client_refuses(
+    webhook_resolver: FakeResolver,
+) -> None:
+    webhook_resolver.refused_hosts["hooks.example.com"] = RefusalReason.ADDRESS
+
+    with pytest.raises(services.InvalidURL) as caught:
+        _create(approved_application())
+
+    assert str(caught.value) == services.INVALID_URL_MESSAGE
+    assert not WebhookEndpoint.objects.exists()
+    assert _events() == []
+
+
+@override_settings(WEBHOOK_ENDPOINTS_PER_APPLICATION=1)
+def test_the_limit_counts_one_application_only() -> None:
+    WebhookEndpointFactory.create()
+    application = approved_application()
+    _create(application)
+
+    with pytest.raises(services.LimitReached):
+        _create(application)
+
+    assert WebhookEndpoint.objects.filter(application=application).count() == 1
+    assert len(_events()) == 1
+
+
+# The application, read again under its lock
+
+
+def _suspend(application: PartnerApplication) -> None:
+    PartnerApplication.objects.filter(pk=application.pk).update(
+        suspended_at=timezone.now()
+    )
+
+
+@pytest.mark.parametrize("change", ["create", "update", "delete", "rotate"])
+def test_a_suspension_that_commits_first_wins(change: str) -> None:
+    endpoint = WebhookEndpointFactory.create()
+    # The request's copy, loaded by PartnerAuth before the suspension.
+    application = PartnerApplication.objects.get(pk=endpoint.application_id)
+    _suspend(application)
+
+    with pytest.raises(services.ApplicationNotApproved):
+        _change(change, application, endpoint.public_code)
+
+    _assert_unchanged(endpoint)
+
+
+@pytest.mark.parametrize("change", ["create", "update", "delete", "rotate"])
+def test_a_scope_set_without_the_scope_wins(
+    change: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    endpoint = WebhookEndpointFactory.create()
+    # Every Scope Set holds webhooks:manage today.
+    monkeypatch.setattr(services, "scopes_for", lambda application: frozenset())
+
+    with pytest.raises(services.ScopeLost):
+        _change(change, endpoint.application, endpoint.public_code)
+
+    _assert_unchanged(endpoint)
+
+
+def _change(change: str, application: PartnerApplication, code: str) -> None:
+    match change:
+        case "create":
+            _create(application)
+        case "update":
+            services.update_endpoint(
+                application, code, url=OTHER_URL, active=False, before_lookup=uncounted
+            )
+        case "delete":
+            services.delete_endpoint(application, code)
+        case _:
+            services.rotate_secret(application, code)
+
+
+def _assert_unchanged(endpoint: WebhookEndpoint) -> None:
+    stored = WebhookEndpoint.objects.get()
+    assert (stored.pk, stored.secret) == (endpoint.pk, endpoint.secret)
+    assert stored.is_active
+    assert _events() == []
+
+
+# Update
+
+
+def test_update_changes_what_is_given_and_records_it() -> None:
+    endpoint = WebhookEndpointFactory.create()
+
+    updated = services.update_endpoint(
+        endpoint.application,
+        endpoint.public_code,
+        url=OTHER_URL,
+        events=[WebhookEvent.MATCH_UPDATED, WebhookEvent.MATCH_CONFIRMED],
+        active=False,
+        before_lookup=uncounted,
+    )
+
+    stored = WebhookEndpoint.objects.get()
+    assert stored.url == updated.url == OTHER_URL
+    assert stored.events == ["match.confirmed", "match.updated"]
+    assert stored.disabled_at is not None
+    assert stored.secret == endpoint.secret
+    (event,) = _events()
+    assert event.action == AuditAction.WEBHOOK_UPDATE
+    assert event.actor_application_id == endpoint.application_id
+    assert event.before == {"events": ["match.confirmed"], "active": True}
+    assert event.after == {
+        "events": ["match.confirmed", "match.updated"],
+        "active": False,
+        "url_changed": True,
+    }
+
+
+def test_turning_an_endpoint_on_again_clears_disabled_at() -> None:
+    endpoint = WebhookEndpointFactory.create(disabled_at=timezone.now())
+
+    services.update_endpoint(
+        endpoint.application, endpoint.public_code, active=True, before_lookup=uncounted
+    )
+
+    assert WebhookEndpoint.objects.get().disabled_at is None
+
+
+def test_an_update_that_changes_nothing_records_and_resolves_nothing(
+    webhook_resolver: FakeResolver,
+) -> None:
+    disabled_at = timezone.now() - timedelta(days=1)
+    endpoint = WebhookEndpointFactory.create(disabled_at=disabled_at)
+
+    services.update_endpoint(
+        endpoint.application,
+        endpoint.public_code,
+        url=URL,
+        events=[WebhookEvent.MATCH_CONFIRMED],
+        active=False,
+        before_lookup=uncounted,
+    )
+
+    assert WebhookEndpoint.objects.get().disabled_at == disabled_at
+    assert _events() == []
+    assert webhook_resolver.checked == []
+
+
+def test_update_checks_a_new_url_and_keeps_the_old_one_when_refused(
+    webhook_resolver: FakeResolver,
+) -> None:
+    webhook_resolver.refused_hosts["other.example.com"] = RefusalReason.DNS
+    endpoint = WebhookEndpointFactory.create()
+
+    with pytest.raises(services.InvalidURL):
+        services.update_endpoint(
+            endpoint.application,
+            endpoint.public_code,
+            url=OTHER_URL,
+            active=False,
+            before_lookup=uncounted,
+        )
+
+    stored = WebhookEndpoint.objects.get()
+    assert stored.url == URL
+    assert stored.is_active
+    assert _events() == []
+
+
+def test_a_url_is_never_resolved_inside_a_service_transaction(
+    webhook_resolver: FakeResolver,
+) -> None:
+    issued = _create(approved_application())
+    services.update_endpoint(
+        issued.endpoint.application,
+        issued.endpoint.public_code,
+        url=OTHER_URL,
+        before_lookup=uncounted,
+    )
+
+    # The test's own transaction, and no savepoint of the service's.
+    assert webhook_resolver.depths == [0, 0]
+
+
+# A change and its Audit Event are written together
+
+
+@pytest.mark.parametrize("change", ["create", "update", "delete", "rotate"])
+def test_a_change_rolls_back_when_its_event_cannot_be_written(
+    change: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    endpoint = WebhookEndpointFactory.create()
+
+    def fail(**kwargs: object) -> None:
+        raise DatabaseError("made up")
+
+    monkeypatch.setattr(services, "record_event", fail)
+
+    with pytest.raises(DatabaseError, match="made up"):
+        _change(change, endpoint.application, endpoint.public_code)
+
+    _assert_unchanged(endpoint)
+    assert WebhookEndpoint.objects.get().url == URL
+
+
+# Another application's endpoint
+
+
+@pytest.mark.parametrize("change", ["update", "delete", "rotate"])
+@pytest.mark.parametrize("known", [True, False])
+def test_another_applications_endpoint_is_not_found_and_nothing_is_resolved(
+    change: str, known: bool, webhook_resolver: FakeResolver
+) -> None:
+    endpoint = WebhookEndpointFactory.create()
+    code = endpoint.public_code if known else generate(CodeType.WEBHOOK_ENDPOINT)
+    other = approved_application()
+
+    with pytest.raises(services.NotFound):
+        _change(change, other, code)
+
+    assert webhook_resolver.checked == []
+    _assert_unchanged(endpoint)
+
+
+# Delete
+
+
+def test_delete_removes_the_row_and_keeps_its_event() -> None:
+    endpoint = WebhookEndpointFactory.create()
+    pk = endpoint.pk
+
+    services.delete_endpoint(endpoint.application, endpoint.public_code)
+
+    assert not WebhookEndpoint.objects.exists()
+    (event,) = _events()
+    assert event.action == AuditAction.WEBHOOK_DELETE
+    assert event.target_object_id == str(pk)
+    assert event.before == {"events": ["match.confirmed"], "active": True}
+    assert event.after is None
+
+
+# Rotate, and the secrets to sign with
+
+
+def test_a_rotation_keeps_the_old_secret_for_the_overlap() -> None:
+    endpoint = WebhookEndpointFactory.create()
+    start = timezone.now()
+
+    issued = services.rotate_secret(endpoint.application, endpoint.public_code)
+
+    stored = WebhookEndpoint.objects.get()
+    assert stored.secret == issued.secret != endpoint.secret
+    assert stored.previous_secret == endpoint.secret
+    expires = stored.previous_secret_expires_at
+    assert expires is not None
+    assert abs(expires - start - timedelta(hours=24)) < timedelta(minutes=1)
+    assert services.signing_secrets(stored) == (issued.secret, endpoint.secret)
+    assert services.signing_secrets(stored, at=expires) == (issued.secret,)
+
+
+def test_signing_secrets_is_the_one_secret_without_a_rotation() -> None:
+    endpoint = WebhookEndpointFactory.create()
+
+    assert services.signing_secrets(endpoint) == (endpoint.secret,)
+
+
+def test_a_second_rotation_keeps_only_the_secret_it_replaced() -> None:
+    endpoint = WebhookEndpointFactory.create()
+    first = services.rotate_secret(endpoint.application, endpoint.public_code)
+    second = services.rotate_secret(endpoint.application, endpoint.public_code)
+
+    secrets = services.signing_secrets(WebhookEndpoint.objects.get())
+
+    assert secrets == (second.secret, first.secret)
+
+
+@override_settings(WEBHOOK_SECRET_OVERLAP_HOURS=0)
+def test_no_overlap_ends_the_old_secret_at_once() -> None:
+    endpoint = WebhookEndpointFactory.create(
+        previous_secret="made-up-older-secret",
+        previous_secret_expires_at=timezone.now() + timedelta(hours=1),
+    )
+
+    issued = services.rotate_secret(endpoint.application, endpoint.public_code)
+
+    stored = WebhookEndpoint.objects.get()
+    assert stored.previous_secret is None
+    assert stored.previous_secret_expires_at is None
+    assert services.signing_secrets(stored) == (issued.secret,)
+
+
+def test_a_rotation_records_when_the_old_secret_ends() -> None:
+    endpoint = WebhookEndpointFactory.create()
+
+    issued = services.rotate_secret(endpoint.application, endpoint.public_code)
+
+    (event,) = _events()
+    assert event.action == AuditAction.WEBHOOK_SECRET_ROTATE
+    assert event.before == {"overlap_ends_at": None}
+    assert event.after is not None
+    assert event.after["overlap_ends_at"] is not None
+    stored = json.dumps([event.before, event.after])
+    assert issued.secret not in stored
+    assert endpoint.secret not in stored
+
+
+# The application's owner deletes their Account
+
+
+def test_account_deletion_keeps_the_applications_endpoints() -> None:
+    owner = UserFactory.create()
+    application = approved_application(ScopeSet.READ_ONLY, user=owner)
+    endpoint = WebhookEndpointFactory.create(application=application)
+
+    delete_account(owner, actor=owner)
+
+    assert WebhookEndpoint.objects.get().pk == endpoint.pk

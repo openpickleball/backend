@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Amended by: [ADR 0036](0036-csv-results-files.md) (prefix `F`, length 8, for a Results File)
+- Amended by: [ADR 0134](0134-webhook-endpoint-registration.md) (prefix `W`, length 8, for a webhook endpoint)
 - Date: 2026-11-14
 
 ## Context

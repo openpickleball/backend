@@ -968,6 +968,8 @@ INSTALLED_APPS = [
     # The SSRF-safe client for requests to URLs partners and organizers
     # give (#120, ADR 0065). No models.
     "apps.outbound_http",
+    # Partner webhook endpoints (#84, ADR 0134). Nothing is sent yet.
+    "apps.webhooks",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
     # The partner sandbox's sandbox_setup and sandbox_check commands and
@@ -1028,6 +1030,13 @@ PARTNER_APPLICATIONS_PER_ACCOUNT = _version("PARTNER_APPLICATIONS_PER_ACCOUNT", 
 # (#118), so a partner can switch without downtime. 0 ends it at rotation.
 # Unset or empty gives 24.
 PARTNER_CLIENT_SECRET_OVERLAP_HOURS = _hours("PARTNER_CLIENT_SECRET_OVERLAP_HOURS", 24)
+# Webhook endpoints a Partner Application may keep before creating another
+# is refused (409, #84). Unset or empty gives 5.
+WEBHOOK_ENDPOINTS_PER_APPLICATION = _version("WEBHOOK_ENDPOINTS_PER_APPLICATION", 5)
+# Hours a webhook endpoint's old signing secret stays valid after a
+# rotation (#84), so a partner can switch without dropping events. 0 ends
+# it at rotation. Unset or empty gives 24.
+WEBHOOK_SECRET_OVERLAP_HOURS = _hours("WEBHOOK_SECRET_OVERLAP_HOURS", 24)
 
 # Every record goes to stdout as one JSON object per line, with an
 # allowlist of fields and the message scrubbed (config/logging.py, #66,
@@ -1737,6 +1746,16 @@ API_CLUB_INVITE_THROTTLE_PER_DAY = _rate("API_CLUB_INVITE_THROTTLE_PER_DAY", 20)
 # throttle: each run fetches the Organizer's links.
 API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR = _rate(
     "API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR", 5
+)
+# Webhook URL checks per Partner Application per minute and per day (#84):
+# a create or a URL change that is about to resolve a name, counted after
+# the ownership check and apart from the partner throttle, since a slow
+# name lookup holds a web worker.
+API_WEBHOOK_URL_CHECK_THROTTLE_PER_MINUTE = _rate(
+    "API_WEBHOOK_URL_CHECK_THROTTLE_PER_MINUTE", 5
+)
+API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY = _rate(
+    "API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY", 50
 )
 # Player rankings (#259, ADR 0074): requests per Account to the ranking
 # operation, its own throttle in place of the Account throttle; the

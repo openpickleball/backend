@@ -106,8 +106,9 @@ API_TAGS: list[dict[str, str]] = [
         "name": "partner",
         "description": (
             "The partner contract (ADR 0121): submit, correct, void, and read "
-            "the application's own matches, read shared players' ratings, and "
-            "list the Organizers it acts for. Every operation takes PartnerAuth."
+            "the application's own matches, read shared players' ratings, list "
+            "the Organizers it acts for, and register its webhook endpoints. "
+            "Every operation takes PartnerAuth."
         ),
     },
     {

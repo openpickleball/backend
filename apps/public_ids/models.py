@@ -1,8 +1,8 @@
 """Public codes on records, and the registry of every code ever issued.
 
 A model whose records have a public identity (a player, club, event,
-organizer, match, or results file) inherits ``PublicCodeModel`` and sets
-``public_code_type``. See ADR 0008.
+organizer, match, results file, or webhook endpoint) inherits
+``PublicCodeModel`` and sets ``public_code_type``. See ADR 0008.
 """
 
 from collections.abc import Collection, Iterable
