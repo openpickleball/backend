@@ -25,7 +25,7 @@ An event can hold a player's rating, and the player can remove the app at any ti
 ### Postgres says what is due
 
 - The waits reach 12 hours. The broker hands a message that is not acknowledged within an hour to a worker again, so a Celery countdown would send an event several times. So the event's row says when it is due (`next_attempt_at`), and its `status` is `pending`, `delivered`, `failed`, or `expired`.
-- A new event still has a queue message of its own, so it is usually sent within seconds. A beat task each minute queues what else is due: an event whose wait is over, one whose message was lost, and one whose worker was killed. Its messages expire after 55 seconds, so a busy worker does not collect copies.
+- A new event still has a queue message of its own, so it is usually sent within seconds. A beat task each minute queues what else is due: an event whose wait is over, one whose worker was killed, and one whose own message was lost (no try two minutes after the change). Its messages expire after 55 seconds, so a busy worker does not collect copies.
 - The endpoints take turns in that task (the first due event of each, then the second), up to 200 for one endpoint and 1000 in all. One partner's backlog cannot keep another's event out.
 - A new event counts as due whatever its time says, since the process that wrote it can have a clock a little ahead of the worker's.
 
@@ -62,10 +62,12 @@ An event can hold a player's rating, and the player can remove the app at any ti
 - Events can arrive out of order.
 - A player can remove an app in the moment between the claim and the request. The application was allowed to have the event when it was checked, so this is accepted.
 - An event of a receiver that is down for three days is lost. Partners read the API then.
-- The time limit is per endpoint. An application may have 5, and several slow receivers together can still fill the worker's minute. The endpoints take turns, so every other event still goes, only later. A worker of its own for webhooks would end this, once there is a budget for it.
+- The time limit is per endpoint. An application may have 5, and several slow receivers together can still fill the worker's minute.
+- The endpoints take turns only in the beat task. The message of a new event waits behind every message before it, so an event can be late by minutes, but not for good. In a test with one worker, one receiver that took 4 seconds and had 40 events waiting made another endpoint's events arrive after 80 seconds (median), 104 at most. With no slow receiver the median was under 10 seconds in a burst of 15 matches. A worker of its own for webhooks would end this, once there is a budget for it.
 - A slow receiver can delay a rating or email task on the one worker by one try, 15 seconds and a name lookup.
 - A worker killed in the middle of a try delays that one event by 10 minutes.
 - The minute's beat task is dropped while a long task holds the worker. The next run finds the same events.
+- While a deploy replaces the old release, and after a rollback to it, the old code does not know the record of the tries. Its delete of an event or an endpoint that has tries is refused by the foreign key, an Account deletion included, until the new release runs.
 - The new columns have database defaults, because the release that is being replaced still writes events while the migration has run.
 
 ## Alternatives not chosen

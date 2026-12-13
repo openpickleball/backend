@@ -291,7 +291,7 @@ OPEN does not turn off an endpoint that keeps failing, and does not email you ab
 
 OPEN starts no new request to an endpoint once its requests of the last minute took 30 seconds together. The rest of its events wait. So a receiver that takes 4 seconds per event gets about 8 a minute, and one that answers at once gets many more. Store the event, answer, and do the work after.
 
-Most events are sent within seconds of the change. They can take longer when OPEN is busy, such as while it recalculates every rating.
+Most events are sent within seconds of the change. They can take minutes when OPEN is busy, such as while it recalculates every rating or sends many events to a slow receiver.
 
 Events from before OPEN started to send webhooks are not sent.
 

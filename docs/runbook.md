@@ -132,7 +132,7 @@ for tried in endpoint.deliveries.order_by("-started_at")[:20]:
     print(tried, tried.started_at, tried.duration_ms, tried.status_code, tried.error)
 ```
 
-- No tries at all: the endpoint is off, did not ask for the event, or the application may not have it (`docs/partners/webhooks.md`, "Which events you get").
+- No tries at all, some minutes after the change: the endpoint is off, did not ask for the event, or the application may not have it (`docs/partners/webhooks.md`, "Which events you get").
 - `timeout`, `connection`, `tls`, `dns`, or a 5xx: the partner's server. OPEN tries again for about a day and lets the endpoint rest meanwhile.
 - `refused`: the URL now leads to an address that is not public. The partner changes the URL or its DNS.
 - A 3xx or 4xx: the partner's server refused the event, and OPEN does not send it again.
