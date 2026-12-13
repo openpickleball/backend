@@ -403,7 +403,7 @@ class OrganizerVerificationRequestIn(Schema):
     @classmethod
     def _method(cls, value: object) -> SubmissionMethod:
         if not isinstance(value, str) or value not in SubmissionMethod.values:
-            raise PydanticCustomError("submission_method", _METHOD)
+            raise PydanticCustomError("invalid_choice", _METHOD)
         return SubmissionMethod(value)
 
     @field_validator("platform_name", mode="before")
