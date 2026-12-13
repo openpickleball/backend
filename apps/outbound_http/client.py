@@ -597,12 +597,16 @@ def request(
     *,
     headers: Mapping[str, str] | None = None,
     body: bytes | None = None,
+    read_body: bool = True,
 ) -> OutboundResponse:
     """Send one request under the rules above and return the response.
 
     A 3xx response is returned with its status and headers, never
     followed, and its body is not read. A HEAD, 1xx, 204, or 304 response
-    has no body. Raises ``DestinationRefused`` before
+    has no body. With ``read_body`` false no body is ever read: the
+    response comes back with an empty one once the headers are in, and the
+    connection is closed, so a body that is long, slow, or endless costs
+    nothing and raises nothing. Raises ``DestinationRefused`` before
     any connection, ``OutboundRequestFailed`` for a timeout (including the
     total deadline), TLS, or connection error, ``ResponseTooLarge``, and
     ``ValueError`` (with fixed text) for a bad method or header.
@@ -637,7 +641,9 @@ def request(
         # Celery soft time limit mid-cleanup) can leave them set in the
         # caller's: a leaked flag would drop every later urllib3 record.
         context = contextvars.copy_context()
-        return context.run(_guarded, pool, method, destination, request_headers, body)
+        return context.run(
+            _guarded, pool, method, destination, request_headers, body, read_body
+        )
     finally:
         pool.close()
 
@@ -648,6 +654,7 @@ def _guarded(
     destination: Destination,
     headers: dict[str, str],
     body: bytes | None,
+    read_body: bool,
 ) -> OutboundResponse:
     """Run one exchange under the total deadline. Called in a copied context."""
     _IN_REQUEST.set(True)
@@ -659,7 +666,7 @@ def _guarded(
         except RuntimeError:
             # No thread for the timer: never send without the deadline.
             raise _failed(FailureReason.CONNECTION) from None
-        return _exchange(pool, method, destination, headers, body, deadline)
+        return _exchange(pool, method, destination, headers, body, read_body, deadline)
     finally:
         deadline.cancel()
 
@@ -670,6 +677,7 @@ def _exchange(
     destination: Destination,
     headers: dict[str, str],
     body: bytes | None,
+    read_body: bool,
     deadline: _Deadline,
 ) -> OutboundResponse:
     try:
@@ -690,6 +698,12 @@ def _exchange(
             # The timer shut the socket while headers arrived, so they
             # may be cut short.
             raise _timed_out()
+        if not read_body:
+            return OutboundResponse(
+                status=response.status,
+                headers=ResponseHeaders(response.headers),
+                body=b"",
+            )
         if _has_no_body(method, response.status):
             content = b""
         else:
@@ -700,7 +714,11 @@ def _exchange(
             except _TRANSPORT_ERRORS as error:
                 raise _failure(error, deadline) from None
     finally:
-        response.release_conn()
+        if read_body:
+            response.release_conn()
+        else:
+            # Closes the connection too: the unread body may have no end.
+            response.close()
     if deadline.expired:
         # The timer shut the socket, so the body may be cut short.
         raise _timed_out()

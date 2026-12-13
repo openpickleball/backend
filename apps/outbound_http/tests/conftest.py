@@ -76,7 +76,12 @@ class FakeResponse:
     headers: Mapping[str, str] = field(default_factory=dict)
     body: bytes = b""
     released: bool = False
+    closed: bool = False
     _offset: int = 0
+
+    @property
+    def unread(self) -> bytes:
+        return self.body[self._offset :]
 
     def read(self, amt: int | None = None, decode_content: bool | None = None) -> bytes:
         end = len(self.body) if amt is None else self._offset + amt
@@ -86,6 +91,9 @@ class FakeResponse:
 
     def release_conn(self) -> None:
         self.released = True
+
+    def close(self) -> None:
+        self.closed = True
 
 
 @dataclass
