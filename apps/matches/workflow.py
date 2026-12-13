@@ -190,6 +190,7 @@ from apps.matches.models import (
     Match,
     MatchConfirmation,
     MatchFlag,
+    MatchFormat,
     MatchParticipant,
     MatchStatus,
     MatchVouch,
@@ -2413,9 +2414,14 @@ def _state_filter(player: Player | int, state: MyMatchState) -> Q:
             return Q(status=MatchStatus.VOIDED)
 
 
-def my_matches(player: Player, states: Collection[MyMatchState]) -> QuerySet[Match]:
+def my_matches(
+    player: Player,
+    states: Collection[MyMatchState],
+    *,
+    match_format: MatchFormat | None = None,
+) -> QuerySet[Match]:
     """The matches ``player`` played in whose ``viewer_state`` is one of
-    ``states``. Read only.
+    ``states``, in ``match_format`` only when one is given. Read only.
 
     With no states, every match ``player`` played in, of any status: the
     same matches the player's own history shows. Each Match has one
@@ -2426,9 +2432,13 @@ def my_matches(player: Player, states: Collection[MyMatchState]) -> QuerySet[Mat
     participants, and a Player plays in a Match at most once (a database
     constraint), so each Match is listed once. Every state is a column
     test or a subquery, so the query count does not grow with the matches
-    or flags. Unordered.
+    or flags. ``match_format`` (#639) is a test on the Match's own
+    ``format`` column, so every doubles match is doubles, whatever its
+    players. Unordered.
     """
     mine = Match.objects.filter(participants__player=player)
+    if match_format is not None:
+        mine = mine.filter(format=match_format)
     if not states:
         return mine
     # An alias, not an annotation: it is not selected, and its name stays

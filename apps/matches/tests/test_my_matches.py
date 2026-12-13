@@ -1,4 +1,4 @@
-"""The signed-in player's matches by state (#338). Made-up data only.
+"""The signed-in player's matches by state (#338) and format (#639). Made-up data only.
 
 ``workflow.my_matches`` lists the matches a Player played in, filtered by
 any of the ``MyMatchState`` values. A match may meet the conditions of
@@ -21,11 +21,13 @@ from apps.matches.models import (
     FlagRule,
     Match,
     MatchFlag,
+    MatchFormat,
     MatchParticipant,
     MatchStatus,
+    RatingFormat,
     Team,
 )
-from apps.matches.tests.factories import DoublesMatchFactory
+from apps.matches.tests.factories import DoublesMatchFactory, MatchFactory
 from apps.matches.workflow import (
     MyMatchState,
     _state_filter,
@@ -237,6 +239,37 @@ def test_states_combine_as_any_of_and_list_each_match_once() -> None:
     # held meets needs-you, on-hold, and confirmed: it is counted once.
     assert listed.count() == len(listed) == 4
     assert {pending.pk, disputed.pk, held.pk} <= {m.pk for m in listed}
+
+
+def test_a_match_format_keeps_only_that_format() -> None:
+    """#639: every doubles category is doubles, and the format combines
+    with the states as "and"."""
+    players = _players()
+    singles = MatchFactory.create(
+        participants=False, played_on=PLAYED_ON, status=MatchStatus.CONFIRMED
+    )
+    MatchParticipant.objects.create(match=singles, player=players[0], team=Team.A)
+    MatchParticipant.objects.create(match=singles, player=players[2], team=Team.B)
+    doubles = {
+        _match(players, rating_format=rating_format).pk
+        for rating_format in (
+            RatingFormat.DOUBLES,
+            RatingFormat.MIXED_DOUBLES,
+            RatingFormat.DOUBLES_MEN,
+            RatingFormat.DOUBLES_WOMEN,
+        )
+    }
+    voided = _match(players, status=MatchStatus.VOIDED)
+
+    def pks(match_format: MatchFormat | None, *states: MyMatchState) -> list[int]:
+        matches = my_matches(players[0], states, match_format=match_format)
+        return sorted(matches.values_list("pk", flat=True))
+
+    assert pks(MatchFormat.SINGLES) == [singles.pk]
+    assert pks(MatchFormat.DOUBLES) == sorted({*doubles, voided.pk})
+    assert pks(MatchFormat.DOUBLES, MyMatchState.CONFIRMED) == sorted(doubles)
+    assert pks(MatchFormat.SINGLES, MyMatchState.VOIDED) == []
+    assert pks(None) == sorted({singles.pk, *doubles, voided.pk})
 
 
 def test_another_players_matches_never_appear() -> None:
