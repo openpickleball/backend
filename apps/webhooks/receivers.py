@@ -2,7 +2,8 @@
 
 ``WebhooksConfig.ready()`` imports this module, which connects them. Each
 runs inside the transaction that made the change (the timing contract in
-``apps.matches.signals`` and ``apps.ratings.signals``): an error here rolls the change back.
+``apps.matches.signals`` and ``apps.ratings.signals``): an error here rolls
+the change back.
 """
 
 from typing import Any

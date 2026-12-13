@@ -2,7 +2,7 @@
 
 A webhook endpoint is an https URL on your server where you want to hear from OPEN (#84, ADR 0134).
 
-**OPEN does not send events yet.** You can register endpoints, choose events, and rotate secrets now. Nothing arrives at your URL until a later release. Keep reading ratings and matches through the API until then.
+**OPEN does not send events yet.** You can register endpoints, choose events, rotate secrets, and build your receiver from the formats below. Nothing arrives at your URL until a later release. Keep reading ratings and matches through the API until then.
 
 This page is the source for the partner docs page (#184).
 
@@ -73,14 +73,120 @@ OPEN looks up a host name each time it checks a URL. So registering endpoints an
 
 Name at least one, each once. OPEN stores and returns them in this order.
 
-| Event | What it will be for |
+| Event | What it will tell you |
 | --- | --- |
-| `rating.updated` | A player's rating changed. |
-| `match.confirmed` | A match was confirmed. |
-| `match.updated` | A match was corrected. |
-| `match.deleted` | A match was voided. |
+| `rating.updated` | A linked player's singles or doubles rating changed. |
+| `match.confirmed` | A match you submitted was confirmed. |
+| `match.updated` | A match you submitted was corrected. |
+| `match.deleted` | A match you submitted was voided. |
 
-What each event holds, and which players and matches it covers, is not set yet. This page will say when it is.
+None of these is sent yet. The rules and formats here are what OPEN will send (ADR 0135).
+
+### Which events you get
+
+An event never tells you more than you can read through the API.
+
+- **Every event:** your application is approved and holds `webhooks:manage`, and the endpoint is on and asked for the event.
+- **`rating.updated`:** your application holds `ratings:read` and has a confirmed link to the player. The player linked your app through Log in with OPEN, or a verified Organizer that your application acts for confirmed the link. A player with no link to your app is never in your events. Players aged 13 to 17 are included, as in the rating reads.
+- **Match events:** your application holds `matches:read`, submitted the match, and can still read it. A link to one of its players gives you no match events.
+
+OPEN will check this again just before it sends. If a player removes your app or deletes their Account, or your application is suspended, the events that were waiting are dropped.
+
+Your own changes send events too. If you void a match through the API, you get its `match.deleted`.
+
+### The format
+
+Every event is a JSON object with the same five fields:
+
+| Field | What it holds |
+| --- | --- |
+| `id` | The event's ID, a UUID. If you have two endpoints, both copies have the same ID. Use it to skip an event you already handled. |
+| `type` | One of the four events. |
+| `version` | The format's version, now `1`. A new field can appear without a new version, so ignore fields you do not know. |
+| `created_at` | When the change happened, in UTC. |
+| `data` | The fields below, by `type`. |
+
+Events can arrive late, twice, or out of order. Compare `updated_at` with what you stored, or read the rating or match again through the API.
+
+### `rating.updated`
+
+```json
+{
+  "id": "0b8f1c52-6a53-4c0e-9d0a-3f6f1d1b7a11",
+  "type": "rating.updated",
+  "version": 1,
+  "created_at": "2026-12-13T09:00:00.000Z",
+  "data": {
+    "player": "P-Z06Z-RMX0",
+    "rating_format": "singles",
+    "old_rating": 3.5,
+    "old_reliability": 41.0,
+    "rating": 3.56,
+    "reliability": 43.5,
+    "reliability_level": "building",
+    "imported_reliability": 0.0,
+    "provisional": true,
+    "established": false,
+    "official": true,
+    "demonstration": true,
+    "spec_version": "1.0.0rc1",
+    "updated_at": "2026-12-13T09:00:00.000Z",
+    "match": null
+  }
+}
+```
+
+The values here are made up. The names mean the same as in the partner rating reads. Three are only here:
+
+- `old_rating` and `old_reliability` are the values before the change. Both are null for a first rating.
+- `match` is the OPEN Code of the match behind the change, only if you submitted that match and can read it. It is null for any other match. It is also null when OPEN recalculated every rating, since no one match is behind that.
+
+Always show the reliability next to the rating, the old one included. Every rating is a demonstration rating for now, so `demonstration` is always true.
+
+A recalculation can remove a rating, for example after a player's only match is voided. Then `rating`, `reliability`, `reliability_level`, `imported_reliability`, `provisional`, and `established` are null, and the old pair is set. Stop showing that rating.
+
+You get an event only when one of the rating's values, its labels, or `spec_version` changed. Only `singles` and `doubles` are sent.
+
+### Match events
+
+`match.confirmed` and `match.deleted` hold three fields:
+
+```json
+{
+  "id": "5d0a2c0e-2f0b-4f0c-8c8e-0c9a1b7e4d22",
+  "type": "match.confirmed",
+  "version": 1,
+  "created_at": "2026-12-13T09:00:00.000Z",
+  "data": {
+    "match": "M-7XK2-M9D3-T6QZ",
+    "external_id": "made-up-match-17",
+    "status": "confirmed"
+  }
+}
+```
+
+| Field | What it holds |
+| --- | --- |
+| `match` | The match's OPEN Code. Read the match with it for its players and scores. |
+| `external_id` | Your own ID for the match. |
+| `status` | The match's status after the change. It is `voided` in `match.deleted`. |
+
+`match.confirmed` can come more than once for one match, for example after a dispute ends and the match is confirmed again.
+
+`match.deleted` comes whoever voided the match: you, its Organizer, a moderator, or OPEN when it expired. It does not say who or why.
+
+`match.updated` is about the old match, which is now voided. It adds two fields:
+
+| Field | What it holds |
+| --- | --- |
+| `correction` | The OPEN Code of the match that replaces it. An Organizer's correction of your match stays yours, so you can read it. It is null if your application did not submit the new match. |
+| `correction_status` | The new match's status, or null when `correction` is null. |
+
+A correction sends only `match.updated`, with no `match.deleted` and no `match.confirmed`. If the new match is `pending`, `match.confirmed` comes for it when it is confirmed.
+
+### How long OPEN keeps an event
+
+OPEN deletes an event 30 days after the change. Deleting an endpoint deletes the events waiting for it.
 
 ## Change, turn off, or delete an endpoint
 
@@ -90,7 +196,7 @@ Set `active` to false to turn the endpoint off, and to true to turn it on again.
 
 A new URL keeps the signing secret. If the old receiver should not have it, rotate the secret too.
 
-A delete removes the endpoint with its URL and secrets. It cannot be undone.
+A delete removes the endpoint with its URL, its secrets, and the events waiting for it. It cannot be undone.
 
 ## Rotate the secret
 

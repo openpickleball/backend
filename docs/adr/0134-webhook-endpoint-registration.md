@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Amends: [ADR 0008](0008-public-identifiers.md) (prefix `W`, length 8, for a webhook endpoint)
+- Amended by: [ADR 0135](0135-webhook-events-outbox.md) (#85: what each event holds and who gets it)
 - Date: 2026-12-13
 
 This answers issue #84. Events (#85), signing and delivery (#86), automatic disabling (#87), and test events (#88) are separate.
