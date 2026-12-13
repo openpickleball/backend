@@ -1910,36 +1910,71 @@ def vouch_for_match(match: Match, *, actor: Actor) -> Match:
 
 def vouched_at_own_level(match: Match, account: "_User") -> bool:
     """True when ``account``'s level has vouched for ``match`` on every
-    open flag that holds it. Read only.
+    open flag that holds it: ``matches_vouched_at_own_level`` for one
+    match. Read only."""
+    return match.pk in matches_vouched_at_own_level([match], account)
+
+
+def matches_vouched_at_own_level(
+    matches: Iterable[Match], account: "_User"
+) -> set[int]:
+    """The row ids of those of ``matches`` that ``account``'s level has
+    vouched for on every open flag that holds them. Read only.
 
     For an Event match, any vouch on the flag for it (only its Organizer's
-    actors write one). For a self-reported match or a trial match (#371),
-    a vouch from a player on ``account``'s own team. False when no open
-    flag holds the match.
+    actors write one). For a self-reported match, a trial match (#371), or
+    a direct match (#555), a vouch from a player on ``account``'s own team.
+    A match that no open flag holds is never in the set. The number of
+    queries does not depend on the number of matches (#621), and no match
+    runs none.
     """
-    flags = list(_open_holds_of(match))
-    if not flags:
-        return False
-    stored = (
-        Match.objects.filter(pk=match.pk).values("event_id", "organizer_trial").get()
+    pks = {match.pk for match in matches}
+    if not pks:
+        return set()
+    # The flags ``_open_holds_of`` gives for each match. A flag can hold
+    # two of the matches, and each needs its own vouch on it.
+    holds: dict[int, set[int]] = {}
+    for flag_pk, match_pk, match_status, other_pk, other_status in (
+        _open_flags()
+        .filter(Q(match__in=pks) | Q(duplicate_of__in=pks))
+        .values_list(
+            "pk", "match_id", "match__status", "duplicate_of_id", "duplicate_of__status"
+        )
+    ):
+        if match_pk in pks and other_status != MatchStatus.VOIDED:
+            holds.setdefault(match_pk, set()).add(flag_pk)
+        if other_pk in pks and match_status != MatchStatus.VOIDED:
+            holds.setdefault(other_pk, set()).add(flag_pk)
+    if not holds:
+        return set()
+    # Levels are decided from the stored match, as in ``_flag_vouched``.
+    organizer_level = set(
+        Match.objects.filter(
+            pk__in=holds, event__isnull=False, organizer_trial=False
+        ).values_list("pk", flat=True)
     )
-    team = (
-        MatchParticipant.objects.filter(match_id=match.pk, player__account=account)
-        .values_list("team", flat=True)
-        .first()
-    )
-    teammates = MatchParticipant.objects.filter(match_id=match.pk, team=team).values(
-        "player__account_id"
-    )
-    for flag in flags:
-        vouches = MatchVouch.objects.filter(flag=flag, match_id=match.pk)
-        if stored["event_id"] is None or stored["organizer_trial"]:
-            if team is None:
-                return False
-            vouches = vouches.filter(account_id__in=teammates)
-        if not vouches.exists():
-            return False
-    return True
+    # The Accounts of each match's players, by team.
+    teams: dict[int, dict[int, str]] = {}
+    for match_pk, account_pk, team in MatchParticipant.objects.filter(
+        match__in=holds
+    ).values_list("match_id", "player__account_id", "team"):
+        teams.setdefault(match_pk, {})[account_pk] = team
+    vouched: dict[int, set[int]] = {}
+    for flag_pk, match_pk, voucher_pk in MatchVouch.objects.filter(
+        flag__in=set().union(*holds.values()), match__in=holds
+    ).values_list("flag_id", "match_id", "account_id"):
+        if match_pk not in organizer_level:
+            team_of = teams.get(match_pk, {})
+            own_team = team_of.get(account.pk)
+            # An application's vouch has no Account, so it is on no team.
+            if own_team is None or team_of.get(voucher_pk) != own_team:
+                continue
+        vouched.setdefault(match_pk, set()).add(flag_pk)
+    return {
+        match_pk
+        for match_pk, flag_pks in holds.items()
+        if flag_pks <= vouched.get(match_pk, set())
+    }
 
 
 def _holding_flags(flags: QuerySet[MatchFlag]) -> Q:

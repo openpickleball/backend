@@ -16,7 +16,7 @@ from ninja.pagination import LimitOffsetPagination
 
 from apps.matches.models import Match
 from apps.matches.schemas import HoldOut, event_match_out, match_out
-from apps.matches.workflow import vouched_at_own_level
+from apps.matches.workflow import matches_vouched_at_own_level
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -112,11 +112,11 @@ class HoldPagination(MatchHistoryPagination):
             self, queryset, pagination, request, **params
         )
         viewer = cast("_User", request.auth)  # type: ignore[attr-defined]
+        matches = list(page[self.items_attribute])
+        # Once for the page, never once per match (#621).
+        vouched = matches_vouched_at_own_level(matches, viewer)
         page[self.items_attribute] = [
-            HoldOut(
-                match=match_out(match, viewer),
-                vouched=vouched_at_own_level(match, viewer),
-            )
-            for match in page[self.items_attribute]
+            HoldOut(match=match_out(match, viewer), vouched=match.pk in vouched)
+            for match in matches
         ]
         return page
