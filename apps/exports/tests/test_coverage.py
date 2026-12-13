@@ -104,7 +104,7 @@ EXCLUDED: dict[tuple[str, str], str] = {
     ),
     ("exports.DataExport", "account"): "The export itself.",
     ("webhooks.WebhookEvent", "player"): (
-        "A rating change waiting to be sent to an app the player linked (#85, "
+        "A rating change for an app the player linked (#85, "
         "ADR 0135), deleted after 30 days: a copy of the rating history, "
         "which the export holds."
     ),
