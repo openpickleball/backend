@@ -1030,6 +1030,13 @@ PARTNER_APPLICATIONS_PER_ACCOUNT = _version("PARTNER_APPLICATIONS_PER_ACCOUNT", 
 # (#118), so a partner can switch without downtime. 0 ends it at rotation.
 # Unset or empty gives 24.
 PARTNER_CLIENT_SECRET_OVERLAP_HOURS = _hours("PARTNER_CLIENT_SECRET_OVERLAP_HOURS", 24)
+# Webhook endpoints a Partner Application may keep before creating another
+# is refused (409, #84). Unset or empty gives 5.
+WEBHOOK_ENDPOINTS_PER_APPLICATION = _version("WEBHOOK_ENDPOINTS_PER_APPLICATION", 5)
+# Hours a webhook endpoint's old signing secret stays valid after a
+# rotation (#84), so a partner can switch without dropping events. 0 ends
+# it at rotation. Unset or empty gives 24.
+WEBHOOK_SECRET_OVERLAP_HOURS = _hours("WEBHOOK_SECRET_OVERLAP_HOURS", 24)
 
 # Every record goes to stdout as one JSON object per line, with an
 # allowlist of fields and the message scrubbed (config/logging.py, #66,
