@@ -1,0 +1,378 @@
+"""Sending webhook events (#86, ADR 0136).
+
+Postgres says what is due, never the broker: the waits between tries
+reach twelve hours, and the broker gives a message that waits more than an
+hour to a second worker. ``deliver`` makes one try, in three steps:
+
+1. **Claim**, one short transaction. It locks the endpoint and the event,
+   asks the sharing rules again (``outbox.recheck_event``), and only then
+   reads the body, the URL, and the secrets. It counts the try, writes its
+   ``WebhookDelivery``, and moves the event's due time to the end of a
+   lease (``WEBHOOK_LEASE_SECONDS``), so no other run sends it meanwhile.
+2. **Send**, with no transaction and no lock: a slow receiver must never
+   hold a row that a match, a rating, or a deletion needs.
+3. **Record**, a second short transaction: the answer, and when the event
+   is due again.
+
+A worker killed in between leaves the lease. It runs out, and the event is
+sent again with the same event ID, so a receiver can get an event twice.
+
+Locks: the endpoint, then the event, then its deliveries. The claim waits
+for none of them. It holds the endpoint ``FOR KEY SHARE``, which only a
+delete of the endpoint conflicts with, and leaves an event another
+transaction holds for the next run. The record holds the endpoint ``FOR NO
+KEY UPDATE``, which a change that writes an event does not conflict with.
+
+One worker process serves every partner, so an endpoint gets only
+``WEBHOOK_ENDPOINT_SECONDS_PER_MINUTE`` of it, and rests after a failure.
+An event whose endpoint rests stays due and uses up no try.
+
+Never log a URL, a host, a secret, a signature, or a body: only the
+event's row id, the number of the try, and a status code or a kind of
+error.
+"""
+
+import logging
+import random
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from email.utils import parsedate_to_datetime
+from enum import StrEnum
+from typing import Final
+
+from celery.exceptions import SoftTimeLimitExceeded
+from django.conf import settings
+from django.db import connection, transaction
+from django.db.models import Q, QuerySet, Sum
+from django.utils import timezone
+
+from apps.outbound_http.client import (
+    DestinationRefused,
+    OutboundRequestFailed,
+    OutboundResponse,
+    RefusalReason,
+    request,
+)
+from apps.webhooks.models import (
+    DeliveryError,
+    WebhookDelivery,
+    WebhookEndpoint,
+    WebhookEvent,
+    WebhookEventStatus,
+)
+from apps.webhooks.outbox import recheck_event
+from apps.webhooks.services import signing_secrets
+from apps.webhooks.signing import SignedRequest, signed_request
+
+logger = logging.getLogger(__name__)
+
+# Answers below 500 that can be different later.
+_RETRY_STATUSES: Final = frozenset({408, 425, 429})
+_JITTER: Final = 0.25
+# One Retry-After rests a whole endpoint for an hour at most.
+_REST_FROM_RETRY_AFTER_MAX: Final = timedelta(hours=1)
+# Longer than any number of seconds or HTTP date.
+_RETRY_AFTER_LENGTH: Final = 40
+
+
+class Outcome(StrEnum):
+    """What a try means for its event."""
+
+    DELIVERED = "delivered"
+    RETRY = "retry"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class _Try:
+    """One claimed try. The repr never shows where it goes or what it says."""
+
+    event_id: int
+    endpoint_id: int
+    delivery_id: int
+    number: int
+    url: str = field(repr=False)
+    signed: SignedRequest = field(repr=False)
+
+
+@dataclass(frozen=True)
+class _Answer:
+    """What came back: a status code, or the kind of error."""
+
+    outcome: Outcome
+    status_code: int | None = None
+    error: str = ""
+    retry_after: timedelta = timedelta(0)
+
+
+def deliver(event_id: int) -> None:
+    """Try once to send the event with this row id, if it is due. Safe to
+    run twice, at once too: only one run claims it."""
+    claimed = _claim(event_id)
+    if claimed is None:
+        return
+    started = time.monotonic()
+    answer = _send(claimed)
+    _record(claimed, answer, duration=time.monotonic() - started)
+    logger.info(
+        "Webhook event %s try %s: %s (%s).",
+        claimed.event_id,
+        claimed.number,
+        answer.outcome,
+        answer.status_code or answer.error,
+    )
+
+
+def due_events(now: datetime) -> "QuerySet[WebhookEvent]":
+    """The pending events that are due and whose endpoint is not resting.
+
+    An event with no try yet is always due. Its time was written by another
+    process, whose clock can be a little ahead of this one.
+    """
+    return WebhookEvent.objects.filter(
+        Q(attempts=0) | Q(next_attempt_at__lte=now),
+        Q(endpoint__resting_until__isnull=True) | Q(endpoint__resting_until__lte=now),
+        status=WebhookEventStatus.PENDING,
+    )
+
+
+def _claim(event_id: int) -> _Try | None:
+    """Take the event for one try, or None when there is nothing to send.
+    See the module docstring."""
+    now = timezone.now()
+    endpoint_id = (
+        due_events(now).filter(pk=event_id).values_list("endpoint_id", flat=True)
+    ).first()
+    if endpoint_id is None:
+        return None
+    with transaction.atomic():
+        if not _hold_endpoint(endpoint_id):
+            return None
+        # Again under the locks. An event another transaction holds is
+        # being sent or deleted, and stays due if it is neither.
+        found = (
+            due_events(now)
+            .select_for_update(of=("self",), skip_locked=True)
+            .filter(pk=event_id)
+            .exists()
+        )
+        if not found:
+            return None
+        # A try without a result whose lease ended: its worker was killed.
+        WebhookDelivery.objects.filter(
+            webhook_event=event_id, status_code__isnull=True, error=""
+        ).update(error=DeliveryError.INTERRUPTED)
+        if not recheck_event(event_id):
+            return None
+        # Read only now: the check can change the body.
+        event = WebhookEvent.objects.select_related("endpoint").get(pk=event_id)
+        window = timedelta(hours=settings.WEBHOOK_SEND_WINDOW_HOURS)
+        if event.created_at <= now - window:
+            _finish(event, WebhookEventStatus.EXPIRED)
+            return None
+        if event.attempts >= settings.WEBHOOK_MAX_ATTEMPTS:
+            _finish(event, WebhookEventStatus.FAILED)
+            return None
+        if _used_its_minute(endpoint_id, now):
+            return None
+        event.attempts += 1
+        event.next_attempt_at = now + timedelta(seconds=settings.WEBHOOK_LEASE_SECONDS)
+        event.save(update_fields=["attempts", "next_attempt_at"])
+        started = WebhookDelivery.objects.create(
+            webhook_event=event,
+            event_id=event.event_id,
+            endpoint=event.endpoint,
+            event_type=event.event_type,
+            attempt=event.attempts,
+            started_at=now,
+        )
+        return _Try(
+            event_id=event.pk,
+            endpoint_id=endpoint_id,
+            delivery_id=started.pk,
+            number=event.attempts,
+            url=event.endpoint.url,
+            signed=signed_request(
+                event.event_id,
+                event.payload,
+                signing_secrets(event.endpoint, at=now),
+                at=now,
+            ),
+        )
+
+
+def _hold_endpoint(endpoint_id: int) -> bool:
+    """Lock the endpoint's row ``FOR KEY SHARE`` until the transaction
+    ends, or False when it is being deleted or is gone. Django has no share
+    modes, so this is raw SQL on the model's own table."""
+    table = connection.ops.quote_name(WebhookEndpoint._meta.db_table)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE SKIP LOCKED",
+            [endpoint_id],
+        )
+        return cursor.fetchone() is not None
+
+
+def _used_its_minute(endpoint_id: int, now: datetime) -> bool:
+    """Whether the endpoint's tries of the last minute took its share of
+    the worker's time."""
+    spent = WebhookDelivery.objects.filter(
+        endpoint=endpoint_id, started_at__gt=now - timedelta(minutes=1)
+    ).aggregate(spent=Sum("duration_ms"))["spent"]
+    return (spent or 0) >= settings.WEBHOOK_ENDPOINT_SECONDS_PER_MINUTE * 1000
+
+
+def _post(url: str, headers: Mapping[str, str], body: bytes) -> OutboundResponse:
+    """The one request (a seam tests replace). The answer is its status, so
+    the body is never read: a long or slow one would otherwise turn a
+    success into an error, and send the event again."""
+    return request("POST", url, headers=headers, body=body, read_body=False)
+
+
+def _send(claimed: _Try) -> _Answer:
+    """Send the request and say what its answer means."""
+    try:
+        response = _post(claimed.url, claimed.signed.headers, claimed.signed.body)
+    except OutboundRequestFailed as failed:
+        return _Answer(Outcome.RETRY, error=DeliveryError(failed.reason.value))
+    except SoftTimeLimitExceeded:
+        return _Answer(Outcome.RETRY, error=DeliveryError.TIMEOUT)
+    except DestinationRefused as refused:
+        if refused.reason == RefusalReason.DNS:
+            return _Answer(Outcome.RETRY, error=DeliveryError.DNS)
+        return _Answer(Outcome.FAILED, error=DeliveryError.REFUSED)
+    except ValueError:
+        return _Answer(Outcome.FAILED, error=DeliveryError.REFUSED)
+    status = response.status
+    if 200 <= status < 300:
+        return _Answer(Outcome.DELIVERED, status_code=status)
+    if status >= 500 or status in _RETRY_STATUSES:
+        return _Answer(
+            Outcome.RETRY,
+            status_code=status,
+            retry_after=_retry_after(response.headers.get("retry-after", "")),
+        )
+    if status < 200:
+        return _Answer(Outcome.RETRY, status_code=status)
+    # A redirect is never followed, and the same request would get the same
+    # refusal.
+    return _Answer(Outcome.FAILED, status_code=status)
+
+
+def _record(claimed: _Try, answer: _Answer, *, duration: float) -> None:
+    """Store the answer. Anything may have changed during the request: a
+    deleted endpoint or event leaves nothing to write, and never gets a new
+    row."""
+    with transaction.atomic():
+        endpoint = (
+            WebhookEndpoint.objects.select_for_update(no_key=True)
+            .filter(pk=claimed.endpoint_id)
+            .first()
+        )
+        if endpoint is None:
+            return
+        event = (
+            WebhookEvent.objects.select_for_update().filter(pk=claimed.event_id).first()
+        )
+        WebhookDelivery.objects.filter(pk=claimed.delivery_id).update(
+            duration_ms=round(duration * 1000),
+            status_code=answer.status_code,
+            error=answer.error,
+        )
+        now = timezone.now()
+        if event is not None:
+            _apply_to_event(event, claimed, answer, now)
+        # An answer from a URL the application has since replaced says
+        # nothing about the new one.
+        if endpoint.url == claimed.url:
+            _apply_to_endpoint(endpoint, answer, now)
+
+
+def _apply_to_event(
+    event: WebhookEvent, claimed: _Try, answer: _Answer, now: datetime
+) -> None:
+    """Deliver, end, or delay the event. A success always counts. A failure
+    counts only while this is the event's latest try: after a lease that
+    ended, a later try decides."""
+    if answer.outcome == Outcome.DELIVERED:
+        if event.status != WebhookEventStatus.DELIVERED:
+            _finish(event, WebhookEventStatus.DELIVERED)
+        return
+    if event.status != WebhookEventStatus.PENDING or event.attempts != claimed.number:
+        return
+    if (
+        answer.outcome == Outcome.FAILED
+        or event.attempts >= settings.WEBHOOK_MAX_ATTEMPTS
+    ):
+        _finish(event, WebhookEventStatus.FAILED)
+        return
+    wait = max(_retry_wait(claimed.number), answer.retry_after)
+    event.next_attempt_at = now + wait
+    event.save(update_fields=["next_attempt_at"])
+
+
+def _apply_to_endpoint(
+    endpoint: WebhookEndpoint, answer: _Answer, now: datetime
+) -> None:
+    """Let an endpoint that gave no useful answer rest, longer each time in
+    a row. One that answered, even with a refusal, works."""
+    if answer.outcome == Outcome.RETRY:
+        doubled = 60 * 2 ** min(endpoint.failures_in_a_row, 10)
+        rest = timedelta(seconds=min(doubled, settings.WEBHOOK_REST_MAX_SECONDS))
+        asked = min(answer.retry_after, _REST_FROM_RETRY_AFTER_MAX)
+        endpoint.resting_until = now + max(rest, asked)
+        endpoint.failures_in_a_row += 1
+    elif answer.status_code is None:
+        # OPEN refused the URL, so nothing is known of the receiver.
+        return
+    elif endpoint.failures_in_a_row == 0 and endpoint.resting_until is None:
+        return
+    else:
+        endpoint.resting_until = None
+        endpoint.failures_in_a_row = 0
+    endpoint.save(update_fields=["resting_until", "failures_in_a_row"])
+
+
+def _finish(event: WebhookEvent, status: WebhookEventStatus) -> None:
+    """Store that the event will not be sent again."""
+    event.status = status
+    event.next_attempt_at = None
+    event.finished_at = timezone.now()
+    event.save(update_fields=["status", "next_attempt_at", "finished_at"])
+
+
+def _jitter() -> float:
+    """The random part of a wait, so a receiver that was down does not get
+    everything at once when it is back."""
+    return random.uniform(0, _JITTER)
+
+
+def _retry_wait(number: int) -> timedelta:
+    """The wait after failed try ``number``: each longer than the one
+    before, up to ``WEBHOOK_RETRY_MAX_SECONDS`` and the random part."""
+    seconds = min(
+        settings.WEBHOOK_RETRY_BASE_SECONDS
+        * settings.WEBHOOK_RETRY_FACTOR ** (number - 1),
+        settings.WEBHOOK_RETRY_MAX_SECONDS,
+    )
+    return timedelta(seconds=seconds * (1 + _jitter()))
+
+
+def _retry_after(value: str) -> timedelta:
+    """How long the receiver asked OPEN to wait, in seconds or as a date,
+    up to ``WEBHOOK_RETRY_MAX_SECONDS``. Zero for anything else."""
+    longest = timedelta(seconds=settings.WEBHOOK_RETRY_MAX_SECONDS)
+    value = value.strip()
+    if len(value) > _RETRY_AFTER_LENGTH:
+        return timedelta(0)
+    if value.isascii() and value.isdigit():
+        return timedelta(seconds=min(int(value), settings.WEBHOOK_RETRY_MAX_SECONDS))
+    try:
+        until = parsedate_to_datetime(value)
+        asked = until.astimezone(timezone.get_current_timezone()) - timezone.now()
+    except (ValueError, TypeError, OverflowError):
+        return timedelta(0)
+    return min(max(asked, timedelta(0)), longest)

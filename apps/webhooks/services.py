@@ -2,7 +2,7 @@
 
 Security-sensitive (CLAUDE.md, hard rule 8): the URL is chosen outside
 OPEN, and the signing secret is what lets a partner trust an event. ADR
-0134 records the rules. OPEN does not send events yet (#86).
+0134 records the rules. ``apps.webhooks.delivery`` sends the events (#86).
 
 Every function takes the calling application, and finds an endpoint only
 among that application's own: another application's code and an unknown
@@ -12,12 +12,14 @@ one are the same ``NotFound``.
   this result and a rotation's hold. ``LimitReached`` at
   ``WEBHOOK_ENDPOINTS_PER_APPLICATION``, read before the URL check, so a
   full application resolves nothing, and again under the lock.
-- ``update_endpoint``: any of the URL, the events, and the active flag.
+- ``update_endpoint``: any of the URL, the events, and the active flag. A
+  new URL, or turning the endpoint on, also ends the rest it was in after
+  failed tries (``resting_until``, #86).
 - ``delete_endpoint``: removes the row and its secrets.
 - ``rotate_secret``: a new signing secret. The old one stays valid for
   ``WEBHOOK_SECRET_OVERLAP_HOURS`` (0 ends it at once), and only the
   secret the latest rotation replaced is kept.
-- ``signing_secrets``: what to sign an event with now, for #86.
+- ``signing_secrets``: what to sign an event with now.
 
 URL check: ``_public_destination`` (the outbound client's registration
 check, ADR 0065) resolves the name, so it runs outside any transaction,
@@ -243,11 +245,24 @@ def _write_update(
             endpoint.url = url
         if events is not None:
             endpoint.events = events
+        turned_on = active is True and not endpoint.is_active
         if active is not None and active != endpoint.is_active:
             endpoint.disabled_at = None if active else timezone.now()
+        if url_changed or turned_on:
+            # The partner fixed something: send again at once (#86).
+            endpoint.resting_until = None
+            endpoint.failures_in_a_row = 0
         after = _state(endpoint)
         if url_changed or before != after:
-            endpoint.save(update_fields=["url", "events", "disabled_at"])
+            endpoint.save(
+                update_fields=[
+                    "url",
+                    "events",
+                    "disabled_at",
+                    "resting_until",
+                    "failures_in_a_row",
+                ]
+            )
             record_event(
                 action=AuditAction.WEBHOOK_UPDATE,
                 target=endpoint,

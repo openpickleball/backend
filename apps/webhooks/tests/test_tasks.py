@@ -1,7 +1,6 @@
 """Queuing a webhook event, checking it again, and the sweep (#85).
 
-Nothing is sent yet (#86): the task only drops an event its application
-may no longer have. Made-up data only.
+``test_delivery.py`` covers sending (#86). Made-up data only.
 """
 
 import logging
@@ -21,28 +20,22 @@ from apps.matches.models import Match, MatchFormat
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON
 from apps.matches.tests.factories import direct_application
-from apps.outbound_http import client
 from apps.partners.approval import suspend_application
 from apps.partners.tests.factories import approved_application, reviewer
 from apps.platform_links import services as links
 from apps.players.tests.factories import PlayerFactory
 from apps.webhooks import outbox, tasks
-from apps.webhooks.models import WebhookEndpoint, WebhookEvent, WebhookEventType
+from apps.webhooks.models import (
+    WebhookEndpoint,
+    WebhookEvent,
+    WebhookEventStatus,
+    WebhookEventType,
+)
 from apps.webhooks.tests.builders import endpoint_for, link_player
 from apps.webhooks.tests.factories import URL_MARKER, WebhookEventFactory
 from config.celery import app as celery_app
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture(autouse=True)
-def _no_http(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No test here, and nothing this issue adds, sends a request."""
-
-    def refuse(*args: Any, **kwargs: Any) -> None:
-        raise AssertionError("A webhook event was sent.")
-
-    monkeypatch.setattr(client, "request", refuse)
 
 
 @pytest.fixture
@@ -162,7 +155,9 @@ def test_an_event_still_allowed_stays(
     tasks.deliver_event(rating.pk)
     tasks.deliver_event(rating.pk)
 
-    assert WebhookEvent.objects.get() == rating
+    kept = WebhookEvent.objects.get()
+    assert kept == rating
+    assert kept.status == WebhookEventStatus.DELIVERED
     with django_capture_on_commit_callbacks(execute=True):
         _submit()
     assert WebhookEvent.objects.count() == 3

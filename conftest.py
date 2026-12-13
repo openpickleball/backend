@@ -14,7 +14,8 @@ it (the accounts tests always do). `breach_service` stands in for the
 breached password service in every test, so none reaches the network.
 `verification_network` does the same for the Organizer evidence checks'
 web pages and DNS lookups (#373), `push_service` for web push (#369), and
-`webhook_resolver` for the webhook URL check's name lookup (#84).
+`webhook_resolver` for the webhook URL check's name lookup (#84), and
+`webhook_receiver` for sending a webhook event (#86).
 The 30-day limit on a match's date played (#594) is off unless a test is
 marked `match_age_limit`.
 `--shard K/N` runs one part of the suite, as each CI shard job does (#606).
@@ -42,7 +43,9 @@ from apps.matches import services
 from apps.matches.tests.digest import flush_digests_after_notices
 from apps.notifications import push, subscriptions
 from apps.notifications.tests.push_service import FakePushService
+from apps.webhooks import delivery as webhook_delivery
 from apps.webhooks import services as webhook_services
+from apps.webhooks.tests.receiver import FakeReceiver
 from apps.webhooks.tests.resolver import FakeResolver
 from config.api import api
 from config.tests.sharding import parse_shard, shard_of
@@ -241,6 +244,19 @@ def webhook_resolver(monkeypatch: pytest.MonkeyPatch) -> FakeResolver:
         webhook_services, "_public_destination", resolver.public_destination
     )
     return resolver
+
+
+@pytest.fixture(autouse=True)
+def webhook_receiver(monkeypatch: pytest.MonkeyPatch) -> FakeReceiver:
+    """Every webhook receiver, replaced for every test (#86, ADR 0136).
+
+    No test sends an event over the network. A request is recorded and
+    answered 200 unless a test sets other answers
+    (``webhook_receiver.answers``).
+    """
+    receiver = FakeReceiver()
+    monkeypatch.setattr(webhook_delivery, "_post", receiver.post)
+    return receiver
 
 
 @pytest.fixture(autouse=True)

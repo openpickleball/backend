@@ -1,11 +1,16 @@
-"""Builders for the webhook event tests (#85). Made-up data only."""
+"""Builders for the webhook event tests (#85, #86). Made-up data only."""
 
 from dataclasses import dataclass
+from datetime import timedelta
+from uuid import uuid4
+
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.clubs.models import Organizer
 from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organizer
+from apps.matches.tests.factories import MatchFactory
 from apps.partners.models import PartnerApplication
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
@@ -13,8 +18,14 @@ from apps.partners.tests.factories import (
 )
 from apps.platform_links import services as links
 from apps.players.models import Player
-from apps.webhooks.models import WebhookEndpoint, WebhookEventType
-from apps.webhooks.tests.factories import WebhookEndpointFactory
+from apps.players.tests.factories import PlayerFactory
+from apps.webhooks.models import (
+    WebhookEndpoint,
+    WebhookEvent,
+    WebhookEventStatus,
+    WebhookEventType,
+)
+from apps.webhooks.tests.factories import WebhookEndpointFactory, WebhookEventFactory
 
 # A marker: no event body and no log line may hold it.
 PLATFORM_ID = "made-up-platform-id-marker"
@@ -36,6 +47,53 @@ def link_player(application: PartnerApplication, player: Player) -> None:
     links.link_by_player_token(
         application, player.account, f"{PLATFORM_ID}-{player.pk}"
     )
+
+
+def match_event(endpoint: WebhookEndpoint | None = None) -> WebhookEvent:
+    """A waiting event its application may have, for ``endpoint`` or a new
+    one: a confirmed match of its own."""
+    endpoint = endpoint or endpoint_for(approved_application())
+    event_id = uuid4()
+    event: WebhookEvent = WebhookEventFactory.create(
+        event_id=event_id,
+        endpoint=endpoint,
+        match=MatchFactory.create(
+            submitted_by_user=None, submitted_by_application=endpoint.application
+        ),
+        payload={"id": str(event_id), "data": {"status": "confirmed"}},
+    )
+    return event
+
+
+def rating_event(endpoint: WebhookEndpoint | None = None) -> WebhookEvent:
+    """A waiting rating event of a new player linked to the application."""
+    endpoint = endpoint or endpoint_for(approved_application())
+    player = PlayerFactory.create()
+    link_player(endpoint.application, player)
+    event_id = uuid4()
+    event: WebhookEvent = WebhookEventFactory.create(
+        event_id=event_id,
+        endpoint=endpoint,
+        event_type=WebhookEventType.RATING_UPDATED,
+        player=player,
+        match=None,
+        payload={
+            "id": str(event_id),
+            "data": {"player": player.public_code, "rating": 3.5, "match": None},
+        },
+    )
+    return event
+
+
+def make_due(event: WebhookEvent) -> None:
+    """Let the wait after a failed try, and the endpoint's rest, pass."""
+    past = timezone.now() - timedelta(seconds=1)
+    WebhookEvent.objects.filter(pk=event.pk, status=WebhookEventStatus.PENDING).update(
+        next_attempt_at=past
+    )
+    WebhookEndpoint.objects.filter(
+        pk=event.endpoint_id, resting_until__isnull=False
+    ).update(resting_until=past)
 
 
 @dataclass

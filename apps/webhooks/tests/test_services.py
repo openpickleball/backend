@@ -205,6 +205,53 @@ def test_turning_an_endpoint_on_again_clears_disabled_at() -> None:
     assert WebhookEndpoint.objects.get().disabled_at is None
 
 
+def _resting() -> WebhookEndpoint:
+    """An endpoint that failed three times in a row (#86)."""
+    endpoint: WebhookEndpoint = WebhookEndpointFactory.create(
+        failures_in_a_row=3, resting_until=timezone.now() + timedelta(minutes=4)
+    )
+    return endpoint
+
+
+@pytest.mark.parametrize("change", ["url", "on"])
+def test_a_new_url_or_turning_it_on_ends_an_endpoints_rest(change: str) -> None:
+    """The partner fixed something, so the next event goes at once."""
+    endpoint = _resting()
+    if change == "on":
+        WebhookEndpoint.objects.update(disabled_at=timezone.now())
+
+    services.update_endpoint(
+        endpoint.application,
+        endpoint.public_code,
+        url="https://hooks.example.com/fixed" if change == "url" else None,
+        active=True if change == "on" else None,
+        before_lookup=uncounted,
+    )
+
+    endpoint.refresh_from_db()
+    assert (endpoint.failures_in_a_row, endpoint.resting_until) == (0, None)
+    [event] = _events()
+    assert event.after is not None
+    assert set(event.after) == {"events", "active", "url_changed"}
+
+
+def test_any_other_update_keeps_an_endpoints_rest() -> None:
+    endpoint = _resting()
+
+    services.update_endpoint(
+        endpoint.application,
+        endpoint.public_code,
+        url=endpoint.url,
+        events=list(WebhookEventType),
+        active=True,
+        before_lookup=uncounted,
+    )
+
+    endpoint.refresh_from_db()
+    assert endpoint.failures_in_a_row == 3
+    assert endpoint.resting_until is not None
+
+
 def test_an_update_that_changes_nothing_records_and_resolves_nothing(
     webhook_resolver: FakeResolver,
 ) -> None:
