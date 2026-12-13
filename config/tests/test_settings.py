@@ -533,7 +533,7 @@ class SecurityBlockTests(SimpleTestCase):
         workflow = yaml.safe_load((BASE_DIR / ".github/workflows/ci.yml").read_text())
         [step] = [
             step
-            for step in workflow["jobs"]["test"]["steps"]
+            for step in workflow["jobs"]["test-checks"]["steps"]
             if str(step.get("run", "")).endswith(DEPLOY_CHECK)
         ]
         # The step generates its field encryption key and its VAPID key
