@@ -1579,6 +1579,12 @@ def near_duplicates(draft: MatchDraft) -> list[Match]:
     return _near_matches(draft.keys_a, draft.keys_b, draft.match.played_on)
 
 
+# The rule in the ``match.trial_record`` event's ``after`` of a direct
+# match recorded pending because it repeats a result that rests on its
+# players (``repeats_unsettled``, #558). No moderator releases one.
+REPEAT_RULE = "repeat"
+
+
 def _rest_on_players(
     matches: "QuerySet[Match]", application: "PartnerApplication"
 ) -> "QuerySet[Match]":
@@ -2198,7 +2204,7 @@ def record_match(
     out of it confirmed, with its ``match.confirm`` and signal, unless it
     repeats a result of the application's that rests on its players
     (``repeats_unsettled``, #558): then it is a trial match too
-    (``after.rule`` is ``repeat``). Out of the trial its exact duplicate,
+    (``after.rule`` is ``REPEAT_RULE``). Out of the trial its exact duplicate,
     sent without a batch, confirms a player's pending self-report
     (``_confirm_pending_duplicate``, #558), but not when it repeats such
     a result. In the trial it confirms none, and no submitter's duplicate
@@ -2348,7 +2354,7 @@ def record_match(
             ):
                 # Out of the trial, a result that rests on its players
                 # still does when it is sent again (#558).
-                application_trial, trial_rule = True, "repeat"
+                application_trial, trial_rule = True, REPEAT_RULE
         # A trusted submitter's match counts at once, outside its trial.
         confirms = (trusted or direct) and not (trial or application_trial)
         # A batch submission never confirms a pending match: it is reported

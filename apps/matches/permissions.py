@@ -159,7 +159,8 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   resolve no flag (#273, ADR 0034).
 - ``moderates``: the bulk void's rule for each match, and part of the
   bulk release's (``workflow._releases`` adds the moderator's own
-  Organizer and submissions). A moderator whose
+  Organizer and submissions, and an application's trial matches that wait
+  for their players only, #558). A moderator whose
   Account has a Player in any match of the match's correction chain (the
   match, the matches it corrects, and the matches that correct it) does
   not moderate it, so no one voids their own result as moderator (hard

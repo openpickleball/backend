@@ -748,7 +748,8 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
     # ADR 0128), for a correction of one or of a disputed direct match, and
     # for one that repeats a result of the application's that rests on its
     # players (services.repeats_unsettled, #558). Such a match counts only once
-    # a player on each team confirms it or a moderator releases it.
+    # a player on each team confirms it. A moderator may release only one
+    # recorded in the trial, never a correction or a repeat (#558).
     # db_default keeps inserts from code that predates the column working.
     application_trial = models.BooleanField(
         default=False,

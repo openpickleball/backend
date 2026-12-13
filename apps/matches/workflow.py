@@ -109,7 +109,9 @@ States and transitions:
   Event (``after.rule = "trial_release"``) and one ``match.bulk_release``
   Audit Event for the run. A moderator who played in a match, who is a
   member of its Organizer or of its application's owning Organizer, or
-  who owns the application never releases it.
+  who owns the application never releases it. An application's trial
+  match recorded after its trial (a correction, or a repeat of a result
+  that rests on its players, #558) is never released: its players decide.
 
 Moderators do not review single matches (#273, ADR 0034): they never
 confirm, resolve, edit, or void one match, and no flag is resolved by a
@@ -244,6 +246,7 @@ from apps.matches.permissions import (
     vouch_level,
 )
 from apps.matches.services import (
+    REPEAT_RULE,
     MatchDraft,
     advisory_lock,
     audit_actor,
@@ -3680,7 +3683,8 @@ def trial_application_matches(
 ) -> QuerySet[Match]:
     """``application``'s direct trial matches (#557) recorded
     (``created_at``, UTC) on or after ``recorded_since``, in row order.
-    Read only. Those of an earlier trial are found too."""
+    Read only. Those of an earlier trial are found too, and so are the
+    ones a release refuses (``_only_its_players_decide``, #558)."""
     start = datetime.combine(recorded_since, time.min, tzinfo=UTC)
     return Match.objects.filter(
         submitted_by_application_id=application.pk,
@@ -3707,7 +3711,8 @@ def release_submission_batch(
     batch that is unsaved, built in memory, or has no stored row, raise
     ``ValueError`` (fixed text) before any match is read. Only trial
     matches (``organizer_trial`` or ``application_trial``) are found, by
-    the batch link. See
+    the batch link. An application's trial match recorded after its trial
+    counts as refused (``_only_its_players_decide``, #558). See
     ``_bulk_release`` for how each is released and what is recorded.
     """
     _check_release(actor, reason)
@@ -3763,7 +3768,8 @@ def release_application_matches(
 
     The same checks as ``release_submission_batch``, in the same order;
     an application with no stored row raises ``ValueError``. While the
-    application has no direct authority, every match is refused.
+    application has no direct authority, every match is refused, and a
+    correction or a repeat always is (``_only_its_players_decide``, #558).
     """
     from apps.partners.models import PartnerApplication
 
@@ -3809,6 +3815,29 @@ def _hold_release(match: Match) -> Match:
     return locked
 
 
+def _only_its_players_decide(match: Match) -> bool:
+    """True for an application's trial match that was not recorded in its
+    trial: a correction, or a repeat of a result that rests on its players
+    (``match.trial_record`` with the rule ``REPEAT_RULE``, #558). A
+    moderator settles no dispute (ADR 0034), so none releases one. Both
+    facts are written with the match and never change, so they need no
+    lock."""
+    return (
+        Match.objects.filter(pk=match.pk, application_trial=True)
+        .filter(
+            Q(corrects__isnull=False)
+            | Exists(
+                _match_events().filter(
+                    target_object_id=Cast(OuterRef("pk"), CharField()),
+                    action=AuditAction.MATCH_TRIAL_RECORD,
+                    after__rule=REPEAT_RULE,
+                )
+            )
+        )
+        .exists()
+    )
+
+
 def _releases(actor: Actor, match: Match) -> bool:
     """True when ``actor`` may release ``match`` as moderator.
 
@@ -3817,9 +3846,11 @@ def _releases(actor: Actor, match: Match) -> bool:
     match's submitting Account, or, for a match a Partner Application
     submitted, the application's owning Account or a member of its owning
     Organizer. So no one releases their own Organizer's or their own
-    submissions. Read from the database by ids.
+    submissions. And never an application's trial match that waits for its
+    players only (``_only_its_players_decide``, #558). Read from the
+    database by ids.
     """
-    if not moderates(actor, match):
+    if not moderates(actor, match) or _only_its_players_decide(match):
         return False
     account_id = getattr(actor, "pk", None)
     stored = (
