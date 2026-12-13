@@ -89,13 +89,16 @@ States and transitions:
   ``start_submission_batch_void`` and ``start_submitter_void`` check and
   store it, and ``run_bulk_void`` voids its matches, resuming where it
   stopped. The match admin queues ``apps.matches.tasks.run_bulk_void``.
-- ``release_submission_batch`` and ``release_organizer_matches`` (#371,
-  ADR 0064): a moderator confirms the pending trial matches of one
-  Submission Batch, or of one Organizer's Events recorded on or after a
-  date, each in its own transaction with its own ``match.confirm`` Audit
+- ``release_submission_batch``, ``release_organizer_matches`` (#371,
+  ADR 0064), and ``release_application_matches`` (#557, ADR 0128): a
+  moderator confirms the pending trial matches of one Submission Batch,
+  of one Organizer's Events, or of one Partner Application's direct
+  matches, the last two recorded on or after a date, each in its own
+  transaction with its own ``match.confirm`` Audit
   Event (``after.rule = "trial_release"``) and one ``match.bulk_release``
-  Audit Event for the run. A moderator who played in a match, or who is a
-  member of its Organizer, never releases it.
+  Audit Event for the run. A moderator who played in a match, who is a
+  member of its Organizer or of its application's owning Organizer, or
+  who owns the application never releases it.
 
 Moderators do not review single matches (#273, ADR 0034): they never
 confirm, resolve, edit, or void one match, and no flag is resolved by a
@@ -1149,9 +1152,10 @@ def edit_match(
     and links to it through ``corrects``. Off the player path it keeps the
     old match's submitter (ADR 0013) and is confirmed when the old one was
     confirmed or disputed, else pending. A correction of a trial match, or
-    one made while the Event's Organizer is in its trial (read under the
-    Organizer's share lock), is a trial match and always pending (#371,
-    ADR 0064), even of a confirmed match. On the player path its submitter
+    one made while the Event's Organizer, or a direct match's application
+    (#557, ADR 0128), is in its trial (read under its row's share lock),
+    is a trial match and always pending (#371, ADR 0064), even of a
+    confirmed match. On the player path its submitter
     is the corrector's Account (the maintainer's decision on #267), and it
     is always pending, with the corrector's ``confirm`` row. It goes
     through validation, the model rules, and the duplicate checks
@@ -1351,11 +1355,15 @@ def edit_match(
         # them; an Organizer no longer verified refuses the edit.
         try:
             trial = hold_organizer_trial(stored.event_id) or stored.organizer_trial
+            application_trial = stored.application_trial
             if direct_application is not None and not player_path:
-                # The app's direct authority again under its row's share
-                # lock, in the trial's slot (ADR 0128, #555): a suspension
-                # or withdrawal that committed meanwhile refuses the edit.
-                hold_direct_authority(direct_application)
+                # The app's direct authority and its trial (#557) again under
+                # its row's share lock, in the trial's slot (ADR 0128, #555):
+                # a suspension or withdrawal that committed meanwhile refuses
+                # the edit, and a trial end is seen.
+                application_trial = (
+                    hold_direct_authority(direct_application) or application_trial
+                )
         except MatchPermissionDenied:
             raise MatchActionDenied from None
         # The Organizer's rule again under the Organizer row's share lock
@@ -1395,18 +1403,20 @@ def edit_match(
         existing = exact_duplicate(draft)
         if existing is not None:
             raise duplicate_error(existing, actor)
-        # A direct match's correction is pending, as every direct match
-        # is in #555 (decision D1).
         new_status = (
             MatchStatus.PENDING
             if player_path
             or trial
-            or direct_application is not None
+            or application_trial
             or old_status == MatchStatus.PENDING
             else MatchStatus.CONFIRMED
         )
         corrected, _held = insert_draft(
-            draft, status=new_status, corrects=locked, organizer_trial=trial
+            draft,
+            status=new_status,
+            corrects=locked,
+            organizer_trial=trial,
+            application_trial=application_trial,
         )
         if corrector is not None:
             # The corrector's own confirmation, as a submission is the
@@ -3237,20 +3247,26 @@ def _void_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
 
 
 _RELEASE_REASON = "Give a reason for the bulk release."
-_UNSAVED_RELEASE_TARGET = "Save the submission batch or organizer before releasing."
+_UNSAVED_RELEASE_TARGET = (
+    "Save the submission batch, organizer, or application before releasing."
+)
+# A trial match of either kind: its Organizer's (#371) or its direct
+# application's (#557).
+_TRIAL_MATCH = Q(organizer_trial=True) | Q(application_trial=True)
 TRIAL_RELEASE_RULE = "trial_release"
 
 
 @dataclass(frozen=True)
 class BulkReleaseResult:
-    """What a bulk release did, as counts of trial matches (#371).
+    """What a bulk release did, as counts of trial matches (#371, #557).
 
     ``released``: confirmed by this run. ``skipped``: no longer pending
     (confirmed, disputed, or voided), including one changed by someone
     else while the run went on. ``refused``: the actor may not release it
     (``_releases``), its Organizer is no longer verified (checked under
-    the Organizer's share lock), or the actor stopped being a moderator
-    partway through the run.
+    the Organizer's share lock), its application has no direct authority
+    (checked under the application's share lock, #557), or the actor
+    stopped being a moderator partway through the run.
     """
 
     released: int
@@ -3259,10 +3275,11 @@ class BulkReleaseResult:
 
 
 def trial_batch_matches(batch: SubmissionBatch) -> QuerySet[Match]:
-    """The trial matches of ``batch``, by the batch link, in row order."""
-    return Match.objects.filter(
-        submission_batch_id=batch.pk, organizer_trial=True
-    ).order_by("pk")
+    """The trial matches of ``batch``, of either kind, by the batch link,
+    in row order."""
+    return Match.objects.filter(_TRIAL_MATCH, submission_batch_id=batch.pk).order_by(
+        "pk"
+    )
 
 
 def trial_organizer_matches(
@@ -3274,6 +3291,20 @@ def trial_organizer_matches(
     return Match.objects.filter(
         event__organizer_id=organizer.pk,
         organizer_trial=True,
+        created_at__gte=start,
+    ).order_by("pk")
+
+
+def trial_application_matches(
+    application: "PartnerApplication", recorded_since: date
+) -> QuerySet[Match]:
+    """``application``'s direct trial matches (#557) recorded
+    (``created_at``, UTC) on or after ``recorded_since``, in row order.
+    Read only. Those of an earlier trial are found too."""
+    start = datetime.combine(recorded_since, time.min, tzinfo=UTC)
+    return Match.objects.filter(
+        submitted_by_application_id=application.pk,
+        application_trial=True,
         created_at__gte=start,
     ).order_by("pk")
 
@@ -3295,7 +3326,8 @@ def release_submission_batch(
     before anything is read or written. Then a blank ``reason``, and a
     batch that is unsaved, built in memory, or has no stored row, raise
     ``ValueError`` (fixed text) before any match is read. Only trial
-    matches (``organizer_trial``) are found, by the batch link. See
+    matches (``organizer_trial`` or ``application_trial``) are found, by
+    the batch link. See
     ``_bulk_release`` for how each is released and what is recorded.
     """
     _check_release(actor, reason)
@@ -3337,6 +3369,64 @@ def release_organizer_matches(
         scope="organizer",
         recorded_since=recorded_since,
     )
+
+
+def release_application_matches(
+    application: "PartnerApplication",
+    *,
+    recorded_since: date,
+    actor: Actor,
+    reason: str,
+) -> BulkReleaseResult:
+    """A moderator confirms every pending direct trial match ``application``
+    recorded on or after ``recorded_since`` (``created_at``, UTC, #557).
+
+    The same checks as ``release_submission_batch``, in the same order;
+    an application with no stored row raises ``ValueError``. While the
+    application has no direct authority, every match is refused.
+    """
+    from apps.partners.models import PartnerApplication
+
+    _check_release(actor, reason)
+    if not _stored(application, PartnerApplication):
+        raise ValueError(_UNSAVED_RELEASE_TARGET)
+    return _bulk_release(
+        trial_application_matches(application, recorded_since),
+        actor=actor,
+        reason=reason,
+        target=application,
+        scope="application",
+        recorded_since=recorded_since,
+    )
+
+
+def _hold_release(match: Match) -> Match:
+    """Take a release's locks on ``match`` and return the locked Match.
+
+    The lineup lock first. Then, for an Organizer's trial match, its
+    Event's Organizer row ``FOR KEY SHARE`` (``hold_organizer_trial``, the
+    order ``record_match`` takes them in) and the Match's row lock. For an
+    application's (#557), the Match's row lock and then the application
+    row (``hold_direct_authority``), which is always locked last. An
+    Organizer that is no longer verified, or an application with no direct
+    authority, raises ``MatchActionDenied``.
+    """
+    advisory_lock(stored_lineup_lock_key(match))
+    stored = (
+        Match.objects.filter(pk=match.pk)
+        .select_related("submitted_by_application")
+        .get()
+    )
+    try:
+        if not stored.application_trial:
+            hold_organizer_trial(stored.event_id)
+            return _lock_row(match)
+        locked = _lock_row(match)
+        assert stored.submitted_by_application is not None  # A check constraint.
+        hold_direct_authority(stored.submitted_by_application)
+    except MatchPermissionDenied:
+        raise MatchActionDenied from None
+    return locked
 
 
 def _releases(actor: Actor, match: Match) -> bool:
@@ -3381,12 +3471,11 @@ def _release_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
     transaction.
 
     A moderator who may not release it (``_releases``) gets
-    ``MatchActionDenied`` before anything is read. Then the match's
-    lineup lock, then its Event's Organizer row ``FOR KEY SHARE``
-    (``hold_organizer_trial``, the order ``record_match`` takes them in),
-    then its row lock. An Organizer that is no longer verified refuses
-    the release (``MatchActionDenied``, counted as refused), so an
-    unverified Organizer's trial matches never count this way. A match
+    ``MatchActionDenied`` before anything is read. Then the locks of
+    ``_hold_release``. An Organizer that is no longer verified, or an
+    application with no direct authority (#557), refuses
+    the release (``MatchActionDenied``, counted as refused), so the trial
+    matches of neither ever count this way. A match
     that is not a pending trial match raises ``MatchStateError``.
     Otherwise it is confirmed with one ``match.confirm`` Audit Event (the
     moderator, the run's reason, and ``after.rule = "trial_release"``)
@@ -3398,16 +3487,10 @@ def _release_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
     if not _releases(actor, match):
         raise MatchActionDenied
     with transaction.atomic():
-        advisory_lock(stored_lineup_lock_key(match))
-        event_id = (
-            Match.objects.filter(pk=match.pk).values_list("event_id", flat=True).get()
-        )
-        try:
-            hold_organizer_trial(event_id)
-        except MatchPermissionDenied:
-            raise MatchActionDenied from None
-        locked = _lock_row(match)
-        if locked.status != MatchStatus.PENDING or not locked.organizer_trial:
+        locked = _hold_release(match)
+        if locked.status != MatchStatus.PENDING or not (
+            locked.organizer_trial or locked.application_trial
+        ):
             raise MatchStateError
         before = _set_status(locked, MatchStatus.CONFIRMED)
         after = snapshot(locked, ["status"])
@@ -3430,7 +3513,7 @@ def _bulk_release(
     *,
     actor: Actor,
     reason: str,
-    target: "SubmissionBatch | Organizer",
+    target: "SubmissionBatch | Organizer | PartnerApplication",
     scope: str,
     recorded_since: date | None,
 ) -> BulkReleaseResult:

@@ -19,8 +19,10 @@ with ``update_fields`` exactly as the test helpers do: the Organizer's
 trial ends at once (``end_trial_for_test``), the application is approved
 with every scope and no moderator review, as ADR 0114 decides for the
 sandbox, it is approved for direct submission the same way, so a partner
-can try a match with no Event (#561, ADR 0128), and it stays marked ``is_sandbox`` (so it acts only in a sandbox
-deployment, ``PartnerApplication.is_approved``). One made-up player is
+can try a match with no Event (#561, ADR 0128), which stays pending
+because the application stays in its trial (#557), and it stays marked
+``is_sandbox`` (so it acts only in a sandbox deployment,
+``PartnerApplication.is_approved``). One made-up player is
 aged 15, to show that a partner sees a player aged 13 to 17 like an
 adult (ADR 0123).
 

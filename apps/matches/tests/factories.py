@@ -261,12 +261,26 @@ def grant_direct_authority(application: PartnerApplication) -> PartnerApplicatio
     return application
 
 
+def end_direct_trial_for_test(application: PartnerApplication) -> PartnerApplication:
+    """End a direct application's trial at once (#557), for tests only.
+
+    The daily task ``apps.partners.trials.end_direct_trials`` is the real
+    way, with its conditions and Audit Event.
+    """
+    application.direct_trial_ended_at = timezone.now()
+    application.save(update_fields=["direct_trial_ended_at"])
+    return application
+
+
 def direct_application(
-    scope_set: ScopeSet = ScopeSet.SUBMITTER, **kwargs: Any
+    scope_set: ScopeSet = ScopeSet.SUBMITTER, *, trial: bool = True, **kwargs: Any
 ) -> PartnerApplication:
     """A new approved application with direct authority
-    (``approved_application``, then ``grant_direct_authority``)."""
-    return grant_direct_authority(approved_application(scope_set, **kwargs))
+    (``approved_application``, then ``grant_direct_authority``), in its
+    trial, as after a direct approval. Pass ``trial=False`` for one whose
+    trial has ended."""
+    application = grant_direct_authority(approved_application(scope_set, **kwargs))
+    return application if trial else end_direct_trial_for_test(application)
 
 
 def raw_update(match: Match, **values: Any) -> None:

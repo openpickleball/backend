@@ -472,7 +472,7 @@ def _still_true(entry: NoticeDigestEntry, account: "_User") -> bool:
             player = participant_player(account, match)
             return (
                 match.status == MatchStatus.PENDING
-                and match.organizer_trial
+                and (match.organizer_trial or match.application_trial)
                 and player is not None
                 and awaiting_confirmation(player).filter(pk=match.pk).exists()
             )

@@ -154,7 +154,8 @@ or platform player ID is read), the players and Club
 transaction. With no Event (ADR 0128, #555) the Event step is skipped and
 the authority is direct authority for a match with no Club
 (``permissions.can_submit_direct``), the same 403 before any lookup; the
-match is recorded pending. A new match answers 201, and a confirmed
+match is recorded pending while the application is in its trial, and
+confirmed after it (#557). A new match answers 201, and a confirmed
 pending self-reported match 200. ``get_partner_match`` and
 ``list_partner_matches`` (``matches:read``) read only the application's
 own submissions whose Event's Organizer still owns it or grants it, and
@@ -1727,8 +1728,10 @@ def submit_partner_match(
     A new match answers 201. Its status is `confirmed`, or `pending` while
     the Event's Organizer is in its trial period. An application approved
     to submit matches directly may leave out `event` and label the match
-    with `match_type` instead; that match is `pending` until a player on
-    each team confirms it, and never names a Club. When your match is
+    with `match_type` instead; such a match never names a Club. It is
+    `confirmed`, or, while your application is in its trial period,
+    `pending` until a player on each team confirms it or an OPEN
+    moderator releases it. When your match is
     already in OPEN as a pending match the players reported themselves,
     with the same players, date, and scores, your submission for an
     Event confirms that match instead and answers 200 with it as stored: its own
@@ -1988,7 +1991,10 @@ def update_partner_match(
     correction is recorded with a new OPEN Code, which this answers with.
     The old match then names it as its `correction`. The correction keeps
     the match's `external_id`, Event, and Club, and, for a match with no
-    Event, its `match_type`; that correction is `pending`. Give the date,
+    Event, its `match_type`. The correction of a match with no Event is
+    `pending` when the old match was, when your application is in its trial
+    period, or when the match was recorded during it, and `confirmed`
+    otherwise. Give the date,
     format, and games whole. A team left out keeps the match's players on that
     team, including a player OPEN no longer shares with you (shown with a
     null `code`). A location, scoring type, game target, or label left out

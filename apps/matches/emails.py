@@ -226,6 +226,12 @@ def render_hold_notice(
     return _notice(HOLD_NOTICE, account, match, team=team, ends_on=ends_on)
 
 
+def _is_direct(match: Match) -> bool:
+    """True for a direct match (``direct_match_q``): an app sent it, and no
+    organizer recorded it (#557, ADR 0128)."""
+    return match.event_id is None and match.submitted_by_application_id is not None
+
+
 def render_recorded_notice(
     player: Player, matches: Sequence[Match]
 ) -> EmailMultiAlternatives:
@@ -233,9 +239,12 @@ def render_recorded_notice(
 
     A match from a verified Organizer's Event (or an approved application
     acting for it) counts at once, without the players' confirmation, and
-    so does a trial match a moderator released (#371), so the players are
+    so does a direct match out of its application's trial (#557) and a
+    trial match a moderator released (#371), so the players are
     told and can dispute a wrong one (ADR 0041). A pending trial match
-    gets the confirmation request instead. Each
+    gets the confirmation request instead. No organizer stands behind a
+    direct match, so for one the email claims none and offers no report
+    (``_is_direct``); it never names the app. Each
     Match is listed in the order given, as in the confirmation request:
     its OPEN Code, date, scores from the Player's side, and a link to it
     (``match_url``). The email names no player, location, submitter,
@@ -269,7 +278,16 @@ def render_recorded_notice(
         lines.append(
             _line_for(match, team, "A recorded match notice needs a match with games.")
         )
-    return render_email(RECORDED_NOTICE, player.account.email, {"matches": lines})
+    direct = [_is_direct(match) for match in matches]
+    return render_email(
+        RECORDED_NOTICE,
+        player.account.email,
+        {
+            "matches": lines,
+            "any_direct": any(direct),
+            "all_direct": all(direct),
+        },
+    )
 
 
 def render_void_notice(
@@ -433,7 +451,17 @@ def render_notice_digest(
                 }
             )
         if lines:
-            rendered.append({"kind": kind, "matches": lines})
+            rendered.append(
+                {
+                    "kind": kind,
+                    "matches": lines,
+                    # The recorded section claims an organizer only when
+                    # one recorded every match in it (#557).
+                    "any_direct": any(
+                        _is_direct(line.match) for line in sections[kind]
+                    ),
+                }
+            )
     context = {
         "sections": rendered,
         "any_player": any_player,

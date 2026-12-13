@@ -50,7 +50,8 @@ match: ``sequence`` is not part of the fingerprint.
 Last, for a new match with an Event (a trusted submitter's, which counts
 at once, or, during its Organizer's trial, once its players confirm it,
 ADR 0064), and for a new direct match (no Event, from an application with
-direct authority, ADR 0128, #555), it takes the submitter's advisory
+direct authority, ADR 0128, #555, which follows the application's trial
+the same way, #557), it takes the submitter's advisory
 lock and writes one
 signal-only ``unusual_submission`` flag per unusual submission rule that
 fires (``apps.matches.unusual``, #206, ADR 0049). Such a flag holds
@@ -1434,14 +1435,18 @@ def hold_organizer_trial(event_id: int | None) -> bool:
     return bool(row[1])
 
 
-def hold_direct_authority(application: "PartnerApplication") -> None:
-    """Share-lock the application row and check its direct authority again.
+def hold_direct_authority(application: "PartnerApplication") -> bool:
+    """Share-lock the application row, check its direct authority again,
+    and say whether it is in its trial.
 
     Takes the row ``FOR KEY SHARE``, then reads ``has_direct_authority``
     (ADR 0128, #555), and raises ``MatchPermissionDenied`` (fixed text)
-    when it no longer holds. The lock conflicts with the ``FOR UPDATE``
-    the approval service takes (suspend, revoke, withdraw the direct
-    approval, narrow the Scope Set), so such a change that commits while
+    when it no longer holds. True when the application is in its trial
+    (#557: approved for direct submission, ``direct_trial_ended_at``
+    empty), read by the locking query itself. The lock conflicts with the
+    ``FOR UPDATE`` the approval service takes (suspend, revoke, withdraw
+    the direct approval, narrow the Scope Set) and the trial end
+    (``apps.partners.trials``), so such a change that commits while
     this call waits is seen, and one that starts later waits for this
     transaction.
 
@@ -1450,12 +1455,14 @@ def hold_direct_authority(application: "PartnerApplication") -> None:
     which nothing new is locked. ``edit_match`` takes it after the
     lineup locks, the Match row lock, the Players' share locks, and
     ``hold_organizer_trial``; ``void_match`` after the lineup lock, the
-    Match row lock, and ``hold_organizer_trial``. So the application row
-    is always locked after any Match or Player row, and a path that holds
-    an application row ``FOR UPDATE`` (the approval service, Account
-    deletion, and any later one such as #559's revocation voids) must
-    never then lock a Match or Player row, or take a lineup lock: it would
-    wait on a transaction that waits on it. Account deletion locks the
+    Match row lock, and ``hold_organizer_trial``; a moderator's release
+    of an application's trial match (#557) after the lineup lock and the
+    Match row lock. So the application row is always locked after any
+    Match or Player row, and a path that holds an application row ``FOR
+    UPDATE`` (the approval service, the trial end, Account deletion, and
+    any later one such as #559's revocation voids) must never then lock a
+    Match or Player row, or take a lineup lock: it would wait on a
+    transaction that waits on it. Account deletion locks the
     Player before the Account's applications, which keeps that order.
     """
     pk_column = application._meta.pk.column
@@ -1464,11 +1471,16 @@ def hold_direct_authority(application: "PartnerApplication") -> None:
     table, column = quote(application._meta.db_table), quote(pk_column)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT 1 FROM {table} WHERE {column} = %s FOR KEY SHARE",
+            f"SELECT direct_trial_ended_at IS NULL FROM {table} "
+            f"WHERE {column} = %s FOR KEY SHARE",
             [application.pk],
         )
-    if not has_direct_authority(application):
+        row = cursor.fetchone()
+    if row is None or not has_direct_authority(application):
         raise MatchPermissionDenied
+    # Direct authority needs the direct approval, so an empty trial end
+    # means the application is in its trial.
+    return bool(row[0])
 
 
 def lock_draft(draft: MatchDraft, *, also: Sequence[int] = ()) -> None:
@@ -1616,6 +1628,7 @@ def insert_draft(
     status: MatchStatus,
     corrects: Match | None = None,
     organizer_trial: bool = False,
+    application_trial: bool = False,
 ) -> tuple[Match, list[Match]]:
     """Write the draft's Match, participants, games, and flags.
 
@@ -1624,12 +1637,14 @@ def insert_draft(
     were counting before it was written: each is now held by its flag.
     When it writes flags, it schedules the hold notices for the new Match
     and the matches its flags hold (``schedule_hold_notices``), queued
-    after commit (#272). When it writes a confirmed Match with an Event
-    and no Submission Batch (a trusted submitter's match, or the Event's
-    Organizer's correction), it schedules the recorded match notice for
+    after commit (#272). When it writes a confirmed Match with an Event or
+    a Partner Application submitter (a direct match, #557) and no
+    Submission Batch (a trusted submitter's match or correction), it
+    schedules the recorded match notice for
     its players (``schedule_recorded_notice``, #208); a batch path sends
     one notice per player for the whole batch instead. A trial match
-    (``organizer_trial``, #371) is written pending, and outside a batch it
+    (``organizer_trial``, #371, or ``application_trial``, #557) is written
+    pending, and outside a batch it
     schedules the confirmation request for its players instead
     (``schedule_trial_notice``).
     """
@@ -1639,6 +1654,7 @@ def insert_draft(
     match.status = status
     match.corrects = corrects
     match.organizer_trial = organizer_trial
+    match.application_trial = application_trial
     _save_new(match)
     # Set the links again now that the Match has its primary key.
     for participant in draft.participants:
@@ -1661,12 +1677,14 @@ def insert_draft(
         schedule_hold_notices(match)
     if (
         status == MatchStatus.CONFIRMED
-        and match.event_id is not None
+        and (
+            match.event_id is not None or match.submitted_by_application_id is not None
+        )
         and match.submission_batch_id is None
     ):
         schedule_recorded_notice(match)
     if (
-        organizer_trial
+        (organizer_trial or application_trial)
         and status == MatchStatus.PENDING
         and match.submission_batch_id is None
     ):
@@ -1734,7 +1752,8 @@ def _confirm_pending_duplicate(existing: Match, actor: "Actor") -> Match | None:
     ):
         # A trial match counts only on its players' confirmations or a
         # moderator's release, never on an Organizer's duplicate (#371),
-        # and so does a direct match (ADR 0128, #555; #558 may change it).
+        # and so does every pending direct match, in its application's
+        # trial or not (ADR 0128, #557).
         raise duplicate_error(locked, actor)
     if settled_own_dispute(actor, locked):
         # The actor plays in it, and a dispute on it or on an earlier match
@@ -2011,12 +2030,14 @@ def record_match(
     match. A match with a Club and no Event
     is refused with ``MatchPermissionDenied`` (ADR 0021). A direct match
     (no Event, no Club, an application with direct authority, ADR 0128,
-    #555) stores the app's ``match_type`` label and is created pending,
-    with no ``match.confirm`` or signal (decision D1): it counts once a
-    player on each team confirms it. Its submission never confirms a
+    #555) stores the app's ``match_type`` label and follows the
+    application's trial the same way (#557): in it, a trial match
+    (``application_trial``), pending with one ``match.trial_record``, and
+    out of it confirmed, with its ``match.confirm`` and signal. In or out
+    of the trial, its submission never confirms a
     pending exact duplicate, and no submitter's duplicate confirms a
     pending direct match: both raise ``DuplicateMatchError``. The app's
-    direct authority is read again under its row's share lock
+    direct authority and trial are read again under its row's share lock
     (``hold_direct_authority``), after the Players' share locks and
     before the submitter lock, so a suspension or withdrawal that commits
     meanwhile refuses it with ``MatchPermissionDenied``. A self-submission
@@ -2125,8 +2146,9 @@ def record_match(
     trusted = event is not None
     # A direct match (ADR 0128, #555): no Event, from an application with
     # direct authority, checked above and again under the application
-    # row's lock below. It is created pending, as if the app were in its
-    # trial (decision D1), and gets the unusual submission flags.
+    # row's lock below. It is created confirmed unless the app is in its
+    # trial (read under that lock, #557), and gets the unusual submission
+    # flags.
     direct = event is None and submitted_by_application is not None
     submitter: Actor | None = submitted_by_user or submitted_by_application
 
@@ -2145,23 +2167,27 @@ def record_match(
         # The Organizer's trial, read under its share lock (#371, ADR
         # 0064), after the Players' locks as Account deletion orders them.
         trial = trusted and hold_organizer_trial(event.pk if event else None)
+        application_trial = False
         if direct:
-            # The app's direct authority, again under its row's share
+            # The app's direct authority and its trial, again under its row's share
             # lock, in the trial's slot: after the Players' locks, before
             # the submitter lock (ADR 0128, #555).
             assert submitted_by_application is not None
-            hold_direct_authority(submitted_by_application)
-        # Only a match with an Event can count at once: a direct match is
-        # pending (decision D1 on #555) and never confirms a duplicate.
-        confirms = trusted and not trial
+            application_trial = hold_direct_authority(submitted_by_application)
+        # A trusted submitter's match counts at once, outside its trial.
+        confirms = (trusted or direct) and not (trial or application_trial)
         # A batch submission never confirms a pending match: it is reported
         # as a duplicate instead (ADR 0036). Nor does an Organizer in its
-        # trial: its duplicate raises too (#371).
+        # trial: its duplicate raises too (#371). Nor does a direct
+        # submission, in its trial or not (#557; #558 may change it).
         existing = check_duplicates(
             draft,
             submitter,
             may_confirm=(
-                confirms and submitter is not None and submission_batch is None
+                trusted
+                and confirms
+                and submitter is not None
+                and submission_batch is None
             ),
         )
         if existing is not None and submitter is not None:
@@ -2179,7 +2205,12 @@ def record_match(
             raise duplicate_error(existing, submitter)
 
         status = MatchStatus.CONFIRMED if confirms else MatchStatus.PENDING
-        match, held = insert_draft(draft, status=status, organizer_trial=trial)
+        match, held = insert_draft(
+            draft,
+            status=status,
+            organizer_trial=trial,
+            application_trial=application_trial,
+        )
         if confirms:
             record_event(
                 action=AuditAction.MATCH_CONFIRM,
@@ -2189,8 +2220,8 @@ def record_match(
                 **audit_actor(submitter),
             )
             match_confirmed.send(sender=Match, match=match)
-        elif trial:
-            # A trial match (#371) is pending, so it gets no match.confirm,
+        elif trial or application_trial:
+            # A trial match (#371, #557) is pending, so it gets no match.confirm,
             # but its recording is still audited (owner's decision on ADR
             # 0085, #32).
             record_event(

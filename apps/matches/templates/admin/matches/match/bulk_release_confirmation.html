@@ -1,7 +1,8 @@
 {% extends "admin/base_site.html" %}
 {% comment %}
-The moderator's bulk release confirmation page (#371). It shows OPEN Codes
-and counts, never a player's name, an Organizer's name, or an email.
+The moderator's bulk release confirmation page (#371, #557). It shows OPEN
+Codes, an application's client_id, and counts, never a player's name, an
+Organizer's name, an application's name, or an email.
 Nothing changes until it is confirmed.
 {% endcomment %}
 
@@ -19,6 +20,8 @@ Nothing changes until it is confirmed.
 <p>Selected match: {{ match.public_code }}</p>
 {% if scope == "batch" %}
 <p>Scope: every trial match in its upload batch ({{ batch }}).</p>
+{% elif scope == "application" %}
+<p>Scope: every trial match of application {{ application }} recorded on or after {{ recorded_since }} (UTC).</p>
 {% else %}
 <p>Scope: every trial match of organizer {{ organizer }} recorded on or after {{ recorded_since }} (UTC).</p>
 {% endif %}
@@ -27,7 +30,7 @@ Nothing changes until it is confirmed.
 <li>Trial matches no longer pending: {{ not_pending }}</li>
 </ul>
 <p>Reason: {{ reason }}</p>
-<p>Each match is confirmed with its own audit event and then counts for ratings. A match whose correction chain includes your own player, or a match of an organizer you are a member of, is left as it is.</p>
+<p>Each match is confirmed with its own audit event and then counts for ratings. A match whose correction chain includes your own player, or a match of an organizer you are a member of, is left as it is. So is a match of an application you own, or of one that may not submit direct matches now.</p>
 <form method="post">{% csrf_token %}
 <input type="hidden" name="action" value="{{ action }}">
 <input type="hidden" name="_selected_action" value="{{ selected }}">

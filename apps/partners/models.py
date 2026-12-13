@@ -26,6 +26,11 @@ the approval service through ``update_fields``: a Scope Set without
 one. While ``direct_approved_at`` is set, and while the application is
 approved, not suspended or revoked, and holds ``matches:write``, it has
 direct authority (``apps.matches.permissions.has_direct_authority``).
+``direct_trial_ended_at`` is when its trial ended (#557): the application
+is in its trial while it is approved for direct submission and that field
+is empty (``in_direct_trial``). The daily trial end
+(``apps.partners.trials``) sets it; whatever clears the approval clears
+it too, so a new approval starts a new trial, and a suspension keeps it.
 
 A rotation of the client secret (#118, ``apps.partners.secrets``) keeps
 the old secret's stored hash in ``previous_client_secret`` until
@@ -76,15 +81,19 @@ LINKING_FIELDS = (
 # The direct submission approval (#554, ADR 0128), and a pending first
 # one: written only through update_fields, by the approval service.
 # approve_direct writes them and withdraw_direct clears them;
-# set_scope_set to a set without matches:write clears all four;
+# set_scope_set to a set without matches:write clears them all;
 # suspend_application clears a pending first one and keeps a completed
-# one; unsuspension and revocation leave them as they are. A full save
-# never writes them, and a new application starts with none.
+# one; unsuspension and revocation leave them as they are. The end of the
+# application's trial (#557) is the one field here that the daily trial
+# end sets (apps.partners.trials), and the approval service clears it with
+# the approval. A full save never writes them, and a new application
+# starts with none.
 DIRECT_FIELDS = (
     "direct_approved_at",
     "direct_approved_by",
     "direct_first_approved_at",
     "direct_first_approved_by",
+    "direct_trial_ended_at",
 )
 # The open production access request (#430): written only through
 # update_fields, by the request service (apps.partners.registration) and
@@ -171,7 +180,8 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
     constraints). A direct submission approval (#554) and a pending first
     one are each whole, never both set, and only on an application with
     production approval or a revoked one, since revocation keeps them
-    recorded (check constraints). After a
+    recorded (check constraints). A trial end (#557) is set only with a
+    direct submission approval (a check constraint). After a
     rotation the previous secret's hash and its expiry are both set or
     both empty (a check constraint); the previous secret matches only
     before that expiry (``previous_secret_matches``).
@@ -313,6 +323,9 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
         editable=False,
         error_messages=_ACCOUNT_MESSAGES,
     )
+    # When the application's trial ended (#557, ADR 0128). Empty while it is
+    # in its trial, and while it has no direct submission approval.
+    direct_trial_ended_at = models.DateTimeField(null=True, blank=True, editable=False)
     # The previous client secret's stored hash, kept by a rotation for an
     # overlap (#118): never raw, never shown. The database default lets
     # code from before the column insert rows.
@@ -449,6 +462,11 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
                 name="partners_application_direct_needs_approval",
             ),
             models.CheckConstraint(
+                condition=Q(direct_trial_ended_at__isnull=True)
+                | Q(direct_approved_at__isnull=False),
+                name="partners_application_direct_trial_needs_direct",
+            ),
+            models.CheckConstraint(
                 condition=Q(
                     previous_client_secret="",
                     previous_client_secret_expires_at__isnull=True,
@@ -490,6 +508,15 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
             and self.suspended_at is None
             and self.revoked_at is None
             and (not self.is_sandbox or settings.OPEN_SANDBOX)
+        )
+
+    @property
+    def in_direct_trial(self) -> bool:
+        """True while it is approved for direct submission and its trial
+        has not ended (#557, ADR 0128). A suspended application keeps its
+        trial state, so this says nothing about whether it may act now."""
+        return (
+            self.direct_approved_at is not None and self.direct_trial_ended_at is None
         )
 
     def redirect_uri_registered(self, uri: str) -> bool:
@@ -564,6 +591,7 @@ class PartnerApplication(_LinkMessagesModel, AbstractApplication):
             or self.direct_approved_by_id is not None
             or self.direct_first_approved_at is not None
             or self.direct_first_approved_by_id is not None
+            or self.direct_trial_ended_at is not None
         )
 
     def _keeps_stored_secret(self) -> bool:

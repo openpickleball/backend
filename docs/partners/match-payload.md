@@ -149,7 +149,7 @@ OPEN answers 201 with the match as it stored it:
 }
 ```
 
-Keep the `code`. Read the match later with `GET /api/v1/partner/matches/{code}`: its `status` becomes `confirmed` once a player on each team confirms it.
+Keep the `code`. Read the match later with `GET /api/v1/partner/matches/{code}`: during your trial, its `status` becomes `confirmed` once a player on each team confirms it or an OPEN moderator releases it. After your trial, the answer above says `confirmed` at once.
 
 You can try this in the [partner sandbox](sandbox.md), whose application already has the approval.
 
@@ -165,14 +165,30 @@ If you see one of these on a match for an Event, check first that you sent `even
 
 ### How OPEN treats these matches
 
-- **Pending.** Every match with no Event is recorded `pending`. It counts toward ratings once at least one player on each team confirms it in OPEN. Your application cannot confirm it. A pending match that no one confirms can expire and be voided, like any pending match.
-- **Telling the players.** OPEN sends the players no confirmation request and no notice that you recorded the match. Ask them in your own app to open OPEN and confirm it. OPEN does tell them when the match is held as a possible duplicate, and when a player disputes it, it tells the players of the other team.
+- **Trial period.** Your application starts in a trial period when it gets this approval. During it, a match with no Event is recorded `pending`. It counts toward ratings once at least one player on each team confirms it in OPEN, or an OPEN moderator releases it. Your application cannot confirm it, and sending it again does not either. A pending match that no one confirms can expire and be voided, like any pending match.
+- **After the trial period.** A new match with no Event is recorded `confirmed` and counts at once. Matches recorded during the trial period stay `pending` until they are confirmed or released. See "The trial period".
+- **Telling the players.** OPEN asks the players of a match recorded during your trial period to confirm it. After the trial period, OPEN tells the players that a match was recorded, so they can dispute a wrong one. These go out in OPEN's notice emails and in the OPEN app. They never name your application, so ask your users in your own app too. OPEN also tells them when the match is held as a possible duplicate, and when a player disputes it, it tells the players of the other team.
 - **No Club.** A `club` gets 403 `forbidden`.
 - **Players.** Name each player by OPEN Code, or by your `platform_player_id` for a player who linked through Log in with OPEN (see "Player references").
 - **Duplicates.** An exact duplicate of a stored match is a 409, as for any match, unless it is too old by then (422 `too_old`). A match with no Event never confirms a pending match the players reported themselves: it is refused as a duplicate match. A near duplicate is recorded and held for review, as for any match.
 - **Disputes.** A player may dispute it. Only the players settle a dispute on it: they withdraw it, or it expires. While it is disputed, your correction or void gets 409 `conflict`.
 - **Reads.** The reads show it with `event` null and your `match_type`. You can still read it after a moderator withdraws your approval to submit directly.
-- **Changes.** You can correct or void it only while your application is still approved to submit directly. After a moderator withdraws the approval, both get 404. For a narrowed Scope Set, a suspension, or a revocation, see "Approval to submit directly". A correction keeps its `match_type` and is `pending` again.
+- **Changes.** You can correct or void it only while your application is still approved to submit directly. After a moderator withdraws the approval, both get 404. For a narrowed Scope Set, a suspension, or a revocation, see "Approval to submit directly". A correction keeps its `match_type`. It is `confirmed` when the old match had been confirmed, and `pending` when the old match was pending. During your trial period, and for a match recorded during it, a correction is always `pending`: the players confirm it again.
+
+### The trial period
+
+The trial period starts when two moderators have approved your application to submit directly. It ends on its own, with no request from you, on the first daily check when all of these hold:
+
+- at least 25 of the matches with no Event you recorded since the approval are confirmed, by their players or by a moderator's release;
+- at least 30 days have passed since the approval;
+- no match you sent with no Event is disputed;
+- no match you sent with no Event is in an open possible duplicate hold.
+
+OPEN may change the two numbers. The API has no read that shows the trial. A new match with no Event tells you: its `status` is `pending` during the trial period and `confirmed` after it.
+
+A suspension does not restart the trial period. If a moderator withdraws the approval, or narrows your Scope Set so that it ends, and two moderators approve your application again, a new trial period starts from zero.
+
+The trial period covers only matches with no Event. A match for an Event follows its Organizer's own trial period.
 
 ### Who sees your application's name
 
@@ -185,8 +201,6 @@ OPEN does not show players your name on a match with an Event. They see the Even
 None of this works today:
 
 - naming a Club on a match with no Event;
-- a trial period, after which your matches count without the players' confirmation;
-- a confirmation request from OPEN to the players of a match with no Event;
 - confirming a match the players reported themselves with a match that has no Event;
 - settling a dispute, or vouching for a held match, from your application;
 - voiding your pending matches when your application is revoked: they stay pending.
@@ -216,7 +230,7 @@ A recorded match returns `SubmittedMatchOut`:
 
 - `code`: the match's OPEN Code.
 - `external_id`: your ID, as OPEN stored it.
-- `status`: `confirmed` for a match from a verified Organizer, or `pending` while that Organizer is in its trial period. A match with no Event is `pending` (see "Matches with no Event").
+- `status`: `confirmed` for a match from a verified Organizer, or `pending` while that Organizer is in its trial period. A match with no Event is `pending` while your application is in its own trial period, and `confirmed` after it (see "Matches with no Event").
 - `held`: true while a possible duplicate holds the match from counting. A voided match is never held.
 - `event`, `club`, `played_on`, `location`, `format`, `scoring_type`, `best_of`, `game_target`, `win_by`, `score_cap`, `event_label`, `bracket_label`: the stored values. `score_cap` is null for no cap.
 - `match_type`: the kind of play OPEN stored. It is your own label for a match with no Event, and the Event's kind when the match was recorded for a match with one. It is `self_reported` only when your submission confirmed a match the players reported themselves (see below).
@@ -225,7 +239,7 @@ A recorded match returns `SubmittedMatchOut`:
 - `created_at`: when OPEN recorded the match.
 - `correction`: the OPEN Code of the match that corrected this one, when your application submitted that correction too, else null. It is always null in the submission response.
 
-Sometimes your match is already in OPEN as a pending match the players reported themselves, with the same players, date, and scores. Then a single submission confirms that match instead of adding a new one. A player's own report is the only pending match a partner submission can confirm: a match pending in an Organizer's trial period is refused as a duplicate instead. So in this case the response shows the players' match as OPEN stored it: `external_id` is empty, `event` and `club` are null, and the teams are in the players' order. Nothing else from your submission is stored. The single endpoint answers 200 instead of 201 when this happens. That match is not your application's submission, so the reads do not show it. A submission in a bulk request never confirms a match this way: it is refused as a duplicate match. Neither does a submission while your Organizer is in its trial period: it is refused as a duplicate match with no `existing_code`.
+Sometimes your match is already in OPEN as a pending match the players reported themselves, with the same players, date, and scores. Then a single submission confirms that match instead of adding a new one. A player's own report is the only pending match a partner submission can confirm: a match pending in an Organizer's or an application's trial period is refused as a duplicate instead. So in this case the response shows the players' match as OPEN stored it: `external_id` is empty, `event` and `club` are null, and the teams are in the players' order. Nothing else from your submission is stored. The single endpoint answers 200 instead of 201 when this happens. That match is not your application's submission, so the reads do not show it. A submission in a bulk request never confirms a match this way: it is refused as a duplicate match. Neither does a submission while your Organizer is in its trial period: it is refused as a duplicate match with no `existing_code`.
 
 ## Errors
 
@@ -273,7 +287,7 @@ Each read shows the match as it is now, so a match disputed, held, or voided aft
 - **Result.** 200 with `succeeded`, each `{external_id, code}` (your ID and the new match's OPEN Code), and `failed`, each a `SubmissionFailureOut` (see "Errors"). Both lists keep the request order. The result names no player: read a match to see how OPEN shows its players.
 - **Idempotency.** A repeated `external_id`, from an earlier request or earlier in the same one, fails as `duplicate_match` with `duplicate_external_id` and names the earlier match. So when a request fails partway (a timeout, a server error), send it again: the matches already recorded come back as duplicates, and the rest are recorded. Do it within 30 days of the dates played: a match that has become too old fails with 422 `too_old` instead, recorded or not, and a read of the list by `external_id` shows whether it was recorded. A request never counts a match twice. When a request fails with a server error, the players in the matches it already recorded are still told about them. A request cut off by the server's timeout can lose those notices: the matches still count, but OPEN does not send their notices later.
 - **No confirmations.** A bulk request never confirms a pending match the players reported themselves: that item fails as `duplicate_match`, without `existing_code` unless you may know the match. Send that match on its own to confirm it.
-- **One batch.** The matches one request records form one submission batch, so OPEN can review or void them together. Each player gets one notice for the whole batch, not one per match. Items with no Event get no recorded notice, and they do not count until a player on each team confirms them.
+- **One batch.** The matches one request records form one submission batch, so OPEN can review or void them together. Each player gets one notice for the whole batch, not one per match. A player with matches of both kinds, some already counting and some waiting for confirmation, gets a notice of each kind.
 - **Rate limit.** A bulk request counts once against your application's rate limit, however many matches it holds.
 - **Ratings.** Rating updates run after the request, not in it.
 - **Re-checking.** List the request's matches with `GET /api/v1/partner/matches?external_id=...` (up to 100 IDs, within the request line limit above) to see their status later. The list's default page size is 20, so a full re-check of 100 IDs needs `limit=100`. A voided match and its correction share an `external_id`, so 100 IDs can list more than 100 matches: follow the next page until there is none.

@@ -35,23 +35,25 @@ they can dispute a wrong one:
 
 - ``insert_draft`` (so ``record_match`` and ``edit_match``) calls
   ``schedule_recorded_notice`` when it writes a confirmed match with an
-  Event and no Submission Batch. The callback reads the match again and
+  Event, or a confirmed direct match (#557), and no Submission Batch. The callback reads the match again and
   sends nothing once it is neither confirmed nor disputed.
 - ``record_match``'s duplicate path calls it too when the Organizer's
   exact duplicate confirms a pending self-submission, since the other
   team never confirmed it.
 - A batch path calls ``schedule_batch_notices`` once, when the batch is
-  done, which stores a digest entry for each player's matches in it with
-  an Event that are confirmed or disputed when the task runs (a direct
-  match, #555, never gets one); the digest sends the
-  player one email for them.
+  done, which stores a digest entry for each player's matches in it that
+  are confirmed or disputed when the task runs and either have an Event
+  or are direct matches recorded out of their application's trial
+  (#557: a direct trial match counts on its players' confirmations, or on
+  a release, which tells them itself); the digest sends the player one
+  email for them.
   For a CSV upload that is when its Results File stops processing, or,
   when a bulk void stopped it, after that bulk void, for the matches it
   left counting. The ``send_batch_notices`` task in
   ``apps.matches.tasks`` stores them.
 
-Trial matches (#371, ADR 0064): a match recorded while its Organizer is
-in its trial is pending and counts only once a player on each team
+Trial matches (#371, ADR 0064): a match recorded while its Organizer, or a
+direct match's application (#557, ADR 0128), is in its trial is pending and counts only once a player on each team
 confirms it, so its players get the match confirmation request
 (``render_confirmation_request``) in place of the recorded notice:
 
@@ -123,7 +125,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from kombu.exceptions import OperationalError
 
 from apps.accounts.locks import hold_active_account
@@ -140,6 +142,7 @@ from apps.matches.models import (
     NoticeDigestEntry,
     NoticeKind,
     VoidDispute,
+    direct_match_q,
 )
 from apps.matches.permissions import (
     participant_player,
@@ -721,6 +724,8 @@ def _side_vouched(flag: MatchFlag, match: Match, team: str | None) -> bool:
 
 
 _RECORDED_STATUSES = (MatchStatus.CONFIRMED, MatchStatus.DISPUTED)
+# A trial match of either kind (#371, #557): its players confirm it.
+_TRIAL = Q(organizer_trial=True) | Q(application_trial=True)
 
 
 def send_recorded_notice(match_pk: int) -> int:
@@ -756,9 +761,7 @@ def send_trial_notice(match_pk: int) -> int:
     made: list[int] = []
     try:
         matches = list(
-            Match.objects.filter(
-                pk=match_pk, status=MatchStatus.PENDING, organizer_trial=True
-            )
+            Match.objects.filter(_TRIAL, pk=match_pk, status=MatchStatus.PENDING)
         )
         return _send_trial(matches, match_pk, made, what="match")
     except SoftTimeLimitExceeded:
@@ -771,10 +774,11 @@ def send_trial_notice(match_pk: int) -> int:
 
 def send_batch_notices(batch_id: int) -> int:
     """Queue one recorded match notice per player for the Submission Batch
-    ``batch_id``, listing each of their matches in it that has an Event
-    and is confirmed or disputed, in the batch's order, and one confirmation request per
-    player listing their trial matches in it that are still pending
-    (#371). Returns how many."""
+    ``batch_id``, listing each of their matches in it that a trusted
+    submitter recorded (an Event match, or a direct match out of its
+    application's trial, #557) and that is confirmed or disputed, in the
+    batch's order, and one confirmation request per player listing their
+    trial matches in it that are still pending (#371). Returns how many."""
     # The broad catch is safe for the same reasons as in
     # send_dispute_notices.
     made: list[int] = []
@@ -782,12 +786,17 @@ def send_batch_notices(batch_id: int) -> int:
         in_batch = Match.objects.filter(submission_batch_id=batch_id).order_by(
             "sequence", "pk"
         )
-        # A direct match (no Event, #555) gets no recorded notice, even
-        # when its players confirmed it before this task ran.
+        # A direct trial match (#557) gets no recorded notice here: its
+        # players confirmed it themselves, or the release that confirmed
+        # it told them.
         recorded = list(
-            in_batch.filter(status__in=_RECORDED_STATUSES, event__isnull=False)
+            in_batch.filter(
+                Q(event__isnull=False)
+                | (direct_match_q() & Q(application_trial=False)),
+                status__in=_RECORDED_STATUSES,
+            )
         )
-        trial = list(in_batch.filter(status=MatchStatus.PENDING, organizer_trial=True))
+        trial = list(in_batch.filter(_TRIAL, status=MatchStatus.PENDING))
         return _send_recorded(recorded, batch_id, made, what="submission batch") + (
             _send_trial(trial, batch_id, made, what="submission batch")
         )

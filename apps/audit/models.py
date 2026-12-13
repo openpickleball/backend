@@ -82,6 +82,10 @@ class AuditAction(models.TextChoices):
         "oauth_app.direct_withdraw",
         "OAuth application direct submission approval withdrawn",
     )
+    OAUTH_APP_DIRECT_TRIAL_END = (
+        "oauth_app.direct_trial_end",
+        "OAuth application direct submission trial ended",
+    )
     OAUTH_LINK_AUTHORIZE = (
         "oauth_link.authorize",
         "Log in with OPEN request approved by the player",

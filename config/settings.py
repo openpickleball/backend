@@ -131,9 +131,9 @@ def _version(name: str, default: int) -> int:
     """A whole number from 1 to 1,000,000, or ``default`` when unset or empty.
 
     Used for agreement versions, the unusual submission counts (#206),
-    the Organizer trial and re-review counts, and the daily email budget
-    (#37). Only ASCII digits are accepted, at most 7 of them, checked before the
-    conversion. The error names the variable and the range and never
+    the Organizer and application trial and re-review counts, and the
+    daily email budget (#37). Only ASCII digits are accepted, at most 7 of
+    them, checked before the conversion. The error names the variable and the range and never
     echoes the value.
     """
     value = _raw(name).strip()
@@ -1522,6 +1522,14 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=35),
         "options": {"expire_seconds": 3600},
     },
+    # Ends the trial of each Partner Application with direct authority that
+    # meets every condition (#557, ADR 0128). A run missed for an hour is
+    # dropped.
+    "end-direct-trials": {
+        "task": "apps.partners.tasks.end_direct_trials",
+        "schedule": crontab(hour=4, minute=40),
+        "options": {"expire_seconds": 3600},
+    },
     # Retries queued profile picture deletions and deletes stored pictures
     # no Player names after a day (#169, ADR 0107). A run missed for an
     # hour is dropped.
@@ -1614,6 +1622,17 @@ ORGANIZER_TRIAL_DAYS = _days("ORGANIZER_TRIAL_DAYS", 30)
 # 0064). A basic verification's trial is at least the larger of this and
 # ORGANIZER_TRIAL_DAYS. Unset or empty gives 90.
 ORGANIZER_TRIAL_DAYS_BASIC = _days("ORGANIZER_TRIAL_DAYS_BASIC", 90)
+
+# The trial of a Partner Application newly approved to submit matches
+# directly (#557, ADR 0128), apart from the Organizer trial's settings.
+# While it lasts, the application's matches with no Event are created
+# pending and count only once a player on each team confirms them or a
+# moderator releases them. The daily task ends the trial once this many of
+# its trial matches are confirmed and this many days have passed since its
+# direct submission approval, with no open dispute or possible duplicate
+# hold on its direct matches. Unset or empty gives 25 and 30.
+PARTNER_TRIAL_MATCHES = _version("PARTNER_TRIAL_MATCHES", 25)
+PARTNER_TRIAL_DAYS = _days("PARTNER_TRIAL_DAYS", 30)
 
 
 # Organizer review (#271)

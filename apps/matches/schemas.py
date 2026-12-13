@@ -413,8 +413,8 @@ class MatchOut(Schema):
     removed: a player who confirmed, disputed, then withdrew shows
     ``withdraw`` while their confirmation stays in ``confirmed_by_team``.
     It counts player confirmations only: a match confirmed by an organizer,
-    or a correction, can be confirmed with both false, so
-    read ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.
+    a match an app sent with no Event, one a moderator released, or a
+    correction, can be confirmed with both false, so read ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.
     ``event`` is the Event the match was recorded under, null for a match
     with none, and ``club`` the match's own Club, null for a match with
     none. ``sent_by_app`` is the app that sent a match with no Event

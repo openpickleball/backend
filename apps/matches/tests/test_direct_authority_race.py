@@ -19,7 +19,7 @@ import pytest
 from django.db import connection, transaction
 from django.utils import timezone
 
-from apps.matches import workflow
+from apps.matches import services, workflow
 from apps.matches.models import Match, MatchFormat, MatchStatus, MatchType
 from apps.matches.permissions import (
     MatchActionDenied,
@@ -115,7 +115,8 @@ def _record(application: PartnerApplication, players: list[Player]) -> Match:
 @pytest.fixture
 def no_audit(monkeypatch: pytest.MonkeyPatch) -> None:
     # The audit table refuses the teardown's flush once it has a row.
-    monkeypatch.setattr(workflow, "record_event", lambda **kwargs: None)
+    for module in (services, workflow):
+        monkeypatch.setattr(module, "record_event", lambda **kwargs: None)
 
 
 def test_a_suspension_committed_while_record_match_waits_refuses_it() -> None:
