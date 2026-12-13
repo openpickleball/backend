@@ -16,14 +16,25 @@ fail the whole change on the foreign key. Two changes never wait for each
 other here, since the lock is shared. They wait for an endpoint's owner
 changing it (``apps.webhooks.services``), who holds it and waits for
 nothing a change holds.
+
+Each row queues one ``deliver_event`` task once the change commits. A
+path that deletes several rows locks them in id order first
+(``delete_events``), or skips the locked ones (the sweep), so two of them
+never deadlock.
 """
 
+import logging
 from collections.abc import Callable, Collection, Iterable
-from typing import Protocol
+from datetime import timedelta
+from functools import partial
+from typing import Final, Protocol
 from uuid import UUID, uuid4
 
-from django.db import connection
+from django.conf import settings
+from django.db import connection, transaction
+from django.db.models import QuerySet
 from django.utils import timezone
+from kombu.exceptions import OperationalError
 from pydantic import BaseModel
 
 from apps.matches.models import Match
@@ -39,10 +50,16 @@ from apps.webhooks.payloads import (
     rating_updated_data,
 )
 from apps.webhooks.recipients import (
+    event_still_allowed,
     match_recipients,
     rating_match_code,
     rating_recipients,
 )
+
+logger = logging.getLogger(__name__)
+
+# How many events the sweep deletes in one transaction.
+SWEEP_BATCH: Final = 1000
 
 
 class _Recipients(Protocol):
@@ -141,7 +158,69 @@ def _record(
                 created_at=created_at,
             )
         )
-    WebhookEvent.objects.bulk_create(events)
+    for event in WebhookEvent.objects.bulk_create(events):
+        # Not robust: a robust callback would swallow an eager task's error
+        # in tests, and log its text.
+        transaction.on_commit(partial(_enqueue, event.pk))
+
+
+def _enqueue(event_id: int) -> None:
+    """Queue the event's task. A broker error (an outage) is logged by row
+    id and class only, and the change stays committed. The row stays too:
+    #86 queues it again."""
+    from apps.webhooks.tasks import deliver_event
+
+    try:
+        deliver_event.delay(event_id)
+    except (OperationalError, OSError) as exc:
+        logger.error(
+            "Could not queue webhook event %s (%s).", event_id, type(exc).__name__
+        )
+
+
+def drop_if_not_allowed(event_id: int) -> None:
+    """Delete one event when its endpoint may no longer have it."""
+    event = (
+        WebhookEvent.objects.select_related("match")
+        .defer("payload")
+        .filter(pk=event_id)
+        .first()
+    )
+    if event is None or event_still_allowed(event):
+        return
+    WebhookEvent.objects.filter(pk=event_id).delete()
+    logger.info("Webhook event %s dropped: no longer allowed.", event_id)
+
+
+def delete_events(events: "QuerySet[WebhookEvent]") -> None:
+    """Delete ``events``, locked in id order. Call it in the caller's
+    transaction."""
+    ids = list(
+        events.select_for_update(of=("self",))
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+    WebhookEvent.objects.filter(pk__in=ids).delete()
+
+
+def sweep_events() -> int:
+    """Delete every event older than ``WEBHOOK_EVENT_RETENTION_DAYS``, and
+    return how many. It works in batches and skips a row another
+    transaction holds, which the next run finds again."""
+    cutoff = timezone.now() - timedelta(days=settings.WEBHOOK_EVENT_RETENTION_DAYS)
+    old = WebhookEvent.objects.filter(created_at__lt=cutoff)
+    deleted = 0
+    while True:
+        with transaction.atomic():
+            ids = list(
+                old.select_for_update(skip_locked=True)
+                .order_by("pk")
+                .values_list("pk", flat=True)[:SWEEP_BATCH]
+            )
+            WebhookEvent.objects.filter(pk__in=ids).delete()
+        deleted += len(ids)
+        if len(ids) < SWEEP_BATCH:
+            return deleted
 
 
 def _hold_endpoints(endpoint_ids: Iterable[int]) -> None:

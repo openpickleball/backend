@@ -2,7 +2,7 @@
 
 Security-sensitive (CLAUDE.md, hard rule 8): the URL is chosen outside
 OPEN, and the signing secret is what lets a partner trust an event. ADR
-0134 records the rules. OPEN does not send events yet (#85, #86).
+0134 records the rules. OPEN does not send events yet (#86).
 
 Every function takes the calling application, and finds an endpoint only
 among that application's own: another application's code and an unknown
@@ -64,7 +64,13 @@ from apps.outbound_http.client import (
 )
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import Scope, scopes_for
-from apps.webhooks.models import WebhookEndpoint, WebhookEventType, generate_secret
+from apps.webhooks.models import (
+    WebhookEndpoint,
+    WebhookEvent,
+    WebhookEventType,
+    generate_secret,
+)
+from apps.webhooks.outbox import delete_events
 from config.conflicts import ConflictCode
 
 # Fixed texts, never a submitted value.
@@ -248,8 +254,8 @@ def _write_update(
 
 
 def delete_endpoint(application: PartnerApplication, code: str) -> None:
-    """Remove the endpoint, its URL, and its secrets. Its Audit Events
-    stay."""
+    """Remove the endpoint, its URL, its secrets, and its waiting events.
+    Its Audit Events stay."""
     with transaction.atomic():
         locked, endpoint = _lock_own(application, code)
         record_event(
@@ -258,6 +264,7 @@ def delete_endpoint(application: PartnerApplication, code: str) -> None:
             actor_application=locked,
             before=_state(endpoint),
         )
+        delete_events(WebhookEvent.objects.filter(endpoint=endpoint))
         endpoint.delete()
 
 
