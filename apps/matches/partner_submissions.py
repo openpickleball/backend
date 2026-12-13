@@ -237,7 +237,8 @@ def submit_partner_submission(
 _EXTERNAL_ID = TypeAdapter(ExternalId)
 # The errors a bulk item reports in ``failed``. Any other exception is a
 # server error: the items before it stay recorded, and a retry of the
-# whole request reports them as duplicates by external ID.
+# whole request reports them as duplicates by external ID (or as too old,
+# once more than 30 days have passed since they were played, ADR 0133).
 _ITEM_ERRORS = (
     NinjaValidationError,
     MatchValidationError,
@@ -365,7 +366,7 @@ def submit_partner_bulk(
     finally:
         # Also when an unexpected error ends the request: a batched match
         # gets no notice of its own, and a retry reports it as a
-        # duplicate, so this is the only time its players are told.
+        # duplicate (or too old), so this is the only time its players are told.
         if batch is not None:
             schedule_batch_notices(batch.pk)
     return PartnerBulkSubmissionOut(succeeded=succeeded, failed=failed)

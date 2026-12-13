@@ -5,6 +5,7 @@
 - Date: 2026-12-01
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: the partner sharing rule no longer needs 18 or older: a player aged 13 to 17 is named like an adult)
 - Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: a submission with no Event is checked against the app's direct authority in place of Event authority; the reads cover the app's direct matches)
+- Amended by: [ADR 0133](0133-matches-older-than-30-days-are-refused.md) (issue #594: a retry more than 30 days after the match was played gets `too_old`, not the earlier answer)
 
 This answers issue #32. The issue comments left several choices to it: how to tell a partner that its submission confirmed a pending match, the order of the checks, and what a partner's 409 shows (ADR 0011, ADR 0015).
 

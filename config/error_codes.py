@@ -436,7 +436,9 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "days count from when the first match in its chain of corrections "
         "was recorded.",
         Retry.AFTER_FIX,
-        "Check the date. If it is right, OPEN cannot take the match. A "
+        "Check the date. If you sent this match before, list your matches by "
+        "`external_id` first: the earlier request may have recorded it. If it "
+        "did not and the date is right, OPEN cannot take the match. A "
         "correction may always keep the stored date.",
     ),
     ErrorCode(

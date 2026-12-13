@@ -127,7 +127,7 @@ Messages are fixed text. They name columns, game numbers, and allowed values, an
 The upload's report gives each row one result:
 
 - `recorded`, with the new match's OPEN Code. A `name_mismatch` warning on a name column means the name differs from the player's display name. A `possible_duplicate` warning means the match is held from counting until review, because another match has the same two teams and date with other scores.
-- `duplicate`, when the same match is already recorded, or waits for confirmation. The report gives its OPEN Code when you may know it. The upload never confirms a waiting match.
+- `duplicate`, when the same match is already recorded, or waits for confirmation. A row that is too old by the day of the upload is `failed` with `too_old` instead, even when the match is already recorded. The report gives its OPEN Code when you may know it. The upload never confirms a waiting match.
 - `failed`, with each reason. Besides the codes below, `forbidden` means you may not submit for this Event, and `voided` means the row's match was voided.
 
 During an Organizer's trial (ADR 0064), the matches an upload records wait for a player on each team to confirm them, or for a moderator's release, before they count. Each player gets one email asking them to confirm.

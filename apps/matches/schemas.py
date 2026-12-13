@@ -120,14 +120,14 @@ GameScores = Annotated[
 # The age limit on a new match's date played, and on a correction that
 # changes it (#594, ADR 0133). The partner schemas share these.
 PLAYED_ON_DESCRIPTION = (
-    "The date played. A match played more than 30 days before today, in "
-    "UTC, is refused (`too_old`), with or without an Event, and so is one "
-    "in the future (`future_date`)."
+    "The date played. A match played more than 30 days before today is "
+    "refused (`too_old`), with or without an Event, and so is one in the "
+    "future (`future_date`). The 30 days are counted in UTC days."
 )
 CORRECTED_PLAYED_ON_DESCRIPTION = (
     "The date played. The match's own date is always accepted, however old. "
-    "A changed date is refused (`too_old`) when it is more than 30 days "
-    "before the day, in UTC, the match was recorded. When the match is "
+    "A changed date is refused (`too_old`) when it is more than 30 days, "
+    "counted in UTC days, before the day the match was recorded. When the match is "
     "itself a correction, that is the day the first match it goes back to "
     "was recorded."
 )

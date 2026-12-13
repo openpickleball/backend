@@ -1339,8 +1339,8 @@ def create_results_file(
     ``get_results_file`` shows the report. Only the good rows are
     recorded. A row played more than 30 days before the upload (UTC)
     fails with `too_old`. A row that repeats a match already recorded, a pending one
-    included, is reported as a duplicate. A row may name your own
-    player: a member may upload matches they played in.
+    included, is reported as a duplicate, unless it is too old by then.
+    A row may name your own player: a member may upload matches they played in.
     """
     account = request_account(request)
     # Before the Event lookup, so every well-formed code gets one answer.
@@ -1735,7 +1735,7 @@ def submit_partner_match(
     `external_id` (empty), no Event, and its players' team order. That
     match is not your application's submission, so the reads do not list
     it. A submission with no Event never confirms a match: its exact
-    duplicate of any stored match that is not voided always answers 409.
+    duplicate of any stored match that is not voided answers 409.
 
     The checks run in this order: the body, then the Event (an unknown
     Event is a 422 on `body.event`, and nothing else is checked), then
@@ -1746,7 +1746,10 @@ def submit_partner_match(
     application's approval to submit directly, with no Club (the same
     403); a platform player ID then finds only a player who linked it
     through Log in with OPEN. A repeated `external_id` is a 409 that
-    names the earlier match.
+    names the earlier match. A match sent again more than 30 days after
+    it was played (UTC) gets 422 `too_old` instead of a 200 or a 409,
+    recorded or not: list your matches by `external_id` to see whether
+    it was recorded.
     """
     application = partner_application(request)
     submitted = submit_partner_submission(
@@ -1813,7 +1816,9 @@ def submit_partner_matches_bulk(
     A repeated `external_id`, from an earlier request or earlier in this
     one, fails with `duplicate_match` and names the earlier match, so
     sending the same request again records nothing new and lists every
-    match as a duplicate. A bulk request never confirms a pending match
+    match as a duplicate. The exception is a match played more than 30
+    days ago (UTC) by then: it fails with `too_old`, recorded or not, so
+    list it by external ID. A bulk request never confirms a pending match
     the players reported themselves: that match fails as a duplicate.
     The matches one request records form one batch, and each player gets
     one notice for the whole batch. The request counts once against your

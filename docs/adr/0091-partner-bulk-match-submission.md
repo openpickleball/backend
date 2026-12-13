@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-03
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: the reads name a player aged 13 to 17 like an adult)
+- Amended by: [ADR 0133](0133-matches-older-than-30-days-are-refused.md) (issue #594: a request sent again lists a match played more than 30 days ago as `too_old`, not as a duplicate)
 
 This answers issue #72. It amends ADR 0086 (the request line limit in front of the app) and ADR 0030 (how a bulk request counts against the partner throttle).
 
