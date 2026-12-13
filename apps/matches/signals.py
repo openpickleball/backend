@@ -33,9 +33,11 @@ whether or not it was counting (the webhook events, #85, ADR 0135):
 
 ``match_corrected`` is sent with ``sender=Match``, ``match`` (the old
 match, now voided), and ``correction`` (the new one, confirmed or
-pending), once for each ``edit_match()``. When that correction is
-confirmed and ``match_confirmed`` is sent for it, that signal carries
-``correction=True``, so a receiver of both can tell it is one change.
+pending), once for each ``edit_match()``. When the correction is created
+confirmed and the old match was not counting, ``match_confirmed`` is sent
+for it too, with ``correction=True``, so a receiver of both can tell it
+is one change. A correction created pending is confirmed later by its own
+``match_confirmed``, without the flag: that is a second change.
 
 ``match_voided`` is sent with ``sender=Match`` and ``match``, once for
 each match voided with no correction: ``void_match()``, a dispute
