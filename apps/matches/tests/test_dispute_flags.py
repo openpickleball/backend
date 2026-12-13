@@ -34,10 +34,12 @@ from apps.matches.schemas import match_out, with_match_details
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON
 from apps.matches.tests.factories import raw_update, void_for_test
+from apps.matches.tests.void_dispute_builders import organizer_void
 from apps.matches.workflow import (
     MatchStateError,
     confirm_match,
     dispute_match,
+    dispute_void,
     resolve_dispute,
     withdraw_dispute,
 )
@@ -189,11 +191,14 @@ def test_a_viewer_who_did_not_play_can_do_neither(
 def test_the_lists_use_the_same_queries_for_one_match_and_four(
     event: Event, member: User, players: list[Player]
 ) -> None:
+    # The holds list is left out: #621 fixes its query count and tests it.
     lists = [
         (players[0].account, MY_MATCHES),
         (players[0].account, f"{MY_MATCHES}/disputes"),
         (players[0].account, f"{MY_MATCHES}/awaiting-confirmation"),
+        (players[0].account, f"{MY_MATCHES}/void-disputes"),
         (member, f"{MY_MATCHES}/organizer-disputes"),
+        (member, f"{MY_MATCHES}/organizer-void-disputes"),
         (member, f"/api/v1/organizer/events/{event.public_code}/matches"),
         (UserFactory.create(), f"/api/v1/players/{players[0].public_code}/matches"),
     ]
@@ -203,6 +208,8 @@ def test_the_lists_use_the_same_queries_for_one_match_and_four(
         disputed = _event_match(event, member, players, days + 10)
         dispute_match(disputed, actor=players[0].account)
         dispute_match(disputed, actor=players[2].account)
+        voided = organizer_void(_event_match(event, member, players, days + 30), member)
+        dispute_void(voided, actor=players[0].account)
         record_match(
             format=MatchFormat.DOUBLES,
             team_a=players[:2],
