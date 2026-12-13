@@ -23,7 +23,7 @@ def test_a_match_is_not_an_application_trial_match_by_default() -> None:
     assert MatchFactory.create(direct=True).application_trial is False
     assert not field.editable
     # Code from before the column can still insert a match.
-    assert field.db_default is False
+    assert field.db_default == False  # noqa: E712
 
 
 def test_a_direct_match_may_be_a_trial_match() -> None:
