@@ -36,10 +36,13 @@ def _rotate(application: PartnerApplication, code: str) -> None:
     services.rotate_secret(application, code)
 
 
-@pytest.mark.parametrize("change", [_turn_off, _rotate])
+# The task that runs once the change commits drops an event whose endpoint
+# was turned off meanwhile, and keeps one whose secret was rotated.
+@pytest.mark.parametrize(("change", "events_left"), [(_turn_off, 0), (_rotate, 1)])
 def test_a_change_goes_through_while_a_transaction_holds_its_event(
     monkeypatch: pytest.MonkeyPatch,
     change: Callable[[PartnerApplication, str], None],
+    events_left: int,
 ) -> None:
     # The audit table refuses the flush that ends this test.
     monkeypatch.setattr(services, "record_event", lambda **kwargs: None)
@@ -69,7 +72,7 @@ def test_a_change_goes_through_while_a_transaction_holds_its_event(
         assert not thread.is_alive()
 
     assert errors == []
-    assert WebhookEvent.objects.count() == 1
+    assert WebhookEvent.objects.count() == events_left
     changed = WebhookEndpoint.objects.get()
     assert (changed.disabled_at, changed.secret) != (
         endpoint.disabled_at,
