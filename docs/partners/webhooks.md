@@ -87,7 +87,7 @@ None of these is sent yet. The rules and formats here are what OPEN will send (A
 An event never tells you more than you can read through the API.
 
 - **Every event:** your application is approved and holds `webhooks:manage`, and the endpoint is on and asked for the event.
-- **`rating.updated`:** your application holds `ratings:read` and has a confirmed link to the player. The player linked your app through Log in with OPEN, or an Organizer that owns or granted your application confirmed the link. An Organizer's link counts as long as that Organizer still owns or grants your application, as in the rating reads. A player with no link to your app is never in your events. Players aged 13 to 17 are included, as in the rating reads.
+- **`rating.updated`:** your application holds `ratings:read` and has a confirmed link to the player. The player linked your app through Log in with OPEN, or an Organizer that owns or granted your application confirmed the link. An Organizer's link counts as long as that Organizer still owns or grants your application, as in the rating reads. Once the player's own link replaces an Organizer's link, the Organizer's link no longer counts. OPEN must also share the player with partners, as in the rating reads. A player with no link to your app is never in your events. Players aged 13 to 17 are included, as in the rating reads.
 - **Match events:** your application holds `matches:read`, submitted the match, and can still read it. A link to one of its players gives you no match events. Neither does a match the players reported themselves that your submission confirmed (the 200 answer). It stays the players' match, and you cannot read it later.
 
 OPEN will check this again just before it sends. If a player removes your app or deletes their Account, or your application is suspended, the events that were waiting are dropped. If you can no longer read the match behind a waiting `rating.updated`, you still get the event, with `match` null, as long as your application still has a link to the player that counts. If your only link was confirmed by an Organizer that removed its grant, that link no longer counts, and the event is dropped.
@@ -192,7 +192,7 @@ A correction sends only `match.updated`, with no `match.deleted` and no `match.c
 
 ### How long OPEN keeps an event
 
-OPEN deletes an event 30 days after the change. Deleting an endpoint deletes the events waiting for it.
+OPEN deletes an event about 30 days after the change. Deleting an endpoint deletes the events waiting for it.
 
 ## Change, turn off, or delete an endpoint
 

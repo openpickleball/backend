@@ -10,7 +10,7 @@
 - Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: out of its trial, an app's direct match is confirmed on creation with no Event, and the app's identical direct submission confirms a pending self-reported match through the duplicate path, with no Event authority)
 - Amended by: [ADR 0130](0130-organizer-members-change-matches-they-played-in.md) (issue #596: a member's exact duplicate does not confirm a pending match they play in when a dispute on its correction chain was settled or corrected away)
 - Amended by: [ADR 0131](0131-players-dispute-an-organizers-void.md) (issue #586: a new match may correct a voided one, only to settle a player's dispute of the Organizer's void)
-- Amended by: [ADR 0135](0135-webhook-events-outbox.md) (issue #85: two more signals, `match_corrected` and `match_voided`, are sent for every correction and every other void, whether or not the match counted, with the same timing)
+- Amended by: [ADR 0135](0135-webhook-events-outbox.md) (issue #85: two more signals, `match_corrected` and `match_voided`, are sent for every `edit_match()` correction and every other void, whether or not the match counted, with the same timing)
 - Amended by: [ADR 0133](0133-matches-older-than-30-days-are-refused.md) (issue #594: an expired or voided match can be sent again only within 30 days of the date it was played, and a late submission does not confirm a pending match)
 
 ## Context

@@ -57,7 +57,7 @@ A platform that shows an OPEN rating needs to hear when it changes. A message se
 
 ### Retention
 
-- A daily task deletes events older than `WEBHOOK_EVENT_RETENTION_DAYS`, fixed at 30. Nothing is sent yet, so without it ratings would pile up with no limit.
+- A daily task deletes events older than `WEBHOOK_EVENT_RETENTION_DAYS`, fixed at 30, so an event lives about 30 days. Nothing is sent yet, so without it ratings would pile up with no limit.
 - Deleting an endpoint deletes its events. Account deletion deletes the player's rating events, under the Player lock that a rating change takes first.
 
 ### Locks
@@ -71,9 +71,9 @@ A platform that shows an OPEN rating needs to hear when it changes. A message se
 
 - A change to a match or a rating now depends on the outbox. An error there rolls the change back, as ADR 0013 chose.
 - Deleting an endpoint can make a match or a rating change wait for as long as the delete takes. A delete during a replay waits for the replay, and a suspension of that application waits for the delete.
-- A replay that changes many ratings writes many rows and queues many tasks. Nothing groups them yet. While the broker is down, each of those tries to queue a task takes about half a second before it fails.
+- A replay that changes many ratings writes many rows and queues many tasks. Nothing groups them yet. While the broker is down, each of those tries to queue a task takes about half a second before it fails, when the broker refuses the connection.
 - An application learns that a match it submitted was voided, but not why or by whom.
-- An event can be up to 30 days old when #86 first sends. #86 must decide what to do with events that waited.
+- An event can be about 30 days old when #86 first sends. #86 must decide what to do with events that waited.
 - Whether an event reaches a partner within five minutes cannot be shown until #86 sends.
 
 ## Alternatives not chosen
