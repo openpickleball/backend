@@ -429,6 +429,17 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "Send the date the match was played.",
     ),
     ErrorCode(
+        "too_old",
+        422,
+        "The match was played more than 30 days before OPEN received it, "
+        "counted in UTC days. For a correction that changes the date, the "
+        "days count from when the first match in its chain of corrections "
+        "was recorded.",
+        Retry.AFTER_FIX,
+        "Check the date. If it is right, OPEN cannot take the match. A "
+        "correction may always keep the stored date.",
+    ),
+    ErrorCode(
         "outside_event_dates",
         422,
         "The date played is outside the Event's dates.",

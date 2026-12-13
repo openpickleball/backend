@@ -226,6 +226,7 @@ from apps.matches.services import (
     check_external_id,
     draft_match,
     duplicate_error,
+    earliest_played_on,
     exact_duplicate,
     hold_direct_authority,
     hold_event,
@@ -1078,6 +1079,28 @@ def _keep_deleted_players(draft: MatchDraft, locked: Match) -> None:
     )
 
 
+def _earliest_correction_date(stored: Match, played_on: date) -> date | None:
+    """The oldest date a correction of ``stored`` may be played on (#594,
+    ADR 0133), or None when it keeps the stored date, which is always
+    allowed.
+
+    A changed date must be one OPEN would have accepted when the match at
+    the start of the correction chain was recorded, by the UTC day of its
+    ``created_at``. So a wrong date can be fixed at any time, but no
+    number of corrections carries a match back past the limit.
+    ``corrects`` and ``created_at`` never change, so no lock is needed to
+    read them.
+    """
+    if played_on == stored.played_on:
+        return None
+    corrects_id, recorded_at = stored.corrects_id, stored.created_at
+    while corrects_id is not None:
+        corrects_id, recorded_at = Match.objects.values_list(
+            "corrects_id", "created_at"
+        ).get(pk=corrects_id)
+    return earliest_played_on(recorded_at.astimezone(UTC).date())
+
+
 def edit_match(
     match: Match,
     *,
@@ -1133,7 +1156,10 @@ def edit_match(
     is always pending, with the corrector's ``confirm`` row. It goes
     through validation, the model rules, and the duplicate checks
     (``MatchValidationError``, ``DuplicateMatchError``), and any error
-    rolls everything back. One ``match.edit`` Audit Event on the old match
+    rolls everything back. It may keep the old match's date played
+    whatever its age, or change it to one that was in time when the first
+    match of the chain was recorded (``_earliest_correction_date``, #594,
+    ADR 0133). One ``match.edit`` Audit Event on the old match
     records it (no separate ``match.void``).
 
     With ``as_player=True`` (the players' correction operation, #267) only
@@ -1302,6 +1328,7 @@ def edit_match(
         # A match with no Event keeps its stored type (a direct match's
         # label, #555); hold_event copies it again under the lock.
         match_type=stored.match_type if stored.event_id is None else None,
+        earliest=_earliest_correction_date(stored, played_on),
     )
     with transaction.atomic():
         # The editing Account first, as record_match does (ADR 0048).
@@ -1608,7 +1635,9 @@ def _settle_void_with_match(
     and no external id: only an application's match has one, and the
     application's id stays on the voided match. It keeps the voided
     match's Event, Club, and match type, and, with the same teams, its
-    rating format. An exact duplicate that is not voided refuses it
+    rating format. Its date played follows ``edit_match``'s rule for a
+    correction (``_earliest_correction_date``, #594), so a restore always
+    keeps the stored date. An exact duplicate that is not voided refuses it
     (``DuplicateMatchError``) and leaves the dispute open; a near
     duplicate is flagged as ever.
 
@@ -1654,6 +1683,7 @@ def _settle_void_with_match(
         submitted_by_user=cast("_User", actor),
         event=stored.event,
         club=stored.club,
+        earliest=_earliest_correction_date(stored, content["played_on"]),
         **content,
     )
     with transaction.atomic():

@@ -25,7 +25,7 @@ from apps.events.models import Event
 from apps.partners.models import PartnerApplication
 from apps.sandbox import activity, seed
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.match_age_limit]
 
 AccessToken = get_access_token_model()
 MIDDLEWARE = "apps.sandbox.middleware.SandboxActivityMiddleware"

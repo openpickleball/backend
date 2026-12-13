@@ -539,6 +539,7 @@ def test_the_signature_takes_only_match_values() -> None:
         "score_cap",
         "scoring_type",
         "event_dates",
+        "earliest",
     }
     assert all(
         parameter.kind is inspect.Parameter.KEYWORD_ONLY

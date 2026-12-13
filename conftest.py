@@ -14,6 +14,8 @@ it (the accounts tests always do). `breach_service` stands in for the
 breached password service in every test, so none reaches the network.
 `verification_network` does the same for the Organizer evidence checks'
 web pages and DNS lookups (#373), and `push_service` for web push (#369).
+The 30-day limit on a match's date played (#594) is off unless a test is
+marked `match_age_limit`.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -31,6 +33,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.accounts.tests.headless import pass_mfa, run_on_commit_after_each_request
 from apps.clubs import verification_checks
 from apps.clubs.tests.network import FakeNetwork
+from apps.matches import services
 from apps.matches.tests.digest import flush_digests_after_notices
 from apps.notifications import push, subscriptions
 from apps.notifications.tests.push_service import FakePushService
@@ -108,6 +111,22 @@ def _notice_digest_now(
     """
     if request.node.get_closest_marker("digest_waits") is None:
         flush_digests_after_notices(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
+def _no_match_age_limit(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Turn off the 30-day limit on a match's date played, unless the test
+    is marked ``match_age_limit`` (#594, ADR 0133).
+
+    Many tests record matches through the services on fixed old dates, so
+    the limit would refuse them as time passes. Here it is 100 years. A
+    test of the rule, of a seed command, or of any new path that records
+    matches marks itself, or it would not see the real rule.
+    """
+    if request.node.get_closest_marker("match_age_limit") is None:
+        monkeypatch.setattr(services, "MATCH_MAX_AGE_DAYS", 36_500)
 
 
 @pytest.fixture(autouse=True)

@@ -12,6 +12,9 @@ from apps.clubs.models import Club
 from apps.events.models import Event
 from apps.matches.models import Match, MatchFormat
 
+# The seed runs under the real 30-day limit (#594).
+pytestmark = pytest.mark.match_age_limit
+
 BOTH_FORMATS = {MatchFormat.SINGLES, MatchFormat.DOUBLES}
 
 

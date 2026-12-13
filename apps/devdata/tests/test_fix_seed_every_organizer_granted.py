@@ -8,7 +8,7 @@ from pytest_django.fixtures import Settings
 from apps.clubs.models import ClubOrganizerGrant, Organizer
 from apps.devdata import seed
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.match_age_limit]
 
 
 def test_fewer_clubs_than_organizers_still_verifies_every_one(

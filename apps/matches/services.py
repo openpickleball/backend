@@ -18,7 +18,9 @@ duplicate (ADR 0036): it is refused like any other exact duplicate.
 After that check, ``record_match`` refuses a Player whose Account is
 inactive, reads the Event's stored start and end dates by id, and runs
 ``validate_match`` (which refuses a date played outside them,
-``outside_event_dates``, #207, ADR 0052) and every model rule on the
+``outside_event_dates``, #207, ADR 0052, and a new match played more
+than ``MATCH_MAX_AGE_DAYS`` days before today in UTC, ``too_old``, #594,
+ADR 0133) and every model rule on the
 Match, its participants, and its games. The Event's dates are read by
 id after the permission checks, with the batch and inactive player reads,
 before validation, so nothing invalid reaches a lock, a duplicate lookup,
@@ -170,6 +172,13 @@ MATCH_TYPE_REQUIRED = "A match with no Event needs a match type."
 MATCH_TYPE_REFUSED = "This match type is not allowed for this match."
 MATCH_TYPE_WITH_EVENT = "A match with an Event takes its match type from the Event."
 _OUTSIDE_EVENT_DATES = "The date played must fall within the event's dates."
+# A match is refused when it was played more than this many days before it
+# reached OPEN (#594, ADR 0133). A rule of the standard, not a setting.
+MATCH_MAX_AGE_DAYS = 30
+_TOO_OLD = (
+    f"A match must be sent to OPEN within {MATCH_MAX_AGE_DAYS} days of the "
+    "date it was played."
+)
 
 
 def derive_rating_format(
@@ -509,6 +518,12 @@ def _played_on_issue(played_on: object) -> MatchIssue | None:
     return None
 
 
+def earliest_played_on(received_on: date) -> date:
+    """The oldest date played OPEN accepts for a match it received on
+    ``received_on``, a UTC day: ``MATCH_MAX_AGE_DAYS`` before it (#594)."""
+    return received_on - timedelta(days=MATCH_MAX_AGE_DAYS)
+
+
 def validate_match(
     *,
     format: str,
@@ -522,6 +537,7 @@ def validate_match(
     win_by: int | None = None,
     score_cap: int | None = None,
     event_dates: tuple[date, date] | None = None,
+    earliest: date | None = None,
 ) -> ValidatedMatch:
     """Check a submitted match against every rule and return it with defaults.
 
@@ -530,6 +546,12 @@ def validate_match(
     the start or after the end is refused (``outside_event_dates``, fixed
     text that names neither date), unless ``played_on`` already has its
     own issue. With no dates, no such check is made.
+
+    ``earliest`` is the oldest date played allowed, given as a plain date
+    (#594, ADR 0133). A ``played_on`` before it is refused (``too_old``,
+    fixed text that names the limit and no date). With None, no such check
+    is made: only a caller that applies the rule another way, or a
+    correction that keeps its stored date, may pass None.
 
     Raises ``MatchValidationError`` with every issue found.
     """
@@ -647,6 +669,8 @@ def validate_match(
     played_on_issue = _played_on_issue(played_on)
     if played_on_issue is not None:
         issues.append(played_on_issue)
+    elif earliest is not None and played_on < earliest:
+        issues.append(MatchIssue("played_on", "too_old", _TOO_OLD))
     elif event_dates is not None and not (
         event_dates[0] <= played_on <= event_dates[1]
     ):
@@ -1168,6 +1192,7 @@ def draft_match(
     sequence: int = 0,
     submission_batch: SubmissionBatch | None = None,
     match_type: str | None = None,
+    earliest: date | None,
 ) -> MatchDraft:
     """Validate a match and run every model rule, with no lock or write.
 
@@ -1180,6 +1205,11 @@ def draft_match(
     under ``hold_event``'s lock, so a date change committed in between (in
     the admin or, while no match names the Event, the organizer Event
     API) is missed (accepted).
+
+    ``earliest`` is the oldest date played allowed (#594, ADR 0133). It
+    has no default, so every path that drafts a match says which rule it
+    applies: ``check_match_submission`` the rule for a new match, and the
+    workflow the rule for a correction. None checks no age.
 
     ``match_type`` is a direct match's label (ADR 0128, #555), or the
     stored type of the match with no Event that an edit corrects; it is
@@ -1201,6 +1231,7 @@ def draft_match(
         win_by=win_by,
         score_cap=score_cap,
         event_dates=_event_dates(event),
+        earliest=earliest,
     )
     fingerprint = match_fingerprint(
         keys_a, keys_b, validated.played_on, validated.games
@@ -1833,6 +1864,7 @@ def check_match_submission(
     sequence: int = 0,
     submission_batch: SubmissionBatch | None = None,
     match_type: str | None = None,
+    received_on: date | None = None,
 ) -> MatchDraft:
     """Run ``record_match``'s checks that come before any lock or write.
 
@@ -1848,6 +1880,12 @@ def check_match_submission(
     validated, unsaved draft. It writes nothing and takes no lock, so it
     cannot tell a duplicate (``record_match`` checks that under its
     locks), and a later ``record_match`` checks everything again.
+
+    A match played more than ``MATCH_MAX_AGE_DAYS`` days before the UTC
+    day OPEN received it is refused (``too_old`` on ``played_on``, #594,
+    ADR 0133). That day is today, unless ``received_on`` names it. Only
+    the CSV upload passes one, the stored day its file was uploaded. Never
+    take it from a client.
 
     ``record_match`` calls it, and the bulk check (#296, ADR 0092) calls
     it alone, through ``submission_format.check_submission``, then
@@ -1881,6 +1919,8 @@ def check_match_submission(
     )
     if type_issues:
         raise MatchValidationError(type_issues)
+    if received_on is None:
+        received_on = timezone.now().astimezone(UTC).date()
     return draft_match(
         format=format,
         team_a=team_a,
@@ -1905,6 +1945,7 @@ def check_match_submission(
         sequence=sequence,
         submission_batch=submission_batch,
         match_type=match_type,
+        earliest=earliest_played_on(received_on),
     )
 
 
@@ -1933,6 +1974,7 @@ def record_match(
     sequence: int = 0,
     submission_batch: SubmissionBatch | None = None,
     match_type: str | None = None,
+    received_on: date | None = None,
 ) -> RecordedMatch:
     """Validate a submission, check it for duplicates, and add it to the ledger.
 
@@ -2012,7 +2054,11 @@ def record_match(
     ``MatchValidationError`` (code ``unknown_player``) right after the
     batch check (ADR 0048). Then ``draft_match`` reads the Event's stored
     dates and ``validate_match`` refuses a ``played_on`` outside them
-    (``outside_event_dates``, #207, ADR 0052), before the model rules.
+    (``outside_event_dates``, #207, ADR 0052), or more than
+    ``MATCH_MAX_AGE_DAYS`` days before today in UTC (``too_old``, #594,
+    ADR 0133), before the model rules. The CSV upload passes the UTC day
+    its file was uploaded as ``received_on``, in place of today; no other
+    path passes it, and it never comes from a client.
 
     For a match with an Event, the write transaction first share-locks the
     Event row and checks every submitter again (``hold_event``), so an
@@ -2070,6 +2116,7 @@ def record_match(
         sequence=sequence,
         submission_batch=submission_batch,
         match_type=match_type,
+        received_on=received_on,
     )
     # A permitted submission with an Event comes from a submitter with event
     # authority. One with a Club and no Event was refused above (ADR 0021).

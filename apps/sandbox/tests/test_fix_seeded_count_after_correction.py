@@ -18,7 +18,7 @@ from apps.matches.models import Match, MatchStatus
 from apps.partners.models import PartnerApplication
 from apps.sandbox import seed
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.match_age_limit]
 
 SCOPES = "matches:read matches:write"
 
