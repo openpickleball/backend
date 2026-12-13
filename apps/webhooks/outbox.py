@@ -1,7 +1,7 @@
 """Writing webhook events (#85, ADR 0135).
 
-``record_match_event`` is called from a signal receiver inside the
-transaction that changed the match, so the event commits with the change
+``record_match_event`` and ``record_rating_event`` are called from signal
+receivers inside the transaction that made the change, so the event commits with the change
 or not at all. It writes one ``WebhookEvent`` row per endpoint
 ``apps.webhooks.recipients`` allows, and nothing for anyone else. The
 endpoints of one application share one event ID and one body; another
@@ -28,9 +28,21 @@ from pydantic import BaseModel
 
 from apps.matches.models import Match
 from apps.partners.models import PartnerApplication
+from apps.players.models import Player
+from apps.ratings.models import RatingHistory, RatingState
+from apps.ratings.stats import SHARED_KEYS
 from apps.webhooks.models import WebhookEndpoint, WebhookEvent, WebhookEventType
-from apps.webhooks.payloads import event_payload
-from apps.webhooks.recipients import match_recipients
+from apps.webhooks.payloads import (
+    RatingUpdatedData,
+    event_payload,
+    rating_shown_changed,
+    rating_updated_data,
+)
+from apps.webhooks.recipients import (
+    match_recipients,
+    rating_match_code,
+    rating_recipients,
+)
 
 
 class _Recipients(Protocol):
@@ -53,12 +65,51 @@ def record_match_event(
     _record(event_type, recipients, lambda application: data, match=match)
 
 
+def record_rating_event(
+    history: RatingHistory,
+    previous: RatingState | None,
+    state: RatingState | None,
+) -> None:
+    """Write ``rating.updated`` for one rating change, for the applications
+    linked to the player (``apps.ratings.signals`` says what each argument
+    is).
+
+    Nothing, and no query, for a doubles category, which names the gender
+    division (ADR 0086), and for a change of no value the event shows. A
+    replay rewrites every rating, so without that rule each one would send
+    an event for every player.
+    """
+    if history.rating_format not in SHARED_KEYS:
+        return
+    if not rating_shown_changed(previous, state):
+        return
+    player_id = history.player_id
+
+    def recipients(
+        *, endpoint_ids: Collection[int] | None = None
+    ) -> list[WebhookEndpoint]:
+        return rating_recipients(player_id, endpoint_ids=endpoint_ids)
+
+    def data_for(application: PartnerApplication) -> RatingUpdatedData:
+        return rating_updated_data(
+            history,
+            previous,
+            state,
+            match=rating_match_code(application, history.match),
+        )
+
+    _record(
+        WebhookEventType.RATING_UPDATED, recipients, data_for, player=history.player
+    )
+
+
 def _record(
     event_type: WebhookEventType,
     recipients: _Recipients,
     data_for: Callable[[PartnerApplication], BaseModel],
     *,
     match: Match | None = None,
+    player: Player | None = None,
 ) -> None:
     """Write one row per endpoint ``recipients`` gives, before and after
     the endpoints are locked."""
@@ -86,6 +137,7 @@ def _record(
                 event_type=event_type,
                 payload=payload,
                 match=match,
+                player=player,
                 created_at=created_at,
             )
         )
