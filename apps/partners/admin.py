@@ -13,10 +13,13 @@ direct submission approval (#554), and the rest of the review state are
 read-only: ten actions change them through
 the approval service (``apps.partners.approval``, #29), each with a typed
 reason, shown only to an Account with
-``partners.review_partnerapplication``.
+``partners.review_partnerapplication``. The trial of an application
+approved for direct submission (#557) is shown, never changed: only the
+daily task ends it.
 """
 
 from collections.abc import Callable
+from datetime import UTC
 from typing import Any
 
 from django import forms
@@ -58,6 +61,7 @@ from apps.partners.models import (
     PartnerApplication,
 )
 from apps.partners.scopes import ScopeSet
+from apps.partners.trials import trial_progress
 
 # Every secret is hashed (a check constraint), so the choice is never shown.
 _ALWAYS_EXCLUDED: tuple[str, ...] = ("hash_client_secret",)
@@ -183,6 +187,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "linking_check",
         *LINKING_FIELDS,
         "direct_check",
+        "direct_trial",
         *DIRECT_FIELDS,
     )
     actions = (
@@ -325,6 +330,22 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         else:
             state = problem or DIRECT_READY
         return f"{state} {DIRECT_NAME_REMINDER}"
+
+    @admin.display(description="Direct submission trial")
+    def direct_trial(self, application: PartnerApplication) -> str:
+        """The trial's state and progress (#557, ADR 0128): counts and
+        dates only. A suspended application keeps its trial state."""
+        if application.direct_trial_ended_at is not None:
+            ended = application.direct_trial_ended_at.astimezone(UTC).date()
+            return f"Ended {ended.isoformat()} (UTC)"
+        progress = trial_progress(application)
+        if progress.earliest_end is None:
+            return "-"
+        return (
+            f"In trial: {progress.confirmed_matches} of "
+            f"{progress.matches_required} trial matches confirmed; earliest end "
+            f"{progress.earliest_end.astimezone(UTC).date().isoformat()} (UTC)"
+        )
 
     @audited_by_service
     @admin.action(

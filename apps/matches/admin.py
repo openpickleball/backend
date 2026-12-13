@@ -24,6 +24,10 @@ Moderators
   pending trial match on its Organizer's Events recorded on or after the
   day (UTC) the selected match was recorded
   (``release_organizer_matches``).
+- release application since: for one selected direct trial match (#557,
+  ADR 0128), confirms every pending direct trial match its application
+  recorded on or after the day (UTC) the selected match was recorded
+  (``release_application_matches``).
 
 Each first shows a confirmation page with how many matches the run would
 change, and changes nothing until the moderator confirms. A confirmed bulk
@@ -33,8 +37,10 @@ page lists the runs for its batch and its submitter, with their counts. Each nee
 which goes into its Audit Events. A match whose correction chain holds
 the moderator's own Player is counted as refused, and so is, for a void,
 a match an open flag links to such a match (#326), and, for a release, a
-match of an Organizer the moderator is a member of. Pages and messages show
-matches and players by OPEN Code only, never a name or an email.
+match of an Organizer the moderator is a member of or of an application
+they own, and every match of one with no direct authority. Pages and
+messages show matches and players by OPEN Code, and an application by its
+``client_id``, only, never a name or an email.
 """
 
 from datetime import UTC
@@ -66,12 +72,14 @@ from apps.matches.permissions import MatchActionDenied, is_moderator
 from apps.matches.tasks import queue_bulk_void
 from apps.matches.workflow import (
     BulkReleaseResult,
+    release_application_matches,
     release_organizer_matches,
     release_submission_batch,
     start_submission_batch_void,
     start_submitter_void,
     submission_batch_matches,
     submitter_matches,
+    trial_application_matches,
     trial_batch_matches,
     trial_organizer_matches,
 )
@@ -82,6 +90,8 @@ NO_BATCH = "The selected match did not come in an upload batch."
 BULK_CONFIRMATION = "admin/matches/match/bulk_void_confirmation.html"
 RELEASE_SELECT_ONE = "Select exactly one trial match to release in bulk."
 NOT_TRIAL = "The selected match is not a trial match."
+NOT_ORGANIZER_TRIAL = "The selected match is not an organizer's trial match."
+NOT_APPLICATION_TRIAL = "The selected match is not an application's trial match."
 RELEASE_CONFIRMATION = "admin/matches/match/bulk_release_confirmation.html"
 
 # Open flags that hold a match. Signal flags (SIGNAL_FLAG_REASONS, #206)
@@ -172,17 +182,24 @@ class MatchAdmin(admin.ModelAdmin[Match]):
         "public_code",
         "status",
         "organizer_trial",
+        "application_trial",
         "played_on",
         "format",
         "review",
     )
-    list_filter = (DisputedOrHeldFilter, "status", "organizer_trial")
+    list_filter = (
+        DisputedOrHeldFilter,
+        "status",
+        "organizer_trial",
+        "application_trial",
+    )
     search_fields = ("public_code",)
     ordering = ("-played_on", "-pk")
     fields = (
         "public_code",
         "status",
         "organizer_trial",
+        "application_trial",
         "review",
         "format",
         "rating_format",
@@ -216,6 +233,7 @@ class MatchAdmin(admin.ModelAdmin[Match]):
         "void_submitter_selected",
         "release_batch_selected",
         "release_organizer_selected",
+        "release_application_selected",
     )
     action_form = ReasonActionForm
 
@@ -456,14 +474,28 @@ class MatchAdmin(admin.ModelAdmin[Match]):
     ) -> HttpResponse | None:
         return self._release(request, queryset, "organizer")
 
+    @audited_by_service
+    @admin.action(
+        permissions=["moderate"],
+        description=(
+            "Release every pending trial match of the selected match's application "
+            "recorded on or after its day (UTC)"
+        ),
+    )
+    def release_application_selected(
+        self, request: HttpRequest, queryset: QuerySet[Match]
+    ) -> HttpResponse | None:
+        return self._release(request, queryset, "application")
+
     def _release(
         self, request: HttpRequest, queryset: QuerySet[Match], scope: str
     ) -> HttpResponse | None:
         """Show the bulk release confirmation page, or run it on ``post=yes``.
 
         As ``_bulk``: both POSTs check the reason and the single selection
-        again, the selected match must be a trial match, and the page
-        shows OPEN Codes and counts only, never a name or an email.
+        again, the selected match must be a trial match of the action's
+        kind, and the page shows OPEN Codes, a ``client_id``, and counts
+        only, never a name or an email.
         """
         reason = action_reason(request)
         problem = reason_problem(reason, BLANK_REASON)
@@ -475,21 +507,25 @@ class MatchAdmin(admin.ModelAdmin[Match]):
             self.message_user(request, RELEASE_SELECT_ONE, level=messages.WARNING)
             return None
         match = Match.objects.select_related(
-            "submission_batch", "event__organizer"
+            "submission_batch", "event__organizer", "submitted_by_application"
         ).get(pk=pks[0])
-        if not match.organizer_trial or match.event is None:
-            self.message_user(request, NOT_TRIAL, level=messages.WARNING)
+        problem = self._release_problem(match, scope)
+        if problem is not None:
+            self.message_user(request, problem, level=messages.WARNING)
             return None
         batch: SubmissionBatch | None = match.submission_batch
-        organizer = match.event.organizer
+        organizer = match.event.organizer if match.event is not None else None
+        application = match.submitted_by_application
         recorded_since = match.created_at.astimezone(UTC).date()
         if scope == "batch":
-            if batch is None:
-                self.message_user(request, NO_BATCH, level=messages.WARNING)
-                return None
+            assert batch is not None
             matches = trial_batch_matches(batch)
-        else:
+        elif scope == "organizer":
+            assert organizer is not None
             matches = trial_organizer_matches(organizer, recorded_since)
+        else:
+            assert application is not None
+            matches = trial_application_matches(application, recorded_since)
         if request.POST.get("post") != "yes":
             context = {
                 **self.admin_site.each_context(request),
@@ -498,7 +534,8 @@ class MatchAdmin(admin.ModelAdmin[Match]):
                 "match": match,
                 "scope": scope,
                 "batch": batch,
-                "organizer": organizer.public_code,
+                "organizer": organizer.public_code if organizer else None,
+                "application": application.client_id if application else None,
                 "recorded_since": recorded_since.isoformat(),
                 "to_release": matches.filter(status=MatchStatus.PENDING).count(),
                 "not_pending": matches.exclude(status=MatchStatus.PENDING).count(),
@@ -522,6 +559,20 @@ class MatchAdmin(admin.ModelAdmin[Match]):
         return None
 
     @staticmethod
+    def _release_problem(match: Match, scope: str) -> str | None:
+        """Why the action of ``scope`` cannot start from ``match``, as
+        fixed text, or None."""
+        if not (match.organizer_trial or match.application_trial):
+            return NOT_TRIAL
+        if scope == "batch" and match.submission_batch_id is None:
+            return NO_BATCH
+        if scope == "organizer" and not match.organizer_trial:
+            return NOT_ORGANIZER_TRIAL
+        if scope == "application" and not match.application_trial:
+            return NOT_APPLICATION_TRIAL
+        return None
+
+    @staticmethod
     def _run_release(
         request: HttpRequest, match: Match, scope: str, reason: str
     ) -> BulkReleaseResult:
@@ -530,10 +581,19 @@ class MatchAdmin(admin.ModelAdmin[Match]):
             return release_submission_batch(
                 match.submission_batch, actor=request.user, reason=reason
             )
-        assert match.event is not None
-        return release_organizer_matches(
-            match.event.organizer,
-            recorded_since=match.created_at.astimezone(UTC).date(),
+        recorded_since = match.created_at.astimezone(UTC).date()
+        if scope == "organizer":
+            assert match.event is not None
+            return release_organizer_matches(
+                match.event.organizer,
+                recorded_since=recorded_since,
+                actor=request.user,
+                reason=reason,
+            )
+        assert match.submitted_by_application is not None
+        return release_application_matches(
+            match.submitted_by_application,
+            recorded_since=recorded_since,
             actor=request.user,
             reason=reason,
         )
