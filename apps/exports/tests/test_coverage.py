@@ -103,6 +103,11 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "audit_events."
     ),
     ("exports.DataExport", "account"): "The export itself.",
+    ("webhooks.WebhookEvent", "player"): (
+        "A rating change waiting to be sent to an app the player linked (#85, "
+        "ADR 0135), deleted after 30 days: a copy of the rating history, "
+        "which the export holds."
+    ),
     ("ratings.RatingPercentile", "player"): (
         "A stat derived from other players' ratings and recomputed every "
         "refresh (#57, ADR 0109); the export holds the player's own ratings."

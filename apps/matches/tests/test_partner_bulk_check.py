@@ -28,7 +28,12 @@ from apps.matches import partner_submissions
 from apps.matches.models import Match, MatchFormat, MatchStatus, SubmissionBatch
 from apps.matches.partner_submissions import check_partner_bulk, shared_resolver
 from apps.matches.services import DuplicateKind, DuplicateMatchError, record_match
-from apps.matches.signals import match_changed, match_confirmed
+from apps.matches.signals import (
+    match_changed,
+    match_confirmed,
+    match_corrected,
+    match_voided,
+)
 from apps.matches.submission_format import (
     MatchSubmissionIn,
     check_submission,
@@ -600,6 +605,8 @@ def signals_sent() -> Iterator[list[str]]:
     watched: dict[str, Signal] = {
         "match_confirmed": match_confirmed,
         "match_changed": match_changed,
+        "match_corrected": match_corrected,
+        "match_voided": match_voided,
         "pre_save": pre_save,
         "post_save": post_save,
         "pre_delete": pre_delete,

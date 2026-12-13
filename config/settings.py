@@ -1547,6 +1547,13 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=50),
         "options": {"expire_seconds": 3600},
     },
+    # Deletes webhook events past the retention period (#85, ADR 0135). A
+    # run missed for an hour is dropped.
+    "sweep-webhook-events": {
+        "task": "apps.webhooks.tasks.sweep_events",
+        "schedule": crontab(hour=4, minute=55),
+        "options": {"expire_seconds": 3600},
+    },
     # Runs django-oauth-toolkit's clear_expired(), as cleartokens does
     # (#52): deletes expired access tokens with no refresh token, expired
     # ID tokens with no access token, expired grants, and orphaned refresh
@@ -2277,6 +2284,11 @@ PUSH_SUBSCRIPTION_UNUSED_DAYS = 60
 # beyond the newest NOTIFICATIONS_PER_ACCOUNT of each Account.
 NOTIFICATION_RETENTION_DAYS = 90
 NOTIFICATIONS_PER_ACCOUNT = 500
+
+# Webhook events (#85, ADR 0135), fixed here, not read from the
+# environment: an event holds a player's rating, so it is deleted this many
+# days after the change, sent or not.
+WEBHOOK_EVENT_RETENTION_DAYS = 30
 
 
 # Internationalization

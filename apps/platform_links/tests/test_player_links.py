@@ -514,3 +514,31 @@ def test_the_export_lists_when_a_link_was_superseded(setup: Setup) -> None:
     assert row.superseded_at is not None
     dumped = build_export(setup.player.account).model_dump(mode="json")
     assert "superseded_at" in dumped["platform_player_links"][0]
+
+
+def test_the_linked_applications_of_a_player_follow_the_counting_rules(
+    setup: Setup,
+) -> None:
+    def linked() -> set[int]:
+        return set(services.applications_linked_to(setup.player.pk))
+
+    assert linked() == set()
+    _organizer_link(setup, setup.player, confirm=False)
+    assert linked() == set()
+    services.confirm_link(
+        setup.member,
+        setup.organizer.pk,
+        client_id=setup.application.client_id,
+        player_code=setup.player.public_code,
+        platform_player_id=PLATFORM_ID,
+    )
+    assert linked() == {setup.application.pk}
+
+    setup.organizer.application_grants.all().delete()
+    assert linked() == set()
+
+    _link(setup, platform_id=OTHER_ID)
+    assert linked() == {setup.application.pk}
+    setup.player.account.is_active = False
+    setup.player.account.save(update_fields=["is_active"])
+    assert linked() == set()

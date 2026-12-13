@@ -2,7 +2,7 @@
 
 Security-sensitive (CLAUDE.md, hard rule 8): the URL is chosen outside
 OPEN, and the signing secret is what lets a partner trust an event. ADR
-0134 records the rules. OPEN does not send events yet (#85, #86).
+0134 records the rules. OPEN does not send events yet (#86).
 
 Every function takes the calling application, and finds an endpoint only
 among that application's own: another application's code and an unknown
@@ -30,10 +30,15 @@ throttle there and raises to stop the request. Every refusal is one
 so the API does not help map a network. The check is never trusted later:
 a delivery resolves and checks again.
 
-Locks: the application ``FOR NO KEY UPDATE``, then the endpoint ``FOR
-UPDATE``. Approval, suspension, and revocation take the application
-``FOR UPDATE``, so under the lock its approval and scope are read again:
-one that commits first wins (``ApplicationNotApproved``, ``ScopeLost``).
+Locks: the application ``FOR NO KEY UPDATE``, then the endpoint ``FOR NO
+KEY UPDATE``, or ``FOR UPDATE`` to delete it. A change that wrote an event
+to the endpoint holds it ``FOR KEY SHARE`` until it commits
+(``apps.webhooks.outbox``), and a replay is one long transaction. An
+update and a rotation do not themselves wait for it. A delete does, and
+holds the application meanwhile, so they can wait behind that delete.
+Approval, suspension, and revocation take the application ``FOR UPDATE``,
+so under the lock its approval and scope are read again: one that commits
+first wins (``ApplicationNotApproved``, ``ScopeLost``).
 Token requests and match submissions take the application only ``FOR KEY
 SHARE`` and do not wait.
 
@@ -64,7 +69,13 @@ from apps.outbound_http.client import (
 )
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import Scope, scopes_for
-from apps.webhooks.models import WebhookEndpoint, WebhookEvent, generate_secret
+from apps.webhooks.models import (
+    WebhookEndpoint,
+    WebhookEvent,
+    WebhookEventType,
+    generate_secret,
+)
+from apps.webhooks.outbox import delete_events
 from config.conflicts import ConflictCode
 
 # Fixed texts, never a submitted value.
@@ -160,7 +171,7 @@ def create_endpoint(
     application: PartnerApplication,
     *,
     url: str,
-    events: Iterable[WebhookEvent],
+    events: Iterable[WebhookEventType],
     before_lookup: Callable[[], None],
 ) -> IssuedSecret:
     """Register ``url`` for ``events``. See the module docstring."""
@@ -188,7 +199,7 @@ def update_endpoint(
     code: str,
     *,
     url: str | None = None,
-    events: Iterable[WebhookEvent] | None = None,
+    events: Iterable[WebhookEventType] | None = None,
     active: bool | None = None,
     before_lookup: Callable[[], None],
 ) -> WebhookEndpoint:
@@ -248,16 +259,17 @@ def _write_update(
 
 
 def delete_endpoint(application: PartnerApplication, code: str) -> None:
-    """Remove the endpoint, its URL, and its secrets. Its Audit Events
-    stay."""
+    """Remove the endpoint, its URL, its secrets, and its waiting events.
+    Its Audit Events stay."""
     with transaction.atomic():
-        locked, endpoint = _lock_own(application, code)
+        locked, endpoint = _lock_own(application, code, delete=True)
         record_event(
             action=AuditAction.WEBHOOK_DELETE,
             target=endpoint,
             actor_application=locked,
             before=_state(endpoint),
         )
+        delete_events(WebhookEvent.objects.filter(endpoint=endpoint))
         endpoint.delete()
 
 
@@ -339,12 +351,14 @@ def _lock_application(application: PartnerApplication) -> PartnerApplication:
 
 
 def _lock_own(
-    application: PartnerApplication, code: str
+    application: PartnerApplication, code: str, *, delete: bool = False
 ) -> tuple[PartnerApplication, WebhookEndpoint]:
-    """The application and its endpoint with ``code``, both locked."""
+    """The application and its endpoint with ``code``, both locked: the
+    endpoint ``FOR UPDATE`` to delete it, else ``FOR NO KEY UPDATE``,
+    which does not wait for a transaction that wrote an event to it."""
     locked = _lock_application(application)
     endpoint = (
-        WebhookEndpoint.objects.select_for_update()
+        WebhookEndpoint.objects.select_for_update(no_key=not delete)
         .filter(application_id=locked.pk, public_code=code)
         .first()
     )
@@ -353,10 +367,10 @@ def _lock_own(
     return locked, endpoint
 
 
-def _in_order(events: Iterable[WebhookEvent]) -> list[str]:
-    """The events' values in ``WebhookEvent``'s order, each once."""
+def _in_order(events: Iterable[WebhookEventType]) -> list[str]:
+    """The events' values in ``WebhookEventType``'s order, each once."""
     wanted = set(events)
-    return [event.value for event in WebhookEvent if event in wanted]
+    return [event.value for event in WebhookEventType if event in wanted]
 
 
 def _state(endpoint: WebhookEndpoint) -> dict[str, Any]:

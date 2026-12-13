@@ -180,3 +180,4 @@ Add each record here when it merges.
 - [0132. A player's age, the 50+ age group, and what partners see](0132-a-players-age-and-what-partners-see.md) (issue #563)
 - [0133. Matches played more than 30 days ago are refused](0133-matches-older-than-30-days-are-refused.md) (issue #594)
 - [0134. Partners register webhook endpoints, checked at registration](0134-webhook-endpoint-registration.md) (issue #84)
+- [0135. Webhook events are written with the change, one row per endpoint](0135-webhook-events-outbox.md) (issue #85)

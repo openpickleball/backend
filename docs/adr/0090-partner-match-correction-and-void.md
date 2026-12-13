@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-03
+- Amended by: [ADR 0135](0135-webhook-events-outbox.md) (#85: the webhook outbox exists, and the correction and the void send `match_corrected` and `match_voided` for it)
 - Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: an app corrects or voids its own direct match while it has direct authority, not Event authority; #558: not in its trial, and its correction of a disputed one is pending)
 
 This answers issue #33 and the notes #269 and #327 left on it.

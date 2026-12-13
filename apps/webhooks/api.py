@@ -221,7 +221,8 @@ def update_webhook_endpoint(
     operation_id="delete_webhook_endpoint",
 )
 def delete_webhook_endpoint(request: HttpRequest, code: EndpointCode) -> Status[None]:
-    """Delete an endpoint with its URL and signing secrets.
+    """Delete an endpoint with its URL, its signing secrets, and the events
+    waiting for it.
 
     This cannot be undone. To turn an endpoint off and keep it, set
     `active` to false instead. OPEN does not send events yet, on or off.

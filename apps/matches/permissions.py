@@ -215,7 +215,7 @@ from typing import TYPE_CHECKING, ClassVar, cast
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
-from django.db.models import F, Q, QuerySet
+from django.db.models import F, OuterRef, Q, QuerySet
 from oauth2_provider.models import get_application_model
 
 from apps.accounts.mfa import accounts_with_mfa
@@ -423,16 +423,22 @@ def organizers_acting_for(application: "PartnerApplication") -> QuerySet[Organiz
     can be a subquery. Verification is not part of it: the callers that
     need it check it themselves.
     """
-    application_model = type(application)
+    return organizers_acting_for_id(application.pk)
+
+
+def organizers_acting_for_id(application_id: "int | OuterRef") -> QuerySet[Organizer]:
+    """``organizers_acting_for`` by row id. Pass an ``OuterRef`` to check
+    many applications in one query: it is read one subquery deeper than
+    this queryset, so the caller's own field is ``OuterRef(OuterRef(...))``.
+    """
+    applications = cast(
+        "type[PartnerApplication]", get_application_model()
+    ).objects.filter(pk=application_id)
     return Organizer.objects.filter(
-        Q(
-            pk__in=application_model.objects.filter(pk=application.pk).values(
-                "organizer_id"
-            )
-        )
+        Q(pk__in=applications.values("organizer_id"))
         | Q(
             pk__in=OrganizerApplicationGrant.objects.filter(
-                application_id=application.pk
+                application_id=application_id
             ).values("organizer_id")
         )
     )

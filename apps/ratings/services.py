@@ -82,6 +82,7 @@ from apps.ratings.models import (
     RatingState,
     ReplayReason,
 )
+from apps.ratings.signals import rating_changed
 
 logger = logging.getLogger(__name__)
 
@@ -304,6 +305,7 @@ def apply_rating(
             return None
 
         before = None if state is None else snapshot(state, VALUE_FIELDS)
+        previous = None if state is None else _copy_of(state)
         if state is None:
             state = RatingState(
                 player=player, rating_format=summary.rating_format, **values
@@ -341,7 +343,19 @@ def apply_rating(
         )
         # The rating lookup's cached answers (ADR 0108), once this commits.
         invalidate_on_commit(player_scope(player.public_code))
+        rating_changed.send(
+            sender=RatingHistory, history=history, previous=previous, state=state
+        )
     return history
+
+
+def _copy_of(state: RatingState) -> RatingState:
+    """``state``'s values as an unsaved row, for ``rating_changed``."""
+    return RatingState(
+        player_id=state.player_id,
+        rating_format=state.rating_format,
+        **{name: getattr(state, name) for name in VALUE_FIELDS},
+    )
 
 
 def _remove_rating(
@@ -370,6 +384,7 @@ def _remove_rating(
             .values_list("pk", flat=True)
         )
         locked = RatingState.objects.select_for_update().get(pk=state.pk)
+        previous = _copy_of(locked)
         values = {name: getattr(locked, name) for name in VALUE_FIELDS}
         history = RatingHistory(
             player=player,
@@ -392,6 +407,9 @@ def _remove_rating(
         # function's own path.
         models.Model.delete(locked)
         invalidate_on_commit(player_scope(player.public_code))
+        rating_changed.send(
+            sender=RatingHistory, history=history, previous=previous, state=None
+        )
     return history
 
 

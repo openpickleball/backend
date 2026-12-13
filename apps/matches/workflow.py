@@ -270,7 +270,13 @@ from apps.matches.services import (
     stored_lineup_lock_key,
     try_advisory_lock,
 )
-from apps.matches.signals import MatchChange, match_changed, match_confirmed
+from apps.matches.signals import (
+    MatchChange,
+    match_changed,
+    match_confirmed,
+    match_corrected,
+    match_voided,
+)
 from apps.players.models import Player
 from config.conflicts import ConflictCode
 
@@ -795,12 +801,13 @@ def resolve_dispute(
     (``settles_direct_dispute``, #558); anyone else, a moderator included, gets
     ``MatchActionDenied``. ``reason`` is required (``ReasonRequired``). Records one
     ``dispute.outcome`` Audit Event. A confirmed outcome sends
-    ``match_confirmed``; a voided one sends ``release`` for each match it
-    no longer holds. The rule is checked again under the locks, in
-    ``edit_match``'s order, so a change of authority that commits before
-    the row lock refuses it with ``MatchActionDenied``. For a direct match
-    the application's row is held there (``_hold_direct_change``), and a
-    new trial gets ``MatchStateError``. Call it in its own transaction.
+    ``match_confirmed``; a voided one sends ``match_voided``, and
+    ``release`` for each match it no longer holds. The rule is checked
+    again under the locks, in ``edit_match``'s order, so a change of
+    authority that commits before the row lock refuses it with
+    ``MatchActionDenied``. For a direct match the application's row is
+    held there (``_hold_direct_change``), and a new trial gets
+    ``MatchStateError``. Call it in its own transaction.
 
     With ``as_organizer=True`` (``void_match``'s Organizer path, #566)
     ``permissions.manages_event_matches`` must also hold, first and again
@@ -865,10 +872,12 @@ def resolve_dispute(
         )
         if locked.status == MatchStatus.CONFIRMED:
             match_confirmed.send(sender=Match, match=locked)
-        elif not isinstance(actor, get_application_model()):
-            # A member voided it: each active player is told after commit
-            # (#566). A partner application's void is unchanged.
-            schedule_void_notice(locked)
+        else:
+            match_voided.send(sender=Match, match=locked)
+            if not isinstance(actor, get_application_model()):
+                # A member voided it: each active player is told after
+                # commit (#566). A partner application's void is unchanged.
+                schedule_void_notice(locked)
         _send_count_changes(linked)
         return locked
 
@@ -906,7 +915,9 @@ def _void(
     reason: str,
     rule: str | None = None,
 ) -> None:
-    """Void a locked match, audit it, and send its signals.
+    """Void a locked match, audit it, and send its signals:
+    ``match_voided`` always, and ``match_changed`` for what stops or starts
+    counting.
 
     ``rule``, when given, names the expiry rule, the Organizer's own
     void (``ORGANIZER_VOID_RULE``), or the application's revocation
@@ -926,6 +937,7 @@ def _void(
         reason=reason,
         **audit_actor(actor),
     )
+    match_voided.send(sender=Match, match=locked)
     if was_counting:
         match_changed.send(
             sender=Match,
@@ -981,8 +993,8 @@ def void_match(
 
     Any other match takes no reason (``ReasonRefused``, nothing written).
     A pending or confirmed match is voided with one ``match.void`` Audit
-    Event, ``match_changed`` with ``change=void`` when it was counting,
-    and ``release`` for each match it no longer holds. A voided match
+    Event, ``match_voided``, ``match_changed`` with ``change=void`` when it
+    was counting, and ``release`` for each match it no longer holds. A voided match
     gets ``MatchStateError``, and so does one that became disputed after
     the status was read and before the lock, for an actor the check under
     the lock still allows (try again: it is then settled as above).
@@ -1383,7 +1395,8 @@ def edit_match(
     application's correction sends no void notice.
     ``as_organizer`` with ``as_player`` is a ``ValueError``.
 
-    Signals: ``match_changed`` with ``change=edit`` for an old match that
+    Signals: ``match_corrected`` always (the old match and the correction);
+    ``match_changed`` with ``change=edit`` for an old match that
     was counting (the earlier of the two dates), else ``match_confirmed``
     for a confirmed correction, and ``hold`` or ``release`` for each other
     match whose counting changed.
@@ -1627,6 +1640,7 @@ def edit_match(
             reason=reason,
             **audit_actor(actor),
         )
+        match_corrected.send(sender=Match, match=locked, correction=corrected)
         if was_counting:
             match_changed.send(
                 sender=Match,
@@ -1635,7 +1649,7 @@ def edit_match(
                 earliest_date=min(locked.played_on, corrected.played_on),
             )
         elif corrected.status == MatchStatus.CONFIRMED:
-            match_confirmed.send(sender=Match, match=corrected)
+            match_confirmed.send(sender=Match, match=corrected, correction=True)
         _send_count_changes(counting)
         if settles and not isinstance(actor, get_application_model()):
             # A member's correction as the Event's Organizer, its own or

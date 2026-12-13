@@ -31,6 +31,8 @@
   with no event of their own;
 - its Player's stored rating percentiles (#57, ADR 0109,
   ``delete_percentiles_for_player``), with no event of their own;
+- its Player's webhook events that wait to be sent (#85, ADR 0135,
+  ``delete_events_for_player``), with no Audit Event of their own;
 - the Picture Reports it filed (an open one is closed first, with an
   Audit Event), and its Player's profile picture (#169, ADR 0107): every
   open report on it is closed with rule ``player_deleted``, its key and
@@ -83,6 +85,12 @@ write, so it never writes this Player's rows while deletion holds the
 Player. Its deletes take no Player lock and may hold this Player's rows
 while deletion waits on them; that is safe because both lock percentile
 rows in row id order and neither then needs the other's Player lock.
+The Player's webhook events (#85) are deleted under the Player lock too,
+locked by row id first: a rating change takes the Player before it writes
+one. A webhook task and an endpoint's delete may hold some of these rows
+while deletion waits on them. The task holds one row and then waits for no
+lock, an endpoint's delete locks them in row id order too, and the sweep
+skips a locked row.
 """
 
 import secrets
@@ -155,6 +163,7 @@ from apps.players.pictures import clear_for_removal as clear_picture_for_removal
 from apps.players.pictures import close_open_reports as close_open_picture_reports
 from apps.ratings.cache import invalidate_on_commit, player_scope
 from apps.ratings.percentiles import delete_percentiles_for_player
+from apps.webhooks.outbox import delete_events_for_player
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
@@ -302,6 +311,10 @@ def delete_account(
             # its own Player lock, before any write, and its final delete
             # then drops what it wrote.
             delete_percentiles_for_player(player.pk)
+            # Rating events waiting to be sent (#85, ADR 0135), under the
+            # Player lock a rating change takes first, so none is written
+            # after this.
+            delete_events_for_player(player.pk)
             # The profile picture (#169, ADR 0107): open reports on it
             # close, with no actor so no export shows them, and its
             # objects are deleted after commit.

@@ -93,7 +93,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from django.db import IntegrityError, connection, models, transaction
-from django.db.models import Q
+from django.db.models import OuterRef, Q
 from django.utils import timezone
 from oauth2_provider.models import get_application_model
 
@@ -105,6 +105,7 @@ from apps.matches.permissions import (
     can_link_platform_players,
     can_manage_events,
     can_remove_platform_links,
+    organizers_acting_for_id,
 )
 from apps.matches.submission_format import PlatformPlayerResolver
 from apps.partners.player_tokens import holds_live_player_token
@@ -130,6 +131,7 @@ __all__ = [
     "PlayerNotLinkable",
     "UnknownApplication",
     "UnknownPlayer",
+    "applications_linked_to",
     "confirm_link",
     "create_link",
     "delete_links_for_player",
@@ -574,18 +576,41 @@ def _counting_links(
     organizers = {
         organizer_id for organizer_id in organizer_ids if organizer_id is not None
     }
+    by_organizer = Q(organizer_id__in=organizers) if organizers else None
+    return _counting(by_organizer).filter(application_id=application.pk)
+
+
+def _counting(by_organizer: Q | None) -> "models.QuerySet[PlatformPlayerLink]":
+    """The confirmed links that count, of every application: each
+    ``oauth_linked`` one, and each ``organizer_confirmed`` one that is not
+    superseded and whose Organizer passes ``by_organizer`` (None: none
+    does)."""
     counting = Q(source=LinkSource.OAUTH_LINKED)
-    if organizers:
-        counting |= Q(
-            source=LinkSource.ORGANIZER_CONFIRMED,
-            organizer_id__in=organizers,
-            superseded_at__isnull=True,
+    if by_organizer is not None:
+        counting |= by_organizer & Q(
+            source=LinkSource.ORGANIZER_CONFIRMED, superseded_at__isnull=True
         )
     return PlatformPlayerLink.objects.filter(
-        counting,
-        application_id=application.pk,
-        confirmed_at__isnull=False,
-        player__account__is_active=True,
+        counting, confirmed_at__isnull=False, player__account__is_active=True
+    )
+
+
+def applications_linked_to(
+    player_id: int,
+) -> "models.QuerySet[PlatformPlayerLink, int]":
+    """The row ids of the applications with a link that counts to this
+    Player: the player's own, or one of an Organizer that still acts for
+    the application (``organizers_acting_for``). None for an inactive
+    Account. Lazy, so a caller uses it as a subquery. It says nothing
+    about what the application may read: the caller checks its scopes and
+    ``apps.players.sharing``."""
+    acts = Q(
+        organizer__in=organizers_acting_for_id(OuterRef(OuterRef("application_id")))
+    )
+    return (
+        _counting(acts)
+        .filter(player_id=player_id)
+        .values_list("application_id", flat=True)
     )
 
 

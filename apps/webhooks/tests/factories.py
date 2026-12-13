@@ -1,17 +1,23 @@
-"""Factories for webhook endpoints. Made-up data only."""
+"""Factories for webhook endpoints and events. Made-up data only."""
 
 import secrets
 from datetime import timedelta
 
 from django.utils import timezone
-from factory.declarations import LazyFunction
+from factory.declarations import LazyFunction, SubFactory
 from factory.django import DjangoModelFactory
 from oauth2_provider.models import get_access_token_model, set_token_value
 
 from apps.accounts.models import User
+from apps.matches.tests.factories import MatchFactory
 from apps.partners.models import PartnerApplication
 from apps.partners.tests.factories import approved_application
-from apps.webhooks.models import WebhookEndpoint, WebhookEvent, generate_secret
+from apps.webhooks.models import (
+    WebhookEndpoint,
+    WebhookEvent,
+    WebhookEventType,
+    generate_secret,
+)
 
 # The path is a marker: no answer but the owner's, and no log line or Audit
 # Event, may hold it.
@@ -28,8 +34,21 @@ class WebhookEndpointFactory(DjangoModelFactory[WebhookEndpoint]):
     # factory_boy's declarations carry no type hints.
     application = LazyFunction(approved_application)  # type: ignore[no-untyped-call]
     url = URL
-    events = LazyFunction(lambda: [WebhookEvent.MATCH_CONFIRMED])  # type: ignore[no-untyped-call]
+    events = LazyFunction(lambda: [WebhookEventType.MATCH_CONFIRMED])  # type: ignore[no-untyped-call]
     secret = LazyFunction(generate_secret)  # type: ignore[no-untyped-call]
+
+
+class WebhookEventFactory(DjangoModelFactory[WebhookEvent]):
+    """A match event for a new endpoint, with an empty body. A rating
+    event passes ``event_type``, ``player``, and ``match=None``."""
+
+    class Meta:
+        model = WebhookEvent
+
+    endpoint = SubFactory(WebhookEndpointFactory)  # type: ignore[no-untyped-call]
+    event_type = WebhookEventType.MATCH_CONFIRMED
+    payload = LazyFunction(dict)  # type: ignore[no-untyped-call]
+    match = SubFactory(MatchFactory)  # type: ignore[no-untyped-call]
 
 
 def access_token(

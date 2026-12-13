@@ -1,14 +1,17 @@
-"""Webhook endpoints: where a Partner Application wants events (#84, ADR 0134).
+"""Webhook endpoints (#84, ADR 0134) and the event outbox (#85, ADR 0135).
 
 A ``WebhookEndpoint`` is one https URL of one Partner Application, the
-events it asked for, and the secret OPEN will sign with. OPEN does not
-send events yet: #85 creates them and #86 signs and delivers them.
+events it asked for, and the secret OPEN will sign with.
+
+A ``WebhookEvent`` is one event for one endpoint, written in the same
+transaction as the change it tells about (``apps.webhooks.outbox``). OPEN
+does not send events yet: #86 signs and delivers them.
 
 The URL and the secrets are stored encrypted (ADR 0046). The secrets are
 not hashed, because OPEN must sign with them. ``__str__`` (and so
 ``repr``) is the OPEN Code alone, and no admin is registered.
 
-Write rows only through ``apps.webhooks.services``: it checks the URL,
+Write endpoints only through ``apps.webhooks.services``: it checks the URL,
 keeps the limit, and records the Audit Events. ``bulk_create`` and
 ``QuerySet.update`` skip the OPEN Code.
 """
@@ -16,6 +19,7 @@ keeps the limit, and records the Audit Events. ``bulk_create`` and
 import base64
 import secrets
 from typing import ClassVar, Final
+from uuid import uuid4
 
 from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
@@ -39,7 +43,7 @@ def generate_secret() -> str:
     return SECRET_PREFIX + base64.b64encode(random_bytes).decode("ascii")
 
 
-class WebhookEvent(models.TextChoices):
+class WebhookEventType(models.TextChoices):
     """What an endpoint can ask to hear about. Stored in this order."""
 
     RATING_UPDATED = "rating.updated", "Rating updated"
@@ -60,7 +64,9 @@ class WebhookEndpoint(PublicCodeModel):
     )
     # Encrypted: a webhook URL often holds a secret in its path or query.
     url = EncryptedTextField()
-    events = ArrayField(models.CharField(max_length=32, choices=WebhookEvent.choices))
+    events = ArrayField(
+        models.CharField(max_length=32, choices=WebhookEventType.choices)
+    )
     secret = EncryptedTextField()
     # The secret the latest rotation replaced, valid until the expiry. It
     # stays on the row, unused, until the next rotation.
@@ -97,3 +103,72 @@ class WebhookEndpoint(PublicCodeModel):
     def is_active(self) -> bool:
         """Whether the endpoint is on."""
         return self.disabled_at is None
+
+
+class WebhookEvent(models.Model):
+    """One event waiting for one endpoint: the outbox row (#85).
+
+    ``event_id`` is the same on each endpoint of one application that
+    gets the event, so a receiver with two endpoints can tell it is one,
+    and differs between applications. ``payload`` is the whole JSON body,
+    stored as it will be sent and never rebuilt. A rating event names its
+    ``player`` and a match event its ``match``, so the rules can be
+    checked again before it is sent. A rating event also has a ``match``
+    when, and only when, its body names that match, so the check before
+    sending can take the match out (``outbox.recheck_event``). The payload of a rating event is
+    personal data: the row goes with the player's Account deletion, and
+    with the daily sweep. It is not shown in the admin.
+    """
+
+    event_id = models.UUIDField(default=uuid4, editable=False)
+    endpoint = models.ForeignKey(
+        WebhookEndpoint, on_delete=models.CASCADE, related_name="webhook_events"
+    )
+    event_type = models.CharField(max_length=32, choices=WebhookEventType.choices)
+    payload = models.JSONField()
+    player = models.ForeignKey(
+        "players.Player",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="webhook_events",
+    )
+    match = models.ForeignKey(
+        "matches.Match",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="webhook_events",
+    )
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:
+        verbose_name = "webhook event"
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["created_at"], name="webhooks_event_created_idx"),
+        ]
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["endpoint", "event_id"],
+                name="webhooks_event_once_per_endpoint",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    event_type=WebhookEventType.RATING_UPDATED,
+                    player__isnull=False,
+                )
+                | Q(
+                    event_type__in=[
+                        WebhookEventType.MATCH_CONFIRMED,
+                        WebhookEventType.MATCH_UPDATED,
+                        WebhookEventType.MATCH_DELETED,
+                    ],
+                    player__isnull=True,
+                    match__isnull=False,
+                ),
+                name="webhooks_event_type_fits_links",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.event_id)

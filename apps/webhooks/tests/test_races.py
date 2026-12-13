@@ -15,7 +15,7 @@ from apps.outbound_http.client import Destination, validate_url
 from apps.partners.models import PartnerApplication
 from apps.partners.tests.factories import approved_application
 from apps.webhooks import services
-from apps.webhooks.models import WebhookEndpoint, WebhookEvent
+from apps.webhooks.models import WebhookEndpoint, WebhookEventType
 from apps.webhooks.tests.factories import URL, WebhookEndpointFactory
 from apps.webhooks.tests.resolver import uncounted
 
@@ -70,7 +70,7 @@ def _create(application: PartnerApplication) -> None:
     services.create_endpoint(
         application,
         url=URL,
-        events=[WebhookEvent.MATCH_CONFIRMED],
+        events=[WebhookEventType.MATCH_CONFIRMED],
         before_lookup=uncounted,
     )
 
