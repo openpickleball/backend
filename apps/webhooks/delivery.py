@@ -242,6 +242,7 @@ def _expire_old_events(now: datetime) -> None:
                 .order_by("pk")
                 .values_list("pk", flat=True)[:EXPIRE_BATCH]
             )
+            _interrupt_open_tries(ids)
             WebhookEvent.objects.filter(pk__in=ids).update(
                 status=WebhookEventStatus.EXPIRED,
                 next_attempt_at=None,
@@ -249,6 +250,14 @@ def _expire_old_events(now: datetime) -> None:
             )
         if len(ids) < EXPIRE_BATCH:
             return
+
+
+def _interrupt_open_tries(event_ids: list[int]) -> None:
+    """Give the tries that have no result an end. Call it with the events
+    locked and their leases over: the worker that made them was killed."""
+    WebhookDelivery.objects.filter(
+        webhook_event__in=event_ids, status_code__isnull=True, error=""
+    ).update(error=DeliveryError.INTERRUPTED)
 
 
 def _claim(event_id: int) -> _Try | None:
@@ -275,9 +284,7 @@ def _claim(event_id: int) -> _Try | None:
         if not list(found):
             return None
         # A try without a result whose lease ended: its worker was killed.
-        WebhookDelivery.objects.filter(
-            webhook_event=event_id, status_code__isnull=True, error=""
-        ).update(error=DeliveryError.INTERRUPTED)
+        _interrupt_open_tries([event_id])
         if not recheck_event(event_id):
             return None
         # Read only now: the check can change the body.
