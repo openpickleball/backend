@@ -258,6 +258,7 @@ from apps.matches.permissions import (
     can_manage_events,
     can_submit_for_event,
     corrects_as_player,
+    in_direct_trial,
     organizer_change_refusal,
     participant_player,
     settles_dispute,
@@ -2037,6 +2038,10 @@ def update_partner_match(
     match = _changeable_match(application, code)
     if match.status == MatchStatus.VOIDED:
         # Before any player is resolved: a voided match never changes.
+        raise workflow.MatchStateError
+    if match.event is None and in_direct_trial(application):
+        # In its trial an application changes none of its direct matches
+        # (#558). Before any player is resolved too.
         raise workflow.MatchStateError
     if match.status == MatchStatus.DISPUTED and not settles_dispute(application, match):
         # Only the Organizer level settles a dispute; during the trial, and

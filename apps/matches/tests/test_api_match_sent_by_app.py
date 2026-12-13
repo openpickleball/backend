@@ -37,6 +37,7 @@ from apps.matches.services import record_match
 from apps.matches.tests.factories import (
     DoublesMatchFactory,
     direct_application,
+    end_direct_trial_for_test,
 )
 from apps.matches.workflow import (
     confirm_match,
@@ -416,6 +417,7 @@ def test_the_apps_correction_and_the_match_it_voided_both_show_it(
     app: PartnerApplication, players: list[Player]
 ) -> None:
     match = _direct(app, players)
+    end_direct_trial_for_test(app)
 
     corrected = edit_match(
         match,

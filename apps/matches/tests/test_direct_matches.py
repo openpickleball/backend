@@ -76,6 +76,7 @@ from apps.matches.tests.factories import (
     DoublesMatchFactory,
     MatchFactory,
     direct_application,
+    end_direct_trial_for_test,
     grant_direct_authority,
 )
 from apps.matches.workflow import (
@@ -853,7 +854,9 @@ def _withdraw_when(
         result = real(*args, **kwargs)
         if not locked_only or kwargs.get("lock"):
             PartnerApplication.objects.filter(pk=application.pk).update(
-                direct_approved_at=None, direct_approved_by=None
+                direct_approved_at=None,
+                direct_approved_by=None,
+                direct_trial_ended_at=None,
             )
         return result
 
@@ -1076,6 +1079,8 @@ def test_the_apps_correction_keeps_the_type_and_stays_pending(
         confirm_match(match, actor=players[0].account)
         confirm_match(match, actor=players[2].account)
 
+    end_direct_trial_for_test(direct)
+
     corrected = edit_match(
         match, actor=direct, **_teams(players), games=((11, 1), (11, 2))
     )
@@ -1097,6 +1102,7 @@ def test_edit_match_checks_direct_authority_again_under_the_lock(
     direct: PartnerApplication, players: list[Player]
 ) -> None:
     match = _record(direct, players)
+    end_direct_trial_for_test(direct)
 
     with (
         _withdraw_when(workflow, "hold_organizer_trial", direct),
@@ -1120,6 +1126,8 @@ def test_the_app_voids_its_direct_match(
         confirm_match(match, actor=players[0].account)
         confirm_match(match, actor=players[2].account)
 
+    end_direct_trial_for_test(direct)
+
     void_match(match, actor=direct)
 
     assert Match.objects.get(pk=match.pk).status == MatchStatus.VOIDED
@@ -1130,6 +1138,7 @@ def test_void_match_checks_direct_authority_again_under_the_lock(
     direct: PartnerApplication, players: list[Player]
 ) -> None:
     match = _record(direct, players)
+    end_direct_trial_for_test(direct)
 
     with (
         _withdraw_when(workflow, "hold_organizer_trial", direct),
@@ -1209,6 +1218,7 @@ def test_a_correction_is_never_flagged(
 ) -> None:
     settings.UNUSUAL_SUBMISSION_FIRST_MATCHES = 5
     match = _record(direct, players)
+    end_direct_trial_for_test(direct)
 
     corrected = edit_match(
         match, actor=direct, **_teams(players), games=((11, 1), (11, 2))

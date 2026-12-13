@@ -12,12 +12,18 @@ it is sent again. Made-up data only.
 from typing import Any
 
 import pytest
+from django.utils import timezone
 
 from apps.accounts.tests.factories import UserFactory
+from apps.audit.models import AuditEvent
 from apps.clubs.tests.factories import ClubFactory, verified_organizer
 from apps.events.tests.factories import EventFactory
-from apps.matches.models import Match, MatchFormat, MatchType
-from apps.matches.permissions import in_direct_trial, settles_direct_dispute
+from apps.matches.models import Match, MatchFlag, MatchFormat, MatchStatus, MatchType
+from apps.matches.permissions import (
+    MatchActionDenied,
+    in_direct_trial,
+    settles_direct_dispute,
+)
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON
 from apps.matches.tests.factories import (
@@ -25,11 +31,21 @@ from apps.matches.tests.factories import (
     direct_application,
     end_direct_trial_for_test,
 )
+from apps.matches.workflow import (
+    MatchStateError,
+    confirm_match,
+    dispute_match,
+    edit_match,
+    resolve_dispute,
+    void_match,
+)
 from apps.partners.models import PartnerApplication
 from apps.partners.tests.factories import approved_application
 from apps.players.models import Player
 
 pytestmark = pytest.mark.django_db
+
+OTHER_GAMES = ((11, 1), (11, 2))
 
 
 @pytest.fixture
@@ -66,6 +82,13 @@ def _withdraw(application: PartnerApplication) -> None:
     """End the direct approval as a withdrawal does (test setup only)."""
     PartnerApplication.objects.filter(pk=application.pk).update(
         direct_approved_at=None, direct_approved_by=None, direct_trial_ended_at=None
+    )
+
+
+def _new_trial(application: PartnerApplication) -> None:
+    """Start another trial, as a withdrawal and a new approval do."""
+    PartnerApplication.objects.filter(pk=application.pk).update(
+        direct_approved_at=timezone.now(), direct_trial_ended_at=None
     )
 
 
@@ -115,3 +138,91 @@ def test_the_app_settles_no_other_dispute(
         assert not settles_direct_dispute(actor, own)
     _withdraw(trusted)
     assert not settles_direct_dispute(trusted, own)
+
+
+# In its trial, the app changes none of its direct matches (criterion 5).
+
+
+def _written() -> tuple[int, int, int]:
+    return Match.objects.count(), AuditEvent.objects.count(), MatchFlag.objects.count()
+
+
+def _confirm(match: Match, *players: Player) -> None:
+    for player in players:
+        confirm_match(match, actor=player.account)
+
+
+def _in_status(
+    application: PartnerApplication, players: list[Player], status: str
+) -> Match:
+    """A match sent in the trial, brought to ``status`` by its players."""
+    match = _send(application, players)
+    if status in ("confirmed", "disputed_after_it_counted"):
+        _confirm(match, players[0], players[2])
+    if status.startswith("disputed"):
+        dispute_match(match, actor=players[3].account)
+    match.refresh_from_db()
+    return match
+
+
+STATUSES = ["pending", "confirmed", "disputed", "disputed_after_it_counted"]
+
+
+@pytest.mark.parametrize("reason", ["", "Made-up reason."])
+@pytest.mark.parametrize("status", STATUSES)
+def test_in_its_trial_the_app_changes_no_trial_match(
+    status: str, reason: str, in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    match = _in_status(in_trial, players, status)
+    before, stored = _written(), match.status
+
+    with pytest.raises(MatchStateError):
+        void_match(match, actor=in_trial, reason=reason)
+    with pytest.raises(MatchStateError):
+        edit_match(
+            match,
+            actor=in_trial,
+            reason=reason,
+            **_content(players, games=OTHER_GAMES),
+        )
+
+    assert _written() == before
+    match.refresh_from_db()
+    assert match.status == stored
+
+
+@pytest.mark.parametrize("disputed", [False, True])
+def test_in_a_new_trial_the_app_changes_no_older_match(
+    disputed: bool, trusted: PartnerApplication, players: list[Player]
+) -> None:
+    match = _send(trusted, players)
+    if disputed:
+        dispute_match(match, actor=players[3].account)
+    _new_trial(trusted)
+    before = _written()
+
+    with pytest.raises(MatchStateError):
+        void_match(match, actor=trusted)
+    with pytest.raises(MatchStateError):
+        edit_match(match, actor=trusted, **_content(players, games=OTHER_GAMES))
+
+    assert _written() == before
+
+
+def test_a_trial_refusal_comes_before_validation(
+    in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    match = _send(in_trial, players)
+
+    with pytest.raises(MatchStateError):
+        edit_match(match, actor=in_trial, **_content(players, games=((1, 1),)))
+
+
+def test_in_its_trial_the_app_resolves_no_dispute(
+    in_trial: PartnerApplication, players: list[Player]
+) -> None:
+    match = _in_status(in_trial, players, "disputed")
+
+    for outcome in (MatchStatus.VOIDED, MatchStatus.CONFIRMED):
+        with pytest.raises(MatchActionDenied):
+            resolve_dispute(match, actor=in_trial, outcome=outcome, reason="Made-up.")

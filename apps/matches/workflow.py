@@ -221,6 +221,7 @@ from apps.matches.permissions import (
     can_create_match,
     can_void_match,
     corrects_as_player,
+    in_direct_trial,
     is_moderator,
     manages_event_matches,
     moderates,
@@ -908,6 +909,28 @@ def _void(
     _send_count_changes(linked)
 
 
+def _in_direct_trial(actor: Actor) -> bool:
+    """True when ``actor`` is an application in its direct submission trial
+    (#558): it then changes none of its direct matches."""
+    return isinstance(actor, get_application_model()) and in_direct_trial(
+        cast("PartnerApplication", actor)
+    )
+
+
+def _hold_direct_change(locked: Match) -> None:
+    """Hold the submitting app's row and check that it may change ``locked``,
+    its direct match (ADR 0128).
+
+    Last in the lock order (``hold_direct_authority``). A suspension or
+    withdrawal that committed meanwhile raises ``MatchPermissionDenied``,
+    and an app in its trial ``MatchStateError`` (#558).
+    """
+    application = locked.submitted_by_application
+    assert application is not None
+    if hold_direct_authority(application):
+        raise MatchStateError
+
+
 def void_match(
     match: Match, *, actor: Actor, reason: str = "", as_organizer: bool = False
 ) -> Match:
@@ -968,10 +991,22 @@ def void_match(
             raise MatchActionDenied
     elif not can_void_match(actor, match):
         raise MatchActionDenied
-    status = Match.objects.filter(pk=match.pk).values_list("status", flat=True).get()
+    stored = (
+        Match.objects.filter(pk=match.pk)
+        .values("status", "event_id", "submitted_by_application_id")
+        .get()
+    )
+    status = stored["status"]
+    event_id: int | None = stored["event_id"]
+    # A direct match (ADR 0128, #555): no Event, an application submitter.
+    direct = event_id is None and stored["submitted_by_application_id"] is not None
     if status == MatchStatus.VOIDED:
         # A voided match never changes: its 409 comes before the reason
         # rule (checked again under the lock).
+        raise MatchStateError
+    if direct and _in_direct_trial(actor):
+        # In its trial an app changes none of its direct matches, whatever
+        # the status, before the reason rule (#558; again under the lock).
         raise MatchStateError
     if as_organizer and not reason.strip():
         raise ReasonRequired
@@ -998,16 +1033,6 @@ def void_match(
             as_organizer=as_organizer,
         )
     _check_reason(as_organizer, reason)
-    stored_links = (
-        Match.objects.filter(pk=match.pk)
-        .values("event_id", "submitted_by_application_id")
-        .get()
-    )
-    event_id: int | None = stored_links["event_id"]
-    # A direct match (ADR 0128, #555): no Event, an application submitter.
-    direct = (
-        event_id is None and stored_links["submitted_by_application_id"] is not None
-    )
     with transaction.atomic():
         try:
             hold_submitting_account(actor)
@@ -1019,12 +1044,7 @@ def void_match(
         try:
             trial = hold_organizer_trial(event_id)
             if direct:
-                # The submitting app's direct authority under its row's
-                # share lock, so a suspension or withdrawal that committed
-                # meanwhile refuses the void (ADR 0128, #555).
-                application = locked.submitted_by_application
-                assert application is not None
-                hold_direct_authority(application)
+                _hold_direct_change(locked)
         except MatchPermissionDenied:
             raise MatchActionDenied from None
         if as_organizer:
@@ -1398,15 +1418,16 @@ def edit_match(
         # A voided match never changes: its 409 comes before the reason
         # rule and validation (checked again under the lock).
         raise MatchStateError
-    if (
-        direct_application is not None
-        and not player_path
-        and stored.status == MatchStatus.DISPUTED
-    ):
+    if direct_application is not None and not player_path:
+        # In its trial an app changes none of its direct matches, whatever
+        # the status (#558). Its 409 comes before the reason rule and
+        # validation, as for a voided match (again under the lock).
+        if in_direct_trial(direct_application):
+            raise MatchStateError
         # A direct match has no Organizer level, so nobody settles its
-        # dispute by an edit (#555; #558 decides the app's part): its
-        # 409 comes before validation, as for a voided match.
-        raise MatchStateError
+        # dispute by an edit (#555).
+        if stored.status == MatchStatus.DISPUTED:
+            raise MatchStateError
     # The Event's verified Organizer settling a dispute (ADR 0034) gives a
     # reason. The status read here only decides whether a reason may be
     # given; it is checked again under the lock.
@@ -1477,13 +1498,11 @@ def edit_match(
             trial = hold_organizer_trial(stored.event_id) or stored.organizer_trial
             application_trial = stored.application_trial
             if direct_application is not None and not player_path:
-                # The app's direct authority and its trial (#557) again under
-                # its row's share lock, in the trial's slot (ADR 0128, #555):
-                # a suspension or withdrawal that committed meanwhile refuses
-                # the edit, and a trial end is seen.
-                application_trial = (
-                    hold_direct_authority(direct_application) or application_trial
-                )
+                # The app's direct authority and its trial again under its
+                # row's share lock, in the trial's slot (ADR 0128, #555,
+                # #558): a suspension or withdrawal that committed meanwhile
+                # refuses the edit, and so does a trial.
+                _hold_direct_change(locked)
         except MatchPermissionDenied:
             raise MatchActionDenied from None
         # The Organizer's rule again under the Organizer row's share lock

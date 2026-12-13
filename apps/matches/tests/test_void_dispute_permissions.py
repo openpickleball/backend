@@ -17,7 +17,12 @@ from apps.matches.permissions import (
     settles_void_dispute,
     void_disputable_until,
 )
-from apps.matches.tests.factories import MatchFactory, direct_application, raw_update
+from apps.matches.tests.factories import (
+    MatchFactory,
+    direct_application,
+    end_direct_trial_for_test,
+    raw_update,
+)
 from apps.matches.tests.void_dispute_builders import (
     REASON,
     back_to_trial,
@@ -80,6 +85,7 @@ def test_a_partner_s_void_gives_none(players: list[Player]) -> None:
         submitted_by_application=application,
         match_type=MatchType.TOURNAMENT,
     )
+    end_direct_trial_for_test(application)
     void_match(match, actor=application)
 
     assert organizer_voided_at(match) is None

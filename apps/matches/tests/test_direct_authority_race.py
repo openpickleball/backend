@@ -28,7 +28,7 @@ from apps.matches.permissions import (
 )
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON
-from apps.matches.tests.factories import direct_application
+from apps.matches.tests.factories import direct_application, end_direct_trial_for_test
 from apps.matches.workflow import edit_match, void_match
 from apps.partners.models import PartnerApplication
 from apps.players.models import Player
@@ -135,6 +135,7 @@ def test_a_suspension_committed_while_record_match_waits_refuses_it() -> None:
 def test_a_suspension_committed_while_void_match_waits_refuses_it() -> None:
     application = direct_application()
     match = _record(application, [PlayerFactory.create() for _ in range(4)])
+    end_direct_trial_for_test(application)
 
     outcome, waited = _race(application, lambda: void_match(match, actor=application))
 
@@ -148,6 +149,7 @@ def test_a_suspension_committed_while_edit_match_waits_refuses_it() -> None:
     application = direct_application()
     players = [PlayerFactory.create() for _ in range(4)]
     match = _record(application, players)
+    end_direct_trial_for_test(application)
 
     outcome, waited = _race(
         application,

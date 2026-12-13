@@ -26,6 +26,7 @@ from apps.matches.permissions import MODERATOR_GROUP
 from apps.matches.services import record_match
 from apps.matches.tests.factories import direct_application, void_for_test
 from apps.matches.workflow import (
+    MatchStateError,
     confirm_match,
     dispute_match,
     edit_match,
@@ -197,16 +198,18 @@ def test_a_voided_match_no_longer_counts(
     assert end_direct_trials(now=_due(application)) == 0
 
 
-def test_a_corrected_match_counts_once_confirmed_again(
+def test_a_correction_refused_in_the_trial_changes_no_count(
     application: PartnerApplication, players: list[Player]
 ) -> None:
+    """The application corrects nothing in its trial (#558)."""
     first, _second = _two_confirmed(application, players)
-    corrected = edit_match(
-        first, actor=application, **_teams(players, 0), games=((11, 2), (11, 3))
-    )
-    assert end_direct_trials(now=_due(application)) == 0
 
-    _confirm(corrected, players)
+    with pytest.raises(MatchStateError):
+        edit_match(
+            first, actor=application, **_teams(players, 0), games=((11, 2), (11, 3))
+        )
+
+    assert trial_progress(application).confirmed_matches == 2
     assert end_direct_trials(now=_due(application)) == 1
 
 
