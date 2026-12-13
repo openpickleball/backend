@@ -87,10 +87,10 @@ None of these is sent yet. The rules and formats here are what OPEN will send (A
 An event never tells you more than you can read through the API.
 
 - **Every event:** your application is approved and holds `webhooks:manage`, and the endpoint is on and asked for the event.
-- **`rating.updated`:** your application holds `ratings:read` and has a confirmed link to the player. The player linked your app through Log in with OPEN, or a verified Organizer that your application acts for confirmed the link. A player with no link to your app is never in your events. Players aged 13 to 17 are included, as in the rating reads.
+- **`rating.updated`:** your application holds `ratings:read` and has a confirmed link to the player. The player linked your app through Log in with OPEN, or an Organizer that owns or granted your application confirmed the link. An Organizer's link counts as long as that Organizer still owns or grants your application, as in the rating reads. A player with no link to your app is never in your events. Players aged 13 to 17 are included, as in the rating reads.
 - **Match events:** your application holds `matches:read`, submitted the match, and can still read it. A link to one of its players gives you no match events.
 
-OPEN will check this again just before it sends. If a player removes your app or deletes their Account, or your application is suspended, the events that were waiting are dropped.
+OPEN will check this again just before it sends. If a player removes your app or deletes their Account, or your application is suspended, the events that were waiting are dropped. If you can no longer read the match behind a waiting `rating.updated`, you still get the event, with `match` null.
 
 Your own changes send events too. If you void a match through the API, you get its `match.deleted`.
 
@@ -103,7 +103,7 @@ Every event is a JSON object with the same five fields:
 | `id` | The event's ID, a UUID. If you have two endpoints, both copies have the same ID. Use it to skip an event you already handled. |
 | `type` | One of the four events. |
 | `version` | The format's version, now `1`. A new field can appear without a new version, so ignore fields you do not know. |
-| `created_at` | When the change happened, in UTC. |
+| `created_at` | When the change happened, in UTC. Times have the format of the rest of the API: milliseconds and a `Z`. The fraction is left out when it is zero, so parse them as ISO 8601. |
 | `data` | The fields below, by `type`. |
 
 Events can arrive late, twice, or out of order. Compare `updated_at` with what you stored, or read the rating or match again through the API.

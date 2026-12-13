@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Amends: [ADR 0008](0008-public-identifiers.md) (prefix `W`, length 8, for a webhook endpoint)
-- Amended by: [ADR 0135](0135-webhook-events-outbox.md) (#85: what each event holds and who gets it)
+- Amended by: [ADR 0135](0135-webhook-events-outbox.md) (#85: what each event holds and who gets it, and the lock on an endpoint)
 - Date: 2026-12-13
 
 This answers issue #84. Events (#85), signing and delivery (#86), automatic disabling (#87), and test events (#88) are separate.
@@ -24,7 +24,7 @@ The URL is chosen by someone outside OPEN, so it could point at a private networ
 - **The secret is encrypted, not hashed.** OPEN must sign with it, so it must read it. It is in the [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks) format for a symmetric secret: `whsec_` and 32 random bytes in standard base64, so existing libraries can read it. #86 decides how OPEN signs. The URL is encrypted too, because webhook URLs often hold a secret. The secret is in the answer to the create and to the rotation, and nowhere else.
 - **Rotation has an overlap.** The old secret stays valid for `WEBHOOK_SECRET_OVERLAP_HOURS` (default 24; 0 ends it at once). `signing_secrets` gives one secret, or two during an overlap, and #86 signs with each. Only the secret the latest rotation replaced is kept, as for client secrets (ADR 0113).
 - **A limit per application.** `WEBHOOK_ENDPOINTS_PER_APPLICATION` (default 5). An endpoint that is off counts. The next create is a 409, `webhook_endpoint_limit`.
-- **The application's lock decides races.** Each change locks the Partner Application `FOR NO KEY UPDATE`, then the endpoint `FOR UPDATE`, and reads the application's approval and scope again. So two creates never pass the limit, and a suspension that commits first wins: the request gets the 401 its next one would.
+- **The application's lock decides races.** Each change locks the Partner Application `FOR NO KEY UPDATE`, then the endpoint (`FOR NO KEY UPDATE` for an update or a rotation, `FOR UPDATE` for a delete, ADR 0135), and reads the application's approval and scope again. So two creates never pass the limit, and a suspension that commits first wins: the request gets the 401 its next one would.
 - **One Audit Event per change**, with the application as actor: `webhook.create`, `webhook.update`, `webhook.delete`, and `webhook.secret_rotate`. They hold the events, whether the endpoint is on, whether the URL changed, and when the old secret ends. Never the URL or a secret. An update that changes nothing records none.
 - **One source for the active flag.** `disabled_at` is set while the endpoint is off. The API shows `active` and `disabled_at`.
 

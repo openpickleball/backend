@@ -1,4 +1,5 @@
-"""Signals the match workflow sends when what counts changes (#26).
+"""Signals the match workflow sends (#26): two when what counts changes,
+and two for each correction and void, whether or not the match counted.
 
 ``match_confirmed`` is sent with ``sender=Match`` and ``match``, the Match
 that became confirmed: a pending match confirmed by both teams or by an

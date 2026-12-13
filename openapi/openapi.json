@@ -22055,7 +22055,7 @@
     },
     "/api/v1/partner/webhooks/{code}": {
       "delete": {
-        "description": "Delete an endpoint with its URL and signing secrets.\n\nThis cannot be undone. To turn an endpoint off and keep it, set\n`active` to false instead. OPEN does not send events yet, on or off.\nAnother application's endpoint and an unknown code get the same 404.",
+        "description": "Delete an endpoint with its URL, its signing secrets, and the events\nwaiting for it.\n\nThis cannot be undone. To turn an endpoint off and keep it, set\n`active` to false instead. OPEN does not send events yet, on or off.\nAnother application's endpoint and an unknown code get the same 404.",
         "operationId": "delete_webhook_endpoint",
         "parameters": [
           {

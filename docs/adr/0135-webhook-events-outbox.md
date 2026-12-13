@@ -3,6 +3,8 @@
 - Status: Accepted
 - Amends: [ADR 0134](0134-webhook-endpoint-registration.md) (what each event holds and who gets it)
 - Amends: [ADR 0048](0048-account-deletion.md) (deletion also deletes the Player's waiting rating events, under the Player lock)
+- Amends: [ADR 0013](0013-match-confirmation-and-changes.md) (two more signals, `match_corrected` and `match_voided`, sent whether or not the match counted)
+- Amends: [ADR 0090](0090-partner-match-correction-and-void.md) (the outbox exists, and has signals of its own)
 - Date: 2026-12-13
 
 This answers issue #85. Signing, delivery, and retries (#86), automatic disabling and the admin (#87), and test events (#88) are separate. OPEN sends nothing until #86 lands.
@@ -18,7 +20,7 @@ A platform that shows an OPEN rating needs to hear when it changes. A message se
 - **One row per endpoint**, `webhooks.WebhookEvent`, written in the transaction that makes the change. A change that rolls back leaves no event, and an event that cannot be written rolls the change back.
 - **One task per row**, `apps.webhooks.tasks.deliver_event`, queued after the commit on the `webhooks` queue with the row id only. A broker outage is logged by row id and error class. The change and the row stay. #86 queues such a row again.
 - **The event ID is shared by the endpoints of one application**, so a receiver that runs two endpoints while it changes a secret can drop the copy. It differs between applications, so two of them cannot match up what they were sent.
-- **The body is stored and never rebuilt**, so every retry will send the same body.
+- **The body is stored and never rebuilt**, so a retry sends the same body. The one exception is a match the application may no longer read (see "Who gets an event").
 - The list of event types is `WebhookEventType`. The old name of that list, `WebhookEvent`, is now the outbox row.
 
 ### The body
@@ -41,9 +43,11 @@ A platform that shows an OPEN rating needs to hear when it changes. A message se
 ### Who gets an event
 
 - Every event: the application is approved and holds `webhooks:manage`, and the endpoint is on and asked for the type.
-- `rating.updated`: the application holds `ratings:read`, has a confirmed link to the player that counts, and the player's ratings are shared with partners (ADR 0123). A player aged 13 to 17 is shared like an adult. An Organizer's link counts only while that Organizer is verified and still acts for the application.
+- `rating.updated`: the application holds `ratings:read`, has a confirmed link to the player that counts, and the player's ratings are shared with partners (ADR 0123). A player aged 13 to 17 is shared like an adult. An Organizer's link counts while that Organizer still acts for the application: it owns it or granted it. Whether the Organizer is verified is not part of the rule, as in the partner rating reads (ADR 0086).
 - Match events: the application holds `matches:read`, submitted the match, and may still read it. Issue #1's F9 also named applications linked to a participant. They get none, because the API does not show them the match.
 - The same rules run again in the task. An event whose application may no longer have it is deleted. So removing an app, deactivating or deleting an Account, and removing a birth year and month stop waiting events too.
+- A waiting rating event can also name a match its application may no longer read, because an Organizer removed its grant or the Scope Set became read only. The event stays, since the rating is still the application's to know, but the check sets `match` to null in the stored body. The row links the match its body names, so the same rule decides at both times. If the application has two endpoints and one copy was already sent, the two copies can then differ in `match`.
+- The check is one function, `outbox.recheck_event`. It says whether the event may go. #86 calls it before every try.
 - A revoked or suspended application gets nothing, the voids of its own trial matches included.
 - When an Organizer restores or corrects a voided match after a void dispute (ADR 0131), the application that submitted the voided match gets nothing. The new match belongs to the Organizer's member, and the API does not show it to the application.
 
@@ -55,12 +59,14 @@ A platform that shows an OPEN rating needs to hear when it changes. A message se
 ### Locks
 
 - The chosen endpoints are locked `FOR KEY SHARE` in id order and read again before the rows are written. An endpoint being deleted at that moment then gets no event, instead of failing the change. Two changes never wait for each other.
+- An update of an endpoint and a secret rotation lock it `FOR NO KEY UPDATE`, which does not conflict with that. So they go through while a replay, one long transaction, holds the endpoint, and a replay does not wait for them. An event can then be written while its endpoint is being turned off. The check before sending drops it.
+- A delete locks the endpoint `FOR UPDATE`. It waits for a change that wrote an event to it, a whole replay included, and holds the application's row meanwhile.
 - A path that deletes several events takes them in id order, or skips the locked ones.
 
 ## Consequences
 
 - A change to a match or a rating now depends on the outbox. An error there rolls the change back, as ADR 0013 chose.
-- A write to an endpoint can make a match or a rating change wait for as long as that write takes. No name is looked up during it (ADR 0134).
+- Deleting an endpoint can make a match or a rating change wait for as long as the delete takes. A delete during a replay waits for the replay, and a suspension of that application waits for the delete.
 - A replay that changes many ratings writes many rows and queues many tasks. Nothing groups them yet. While the broker is down, each of those tries to queue a task takes about half a second before it fails.
 - An application learns that a match it submitted was voided, but not why or by whom.
 - An event can be up to 30 days old when #86 first sends. #86 must decide what to do with events that waited.

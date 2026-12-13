@@ -801,8 +801,8 @@ def resolve_dispute(
     (``settles_direct_dispute``, #558); anyone else, a moderator included, gets
     ``MatchActionDenied``. ``reason`` is required (``ReasonRequired``). Records one
     ``dispute.outcome`` Audit Event. A confirmed outcome sends
-    ``match_confirmed``; a voided one sends ``release`` for each match it
-    no longer holds. The rule is checked again under the locks, in
+    ``match_confirmed``; a voided one sends ``match_voided``, and
+    ``release`` for each match it no longer holds. The rule is checked again under the locks, in
     ``edit_match``'s order, so a change of authority that commits before
     the row lock refuses it with ``MatchActionDenied``. For a direct match
     the application's row is held there (``_hold_direct_change``), and a
@@ -914,7 +914,9 @@ def _void(
     reason: str,
     rule: str | None = None,
 ) -> None:
-    """Void a locked match, audit it, and send its signals.
+    """Void a locked match, audit it, and send its signals:
+    ``match_voided`` always, and ``match_changed`` for what stops or starts
+    counting.
 
     ``rule``, when given, names the expiry rule, the Organizer's own
     void (``ORGANIZER_VOID_RULE``), or the application's revocation
@@ -990,8 +992,8 @@ def void_match(
 
     Any other match takes no reason (``ReasonRefused``, nothing written).
     A pending or confirmed match is voided with one ``match.void`` Audit
-    Event, ``match_changed`` with ``change=void`` when it was counting,
-    and ``release`` for each match it no longer holds. A voided match
+    Event, ``match_voided``, ``match_changed`` with ``change=void`` when it
+    was counting, and ``release`` for each match it no longer holds. A voided match
     gets ``MatchStateError``, and so does one that became disputed after
     the status was read and before the lock, for an actor the check under
     the lock still allows (try again: it is then settled as above).
@@ -1392,7 +1394,8 @@ def edit_match(
     application's correction sends no void notice.
     ``as_organizer`` with ``as_player`` is a ``ValueError``.
 
-    Signals: ``match_changed`` with ``change=edit`` for an old match that
+    Signals: ``match_corrected`` always (the old match and the correction);
+    ``match_changed`` with ``change=edit`` for an old match that
     was counting (the earlier of the two dates), else ``match_confirmed``
     for a confirmed correction, and ``hold`` or ``release`` for each other
     match whose counting changed.
