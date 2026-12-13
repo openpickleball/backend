@@ -1337,7 +1337,8 @@ def create_results_file(
     after the size checks; nothing is stored. The file is processed in
     the background: the response is 202 with the file pending, and
     ``get_results_file`` shows the report. Only the good rows are
-    recorded. A row that repeats a match already recorded, a pending one
+    recorded. A row played more than 30 days before the upload (UTC)
+    fails with `too_old`. A row that repeats a match already recorded, a pending one
     included, is reported as a duplicate. A row may name your own
     player: a member may upload matches they played in.
     """
@@ -1538,7 +1539,8 @@ def create_event_match(
     Event, with two-factor authentication, once the organizer's trial has
     ended, and until 30 days after the Event's end date (UTC). You may
     add a match you played in. The body
-    is create_match's; the date must be within the Event's dates. Its
+    is create_match's; the date must be within the Event's dates, and at
+    most 30 days before today (UTC). Its
     players get the recorded match notice and can dispute it. The answer
     is 201 with the new match, or 200 when it repeats a pending match
     exactly (the Event's or a player's own report), which it then

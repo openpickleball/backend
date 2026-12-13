@@ -111,7 +111,9 @@ from apps.matches.models import (
     WinBy,
 )
 from apps.matches.schemas import (
+    CORRECTED_PLAYED_ON_DESCRIPTION,
     MAX_TEAM_ENTRIES,
+    PLAYED_ON_DESCRIPTION,
     GameOut,
     GameScores,
     ReasonText,
@@ -317,7 +319,7 @@ class MatchSubmissionIn(Schema):
     external_id: ExternalId
     event: str | None = Field(default=None, description=EVENT_DESCRIPTION)
     club: str | None = None
-    played_on: date
+    played_on: date = Field(description=PLAYED_ON_DESCRIPTION)
     location: LocationText = ""
     format: MatchFormat
     scoring_type: ScoringType | None = None
@@ -362,7 +364,7 @@ class PartnerMatchCorrectionIn(Schema):
     audit log, which cannot be erased, so it should not name a player.
     """
 
-    played_on: date
+    played_on: date = Field(description=CORRECTED_PLAYED_ON_DESCRIPTION)
     location: LocationText | None = None
     format: MatchFormat
     scoring_type: ScoringType | None = None
