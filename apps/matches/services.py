@@ -1579,8 +1579,9 @@ def near_duplicates(draft: MatchDraft) -> list[Match]:
 
 
 def _rest_on_players(matches: "QuerySet[Match]") -> "QuerySet[Match]":
-    """Those of ``matches`` whose result their players decide (#558): a trial match of either kind, in any status, or a disputed or
-    voided match with a dispute its player never withdrew."""
+    """Those of ``matches`` whose result their players decide (#558): a
+    trial match of either kind, in any status, or a disputed or voided
+    match with a dispute its player never withdrew."""
     withdrawn = MatchConfirmation.objects.filter(
         match=OuterRef("match"),
         player=OuterRef("player"),
