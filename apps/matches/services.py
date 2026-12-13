@@ -101,7 +101,6 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, TypeGuard
 
 from django.contrib.auth import get_user_model
-from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import IntegrityError, connection, transaction
 from django.db.models import CharField, Exists, OuterRef, Q, QuerySet
@@ -1585,6 +1584,24 @@ def near_duplicates(draft: MatchDraft) -> list[Match]:
 REPEAT_RULE = "repeat"
 
 
+def _confirmations_by(actor: "Actor") -> "QuerySet[AuditEvent]":
+    """The ``match.confirm`` Audit Events by which ``actor`` moved a match
+    from pending to confirmed, whatever the path or rule.
+
+    The event ``record_match`` writes when it creates a match confirmed is
+    left out: its ``before`` is empty.
+    """
+    events = AuditEvent.objects.filter(
+        target_content_type__app_label=Match._meta.app_label,
+        target_content_type__model=Match._meta.model_name,
+        action=AuditAction.MATCH_CONFIRM,
+        before__isnull=False,
+    )
+    if isinstance(actor, get_application_model()):
+        return events.filter(actor_application_id=actor.pk)
+    return events.filter(actor_user_id=actor.pk)
+
+
 def _rest_on_players(
     matches: "QuerySet[Match]", application: "PartnerApplication"
 ) -> "QuerySet[Match]":
@@ -1593,9 +1610,9 @@ def _rest_on_players(
 
     - A match it submitted: a trial match of either kind, in any status,
       or one with a standing dispute.
-    - A player's report its duplicate confirmed (a ``match.confirm`` event
-      of its own with the rule ``DIRECT_DUPLICATE_RULE``): only with a
-      standing dispute.
+    - A match it did not submit but confirmed (``_confirmations_by``), such
+      as a player's report its duplicate confirmed, sent directly or for an
+      Event: only with a standing dispute.
 
     A standing dispute is on a disputed or voided match, from a player who
     never withdrew it. Only the application's own actions are read, on
@@ -1612,13 +1629,8 @@ def _rest_on_players(
         match=OuterRef("pk"),
         decision=ConfirmationDecision.DISPUTE,
     )
-    confirmed_by_it = AuditEvent.objects.filter(
-        target_content_type__app_label=Match._meta.app_label,
-        target_content_type__model=Match._meta.model_name,
-        target_object_id=Cast(OuterRef("pk"), CharField()),
-        action=AuditAction.MATCH_CONFIRM,
-        actor_application_id=application.pk,
-        after__rule=DIRECT_DUPLICATE_RULE,
+    confirmed_by_it = _confirmations_by(application).filter(
+        target_object_id=Cast(OuterRef("pk"), CharField())
     )
     own = Q(submitted_by_application_id=application.pk)
     standing_dispute = Q(status__in=(MatchStatus.DISPUTED, MatchStatus.VOIDED)) & Q(
@@ -1633,7 +1645,7 @@ def _rest_on_players(
 def repeats_unsettled(draft: MatchDraft, application: "PartnerApplication") -> bool:
     """True when ``draft`` repeats a result of ``application``'s that rests
     on its players (``_rest_on_players``, #558): a match it submitted, or
-    a player's report its duplicate confirmed.
+    a player's report its duplicate confirmed, with an Event or without.
 
     It repeats such an earlier match with the same players
     on the same date, whatever the teams and scores, or with the same two
@@ -1859,20 +1871,11 @@ def send_holds(held: Sequence[Match]) -> None:
 def _confirmed_by(match: Match, actor: "Actor") -> bool:
     """True when ``actor`` moved ``match`` from pending to confirmed.
 
-    That is a ``match.confirm`` Audit Event on ``match`` naming ``actor``,
-    other than the one ``record_match`` writes when it creates a match
-    confirmed (``before`` is empty there): a plain repeat of a submission
-    that created the match is still refused with its code (ADR 0011).
+    See ``_confirmations_by``. A match ``actor``'s submission created
+    confirmed does not count: a plain repeat of that submission is still
+    refused with its code (ADR 0011).
     """
-    events = AuditEvent.objects.filter(
-        action=AuditAction.MATCH_CONFIRM,
-        target_content_type=ContentType.objects.get_for_model(Match),
-        target_object_id=str(match.pk),
-        before__isnull=False,
-    )
-    if isinstance(actor, get_application_model()):
-        return events.filter(actor_application_id=actor.pk).exists()
-    return events.filter(actor_user_id=actor.pk).exists()
+    return _confirmations_by(actor).filter(target_object_id=str(match.pk)).exists()
 
 
 def _confirm_pending_duplicate(

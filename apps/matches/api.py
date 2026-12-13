@@ -1765,10 +1765,11 @@ def submit_partner_match(
     `confirmed`, or, while your application is in its trial period,
     `pending` until a player on each team confirms it or an OPEN
     moderator releases it. After your trial period it is still `pending`
-    when it repeats a match of yours that its players decide: one that was
-    recorded `pending` for them, one a player disputed, or a match the
-    players reported that your submission confirmed and a player then
-    disputed. A match repeats
+    when it repeats a result that its players decide: a match of yours
+    that was recorded `pending` for them, or a match that is disputed now,
+    or was voided, with a dispute that was never withdrawn. The second
+    kind is a match of yours, or one the players reported that your
+    submission confirmed, with or without an Event. A match repeats
     it with the same players on the same date, or with the same teams and
     scores at most 30 days apart, also after that match was voided. Only
     a player on each team can confirm such a match: a moderator releases
@@ -1782,8 +1783,8 @@ def submit_partner_match(
     match is not your application's submission, so the reads do not list
     it. A submission with no Event confirms no match, and gets the 409 of
     an exact duplicate, while your application is in its trial period,
-    when it repeats a match as above, or when a player disputed the
-    reported match.
+    when it repeats a match as above, or when the reported match is
+    disputed now, or replaced a disputed one.
 
     The checks run in this order: the body, then the Event (an unknown
     Event is a 422 on `body.event`, and nothing else is checked), then
