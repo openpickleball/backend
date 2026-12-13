@@ -155,7 +155,7 @@ def test_the_documented_code_refuses_a_request_sent_again_later(minutes: int) ->
 def test_the_documented_numbers_are_the_settings() -> None:
     text = (settings.BASE_DIR / "docs" / "partners" / "webhooks.md").read_text()
 
-    assert "OPEN tries an event up to 8 times." in text
+    assert "OPEN tries an event up to 8 times by default." in text
     assert settings.WEBHOOK_MAX_ATTEMPTS == 8
     assert settings.WEBHOOK_SEND_WINDOW_HOURS == 72
     assert settings.WEBHOOK_REST_MAX_SECONDS == 30 * 60

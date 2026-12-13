@@ -26,12 +26,12 @@ An event can hold a player's rating, and the player can remove the app at any ti
 
 - The waits reach 12 hours. The broker hands a message that is not acknowledged within an hour to a worker again, so a Celery countdown would send an event several times. So the event's row says when it is due (`next_attempt_at`), and its `status` is `pending`, `delivered`, `failed`, or `expired`.
 - A new event still has a queue message of its own, so it is usually sent within seconds. A beat task each minute queues what else is due: an event whose wait is over, one whose worker was killed, and one whose own message was lost (no try two minutes after the change). Its messages expire after 55 seconds, so a busy worker does not collect copies.
-- The endpoints take turns in that task (the first due event of each, then the second), up to 200 for one endpoint and 1000 in all. One partner's backlog cannot keep another's event out.
+- The endpoints take turns in that task (the first due event of each, then the second), up to 200 for one endpoint and 1000 in all. Within a turn the application tried longest ago goes first (one never tried before all), then its endpoint tried longest ago. So neither a backlog nor a set of slow endpoints is always first.
 - A new event counts as due whatever its time says, since the process that wrote it can have a clock a little ahead of the worker's.
 
 ### One try
 
-- **Claim.** A short transaction locks the endpoint `FOR KEY SHARE` and then the event, and skips either if another transaction holds it. It runs `outbox.recheck_event`, and only then reads the body, the URL, and the secrets. It counts the try, writes a `WebhookDelivery`, and moves the due time 10 minutes ahead. That time is a lease: no other run sends the event before it ends. A running task is stopped after 90 seconds, so a lease only runs out when the worker was killed.
+- **Claim.** A short transaction locks the endpoint `FOR KEY SHARE` and then the event, and skips either if another transaction holds it. It runs `outbox.recheck_event`, and only then reads the body, the URL, and the secrets. It counts the try, writes a `WebhookDelivery`, and moves the due time 10 minutes ahead. That time is a lease: no other run sends the event before it ends. A running task is stopped after 90 seconds, so a lease only runs out when the worker was killed. That try is then marked `interrupted`, by the next claim or when the event expires.
 - **Send.** No transaction and no lock is open. The request goes through the outbound client (ADR 0065).
 - **Record.** A second short transaction locks the endpoint `FOR NO KEY UPDATE`, then the event, and stores the answer. If the endpoint or the event is gone, nothing is written again.
 - The order of the locks is endpoint, event, deliveries, as in the delete of an endpoint. Neither lock on the endpoint conflicts with the one a rating replay holds, so a replay delays no try and waits for none.
@@ -48,8 +48,8 @@ An event can hold a player's rating, and the player can remove the app at any ti
 ### One slow receiver does not hold the worker
 
 - A try takes 15 seconds at most, plus the name lookup.
-- An endpoint gets no new try once its tries of the last minute took 30 seconds together.
-- After a try that will be repeated, the endpoint rests for 1 minute, then 2, up to 30. A `Retry-After` can make a rest an hour. Its events wait and use up no try. Any useful answer ends the count. A new URL, or turning the endpoint on, ends the rest at once. An answer from a URL the application replaced meanwhile does not rest the new one.
+- An application gets no new try once its tries that ended in the last minute, to all its endpoints, took 30 seconds together. A share for each endpoint would give an application with five of them the whole worker. A try counts from its end, so a long one is not forgotten too early.
+- After a failure of the kind that is tried again, the event's last try included, the endpoint rests for 1 minute, then 2, up to 30. A `Retry-After` can make a rest an hour. Its events wait and use up no try. Any useful answer ends the count. A new URL, or turning the endpoint on, ends the rest at once. An answer from a URL the application replaced meanwhile does not rest the new one.
 
 ### The record of a try
 
@@ -62,12 +62,12 @@ An event can hold a player's rating, and the player can remove the app at any ti
 - Events can arrive out of order.
 - A player can remove an app in the moment between the claim and the request. The application was allowed to have the event when it was checked, so this is accepted.
 - An event of a receiver that is down for three days is lost. Partners read the API then.
-- The time limit is per endpoint. An application may have 5, and several slow receivers together can still fill the worker's minute.
-- The endpoints take turns only in the beat task. The message of a new event waits behind every message before it, so an event can be late by minutes, but not for good. In a test with one worker, one receiver that took 4 seconds and had 40 events waiting made another endpoint's events arrive after 80 seconds (median), 104 at most. With no slow receiver the median was under 10 seconds in a burst of 15 matches. A worker of its own for webhooks would end this, once there is a budget for it.
+- The time limit is per application. Two or more slow applications together can still fill the worker's minute. Every other event is then late, and the retries share the delay in turns.
+- The endpoints take turns only in the beat task. The message of a new event waits behind every message before it, so an event can be late by minutes, but not for good. In a test with one worker, one application had five endpoints that took 4 seconds each and 80 events waiting. Together they got 8 tries a minute. Another application's new events arrived after 83 seconds (median), 113 at most, and four retries came 114 to 118 seconds after their 500, where 60 to 135 is usual. With no slow receiver the median was under 10 seconds in a burst of 15 matches. A worker of its own for webhooks would end this, once there is a budget for it.
 - A slow receiver can delay a rating or email task on the one worker by one try, 15 seconds and a name lookup.
 - A worker killed in the middle of a try delays that one event by 10 minutes.
 - The minute's beat task is dropped while a long task holds the worker. The next run finds the same events.
-- While a deploy replaces the old release, and after a rollback to it, the old code does not know the record of the tries. Its delete of an event or an endpoint that has tries is refused by the foreign key, an Account deletion included, until the new release runs.
+- While a deploy replaces the old release, and after a rollback to it, the old code does not know the record of the tries. Its delete of an event or an endpoint that has tries is refused by the foreign key, an Account deletion included, until the new release runs. The deletion changes nothing and can be tried again then (`docs/runbook.md`, "Roll back a deploy").
 - The new columns have database defaults, because the release that is being replaced still writes events while the migration has run.
 
 ## Alternatives not chosen

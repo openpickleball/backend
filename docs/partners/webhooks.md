@@ -93,7 +93,7 @@ An event never tells you more than you can read through the API.
 - **`rating.updated`:** your application holds `ratings:read` and has a confirmed link to the player. The player linked your app through Log in with OPEN, or an Organizer that owns or granted your application confirmed the link. An Organizer's link counts as long as that Organizer still owns or grants your application, as in the rating reads. If another player links the same platform player ID to their own Account through Log in with OPEN, the Organizer's link for that ID no longer counts. OPEN must also share the player with partners, as in the rating reads. A player with no link to your app is never in your events. Players aged 13 to 17 are included, as in the rating reads.
 - **Match events:** your application holds `matches:read`, submitted the match, and can still read it. A link to one of its players gives you no match events. Neither does a match the players reported themselves that your submission confirmed (the 200 answer). It stays the players' match, and you cannot read it later.
 
-OPEN checks this again just before each try. If a player removes your app or deletes their Account, or your application is suspended, the events that were waiting are dropped. If you can no longer read the match behind a waiting `rating.updated`, you still get the event, with `match` null, as long as your application still has a link to the player that counts. If your only link was confirmed by an Organizer that removed its grant, that link no longer counts, and the event is dropped.
+OPEN checks this again just before each try. If a player removes your app or deletes their Account, the `rating.updated` events about them that were waiting are dropped. Your match events still come, since they need no link to a player. If your application is suspended, every waiting event is dropped at its next try. If you can no longer read the match behind a waiting `rating.updated`, you still get the event, with `match` null, as long as your application still has a link to the player that counts. If your only link was confirmed by an Organizer that removed its grant, that link no longer counts, and the event is dropped.
 
 Your own changes send events too. If you void a match through the API, you get its `match.deleted`.
 
@@ -278,11 +278,11 @@ If your receiver cannot check a signature because it may have the wrong secret, 
 
 ### When OPEN sends an event again
 
-OPEN tries an event up to 8 times. After each failed try it waits longer: about 1, 3, 9, 27, 81, and 243 minutes, and then 12 hours, each with up to a quarter more at random. So the last try comes 18 to 23 hours after the first, or later if your endpoint was resting (below). Every try has the same `webhook-id` and the same body, with one exception: if you can no longer read the match behind a `rating.updated`, `match` becomes null.
+OPEN tries an event up to 8 times by default. After each failed try it waits longer: about 1, 3, 9, 27, 81, and 243 minutes, and then 12 hours, each with up to a quarter more at random. So the last try comes 18 to 23 hours after the first, or later if your endpoint was resting (below). Every try has the same `webhook-id` and the same body, with one exception: if you can no longer read the match behind a `rating.updated`, `match` becomes null.
 
 A `Retry-After` header with a 5xx, 408, 425, or 429 can make a wait longer, up to 12 hours. It can be a number of seconds or a date. It never makes a wait shorter.
 
-After a try that OPEN will repeat, your endpoint rests: nothing at all is sent to it for 1 minute. Each failure in a row doubles that, up to 30 minutes. `Retry-After` can make a rest longer too, up to an hour. Events that wait for a rest to end do not use up a try. Any answer that OPEN does not repeat starts the count again at 1 minute. A new URL ends a rest at once. Do not turn the endpoint off to end one: an event that comes due while it is off is dropped.
+After a failure of the kind that OPEN sends again, your endpoint rests: nothing at all is sent to it for 1 minute. This is also so after the last try of an event. Each failure in a row doubles that, up to 30 minutes. `Retry-After` can make a rest longer too, up to an hour. Events that wait for a rest to end do not use up a try. Any answer that ends an event, a 2xx or a refusal, starts the count again at 1 minute. A new URL ends a rest at once. Do not turn the endpoint off to end one: an event that comes due while it is off is dropped.
 
 An event that is 72 hours old is never sent. If your server was down for days, read the current ratings and matches through the API.
 
@@ -290,9 +290,9 @@ OPEN does not turn off an endpoint that keeps failing, and does not email you ab
 
 ### Keep up
 
-OPEN starts no new request to an endpoint once its requests of the last minute took 30 seconds together. The rest of its events wait. So a receiver that takes 4 seconds per event gets about 8 a minute, and one that answers at once gets many more. Store the event, answer, and do the work after.
+OPEN starts no new request to your application once its requests that ended in the last minute took 30 seconds together. All your endpoints share those 30 seconds. The rest of your events wait, and use up no try. So receivers that take 4 seconds per event get about 8 events a minute together, and one that answers at once gets many more. Store the event, answer, and do the work after.
 
-Most events are sent within seconds of the change. They can take minutes when OPEN is busy, such as while it recalculates every rating or sends many events to a slow receiver.
+Most events are sent within seconds of the change. They can take minutes when OPEN is busy, such as while it recalculates every rating or sends many events to slow receivers.
 
 Events from before OPEN started to send webhooks are not sent.
 

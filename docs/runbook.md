@@ -103,6 +103,13 @@ What a failed Deploy run means depends on where it failed (README, [Releases and
 
 To roll back, run Deploy by hand from the earlier tag. It runs that tag's own workflow and rebuilds the PWA from the current frontend `main`. A release waiting for approval holds the deploy group and the rollback would wait behind it: reject it first. Migrations are not undone. Roll back only to a release that reads `DATABASE_POOLED` (the first tag with #103, or later). An older release ignores it, so once the live spec has no app-level `DIRECT_DATABASE_URL`, web, worker, and beat would run unpooled through the transaction pool, with no startup error. If a rollback past it cannot be avoided, first put `DIRECT_DATABASE_URL` back at app level, which hands the owner's credentials to web, worker, and beat again (ADR 0087), and remove it from app level again after rolling forward.
 
+A rollback to a release before #86 (ADR 0136) has more effects, until a release with #86 runs again:
+
+- No webhook event is sent. The events wait in the database, and are sent after rolling forward unless they are 72 hours old by then.
+- The old release does not know the record of each try (`webhooks.WebhookDelivery`), so the database refuses its delete of an event or an endpoint that has one. The daily `sweep-webhook-events` task, a partner's delete of an endpoint, and the Account deletion of a player with such a rating event fail with an `IntegrityError`.
+- An Account deletion that fails this way changes nothing: it is one transaction, and the Account stays as it was. Note each one (Sentry, or the web logs, with the request ID), and have it tried again once the new release runs: by the player, or by staff from the Account admin. Do not delete rows by hand.
+- Beat keeps the schedule entry `send-due-webhook-events` in the database, so the old worker logs an unregistered task each minute. That is harmless.
+
 ### A bulk void stopped partway
 
 A moderator's bulk void runs in the background (ADR 0125). The match's admin page lists its run under "Bulk void runs". Its parts take about a minute each and queue the next one, and the `sweep-bulk-void-runs` beat entry queues again any run with no progress for 15 minutes, so a run that stopped (a worker restart, a time limit, a broker error) finishes on its own within about 15 minutes. The matches it voided stay voided, and the run keeps its progress and counts.
@@ -132,11 +139,16 @@ for tried in endpoint.deliveries.order_by("-started_at")[:20]:
     print(tried, tried.started_at, tried.duration_ms, tried.status_code, tried.error)
 ```
 
-- No tries at all, some minutes after the change: the endpoint is off, did not ask for the event, or the application may not have it (`docs/partners/webhooks.md`, "Which events you get").
+- No tries at all: the endpoint rests after failures (`resting_until` is in the future), or the worker is busy or the application used its 30 seconds of the minute, and the event goes later. If nothing comes for longer, check that the worker runs (step 4). Otherwise the endpoint is off, did not ask for the event, or the application may not have it (`docs/partners/webhooks.md`, "Which events you get").
 - `timeout`, `connection`, `tls`, `dns`, or a 5xx: the partner's server. OPEN tries again for about a day and lets the endpoint rest meanwhile.
 - `refused`: the URL now leads to an address that is not public. The partner changes the URL or its DNS.
-- A 3xx or 4xx: the partner's server refused the event, and OPEN does not send it again.
+- 408, 425, or 429: the partner's server asked to wait. OPEN tries again, like after a 5xx.
+- A 3xx or any other 4xx: the partner's server refused the event, and OPEN does not send it again.
 - `interrupted`: the worker was killed during the try. A few after a deploy are normal. Many mean the worker restarts again and again (step 2).
+
+### Webhook events arrive late
+
+One worker sends every event, beside all other tasks. The endpoints of one application share 30 seconds of each minute (ADR 0136), so one slow partner cannot hold the worker. Two or more slow applications together still can. Then every event waits its turn: a retry goes in turns, the application tried longest ago first, and the first try of a new event goes when its own message reaches the front of the queue. Nothing is lost before the 72 hour limit. To see who is slow, sum `duration_ms` of the last hour's `WebhookDelivery` rows by `endpoint__application`.
 
 ### Common causes
 

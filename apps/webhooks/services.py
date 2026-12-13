@@ -274,8 +274,8 @@ def _write_update(
 
 
 def delete_endpoint(application: PartnerApplication, code: str) -> None:
-    """Remove the endpoint, its URL, its secrets, and its waiting events.
-    Its Audit Events stay."""
+    """Remove the endpoint, its URL, its secrets, and all its events with
+    their tries. Its Audit Events stay."""
     with transaction.atomic():
         locked, endpoint = _lock_own(application, code, delete=True)
         record_event(

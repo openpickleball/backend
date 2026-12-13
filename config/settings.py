@@ -1057,8 +1057,9 @@ WEBHOOK_ENDPOINTS_PER_APPLICATION = _version("WEBHOOK_ENDPOINTS_PER_APPLICATION"
 WEBHOOK_SECRET_OVERLAP_HOURS = _hours("WEBHOOK_SECRET_OVERLAP_HOURS", 24)
 # How many times OPEN tries to send one webhook event (#86, ADR 0136). At
 # the default, 8, the last try comes 18 to 23 hours after the first. With
-# more than 10 the last ones could pass WEBHOOK_SEND_WINDOW_HOURS. Unset or
-# empty gives 8.
+# more than 10 the last ones could pass WEBHOOK_SEND_WINDOW_HOURS. Long
+# Retry-After answers or rests can make an event expire before its last
+# try at any number. Unset or empty gives 8.
 WEBHOOK_MAX_ATTEMPTS = _whole_number("WEBHOOK_MAX_ATTEMPTS", 8, 1, 10)
 
 # Every record goes to stdout as one JSON object per line, with an

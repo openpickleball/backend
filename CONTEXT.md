@@ -119,7 +119,7 @@ The time after each direct submission approval of a Partner Application during w
 _Avoid_: probation, partner trial, sandbox (that is the local partner sandbox).
 
 **Webhook Endpoint**:
-An https URL that a Partner Application registers to hear from OPEN, with the events it asks for and a signing secret (#84, ADR 0134). It belongs to that one application, which alone sees and changes it, up to a limit per application. The secret is shown once, when the endpoint is created or its secret is rotated; after a rotation the old secret stays valid for a short overlap. After a failed try it rests for a while, and its events wait (#86, ADR 0136). Backend: `webhooks.WebhookEndpoint`.
+An https URL that a Partner Application registers to hear from OPEN, with the events it asks for and a signing secret (#84, ADR 0134). It belongs to that one application, which alone sees and changes it, up to a limit per application. The secret is shown once, when the endpoint is created or its secret is rotated; after a rotation the old secret stays valid for a short overlap. After a failure that can pass, such as no answer or a 5xx, it rests for a while and its events wait (#86, ADR 0136). Backend: `webhooks.WebhookEndpoint`.
 _Avoid_: hook, callback, subscription (that is a browser's push subscription).
 
 **Webhook Event**:
@@ -127,7 +127,7 @@ One message for one Webhook Endpoint about a rating or match change, stored with
 _Avoid_: Event on its own (that is a competition), notification (that is the in-app list).
 
 **Webhook Delivery**:
-One try to send one Webhook Event to its Webhook Endpoint, with the time, the number of the try, and the status code or the kind of error (#86, ADR 0136). A failed one leads to another try with the same event ID, up to a limit. It holds no body, URL, or answer text. Backend: `webhooks.WebhookDelivery`.
+One try to send one Webhook Event to its Webhook Endpoint, with the time, the number of the try, and the status code or the kind of error (#86, ADR 0136). After a failure that can pass, the event is tried again with the same event ID, up to a limit. A redirect or a refusal (most 4xx) ends the event. It holds no body, URL, or answer text. Backend: `webhooks.WebhookDelivery`.
 _Avoid_: attempt or retry on its own, webhook log.
 
 **Organizer Application Grant**:
