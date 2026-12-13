@@ -771,7 +771,7 @@ def test_a_direct_match_stores_the_label_and_is_pending(
     assert match.event_id is None
     assert match.organizer_trial is False
     assert _match_events(match, AuditAction.MATCH_CONFIRM) == 0
-    assert _match_events(match, AuditAction.MATCH_TRIAL_RECORD) == 0
+    assert _match_events(match, AuditAction.MATCH_TRIAL_RECORD) == 1
     assert signals.confirmed == []
 
 
@@ -1239,7 +1239,7 @@ def test_direct_matches_leave_the_organizer_counts_alone(
 # Criterion 13: notices.
 
 
-def test_a_direct_match_sends_no_recorded_notice_or_request(
+def test_a_trial_direct_match_sends_a_request_and_no_recorded_notice(
     direct: PartnerApplication, players: list[Player]
 ) -> None:
     with (
@@ -1249,4 +1249,4 @@ def test_a_direct_match_sends_no_recorded_notice_or_request(
         _record(direct, players)
 
     recorded.assert_not_called()
-    trial.assert_not_called()
+    trial.assert_called_once()

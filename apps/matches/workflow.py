@@ -1149,9 +1149,10 @@ def edit_match(
     and links to it through ``corrects``. Off the player path it keeps the
     old match's submitter (ADR 0013) and is confirmed when the old one was
     confirmed or disputed, else pending. A correction of a trial match, or
-    one made while the Event's Organizer is in its trial (read under the
-    Organizer's share lock), is a trial match and always pending (#371,
-    ADR 0064), even of a confirmed match. On the player path its submitter
+    one made while the Event's Organizer, or a direct match's application
+    (#557, ADR 0128), is in its trial (read under its row's share lock),
+    is a trial match and always pending (#371, ADR 0064), even of a
+    confirmed match. On the player path its submitter
     is the corrector's Account (the maintainer's decision on #267), and it
     is always pending, with the corrector's ``confirm`` row. It goes
     through validation, the model rules, and the duplicate checks
@@ -1351,11 +1352,14 @@ def edit_match(
         # them; an Organizer no longer verified refuses the edit.
         try:
             trial = hold_organizer_trial(stored.event_id) or stored.organizer_trial
+            application_trial = stored.application_trial
             if direct_application is not None and not player_path:
-                # The app's direct authority again under its row's share
+                # The app's direct authority and its trial (#557) again under its row's share
                 # lock, in the trial's slot (ADR 0128, #555): a suspension
                 # or withdrawal that committed meanwhile refuses the edit.
-                hold_direct_authority(direct_application)
+                application_trial = (
+                    hold_direct_authority(direct_application) or application_trial
+                )
         except MatchPermissionDenied:
             raise MatchActionDenied from None
         # The Organizer's rule again under the Organizer row's share lock
@@ -1395,18 +1399,20 @@ def edit_match(
         existing = exact_duplicate(draft)
         if existing is not None:
             raise duplicate_error(existing, actor)
-        # A direct match's correction is pending, as every direct match
-        # is in #555 (decision D1).
         new_status = (
             MatchStatus.PENDING
             if player_path
             or trial
-            or direct_application is not None
+            or application_trial
             or old_status == MatchStatus.PENDING
             else MatchStatus.CONFIRMED
         )
         corrected, _held = insert_draft(
-            draft, status=new_status, corrects=locked, organizer_trial=trial
+            draft,
+            status=new_status,
+            corrects=locked,
+            organizer_trial=trial,
+            application_trial=application_trial,
         )
         if corrector is not None:
             # The corrector's own confirmation, as a submission is the
