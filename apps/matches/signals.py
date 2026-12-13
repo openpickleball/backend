@@ -27,7 +27,21 @@ affect), and ``change``, a ``MatchChange``:
 
 The workflow sends at most one ``match_changed`` per match per call.
 
-Timing contract: both signals are sent synchronously with ``Signal.send``
+Those two say what counts. The next two say what happened to a match,
+whether or not it was counting (the webhook events, #85, ADR 0135):
+
+``match_corrected`` is sent with ``sender=Match``, ``match`` (the old
+match, now voided), and ``correction`` (the new one, confirmed or
+pending), once for each ``edit_match()``. When that correction is
+confirmed and ``match_confirmed`` is sent for it, that signal carries
+``correction=True``, so a receiver of both can tell it is one change.
+
+``match_voided`` is sent with ``sender=Match`` and ``match``, once for
+each match voided with no correction: ``void_match()``, a dispute
+resolved as voided, a moderator's bulk void, a revocation's void, and
+expiry. It is not sent for a correction.
+
+Timing contract: every signal is sent synchronously with ``Signal.send``
 inside the transaction that made the change, after the rows and the Audit
 Event are written. A receiver may write rows in that transaction (the
 webhook outbox, #85) and should enqueue work with
@@ -53,3 +67,5 @@ class MatchChange(StrEnum):
 
 match_confirmed = Signal()
 match_changed = Signal()
+match_corrected = Signal()
+match_voided = Signal()

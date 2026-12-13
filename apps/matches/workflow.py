@@ -270,7 +270,13 @@ from apps.matches.services import (
     stored_lineup_lock_key,
     try_advisory_lock,
 )
-from apps.matches.signals import MatchChange, match_changed, match_confirmed
+from apps.matches.signals import (
+    MatchChange,
+    match_changed,
+    match_confirmed,
+    match_corrected,
+    match_voided,
+)
 from apps.players.models import Player
 from config.conflicts import ConflictCode
 
@@ -865,10 +871,12 @@ def resolve_dispute(
         )
         if locked.status == MatchStatus.CONFIRMED:
             match_confirmed.send(sender=Match, match=locked)
-        elif not isinstance(actor, get_application_model()):
-            # A member voided it: each active player is told after commit
-            # (#566). A partner application's void is unchanged.
-            schedule_void_notice(locked)
+        else:
+            match_voided.send(sender=Match, match=locked)
+            if not isinstance(actor, get_application_model()):
+                # A member voided it: each active player is told after
+                # commit (#566). A partner application's void is unchanged.
+                schedule_void_notice(locked)
         _send_count_changes(linked)
         return locked
 
@@ -926,6 +934,7 @@ def _void(
         reason=reason,
         **audit_actor(actor),
     )
+    match_voided.send(sender=Match, match=locked)
     if was_counting:
         match_changed.send(
             sender=Match,
@@ -1627,6 +1636,7 @@ def edit_match(
             reason=reason,
             **audit_actor(actor),
         )
+        match_corrected.send(sender=Match, match=locked, correction=corrected)
         if was_counting:
             match_changed.send(
                 sender=Match,
@@ -1635,7 +1645,7 @@ def edit_match(
                 earliest_date=min(locked.played_on, corrected.played_on),
             )
         elif corrected.status == MatchStatus.CONFIRMED:
-            match_confirmed.send(sender=Match, match=corrected)
+            match_confirmed.send(sender=Match, match=corrected, correction=True)
         _send_count_changes(counting)
         if settles and not isinstance(actor, get_application_model()):
             # A member's correction as the Event's Organizer, its own or
