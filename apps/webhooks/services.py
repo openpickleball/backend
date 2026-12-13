@@ -34,10 +34,11 @@ Locks: the application ``FOR NO KEY UPDATE``, then the endpoint ``FOR NO
 KEY UPDATE``, or ``FOR UPDATE`` to delete it. A change that wrote an event
 to the endpoint holds it ``FOR KEY SHARE`` until it commits
 (``apps.webhooks.outbox``), and a replay is one long transaction. An
-update and a rotation do not wait for it. A delete does, and holds the
-application meanwhile. Approval, suspension, and revocation take the application
-``FOR UPDATE``, so under the lock its approval and scope are read again:
-one that commits first wins (``ApplicationNotApproved``, ``ScopeLost``).
+update and a rotation do not themselves wait for it. A delete does, and
+holds the application meanwhile, so they can wait behind that delete.
+Approval, suspension, and revocation take the application ``FOR UPDATE``,
+so under the lock its approval and scope are read again: one that commits
+first wins (``ApplicationNotApproved``, ``ScopeLost``).
 Token requests and match submissions take the application only ``FOR KEY
 SHARE`` and do not wait.
 

@@ -88,7 +88,7 @@ An event never tells you more than you can read through the API.
 
 - **Every event:** your application is approved and holds `webhooks:manage`, and the endpoint is on and asked for the event.
 - **`rating.updated`:** your application holds `ratings:read` and has a confirmed link to the player. The player linked your app through Log in with OPEN, or an Organizer that owns or granted your application confirmed the link. An Organizer's link counts as long as that Organizer still owns or grants your application, as in the rating reads. A player with no link to your app is never in your events. Players aged 13 to 17 are included, as in the rating reads.
-- **Match events:** your application holds `matches:read`, submitted the match, and can still read it. A link to one of its players gives you no match events.
+- **Match events:** your application holds `matches:read`, submitted the match, and can still read it. A link to one of its players gives you no match events. Neither does a match the players reported themselves that your submission confirmed (the 200 answer). It stays the players' match, and you cannot read it later.
 
 OPEN will check this again just before it sends. If a player removes your app or deletes their Account, or your application is suspended, the events that were waiting are dropped. If you can no longer read the match behind a waiting `rating.updated`, you still get the event, with `match` null, as long as your application still has a link to the player that counts. If your only link was confirmed by an Organizer that removed its grant, that link no longer counts, and the event is dropped.
 
@@ -139,7 +139,7 @@ Events can arrive late, twice, or out of order. Compare `updated_at` with what y
 The values here are made up. The names mean the same as in the partner rating reads. Three are only here:
 
 - `old_rating` and `old_reliability` are the values before the change. Both are null for a first rating.
-- `match` is the OPEN Code of the match behind the change, only if you submitted that match and can read it. It is null for any other match. It is also null when OPEN recalculated every rating, since no one match is behind that.
+- `match` is the OPEN Code of the match behind the change, only if you submitted that match and can read it. It is null for any other match, one the players reported and your submission confirmed included. It is also null when OPEN recalculated every rating, since no one match is behind that.
 
 Always show the reliability next to the rating, the old one included. Every rating is a demonstration rating for now, so `demonstration` is always true.
 
@@ -175,6 +175,10 @@ A confirmed match can be on hold as a possible duplicate, and then it does not c
 
 `match.confirmed` can come more than once for one match, for example after a dispute ends and the match is confirmed again.
 
+A match recorded as `pending` sends no `match.confirmed` until it is confirmed.
+
+No event tells you that a match is disputed, or that a hold on it began or ended. Read the match to see its `status` and `held`.
+
 `match.deleted` comes whoever voided the match: you, its Organizer, a moderator, or OPEN when it expired. It does not say who or why.
 
 `match.updated` is about the old match, which is now voided. It adds two fields:
@@ -184,7 +188,7 @@ A confirmed match can be on hold as a possible duplicate, and then it does not c
 | `correction` | The OPEN Code of the match that replaces it. An Organizer's correction of your match stays yours, so you can read it. It is null if your application did not submit the new match. |
 | `correction_status` | The new match's status, or null when `correction` is null. |
 
-A correction sends only `match.updated`, with no `match.deleted` and no `match.confirmed`. If the new match is `pending`, `match.confirmed` comes for it when it is confirmed.
+A correction sends only `match.updated`, with no `match.deleted` and no `match.confirmed`. If the new match is `pending`, `match.confirmed` comes for it when it is confirmed. That is always so when you correct a disputed match that has no Event.
 
 ### How long OPEN keeps an event
 

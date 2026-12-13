@@ -39,12 +39,16 @@ A platform that shows an OPEN rating needs to hear when it changes. A message se
 - `match.updated`: a match was corrected. There is one event, about the old match, and no extra `match.confirmed` for the new one. If the new match is pending, `match.confirmed` comes when it is confirmed.
 - `match.deleted`: a match was voided and nothing replaces it, whoever voided it and whatever its status was. Expiry counts.
 - An application's own changes send events too, since several systems may share one application.
+- Out of its trial, an application ends a dispute on its own direct match (ADR 0128). Its void sends `match.deleted`. Its correction sends `match.updated` with a pending correction, and `match.confirmed` comes once the players confirm that one. A direct match recorded pending because it repeats a result that rests on its players sends `match.confirmed` only then too.
+- A dispute, a hold, a vouch, and the end of a hold send no match event. `match.confirmed` is sent for a match on hold as for any other. The rating change that follows sends `rating.updated` with `match` null, since a replay makes it.
 
 ### Who gets an event
 
 - Every event: the application is approved and holds `webhooks:manage`, and the endpoint is on and asked for the type.
 - `rating.updated`: the application holds `ratings:read`, has a confirmed link to the player that counts, and the player's ratings are shared with partners (ADR 0123). A player aged 13 to 17 is shared like an adult. An Organizer's link counts while that Organizer still acts for the application: it owns it or granted it. Whether the Organizer is verified is not part of the rule, as in the partner rating reads (ADR 0086).
 - Match events: the application holds `matches:read`, submitted the match, and may still read it. Issue #1's F9 also named applications linked to a participant. They get none, because the API does not show them the match.
+- A player's report that an application's submission confirmed, for an Event or directly (ADR 0128), stays the player's match. The partner reads do not show it, so the application gets no match event about it, then or later, and a `rating.updated` after it has `match` null.
+- No event tells an application about a dispute it has no part in. A rating that changes after one looks like any other replay's change. A direct match is recorded pending only because of the application's own matches or ones it confirmed (ADR 0128), so a missing `match.confirmed` says nothing about a report it never touched.
 - The same rules run again in the task. An event whose application may no longer have it is deleted. So removing an app, deactivating or deleting an Account, and removing a birth year and month stop waiting events too.
 - A waiting rating event can also name a match its application may no longer read, because an Organizer removed its grant or the Scope Set became read only. While the application still has a link to the player that counts, such as the player's own, the event stays, since the rating is still the application's to know, and the check sets `match` to null in the stored body. When its only link was confirmed by the Organizer that removed its grant, that link stops counting too, and the event is deleted. The row links the match its body names, so the same rule decides at both times. If the application has two endpoints and one copy was already sent, the two copies can then differ in `match`.
 - The check is one function, `outbox.recheck_event`. It says whether the event may go. #86 calls it before every try.
@@ -59,7 +63,7 @@ A platform that shows an OPEN rating needs to hear when it changes. A message se
 ### Locks
 
 - The chosen endpoints are locked `FOR KEY SHARE` in id order and read again before the rows are written. An endpoint being deleted at that moment then gets no event, instead of failing the change. Two changes never wait for each other.
-- An update of an endpoint and a secret rotation lock it `FOR NO KEY UPDATE`, which does not conflict with that. So they go through while a replay, one long transaction, holds the endpoint, and a replay does not wait for them. An event can then be written while its endpoint is being turned off. The check before sending drops it.
+- An update of an endpoint and a secret rotation lock it `FOR NO KEY UPDATE`, which does not conflict with that. So neither waits itself for a replay, one long transaction that holds the endpoint, and a replay does not wait for them. They can still wait behind a delete that waits for a replay, because that delete holds the application's row. An event can then be written while its endpoint is being turned off. The check before sending drops it.
 - A delete locks the endpoint `FOR UPDATE`. It waits for a change that wrote an event to it, a whole replay included, and holds the application's row meanwhile.
 - A path that deletes several events takes them in id order, or skips the locked ones.
 
