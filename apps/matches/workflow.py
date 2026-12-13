@@ -2949,9 +2949,11 @@ class BulkVoidResult:
     partway through a run (``_void_as_moderator`` checks again for each
     match).
 
-    For a revocation's run (#559), ``skipped`` is every trial match of the
-    application left as it was: already voided, confirmed (held or not),
-    or disputed after it was confirmed. ``refused`` is always 0.
+    For a revocation's run (#559), ``skipped`` is every trial match the
+    run reached and left as it was: already voided, confirmed (held or
+    not), or disputed after it was confirmed. The run ends at the last
+    match that was pending or disputed at the revocation, so later
+    confirmed ones are not counted. ``refused`` is always 0.
     """
 
     voided: int
@@ -3482,17 +3484,19 @@ def _void_for_revocation(match: Match, *, actor: Actor, reason: str) -> None:
     match raises ``MatchStateError`` and is left alone: a voided one, a
     confirmed one, held or not, and a disputed one that was confirmed,
     whose players may still withdraw the dispute. A confirmed one on hold
-    counts if its hold ends, since players on both teams confirmed it. A
-    disputed match with no ``match.dispute`` event (a row written outside
-    the services) is left alone too: nothing returns it to counting.
+    counts if its hold ends, since players on both teams confirmed it or
+    a moderator released it. A disputed match with no ``match.dispute``
+    event (a row written outside the services) is left alone too: nothing
+    returns it to counting.
 
     ``moderates`` is not asked, unlike ``_void_as_moderator``: the void
     follows from the revocation, with no exception, and no match it voids
     was confirmed. So the void can end a hold on another match, even one
     the revoking moderator plays in, which the bulk void refuses (#326).
-    That is accepted: the other match was confirmed on its own, the
-    revocation is permanent and audited, and refusing would leave a bad
-    application's match holding a real one. The void is one ``match.void``
+    That is accepted: the other match counts only if it is confirmed on
+    its own, the revocation is permanent and audited, and refusing would
+    leave a bad application's match holding a real one. The void is one
+    ``match.void``
     Audit Event with the run's reason and ``after.rule =
     "application_revoked"``. It tells no player, as a partner's own void
     does not (ADR 0126).
