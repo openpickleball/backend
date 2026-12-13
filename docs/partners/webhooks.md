@@ -23,6 +23,8 @@ You see and change only your own application's endpoints. Any other code gets a 
 
 ## Register an endpoint
 
+Put your own URL in place of `https://hooks.example.com/open`. That name is made up and does not resolve, so OPEN refuses it with a 422.
+
 ```bash
 curl -X POST https://api.openpb.org/api/v1/partner/webhooks \
   -H "Authorization: Bearer $TOKEN" \
@@ -59,12 +61,13 @@ An application may keep 5 endpoints by default. One that is turned off counts to
 - It must be at most 2048 characters.
 - It must have no spaces, line breaks, or backslashes.
 - Its path and query must be plain ASCII. Percent-encode everything else, so `é` is `%C3%A9`. Each `%` must be followed by two hex digits.
-- Its host must be an ordinary host name: letters, digits, and hyphens, in parts split by dots, with no dot at the end and no underscore. A part must not start or end with a hyphen. Write an international name in its `xn--` form.
-- Its name must resolve in public DNS, and only to public addresses.
+- Its host should be a host name: letters, digits, and hyphens, in parts split by dots, with no dot at the end and no underscore. A part must not start or end with a hyphen. An international name is accepted too. OPEN converts it to its `xn--` form for the lookup, and stores and returns it as you typed it.
+- A host name must resolve in public DNS, and only to public addresses.
+- An IP address is accepted if it is public and written in its usual form, but a host name is recommended.
 
 Any other URL gets a 422 on `body.url` with code `webhook_url`. The answer never says which rule refused it. OPEN checks the URL when you register it and when you change it. It will check again each time it sends.
 
-OPEN looks the name up each time it checks a URL. So registering endpoints and changing their URLs has a lower limit of its own: 5 a minute and 50 a day for your application by default. Past it you get a 429 with code `throttled` and a `Retry-After` header. A URL refused as written, such as one with `http://`, does not count.
+OPEN looks up a host name each time it checks a URL. So registering endpoints and changing their URLs has a lower limit of its own: 5 a minute and 50 a day for your application by default. Past it you get a 429 with code `throttled` and a `Retry-After` header. A URL refused as written, such as one with `http://`, does not count. Neither does an IP address, which needs no lookup.
 
 ## Events
 

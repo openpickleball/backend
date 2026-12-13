@@ -31,7 +31,7 @@ The URL is chosen by someone outside OPEN, so it could point at a private networ
 
 - A partner can set up before OPEN sends anything. The docs say plainly that nothing is sent yet.
 - Anyone who holds both the database and `FIELD_ENCRYPTION_KEYS` can read the signing secrets. A hash would prevent that, but OPEN could not sign.
-- One lookup can still hold a web worker for as long as the system resolver's timeout, which OPEN does not set. An application can do that up to 5 times a minute, and several applications together more often. Moving the check off the web workers would end this, at the cost of an endpoint that is not checked yet when the create answers.
+- One lookup can still hold a web worker for as long as the system resolver's timeout, which OPEN does not set. A lookup that outlasts gunicorn's worker timeout (the default, 30 seconds, since `gunicorn.conf.py` sets none) gets the worker killed and restarted, and its request fails. An application can start 5 lookups a minute, but the throttle uses fixed windows, so up to 10 can start close together across a window's edge. Several applications together can start more. Moving the check off the web workers would end this, at the cost of an endpoint that is not checked yet when the create answers.
 - A refused URL is harder to debug, since the answer does not say why. The docs list the rules.
 - An expired old secret stays on the row, encrypted and unused, until the next rotation or the delete.
 - A lost answer to a create leaves an endpoint whose secret nobody has. The partner finds it in the list and rotates.

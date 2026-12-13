@@ -146,7 +146,7 @@ The `code` of an item in `errors`. A 422 `validation_error` carries one item per
 | `match_type_with_event` | 422 | A match with an Event takes its match type from the Event. | Only after you fix the request. | Leave out `match_type` when you send an `event`. |
 | `reason_required` | 422 | A disputed match is corrected or voided only with a `reason`. | Only after you fix the request. | Send a `reason` in the JSON body. Never name a player in it. |
 | `reason_refused` | 422 | A `reason` was sent for a match that is not disputed. | Only after you fix the request. | Leave `reason` out. |
-| `webhook_url` | 422 | The webhook URL may not be used. It must be https on port 443, at most 2048 characters, with no user name, password, `#fragment`, space, or backslash, with an ordinary host name, and with everything in the path and query but plain ASCII percent-encoded. Its name must resolve to public addresses only. The answer never says which rule refused it. | Only after you fix the request. | Check each of these rules. If the name is new, check that public DNS answers it, then send the request again. |
+| `webhook_url` | 422 | The webhook URL may not be used. It must be https on port 443, at most 2048 characters, with no user name, password, `#fragment`, space, or backslash, and with everything in the path and query but plain ASCII percent-encoded. Use a host name that resolves to public addresses only. An IP address is accepted if it is public. The answer never says which rule refused it. | Only after you fix the request. | Check each of these rules. If the name is new, check that public DNS answers it, then send the request again. |
 
 ## Token endpoint errors
 

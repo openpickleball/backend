@@ -10,11 +10,11 @@ An application reaches only its own endpoints. Another application's
 code, an unknown one, and a malformed one get the same 404, before any
 URL in the body is checked or counted. A create or a URL change that is
 about to resolve a name also counts ``WebhookURLCheckThrottle``, per
-application, since a slow lookup holds a web worker. A URL that may not be used is one 422 on
-``body.url`` (``webhook_url``), whatever the reason. Only the answers to
-the create and the rotation hold a secret. Every answer that holds an
-endpoint is sent with ``Cache-Control: no-store``, since its URL may hold
-a secret of the partner's own.
+application, since a slow lookup holds a web worker. A URL that may not
+be used is one 422 on ``body.url`` (``webhook_url``), whatever the
+reason. Only the answers to the create and the rotation hold a secret.
+Every answer that holds an endpoint is sent with ``Cache-Control:
+no-store``, since its URL may hold a secret of the partner's own.
 
 An application suspended, or narrowed to a Scope Set without the scope,
 while its request ran gets the 401 or 403 ``PartnerAuth`` gives its next
@@ -137,13 +137,14 @@ def create_webhook_endpoint(
 
     The URL must be https on port 443, with no user name, password, or
     `#fragment`, and its name must resolve to public addresses only. Any
-    other URL is a 422 with code `webhook_url`, which never says why. The answer holds the
-    signing `secret`, once: store it now, since OPEN never shows it again.
-    If you lose the answer, find the endpoint in the list and rotate its
-    secret. 409 when your application already has as many endpoints as it
-    may keep (5 by default); one that is turned off counts too.
+    other URL is a 422 with code `webhook_url`, which never says why. The
+    answer holds the signing `secret`, once: store it now, since OPEN
+    never shows it again. If you lose the answer, find the endpoint in the
+    list and rotate its secret. 409 when your application already has as
+    many endpoints as it may keep (5 by default); one that is turned off
+    counts too.
 
-    OPEN looks the URL's name up, so creates and URL changes that need a
+    OPEN looks up the URL's host name, so creates and URL changes that need a
     lookup share a lower limit of their own (5 a minute and 50 a day by
     default). Past it the answer is a 429 with a `Retry-After` header.
     """
@@ -199,9 +200,8 @@ def update_webhook_endpoint(
 
     Send only what changes. `events` replaces the whole list. A new `url`
     is checked and limited as at registration, and keeps the signing
-    secret: rotate
-    the secret too if the old receiver should not have it. Another
-    application's endpoint and an unknown code get the same 404.
+    secret: rotate the secret too if the old receiver should not have it.
+    Another application's endpoint and an unknown code get the same 404.
     """
     with _service_errors(request):
         endpoint = services.update_endpoint(
@@ -225,8 +225,7 @@ def delete_webhook_endpoint(request: HttpRequest, code: EndpointCode) -> Status[
 
     This cannot be undone. To turn an endpoint off and keep it, set
     `active` to false instead. OPEN does not send events yet, on or off.
-    Another
-    application's endpoint and an unknown code get the same 404.
+    Another application's endpoint and an unknown code get the same 404.
     """
     with _service_errors(request):
         services.delete_endpoint(partner_application(request), code)
