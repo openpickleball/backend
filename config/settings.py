@@ -1522,6 +1522,14 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=4, minute=35),
         "options": {"expire_seconds": 3600},
     },
+    # Ends the trial of each Partner Application with direct authority that
+    # meets every condition (#557, ADR 0128). A run missed for an hour is
+    # dropped.
+    "end-direct-trials": {
+        "task": "apps.partners.tasks.end_direct_trials",
+        "schedule": crontab(hour=4, minute=40),
+        "options": {"expire_seconds": 3600},
+    },
     # Retries queued profile picture deletions and deletes stored pictures
     # no Player names after a day (#169, ADR 0107). A run missed for an
     # hour is dropped.
