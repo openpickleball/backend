@@ -17,8 +17,11 @@ web pages and DNS lookups (#373), and `push_service` for web push (#369).
 The 30-day limit on a match's date played (#594) is off unless a test is
 marked `match_age_limit`.
 `--shard K/N` runs one part of the suite, as each CI shard job does (#606).
+`_throttle_clock_stands_still` fixes the API throttles' clock in every test,
+so no window edge falls between two requests (#616).
 """
 
+import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -40,6 +43,7 @@ from apps.notifications import push, subscriptions
 from apps.notifications.tests.push_service import FakePushService
 from config.api import api
 from config.tests.sharding import parse_shard, shard_of
+from config.throttling import MINUTE, FixedWindowThrottle
 
 if TYPE_CHECKING:
     # Resolved to AUTH_USER_MODEL by the django-stubs plugin.
@@ -131,6 +135,19 @@ def _empty_cache() -> None:
     ran before it in the same process.
     """
     cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _throttle_clock_stands_still(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fix every API throttle's clock at the middle of the current minute.
+
+    With the real clock, a minute, hour, or day edge between two requests
+    starts a new window, and a request that should be refused is allowed
+    (#616). A test that sets a throttle's ``timer`` itself still wins: its
+    own patch comes later, or is on a subclass or an instance.
+    """
+    now = time.time() // MINUTE * MINUTE + MINUTE / 2
+    monkeypatch.setattr(FixedWindowThrottle, "timer", staticmethod(lambda: now))
 
 
 @pytest.fixture(autouse=True)
