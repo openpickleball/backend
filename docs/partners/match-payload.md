@@ -89,7 +89,7 @@ If your application is suspended or revoked, its tokens stop working, so every r
 
 In every case but a revocation, matches already recorded stay, pending ones included. While your application is suspended, players can still confirm your pending matches.
 
-A revocation is permanent. It voids the matches with no Event from your trial period that still wait for confirmation: the pending ones, and the disputed ones that were still pending when the dispute began. From then on no one can confirm them. The voids run in the background, so they can take a few minutes. Confirmed matches stay. One that is on hold as a possible duplicate counts if its hold ends. OPEN does not tell the players about these voids.
+A revocation is permanent. It voids the matches with no Event that still wait for the players' confirmation: the pending ones, and the disputed ones that were still pending when the dispute began. Most are from your trial period. The others are the later ones the players had to confirm (see "After the trial period"). From then on no one can confirm them. The voids run in the background, so they can take a few minutes. Confirmed matches stay. One that is on hold as a possible duplicate counts if its hold ends. OPEN does not tell the players about these voids.
 
 ### A worked example
 
@@ -168,7 +168,7 @@ If you see one of these on a match for an Event, check first that you sent `even
 ### How OPEN treats these matches
 
 - **Trial period.** Your application starts in a trial period when it gets this approval. During it, a match with no Event is recorded `pending`. It counts toward ratings once at least one player on each team confirms it in OPEN, or an OPEN moderator releases it. Your application cannot confirm it, and sending it again does not either. A pending match that no one confirms can expire and be voided, like any pending match.
-- **After the trial period.** A new match with no Event is recorded `confirmed` and counts at once. Matches recorded during the trial period stay `pending` until they are confirmed or released. See "The trial period" and "After the trial period".
+- **After the trial period.** A new match with no Event is recorded `confirmed` and counts at once. Matches recorded during the trial period stay `pending` until they are confirmed or released. A few later ones are `pending` too. See "The trial period" and "After the trial period".
 - **Telling the players.** OPEN asks the players of a match recorded during your trial period to confirm it. After the trial period, OPEN tells the players that a match was recorded, so they can dispute a wrong one. These go out in OPEN's notice emails and in the OPEN app. They never name your application, so ask your users in your own app too. OPEN also tells them when the match is held as a possible duplicate, and when a player disputes it, it tells the players of the other team.
 - **No Club.** A `club` gets 403 `forbidden`.
 - **Players.** Name each player by OPEN Code, or by your `platform_player_id` for a player who linked through Log in with OPEN (see "Player references").
@@ -205,15 +205,17 @@ Some matches still need the players. These are recorded `pending`, and OPEN asks
 
 - a match from your trial period, until a player on each team confirms it or an OPEN moderator releases it;
 - your correction of a match from your trial period, or of a disputed match;
-- a match that repeats one of those, or that repeats a match voided while it was disputed. You may void a match from your trial period, but sending its result again does not make it count at once.
+- a match that repeats one of those, a match that is disputed now, or a match that was voided while it was disputed. You may void a match from your trial period, but sending its result again does not make it count at once.
 
-A match repeats an earlier one of yours when it has the same players on the same date, whatever the scores or teams, or the same teams and scores on a date at most 30 days away. It does not matter whether the earlier match is voided, or which `external_id` you send. While a match repeats an earlier one, it does not confirm a match the players reported either. So check `status` in each answer. A bulk answer does not show it: read the match.
+Only matches recorded during your trial period can be released by a moderator. The other ones count only when a player on each team confirms them.
+
+A match repeats an earlier one of yours when it has the same players on the same date, whatever the scores or teams, or the same teams and scores on a date at most 30 days away. It does not matter whether the earlier match is voided, or which `external_id` you send. An earlier one of yours is a match you sent, with or without an Event, or a match the players reported and your submission confirmed. For an Event match, only one recorded during its Organizer's trial period, disputed now, or voided while disputed matters here. While a match repeats an earlier one, it does not confirm a match the players reported either. So check `status` in each answer. A bulk answer does not show it: read the match.
 
 ### Vouching for a held match
 
-`POST /api/v1/partner/matches/{code}/vouch` says that your match is a separate match, not a repeat of another. It takes no body. The hold ends when the other match is vouched for too, by its own side: its players, its Organizer, or the application that sent it. The answer is your match (200), and `held` shows whether something still holds it. A vouch cannot be undone, and sending it again changes nothing.
+`POST /api/v1/partner/matches/{code}/vouch` says that your match is a separate match, not a repeat of another. It takes no body. The hold ends when the other match is vouched for too, by its own side: its players, its Organizer, or the application that sent it. The answer is your match (200), and `held` shows whether something still holds it. A vouch cannot be undone. Sending it again while the hold is open changes nothing. Once the hold has ended, it gets 409 `conflict`.
 
-It works only after your trial period, for a match with no Event that your players do not still have to confirm. During the trial period, for a match still resting on its players, and for a match nothing holds, the answer is 409 `conflict`. A match with an Event, a match that is not yours, and an unknown code get 404.
+It works only after your trial period, for a match with no Event that was recorded `confirmed`. During the trial period, for a match that was recorded `pending` (even if its players have confirmed it since), and for a match nothing holds, the answer is 409 `conflict`. A match with an Event, a match that is not yours, and an unknown code get 404.
 
 ### Who sees your application's name
 
