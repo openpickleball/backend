@@ -149,19 +149,21 @@ def test_a_save_that_leaves_the_reviewed_fields_alone_is_saved(
 
 
 @pytest.mark.django_db
-def test_a_name_loaded_after_the_deletion_can_be_saved() -> None:
-    """Only a form from before the deletion is refused."""
+def test_a_name_typed_after_the_deletion_is_not_saved() -> None:
+    """The name is read-only once the owner is deleted, as the purpose and
+    contact are: it stays cleared."""
     application = PartnerApplicationFactory.create(user=UserFactory.create())
-    _delete_owner(application)
     client = staff_client()
-    data = form_data(client, application)
+    page = form_data(client, application)
+    _delete_owner(application)
 
     response = client.post(
-        change_url(application), {**data, "name": "Made-up Other App"}
+        change_url(application), {**page, "name": "Made-up Other App"}
     )
 
     assert response.status_code == 302
-    assert stored_row(application)["name"] == "Made-up Other App"
+    assert stored_row(application)["name"] == ""
+    assert "name" not in form_data(client, application)
 
 
 @pytest.mark.django_db(transaction=True)
