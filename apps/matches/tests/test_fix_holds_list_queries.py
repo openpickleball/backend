@@ -1,9 +1,14 @@
-"""The holds list's cost does not grow with the held matches (#270).
+"""The holds list's cost does not grow with the held matches (#270, #621).
 
 ``GET /api/v1/me/matches/holds`` pages the held matches an Account may
 vouch for. Deciding which ones it may vouch for must not cost queries per
 held candidate beyond the page, or a busy Organizer's list slows with
-every held match. Made-up data only.
+every held match. Nor may each match on the page cost queries of its own
+(#621).
+
+No match here has a correction chain: ``vouchable_holds`` still calls
+``vouch_level`` once for each Event match with one, which these tests do
+not cover. Made-up data only.
 """
 
 from datetime import date, timedelta
@@ -27,7 +32,7 @@ from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
 
-HOLDS = "/api/v1/me/matches/holds?limit=1"
+HOLDS = "/api/v1/me/matches/holds"
 FIRST_DAY = date(2026, 5, 1)
 
 
@@ -81,13 +86,14 @@ def _event_pair(event: Event, member: User, played_on: date) -> None:
         )
 
 
-def _list_queries(account: User) -> int:
+def _list_queries(account: User, *, limit: int = 1) -> int:
+    """The queries of one page that is full: ``limit`` held matches."""
     client = Client()
     client.force_login(account)
     with CaptureQueriesContext(connection) as queries:
-        response = client.get(HOLDS)
+        response = client.get(HOLDS, {"limit": limit})
     assert response.status_code == 200
-    assert len(response.json()["items"]) == 1
+    assert len(response.json()["items"]) == limit
     return len(queries)
 
 
@@ -115,3 +121,22 @@ def test_an_organizers_list_costs_the_same_for_few_and_many_holds(
     many = _list_queries(member)
 
     assert many == few
+
+
+def test_a_players_page_of_one_hold_costs_the_same_as_a_page_of_several(
+    players: list[Player],
+) -> None:
+    for day in range(3):
+        _self_reported_pair(players, FIRST_DAY + timedelta(days=day))
+    account = players[0].account
+
+    assert _list_queries(account, limit=6) == _list_queries(account, limit=1)
+
+
+def test_an_organizers_page_of_one_hold_costs_the_same_as_a_page_of_several(
+    event: Event, member: User
+) -> None:
+    for day in range(3):
+        _event_pair(event, member, FIRST_DAY + timedelta(days=day))
+
+    assert _list_queries(member, limit=6) == _list_queries(member, limit=1)
