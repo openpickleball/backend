@@ -12,6 +12,7 @@ import pytest
 from django.utils import timezone
 from pytest_django import DjangoAssertNumQueries
 
+from apps.clubs.services import unverify_organizer
 from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match
 from apps.matches.tests.factories import MatchFactory
@@ -127,6 +128,23 @@ def test_an_organizers_link_stops_counting_when_its_grant_is_removed(
     OrganizerApplicationGrant.objects.filter(organizer=parties.organizer).delete()
 
     assert rating_recipients(player.pk) == []
+
+
+def test_an_unverified_organizers_link_still_counts(player: Player) -> None:
+    """As in the partner rating reads: acting for the application is the
+    rule, and verification is not part of it."""
+    parties = organizer_link(player)
+    endpoint = endpoint_for(parties.application)
+    parties.create()
+    parties.confirm()
+
+    verifier = parties.organizer.verified_by
+    assert verifier is not None
+    unverify_organizer(parties.organizer, actor=verifier, reason="Made-up reason.")
+    parties.organizer.refresh_from_db()
+    assert parties.organizer.verified_at is None
+
+    assert rating_recipients(player.pk) == [endpoint]
 
 
 def test_an_organizers_link_counts_for_the_application_it_owns(

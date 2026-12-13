@@ -113,7 +113,9 @@ class WebhookEvent(models.Model):
     and differs between applications. ``payload`` is the whole JSON body,
     stored as it will be sent and never rebuilt. A rating event names its
     ``player`` and a match event its ``match``, so the rules can be
-    checked again before it is sent. The payload of a rating event is
+    checked again before it is sent. A rating event also has a ``match``
+    when, and only when, its body names that match, so the check before
+    sending can take the match out (``outbox.recheck_event``). The payload of a rating event is
     personal data: the row goes with the player's Account deletion, and
     with the daily sweep. It is not shown in the admin.
     """
@@ -154,7 +156,6 @@ class WebhookEvent(models.Model):
                 condition=Q(
                     event_type=WebhookEventType.RATING_UPDATED,
                     player__isnull=False,
-                    match__isnull=True,
                 )
                 | Q(
                     event_type__in=[

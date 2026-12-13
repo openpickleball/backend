@@ -131,7 +131,7 @@ def test_one_event_id_goes_once_to_each_endpoint() -> None:
     [
         (WebhookEventType.RATING_UPDATED, True, False, True),
         (WebhookEventType.RATING_UPDATED, False, True, False),
-        (WebhookEventType.RATING_UPDATED, True, True, False),
+        (WebhookEventType.RATING_UPDATED, True, True, True),
         (WebhookEventType.RATING_UPDATED, False, False, False),
         *(
             (event_type, has_player, has_match, has_match and not has_player)
@@ -147,7 +147,7 @@ def test_one_event_id_goes_once_to_each_endpoint() -> None:
         ("made.up", False, True, False),
     ],
 )
-def test_a_rating_event_names_a_player_and_a_match_event_a_match(
+def test_a_rating_event_names_a_player_and_a_match_event_only_a_match(
     event_type: str, has_player: bool, has_match: bool, fits: bool
 ) -> None:
     values = {

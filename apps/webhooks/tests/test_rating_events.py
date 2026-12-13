@@ -36,6 +36,7 @@ from apps.ratings.services import (
 )
 from apps.ratings.tests.builders import saved_match
 from apps.ratings.tests.factories import rating_summary, replay_provenance
+from apps.webhooks import outbox
 from apps.webhooks.models import WebhookEvent
 from apps.webhooks.tests.builders import PLATFORM_ID, endpoint_for, link_player
 
@@ -162,8 +163,28 @@ def test_the_event_names_a_match_the_application_submitted(
         match.public_code,
         None,
     ]
+    # The row is linked to the match only when its body names it.
+    assert [event.match for event in events] == [match, None]
     # Two applications cannot match up what they were sent.
     assert len({event.event_id for event in events}) == 2
+
+
+def test_a_waiting_event_keeps_a_match_still_readable(
+    player: Player, application: PartnerApplication
+) -> None:
+    match, _ = saved_match(
+        match_format=MatchFormat.SINGLES,
+        players={Team.A: [player], Team.B: [PlayerFactory.create()]},
+        submitted_by_user=None,
+        submitted_by_application=application,
+    )
+    _live(player, match=match)
+    before = WebhookEvent.objects.get()
+
+    assert outbox.recheck_event(before.pk) is True
+
+    after = WebhookEvent.objects.get()
+    assert (after.payload, after.match) == (before.payload, match)
 
 
 def test_a_replay_that_changes_nothing_shown_is_no_event(player: Player) -> None:

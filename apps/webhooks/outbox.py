@@ -1,8 +1,8 @@
 """Writing webhook events (#85, ADR 0135).
 
 ``record_match_event`` and ``record_rating_event`` are called from signal
-receivers inside the transaction that made the change, so the event commits with the change
-or not at all. It writes one ``WebhookEvent`` row per endpoint
+receivers inside the transaction that made the change, so the event commits with
+the change or not at all. Each writes one ``WebhookEvent`` row per endpoint
 ``apps.webhooks.recipients`` allows, and nothing for anyone else. The
 endpoints of one application share one event ID and one body; another
 application's event has its own ID, so two applications cannot match up
@@ -16,6 +16,9 @@ fail the whole change on the foreign key. Two changes never wait for each
 other here, since the lock is shared. They wait for an endpoint's owner
 changing it (``apps.webhooks.services``), who holds it and waits for
 nothing a change holds.
+
+A waiting event can outlast what its application may read.
+``recheck_event`` asks the rules again before it is sent.
 
 Each row queues one ``deliver_event`` task once the change commits. A
 path that deletes several rows locks them in id order first
@@ -44,7 +47,6 @@ from apps.ratings.models import RatingHistory, RatingState
 from apps.ratings.stats import SHARED_KEYS
 from apps.webhooks.models import WebhookEndpoint, WebhookEvent, WebhookEventType
 from apps.webhooks.payloads import (
-    RatingUpdatedData,
     event_payload,
     rating_shown_changed,
     rating_updated_data,
@@ -60,6 +62,10 @@ logger = logging.getLogger(__name__)
 
 # How many events the sweep deletes in one transaction.
 SWEEP_BATCH: Final = 1000
+
+
+# The data of one event, and the match it names.
+type _Content = tuple[BaseModel, Match | None]
 
 
 class _Recipients(Protocol):
@@ -79,7 +85,7 @@ def record_match_event(
     ) -> list[WebhookEndpoint]:
         return match_recipients(event_type, match, endpoint_ids=endpoint_ids)
 
-    _record(event_type, recipients, lambda application: data, match=match)
+    _record(event_type, recipients, lambda application: (data, match))
 
 
 def record_rating_event(
@@ -107,46 +113,48 @@ def record_rating_event(
     ) -> list[WebhookEndpoint]:
         return rating_recipients(player_id, endpoint_ids=endpoint_ids)
 
-    def data_for(application: PartnerApplication) -> RatingUpdatedData:
-        return rating_updated_data(
-            history,
-            previous,
-            state,
-            match=rating_match_code(application, history.match),
-        )
+    def content_for(application: PartnerApplication) -> _Content:
+        code = rating_match_code(application, history.match)
+        data = rating_updated_data(history, previous, state, match=code)
+        return data, None if code is None else history.match
 
     _record(
-        WebhookEventType.RATING_UPDATED, recipients, data_for, player=history.player
+        WebhookEventType.RATING_UPDATED,
+        recipients,
+        content_for,
+        player=history.player,
     )
 
 
 def _record(
     event_type: WebhookEventType,
     recipients: _Recipients,
-    data_for: Callable[[PartnerApplication], BaseModel],
+    content_for: Callable[[PartnerApplication], _Content],
     *,
-    match: Match | None = None,
     player: Player | None = None,
 ) -> None:
     """Write one row per endpoint ``recipients`` gives, before and after
-    the endpoints are locked."""
+    the endpoints are locked. ``content_for`` gives an application's data
+    and the match that data names, if any."""
     found = recipients()
     if not found:
         return
     endpoint_ids = [endpoint.pk for endpoint in found]
     _hold_endpoints(endpoint_ids)
     created_at = timezone.now()
-    bodies: dict[int, tuple[UUID, dict[str, object]]] = {}
+    bodies: dict[int, tuple[UUID, dict[str, object], Match | None]] = {}
     events = []
     for endpoint in recipients(endpoint_ids=endpoint_ids):
         application = endpoint.application
         if application.pk not in bodies:
             event_id = uuid4()
+            data, match = content_for(application)
             bodies[application.pk] = (
                 event_id,
-                event_payload(event_id, event_type, created_at, data_for(application)),
+                event_payload(event_id, event_type, created_at, data),
+                match,
             )
-        event_id, payload = bodies[application.pk]
+        event_id, payload, match = bodies[application.pk]
         events.append(
             WebhookEvent(
                 event_id=event_id,
@@ -178,18 +186,41 @@ def _enqueue(event_id: int) -> None:
         )
 
 
-def drop_if_not_allowed(event_id: int) -> None:
-    """Delete one event when its endpoint may no longer have it."""
-    event = (
-        WebhookEvent.objects.select_related("match")
-        .defer("payload")
-        .filter(pk=event_id)
-        .first()
-    )
-    if event is None or event_still_allowed(event):
-        return
-    WebhookEvent.objects.filter(pk=event_id).delete()
-    logger.info("Webhook event %s dropped: no longer allowed.", event_id)
+def recheck_event(event_id: int) -> bool:
+    """Ask the rules again about one waiting event: True when it may go.
+
+    Call it before every try to send an event (#86), and then read the
+    body from the row, never from a copy loaded before. It deletes an
+    event whose endpoint may no longer have it. It keeps a rating event
+    whose application may no longer read the match behind the change, since
+    the rating is still the application's to know, but takes the match out
+    of the stored body (``rating_match_code``, the rule that put it in).
+    That is the one change a stored body ever gets. False for a deleted or
+    missing event. It locks only the event's row, until its transaction
+    ends.
+    """
+    with transaction.atomic():
+        event = (
+            WebhookEvent.objects.select_for_update(of=("self",))
+            .select_related("match", "endpoint__application")
+            .filter(pk=event_id)
+            .first()
+        )
+        if event is None:
+            return False
+        if not event_still_allowed(event):
+            event.delete()
+            logger.info("Webhook event %s dropped: no longer allowed.", event_id)
+            return False
+        if (
+            event.player_id is not None
+            and event.match is not None
+            and rating_match_code(event.endpoint.application, event.match) is None
+        ):
+            event.payload["data"]["match"] = None
+            event.match = None
+            event.save(update_fields=["payload", "match"])
+        return True
 
 
 def delete_events(events: "QuerySet[WebhookEvent]") -> None:

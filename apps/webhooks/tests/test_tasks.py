@@ -204,6 +204,15 @@ def test_an_event_no_longer_allowed_is_deleted(
     assert list(WebhookEvent.objects.all()) == [kept]
 
 
+def test_the_recheck_says_whether_an_event_may_go() -> None:
+    event = _rating_event()
+
+    assert outbox.recheck_event(event.pk) is True
+    _remove_link(event)
+    assert outbox.recheck_event(event.pk) is False
+    assert outbox.recheck_event(event.pk) is False
+
+
 def test_an_event_already_gone_is_nothing_to_do() -> None:
     tasks.deliver_event(0)
 
