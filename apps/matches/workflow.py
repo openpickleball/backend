@@ -874,8 +874,8 @@ _REASON_REFUSED = "Only an organizer settling a dispute may give a reason."
 
 
 class ReasonRefused(ValueError):
-    """An actor not acting as the Organizer settling a dispute gave a
-    reason. Fixed text."""
+    """An actor that is not settling a dispute, as the Organizer or as a
+    direct match's application (#558), gave a reason. Fixed text."""
 
     def __init__(self) -> None:
         super().__init__(_REASON_REFUSED)
@@ -886,7 +886,8 @@ def _check_reason(settles: bool, reason: str) -> None:
 
     Audit Events are append-only, so free text that could hold a name is
     stored only from the Event's verified Organizer settling a dispute
-    (ADR 0034, ``settles``), from a member of it correcting or voiding
+    (ADR 0034, ``settles``), from a direct match's application settling one
+    (#558, also passed as ``settles``), from a member of it correcting or voiding
     its Event's match with ``as_organizer=True`` (#566, also passed as
     ``settles``), and from a moderator's bulk void.
     """
