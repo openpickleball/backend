@@ -87,7 +87,12 @@ and ends no token: direct authority is read on every request
 without ``matches:write`` clears the direct fields, so widening it again
 never restores direct authority without two new direct approvals.
 Suspension clears a pending first direct approval and keeps a completed
-one; unsuspension and revocation leave the direct fields as they are. Each
+one; unsuspension and revocation leave the direct fields as they are. The
+application's trial (#557) starts at a completed direct approval:
+``direct_trial_ended_at``, set by the daily trial end
+(``apps.partners.trials``), is kept by a suspension and cleared with the
+approval, so a withdrawal or a narrowed set followed by two new approvals
+starts a new trial. Each
 records one Audit Event (``oauth_app.direct_approve`` and
 ``oauth_app.direct_withdraw``) with ``before`` and ``after`` holding only
 the direct fields, plus ``stage`` in an approval's ``after``.
@@ -1237,6 +1242,8 @@ def _clear_direct_first(locked: PartnerApplication) -> None:
 def _clear_direct(locked: PartnerApplication) -> None:
     locked.direct_approved_at = None
     locked.direct_approved_by = None
+    # The trial belongs to the approval (#557): the next one starts again.
+    locked.direct_trial_ended_at = None
     _clear_direct_first(locked)
 
 

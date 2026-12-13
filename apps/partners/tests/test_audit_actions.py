@@ -24,3 +24,8 @@ def test_the_linked_app_removal_action_exists() -> None:
 def test_the_direct_approval_actions_exist() -> None:
     assert AuditAction("oauth_app.direct_approve").name == "OAUTH_APP_DIRECT_APPROVE"
     assert AuditAction("oauth_app.direct_withdraw").name == "OAUTH_APP_DIRECT_WITHDRAW"
+
+
+def test_the_direct_trial_end_action_exists() -> None:
+    action = AuditAction("oauth_app.direct_trial_end")
+    assert action.name == "OAUTH_APP_DIRECT_TRIAL_END"

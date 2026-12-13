@@ -743,6 +743,17 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
         editable=False,
         help_text="Recorded during its Organizer's trial, set only at creation",
     )
+    # Set once at creation by record_match() and edit_match(): True for a
+    # direct match recorded while its application was in its trial (#557,
+    # ADR 0128), and for a correction of one. Such a match counts only once
+    # a player on each team confirms it or a moderator releases it.
+    # db_default keeps inserts from code that predates the column working.
+    application_trial = models.BooleanField(
+        default=False,
+        db_default=False,
+        editable=False,
+        help_text="Recorded during its application's trial, set only at creation",
+    )
     best_of = models.PositiveSmallIntegerField(
         choices=BestOf, error_messages=_INTEGER_CHOICE_MESSAGES
     )
@@ -903,6 +914,12 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
             models.CheckConstraint(
                 condition=Q(organizer_trial=False) | Q(event__isnull=False),
                 name="matches_match_organizer_trial_needs_event",
+            ),
+            # Only a direct match has an application's trial (#557).
+            models.CheckConstraint(
+                condition=Q(application_trial=False)
+                | Q(event__isnull=True, submitted_by_application__isnull=False),
+                name="matches_match_application_trial_is_direct",
             ),
             models.CheckConstraint(
                 condition=Q(scoring_type__in=ScoringType.values),

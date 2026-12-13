@@ -31,6 +31,7 @@ FIELDS = {
     "direct_approved_by",
     "direct_first_approved_at",
     "direct_first_approved_by",
+    "direct_trial_ended_at",
 }
 
 
