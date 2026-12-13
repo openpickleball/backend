@@ -2336,10 +2336,12 @@ WEBHOOK_SEND_WINDOW_HOURS = 72
 # the worker was killed, and then the event is sent again.
 WEBHOOK_LEASE_SECONDS = 600
 # One slow receiver must not hold the worker (production runs one child
-# process). No new try to an endpoint starts once its tries of the last
-# minute took this long, and after a failure it rests: 1 minute, then
-# twice as long each time, up to WEBHOOK_REST_MAX_SECONDS.
-WEBHOOK_ENDPOINT_SECONDS_PER_MINUTE = 30
+# process). No new try to any endpoint of an application starts once its
+# tries that ended in the last minute, all its endpoints together, took
+# WEBHOOK_APPLICATION_SECONDS_PER_MINUTE. After a failure the endpoint
+# rests: 1 minute, then twice as long each time, up to
+# WEBHOOK_REST_MAX_SECONDS.
+WEBHOOK_APPLICATION_SECONDS_PER_MINUTE = 30
 WEBHOOK_REST_MAX_SECONDS = 1800
 # How many due events the minute's beat task queues, for one endpoint and
 # in all.

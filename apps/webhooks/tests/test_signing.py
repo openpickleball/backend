@@ -152,7 +152,7 @@ def test_the_documented_numbers_are_the_settings() -> None:
     assert settings.WEBHOOK_MAX_ATTEMPTS == 8
     assert settings.WEBHOOK_SEND_WINDOW_HOURS == 72
     assert settings.WEBHOOK_REST_MAX_SECONDS == 30 * 60
-    assert settings.WEBHOOK_ENDPOINT_SECONDS_PER_MINUTE == 30
+    assert settings.WEBHOOK_APPLICATION_SECONDS_PER_MINUTE == 30
     assert settings.WEBHOOK_EVENT_RETENTION_DAYS == 30
     assert (
         settings.OUTBOUND_HTTP_CONNECT_TIMEOUT_SECONDS,

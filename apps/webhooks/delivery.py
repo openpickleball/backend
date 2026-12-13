@@ -23,9 +23,10 @@ delete of the endpoint conflicts with, and leaves an event another
 transaction holds for the next run. The record holds the endpoint ``FOR NO
 KEY UPDATE``, which a change that writes an event does not conflict with.
 
-One worker process serves every partner, so an endpoint gets only
-``WEBHOOK_ENDPOINT_SECONDS_PER_MINUTE`` of it, and rests after a failure.
-An event whose endpoint rests stays due and uses up no try.
+One worker process serves every partner, so an application gets only
+``WEBHOOK_APPLICATION_SECONDS_PER_MINUTE`` of it, all its endpoints
+together, and an endpoint rests after a failure. An event that waits for
+either stays due and uses up no try.
 
 ``queue_due_events`` runs each minute and queues what is due: an event
 whose wait is over, whose lease ran out, or whose queue message was lost.
@@ -43,12 +44,23 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
-from typing import Final
+from typing import Any, Final
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.db import connection, transaction
-from django.db.models import F, Q, QuerySet, Sum, Window
+from django.db.models import (
+    DateTimeField,
+    ExpressionWrapper,
+    F,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Sum,
+    Value,
+    Window,
+)
 from django.db.models.functions import RowNumber
 from django.utils import timezone
 from kombu.exceptions import OperationalError
@@ -163,13 +175,22 @@ def queue_due_events() -> None:
 
     The endpoints take turns: first the longest due event of each, then the
     second of each, up to ``WEBHOOK_DISPATCH_PER_ENDPOINT`` each and
-    ``WEBHOOK_DISPATCH_TOTAL`` in all. So one partner's backlog never keeps
-    another partner's event out. A broker error ends the run; the next one
-    finds the same events."""
+    ``WEBHOOK_DISPATCH_TOTAL`` in all. Within a turn the application tried
+    longest ago goes first, then its endpoint tried longest ago. So neither
+    a backlog nor a set of slow endpoints keeps another partner's event
+    back run after run. A broker error ends the run; the next one finds the
+    same events."""
     from apps.webhooks.tasks import deliver_event
 
     now = timezone.now()
     _expire_old_events(now)
+    # Through each endpoint, so every read is one step in an index.
+    application_tried = (
+        WebhookEndpoint.objects.filter(application=OuterRef("endpoint__application_id"))
+        .annotate(tried_at=Subquery(_last_tried("pk")))
+        .order_by(F("tried_at").desc(nulls_last=True))
+        .values("tried_at")[:1]
+    )
     due = (
         due_events(now)
         .filter(Q(attempts__gt=0) | Q(created_at__lte=now - _OWN_MESSAGE))
@@ -181,7 +202,13 @@ def queue_due_events() -> None:
             )
         )
         .filter(place__lte=settings.WEBHOOK_DISPATCH_PER_ENDPOINT)
-        .order_by("place", "next_attempt_at", "pk")
+        .order_by(
+            "place",
+            Subquery(application_tried).asc(nulls_first=True),
+            Subquery(_last_tried("endpoint_id")).asc(nulls_first=True),
+            "next_attempt_at",
+            "pk",
+        )
         .values_list("pk", flat=True)[: settings.WEBHOOK_DISPATCH_TOTAL]
     )
     for event_id in list(due):
@@ -190,6 +217,15 @@ def queue_due_events() -> None:
         except (OperationalError, OSError) as exc:
             logger.error("Could not queue due webhook events (%s).", type(exc).__name__)
             return
+
+
+def _last_tried(endpoint: str) -> "QuerySet[WebhookDelivery, Any]":
+    """When the latest try to the outer row's ``endpoint`` started."""
+    return (
+        WebhookDelivery.objects.filter(endpoint=OuterRef(endpoint))
+        .order_by("-started_at")
+        .values("started_at")[:1]
+    )
 
 
 def _expire_old_events(now: datetime) -> None:
@@ -253,7 +289,7 @@ def _claim(event_id: int) -> _Try | None:
         if event.attempts >= settings.WEBHOOK_MAX_ATTEMPTS:
             _finish(event, WebhookEventStatus.FAILED)
             return None
-        if _used_its_minute(endpoint_id, now):
+        if _used_its_minute(event.endpoint.application_id, now):
             return None
         event.attempts += 1
         event.next_attempt_at = now + timedelta(seconds=settings.WEBHOOK_LEASE_SECONDS)
@@ -294,13 +330,26 @@ def _hold_endpoint(endpoint_id: int) -> bool:
         return cursor.fetchone() is not None
 
 
-def _used_its_minute(endpoint_id: int, now: datetime) -> bool:
-    """Whether the endpoint's tries of the last minute took its share of
-    the worker's time."""
-    spent = WebhookDelivery.objects.filter(
-        endpoint=endpoint_id, started_at__gt=now - timedelta(minutes=1)
-    ).aggregate(spent=Sum("duration_ms"))["spent"]
-    return (spent or 0) >= settings.WEBHOOK_ENDPOINT_SECONDS_PER_MINUTE * 1000
+def _used_its_minute(application_id: int, now: datetime) -> bool:
+    """Whether the tries that ended in the last minute, to all of the
+    application's endpoints, took its share of the worker's time."""
+    ended_at = ExpressionWrapper(
+        F("started_at") + F("duration_ms") * Value(timedelta(milliseconds=1)),
+        output_field=DateTimeField(),
+    )
+    minute_ago = now - timedelta(minutes=1)
+    spent = (
+        WebhookDelivery.objects.filter(
+            endpoint__application=application_id,
+            # No try lasts as long as a lease. This is for the index.
+            started_at__gt=minute_ago
+            - timedelta(seconds=settings.WEBHOOK_LEASE_SECONDS),
+        )
+        .annotate(ended_at=ended_at)
+        .filter(ended_at__gt=minute_ago)
+        .aggregate(spent=Sum("duration_ms"))["spent"]
+    )
+    return (spent or 0) >= settings.WEBHOOK_APPLICATION_SECONDS_PER_MINUTE * 1000
 
 
 def _post(url: str, headers: Mapping[str, str], body: bytes) -> OutboundResponse:

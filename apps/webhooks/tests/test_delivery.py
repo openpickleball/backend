@@ -430,7 +430,7 @@ def test_a_slow_endpoint_gets_only_its_share_of_a_minute(
 ) -> None:
     endpoint = endpoint_for(approved_application())
     now = timezone.now()
-    for seconds_ago, duration in [(50, 14_000), (30, 14_000), (70, 60_000)]:
+    for seconds_ago, duration in [(50, 14_000), (30, 14_000), (125, 60_000)]:
         done = match_event(endpoint)
         WebhookDeliveryFactory.create(
             webhook_event=done,
@@ -451,7 +451,7 @@ def test_a_slow_endpoint_gets_only_its_share_of_a_minute(
     tasks.deliver_event(match_event().pk)
     assert len(webhook_receiver.requests) == 2
 
-    WebhookDelivery.objects.update(started_at=now - timedelta(seconds=61))
+    WebhookDelivery.objects.update(started_at=now - timedelta(seconds=125))
     tasks.deliver_event(third.pk)
     assert len(webhook_receiver.requests) == 3
 
