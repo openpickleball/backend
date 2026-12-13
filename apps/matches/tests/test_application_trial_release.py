@@ -289,11 +289,11 @@ def test_a_release_tells_each_player_once(
 
 
 def test_anyone_but_a_moderator_is_refused_before_any_read(
-    application: PartnerApplication, players: list[Player]
+    players: list[Player],
 ) -> None:
+    owner = UserFactory.create(mfa=True)
+    application = direct_application(user=owner)
     match = _record(application, players)
-    owner = application.user
-    assert owner is not None
     for actor in (owner, players[0].account, UserFactory.create()):
         with (
             mock.patch.object(Match.objects, "filter") as read,
