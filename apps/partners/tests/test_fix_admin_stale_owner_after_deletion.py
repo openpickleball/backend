@@ -6,18 +6,23 @@ save that gives the application to an Account that was deleted, while the
 stored owner is someone else. Made-up data only.
 """
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
+from django.utils import timezone
 
 from apps.accounts import deletion
 from apps.accounts.deletion import delete_account
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
 from apps.audit import admin_audit
+from apps.partners.approval import withdraw_direct
 from apps.partners.models import PartnerApplication
 from apps.partners.tests.admin_overlap import (
+    REASON,
     PausedRecorder,
+    approve_for_direct,
     approved_platform,
     change_url,
     commit_before_save,
@@ -27,7 +32,7 @@ from apps.partners.tests.admin_overlap import (
     stored_row,
     waits_on_a_lock,
 )
-from apps.partners.tests.factories import PartnerApplicationFactory
+from apps.partners.tests.factories import PartnerApplicationFactory, reviewer
 
 CONTACT = "security@example.org"
 PURPOSE = "Made-up purpose."
@@ -62,17 +67,57 @@ def test_a_page_opened_before_the_deletion_brings_nothing_back(
     assert row["security_contact_email"] == ""
 
 
+def _delete(owner: User) -> None:
+    assert delete_account(owner, actor=owner).account_kept
+
+
+def _deactivate(owner: User) -> None:
+    User.objects.filter(pk=owner.pk).update(is_active=False)
+
+
 @pytest.mark.django_db
-def test_a_deleted_owners_approved_application_keeps_its_name() -> None:
+@pytest.mark.parametrize("end_owner", [_delete, _deactivate])
+def test_a_kept_name_can_be_corrected_after_the_direct_approval_is_withdrawn(
+    end_owner: Callable[[User], None],
+) -> None:
+    """A deletion keeps the name of an application that was ever approved,
+    and a deactivation clears nothing. Players still see that name, so
+    staff can correct it once a moderator withdrew the approval."""
     owner: User = UserFactory.create(mfa=True)
     application = approved_platform(user=owner)
+    approve_for_direct(application)
+    approve_for_direct(application)
+    end_owner(owner)
+    assert stored_row(application)["name"] == application.name
+    withdraw_direct(application, actor=reviewer(), reason=REASON)
+    client = staff_client()
+
+    response = client.post(
+        change_url(application),
+        {**form_data(client, application), "name": "Made-up Other App"},
+    )
+
+    assert response.status_code == 302
+    assert stored_row(application)["name"] == "Made-up Other App"
+
+
+@pytest.mark.django_db
+def test_a_deleted_owners_kept_name_is_locked_only_by_a_direct_approval() -> None:
+    owner: User = UserFactory.create(mfa=True)
+    application = approved_platform(user=owner)
+    _delete(owner)
     client = staff_client()
     page = form_data(client, application)
-    delete_account(owner, actor=owner)
 
     client.post(change_url(application), {**page, "name": "Made-up Other App"})
+    assert stored_row(application)["name"] == "Made-up Other App"
 
-    assert stored_row(application)["name"] == application.name
+    # A raw write: the service refuses an application whose owner is gone.
+    PartnerApplication.objects.filter(pk=application.pk).update(
+        direct_first_approved_at=timezone.now(), direct_first_approved_by=reviewer()
+    )
+    client.post(change_url(application), {**page, "name": "Made-up Third App"})
+    assert stored_row(application)["name"] == "Made-up Other App"
 
 
 @pytest.mark.django_db
