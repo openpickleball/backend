@@ -79,7 +79,8 @@ repeated ``show`` values (``workflow.MyMatchState``): needs-you, waiting,
 disputed, on-hold, confirmed, voided. Each value lists the matches whose
 one ``viewer_state`` it is (#445), several values combine as "any of",
 and each match is listed once (``workflow.my_matches``, in SQL, with no
-check per row). It reads only
+check per row). One optional ``format`` (``MatchFormat``, #639) keeps only
+singles or only doubles matches, on top of any ``show``. It reads only
 the Account's own Player, so it shows nothing its own history does not.
 Each of its items (``MyMatchOut``, #465, ADR 0101) carries
 ``rating_change``: the delta and provisional label of the Player's own
@@ -217,6 +218,7 @@ from apps.matches.models import (
     MATCH_LOCATION_MAX,
     GameTarget,
     Match,
+    MatchFormat,
     MatchParticipant,
     MatchStatus,
     ResultsFile,
@@ -1219,14 +1221,24 @@ def list_matches_awaiting_confirmation(request: HttpRequest) -> QuerySet[Match]:
 
 
 class MyMatchesQuery(Schema):
-    """The ``show`` filter of ``list_my_matches``: repeat it for several
-    values (``?show=needs-you&show=disputed``)."""
+    """The filters of ``list_my_matches``. Repeat ``show`` for several
+    values (``?show=needs-you&show=disputed``); ``format`` takes one. A
+    match is listed when it meets both."""
 
     show: list[workflow.MyMatchState] = Field(
         default_factory=list,
         description=(
             "Which of your matches to list. Repeat it to list matches in any "
             "of several states. Leave it out to list all your matches."
+        ),
+    )
+    format: MatchFormat | None = Field(
+        default=None,
+        description=(
+            "List only your singles matches or only your doubles matches. "
+            "doubles lists every doubles match, whoever played in it. It "
+            "combines with show: a match must meet both. Leave it out to "
+            "list both formats."
         ),
     )
 
@@ -1240,7 +1252,7 @@ class MyMatchesQuery(Schema):
 def list_my_matches(
     request: HttpRequest, filters: Query[MyMatchesQuery]
 ) -> QuerySet[Match]:
-    """The matches you played in, newest first, filtered by state.
+    """The matches you played in, newest first, filtered by state and format.
 
     Without show, every match you played in is listed, whatever its
     status. Each show value lists the matches whose viewer_state is that
@@ -1262,9 +1274,15 @@ def list_my_matches(
     - confirmed: the match is confirmed.
 
     Repeat show to combine values: a match with any of them is listed.
-    Every value together lists every match you played in, each once, and
-    count is the number of matches listed. An unknown value gets a 422. Only matches you
-    played in are listed. An Account with no player gets an empty page.
+    Every value together lists every match you played in, each once.
+
+    Add format to list only your singles or only your doubles matches. It
+    takes one value and combines with show: a match is listed when it has
+    the format and any of the states. Without format, both are listed.
+
+    count is the number of matches listed. An unknown value gets a 422.
+    Only matches you played in are listed. An Account with no player gets
+    an empty page.
 
     Each match carries rating_change: the change it made to your rating in
     singles for a singles match and in overall doubles for every doubles
@@ -1283,7 +1301,7 @@ def list_my_matches(
     if player is None:
         return Match.objects.none()
     return with_match_details(
-        workflow.my_matches(player, filters.show), viewer
+        workflow.my_matches(player, filters.show, match_format=filters.format), viewer
     ).order_by("-played_on", "-created_at", "-pk")
 
 
