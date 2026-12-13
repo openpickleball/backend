@@ -102,6 +102,13 @@ class AuditAction(models.TextChoices):
         "oauth_app.secret_revoke",
         "OAuth application previous client secret revoked",
     )
+    WEBHOOK_CREATE = "webhook.create", "Webhook endpoint created"
+    WEBHOOK_UPDATE = "webhook.update", "Webhook endpoint changed"
+    WEBHOOK_DELETE = "webhook.delete", "Webhook endpoint deleted"
+    WEBHOOK_SECRET_ROTATE = (
+        "webhook.secret_rotate",
+        "Webhook endpoint signing secret rotated",
+    )
     PRIVACY_CHANGE = "privacy.change", "Privacy setting change"
     PLAYER_PROFILE_CHANGE = "player.profile_change", "Player profile change"
     PLAYER_PERSONAL_DATA_VIEW = (

@@ -1,0 +1,342 @@
+"""Register and change a Partner Application's webhook endpoints (#84).
+
+Security-sensitive (CLAUDE.md, hard rule 8): the URL is chosen outside
+OPEN, and the signing secret is what lets a partner trust an event. ADR
+0134 records the rules. OPEN does not send events yet (#85, #86).
+
+Every function takes the calling application, and finds an endpoint only
+among that application's own: another application's code and an unknown
+one are the same ``NotFound``.
+
+- ``create_endpoint``: a new endpoint and its signing secret, which only
+  this result and a rotation's hold. ``LimitReached`` at
+  ``WEBHOOK_ENDPOINTS_PER_APPLICATION``.
+- ``update_endpoint``: any of the URL, the events, and the active flag.
+- ``delete_endpoint``: removes the row and its secrets.
+- ``rotate_secret``: a new signing secret. The old one stays valid for
+  ``WEBHOOK_SECRET_OVERLAP_HOURS`` (0 ends it at once), and only the
+  secret the latest rotation replaced is kept.
+- ``signing_secrets``: what to sign an event with now, for #86.
+
+URL check: ``_public_destination`` (the outbound client's registration
+check, ADR 0065) resolves the name, so it runs outside any transaction,
+never while a lock is held, and for an update only after the endpoint was
+found and only when the URL changes. Every refusal is one ``InvalidURL``
+with fixed text: never the reason, the host, or an address, so the API
+does not help map a network. The check is never trusted later: a delivery
+resolves and checks again.
+
+Locks: the application ``FOR NO KEY UPDATE``, then the endpoint ``FOR
+UPDATE``. Approval, suspension, and revocation take the application
+``FOR UPDATE``, so under the lock its approval and scope are read again:
+one that commits first wins (``ApplicationNotApproved``, ``ScopeLost``).
+Token requests and match submissions take the application only ``FOR KEY
+SHARE`` and do not wait.
+
+Each change records one Audit Event in its transaction, with the
+application as actor, and holds only the events, whether the endpoint is
+on, whether the URL changed, and when the old secret ends. Never the URL
+or a secret. An update that changes nothing records none.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any, Final
+
+from django.conf import settings
+from django.core.serializers.json import DjangoJSONEncoder
+from django.db import transaction
+from django.db.models import QuerySet
+from django.utils import timezone
+
+from apps.audit.models import AuditAction
+from apps.audit.services import record_event
+from apps.outbound_http.client import (
+    Destination,
+    OutboundHTTPError,
+    validate_destination,
+)
+from apps.partners.models import PartnerApplication
+from apps.partners.scopes import Scope, scopes_for
+from apps.webhooks.models import WebhookEndpoint, WebhookEvent, generate_secret
+from config.conflicts import ConflictCode
+
+# Fixed texts, never a submitted value.
+INVALID_URL_MESSAGE: Final = (
+    "Give a public https URL on port 443, with no user name or password."
+)
+LIMIT_MESSAGE: Final = "Your application has as many webhook endpoints as it may keep."
+
+URL_MAX_LENGTH: Final = 2048
+
+
+class NotFound(LookupError):
+    """The application has no endpoint with this code (the API's 404)."""
+
+
+class InvalidURL(ValueError):
+    """The URL may not be used. One fixed text for every reason."""
+
+    def __init__(self) -> None:
+        super().__init__(INVALID_URL_MESSAGE)
+
+
+class LimitReached(ValueError):
+    """The application already keeps as many endpoints as it may."""
+
+    code = ConflictCode.WEBHOOK_ENDPOINT_LIMIT
+
+    def __init__(self) -> None:
+        super().__init__(LIMIT_MESSAGE)
+
+
+class ApplicationNotApproved(PermissionError):
+    """The application lost its approval while the request ran."""
+
+
+class ScopeLost(PermissionError):
+    """The application lost ``webhooks:manage`` while the request ran."""
+
+
+@dataclass(frozen=True)
+class IssuedSecret:
+    """An endpoint and its new signing secret, to show once."""
+
+    endpoint: WebhookEndpoint
+    # Left out of the repr, so no log line or error report shows it.
+    secret: str = field(repr=False)
+
+
+def _public_destination(url: str) -> Destination:
+    """The outbound client's registration check (a seam tests replace)."""
+    return validate_destination(url)
+
+
+def _check_url(url: str) -> None:
+    """``InvalidURL`` unless OPEN may send to ``url``. Resolves its name,
+    so never call it inside a transaction."""
+    if len(url) > URL_MAX_LENGTH:
+        raise InvalidURL
+    try:
+        _public_destination(url)
+    except (OutboundHTTPError, ValueError):
+        raise InvalidURL from None
+
+
+def own_endpoints(application: PartnerApplication) -> QuerySet[WebhookEndpoint]:
+    """The application's endpoints, oldest first."""
+    return WebhookEndpoint.objects.filter(application_id=application.pk).order_by(
+        "created_at", "pk"
+    )
+
+
+def get_endpoint(application: PartnerApplication, code: str) -> WebhookEndpoint:
+    """The application's endpoint with this canonical code, or ``NotFound``."""
+    endpoint = own_endpoints(application).filter(public_code=code).first()
+    if endpoint is None:
+        raise NotFound
+    return endpoint
+
+
+def create_endpoint(
+    application: PartnerApplication, *, url: str, events: Iterable[WebhookEvent]
+) -> IssuedSecret:
+    """Register ``url`` for ``events``. See the module docstring."""
+    _check_url(url)
+    secret = generate_secret()
+    with transaction.atomic():
+        locked = _lock_application(application)
+        if own_endpoints(locked).count() >= settings.WEBHOOK_ENDPOINTS_PER_APPLICATION:
+            raise LimitReached
+        endpoint = WebhookEndpoint.objects.create(
+            application=locked, url=url, events=_in_order(events), secret=secret
+        )
+        record_event(
+            action=AuditAction.WEBHOOK_CREATE,
+            target=endpoint,
+            actor_application=locked,
+            after=_state(endpoint),
+        )
+    return IssuedSecret(endpoint, secret)
+
+
+def update_endpoint(
+    application: PartnerApplication,
+    code: str,
+    *,
+    url: str | None = None,
+    events: Iterable[WebhookEvent] | None = None,
+    active: bool | None = None,
+) -> WebhookEndpoint:
+    """Change what is given (None keeps it) and return the endpoint.
+
+    A new URL is found under the locks, which are then released for the
+    check and taken again for the write, so a slow name lookup never
+    holds one, and a URL another request stored meanwhile is compared
+    again.
+    """
+    wanted = None if events is None else _in_order(events)
+    endpoint = _write_update(application, code, url, wanted, active, url_checked=False)
+    if endpoint is None:
+        assert url is not None
+        _check_url(url)
+        endpoint = _write_update(
+            application, code, url, wanted, active, url_checked=True
+        )
+        assert endpoint is not None
+    return endpoint
+
+
+def _write_update(
+    application: PartnerApplication,
+    code: str,
+    url: str | None,
+    events: list[str] | None,
+    active: bool | None,
+    *,
+    url_checked: bool,
+) -> WebhookEndpoint | None:
+    """Write the change and return the endpoint. None, with nothing
+    written, when the URL is new and was not checked yet."""
+    with transaction.atomic():
+        locked, endpoint = _lock_own(application, code)
+        url_changed = url is not None and url != endpoint.url
+        if url_changed and not url_checked:
+            return None
+        before = _state(endpoint)
+        if url is not None:
+            endpoint.url = url
+        if events is not None:
+            endpoint.events = events
+        if active is not None and active != endpoint.is_active:
+            endpoint.disabled_at = None if active else timezone.now()
+        after = _state(endpoint)
+        if url_changed or before != after:
+            endpoint.save(update_fields=["url", "events", "disabled_at"])
+            record_event(
+                action=AuditAction.WEBHOOK_UPDATE,
+                target=endpoint,
+                actor_application=locked,
+                before=before,
+                after={**after, "url_changed": url_changed},
+            )
+    return endpoint
+
+
+def delete_endpoint(application: PartnerApplication, code: str) -> None:
+    """Remove the endpoint, its URL, and its secrets. Its Audit Events
+    stay."""
+    with transaction.atomic():
+        locked, endpoint = _lock_own(application, code)
+        record_event(
+            action=AuditAction.WEBHOOK_DELETE,
+            target=endpoint,
+            actor_application=locked,
+            before=_state(endpoint),
+        )
+        endpoint.delete()
+
+
+def rotate_secret(application: PartnerApplication, code: str) -> IssuedSecret:
+    """Give the endpoint a new signing secret. See the module docstring."""
+    secret = generate_secret()
+    with transaction.atomic():
+        locked, endpoint = _lock_own(application, code)
+        before = _overlap(endpoint)
+        hours = settings.WEBHOOK_SECRET_OVERLAP_HOURS
+        if hours > 0:
+            endpoint.previous_secret = endpoint.secret
+            endpoint.previous_secret_expires_at = timezone.now() + timedelta(
+                hours=hours
+            )
+        else:
+            endpoint.previous_secret = None
+            endpoint.previous_secret_expires_at = None
+        endpoint.secret = secret
+        endpoint.save(
+            update_fields=["secret", "previous_secret", "previous_secret_expires_at"]
+        )
+        record_event(
+            action=AuditAction.WEBHOOK_SECRET_ROTATE,
+            target=endpoint,
+            actor_application=locked,
+            before=before,
+            after=_overlap(endpoint),
+        )
+    return IssuedSecret(endpoint, secret)
+
+
+def previous_secret_ends_at(
+    endpoint: WebhookEndpoint, *, at: datetime | None = None
+) -> datetime | None:
+    """When the old secret stops being valid, or None when none is valid
+    ``at`` this time (now by default)."""
+    expires = endpoint.previous_secret_expires_at
+    if expires is None or expires <= (at or timezone.now()):
+        return None
+    return expires
+
+
+def signing_secrets(
+    endpoint: WebhookEndpoint, *, at: datetime | None = None
+) -> tuple[str, ...]:
+    """The secrets to sign an event with ``at`` this time (now by
+    default), newest first: one, or two during a rotation's overlap."""
+    if (
+        endpoint.previous_secret is None
+        or previous_secret_ends_at(endpoint, at=at) is None
+    ):
+        return (endpoint.secret,)
+    return (endpoint.secret, endpoint.previous_secret)
+
+
+def _lock_application(application: PartnerApplication) -> PartnerApplication:
+    """The application, locked and read again, while it may still manage
+    its webhooks. Call inside the write transaction, before any other
+    lock."""
+    locked = (
+        PartnerApplication.objects.select_for_update(no_key=True)
+        .filter(pk=application.pk)
+        .first()
+    )
+    if locked is None or not locked.is_approved:
+        raise ApplicationNotApproved
+    if Scope.WEBHOOKS_MANAGE not in scopes_for(locked):
+        raise ScopeLost
+    return locked
+
+
+def _lock_own(
+    application: PartnerApplication, code: str
+) -> tuple[PartnerApplication, WebhookEndpoint]:
+    """The application and its endpoint with ``code``, both locked."""
+    locked = _lock_application(application)
+    endpoint = (
+        WebhookEndpoint.objects.select_for_update()
+        .filter(application_id=locked.pk, public_code=code)
+        .first()
+    )
+    if endpoint is None:
+        raise NotFound
+    return locked, endpoint
+
+
+def _in_order(events: Iterable[WebhookEvent]) -> list[str]:
+    """The events' values in ``WebhookEvent``'s order, each once."""
+    wanted = set(events)
+    return [event.value for event in WebhookEvent if event in wanted]
+
+
+def _state(endpoint: WebhookEndpoint) -> dict[str, Any]:
+    """What an Audit Event says of an endpoint: never its URL or a secret."""
+    return {"events": list(endpoint.events), "active": endpoint.is_active}
+
+
+def _overlap(endpoint: WebhookEndpoint) -> dict[str, Any]:
+    """When the old secret ends, as an Audit Event stores a time. The key
+    names no secret, since ``record_event`` redacts one that does."""
+    ends_at = previous_secret_ends_at(endpoint)
+    return {
+        "overlap_ends_at": DjangoJSONEncoder().default(ends_at) if ends_at else None
+    }
