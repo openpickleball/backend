@@ -422,6 +422,9 @@ class MatchAdmin(admin.ModelAdmin[Match]):
         """The bulk void runs whose scope names this match's batch or its
         submitter, newest first, with their state and counts (#542). Row
         ids, dates, and counts only, never a name, an email, or a reason.
+        The run of a revoked application (#559) has no date, and its
+        skipped matches are the trial matches it left alone, most of them
+        confirmed, not only voided ones.
         """
         reach = Q(pk__in=[])
         if match.submission_batch_id is not None:
@@ -433,8 +436,12 @@ class MatchAdmin(admin.ModelAdmin[Match]):
         runs = BulkVoidRun.objects.filter(reach).order_by("-pk")[:20]
         lines = []
         for run in runs:
+            skipped = "already voided"
             if run.scope == BulkVoidScope.BATCH:
                 what = "upload batch"
+            elif run.scope == BulkVoidScope.REVOCATION:
+                what = "application revoked"
+                skipped = "left alone"
             else:
                 assert run.recorded_since is not None
                 what = f"submitter since {run.recorded_since.isoformat()} (UTC)"
@@ -445,7 +452,7 @@ class MatchAdmin(admin.ModelAdmin[Match]):
             )
             lines.append(
                 f"{run}, {what}, {state}: {run.voided} voided, "
-                f"{run.skipped} already voided, {run.refused} refused"
+                f"{run.skipped} {skipped}, {run.refused} refused"
             )
         return "; ".join(lines) or "-"
 

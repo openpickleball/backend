@@ -89,6 +89,10 @@ States and transitions:
   ``start_submission_batch_void`` and ``start_submitter_void`` check and
   store it, and ``run_bulk_void`` voids its matches, resuming where it
   stopped. The match admin queues ``apps.matches.tasks.run_bulk_void``.
+- ``start_revocation_void`` (#559, ADR 0128): stores such a run for the
+  trial matches of an application a moderator is revoking. It voids the
+  ones that never counted: the pending ones, and the disputed ones that
+  were pending when their dispute began.
 - ``release_submission_batch``, ``release_organizer_matches`` (#371,
   ADR 0064), and ``release_application_matches`` (#557, ADR 0128): a
   moderator confirms the pending trial matches of one Submission Batch,
@@ -134,6 +138,8 @@ lock after the row lock.
 The void dispute services follow the same orders: ``restore_voided_match``
 and ``correct_voided_match`` take ``edit_match``'s, ``uphold_void`` takes
 ``resolve_dispute``'s, and ``VoidDispute`` rows are always locked last.
+``confirm_match`` of an application's trial match takes the acting Account
+first and the application row last (#559).
 Expiry only tries the lineup lock and skips a match it cannot get.
 """
 
@@ -235,6 +241,7 @@ from apps.matches.services import (
     hold_direct_authority,
     hold_event,
     hold_organizer_trial,
+    hold_revocation,
     hold_submitting_account,
     insert_draft,
     keep_rating_format,
@@ -437,6 +444,15 @@ def confirm_match(match: Match, *, actor: Actor) -> Match:
     is settled by withdrawing every open dispute (``withdraw_dispute``) or
     by the Event's Organizer. Anyone else gets ``MatchActionDenied``. An
     actor who is both organizer and participant takes the organizer path.
+
+    A pending trial match of a revoked application (#559, ADR 0128) also
+    raises ``MatchStateError``: it never counts, even before the
+    revocation's run has voided it. While the application is only
+    suspended, its players still confirm. The application row is read
+    under its share lock, last in the lock order. For a trial match the
+    acting Account's share lock comes first, as in ``edit_match``: the
+    confirmation row and its Audit Event name that Account and its Player,
+    and an owner deleting their Account locks both before the application.
     """
     _saved(match)
     organizer = can_confirm_as_organizer(actor, match)
@@ -444,6 +460,11 @@ def confirm_match(match: Match, *, actor: Actor) -> Match:
     if not organizer and player is None:
         raise MatchActionDenied
     with transaction.atomic():
+        if match.application_trial:  # Set at creation, never changed.
+            try:
+                hold_submitting_account(actor)
+            except MatchPermissionDenied:
+                raise MatchActionDenied from None
         locked = _lock(match)
         if organizer:
             if locked.status == MatchStatus.CONFIRMED:
@@ -455,6 +476,11 @@ def confirm_match(match: Match, *, actor: Actor) -> Match:
         assert player is not None
         if locked.status not in (MatchStatus.PENDING, MatchStatus.CONFIRMED):
             raise MatchStateError
+        if locked.status == MatchStatus.PENDING and locked.application_trial:
+            application = locked.submitted_by_application
+            assert application is not None  # A check constraint.
+            if hold_revocation(application):
+                raise MatchStateError
         _record_decision(locked, player, ConfirmationDecision.CONFIRM)
         if locked.status == MatchStatus.PENDING and _both_teams_confirmed(locked):
             _confirm(locked, actor)
@@ -850,8 +876,9 @@ def _void(
 ) -> None:
     """Void a locked match, audit it, and send its signals.
 
-    ``rule``, when given, names the expiry rule, or the Organizer's own
-    void (``ORGANIZER_VOID_RULE``), in the Audit Event's ``after``.
+    ``rule``, when given, names the expiry rule, the Organizer's own
+    void (``ORGANIZER_VOID_RULE``), or the application's revocation
+    (``REVOCATION_VOID_RULE``), in the Audit Event's ``after``.
     """
     was_counting = locked.is_counted()
     linked = _counting(_linked(locked))
@@ -2903,6 +2930,7 @@ def _expire_hold(pk: int, cutoff: datetime) -> bool:
 _BULK_REASON = "Give a reason for the bulk void."
 _UNSAVED_BATCH = "Save the submission batch before voiding it."
 _UNKNOWN_SUBMITTER = "The submitter must be a saved account or partner application."
+REVOCATION_VOID_RULE = "application_revoked"
 
 
 @dataclass(frozen=True)
@@ -2917,6 +2945,10 @@ class BulkVoidResult:
     counts every remaining match when the actor stops being a moderator
     partway through a run (``_void_as_moderator`` checks again for each
     match).
+
+    For a revocation's run (#559), ``skipped`` is every trial match of the
+    application left as it was: already voided, confirmed, or disputed
+    after it counted. ``refused`` is always 0.
     """
 
     voided: int
@@ -3094,6 +3126,51 @@ def start_submitter_void(
     )
 
 
+def revocation_void_matches(application: "PartnerApplication") -> QuerySet[Match]:
+    """``application``'s trial matches (#557) a revocation may void: the
+    pending and the disputed ones, in row order. Those of an earlier trial
+    are found too. Read only. ``_void_for_revocation`` decides for each
+    disputed one whether it ever counted."""
+    return Match.objects.filter(
+        submitted_by_application_id=application.pk,
+        application_trial=True,
+        status__in=(MatchStatus.PENDING, MatchStatus.DISPUTED),
+    ).order_by("pk")
+
+
+def start_revocation_void(
+    application: "PartnerApplication", *, actor: Actor, reason: str
+) -> BulkVoidRun | None:
+    """Store the run that voids the trial matches of an application being
+    revoked (#559, ADR 0128), voiding nothing yet. None, storing nothing,
+    when no match is in scope.
+
+    Only ``apps.partners.approval.revoke_application`` calls it, inside
+    the revocation's transaction and with the application row held ``FOR
+    UPDATE``. ``record_match``, ``edit_match``, and ``confirm_match`` hold
+    that row ``FOR KEY SHARE`` until they commit, so every trial match the
+    application will ever have is visible here, and the run's
+    ``last_match_id`` covers them all. It locks no Match, no Player, and
+    no lineup: those always come before the application row.
+
+    It checks no permission: the approval service has checked that
+    ``actor`` may review the application, which is not the match
+    moderator's permission. The caller queues the run on commit
+    (``apps.matches.tasks.queue_bulk_void``).
+    """
+    matches = revocation_void_matches(application)
+    if not matches.exists():
+        return None
+    return _create_run(
+        matches,
+        actor=actor,
+        reason=reason,
+        notice_batch_ids=[],
+        scope=BulkVoidScope.REVOCATION,
+        submitted_by_application_id=application.pk,
+    )
+
+
 def _create_run(
     matches: QuerySet[Match],
     *,
@@ -3106,7 +3183,7 @@ def _create_run(
     match row id in scope now (0 when there is none)."""
     last = matches.order_by("-pk").values_list("pk", flat=True).first()
     requested_by = getattr(actor, "pk", None)
-    assert requested_by is not None  # is_moderator passed: a saved Account
+    assert requested_by is not None  # The caller checked it: a saved Account
     return BulkVoidRun.objects.create(
         requested_by_id=requested_by,
         reason=reason,
@@ -3121,10 +3198,18 @@ def bulk_void_run_matches(run: BulkVoidRun) -> QuerySet[Match]:
 
     The batch link or the submitter link, with ``recorded_since``, as
     ``submission_batch_matches`` and ``submitter_matches`` find them,
-    after ``done_through_match_id`` and up to ``last_match_id``.
+    after ``done_through_match_id`` and up to ``last_match_id``. For a
+    revocation, every trial match of the application, whatever its status:
+    a status can change during the run, so each match is decided under its
+    own locks (``_void_for_revocation``).
     """
     if run.scope == BulkVoidScope.BATCH:
         matches = Match.objects.filter(submission_batch_id=run.submission_batch_id)
+    elif run.scope == BulkVoidScope.REVOCATION:
+        matches = Match.objects.filter(
+            submitted_by_application_id=run.submitted_by_application_id,
+            application_trial=True,
+        )
     else:
         assert run.recorded_since is not None
         start = datetime.combine(run.recorded_since, time.min, tzinfo=UTC)
@@ -3159,12 +3244,15 @@ def run_bulk_void(
 
     The requester must still be a moderator (``is_moderator``), checked
     before any match is read: otherwise no match is voided and every
-    match left in scope that is not voided counts as refused. Otherwise
+    match left in scope that is not voided counts as refused. A
+    revocation's run (#559) skips this check: its voids follow from the
+    revocation, so they go on when the moderator who revoked the
+    application loses that role. Otherwise
     each match goes through ``_void_one`` in its own transaction, with the
     run's progress. When none is left, the run finishes: under its row
     lock, one ``match.bulk_void`` Audit Event, recorded every run, names
-    the target (the batch or the submitter), the scope, the date, and the
-    three counts, with the moderator's reason, and ``finished_at`` is set.
+    the target (the batch or the submitter, for a revocation the
+    application), the scope, the date, and the three counts, with the moderator's reason, and ``finished_at`` is set.
     The recorded match notices of the batches whose Results Files the
     run failed are queued in the same transaction, on commit
     (``_notify_left_counting``).
@@ -3173,7 +3261,7 @@ def run_bulk_void(
     if run.finished_at is not None:
         return _run_result(run)
     actor = run.requested_by
-    if not is_moderator(actor):
+    if run.scope != BulkVoidScope.REVOCATION and not is_moderator(actor):
         with transaction.atomic():
             run = BulkVoidRun.objects.select_for_update().get(pk=run_id)
             remaining = bulk_void_run_matches(run)
@@ -3208,8 +3296,9 @@ def _void_one(run: BulkVoidRun, match: Match, *, actor: Actor) -> None:
     parts of one run can never lose a count, and a match at or before the
     stored progress is left alone (another part already did it). A match
     already voided in the page counts as skipped without a call.
-    Otherwise ``_void_as_moderator`` runs in a savepoint:
-    ``MatchStateError`` (voided meanwhile) counts as skipped, and
+    Otherwise ``_void_as_moderator``, or ``_void_for_revocation`` for a
+    revocation's run, runs in a savepoint: ``MatchStateError`` (voided
+    meanwhile, or left alone by the revocation) counts as skipped, and
     ``MatchActionDenied`` as refused, and either rolls back only that
     savepoint. The transaction holds this match's locks only, never
     another's. Any other error propagates and rolls back the match and
@@ -3221,8 +3310,13 @@ def _void_one(run: BulkVoidRun, match: Match, *, actor: Actor) -> None:
             if match.status == MatchStatus.VOIDED:
                 locked.skipped += 1
             else:
+                void = (
+                    _void_for_revocation
+                    if locked.scope == BulkVoidScope.REVOCATION
+                    else _void_as_moderator
+                )
                 try:
-                    _void_as_moderator(match, actor=actor, reason=locked.reason)
+                    void(match, actor=actor, reason=locked.reason)
                 except MatchStateError:
                     locked.skipped += 1
                 except MatchActionDenied:
@@ -3368,6 +3462,44 @@ def _void_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
         if not all(moderates(actor, other) for other in _linked(locked)):
             raise MatchActionDenied
         _void(locked, action=AuditAction.MATCH_VOID, actor=actor, reason=reason)
+
+
+def _void_for_revocation(match: Match, *, actor: Actor, reason: str) -> None:
+    """Void one trial match of a revoked application, in its own
+    transaction, when it never counted (#559, ADR 0128).
+
+    Decided under the match's lineup and row locks. A pending match is
+    voided. A disputed one is voided only when it was pending as its
+    current dispute began (the ``match.dispute`` event's ``before``), since
+    withdrawing that dispute would make it pending again. Any other match
+    raises ``MatchStateError`` and is left alone: a voided one, a confirmed
+    one, held or not, and a disputed one that was confirmed, whose players
+    may still withdraw the dispute. So is a disputed match with no
+    ``match.dispute`` event (a row written outside the services): nothing
+    returns it to counting.
+
+    ``moderates`` is not asked, unlike ``_void_as_moderator``: the void
+    follows from the revocation, with no exception, and these matches
+    never counted. The void is one ``match.void`` Audit Event with the
+    run's reason and ``after.rule = "application_revoked"``. It tells no
+    player, as a partner's own void does not (ADR 0126).
+    """
+    with transaction.atomic():
+        locked = _lock(match)
+        if locked.status == MatchStatus.DISPUTED:
+            event = _dispute_period(locked).event
+            status = None if event is None else (event.before or {}).get("status")
+        else:
+            status = locked.status
+        if status != MatchStatus.PENDING:
+            raise MatchStateError
+        _void(
+            locked,
+            action=AuditAction.MATCH_VOID,
+            actor=actor,
+            reason=reason,
+            rule=REVOCATION_VOID_RULE,
+        )
 
 
 _RELEASE_REASON = "Give a reason for the bulk release."

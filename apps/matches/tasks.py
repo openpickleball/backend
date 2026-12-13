@@ -190,7 +190,8 @@ class BulkVoidFailed(Exception):
 
 def bulk_void_lock_key(run: BulkVoidRun) -> str:
     """The cache key that keeps two runs on one scope from overlapping:
-    the batch, or the submitter (whatever its date), by row id."""
+    the batch, or the submitter (whatever its date), by row id. A
+    revocation's run (#559) shares its application's key."""
     if run.submission_batch_id is not None:
         return f"matches:bulk_void:batch:{run.submission_batch_id}"
     if run.submitted_by_user_id is not None:
@@ -199,7 +200,8 @@ def bulk_void_lock_key(run: BulkVoidRun) -> str:
 
 
 def _run_bulk_void(self: "Task[..., None]", run_id: int) -> None:
-    """Run one part of the moderator bulk void run ``run_id`` (#542).
+    """Run one part of the moderator bulk void run ``run_id`` (#542), or of
+    the run a revoked application's trial matches need (#559).
 
     Takes the run's row id only and returns nothing, so no reason, name,
     or email passes through the broker or the worker log. Safe to run

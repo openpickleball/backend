@@ -1706,20 +1706,24 @@ class ResultsFile(_LinkMessagesModel, _CleanedTextModel):
 
 
 class BulkVoidScope(models.TextChoices):
-    """What a moderator's bulk void reaches (ADR 0032)."""
+    """What a bulk void reaches (ADR 0032): what a moderator chose, or the
+    trial matches of an application a moderator revoked (#559, ADR 0128)."""
 
     BATCH = "batch", "Upload batch"
     SUBMITTER = "submitter", "Submitter since a date"
+    REVOCATION = "revocation", "Trial matches of a revoked application"
 
 
 class BulkVoidRun(models.Model):
     """One moderator bulk void, run in the background (#542, ADR 0125).
 
-    The match admin creates the run when the moderator confirms, and the
+    The match admin creates the run when the moderator confirms, or the
+    revocation of a Partner Application does (#559), and the
     ``run_bulk_void`` task reads it by row id, so only the id passes
     through the broker. The scope is fixed when the run is created:
     ``submission_batch``, or one submitter (``submitted_by_user`` or
-    ``submitted_by_application``) with ``recorded_since``, and only
+    ``submitted_by_application``) with ``recorded_since``, or the trial
+    matches of a revoked ``submitted_by_application``, and only
     matches with a row id up to ``last_match_id`` (the largest in scope
     then), so matches recorded later are left for a later run.
 
@@ -1796,6 +1800,13 @@ class BulkVoidRun(models.Model):
                             & Q(submitted_by_application__isnull=False)
                         )
                     )
+                )
+                | (
+                    Q(scope=BulkVoidScope.REVOCATION)
+                    & Q(submission_batch__isnull=True)
+                    & Q(submitted_by_user__isnull=True)
+                    & Q(submitted_by_application__isnull=False)
+                    & Q(recorded_since__isnull=True)
                 ),
                 name="matches_bulkvoidrun_scope_fits_target",
                 violation_error_message="A bulk void run names exactly its scope.",
