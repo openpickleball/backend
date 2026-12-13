@@ -1749,7 +1749,8 @@ def submit_partner_match(
     names the earlier match. A match sent again more than 30 days after
     it was played (UTC) gets 422 `too_old` instead of a 200 or a 409,
     recorded or not: list your matches by `external_id` to see whether
-    it was recorded.
+    it was recorded. The list leaves out a match the players reported
+    themselves that your submission confirmed (the 200).
     """
     application = partner_application(request)
     submitted = submit_partner_submission(
