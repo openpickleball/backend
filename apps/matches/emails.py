@@ -261,16 +261,17 @@ def _is_direct(match: Match) -> bool:
 
 
 def _rating_waits(matches: Sequence[Match]) -> dict[int, set[str]]:
-    """The ``self_reported`` ones of ``matches`` that OPEN does not rate
-    yet, by row id, each with the teams that confirmed it (#558).
+    """The ``self_reported`` ones of ``matches``, by row id, each with the
+    teams whose confirmation OPEN still waits for to rate it (#558).
 
     The engine rates a self-reported match only once a player on each team
     has a ``confirm`` row (ADR 0024, ``self_reported_unconfirmed``), also
-    when an organizer's or an app's exact duplicate made it confirmed. One
-    query for all of them, and none when no match is self-reported.
+    when an organizer's or an app's exact duplicate made it confirmed. The
+    set is empty once both teams confirmed. One query for all of them, and
+    none when no match is self-reported.
     """
     waits: dict[int, set[str]] = {
-        match.pk: set()
+        match.pk: {Team.A.value, Team.B.value}
         for match in matches
         if match.match_type == MatchType.SELF_REPORTED
     }
@@ -282,23 +283,35 @@ def _rating_waits(matches: Sequence[Match]) -> dict[int, set[str]]:
         match__participants__player=F("player"),
     ).values_list("match_id", "match__participants__team")
     for match_id, team in confirmed:
-        waits[match_id].add(team)
-    return {pk: teams for pk, teams in waits.items() if len(teams) < len(Team)}
+        waits[match_id].discard(team)
+    return waits
 
 
-def _rating_wait(
-    match: Match, team: str | None, waits: Mapping[int, set[str]]
-) -> dict[str, bool]:
-    """What a recorded notice says about rating ``match``: that it waits
-    for a player on each team, and, when ``team`` has not confirmed it and
-    still can, to confirm it. A disputed match cannot be confirmed."""
-    waiting = match.pk in waits
-    return {
-        "rating_waits": waiting,
-        "asks_to_confirm": waiting
-        and match.status == MatchStatus.CONFIRMED
-        and team not in waits[match.pk],
-    }
+_RATED_ONCE = "OPEN rates this match once a player on each team confirms it."
+_CONFIRM_IT = "If the score is right, confirm it from its page."
+_BOTH_CONFIRMED = "Both teams confirmed this match."
+
+
+def _rating_note(
+    match: Match, team: str | None, waits: Mapping[int, set[str]], *, mixed: bool
+) -> str:
+    """The recorded notice's line on rating ``match``, a player's report
+    (``_rating_waits``); empty for any other match.
+
+    One that still waits for a team says so, and asks ``team`` to confirm
+    it when it has not and still can: a disputed match cannot be
+    confirmed. One both teams confirmed has a line only in a ``mixed``
+    list, whose introduction says the other matches count without a
+    confirmation.
+    """
+    if match.pk not in waits:
+        return ""
+    missing = waits[match.pk]
+    if not missing:
+        return _BOTH_CONFIRMED if mixed else ""
+    if match.status == MatchStatus.CONFIRMED and team in missing:
+        return f"{_RATED_ONCE} {_CONFIRM_IT}"
+    return _RATED_ONCE
 
 
 def render_recorded_notice(
@@ -308,16 +321,18 @@ def render_recorded_notice(
 
     A match from a verified Organizer's Event (or an approved application
     acting for it) counts at once, without the players' confirmation, and
-    so does a direct match out of its application's trial (#557), a
-    player's report such an application confirmed (#558), and a
+    so does a direct match out of its application's trial (#557) and a
     trial match a moderator released (#371), so the players are
-    told and can dispute a wrong one (ADR 0041). A pending trial match
+    told and can dispute a wrong one (ADR 0041). They are told too of a
+    player's report that an organizer's or an application's exact
+    duplicate confirmed (#558), which OPEN rates only once a player on
+    each team confirms it. A pending trial match
     gets the confirmation request instead. No organizer stands behind a
     direct match, so for one the email claims none and offers no report
-    (``_is_direct``); it never names the app. A player's report that
-    still lacks a confirmation from a team is not rated yet
-    (``_rating_waits``), so it gets a line that says so, and the
-    introduction claims "without your confirmation" only for the others. Each
+    (``_is_direct``); it never names the app. The
+    introduction claims "without your confirmation" only for matches that
+    are not a player's report, and a report gets its own line
+    (``_rating_note``). Each
     Match is listed in the order given, as in the confirmation request:
     its OPEN Code, date, scores from the Player's side, and a link to it
     (``match_url``). The email names no player, location, submitter,
@@ -336,6 +351,7 @@ def render_recorded_notice(
     if len({match.pk for match in matches}) != len(matches):
         raise ValueError("A recorded match notice lists each match once.")
     waits = _rating_waits(matches)
+    mixed = 0 < len(waits) < len(matches)
     lines: list[dict[str, object]] = []
     for match in matches:
         team = (
@@ -352,7 +368,8 @@ def render_recorded_notice(
         line = _line_for(
             match, team, "A recorded match notice needs a match with games."
         )
-        lines.append({**vars(line), **_rating_wait(match, team, waits)})
+        note = _rating_note(match, team, waits, mixed=mixed)
+        lines.append({**vars(line), "rating_note": note})
     direct = [_is_direct(match) for match in matches]
     return render_email(
         RECORDED_NOTICE,
@@ -361,8 +378,8 @@ def render_recorded_notice(
             "matches": lines,
             "any_direct": any(direct),
             "all_direct": all(direct),
-            "any_rating_waits": bool(waits),
-            "all_rating_waits": len(waits) == len(matches),
+            "any_reports": bool(waits),
+            "mixed_reports": mixed,
         },
     )
 
@@ -490,8 +507,8 @@ def render_notice_digest(
     paragraph drawn from its notice's own email, then each match's OPEN
     Code, date, scores (the recipient's team first, or team A first for
     an Organizer member), the date a dispute or hold ends on its own, the
-    last day to dispute a void (#586), that a recorded report is not rated
-    yet (``_rating_waits``), and ``match_url``. It names no player, location, submitter, Event,
+    last day to dispute a void (#586), the line on rating a
+    recorded report (``_rating_note``), and ``match_url``. It names no player, location, submitter, Event,
     Club, or Organizer, and quotes no text another person wrote.
 
     Refuses, with fixed text: an inactive Account, no matches, an unknown
@@ -513,6 +530,7 @@ def render_notice_digest(
             if kind == "match_recorded"
             else {}
         )
+        mixed = 0 < len(waits) < len(sections.get(kind, ()))
         for line in sections.get(kind, ()):
             any_player |= line.team is not None
             any_organizer |= line.team is None
@@ -527,7 +545,9 @@ def render_notice_digest(
                     "url": match_url(line.match),
                     "ends_on": line.ends_on,
                     "as_organizer": line.team is None,
-                    **_rating_wait(line.match, line.team, waits),
+                    "rating_note": _rating_note(
+                        line.match, line.team, waits, mixed=mixed
+                    ),
                     **(
                         _void_context(account, line.match)
                         if kind == "match_voided"
@@ -545,8 +565,8 @@ def render_notice_digest(
                     # section asks, so none reads the audit log for it.
                     "any_direct": kind == "match_recorded"
                     and any(_is_direct(line.match) for line in sections[kind]),
-                    "any_rating_waits": bool(waits),
-                    "all_rating_waits": len(waits) == len(lines),
+                    "any_reports": bool(waits),
+                    "mixed_reports": mixed,
                 }
             )
     context = {

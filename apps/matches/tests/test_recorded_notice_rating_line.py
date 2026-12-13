@@ -3,7 +3,8 @@
 An organizer's or an app's exact duplicate confirms a player's report, but
 the match stays ``self_reported``, so the engine rates it only once a
 player on each team confirms it (ADR 0024). The notice says so for such a
-match, and claims "without your confirmation" only where it is true.
+match, and claims "without your confirmation" only for matches that are
+not a player's report.
 Made-up data only.
 """
 
@@ -33,6 +34,7 @@ pytestmark = [pytest.mark.django_db, pytest.mark.digest_waits]
 
 RATES = "OPEN rates this match once a player on each team confirms it."
 ASKS = "If the score is right, confirm it from its page."
+BOTH = "Both teams confirmed this match."
 WITHOUT = "without your confirmation"
 OTHERS = (
     "Unless a match below says otherwise, it counts toward ratings "
@@ -163,13 +165,13 @@ def test_a_mixed_list_speaks_for_each_match(
         assert OTHERS in text
         assert text.count(WITHOUT) == 1
         assert text.count(RATES) == 1
-    plain = _texts(players[1])[0]
-    card = plain[plain.index(f"Match {report.public_code}") :]
-    assert RATES in card[: card.index("http")]
+        # The line is inside the report's own entry or card.
+        entry = text[text.index(f"Match {report.public_code}") :]
+        assert RATES in entry[: entry.index("http")]
 
 
 @pytest.mark.parametrize("confirms", CONFIRMS)
-def test_a_report_both_teams_confirmed_has_no_line(
+def test_a_report_both_teams_confirmed_has_no_line_and_no_claim(
     confirms: str, app: PartnerApplication, players: list[Player]
 ) -> None:
     report = _report(players)
@@ -181,7 +183,50 @@ def test_a_report_both_teams_confirmed_has_no_line(
     for player in players:
         for text in _texts(player):
             assert RATES not in text
-            assert text.count(WITHOUT) == 1
+            assert BOTH not in text
+            assert WITHOUT not in text
+
+
+@pytest.mark.parametrize("in_digest", [False, True], ids=["recorded", "digest"])
+def test_in_a_mixed_list_it_says_both_teams_confirmed(
+    in_digest: bool, app: PartnerApplication, players: list[Player]
+) -> None:
+    """So "unless a match below says otherwise" stays true."""
+    report = _report(players)
+    _direct(app, players)
+    confirm_match(report, actor=players[1].account)
+    counts = _direct(app, players, 5)
+    disputed = None
+    if in_digest:
+        disputed = _direct(app, players, 3)
+        dispute_match(disputed, actor=players[0].account)
+
+    _send(report, counts, other=disputed)
+
+    for text in _texts(players[1]):
+        assert OTHERS in text
+        assert text.count(WITHOUT) == 1
+        assert RATES not in text
+        assert text.count(BOTH) == 1
+        entry = text[text.index(f"Match {report.public_code}") :]
+        assert BOTH in entry[: entry.index("http")]
+
+
+def test_a_list_of_reports_only_claims_nothing(
+    app: PartnerApplication, players: list[Player]
+) -> None:
+    """One both teams confirmed, and one that waits."""
+    done, waiting = _report(players), _report(players, 4)
+    _direct(app, players)
+    _direct(app, players, 4)
+    confirm_match(done, actor=players[1].account)
+
+    _send(done, waiting)
+
+    for text in _texts(players[1]):
+        assert WITHOUT not in text
+        assert BOTH not in text
+        assert text.count(RATES) == 1
 
 
 @pytest.mark.parametrize("confirms", CONFIRMS)
@@ -271,7 +316,7 @@ def test_the_confirmations_are_read_in_one_query(
 
     with django_assert_num_queries(1):
         assert _rating_waits([*reports, ordinary]) == {
-            report.pk: {"A"} for report in reports
+            report.pk: {"B"} for report in reports
         }
     with django_assert_num_queries(0):
         assert _rating_waits([ordinary]) == {}
