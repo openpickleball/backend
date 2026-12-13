@@ -83,7 +83,7 @@ The approval ends when a moderator withdraws it, or narrows your application's S
 
 If a moderator withdraws this approval, new matches with no Event get 403 `forbidden`, and corrections, voids, and vouches of the earlier ones get 404. You can still read them.
 
-If a moderator narrows your Scope Set, you lose more than this approval. The only narrower set today, `read_only`, holds no match scope. A token you already have then gets 403 `insufficient_scope` on every match request: reads, new matches (with or without an Event), corrections, and voids. Asking `/oauth/token/` for a new token with a match scope gets 400 `invalid_scope`.
+If a moderator narrows your Scope Set, you lose more than this approval. The only narrower set today, `read_only`, holds no match scope. A token you already have then gets 403 `insufficient_scope` on every match request: reads, new matches (with or without an Event), corrections, voids, and vouches. Asking `/oauth/token/` for a new token with a match scope gets 400 `invalid_scope`.
 
 If your application is suspended or revoked, its tokens stop working, so every request gets 401.
 
@@ -198,7 +198,7 @@ Your application is then trusted for new matches with no Event. Four things chan
 
 - A new match is recorded `confirmed`.
 - You can correct and void your matches with no Event.
-- Sending a match that is already in OPEN as a pending match the players reported themselves, with the same players, date, and scores, confirms their match. Send it on its own, not in a bulk request. The answer is 200 (see "Responses"). A report that was corrected after a dispute is not confirmed this way: it gets 409 `duplicate_match`.
+- Sending a match that is already in OPEN as a pending match the players reported themselves, with the same players, date, and scores, confirms their match. It enters ratings once a player on each team has confirmed it too, because it stays a match the players reported. Send it on its own, not in a bulk request. The answer is 200 (see "Responses"). A report that was corrected after a dispute is not confirmed this way: it gets 409 `duplicate_match`.
 - You can vouch for your matches that are held as possible duplicates.
 
 Some matches still need the players. These are recorded `pending`, and OPEN asks the players to confirm them:
