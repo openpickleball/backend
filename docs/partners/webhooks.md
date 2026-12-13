@@ -1,8 +1,13 @@
 # Webhook endpoints
 
-A webhook endpoint is an https URL on your server where you want to hear from OPEN (#84, ADR 0134).
+A webhook endpoint is an https URL on your server where OPEN tells you about a change (#84, ADR 0134). OPEN sends each event as a signed `POST` with a JSON body, and tries again for about a day if your server does not answer (#86, ADR 0136).
 
-**OPEN does not send events yet.** You can register endpoints, choose events, rotate secrets, and build your receiver from the formats below. Nothing arrives at your URL until a later release. Keep reading ratings and matches through the API until then.
+Your receiver needs to do four things:
+
+1. [Check the signature](#check-the-signature), and refuse anything that fails.
+2. Skip an event whose `webhook-id` you already handled. The same event can arrive twice.
+3. [Answer with a 2xx](#how-to-answer) within 5 seconds, and do slow work after that.
+4. Treat an event as a hint, not as your only source. Events can be lost if your server is down for long. Read the rating or match through the API when it matters.
 
 This page is the source for the partner docs page (#184).
 
@@ -47,7 +52,7 @@ The answer is a 201 with the endpoint and its signing `secret` (the values here 
 }
 ```
 
-The secret is in the [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks) format for a shared secret: `whsec_`, then 32 random bytes in standard base64, which can hold `+`, `/`, and `=`. How OPEN will sign events is not set yet. This page will say when it is.
+The secret is in the [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks) format for a shared secret: `whsec_`, then 32 random bytes in standard base64, which can hold `+`, `/`, and `=`. You use it to [check the signature](#check-the-signature) of each event.
 
 Store the secret at once. OPEN shows it only in this answer and never again. If you lose the answer, do not send the request again, since that registers a second endpoint. Find the endpoint in the list and rotate its secret.
 
@@ -65,7 +70,7 @@ An application may keep 5 endpoints by default. One that is turned off counts to
 - A host name must resolve in public DNS, and only to public addresses.
 - An IP address is accepted if it is public and written in its usual form, but a host name is recommended.
 
-Any other URL gets a 422 on `body.url` with code `webhook_url`. The answer never says which rule refused it. OPEN checks the URL when you register it and when you change it. It will check again each time it sends.
+Any other URL gets a 422 on `body.url` with code `webhook_url`. The answer never says which rule refused it. OPEN checks the URL when you register it and when you change it. It checks again each time it sends. If the name then leads to an address that is not public, OPEN sends nothing and does not try that event again.
 
 OPEN looks up a host name each time it checks a URL. So registering endpoints and changing their URLs has a lower limit of its own: 5 a minute and 50 a day for your application by default. Past it you get a 429 with code `throttled` and a `Retry-After` header. A URL refused as written, such as one with `http://`, does not count. Neither does an IP address, which needs no lookup.
 
@@ -73,14 +78,12 @@ OPEN looks up a host name each time it checks a URL. So registering endpoints an
 
 Name at least one, each once. OPEN stores and returns them in this order.
 
-| Event | What it will tell you |
+| Event | What it tells you |
 | --- | --- |
 | `rating.updated` | A linked player's singles or doubles rating changed. |
 | `match.confirmed` | A match you submitted was confirmed. |
 | `match.updated` | A match you submitted was corrected. |
 | `match.deleted` | A match you submitted was voided. |
-
-None of these is sent yet. The rules and formats here are what OPEN will send (ADR 0135).
 
 ### Which events you get
 
@@ -90,7 +93,7 @@ An event never tells you more than you can read through the API.
 - **`rating.updated`:** your application holds `ratings:read` and has a confirmed link to the player. The player linked your app through Log in with OPEN, or an Organizer that owns or granted your application confirmed the link. An Organizer's link counts as long as that Organizer still owns or grants your application, as in the rating reads. If another player links the same platform player ID to their own Account through Log in with OPEN, the Organizer's link for that ID no longer counts. OPEN must also share the player with partners, as in the rating reads. A player with no link to your app is never in your events. Players aged 13 to 17 are included, as in the rating reads.
 - **Match events:** your application holds `matches:read`, submitted the match, and can still read it. A link to one of its players gives you no match events. Neither does a match the players reported themselves that your submission confirmed (the 200 answer). It stays the players' match, and you cannot read it later.
 
-OPEN will check this again just before it sends. If a player removes your app or deletes their Account, or your application is suspended, the events that were waiting are dropped. If you can no longer read the match behind a waiting `rating.updated`, you still get the event, with `match` null, as long as your application still has a link to the player that counts. If your only link was confirmed by an Organizer that removed its grant, that link no longer counts, and the event is dropped.
+OPEN checks this again just before each try. If a player removes your app or deletes their Account, or your application is suspended, the events that were waiting are dropped. If you can no longer read the match behind a waiting `rating.updated`, you still get the event, with `match` null, as long as your application still has a link to the player that counts. If your only link was confirmed by an Organizer that removed its grant, that link no longer counts, and the event is dropped.
 
 Your own changes send events too. If you void a match through the API, you get its `match.deleted`.
 
@@ -106,7 +109,7 @@ Every event is a JSON object with the same five fields:
 | `created_at` | When the change happened, in UTC. Times have the format of the rest of the API: milliseconds and a `Z`. The fraction is left out when it is zero, so parse them as ISO 8601. |
 | `data` | The fields below, by `type`. |
 
-Events can arrive late, twice, or out of order. Compare `updated_at` with what you stored, or read the rating or match again through the API.
+Events can arrive late, twice, or out of order, since a failed one is sent again later. Compare `updated_at` with what you stored, or read the rating or match again through the API.
 
 ### `rating.updated`
 
@@ -190,9 +193,111 @@ No event tells you that a match is disputed, or that a hold on it began or ended
 
 A correction sends only `match.updated`, with no `match.deleted` and no `match.confirmed`. If the new match is `pending`, `match.confirmed` comes for it when it is confirmed. That is always so when you correct a disputed match that has no Event.
 
+## Check the signature
+
+Anyone can send a `POST` to your URL. The signature shows that a request came from OPEN and that nobody changed it. OPEN signs the [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks) way with a shared secret, so you can use one of its libraries instead of the code below.
+
+Each request has these headers:
+
+| Header | What it holds |
+| --- | --- |
+| `webhook-id` | The event's ID, the same as `id` in the body. It stays the same each time OPEN sends the event. |
+| `webhook-timestamp` | When OPEN sent this request, in whole seconds since 1970 (Unix time). Each try has its own. |
+| `webhook-signature` | One or more signatures with a space between them. Each is `v1,` and a base64 HMAC-SHA256. |
+| `content-type` | `application/json` |
+| `user-agent` | `OPEN-webhooks` |
+
+OPEN makes a signature from the ID, the timestamp, and the body, with a dot between them: `{webhook-id}.{webhook-timestamp}.{body}`. The key is the part of your secret after `whsec_`, decoded from base64.
+
+This Python code checks a request. `headers` must ignore the case of names, as it does in most web frameworks. `body` is the raw bytes you received. Do not parse the JSON and write it again first, since that can change the bytes.
+
+```python
+import base64
+import hashlib
+import hmac
+import json
+import time
+
+TOLERANCE_SECONDS = 5 * 60
+
+
+def verify(secret, headers, body):
+    """Return the event, or raise ValueError if it is not from OPEN."""
+    event_id = headers.get("webhook-id", "")
+    timestamp = headers.get("webhook-timestamp", "")
+    signatures = headers.get("webhook-signature", "")
+
+    # An old request someone recorded and sends again fails here.
+    if abs(time.time() - int(timestamp)) > TOLERANCE_SECONDS:
+        raise ValueError("The timestamp is too far from now.")
+
+    key = base64.b64decode(secret.removeprefix("whsec_"))
+    signed = f"{event_id}.{timestamp}.".encode() + body
+    digest = hmac.new(key, signed, hashlib.sha256).digest()
+    expected = "v1," + base64.b64encode(digest).decode()
+
+    # During a rotation there are two signatures. One match is enough.
+    # compare_digest takes the same time wherever the values differ.
+    if not any(
+        hmac.compare_digest(expected.encode(), given.encode())
+        for given in signatures.split(" ")
+    ):
+        raise ValueError("No signature matches.")
+    return json.loads(body)
+```
+
+Then skip what you already handled. Store the event's ID and your own change in one database transaction:
+
+```python
+def receive(secret, headers, body, database):
+    event = verify(secret, headers, body)
+    with database.transaction():
+        # A table with a unique event_id. False when the ID is there already.
+        if database.remember_event(event["id"]):
+            apply_event(event)
+```
+
+Keep the IDs for at least a week. The timestamp check stops an old request, and the ID check stops a new copy of one you handled. You need both.
+
+## How to answer
+
+Answer with any 2xx status as soon as you have stored the event. OPEN reads only the status and one header, `Retry-After`. It never reads the body.
+
+| Your answer | What OPEN does |
+| --- | --- |
+| Any 2xx | The event is done. |
+| Any 5xx, or 408, 425, or 429 | Sends it again later. |
+| No answer, a broken connection, a certificate that does not check out, or a name that does not resolve | Sends it again later. |
+| Any other 4xx | Gives up on this event. A 410 does not turn the endpoint off. |
+| A redirect (3xx) | Gives up on this event. OPEN never follows a redirect, so register the final URL. |
+
+OPEN waits 3 seconds to connect, 5 seconds for your server to say anything, and 15 seconds in all. Past that the try failed, and you may get the event again even if you handled it.
+
+If your receiver cannot check a signature because it may have the wrong secret, for example during a rotation, answer with a 500, not a 401. Then OPEN sends the event again when you have fixed it.
+
+### When OPEN sends an event again
+
+OPEN tries an event up to 8 times. After each failed try it waits longer: about 1, 3, 9, 27, 81, and 243 minutes, and then 12 hours, each with up to a quarter more at random. So the last try comes 18 to 23 hours after the first, or later if your endpoint was resting (below). Every try has the same `webhook-id` and the same body, with one exception: if you can no longer read the match behind a `rating.updated`, `match` becomes null.
+
+A `Retry-After` header with a 5xx, 408, 425, or 429 can make a wait longer, up to 12 hours. It can be a number of seconds or a date. It never makes a wait shorter.
+
+After a try that OPEN will repeat, your endpoint rests: nothing at all is sent to it for 1 minute. Each failure in a row doubles that, up to 30 minutes. `Retry-After` can make a rest longer too, up to an hour. Events that wait for a rest to end do not use up a try. Any answer that OPEN does not repeat starts the count again at 1 minute. A new URL ends a rest at once. Do not turn the endpoint off to end one: an event that comes due while it is off is dropped.
+
+An event that is 72 hours old is never sent. If your server was down for days, read the current ratings and matches through the API.
+
+OPEN does not turn off an endpoint that keeps failing, and does not email you about it.
+
+### Keep up
+
+OPEN starts no new request to an endpoint once its requests of the last minute took 30 seconds together. The rest of its events wait. So a receiver that takes 4 seconds per event gets about 8 a minute, and one that answers at once gets many more. Store the event, answer, and do the work after.
+
+Most events are sent within seconds of the change. They can take longer when OPEN is busy, such as while it recalculates every rating.
+
+Events from before OPEN started to send webhooks are not sent.
+
 ### How long OPEN keeps an event
 
-OPEN deletes an event about 30 days after the change. Deleting an endpoint deletes the events waiting for it.
+OPEN deletes an event, and its record of each try, about 30 days after the change. Deleting an endpoint deletes both at once. You cannot list past events or ask for one again.
 
 ## Change, turn off, or delete an endpoint
 
@@ -202,11 +307,11 @@ Set `active` to false to turn the endpoint off, and to true to turn it on again.
 
 A new URL keeps the signing secret. If the old receiver should not have it, rotate the secret too.
 
-A delete removes the endpoint with its URL, its secrets, and the events waiting for it. It cannot be undone.
+A delete removes the endpoint with its URL, its secrets, its events, and the record of each try to send them. It cannot be undone.
 
 ## Rotate the secret
 
-`rotate_webhook_secret` answers with the endpoint and a new `secret`, once. The old secret stays valid until `previous_secret_expires_at`, 24 hours later by default. Once OPEN sends events, each one during that time will be signed with both secrets, so you can switch without dropping any:
+`rotate_webhook_secret` answers with the endpoint and a new `secret`, once. The old secret stays valid until `previous_secret_expires_at`, 24 hours later by default. During that time each request has two signatures, one made with each secret, so you can switch without dropping an event:
 
 1. Rotate, and store the new secret.
 2. Deploy the new secret to your receiver before the old one ends.

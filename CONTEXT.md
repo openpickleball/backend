@@ -119,12 +119,16 @@ The time after each direct submission approval of a Partner Application during w
 _Avoid_: probation, partner trial, sandbox (that is the local partner sandbox).
 
 **Webhook Endpoint**:
-An https URL that a Partner Application registers to hear from OPEN, with the events it asks for and a signing secret (#84, ADR 0134). It belongs to that one application, which alone sees and changes it, up to a limit per application. The secret is shown once, when the endpoint is created or its secret is rotated; after a rotation the old secret stays valid for a short overlap. OPEN does not send events yet (#86). Backend: `webhooks.WebhookEndpoint`.
+An https URL that a Partner Application registers to hear from OPEN, with the events it asks for and a signing secret (#84, ADR 0134). It belongs to that one application, which alone sees and changes it, up to a limit per application. The secret is shown once, when the endpoint is created or its secret is rotated; after a rotation the old secret stays valid for a short overlap. After a failed try it rests for a while, and its events wait (#86, ADR 0136). Backend: `webhooks.WebhookEndpoint`.
 _Avoid_: hook, callback, subscription (that is a browser's push subscription).
 
 **Webhook Event**:
-One message for one Webhook Endpoint about a rating or match change, stored with the change and waiting to be sent (#85, ADR 0135). It holds no more than its Partner Application could read through the API. The endpoints of one application share its event ID. OPEN does not send any yet (#86). Backend: `webhooks.WebhookEvent`, its types `WebhookEventType`.
+One message for one Webhook Endpoint about a rating or match change, stored with the change and sent after it (#85, ADR 0135). It holds no more than its Partner Application could read through the API. The endpoints of one application share its event ID. It is pending until it is delivered, fails for good, or is too old to send. Backend: `webhooks.WebhookEvent`, its types `WebhookEventType`, its state `WebhookEventStatus`.
 _Avoid_: Event on its own (that is a competition), notification (that is the in-app list).
+
+**Webhook Delivery**:
+One try to send one Webhook Event to its Webhook Endpoint, with the time, the number of the try, and the status code or the kind of error (#86, ADR 0136). A failed one leads to another try with the same event ID, up to a limit. It holds no body, URL, or answer text. Backend: `webhooks.WebhookDelivery`.
+_Avoid_: attempt or retry on its own, webhook log.
 
 **Organizer Application Grant**:
 An Organizer's permission for one Partner Application to act for it: once the application is approved and while the Organizer is verified, the application may submit and confirm matches for the Organizer's Events, and correct or void the ones it submitted (ADR 0090), as an application the Organizer owns may. During the Organizer's trial, the matches it submits wait for the players or a moderator's Release, and it never confirms a trial match (ADR 0064). A platform that serves many Organizers holds one grant from each. It replaced the Club Application Grant (ADR 0021). Backend: `partners.OrganizerApplicationGrant`.

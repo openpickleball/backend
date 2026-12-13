@@ -1,6 +1,7 @@
 # 0065. One SSRF-safe client for outbound HTTP requests
 
 - Status: Proposed
+- Amended by: [ADR 0136](0136-signed-webhook-delivery.md) (#86: `request(read_body=False)` leaves the response body unread)
 - Date: 2026-11-28
 
 ## Context

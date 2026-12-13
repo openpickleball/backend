@@ -36,6 +36,8 @@ Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the work
 - Issues: each unhandled error, grouped, with its stack trace and the request's method and path (scrubbed, see `config/sentry.py`). The request ID is not sent to Sentry, so match an issue to log lines by its time and path.
 - Crons: one monitor per beat entry. A missed or failed monitor means the task was not sent (beat is down), never reached a worker, or failed. The `worker-heartbeat` monitor runs every 5 minutes. A stopped beat shows as a missed check-in within about 5 minutes. A stopped worker leaves the check-in in progress until the monitor's maximum runtime (30 minutes by default), so the Operations page's "late" (step 4, after 15 minutes) is the quicker sign for a worker.
 
+  The `send-due-webhook-events` monitor runs every minute, and its message expires after 55 seconds. While one long task (a rating replay, for example) holds the one worker, its runs are dropped and their check-ins time out. That is harmless if it ends with the long task: the next run finds the same events. If it goes on, treat it as a worker that stopped.
+
 ### 4. The staff Operations page
 
 At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, ADR 0066). It reads only, and shows:
@@ -114,6 +116,27 @@ A run that still shows "queued or running" after that keeps failing. Look in the
 ### Email budget warnings
 
 The web process or the worker, whichever queued the email, logs "Email budget: N of M daily sends used." once a day when the day's emails (counted per UTC day) reach `EMAIL_BUDGET_WARNING_PERCENT` of `EMAIL_DAILY_BUDGET`, and "Email budget reached" when they reach the budget (ADR 0127). Account and security emails still send. Once the digest share is used, "Email digests deferred: N accounts waiting" (from the worker) means match notice digests wait for the next UTC day; nothing is lost. If the provider plan allows more, add `EMAIL_DAILY_BUDGET` to the app-level `envs` of `.do/production.yaml` (`scope: RUN_TIME`), change its Production column in the README's settings table to `spec`, and release; otherwise wait for the next UTC day. "Could not reserve a digest send" means Valkey could not be read: digests wait until it is back.
+
+### A partner says webhook events do not arrive
+
+OPEN keeps each try to send an event for 30 days (ADR 0136), but no admin page shows them yet (#87). The worker logs one line per try: `Webhook event <row id> try <n>: <outcome> (<status code or kind of error>).` The outcome is `delivered`, `retry`, or `failed`. No line names the partner or its URL.
+
+For one endpoint, by the OPEN Code the partner gives, read its state and its latest tries in a Django shell (`manage.py shell`) on the app's console. This shows no URL, secret, or body:
+
+```python
+from apps.webhooks.models import WebhookEndpoint
+
+endpoint = WebhookEndpoint.objects.get(public_code="W-XXXX-XXXX")
+print(endpoint.disabled_at, endpoint.failures_in_a_row, endpoint.resting_until)
+for tried in endpoint.deliveries.order_by("-started_at")[:20]:
+    print(tried, tried.started_at, tried.duration_ms, tried.status_code, tried.error)
+```
+
+- No tries at all: the endpoint is off, did not ask for the event, or the application may not have it (`docs/partners/webhooks.md`, "Which events you get").
+- `timeout`, `connection`, `tls`, `dns`, or a 5xx: the partner's server. OPEN tries again for about a day and lets the endpoint rest meanwhile.
+- `refused`: the URL now leads to an address that is not public. The partner changes the URL or its DNS.
+- A 3xx or 4xx: the partner's server refused the event, and OPEN does not send it again.
+- `interrupted`: the worker was killed during the try. A few after a deploy are normal. Many mean the worker restarts again and again (step 2).
 
 ### Common causes
 

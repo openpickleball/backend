@@ -591,5 +591,6 @@ def test_the_document_lists_the_six_operations() -> None:
     for operation in found.values():
         assert operation["security"] == [{"PartnerAuth": ["webhooks:manage"]}]
         assert 429 in operation["responses"]
-    # Nothing is sent before #86.
-    assert "does not send events yet" in found["create_webhook_endpoint"]["description"]
+    assert "signed `POST`" in found["create_webhook_endpoint"]["description"]
+    for operation in found.values():
+        assert "send events yet" not in operation["description"]

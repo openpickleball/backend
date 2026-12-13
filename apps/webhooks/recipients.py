@@ -2,8 +2,8 @@
 
 The one place that decides who is told about a player or a match, and a
 security boundary (hard rule 8). ``apps.webhooks.outbox`` asks it before
-it writes an event, and ``apps.webhooks.tasks`` asks again before one is
-sent, so a link, a grant, or an approval that ended in between stops it.
+it writes an event, and ``outbox.recheck_event`` asks again before each try
+to send one, so a link, a grant, or an approval that ended in between stops it.
 
 An event never tells an application more than it could read for itself:
 

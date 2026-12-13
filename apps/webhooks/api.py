@@ -4,7 +4,7 @@
 Six partner operations, each with a ``webhooks:manage`` token
 (``PartnerAuth``) and the per application throttle, through
 ``apps.webhooks.services``: create, list, read, update, delete, and
-rotate the signing secret. OPEN does not send events yet.
+rotate the signing secret. ``apps.webhooks.delivery`` sends the events.
 
 An application reaches only its own endpoints. Another application's
 code, an unknown one, and a malformed one get the same 404, before any
@@ -132,8 +132,9 @@ def create_webhook_endpoint(
 ) -> Status[WebhookEndpointSecretOut]:
     """Register a URL for events.
 
-    OPEN does not send events yet: you can register now, and nothing
-    arrives until a later release.
+    OPEN sends each event as a signed `POST` with a JSON body. Check the
+    signature with the endpoint's `secret`, and answer with a 2xx. A
+    failed one is sent again for about a day, with the same event ID.
 
     The URL must be https on port 443, with no user name, password, or
     `#fragment`, and its name must resolve to public addresses only. Any
@@ -225,7 +226,7 @@ def delete_webhook_endpoint(request: HttpRequest, code: EndpointCode) -> Status[
     waiting for it.
 
     This cannot be undone. To turn an endpoint off and keep it, set
-    `active` to false instead. OPEN does not send events yet, on or off.
+    `active` to false instead: nothing is sent to it while it is off.
     Another application's endpoint and an unknown code get the same 404.
     """
     with _service_errors(request):
@@ -246,9 +247,8 @@ def rotate_webhook_secret(
 
     The answer holds the new `secret`, once: store it now. The old one
     stays valid until `previous_secret_expires_at` (24 hours by default).
-    Once OPEN sends events, each one during that time is signed with both,
-    so you can switch without dropping any. Rotating again during that
-    time ends the older secret at once: only the secret the latest
+    During that time each event is signed with both, so you can switch
+    without dropping any. Rotating again during that time ends the older secret at once: only the secret the latest
     rotation replaced is kept. Another application's endpoint and an
     unknown code get the same 404.
     """
