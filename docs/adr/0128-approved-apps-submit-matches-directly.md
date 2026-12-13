@@ -49,7 +49,7 @@ The project owner decided on 2026-12-08 to move trust for app submissions to the
 
 ### Out of its trial
 
-- Out of its trial, an app's direct match is created confirmed and counts when it is recorded, as an Organizer's match does out of its trial.
+- Out of its trial, an app's direct match is created confirmed and counts when it is recorded, as an Organizer's match does out of its trial. "What an app may settle" lists the exceptions to this and the next rule (#558).
 - Out of its trial, an app acts at the Organizer level for its own direct matches. An identical direct submission confirms a player's pending self-reported match (ADR 0013's duplicate path). The app may vouch on duplicate holds on its own direct matches (ADR 0034).
 - The app never resolves a dispute as confirmed.
 
@@ -63,21 +63,21 @@ Amended 2026-12-13 (#558). The first two rules are the project owner's decisions
 
 - **In its trial, an app changes nothing.** It does not correct, void, or settle a dispute on its trial matches, the rule of a trial Organizer (ADR 0064). A dispute on one ends by withdrawal or expiry. The same holds for every direct match of an app in a new trial, those of an earlier period included.
 - **A trial match keeps needing its players after the trial.** A correction of one stays pending until the players confirm it. The app may void one, but sending the same result again is pending too, not confirmed at once.
-- **What counts as the same result again.** A new direct match of the app, or a correction, repeats an earlier match of that app when it has the same players on the same date, in any teams and with any scores, or the same two teams and scores on a date at most 30 days away. It is then recorded pending, as a trial match. The earlier match is one that rests on its players: a trial match in any status, or a match that is disputed or was voided with a dispute still open. It is one the app sent, or a player's report the app's submission confirmed. Any status counts, because an app could otherwise send a near copy first and void the trial match afterward. A new `external_id`, a batch, or a repeated void does not change the answer.
+- **What counts as the same result again.** A new direct match of the app, or a correction, repeats an earlier match of that app when it has the same players on the same date, in any teams and with any scores, or the same two teams and scores on a date at most 30 days away. It is then recorded pending, as a trial match. The earlier match is one that rests on its players: a trial match in any status, a match that is disputed, or one that was voided after a player disputed it and did not withdraw, whoever voided it. It is one the app sent, or a player's report that any submission of the app confirmed, with or without an Event. Any status counts, because an app could otherwise send a near copy first and void the trial match afterward. A new `external_id`, a batch, or a repeated void does not change the answer.
 - **A match that changes a player, or both the date and the scores, is another match.** The app is trusted for new matches by then. The players are told and can dispute it. A wider rule would leave the ordinary matches of players who meet often pending.
-- **What the rule leaves out.** A near copy that was recorded before anyone disputed the first match stands. Its players were told of both and can dispute both. A disputed report the app never touched does not count either: a pending answer would tell the app about a dispute it has no part in.
+- **What the rule leaves out.** A near copy that was recorded before anyone disputed the first match stands. Its players were told of both and can dispute both. A disputed report the app never touched does not count either: a pending answer would tell the app about a dispute it has no part in. The same goes for a player's correction of a disputed report: an exact copy of it is refused, but a copy on another date is a new match.
 - **A moderator releases only what was recorded in the trial.** The bulk release refuses a repeat and a correction. They wait for the players because of a trial match or a dispute, and moderators do not settle disputes (ADR 0034). A match an app sends while it is in a trial can be released, like any match of that trial, also when it repeats an earlier one.
 - **An app ends a dispute by void or correction, with a reason** (ADR 0090). It never confirms a disputed match, so its correction of one is pending, even when the match had counted before the dispute. Otherwise a correction with the same scores would confirm it.
 - **Confirming a player's report.** Only a single submission, for a pending self-reported match. Not when the submission repeats a match that rests on its players, and not when the report replaced a disputed one, since that would settle the dispute. The players get ADR 0041's notice, which claims no organizer. The report stays confirmed if the app is revoked later, like any match that counted.
 - **Vouching.** An app vouches for its own direct match that is not a trial match, through one partner operation. One vouch is enough for that match's side, and its players' vouches still count. A trial match's hold stays with its players, also after the trial. The operation does not cover Event matches.
 - **Players do not correct a direct match.** They dispute it.
-- **When a hold ends.** With a confirmed earlier match, at the hold period (ADR 0034). Behind an earlier match that is still pending, when that match is vouched for, voided, or expires. So that time is known only where `MATCH_CONFIRMATION_EXPIRY_DAYS` is set.
+- **When a hold ends.** When both matches are vouched for, or either is voided. After the hold period the newer match is voided if the earlier one is confirmed (ADR 0034). While the earlier one is pending, the hold period voids nothing. The hold then waits until that match is confirmed, voided, or expires, and pending matches expire only where `MATCH_CONFIRMATION_EXPIRY_DAYS` is set (#646).
 - Each rule is checked again under the application row's share lock.
 
 ### Suspension and revocation
 
 - Suspending an app stops new submissions.
-- Revoking an app voids its direct matches still pending in its trial. Matches that already counted stay. Moderators can still use the bulk void (ADR 0032, ADR 0125, #559).
+- Revoking an app voids its trial matches still waiting for confirmation, later repeats and corrections included. Matches that already counted stay. Moderators can still use the bulk void (ADR 0032, ADR 0125, #559).
 
 Amended 2026-12-13 (#559), how the voids work:
 
