@@ -44,6 +44,10 @@
 # ID names in a submission. Identity linking (hard rule 8).
 /apps/platform_links/ @openpickleball/maintainers
 
+# Webhook endpoints (#84): signing secrets, and URLs a partner gives that
+# OPEN will send events to.
+/apps/webhooks/ @openpickleball/maintainers
+
 # The match ledger, append-only (hard rule 3).
 /apps/matches/ @openpickleball/maintainers
 

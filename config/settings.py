@@ -968,6 +968,8 @@ INSTALLED_APPS = [
     # The SSRF-safe client for requests to URLs partners and organizers
     # give (#120, ADR 0065). No models.
     "apps.outbound_http",
+    # Partner webhook endpoints (#84, ADR 0134). Nothing is sent yet.
+    "apps.webhooks",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
     # The partner sandbox's sandbox_setup and sandbox_check commands and

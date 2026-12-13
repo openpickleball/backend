@@ -67,6 +67,7 @@ def test_rotation_moves_every_value_to_the_newest_key() -> None:
         "players.SignupHold: 0 rows re-encrypted.",
         "exports.DataExport: 0 rows re-encrypted.",
         "notifications.PushSubscription: 0 rows re-encrypted.",
+        "webhooks.WebhookEndpoint: 0 rows re-encrypted.",
         "mfa.Authenticator: 2 rows re-encrypted.",
     ]
     for token in _raw_tokens():
@@ -121,6 +122,28 @@ def test_rotation_moves_push_subscriptions_to_the_newest_key() -> None:
         assert PushSubscription.objects.get().endpoint == endpoint
 
 
+def test_rotation_moves_webhook_endpoints_to_the_newest_key() -> None:
+    from apps.webhooks.models import WebhookEndpoint
+    from apps.webhooks.tests.factories import URL, WebhookEndpointFactory
+
+    old, new = _key(), _key()
+    with override_settings(FIELD_ENCRYPTION_KEYS=[old]):
+        endpoint = WebhookEndpointFactory.create()
+
+    out = StringIO()
+    with override_settings(FIELD_ENCRYPTION_KEYS=[new, old]):
+        call_command("reencrypt_fields", stdout=out)
+
+    assert "webhooks.WebhookEndpoint: 1 rows re-encrypted." in (
+        out.getvalue().splitlines()
+    )
+    with override_settings(FIELD_ENCRYPTION_KEYS=[new]):
+        stored = WebhookEndpoint.objects.get()
+        assert (stored.url, stored.secret) == (URL, endpoint.secret)
+        # No previous secret stays no previous secret.
+        assert stored.previous_secret is None
+
+
 def test_output_holds_counts_only() -> None:
     PlayerFactory.create(**NAMES)
     out = StringIO()
@@ -134,6 +157,7 @@ def test_output_holds_counts_only() -> None:
         "players.SignupHold: 0 rows re-encrypted.",
         "exports.DataExport: 0 rows re-encrypted.",
         "notifications.PushSubscription: 0 rows re-encrypted.",
+        "webhooks.WebhookEndpoint: 0 rows re-encrypted.",
         "mfa.Authenticator: 0 rows re-encrypted.",
     ]
 
