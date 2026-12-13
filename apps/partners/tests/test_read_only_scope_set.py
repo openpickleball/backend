@@ -139,6 +139,7 @@ def test_the_walk_covers_the_match_writes() -> None:
         "submit_partner_match",
         "update_partner_match",
         "void_partner_match",
+        "vouch_for_partner_match",
         "create_match",
         "confirm_match",
         "create_results_file",

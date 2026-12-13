@@ -36,7 +36,12 @@ from apps.matches.tests.factories import (
     direct_application,
     end_direct_trial_for_test,
 )
-from apps.matches.workflow import confirm_match, dispute_match, edit_match
+from apps.matches.workflow import (
+    MatchStateError,
+    confirm_match,
+    dispute_match,
+    edit_match,
+)
 from apps.partners.models import PartnerApplication
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
@@ -178,11 +183,9 @@ def test_no_exact_duplicate_confirms_a_trial_match(
     assert Match.objects.count() == 1
 
 
-@pytest.mark.parametrize("ended", [False, True], ids=["in_trial", "trial_ended"])
 @pytest.mark.parametrize("confirmed", [False, True])
 def test_a_correction_of_a_trial_match_is_a_pending_trial_match(
     confirmed: bool,
-    ended: bool,
     in_trial: PartnerApplication,
     players: list[Player],
     signals: SignalLog,
@@ -190,8 +193,7 @@ def test_a_correction_of_a_trial_match_is_a_pending_trial_match(
     match = _record(in_trial, players)
     if confirmed:
         _player_confirms(match, players[0], players[2])
-    if ended:
-        end_direct_trial_for_test(in_trial)
+    end_direct_trial_for_test(in_trial)
     signals.confirmed.clear()
 
     corrected = _correct(match, in_trial, players)
@@ -205,7 +207,7 @@ def test_a_correction_of_a_trial_match_is_a_pending_trial_match(
     assert _status(corrected) == MatchStatus.PENDING
 
 
-def test_a_correction_made_in_a_new_trial_is_a_pending_trial_match(
+def test_no_correction_is_made_in_a_new_trial(
     trusted: PartnerApplication, players: list[Player]
 ) -> None:
     match = _record(trusted, players)
@@ -214,10 +216,11 @@ def test_a_correction_made_in_a_new_trial_is_a_pending_trial_match(
     trusted.direct_approved_at = timezone.now()
     trusted.save(update_fields=["direct_trial_ended_at", "direct_approved_at"])
 
-    corrected = _correct(match, trusted, players)
+    with pytest.raises(MatchStateError):
+        _correct(match, trusted, players)
 
-    assert corrected.application_trial is True
-    assert corrected.status == MatchStatus.PENDING
+    assert _status(match) == MatchStatus.CONFIRMED
+    assert Match.objects.count() == 1
 
 
 # Out of the trial.
@@ -265,13 +268,15 @@ def test_a_near_duplicate_out_of_the_trial_is_confirmed_and_held(
     assert not match.is_counted()
 
 
-def test_out_of_the_trial_it_never_confirms_a_players_pending_match(
+def test_out_of_the_trial_it_confirms_a_players_pending_match(
     trusted: PartnerApplication, pending: Match, players: list[Player]
 ) -> None:
-    with pytest.raises(DuplicateMatchError):
-        _record(trusted, players)
+    """The project owner's decision on #558; its limits are in
+    ``test_direct_after_trial.py``."""
+    recorded = _record(trusted, players)
 
-    assert _status(pending) == MatchStatus.PENDING
+    assert recorded == pending
+    assert _status(pending) == MatchStatus.CONFIRMED
 
 
 def test_its_exact_duplicate_is_refused(

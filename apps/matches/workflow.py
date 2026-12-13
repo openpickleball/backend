@@ -24,13 +24,17 @@ States and transitions:
   (``settles_dispute``: a member whose Player is not in the match's
   correction chain, or the approved application that submitted the match
   and still acts for that Organizer, ADR 0034) resolves a disputed match
-  as confirmed or voided, with a required reason.
+  as confirmed or voided, with a required reason. The application that
+  submitted a direct match resolves it as voided only, out of its trial
+  (``settles_direct_dispute``, #558).
 - ``edit_match``: an actor ``can_change_match`` allows voids a match and
   creates its correction (``corrects`` links it to the old one) in one
   transaction, through the creation core ``record_match`` uses:
   validation, model rules, locks, duplicate checks, and flags. Only the
   Event's verified Organizer settling the dispute, with a required
-  reason, edits a disputed match with an Event. On the player path
+  reason, edits a disputed match with an Event. An application corrects
+  none of its direct matches in its trial, and out of it also a disputed
+  one, with a reason (#558). On the player path
   (``as_player=True``, #267) a participant corrects a pending or disputed
   self-reported match (no Event, no Club) with the same teams; the
   correction is always pending, with the corrector's confirmation, and
@@ -42,7 +46,8 @@ States and transitions:
 - ``void_match`` (#33): an actor ``can_void_match`` allows (the approved
   application that submitted the match while the Event's verified
   Organizer owns or granted it, or a member of that Organizer whose
-  Player is not in the match's correction chain) voids a pending or
+  Player is not in the match's correction chain, or the application that
+  submitted a direct match, out of its trial, #558) voids a pending or
   confirmed match, with no reason. A disputed match goes through
   ``resolve_dispute`` with outcome voided, under its rules. The partner
   DELETE calls it. On the Organizer's route (``as_organizer=True``, #566)
@@ -75,7 +80,8 @@ States and transitions:
 - ``vouch_for_match``: an actor says a match held by a possible duplicate
   flag is not a duplicate (ADR 0034, #270), at the match's own level
   (``vouch_level``): an Event match by its Event's verified Organizer, a
-  self-reported match by one player of each team. Each vouch is a
+  self-reported match by one player of each team, and a direct match by
+  one player of each team or its own application (#558). Each vouch is a
   ``MatchVouch`` row with a ``match.vouch`` Audit Event. A flag whose two
   matches are both vouched for is resolved as approved. It changes no
   Match: a resolved flag stops holding its matches from counting.
@@ -103,7 +109,9 @@ States and transitions:
   Event (``after.rule = "trial_release"``) and one ``match.bulk_release``
   Audit Event for the run. A moderator who played in a match, who is a
   member of its Organizer or of its application's owning Organizer, or
-  who owns the application never releases it.
+  who owns the application never releases it. An application's trial
+  match recorded after its trial (a correction, or a repeat of a result
+  that rests on its players, #558) is never released: its players decide.
 
 Moderators do not review single matches (#273, ADR 0034): they never
 confirm, resolve, edit, or void one match, and no flag is resolved by a
@@ -165,6 +173,7 @@ from django.db.models import (
     CharField,
     DateTimeField,
     Exists,
+    ExpressionWrapper,
     OuterRef,
     Q,
     QuerySet,
@@ -221,6 +230,8 @@ from apps.matches.permissions import (
     can_create_match,
     can_void_match,
     corrects_as_player,
+    direct_app_vouch_q,
+    in_direct_trial,
     is_moderator,
     manages_event_matches,
     moderates,
@@ -228,12 +239,14 @@ from apps.matches.permissions import (
     organizer_void_events,
     organizer_voided_at,
     participant_player,
+    settles_direct_dispute,
     settles_dispute,
     settles_void_dispute,
     void_disputable_until,
     vouch_level,
 )
 from apps.matches.services import (
+    REPEAT_RULE,
     MatchDraft,
     advisory_lock,
     audit_actor,
@@ -252,6 +265,7 @@ from apps.matches.services import (
     lock_draft,
     near_duplicates,
     refuse_inactive_players,
+    repeats_unsettled,
     share_lock_event,
     stored_lineup_lock_key,
     try_advisory_lock,
@@ -776,14 +790,17 @@ def resolve_dispute(
     Only for the match's Event's verified Organizer (``settles_dispute``:
     a member whose Player is not in the match's correction chain, or the
     approved application that submitted the match and still acts for that
-    Organizer, ADR 0034); anyone else, a moderator included, gets
+    Organizer, ADR 0034), or, as voided only, the application that
+    submitted a direct match, out of its trial
+    (``settles_direct_dispute``, #558); anyone else, a moderator included, gets
     ``MatchActionDenied``. ``reason`` is required (``ReasonRequired``). Records one
     ``dispute.outcome`` Audit Event. A confirmed outcome sends
     ``match_confirmed``; a voided one sends ``release`` for each match it
     no longer holds. The rule is checked again under the locks, in
     ``edit_match``'s order, so a change of authority that commits before
-    the row lock refuses it with ``MatchActionDenied``. Call it in its
-    own transaction.
+    the row lock refuses it with ``MatchActionDenied``. For a direct match
+    the application's row is held there (``_hold_direct_change``), and a
+    new trial gets ``MatchStateError``. Call it in its own transaction.
 
     With ``as_organizer=True`` (``void_match``'s Organizer path, #566)
     ``permissions.manages_event_matches`` must also hold, first and again
@@ -792,7 +809,15 @@ def resolve_dispute(
     is active (#566); a partner application's sends none.
     """
     _saved(match)
-    if not settles_dispute(actor, match) or (
+
+    def settles(target: Match) -> bool:
+        # The app's own direct match: it takes its result back, and never
+        # confirms one a player disputed (#558).
+        return settles_dispute(actor, target) or (
+            outcome == MatchStatus.VOIDED and settles_direct_dispute(actor, target)
+        )
+
+    if not settles(match) or (
         as_organizer and not manages_event_matches(actor, match=match)
     ):
         raise MatchActionDenied
@@ -818,9 +843,11 @@ def resolve_dispute(
         locked = _lock(match)
         try:
             hold_organizer_trial(event_id)
+            if event_id is None and locked.submitted_by_application_id is not None:
+                _hold_direct_change(locked)
         except MatchPermissionDenied:
             raise MatchActionDenied from None
-        if not settles_dispute(actor, locked) or (
+        if not settles(locked) or (
             as_organizer and not manages_event_matches(actor, match=locked)
         ):
             raise MatchActionDenied
@@ -850,8 +877,8 @@ _REASON_REFUSED = "Only an organizer settling a dispute may give a reason."
 
 
 class ReasonRefused(ValueError):
-    """An actor not acting as the Organizer settling a dispute gave a
-    reason. Fixed text."""
+    """An actor that is not settling a dispute, as the Organizer or as a
+    direct match's application (#558), gave a reason. Fixed text."""
 
     def __init__(self) -> None:
         super().__init__(_REASON_REFUSED)
@@ -862,7 +889,8 @@ def _check_reason(settles: bool, reason: str) -> None:
 
     Audit Events are append-only, so free text that could hold a name is
     stored only from the Event's verified Organizer settling a dispute
-    (ADR 0034, ``settles``), from a member of it correcting or voiding
+    (ADR 0034, ``settles``), from a direct match's application settling one
+    (#558, also passed as ``settles``), from a member of it correcting or voiding
     its Event's match with ``as_organizer=True`` (#566, also passed as
     ``settles``), and from a moderator's bulk void.
     """
@@ -908,6 +936,26 @@ def _void(
     _send_count_changes(linked)
 
 
+def _in_direct_trial(actor: Actor) -> bool:
+    """True when ``actor`` is an application in its direct submission trial
+    (#558): it then changes none of its direct matches."""
+    return isinstance(actor, get_application_model()) and in_direct_trial(actor)
+
+
+def _hold_direct_change(locked: Match) -> None:
+    """Hold the submitting app's row and check that it may change ``locked``,
+    its direct match (ADR 0128).
+
+    Last in the lock order (``hold_direct_authority``). A suspension or
+    withdrawal that committed meanwhile raises ``MatchPermissionDenied``,
+    and an app in its trial ``MatchStateError`` (#558).
+    """
+    application = locked.submitted_by_application
+    assert application is not None
+    if hold_direct_authority(application):
+        raise MatchStateError
+
+
 def void_match(
     match: Match, *, actor: Actor, reason: str = "", as_organizer: bool = False
 ) -> Match:
@@ -916,13 +964,18 @@ def void_match(
     For an actor ``can_void_match`` allows: the approved application that
     submitted the match while the Event's verified Organizer owns or
     granted it, or a member of that Organizer whose Player is not in the
-    match's correction chain. Anyone else, a moderator included, gets
-    ``MatchActionDenied`` before anything about the match is read.
+    match's correction chain. The application that submitted a direct
+    match voids it while it has direct authority (ADR 0128). Anyone else,
+    a moderator included, gets
+    ``MatchActionDenied`` before anything about the match is read. An
+    application in its trial voids none of its direct matches, whatever
+    their status: ``MatchStateError``, before the reason rule (#558).
 
     A disputed match is settled through ``resolve_dispute`` with outcome
-    voided (ADR 0034): ``settles_dispute`` and a required reason
+    voided (ADR 0034): ``settles_dispute``, or ``settles_direct_dispute``
+    for a direct match's application (#558), and a required reason
     (``ReasonRequired``), one ``dispute.outcome`` Audit Event. An actor
-    ``settles_dispute`` refuses there (an Organizer in its trial, a trial
+    both refuse there (an Organizer in its trial, a trial
     match) gets ``MatchStateError``: the dispute ends by withdrawal or
     expiry.
 
@@ -936,7 +989,8 @@ def void_match(
 
     Lock order, as ``edit_match``: the acting Account, the Event row's
     share lock, the lineup advisory lock, the match row, then the
-    Organizer row's share lock (``hold_organizer_trial``), under which
+    Organizer row's share lock (``hold_organizer_trial``), or a direct
+    match's application row (``_hold_direct_change``), under which
     the rule is checked again, so an unverify, a grant removal, or a
     membership change that committed meanwhile refuses the void with
     ``MatchActionDenied``. Call it in its own transaction.
@@ -968,10 +1022,22 @@ def void_match(
             raise MatchActionDenied
     elif not can_void_match(actor, match):
         raise MatchActionDenied
-    status = Match.objects.filter(pk=match.pk).values_list("status", flat=True).get()
+    stored = (
+        Match.objects.filter(pk=match.pk)
+        .values("status", "event_id", "submitted_by_application_id")
+        .get()
+    )
+    status = stored["status"]
+    event_id: int | None = stored["event_id"]
+    # A direct match (ADR 0128, #555): no Event, an application submitter.
+    direct = event_id is None and stored["submitted_by_application_id"] is not None
     if status == MatchStatus.VOIDED:
         # A voided match never changes: its 409 comes before the reason
         # rule (checked again under the lock).
+        raise MatchStateError
+    if direct and _in_direct_trial(actor):
+        # In its trial an app changes none of its direct matches, whatever
+        # the status, before the reason rule (#558; again under the lock).
         raise MatchStateError
     if as_organizer and not reason.strip():
         raise ReasonRequired
@@ -985,7 +1051,7 @@ def void_match(
             # member who plays, as under the lock (#596). A trial is not
             # DENIED, so it stays the state error below.
             raise MatchActionDenied
-        if not settles_dispute(actor, match):
+        if not (settles_dispute(actor, match) or settles_direct_dispute(actor, match)):
             raise MatchStateError
         if not reason.strip():
             raise ReasonRequired
@@ -998,16 +1064,6 @@ def void_match(
             as_organizer=as_organizer,
         )
     _check_reason(as_organizer, reason)
-    stored_links = (
-        Match.objects.filter(pk=match.pk)
-        .values("event_id", "submitted_by_application_id")
-        .get()
-    )
-    event_id: int | None = stored_links["event_id"]
-    # A direct match (ADR 0128, #555): no Event, an application submitter.
-    direct = (
-        event_id is None and stored_links["submitted_by_application_id"] is not None
-    )
     with transaction.atomic():
         try:
             hold_submitting_account(actor)
@@ -1019,12 +1075,7 @@ def void_match(
         try:
             trial = hold_organizer_trial(event_id)
             if direct:
-                # The submitting app's direct authority under its row's
-                # share lock, so a suspension or withdrawal that committed
-                # meanwhile refuses the void (ADR 0128, #555).
-                application = locked.submitted_by_application
-                assert application is not None
-                hold_direct_authority(application)
+                _hold_direct_change(locked)
         except MatchPermissionDenied:
             raise MatchActionDenied from None
         if as_organizer:
@@ -1256,7 +1307,11 @@ def edit_match(
     moderator included, gets ``MatchActionDenied``. Off the player path,
     only the Event's verified Organizer settling the dispute
     (``settles_dispute`` with the new players, ADR 0034) edits a disputed
-    match; anyone else gets ``MatchStateError``, as for a voided match.
+    match, or the application that submitted a direct match, out of its
+    trial (``settles_direct_dispute``, #558); anyone else gets
+    ``MatchStateError``, as for a voided match. So does an application in
+    its trial for any of its direct matches, before the reason rule and
+    validation (#558).
     On the player path (``as_player=True``, below) a participant also
     edits a disputed self-reported match.
     For a match with an Event, the write transaction first share-locks the
@@ -1272,10 +1327,11 @@ def edit_match(
     and links to it through ``corrects``. Off the player path it keeps the
     old match's submitter (ADR 0013) and is confirmed when the old one was
     confirmed or disputed, else pending. A correction of a trial match, or
-    one made while the Event's Organizer, or a direct match's application
-    (#557, ADR 0128), is in its trial (read under its row's share lock),
-    is a trial match and always pending (#371, ADR 0064), even of a
-    confirmed match. On the player path its submitter
+    one made while the Event's Organizer is in its trial (read under its
+    row's share lock), is a trial match and always pending (#371, ADR
+    0064), even of a confirmed match. So is an application's correction of
+    a disputed direct match, and one into a result that rests on its
+    players (``repeats_unsettled``, #558). On the player path its submitter
     is the corrector's Account (the maintainer's decision on #267), and it
     is always pending, with the corrector's ``confirm`` row. It goes
     through validation, the model rules, and the duplicate checks
@@ -1299,8 +1355,9 @@ def edit_match(
     correction's status (``correction_status``). Without ``as_player`` a
     participant gets ``MatchActionDenied``, as before.
 
-    Only the settling Organizer may give a ``reason``; anyone else giving
-    one gets ``ReasonRefused``. The settling Organizer
+    Only the settling Organizer, or the application settling its direct
+    match's dispute, may give a ``reason``; anyone else giving
+    one gets ``ReasonRefused``. Who settles
     must give one (``ReasonRequired``), and a match that is no longer disputed
     under the lock refuses it (``MatchStateError``).
 
@@ -1401,13 +1458,14 @@ def edit_match(
     if (
         direct_application is not None
         and not player_path
-        and stored.status == MatchStatus.DISPUTED
+        and in_direct_trial(direct_application)
     ):
-        # A direct match has no Organizer level, so nobody settles its
-        # dispute by an edit (#555; #558 decides the app's part): its
-        # 409 comes before validation, as for a voided match.
+        # In its trial an app changes none of its direct matches, whatever
+        # the status (#558). Its 409 comes before the reason rule and
+        # validation, as for a voided match (again under the lock).
         raise MatchStateError
-    # The Event's verified Organizer settling a dispute (ADR 0034) gives a
+    # The Event's verified Organizer settling a dispute (ADR 0034), or the
+    # app correcting its own disputed direct match (#558), gives a
     # reason. The status read here only decides whether a reason may be
     # given; it is checked again under the lock.
     # The Organizer's own correction (#566) takes a reason whatever the
@@ -1415,7 +1473,10 @@ def edit_match(
     settles = as_organizer or (
         not player_path
         and stored.status == MatchStatus.DISPUTED
-        and settles_dispute(actor, match, new_player_ids=new_player_ids)
+        and (
+            settles_dispute(actor, match, new_player_ids=new_player_ids)
+            or settles_direct_dispute(actor, match)
+        )
     )
     _check_reason(settles, reason)
     if settles and not reason.strip():
@@ -1477,12 +1538,19 @@ def edit_match(
             trial = hold_organizer_trial(stored.event_id) or stored.organizer_trial
             application_trial = stored.application_trial
             if direct_application is not None and not player_path:
-                # The app's direct authority and its trial (#557) again under
-                # its row's share lock, in the trial's slot (ADR 0128, #555):
-                # a suspension or withdrawal that committed meanwhile refuses
-                # the edit, and a trial end is seen.
+                # The app's direct authority and its trial again under its
+                # row's share lock, in the trial's slot (ADR 0128, #555,
+                # #558): a suspension or withdrawal that committed meanwhile
+                # refuses the edit, and so does a trial.
+                _hold_direct_change(locked)
+                # The correction of a disputed match waits for its players,
+                # also when the match had counted: sending the same scores
+                # again must not settle what a player disputed (#558). So
+                # does a correction into a result that rests on its players.
                 application_trial = (
-                    hold_direct_authority(direct_application) or application_trial
+                    application_trial
+                    or locked.status == MatchStatus.DISPUTED
+                    or repeats_unsettled(draft, direct_application)
                 )
         except MatchPermissionDenied:
             raise MatchActionDenied from None
@@ -1932,7 +2000,9 @@ def _flag_vouched(flag: MatchFlag, match_pk: int) -> bool:
     by any vouch row (only its Organizer's actors write one), a
     self-reported match, a trial match (#371), and a direct match, with
     or without a Club (ADR 0128, #555), by vouches from Accounts whose
-    Players play on each team, and a legacy club-only match never.
+    Players play on each team, and a legacy club-only match never. The
+    vouch of the app that submitted a direct match is enough on its own
+    (``direct_app_vouch_q``, #558).
     """
     links = (
         Match.objects.filter(pk=match_pk)
@@ -1950,6 +2020,8 @@ def _flag_vouched(flag: MatchFlag, match_pk: int) -> bool:
         # A legacy club-only match: no level. A trial match with a Club
         # is vouched for by its players below.
         return False
+    if vouches.filter(direct_app_vouch_q()).exists():
+        return True
     teams = set(
         MatchParticipant.objects.filter(
             match_id=match_pk,
@@ -1966,8 +2038,12 @@ def vouch_for_match(match: Match, *, actor: Actor) -> Match:
 
     For an actor ``vouch_level`` allows: an Event match is vouched for by
     its Event's verified Organizer (``settles_dispute``), a self-reported
-    match and a trial match (#371) by its players. Anyone else gets ``MatchActionDenied`` first.
-    Under the match's lineup and row locks, a voided match, and a match
+    match and a trial match (#371) by its players, and a direct match by
+    its players (#555) or by the application that submitted it, out of its
+    trial (#558). Anyone else gets ``MatchActionDenied`` first.
+    Under the match's lineup and row locks, a direct match's application is
+    checked again (``_hold_direct_change``: ``MatchActionDenied`` once its
+    authority ended, ``MatchStateError`` in a trial). A voided match, and a match
     that no open possible duplicate flag holds (one whose other match is
     not voided), raise ``MatchStateError``.
 
@@ -1998,6 +2074,13 @@ def vouch_for_match(match: Match, *, actor: Actor) -> Match:
         # Flags link only matches with the same lineup and date, so the
         # match's lineup lock covers the other match of every flag.
         locked = _lock(match)
+        if "application" in voucher and locked.event_id is None:
+            # Before the flag rows, in the order every direct change takes
+            # its locks (#558).
+            try:
+                _hold_direct_change(locked)
+            except MatchPermissionDenied:
+                raise MatchActionDenied from None
         if locked.status == MatchStatus.VOIDED:
             raise MatchStateError
         flags = list(_open_holds_of(locked).select_for_update(of=("self",)))
@@ -2053,7 +2136,8 @@ def matches_vouched_at_own_level(
 
     For an Event match, any vouch on the flag for it (only its Organizer's
     actors write one). For a self-reported match, a trial match (#371), or
-    a direct match (#555), a vouch from a player on ``account``'s own team.
+    a direct match (#555), a vouch from a player on ``account``'s own team,
+    or the vouch of the app that submitted a direct match (#558).
     A match that no open flag holds is never in the set. The number of
     queries does not depend on the number of matches (#621), and no match
     runs none.
@@ -2090,13 +2174,22 @@ def matches_vouched_at_own_level(
     ).values_list("match_id", "player__account_id", "team"):
         teams.setdefault(match_pk, {})[account_pk] = team
     vouched: dict[int, set[int]] = {}
-    for flag_pk, match_pk, voucher_pk in MatchVouch.objects.filter(
-        flag__in=set().union(*holds.values()), match__in=holds
-    ).values_list("flag_id", "match_id", "account_id"):
-        if match_pk not in organizer_level:
+    for flag_pk, match_pk, voucher_pk, by_app in (
+        MatchVouch.objects.filter(
+            flag__in=set().union(*holds.values()), match__in=holds
+        )
+        .annotate(
+            by_app=ExpressionWrapper(
+                direct_app_vouch_q(), output_field=BooleanField(null=True)
+            )
+        )
+        .values_list("flag_id", "match_id", "account_id", "by_app")
+    ):
+        if match_pk not in organizer_level and not by_app:
             team_of = teams.get(match_pk, {})
             own_team = team_of.get(account.pk)
-            # An application's vouch has no Account, so it is on no team.
+            # Any other application's vouch has no Account, so it is on
+            # no team.
             if own_team is None or team_of.get(voucher_pk) != own_team:
                 continue
         vouched.setdefault(match_pk, set()).add(flag_pk)
@@ -2363,8 +2456,9 @@ def _unvouched_by_team(player: Player | int) -> QuerySet[Match]:
     The SQL form of ``not vouched_at_own_level(match, player.account)``
     for a match at the player level: a self-reported match (no Event, no
     Club), a trial match (#371), or a direct match (#555), not voided,
-    with at least one open possible duplicate flag holding it on which no Account whose Player
-    is on ``player``'s team of that match has vouched for it. A legacy
+    with at least one open possible duplicate flag holding it on which no
+    Account whose Player is on ``player``'s team of that match, and no app
+    for its own direct match (#558), has vouched for it. A legacy
     club-only match and any other Event match have no player level
     (``vouch_level``), so they are never listed.
     """
@@ -2381,6 +2475,12 @@ def _unvouched_by_team(player: Player | int) -> QuerySet[Match]:
         account__player__match_participations__match=OuterRef(OuterRef("pk")),
         account__player__match_participations__team=OuterRef(OuterRef("viewer_team")),
     )
+    app_vouch = MatchVouch.objects.filter(
+        direct_app_vouch_q(),
+        flag=OuterRef("pk"),
+        match=OuterRef(OuterRef("pk")),
+    )
+    unvouched = _open_flags().filter(~Exists(team_vouch), ~Exists(app_vouch))
     return (
         Match.objects.filter(participants__player=player)
         .exclude(status=MatchStatus.VOIDED)
@@ -2390,7 +2490,7 @@ def _unvouched_by_team(player: Player | int) -> QuerySet[Match]:
             | direct_match_q()
         )
         .annotate(viewer_team=Subquery(viewer_team))
-        .filter(_holding_flags(_open_flags().filter(~Exists(team_vouch))))
+        .filter(_holding_flags(unvouched))
     )
 
 
@@ -3583,7 +3683,8 @@ def trial_application_matches(
 ) -> QuerySet[Match]:
     """``application``'s direct trial matches (#557) recorded
     (``created_at``, UTC) on or after ``recorded_since``, in row order.
-    Read only. Those of an earlier trial are found too."""
+    Read only. Those of an earlier trial are found too, and so are the
+    ones a release refuses (``_only_its_players_decide``, #558)."""
     start = datetime.combine(recorded_since, time.min, tzinfo=UTC)
     return Match.objects.filter(
         submitted_by_application_id=application.pk,
@@ -3610,7 +3711,8 @@ def release_submission_batch(
     batch that is unsaved, built in memory, or has no stored row, raise
     ``ValueError`` (fixed text) before any match is read. Only trial
     matches (``organizer_trial`` or ``application_trial``) are found, by
-    the batch link. See
+    the batch link. An application's trial match recorded after its trial
+    counts as refused (``_only_its_players_decide``, #558). See
     ``_bulk_release`` for how each is released and what is recorded.
     """
     _check_release(actor, reason)
@@ -3666,7 +3768,8 @@ def release_application_matches(
 
     The same checks as ``release_submission_batch``, in the same order;
     an application with no stored row raises ``ValueError``. While the
-    application has no direct authority, every match is refused.
+    application has no direct authority, every match is refused, and a
+    correction or a repeat always is (``_only_its_players_decide``, #558).
     """
     from apps.partners.models import PartnerApplication
 
@@ -3712,6 +3815,29 @@ def _hold_release(match: Match) -> Match:
     return locked
 
 
+def _only_its_players_decide(match: Match) -> bool:
+    """True for an application's trial match that was not recorded in its
+    trial: a correction, or a repeat of a result that rests on its players
+    (``match.trial_record`` with the rule ``REPEAT_RULE``, #558). A
+    moderator settles no dispute (ADR 0034), so none releases one. Both
+    facts are written with the match and never change, so they need no
+    lock."""
+    return (
+        Match.objects.filter(pk=match.pk, application_trial=True)
+        .filter(
+            Q(corrects__isnull=False)
+            | Exists(
+                _match_events().filter(
+                    target_object_id=Cast(OuterRef("pk"), CharField()),
+                    action=AuditAction.MATCH_TRIAL_RECORD,
+                    after__rule=REPEAT_RULE,
+                )
+            )
+        )
+        .exists()
+    )
+
+
 def _releases(actor: Actor, match: Match) -> bool:
     """True when ``actor`` may release ``match`` as moderator.
 
@@ -3720,9 +3846,11 @@ def _releases(actor: Actor, match: Match) -> bool:
     match's submitting Account, or, for a match a Partner Application
     submitted, the application's owning Account or a member of its owning
     Organizer. So no one releases their own Organizer's or their own
-    submissions. Read from the database by ids.
+    submissions. And never an application's trial match that waits for its
+    players only (``_only_its_players_decide``, #558). Read from the
+    database by ids.
     """
-    if not moderates(actor, match):
+    if not moderates(actor, match) or _only_its_players_decide(match):
         return False
     account_id = getattr(actor, "pk", None)
     stored = (

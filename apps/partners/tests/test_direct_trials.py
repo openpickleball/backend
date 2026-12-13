@@ -26,6 +26,7 @@ from apps.matches.permissions import MODERATOR_GROUP
 from apps.matches.services import record_match
 from apps.matches.tests.factories import direct_application, void_for_test
 from apps.matches.workflow import (
+    MatchStateError,
     confirm_match,
     dispute_match,
     edit_match,
@@ -104,6 +105,17 @@ def _record(application: PartnerApplication, players: list[Player], day: int) ->
     ).match
 
 
+def _record_new(application: PartnerApplication, players: list[Player]) -> Match:
+    """Another match of the same teams: another date and other scores, so
+    it repeats no match of the trial (#558)."""
+    return record_match(
+        **_teams(players, 9),
+        games=((11, 2), (11, 3)),
+        submitted_by_application=application,
+        match_type=MatchType.LEAGUE,
+    ).match
+
+
 def _confirm(match: Match, players: list[Player]) -> None:
     confirm_match(match, actor=players[0].account)
     confirm_match(match, actor=players[2].account)
@@ -164,7 +176,7 @@ def test_a_match_recorded_after_the_end_is_confirmed(
     _two_confirmed(application, players)
     end_direct_trials(now=_due(application))
 
-    assert _record(application, players, 9).status == MatchStatus.CONFIRMED
+    assert _record_new(application, players).status == MatchStatus.CONFIRMED
 
 
 def test_one_moment_too_early_keeps_the_trial(
@@ -197,16 +209,18 @@ def test_a_voided_match_no_longer_counts(
     assert end_direct_trials(now=_due(application)) == 0
 
 
-def test_a_corrected_match_counts_once_confirmed_again(
+def test_a_correction_refused_in_the_trial_changes_no_count(
     application: PartnerApplication, players: list[Player]
 ) -> None:
+    """The application corrects nothing in its trial (#558)."""
     first, _second = _two_confirmed(application, players)
-    corrected = edit_match(
-        first, actor=application, **_teams(players, 0), games=((11, 2), (11, 3))
-    )
-    assert end_direct_trials(now=_due(application)) == 0
 
-    _confirm(corrected, players)
+    with pytest.raises(MatchStateError):
+        edit_match(
+            first, actor=application, **_teams(players, 0), games=((11, 2), (11, 3))
+        )
+
+    assert trial_progress(application).confirmed_matches == 2
     assert end_direct_trials(now=_due(application)) == 1
 
 
@@ -324,7 +338,7 @@ def test_an_ended_trial_stays_ended_through_a_suspension(
     unsuspend_application(reviewed, actor=reviewer(), reason=REASON)
 
     reviewed.refresh_from_db()
-    assert _record(reviewed, players, 9).status == MatchStatus.CONFIRMED
+    assert _record_new(reviewed, players).status == MatchStatus.CONFIRMED
 
 
 @pytest.mark.parametrize("how", ["withdrawn", "narrowed"])

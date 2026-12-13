@@ -79,7 +79,7 @@ The top-level `code` of an error from a partner operation, by status.
 
 | Code | Meaning | Retry? | What to do |
 | --- | --- | --- | --- |
-| `conflict` | The match's status does not allow this change. It never says which status. | No. | Read the match to see its current status before you change it. |
+| `conflict` | The match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied. | No. | Read the match to see its current status before you change it. If your application is in its trial period, or the match waits for its players, leave it to them: they confirm, dispute, or vouch for it. |
 | `duplicate_match` | The match repeats one already recorded, or its external ID does. | No. | The match is already recorded: do not send it again. When the error item has `existing_code`, that is the earlier match's OPEN Code. A repeated `external_id` after a timeout means your first request was recorded. |
 | `platform_link_taken` | The player already links another platform player ID for your application, or another player links this one. | No. | Check which player this platform player ID belongs to on your platform. Do not retry. |
 | `webhook_endpoint_limit` | Your application already has as many webhook endpoints as it may keep. | Only after something changes in OPEN. | Delete an endpoint you no longer use, or change one instead of creating another. One that is turned off counts too. |

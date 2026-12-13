@@ -81,15 +81,15 @@ The API has no read that shows the approval. To see whether your application has
 
 The approval ends when a moderator withdraws it, or narrows your application's Scope Set so that it no longer holds `matches:write`. Widening the Scope Set later does not bring it back: two moderators must approve it again.
 
-If a moderator withdraws this approval, new matches with no Event get 403 `forbidden`, and corrections and voids of the earlier ones get 404. You can still read them.
+If a moderator withdraws this approval, new matches with no Event get 403 `forbidden`, and corrections, voids, and vouches of the earlier ones get 404. You can still read them.
 
-If a moderator narrows your Scope Set, you lose more than this approval. The only narrower set today, `read_only`, holds no match scope. A token you already have then gets 403 `insufficient_scope` on every match request: reads, new matches (with or without an Event), corrections, and voids. Asking `/oauth/token/` for a new token with a match scope gets 400 `invalid_scope`.
+If a moderator narrows your Scope Set, you lose more than this approval. The only narrower set today, `read_only`, holds no match scope. A token you already have then gets 403 `insufficient_scope` on every match request: reads, new matches (with or without an Event), corrections, voids, and vouches. Asking `/oauth/token/` for a new token with a match scope gets 400 `invalid_scope`.
 
 If your application is suspended or revoked, its tokens stop working, so every request gets 401.
 
 In every case but a revocation, matches already recorded stay, pending ones included. While your application is suspended, players can still confirm your pending matches.
 
-A revocation is permanent. It voids the matches with no Event from your trial period that still wait for confirmation: the pending ones, and the disputed ones that were still pending when the dispute began. From then on no one can confirm them. The voids run in the background, so they can take a few minutes. Confirmed matches stay. One that is on hold as a possible duplicate counts if its hold ends. OPEN does not tell the players about these voids.
+A revocation is permanent. It voids the matches with no Event that still wait for the players' confirmation: the pending ones, and the disputed ones that were still pending when the dispute began. Most are from your trial period. The others are the later ones the players had to confirm (see "After the trial period"). From then on no one can confirm them. The voids run in the background, so they can take a few minutes. Confirmed matches stay. One that is on hold as a possible duplicate counts if its hold ends. OPEN does not tell the players about these voids.
 
 ### A worked example
 
@@ -151,7 +151,7 @@ OPEN answers 201 with the match as it stored it:
 }
 ```
 
-Keep the `code`. Read the match later with `GET /api/v1/partner/matches/{code}`: during your trial, its `status` becomes `confirmed` once a player on each team confirms it or an OPEN moderator releases it. After your trial, the answer above says `confirmed` at once.
+Keep the `code`. Read the match later with `GET /api/v1/partner/matches/{code}`: during your trial, its `status` becomes `confirmed` once a player on each team confirms it or an OPEN moderator releases it. After your trial, the answer above says `confirmed` at once, except for a match your players still have to confirm (see "After the trial period").
 
 You can try this in the [partner sandbox](sandbox.md), whose application already has the approval.
 
@@ -168,14 +168,14 @@ If you see one of these on a match for an Event, check first that you sent `even
 ### How OPEN treats these matches
 
 - **Trial period.** Your application starts in a trial period when it gets this approval. During it, a match with no Event is recorded `pending`. It counts toward ratings once at least one player on each team confirms it in OPEN, or an OPEN moderator releases it. Your application cannot confirm it, and sending it again does not either. A pending match that no one confirms can expire and be voided, like any pending match.
-- **After the trial period.** A new match with no Event is recorded `confirmed` and counts at once. Matches recorded during the trial period stay `pending` until they are confirmed or released. See "The trial period".
+- **After the trial period.** A new match with no Event is recorded `confirmed` and counts at once. Matches recorded during the trial period stay `pending` until they are confirmed or released. A few later ones are `pending` too. See "The trial period" and "After the trial period".
 - **Telling the players.** OPEN asks the players of a match recorded during your trial period to confirm it. After the trial period, OPEN tells the players that a match was recorded, so they can dispute a wrong one. These go out in OPEN's notice emails and in the OPEN app. They never name your application, so ask your users in your own app too. OPEN also tells them when the match is held as a possible duplicate, and when a player disputes it, it tells the players of the other team.
 - **No Club.** A `club` gets 403 `forbidden`.
 - **Players.** Name each player by OPEN Code, or by your `platform_player_id` for a player who linked through Log in with OPEN (see "Player references").
-- **Duplicates.** An exact duplicate of a stored match is a 409, as for any match, unless it is too old by then (422 `too_old`). A match with no Event never confirms a pending match the players reported themselves: it is refused as a duplicate match. A near duplicate is recorded and held for review, as for any match.
-- **Disputes.** A player may dispute it. Only the players settle a dispute on it: they withdraw it, or it expires. While it is disputed, your correction or void gets 409 `conflict`.
+- **Duplicates.** An exact duplicate of a stored match is a 409, as for any match, unless it is too old by then (422 `too_old`). The exception is a pending match the players reported themselves: after your trial period, sending the same match on its own confirms it (see "After the trial period"). During the trial period it is refused as a duplicate match. A near duplicate is recorded and held as a possible duplicate, as for any match. After your trial period you can vouch for your match (see "Vouching for a held match").
+- **Disputes.** A player may dispute it. The players can withdraw the dispute, and one that nobody settles expires and the match is voided. After your trial period you can also end it, by voiding or correcting the match with a `reason`. You can never confirm a disputed match: a correction of one is `pending` until a player on each team confirms it. During your trial period, your correction or void gets 409 `conflict`.
 - **Reads.** The reads show it with `event` null and your `match_type`. You can still read it after a moderator withdraws your approval to submit directly.
-- **Changes.** You can correct or void it only while your application is still approved to submit directly. After a moderator withdraws the approval, both get 404. For a narrowed Scope Set, a suspension, or a revocation, see "Approval to submit directly". A correction keeps its `match_type`. It is `confirmed` when the old match had been confirmed, and `pending` when the old match was pending. During your trial period, and for a match recorded during it, a correction is always `pending`: the players confirm it again.
+- **Changes.** You can correct or void it only while your application is still approved to submit directly. After a moderator withdraws the approval, both get 404. For a narrowed Scope Set, a suspension, or a revocation, see "Approval to submit directly". A correction keeps its `match_type`. During your trial period you cannot correct or void any match with no Event: both get 409 `conflict`, and the players can dispute a wrong one. After it, the correction of a confirmed match is `confirmed`, unless the players still have to confirm it (see "After the trial period").
 
 ### The trial period
 
@@ -186,11 +186,36 @@ The trial period starts when two moderators have approved your application to su
 - no match you sent with no Event is disputed;
 - no match you sent with no Event is in an open possible duplicate hold.
 
-OPEN may change the two numbers. The API has no read that shows the trial. A new match with no Event tells you: its `status` is `pending` during the trial period and `confirmed` after it.
+OPEN may change the two numbers. The API has no read that shows the trial. A new match with no Event tells you: its `status` is `pending` during the trial period and `confirmed` after it, unless it repeats a match the players still have to confirm.
 
 A suspension does not restart the trial period. If a moderator withdraws the approval, or narrows your Scope Set so that it ends, and two moderators approve your application again, a new trial period starts from zero.
 
 The trial period covers only matches with no Event. A match for an Event follows its Organizer's own trial period.
+
+### After the trial period
+
+Your application is then trusted for new matches with no Event. Four things change:
+
+- A new match is recorded `confirmed`.
+- You can correct and void your matches with no Event.
+- Sending a match that is already in OPEN as a pending match the players reported themselves, with the same players, date, and scores, confirms their match. It enters ratings once a player on each team has confirmed it too, because it stays a match the players reported. Send it on its own, not in a bulk request. The answer is 200 (see "Responses"). A report that was corrected after a dispute is not confirmed this way: it gets 409 `duplicate_match`.
+- You can vouch for your matches that are held as possible duplicates.
+
+Some matches still need the players. These are recorded `pending`, and OPEN asks the players to confirm them:
+
+- a match from your trial period, until a player on each team confirms it or an OPEN moderator releases it;
+- your correction of a match that was recorded `pending`, even if its players have confirmed it since, or of a disputed match;
+- a match that repeats a match that was recorded `pending` (even if it is confirmed or voided now), a match that is disputed now, or a match that was voided after a player disputed it and did not withdraw. You may void a match from your trial period, but sending its result again does not make it count at once.
+
+Only matches recorded during your trial period can be released by a moderator. The other ones count only when a player on each team confirms them.
+
+A match repeats an earlier one of yours when it has the same players on the same date, whatever the scores or teams, or the same teams and scores on a date at most 30 days away. It does not matter whether the earlier match is voided, or which `external_id` you send. An earlier one of yours is a match you sent, with or without an Event, or a match the players reported and your submission confirmed. For an Event match, only one recorded during its Organizer's trial period, disputed now, or voided after a dispute matters here. While a match repeats an earlier one, it does not confirm a match the players reported either: if they already reported that same match, you get 409 `duplicate_match` with no `existing_code`, and their report stays pending. So check `status` in each answer. A bulk answer does not show it: read the match.
+
+### Vouching for a held match
+
+`POST /api/v1/partner/matches/{code}/vouch` says that your match is a separate match, not a repeat of another. It takes no body. The hold ends when the other match is vouched for too, by its own side: its players, its Organizer, or the application that sent it. It also ends when one of the two is voided. If the hold is still open after the hold period (14 days by default) and the earlier match is confirmed, OPEN voids the newer one, so a vouch from your side alone may not save it. The answer is your match (200), and `held` shows whether something still holds it. A vouch cannot be undone. Sending it again while the hold is open changes nothing. If a new possible duplicate appears later, vouch again. Once nothing holds the match, a vouch gets 409 `conflict`.
+
+It works only after your trial period, for a match with no Event that was recorded `confirmed`. During the trial period, for a match that was recorded `pending` (even if its players have confirmed it since), and for a match nothing holds, the answer is 409 `conflict`. A match with an Event, a match that is not yours, and an unknown code get 404.
 
 ### Who sees your application's name
 
@@ -200,11 +225,7 @@ OPEN does not show players your name on a match with an Event. They see the Even
 
 ### Not available yet
 
-None of this works today:
-
-- naming a Club on a match with no Event;
-- confirming a match the players reported themselves with a match that has no Event;
-- settling a dispute, or vouching for a held match, from your application.
+You cannot name a Club on a match with no Event yet.
 
 ## Teams and games
 
@@ -231,7 +252,7 @@ A recorded match returns `SubmittedMatchOut`:
 
 - `code`: the match's OPEN Code.
 - `external_id`: your ID, as OPEN stored it.
-- `status`: `confirmed` for a match from a verified Organizer, or `pending` while that Organizer is in its trial period. A match with no Event is `pending` while your application is in its own trial period, and `confirmed` after it (see "Matches with no Event").
+- `status`: `confirmed` for a match from a verified Organizer, or `pending` while that Organizer is in its trial period. A match with no Event is `pending` while your application is in its own trial period, and `confirmed` after it unless the players still have to confirm it (see "After the trial period").
 - `held`: true while a possible duplicate holds the match from counting. A voided match is never held.
 - `event`, `club`, `played_on`, `location`, `format`, `scoring_type`, `best_of`, `game_target`, `win_by`, `score_cap`, `event_label`, `bracket_label`: the stored values. `score_cap` is null for no cap.
 - `match_type`: the kind of play OPEN stored. It is your own label for a match with no Event, and the Event's kind when the match was recorded for a match with one. It is `self_reported` only when your submission confirmed a match the players reported themselves (see below).
@@ -240,7 +261,7 @@ A recorded match returns `SubmittedMatchOut`:
 - `created_at`: when OPEN recorded the match.
 - `correction`: the OPEN Code of the match that corrected this one, when your application submitted that correction too, else null. It is always null in the submission response.
 
-Sometimes your match is already in OPEN as a pending match the players reported themselves, with the same players, date, and scores. Then a single submission confirms that match instead of adding a new one. A player's own report is the only pending match a partner submission can confirm: a match pending in an Organizer's or an application's trial period is refused as a duplicate instead. So in this case the response shows the players' match as OPEN stored it: `external_id` is empty, `event` and `club` are null, and the teams are in the players' order. Nothing else from your submission is stored. The single endpoint answers 200 instead of 201 when this happens. That match is not your application's submission, so the reads do not show it. A submission in a bulk request never confirms a match this way: it is refused as a duplicate match. Neither does a submission while your Organizer is in its trial period: it is refused as a duplicate match with no `existing_code`.
+Sometimes your match is already in OPEN as a pending match the players reported themselves, with the same players, date, and scores. Then a single submission confirms that match instead of adding a new one. It stays a match the players reported, so it enters ratings once a player on each team has confirmed it too. A player's own report is the only pending match a partner submission can confirm: a match pending in an Organizer's or an application's trial period is refused as a duplicate instead. So in this case the response shows the players' match as OPEN stored it: `external_id` is empty, `event` and `club` are null, and the teams are in the players' order. Nothing else from your submission is stored. The single endpoint answers 200 instead of 201 when this happens. That match is not your application's submission, so the reads do not show it. A submission in a bulk request never confirms a match this way: it is refused as a duplicate match. Neither does a submission while your Organizer is in its trial period, or a match with no Event while your application is in its own: it is refused as a duplicate match with no `existing_code`. The same 409 comes when your match with no Event repeats one its players decide, or when the report replaced a disputed one (see "After the trial period").
 
 ## Errors
 
@@ -266,6 +287,7 @@ Each endpoint takes an access token from `/oauth/token/` in the `Authorization: 
 - `GET /api/v1/partner/matches` (scope `matches:read`) lists the matches your application submitted, newest first, voided ones included. It is paged with `limit` (default 20, at most 100) and `offset`, and answers `items` and `count`.
 - `PATCH /api/v1/partner/matches/{code}` (scope `matches:write`) corrects a match your application submitted. OPEN never edits a match: the match is voided, and a correction with a new OPEN Code is recorded. The answer is the correction (200, `SubmittedMatchOut`), and a read of the old code names it as `correction`. See "Corrections" below.
 - `DELETE /api/v1/partner/matches/{code}` (scope `matches:write`) voids a match your application submitted. It answers 204. The match stays in OPEN as voided and no longer counts. The body is optional (see "Reasons" below).
+- `POST /api/v1/partner/matches/{code}/vouch` (scope `matches:write`) vouches for your match with no Event that is held as a possible duplicate. It answers 200 with `SubmittedMatchOut`. See "Vouching for a held match" above.
 - `POST /api/v1/partner/matches/bulk` (scope `matches:write`) takes `{"matches": [...]}`, 1 to 100 `MatchSubmissionIn` items, and answers 200 with `succeeded` and `failed` lists. See "Bulk requests" below.
 - `POST /api/v1/partner/matches/bulk/check` (scope `matches:write`) takes the same body and answers 200 with `passed` and `failed` lists, recording nothing. See "Checking a bulk request" below.
 
@@ -312,7 +334,7 @@ The body of a correction has the fields of a submission without `external_id`, `
 
 ### Reasons
 
-A disputed match is corrected or voided only with a `reason` in the JSON body, such as `{"reason": "Score entered for the wrong court."}`. The reason is kept in the match's audit log, which cannot be erased, so do not name a player in it. It is at most 1000 characters. A disputed match without one gets a 422 with code `reason_required` on `body.reason`. While the Event's Organizer is in its trial period, or for a match recorded during it, a disputed match gets 409 with code `conflict`: its players settle it. Any other match takes no reason: one gets a 422 with code `reason_refused` on `body.reason`. A voided match gets 409 with code `conflict`.
+A disputed match is corrected or voided only with a `reason` in the JSON body, such as `{"reason": "Score entered for the wrong court."}`. The reason is kept in the match's audit log, which cannot be erased, so do not name a player in it. It is at most 1000 characters. A disputed match without one gets a 422 with code `reason_required` on `body.reason`. While the Event's Organizer is in its trial period, or for a match recorded during it, a disputed match gets 409 with code `conflict`: its players settle it. While your application is in its own trial period, every correction or void of a match with no Event gets that 409, with or without a reason. Any other match takes no reason: one gets a 422 with code `reason_refused` on `body.reason`. A voided match gets 409 with code `conflict`.
 
 ### Who may change a match
 
@@ -336,7 +358,7 @@ A correction (`PATCH`) or a void (`DELETE`) is checked in this order:
 
 1. The body: a field that does not parse is a 422. A void's body is optional.
 2. The match: a 404 when it is not a match your application may change (see "Who may change a match"), before anything in the body is looked up.
-3. A voided match, or a disputed match you cannot settle (see "Reasons"): a 409 with code `conflict`.
+3. A voided match, a disputed match you cannot settle (see "Reasons"), or a match with no Event during your trial period: a 409 with code `conflict`.
 4. For a correction, the players: unknown codes and unmapped platform player IDs are a 422.
 5. For a correction, the consent of each Club the match names: the same 404 as step 2 when one is missing. A match with no Event names no Club, so this step does not apply.
 6. The reason, then the match itself: a 422 on `body.reason`, a 422 (such as invalid scores), or a 409 (a duplicate).

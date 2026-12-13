@@ -46,7 +46,7 @@ from apps.matches.models import (
 from apps.matches.permissions import MatchPermissionDenied
 from apps.matches.services import record_match
 from apps.matches.submission_format import MatchSubmissionIn
-from apps.matches.tests.factories import direct_application
+from apps.matches.tests.factories import direct_application, end_direct_trial_for_test
 from apps.partners.approval import suspend_application
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import ScopeSet
@@ -212,6 +212,7 @@ def test_the_answer_and_the_reads_show_the_match_type(
 
     single = _get(app, f"{MATCHES}/{code}")
     (listed,) = _get(app, MATCHES).json()["items"]
+    end_direct_trial_for_test(app)
     corrected = _patch(
         app,
         code,
@@ -796,6 +797,7 @@ def test_a_correction_is_pending_and_keeps_type_app_and_external_id(
 ) -> None:
     body = _payload(players, match_type="rec_verified")
     original = _post(app, body).json()["code"]
+    end_direct_trial_for_test(app)
     _own_link(app, players[2], OWN_ID)
 
     response = _patch(
@@ -822,6 +824,7 @@ def test_a_correction_refuses_an_organizer_link(
     app: PartnerApplication, players: list[Player]
 ) -> None:
     code = _submitted(app, players)
+    end_direct_trial_for_test(app)
     _organizer_link(app, players[2])
 
     response = _patch(
@@ -835,6 +838,7 @@ def test_a_correction_refuses_an_organizer_link(
 
 def test_a_void_answers_204(app: PartnerApplication, players: list[Player]) -> None:
     code = _submitted(app, players)
+    end_direct_trial_for_test(app)
 
     response = _delete(app, code)
 

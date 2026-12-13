@@ -457,7 +457,8 @@ class MatchOut(Schema):
             "these wins: voided, disputed, needs-you (pending and nobody on "
             "your team has confirmed it, or held as a possible duplicate "
             "and nobody on your team has vouched for it), on-hold (held, "
-            "and your team has vouched or cannot vouch), waiting (pending, "
+            "and your team or the app that sent it has vouched, or your "
+            "team cannot vouch), waiting (pending, "
             "your team confirmed it, the other team has not), confirmed. "
             "list_my_matches' show filter lists a match only under this "
             "value."
@@ -795,7 +796,8 @@ class HoldOut(Schema):
     possible duplicate flag that holds it is never named. ``vouched`` is
     true when the Account's own level has vouched for this match on every
     open flag that holds it: for an Event match, its organizer; for a
-    match with no Event, a player on the Account's team.
+    match with no Event, a player on the Account's team, or the app that
+    sent it.
     """
 
     match: MatchOut

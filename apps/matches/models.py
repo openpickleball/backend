@@ -745,8 +745,11 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
     )
     # Set once at creation by record_match() and edit_match(): True for a
     # direct match recorded while its application was in its trial (#557,
-    # ADR 0128), and for a correction of one. Such a match counts only once
-    # a player on each team confirms it or a moderator releases it.
+    # ADR 0128), for a correction of one or of a disputed direct match, and
+    # for one that repeats a result of the application's that rests on its
+    # players (services.repeats_unsettled, #558). Such a match counts only once
+    # a player on each team confirms it. A moderator may release only one
+    # recorded in the trial, never a correction or a repeat (#558).
     # db_default keeps inserts from code that predates the column working.
     application_trial = models.BooleanField(
         default=False,
@@ -1430,7 +1433,7 @@ class MatchVouch(_LinkMessagesModel, _InsertOnlyModel):
     ``possible_duplicate`` flag, one of its two matches, and the voucher:
     an Account (a player of a self-reported match, or a member of an Event
     match's verified Organizer) or a Partner Application (the one that
-    submitted an Event match). Exactly one of ``account`` and
+    submitted an Event match, or its own direct match, #558). Exactly one of ``account`` and
     ``application`` is set. A voucher vouches for a match on a flag at
     most once. Only ``apps.matches.workflow.vouch_for_match`` writes these
     rows, and checks that ``match`` is one of the flag's two matches. Like

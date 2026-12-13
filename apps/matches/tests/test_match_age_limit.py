@@ -454,7 +454,7 @@ def _by_partner(event: Event, players: list[Player], clock: Clock) -> Correct:
 
 
 def _by_direct_partner(event: Event, players: list[Player], clock: Clock) -> Correct:
-    application = direct_application()
+    application = direct_application(trial=False)
     match = _record(
         None,
         players,

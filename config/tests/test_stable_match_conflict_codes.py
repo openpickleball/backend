@@ -35,6 +35,7 @@ MATCH_OPERATIONS = {
     "void_event_match",
     "void_partner_match",
     "vouch_for_match",
+    "vouch_for_partner_match",
     "withdraw_match_dispute",
     "withdraw_void_dispute",
 }

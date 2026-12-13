@@ -30,7 +30,11 @@ from apps.matches.models import (
     VoidDispute,
 )
 from apps.matches.tests.conftest import WORKFLOW_PLAYED_ON
-from apps.matches.tests.factories import direct_application, void_for_test
+from apps.matches.tests.factories import (
+    direct_application,
+    end_direct_trial_for_test,
+    void_for_test,
+)
 from apps.matches.tests.test_organizer_event_matches import signed_in
 from apps.matches.tests.void_dispute_builders import (
     REASON,
@@ -202,6 +206,7 @@ def test_a_voided_direct_match_has_no_void_to_dispute(
         match_type=MatchType.LEAGUE,
         submission_batch=batch if how == "bulk_void" else None,
     )
+    end_direct_trial_for_test(app)
     if how == "app_void":
         void_match(match, actor=app)
     elif how == "app_correction":

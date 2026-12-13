@@ -142,7 +142,9 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
     _conflict(
         ConflictCode.CONFLICT,
         Retry.NO,
-        "Read the match to see its current status before you change it.",
+        "Read the match to see its current status before you change it. If your "
+        "application is in its trial period, or the match waits for its players, "
+        "leave it to them: they confirm, dispute, or vouch for it.",
     ),
     _conflict(
         ConflictCode.DUPLICATE_MATCH,

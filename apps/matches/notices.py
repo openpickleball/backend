@@ -31,15 +31,17 @@ their own:
 
 Recorded match notices (#208, ADR 0041) tell the players of a match a
 trusted submitter recorded, which counts without their confirmation, so
-they can dispute a wrong one:
+they can dispute a wrong one. A player's report that a duplicate confirmed
+is told too, and OPEN rates it only once a player on each team confirms it
+(ADR 0024), which its email says:
 
 - ``insert_draft`` (so ``record_match`` and ``edit_match``) calls
   ``schedule_recorded_notice`` when it writes a confirmed match with an
   Event, or a confirmed direct match (#557), and no Submission Batch. The callback reads the match again and
   sends nothing once it is neither confirmed nor disputed.
 - ``record_match``'s duplicate path calls it too when the Organizer's
-  exact duplicate confirms a pending self-submission, since the other
-  team never confirmed it.
+  exact duplicate, or a direct submission's (#558), confirms a pending
+  self-submission, since the other team never confirmed it.
 - A batch path calls ``schedule_batch_notices`` once, when the batch is
   done, which stores a digest entry for each player's matches in it that
   are confirmed or disputed when the task runs and either have an Event
@@ -53,7 +55,8 @@ they can dispute a wrong one:
   ``apps.matches.tasks`` stores them.
 
 Trial matches (#371, ADR 0064): a match recorded while its Organizer, or a
-direct match's application (#557, ADR 0128), is in its trial is pending and counts only once a player on each team
+direct match's application (#557, ADR 0128), is in its trial, and a direct match
+recorded as a trial match after it (#558), is pending and counts only once a player on each team
 confirms it, so its players get the match confirmation request
 (``render_confirmation_request``) in place of the recorded notice:
 
@@ -145,6 +148,7 @@ from apps.matches.models import (
     direct_match_q,
 )
 from apps.matches.permissions import (
+    direct_app_vouch_q,
     participant_player,
     settles_dispute,
     settles_void_dispute,
@@ -710,11 +714,14 @@ def _side_vouched(flag: MatchFlag, match: Match, team: str | None) -> bool:
     flag for the match (only the Organizer's actors write one). For a
     self-reported match, a trial match (#371), or a direct match (#555) it
     is the recipient's team: a vouch from an Account whose Player plays on
-    that team in the match.
+    that team in the match. The vouch of the app that submitted a direct
+    match covers both teams (``direct_app_vouch_q``, #558).
     """
     vouches = MatchVouch.objects.filter(flag=flag, match_id=match.pk)
     if match.event_id is not None and not match.organizer_trial:
         return vouches.exists()
+    if vouches.filter(direct_app_vouch_q()).exists():
+        return True
     if team is None:
         return False
     teammates = MatchParticipant.objects.filter(match_id=match.pk, team=team).values(

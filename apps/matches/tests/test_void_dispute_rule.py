@@ -16,7 +16,10 @@ from apps.events.models import Event
 from apps.matches.models import Match, MatchFormat, MatchType, SubmissionBatch
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON
-from apps.matches.tests.factories import direct_application
+from apps.matches.tests.factories import (
+    direct_application,
+    end_direct_trial_for_test,
+)
 from apps.matches.workflow import dispute_match, void_match, void_submission_batch
 from apps.players.models import Player
 
@@ -111,6 +114,7 @@ def test_a_partner_void_stores_no_rule(players: list[Player]) -> None:
         submitted_by_application=application,
         match_type=MatchType.TOURNAMENT,
     ).match
+    end_direct_trial_for_test(application)
 
     void_match(match, actor=application)
 
