@@ -802,11 +802,12 @@ def resolve_dispute(
     ``MatchActionDenied``. ``reason`` is required (``ReasonRequired``). Records one
     ``dispute.outcome`` Audit Event. A confirmed outcome sends
     ``match_confirmed``; a voided one sends ``match_voided``, and
-    ``release`` for each match it no longer holds. The rule is checked again under the locks, in
-    ``edit_match``'s order, so a change of authority that commits before
-    the row lock refuses it with ``MatchActionDenied``. For a direct match
-    the application's row is held there (``_hold_direct_change``), and a
-    new trial gets ``MatchStateError``. Call it in its own transaction.
+    ``release`` for each match it no longer holds. The rule is checked
+    again under the locks, in ``edit_match``'s order, so a change of
+    authority that commits before the row lock refuses it with
+    ``MatchActionDenied``. For a direct match the application's row is
+    held there (``_hold_direct_change``), and a new trial gets
+    ``MatchStateError``. Call it in its own transaction.
 
     With ``as_organizer=True`` (``void_match``'s Organizer path, #566)
     ``permissions.manages_event_matches`` must also hold, first and again
