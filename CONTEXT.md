@@ -183,11 +183,11 @@ A participant's statement that the Event's Organizer was wrong to void their Mat
 _Avoid_: appeal, un-void, reopen
 
 **Correction**:
-The new Match that replaces a wrong one. The wrong Match is voided, never edited, and the Correction points to it (`Match.corrects`), so the Ledger keeps both. A void with no replacement removes a Match from counting the same way. A participant can correct a pending or disputed self-reported Match, keeping the same two teams: the Correction is pending, with the corrector's confirmation, until a player on the other team confirms it. The correcting player is its submitter. A confirmed self-reported Match must be disputed first (ADR 0034). The Partner Application that submitted a Match corrects or voids it while the Event's verified Organizer still owns or grants it; the Correction keeps the application as its submitter (ADR 0090).
+The new Match that replaces a wrong one. The wrong Match is voided, never edited, and the Correction points to it (`Match.corrects`), so the Ledger keeps both. A void with no replacement removes a Match from counting the same way. A participant can correct a pending or disputed self-reported Match, keeping the same two teams: the Correction is pending, with the corrector's confirmation, until a player on the other team confirms it. The correcting player is its submitter. A confirmed self-reported Match must be disputed first (ADR 0034). The Partner Application that submitted a Match corrects or voids it while the Event's verified Organizer still owns or grants it; the Correction keeps the application as its submitter (ADR 0090). A Correction may always keep the date played. It may change it only to a date that was within 30 days when the first Match of its correction chain was recorded (ADR 0133).
 _Avoid_: delete. The backend calls making a Correction an edit (`edit_match`, `match.edit`); it never changes the stored Match.
 
 **Submission**:
-A request to add a Match through the Results API. A Submission becomes a Match in the Ledger only after it passes the submitter's permission check, validation, duplicate checks, and Confirmation. A partner's Submission uses the open submission format (`docs/partners/match-payload.md`).
+A request to add a Match through the Results API. A Submission becomes a Match in the Ledger only after it passes the submitter's permission check, validation, duplicate checks, and Confirmation. A Match played more than 30 days before OPEN received it is refused, whoever sends it and whatever its Event's dates (ADR 0133). A partner's Submission uses the open submission format (`docs/partners/match-payload.md`).
 _Avoid_: upload (an upload is a batch of Submissions).
 
 **Submission Batch**:

@@ -7,6 +7,7 @@
 - Amended by: issue #585, 2026-12-11 (the CSV upload applies the change window, but neither the trial rule nor the own-player rule; see "Amendment: CSV uploads")
 - Amended by: [ADR 0130](0130-organizer-members-change-matches-they-played-in.md) (issue #596: a member may add, correct, and void a match they played in, except one with a dispute, open or settled; so a member who plays also stores a reason)
 - Amended by: [ADR 0131](0131-players-dispute-an-organizers-void.md) (issue #586: players may dispute a void made by the Organizer's operation for 30 days, and the void notice says so)
+- Amended by: [ADR 0133](0133-matches-older-than-30-days-are-refused.md) (issue #594: a new match played more than 30 days ago is refused on every path, so changing an Event's dates no longer lets old matches in; the window itself does not change)
 
 This answers issue #566. The project owner's decisions are in the issue comments of 2026-12-10.
 
