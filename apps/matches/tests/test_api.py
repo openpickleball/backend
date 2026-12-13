@@ -127,6 +127,8 @@ def test_participant_submits_a_pending_match_with_defaults(
         "sent_by_app": None,
         "viewer_state": "waiting",
         "void_dispute": None,
+        "can_dispute": True,
+        "can_withdraw_dispute": False,
     }
     assert match.status == MatchStatus.PENDING
     assert match.submitted_by_user_id == players[0].account_id

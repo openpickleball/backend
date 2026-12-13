@@ -54,6 +54,10 @@ from apps.matches.permissions import void_disputable_until
 from apps.matches.results_files import ResultRow
 from apps.matches.workflow import (
     MyMatchState,
+    can_dispute,
+    can_withdraw_dispute,
+    dispute_opener_annotation,
+    open_disputes_of,
     viewer_player_id,
     viewer_state,
     void_dispute_annotations,
@@ -466,6 +470,25 @@ class MatchOut(Schema):
             "neither played in it nor can settle the dispute."
         )
     )
+    can_dispute: bool = Field(
+        description=(
+            "Whether you can dispute this match now (dispute_match). False "
+            "when you did not play in it, when it is voided, and when you "
+            "disputed it before: each player can dispute a match once, and a "
+            "dispute you withdrew or the organizer settled counts. It does "
+            "not cover disputing an organizer's void: for that, read "
+            "void_dispute."
+        )
+    )
+    can_withdraw_dispute: bool = Field(
+        description=(
+            "Whether you have an open dispute of this match that you can "
+            "withdraw now (withdraw_match_dispute). False when you did not "
+            "play in it, when you have not disputed it, and when your dispute "
+            "was withdrawn or settled, even while another player's dispute is "
+            "open."
+        )
+    )
 
 
 def with_match_details(
@@ -473,7 +496,8 @@ def with_match_details(
 ) -> QuerySet[Match]:
     """Prefetch what ``match_out`` reads, in a fixed number of queries,
     and annotate each match's ``viewer_state``, and what its
-    ``void_dispute`` needs, for ``viewer`` in SQL.
+    ``void_dispute`` needs, for ``viewer`` in SQL, and the Player who
+    began its open dispute (``dispute_opener_id``).
 
     ``sending_app_name`` is the sending application's name on a direct
     match, null on any other. It is an annotation, not a loaded
@@ -486,6 +510,7 @@ def with_match_details(
         queryset.annotate(
             viewer_state=viewer_state(viewer_player_id(viewer)),
             **void_dispute_annotations(viewer),
+            dispute_opener_id=dispute_opener_annotation(),
         )
         .annotate(
             sending_app_name=Case(
@@ -537,18 +562,11 @@ def _participant_out(
     return player_out(participant.player, viewer)
 
 
-def _viewer_fields(
-    participants: list[MatchParticipant],
-    confirmations: list[MatchConfirmation],
-    viewer: "_User | None",
-) -> tuple[Team | None, MyDecision, TeamConfirmationsOut | None]:
-    """The viewer's team, latest decision, and each team's confirmation.
-
-    A viewer whose Player did not play in the match gets no team, no
-    decision, and no team confirmations. The confirmations are in
-    insertion order, so the viewer's last row is their latest decision.
-    """
-    own = next(
+def _own_participant(
+    participants: list[MatchParticipant], viewer: "_User | None"
+) -> MatchParticipant | None:
+    """The viewer's own row, None when their Player did not play."""
+    return next(
         (
             p
             for p in participants
@@ -556,6 +574,41 @@ def _viewer_fields(
         ),
         None,
     )
+
+
+def _dispute_fields(
+    match: Match,
+    own: MatchParticipant | None,
+    confirmations: list[MatchConfirmation],
+) -> tuple[bool, bool]:
+    """Whether the viewer can dispute the match, and withdraw a dispute.
+
+    The workflow's own rules (#619), so the app offers only what
+    ``dispute_match`` and ``withdraw_dispute`` would do. They still decide
+    when the player acts.
+    """
+    if own is None:
+        return False, False
+    opener_id: int | None = match.dispute_opener_id  # type: ignore[attr-defined]
+    return (
+        can_dispute(match.status, own.player_id, confirmations),
+        can_withdraw_dispute(
+            match.status, own.player_id, open_disputes_of(confirmations, opener_id)
+        ),
+    )
+
+
+def _viewer_fields(
+    participants: list[MatchParticipant],
+    confirmations: list[MatchConfirmation],
+    own: MatchParticipant | None,
+) -> tuple[Team | None, MyDecision, TeamConfirmationsOut | None]:
+    """The viewer's team, latest decision, and each team's confirmation.
+
+    A viewer whose Player did not play in the match gets no team, no
+    decision, and no team confirmations. The confirmations are in
+    insertion order, so the viewer's last row is their latest decision.
+    """
     if own is None:
         return None, MyDecision.NONE, None
     decision = MyDecision.NONE
@@ -575,8 +628,10 @@ def _viewer_fields(
     )
 
 
-def _void_dispute_out(match: Match, viewer: "_User | None") -> VoidDisputeOut | None:
-    """The dispute of the Organizer's void as ``viewer`` sees it (#586).
+def _void_dispute_out(
+    match: Match, own: MatchParticipant | None
+) -> VoidDisputeOut | None:
+    """The dispute of the Organizer's void as the viewer sees it (#586).
 
     Shown to a player of the match and to a member who may settle it, for
     a void ``with_match_details`` found to be the Organizer's own.
@@ -584,14 +639,7 @@ def _void_dispute_out(match: Match, viewer: "_User | None") -> VoidDisputeOut | 
     voided_at: datetime | None = match.organizer_voided_at  # type: ignore[attr-defined]
     if voided_at is None:
         return None
-    own_id = next(
-        (
-            p.player_id
-            for p in match.participants.all()
-            if viewer is not None and p.player.account_id == viewer.pk
-        ),
-        None,
-    )
+    own_id = None if own is None else own.player_id
     if own_id is None and not match.viewer_settles_void:  # type: ignore[attr-defined]
         return None
     rows = list(match.void_disputes.all())
@@ -665,9 +713,12 @@ def match_out(match: Match, viewer: "_User | None") -> MatchOut:
     # and reading it then raises rather than guessing a state.
     state: str | None = match.viewer_state  # type: ignore[attr-defined]
     participants = list(match.participants.all())
+    confirmations = list(match.confirmations.all())
+    own = _own_participant(participants, viewer)
     my_team, my_decision, confirmed_by_team = _viewer_fields(
-        participants, list(match.confirmations.all()), viewer
+        participants, confirmations, own
     )
+    disputable, withdrawable = _dispute_fields(match, own, confirmations)
     return MatchOut(
         code=match.public_code,
         status=MatchStatus(match.status),
@@ -692,7 +743,9 @@ def match_out(match: Match, viewer: "_User | None") -> MatchOut:
         sent_by_app=_app_out(match),
         created_at=match.created_at,
         viewer_state=None if state is None else MyMatchState(state),
-        void_dispute=_void_dispute_out(match, viewer),
+        void_dispute=_void_dispute_out(match, own),
+        can_dispute=disputable,
+        can_withdraw_dispute=withdrawable,
     )
 
 
