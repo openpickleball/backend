@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-10
 - Amends: [ADR 0032](0032-submission-batches-and-bulk-void.md) (how the admin runs a bulk void, and what a run that stops partway does)
+- Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md), 2026-12-13 (#559: revoking an app stores a run too, with a third scope, `revocation`, for its trial matches that never counted; that run does not check that the moderator is still a match moderator, and voids even a match they played in)
 
 This answers issue #542.
 
