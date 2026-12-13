@@ -149,6 +149,21 @@ def test_a_save_that_leaves_the_reviewed_fields_alone_is_saved(
 
 
 @pytest.mark.django_db
+def test_a_deactivated_account_can_still_be_named_as_the_owner() -> None:
+    """Only a deleted Account is refused as a new owner."""
+    application = PartnerApplicationFactory.create(user=UserFactory.create())
+    owner = UserFactory.create(is_active=False)
+    client = staff_client()
+
+    response = client.post(
+        change_url(application), {**form_data(client, application), "user": owner.pk}
+    )
+
+    assert response.status_code == 302
+    assert stored_row(application)["user_id"] == owner.pk
+
+
+@pytest.mark.django_db
 def test_a_name_typed_after_the_deletion_is_not_saved() -> None:
     """The name is read-only once the owner is deleted, as the purpose and
     contact are: it stays cleared."""

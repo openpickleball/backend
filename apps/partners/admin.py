@@ -21,12 +21,14 @@ from typing import Any
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db.models import QuerySet
 from django.http import HttpRequest
 from oauth2_provider.admin import ApplicationAdmin
 
 from apps.accounts.deletion import is_deleted_email
+from apps.accounts.locks import hold_active_account
 from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.admin_actions import ReasonActionForm, action_reason, reason_problem
 from apps.audit.admin_audit import audited_by_service
@@ -52,9 +54,9 @@ from apps.partners.approval import (
     withdraw_linking,
 )
 from apps.partners.models import (
-    _NOT_IN_FULL_SAVE,
     DIRECT_FIELDS,
     LINKING_FIELDS,
+    NOT_IN_FULL_SAVE,
     REVIEW_PERMISSION,
     OrganizerApplicationGrant,
     PartnerApplication,
@@ -130,6 +132,24 @@ def _owner_deleted(application: PartnerApplication) -> bool:
     not: deletion keeps the owner row."""
     owner = application.user
     return owner is not None and (not owner.is_active or is_deleted_email(owner.email))
+
+
+def _hold_undeleted_account(account_id: int) -> bool:
+    """Hold the Account row ``FOR KEY SHARE`` and return whether it still
+    exists and was not cleared by a deletion.
+
+    It waits for a deletion in flight, and a later one waits for the
+    caller's commit. An Account that staff only deactivated is not deleted.
+    """
+    if hold_active_account(account_id):
+        return True
+    email = (
+        get_user_model()
+        ._default_manager.filter(pk=account_id)
+        .values_list("email", flat=True)
+        .first()
+    )
+    return email is not None and not is_deleted_email(email)
 
 
 def _scope_set(request: HttpRequest) -> str | None:
@@ -231,14 +251,21 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         The name too, once the application has a direct submission
         approval or a pending first one (#554): it is shown publicly on
         its direct matches, so the name the moderators approved cannot
-        change under them.
+        change under them. And once the owner Account is deleted or
+        deactivated, as the registration data is (#615): deletion clears
+        the name of an application that was never approved, and a change
+        page opened before it still posts the old one.
+
+        ``save_model`` reads these again on the stored row, so a field
+        listed here is also safe from a save that overlaps the change that
+        made it read-only.
         """
         fields = tuple(super().get_readonly_fields(request, obj))
+        owner_gone = obj is not None and _owner_deleted(obj)
         if obj is not None:
             # Only once given: staff may fill an empty one on an
             # application made before #430, but never on a deleted (or
             # deactivated) owner's, whose data deletion cleared.
-            owner_gone = _owner_deleted(obj)
             fields = (
                 *fields,
                 *(
@@ -254,10 +281,12 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             # The Log in with OPEN review relied on them (#75).
             fields = (*fields, *_LINKING_REVIEWED)
         if obj is not None and (
-            obj.direct_approved_at is not None
+            owner_gone
+            or obj.direct_approved_at is not None
             or obj.direct_first_approved_at is not None
         ):
-            # The direct submission review approved this name (#554).
+            # The direct submission review approved this name (#554), or
+            # the owner's deletion may have cleared it (#615).
             fields = (*fields, "name")
         if obj is not None and (
             obj.approved_at is not None
@@ -267,32 +296,37 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             return (*fields, *_REVIEWED_LINKS)
         return fields
 
-    def _refuse_stale_reviewed_fields(
-        self,
-        request: HttpRequest,
-        obj: PartnerApplication,
-        form: forms.ModelForm[PartnerApplication],
-    ) -> None:
+    def _refuse_stale_save(self, request: HttpRequest, obj: PartnerApplication) -> None:
         """Lock the stored row and refuse a save that would change a field
-        that is read-only on it now (#615).
+        that is read-only on it now, or name a deleted owner (#615).
 
-        The change page chose its read-only fields from the row it loaded,
-        and a full save writes every loaded field. So a review, or an
-        Account deletion, that committed since would be overwritten, by an
-        edit or by the old value the form still holds. Such a save is
-        refused whole, never saved in part: the Audit Event and the success
-        message would name a change that was not made. A read-only field
-        with the same value refuses nothing.
+        The view chose its read-only fields from the row it loaded, and a
+        full save writes every loaded field. So a review, an Account
+        deletion, or another save that committed since could be
+        overwritten, by an edit or by the old value the form still holds.
+        Refused with 403, writing nothing:
 
-        Account deletion also clears the name of an application that was
-        never approved, where the name stays editable: a form loaded before
-        that is refused too, so the name does not come back.
+        - the application no longer exists;
+        - a field that ``get_readonly_fields`` names for the stored row,
+          and that a full save writes, would get another value. That is
+          the fields a review relied on, the registration data once given,
+          what is read-only once the owner is gone, and the always
+          read-only ones a full save writes (``registration_source``,
+          ``cimd_expires_at``, and ``sharing_rules_accepted_at``);
+        - the save would change the owner to an Account that is deleted
+          now: the data its deletion cleared could come back with it.
+
+        Never saved in part: the Audit Event and the success message would
+        name a change that was not made. A read-only field with the same
+        value refuses nothing, and a stale value of a field that is still
+        editable is saved as before.
         """
         # FOR NO KEY UPDATE: it waits for the FOR UPDATE that a review and
-        # Account deletion take, and it is the lock the save's own UPDATE
-        # takes on this row, so it adds no lock order. The owner is read
-        # after it, in its own query (never select_related: a join would
-        # return the owner as it was before the wait).
+        # Account deletion take. The save's own UPDATE locks this row
+        # anyway (FOR UPDATE when the unique client_id changes), so taking
+        # it first adds no lock order. The stored owner is read after it,
+        # in its own query (never select_related: a join would return the
+        # owner as it was before the wait).
         stored = (
             PartnerApplication.objects.select_for_update(no_key=True, of=("self",))
             .filter(pk=obj.pk)
@@ -300,17 +334,22 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         )
         if stored is None:
             raise PermissionDenied
-        guarded = set(self.get_readonly_fields(request, stored))
-        if _owner_deleted(stored) and form.initial.get("name", obj.name) != stored.name:
-            guarded.add("name")
+        readonly = set(self.get_readonly_fields(request, stored))
         for field in PartnerApplication._meta.concrete_fields:
             if (
-                field.name in guarded
-                # A full save never writes these.
-                and field.name not in _NOT_IN_FULL_SAVE
+                field.name in readonly
+                and field.name not in NOT_IN_FULL_SAVE
                 and field.value_from_object(obj) != field.value_from_object(stored)
             ):
                 raise PermissionDenied
+        # The same lock the new owner's foreign key check takes at commit,
+        # after the application's, as there.
+        if (
+            obj.user_id is not None
+            and obj.user_id != stored.user_id
+            and not _hold_undeleted_account(obj.user_id)
+        ):
+            raise PermissionDenied
 
     def save_model(
         self,
@@ -319,11 +358,11 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         form: forms.ModelForm[PartnerApplication],
         change: bool,
     ) -> None:
-        """Save a change only when it leaves alone what a review relied on
-        (``_refuse_stale_reviewed_fields``). Django's change view runs this
+        """Save a change only when the stored row still allows it
+        (``_refuse_stale_save``). Django's change view runs this
         in its transaction, so the lock lasts until the change commits."""
         if change:
-            self._refuse_stale_reviewed_fields(request, obj, form)
+            self._refuse_stale_save(request, obj)
         super().save_model(request, obj, form, change)
 
     def has_review_permission(self, request: HttpRequest) -> bool:
