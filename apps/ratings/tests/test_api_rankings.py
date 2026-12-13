@@ -213,6 +213,16 @@ def test_an_unknown_rating_format_is_refused(viewer: Client) -> None:
     assert get(viewer, rating_format="doubles_seniors").status_code == 422
 
 
+def test_an_unknown_rating_format_is_invalid_choice_in_the_query(
+    viewer: Client,
+) -> None:
+    response = get(viewer, rating_format="doubles_seniors")
+
+    (item,) = response.json()["errors"]
+    assert (item["field"], item["code"]) == ("query.rating_format", "invalid_choice")
+    assert "doubles_seniors" not in response.content.decode()
+
+
 # Who appears (ADR 0074 decision 1)
 
 

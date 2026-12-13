@@ -134,6 +134,10 @@ def _fields(response: "Response") -> set[tuple[str, str]]:
     return {(item["field"], item["code"]) for item in response.json()["errors"]}
 
 
+def _items(error: dict[str, Any]) -> list[tuple[str, str, str]]:
+    return [(item["field"], item["code"], item["message"]) for item in error["errors"]]
+
+
 def _withdraw(application: PartnerApplication) -> None:
     """End direct authority as a withdrawal does (test setup only)."""
     application.direct_approved_at = None
@@ -314,6 +318,74 @@ def test_a_label_outside_the_direct_types_is_a_422_on_match_type(
     assert _fields(response) == {("body.match_type", format_code)}
     assert label not in response.content.decode()
     assert not Match.objects.exists()
+
+
+FORMAT_MESSAGE = "Input should be 'singles' or 'doubles'"
+MATCH_TYPE_MESSAGE = "Input should be 'tournament', 'league' or 'rec_verified'"
+# A field, a value outside its choices, and the message the item keeps.
+BAD_CHOICES = [
+    pytest.param("format", "quads", FORMAT_MESSAGE, id="format"),
+    pytest.param("match_type", "friendly", MATCH_TYPE_MESSAGE, id="made-up-label"),
+    pytest.param("match_type", "self_reported", MATCH_TYPE_MESSAGE, id="self-reported"),
+]
+
+
+@pytest.mark.parametrize(("field", "value", "message"), BAD_CHOICES)
+def test_a_bad_choice_is_invalid_choice_on_a_single_submission(
+    app: PartnerApplication, players: list[Player], field: str, value: str, message: str
+) -> None:
+    response = _post(app, _payload(players, **{field: value}))
+
+    assert response.status_code == 422
+    assert _items(response.json()) == [(f"body.{field}", "invalid_choice", message)]
+    assert value not in response.content.decode()
+    assert not Match.objects.exists()
+
+
+@pytest.mark.parametrize("path", [BULK, CHECK])
+@pytest.mark.parametrize(("field", "value", "message"), BAD_CHOICES)
+def test_a_bad_choice_is_invalid_choice_in_a_bulk_request(
+    app: PartnerApplication,
+    players: list[Player],
+    path: str,
+    field: str,
+    value: str,
+    message: str,
+) -> None:
+    items = [_payload(players), _payload(players[2:], **{field: value})]
+
+    response = _post(app, {"matches": items}, path=path)
+
+    assert response.status_code == 200
+    (failure,) = response.json()["failed"]
+    assert failure["code"] == "validation_error"
+    assert _items(failure) == [
+        (f"body.matches.1.{field}", "invalid_choice", message),
+    ]
+    assert value not in response.content.decode()
+
+
+def test_a_bad_format_is_invalid_choice_on_a_correction(
+    app: PartnerApplication, players: list[Player]
+) -> None:
+    """A correction has no ``match_type``: it keeps the stored one."""
+    code = _submitted(app, players)
+
+    response = _patch(app, code, _correction(format="quads"))
+
+    assert response.status_code == 422
+    assert _items(response.json()) == [
+        ("body.format", "invalid_choice", FORMAT_MESSAGE)
+    ]
+    assert Match.objects.get().status == MatchStatus.PENDING
+
+
+def test_a_bad_status_filter_is_invalid_choice(app: PartnerApplication) -> None:
+    response = _get(app, f"{MATCHES}?status=made-up-status")
+
+    assert response.status_code == 422
+    assert _fields(response) == {("query.status.0", "invalid_choice")}
+    assert "made-up-status" not in response.content.decode()
 
 
 def test_a_match_type_with_an_event_is_match_type_with_event(

@@ -258,7 +258,8 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "invalid_choice",
         422,
         "The value is not one of the allowed choices, such as a `format`, "
-        "`scoring_type`, `game_target`, `win_by`, or `best_of`.",
+        "`scoring_type`, `game_target`, `win_by`, `best_of`, or `match_type` "
+        "(`self_reported` is not a choice there), or a `status` filter.",
         Retry.AFTER_FIX,
         "Send one of the values the API reference lists.",
     ),
@@ -586,8 +587,8 @@ NOT_PARTNER_FIELD_CODES: Final[dict[str, str]] = {
     "mixed_player_references": "partner references become Players before the check",
     "invalid_player": "partner references become Players before the check",
     "match_type_refused": (
-        "a partner's refused label fails the schema's enum first; the other "
-        "case is an Account submitter"
+        "a partner's refused label fails the schema first, as "
+        "`invalid_choice`; the other case is an Account submitter"
     ),
 }
 

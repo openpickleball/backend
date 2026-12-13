@@ -18,7 +18,9 @@ other item has that key.
 code, and fixed message), one item for a duplicate match (409), and is
 empty otherwise. For a pydantic error,
 an item copies only pydantic's location, error type, and message, never its
-`input` or `ctx`. The message is
+`input` or `ctx`. Its code is the error type, except that a value outside
+an enum's or a `Literal`'s choices (`enum`, `literal_error`) is
+"invalid_choice", the code the match rules give (#598). The message is
 pydantic's own text, so a custom validator must not put the submitted value
 in its error message. A plain `{name: message}` error (ninja's cursor
 pagination raises these) gives one item per key, with code "invalid".
@@ -155,6 +157,11 @@ _DUPLICATE_FIELDS: Mapping[DuplicateKind, str] = {
     DuplicateKind.DUPLICATE_EXTERNAL_ID: "external_id",
 }
 
+# pydantic's error types for a value outside a field's choices, and the one
+# code clients get for that mistake, the same as the match rules' own (#598).
+INVALID_CHOICE = "invalid_choice"
+_CHOICE_ERROR_TYPES = frozenset({"enum", "literal_error"})
+
 _STATUS_CODES: Mapping[int, str] = {
     400: "bad_request",
     401: "unauthorized",
@@ -203,6 +210,7 @@ def _field_errors(error: Mapping[str, Any]) -> list[FieldError]:
             FieldError(field=str(name), code="invalid", message=str(message))
             for name, message in error.items()
         ]
+    error_type = str(error.get("type", "invalid"))
     # A pydantic error. Copy only the location, type, and message. Never
     # `input` or `ctx`, which can echo what the client sent back to it. The
     # message itself is pydantic's text: custom validators must keep the
@@ -210,7 +218,7 @@ def _field_errors(error: Mapping[str, Any]) -> list[FieldError]:
     return [
         FieldError(
             field=_field_path(error["loc"]),
-            code=str(error.get("type", "invalid")),
+            code=INVALID_CHOICE if error_type in _CHOICE_ERROR_TYPES else error_type,
             message=str(error.get("msg", "")),
         )
     ]

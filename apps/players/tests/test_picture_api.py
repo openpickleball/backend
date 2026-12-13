@@ -468,3 +468,16 @@ def test_a_picture_over_the_general_body_limit_is_accepted(
     response = _upload(_client(PlayerFactory.create().account), data, "a.png")
 
     assert response.status_code == 200
+
+
+def test_an_unknown_picture_size_is_invalid_choice_in_the_path() -> None:
+    player = PlayerFactory.create()
+
+    response = _client(player.account).get(
+        f"/api/v1/players/{player.public_code}/picture/made-up/999"
+    )
+
+    assert response.status_code == 422
+    (item,) = response.json()["errors"]
+    assert (item["field"], item["code"]) == ("path.size", "invalid_choice")
+    assert "999" not in response.content.decode()

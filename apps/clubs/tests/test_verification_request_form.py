@@ -318,6 +318,24 @@ def test_each_attestation_must_be_true(name: str, value: object) -> None:
     assert not OrganizerVerificationRequest.objects.exists()
 
 
+@pytest.mark.parametrize("value", ["fax-MARKER", 70707])
+def test_a_bad_submission_method_is_invalid_choice(value: object) -> None:
+    organizer = OrganizerFactory.create()
+
+    response = _post(_admin_of(organizer), organizer, _body(submission_method=value))
+
+    assert response.status_code == 422
+    assert response.json()["errors"] == [
+        {
+            "field": "body.submission_method",
+            "code": "invalid_choice",
+            "message": "Choose csv, platform, or own_integration.",
+        }
+    ]
+    assert str(value) not in response.content.decode()
+    assert not OrganizerVerificationRequest.objects.exists()
+
+
 def test_missing_event_links_is_422() -> None:
     organizer = OrganizerFactory.create()
 

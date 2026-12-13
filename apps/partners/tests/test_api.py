@@ -36,6 +36,7 @@ from apps.partners.registration import (
     ALREADY_HELD,
     LIMIT_MESSAGE,
     NARROWER_REQUEST,
+    NO_SCOPE_SET,
     NOT_ORGANIZER_ADMIN,
     ORGANIZER_NOT_VERIFIED,
     ORGANIZER_UNKNOWN,
@@ -237,6 +238,24 @@ def test_a_bad_field_gets_422_without_its_value(
         if isinstance(value, str) and len(value) > 3:
             assert value not in response.content.decode()
     assert not PartnerApplication.objects.exists()
+
+
+@pytest.mark.parametrize("value", ["everything", "", 70707])
+def test_a_bad_scope_set_is_invalid_choice_on_both_operations(value: object) -> None:
+    account = _account(mfa=True)
+    client_id = _register(account).json()["client_id"]
+
+    registered = _register(account, requested_scope_set=value)
+    requested = _requested(account, client_id, {"requested_scope_set": value})
+
+    for response in (registered, requested):
+        assert response.status_code == 422
+        (item,) = response.json()["errors"]
+        assert item["field"] == "body.requested_scope_set"
+        assert item["code"] == "invalid_choice"
+        assert item["message"] == NO_SCOPE_SET
+        if value:
+            assert str(value) not in response.content.decode()
 
 
 def test_the_sharing_rules_say_when_age_and_division_are_shared() -> None:
