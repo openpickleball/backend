@@ -1,6 +1,7 @@
 """The webhook endpoint row (#84): its code, encryption, and constraints."""
 
 import base64
+import secrets
 from datetime import timedelta
 
 import pytest
@@ -11,11 +12,21 @@ from apps.webhooks.models import WebhookEndpoint, WebhookEvent, generate_secret
 from apps.webhooks.tests.factories import URL, WebhookEndpointFactory
 
 
-def test_a_secret_is_32_random_bytes_behind_a_prefix() -> None:
+def test_a_secret_is_32_random_bytes_behind_a_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Standard base64, as the Standard Webhooks format serializes a
+    # secret: these bytes encode to its "+" and "/", never "-" and "_".
+    monkeypatch.setattr(
+        secrets, "token_bytes", lambda size: b"\xfb\xff\xfe" * 10 + b"\xfb\xff"
+    )
+    assert generate_secret() == "whsec_" + "+//+" * 10 + "+/8="
+    monkeypatch.undo()
+
     secret = generate_secret()
 
     assert secret.startswith("whsec_")
-    assert len(base64.urlsafe_b64decode(secret.removeprefix("whsec_"))) == 32
+    assert len(base64.b64decode(secret.removeprefix("whsec_"), validate=True)) == 32
     assert generate_secret() != secret
 
 

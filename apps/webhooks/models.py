@@ -32,10 +32,11 @@ _SECRET_BYTES: Final = 32
 
 
 def generate_secret() -> str:
-    """A new signing secret: ``whsec_`` and 32 random bytes as urlsafe
-    base64."""
+    """A new signing secret: ``whsec_`` and 32 random bytes as standard
+    base64 (``+``, ``/``, and ``=``, not the urlsafe alphabet), the
+    Standard Webhooks format for a symmetric secret."""
     random_bytes = secrets.token_bytes(_SECRET_BYTES)
-    return SECRET_PREFIX + base64.urlsafe_b64encode(random_bytes).decode("ascii")
+    return SECRET_PREFIX + base64.b64encode(random_bytes).decode("ascii")
 
 
 class WebhookEvent(models.TextChoices):
