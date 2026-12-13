@@ -251,10 +251,13 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         The name too, once the application has a direct submission
         approval or a pending first one (#554): it is shown publicly on
         its direct matches, so the name the moderators approved cannot
-        change under them. And once the owner Account is deleted or
-        deactivated, as the registration data is (#615): deletion clears
-        the name of an application that was never approved, and a change
-        page opened before it still posts the old one.
+        change under them. An empty name too, while the owner Account
+        is deleted or deactivated (#615): deletion clears the name of an
+        application that was never approved, and a change page opened
+        before it still posts the old one. A name that is still stored
+        stays editable: deletion keeps the name of an application that was
+        ever approved, players may see it, and staff must be able to
+        correct it once its direct approval is withdrawn.
 
         ``save_model`` reads these again on the stored row, so a field
         listed here is also safe from a save that overlaps the change that
@@ -281,12 +284,13 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             # The Log in with OPEN review relied on them (#75).
             fields = (*fields, *_LINKING_REVIEWED)
         if obj is not None and (
-            owner_gone
+            (owner_gone and not obj.name)
             or obj.direct_approved_at is not None
             or obj.direct_first_approved_at is not None
         ):
             # The direct submission review approved this name (#554), or
-            # the owner's deletion may have cleared it (#615).
+            # the owner is gone and it is empty, as deletion leaves one it
+            # clears (#615).
             fields = (*fields, "name")
         if obj is not None and (
             obj.approved_at is not None
@@ -309,9 +313,9 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         - the application no longer exists;
         - a field that ``get_readonly_fields`` names for the stored row,
           and that a full save writes, would get another value. That is
-          the fields a review relied on, the registration data once given,
-          what is read-only once the owner is gone, and the always
-          read-only ones a full save writes (``registration_source``,
+          the fields a review relied on, the registration data once given
+          or once the owner is gone, an empty name once the owner is gone,
+          and the always read-only ones a full save writes (``registration_source``,
           ``cimd_expires_at``, and ``sharing_rules_accepted_at``);
         - the save would change the owner to an Account that is deleted
           now: the data its deletion cleared could come back with it.

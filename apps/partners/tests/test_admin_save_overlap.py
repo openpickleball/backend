@@ -165,8 +165,7 @@ def test_a_deactivated_account_can_still_be_named_as_the_owner() -> None:
 
 @pytest.mark.django_db
 def test_a_name_typed_after_the_deletion_is_not_saved() -> None:
-    """The name is read-only once the owner is deleted, as the purpose and
-    contact are: it stays cleared."""
+    """A name the owner's deletion cleared is read-only: it stays cleared."""
     application = PartnerApplicationFactory.create(user=UserFactory.create())
     client = staff_client()
     page = form_data(client, application)
