@@ -16,6 +16,7 @@ breached password service in every test, so none reaches the network.
 web pages and DNS lookups (#373), and `push_service` for web push (#369).
 The 30-day limit on a match's date played (#594) is off unless a test is
 marked `match_age_limit`.
+`--shard K/N` runs one part of the suite, as each CI shard job does (#606).
 """
 
 from typing import TYPE_CHECKING, Any
@@ -38,10 +39,44 @@ from apps.matches.tests.digest import flush_digests_after_notices
 from apps.notifications import push, subscriptions
 from apps.notifications.tests.push_service import FakePushService
 from config.api import api
+from config.tests.sharding import parse_shard, shard_of
 
 if TYPE_CHECKING:
     # Resolved to AUTH_USER_MODEL by the django-stubs plugin.
     from django.contrib.auth.models import _User
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--shard",
+        metavar="K/N",
+        help="Run only shard K of N. The N shards together run every test once.",
+    )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Refuse a malformed --shard before any test is collected."""
+    value = config.getoption("--shard")
+    if value is not None:
+        parse_shard(value)
+
+
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Keep only the tests of the shard that --shard names."""
+    value = config.getoption("--shard")
+    if value is None:
+        return
+    number, count = parse_shard(value)
+    kept: list[pytest.Item] = []
+    deselected: list[pytest.Item] = []
+    for item in items:
+        mine = shard_of(item.nodeid, count) == number
+        (kept if mine else deselected).append(item)
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+    items[:] = kept
 
 
 @pytest.fixture

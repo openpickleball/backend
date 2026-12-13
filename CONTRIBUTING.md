@@ -33,7 +33,7 @@ A pull request merges only when these checks pass:
 
 - `lint`: `ruff check`, `ruff format --check`, and the pre-commit hygiene hooks.
 - `types`: `mypy .`.
-- `test`: `manage.py check`, the missing-migrations check, the API schema check, and `pytest -n auto` (in parallel) with the coverage floor.
+- `test`: passes only when `test-checks` (`manage.py check`, the missing-migrations check, the API schema check, and the error code check) and all four `test-shard` jobs (each runs a quarter of the tests in parallel) pass, and the shards' combined coverage meets the coverage floor.
 - `sign-off`: every commit carries a DCO sign-off.
 - `partner-contract`: the pull request does not break the partner contract, or carries the `breaking-change-approved` label (see "API schema" below). It runs again when a label is added or removed.
 - `pull-request / check`: the commit messages follow "Commit messages" below, the title has no type prefix, and the description links an issue and is not damaged by shell escaping. It runs again when you edit the title or description.
@@ -106,7 +106,8 @@ Every change to behavior needs tests that would fail without it. A bug fix needs
 uv run pytest --no-cov apps/accounts
 ```
 
-- `uv run pytest -n auto` runs the suite in parallel with pytest-xdist, one worker per CPU, as CI does. Each worker gets its own test database, so tests must not depend on running in one process or in a set order.
+- `uv run pytest -n auto` runs the suite in parallel with pytest-xdist, one worker per CPU. Each worker gets its own test database, so tests must not depend on running in one process or in a set order.
+- CI runs the suite as four shards, each in its own job. To run the same tests as one of them, use `uv run pytest -n auto --no-cov --shard 2/4`. A test's shard comes from its name and path, so a new test needs no setup.
 
 ## Migrations
 

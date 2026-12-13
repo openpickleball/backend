@@ -16,8 +16,9 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The job names are meant to be required status checks on main, so a
-# change that renames a job must also update the main ruleset.
+# The main ruleset requires lint, types, test, and image, so a change that
+# renames one of them must also update the ruleset. test-checks and
+# test-shard are not required themselves: test fails unless they succeed.
 jobs:
   lint:
     name: lint
@@ -56,14 +57,14 @@ jobs:
       - run: cp .env.example .env
       - run: uv run mypy .
 
-  test:
-    name: test
+  # The checks that run no tests.
+  test-checks:
+    name: test-checks
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     services:
-      # Same image as compose.yaml. The open role is a superuser, so the
-      # test runner can create test_open. No Valkey: tests use LocMemCache and
-      # run Celery tasks eagerly.
+      # Same image as compose.yaml. makemigrations reads its migration
+      # records.
       postgres:
         image: postgres:18
         env:
@@ -125,10 +126,105 @@ jobs:
       - run: uv run python manage.py export_openapi_schema --check
       # Fails when docs/partners/error-codes.md differs from config/error_codes.py.
       - run: uv run python manage.py export_error_codes --check
-      # Default addopts include --cov, so the coverage floor is enforced.
+
+  # One part of the test suite each (issue #606). A test's shard comes from
+  # its node ID (config/tests/sharding.py), so the shards together run every
+  # test exactly once. The number after the slash in --shard is the count of
+  # shards in the matrix; config/tests/test_ci_shards.py compares them.
+  test-shard:
+    name: test-shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    services:
+      # Same image as compose.yaml. The open role is a superuser, so the
+      # test runner can create test_open. No Valkey: tests use LocMemCache and
+      # run Celery tasks eagerly.
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: open
+          POSTGRES_DB: open
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U open -d open"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      # DATABASE_URL in .env.example points at localhost:5432, the service.
+      - run: cp .env.example .env
       # -n auto runs one pytest-xdist worker per CPU, each with its own
-      # test database; pytest-cov combines their coverage.
-      - run: uv run pytest -n auto
+      # test database; pytest-cov combines their coverage into
+      # COVERAGE_FILE. One shard's coverage says little, so the test job
+      # applies the floor to all of it. --cov-report= prints no table only
+      # when the addopts in pyproject.toml ask for none, so they are
+      # cleared and --cov is given here.
+      - run: >-
+          uv run pytest -n auto --shard "$SHARD/4"
+          -o addopts= --cov --cov-report= --cov-fail-under=0
+        env:
+          SHARD: ${{ matrix.shard }}
+          COVERAGE_FILE: .coverage.shard-${{ matrix.shard }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-shard-${{ matrix.shard }}
+          path: .coverage.shard-${{ matrix.shard }}
+          if-no-files-found: error
+          include-hidden-files: true
+          # A rerun of this job uploads the same name again.
+          overwrite: true
+
+  # The required check for all the test jobs. GitHub counts a skipped
+  # required check as passing, so this job always runs, and it fails unless
+  # every job it needs succeeded.
+  test:
+    name: test
+    needs: [test-checks, test-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require the checks and every shard to pass
+        run: |
+          echo "test-checks: $CHECKS, test-shard: $SHARDS"
+          test "$CHECKS" = success
+          test "$SHARDS" = success
+        env:
+          CHECKS: ${{ needs.test-checks.result }}
+          SHARDS: ${{ needs.test-shard.result }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-shard-*
+          merge-multiple: true
+      - name: Require coverage data from every shard
+        run: |
+          for shard in 1 2 3 4; do
+            test -s ".coverage.shard-$shard"
+          done
+      - run: uv run coverage combine
+      # Applies the coverage floor (fail_under in pyproject.toml) to the
+      # shards' combined coverage.
+      - run: uv run coverage report
 
   image:
     name: image
