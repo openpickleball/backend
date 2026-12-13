@@ -90,7 +90,7 @@ An event never tells you more than you can read through the API.
 - **`rating.updated`:** your application holds `ratings:read` and has a confirmed link to the player. The player linked your app through Log in with OPEN, or an Organizer that owns or granted your application confirmed the link. An Organizer's link counts as long as that Organizer still owns or grants your application, as in the rating reads. A player with no link to your app is never in your events. Players aged 13 to 17 are included, as in the rating reads.
 - **Match events:** your application holds `matches:read`, submitted the match, and can still read it. A link to one of its players gives you no match events.
 
-OPEN will check this again just before it sends. If a player removes your app or deletes their Account, or your application is suspended, the events that were waiting are dropped. If you can no longer read the match behind a waiting `rating.updated`, you still get the event, with `match` null.
+OPEN will check this again just before it sends. If a player removes your app or deletes their Account, or your application is suspended, the events that were waiting are dropped. If you can no longer read the match behind a waiting `rating.updated`, you still get the event, with `match` null, as long as your application still has a link to the player that counts. If your only link was confirmed by an Organizer that removed its grant, that link no longer counts, and the event is dropped.
 
 Your own changes send events too. If you void a match through the API, you get its `match.deleted`.
 
