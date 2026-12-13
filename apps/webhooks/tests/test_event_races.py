@@ -33,6 +33,14 @@ def _no_audit_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(services, "record_event", lambda **kwargs: None)
 
 
+@pytest.fixture(autouse=True)
+def _nothing_is_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests time the change itself. Tests run a task at once, in the
+    same thread, so without this the time to send the event would count
+    too (#86, ``test_delivery_races.py``)."""
+    monkeypatch.setattr(outbox, "_enqueue", lambda event_id: None)
+
+
 @pytest.fixture
 def application() -> PartnerApplication:
     return approved_application()

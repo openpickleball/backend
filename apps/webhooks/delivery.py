@@ -228,14 +228,15 @@ def _claim(event_id: int) -> _Try | None:
         if not _hold_endpoint(endpoint_id):
             return None
         # Again under the locks. An event another transaction holds is
-        # being sent or deleted, and stays due if it is neither.
+        # being sent or deleted, and stays due if it is neither. Read the
+        # row, never exists(), which forgets ``of`` and locks the endpoint.
         found = (
             due_events(now)
             .select_for_update(of=("self",), skip_locked=True)
             .filter(pk=event_id)
-            .exists()
+            .values_list("pk", flat=True)
         )
-        if not found:
+        if not list(found):
             return None
         # A try without a result whose lease ended: its worker was killed.
         WebhookDelivery.objects.filter(
