@@ -49,7 +49,7 @@ from apps.matches.models import (
     ScoringType,
     Team,
 )
-from apps.matches.services import record_match
+from apps.matches.services import earliest_played_on, record_match
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 
@@ -110,9 +110,18 @@ def _reset_account_sequence() -> None:
 
 
 def _event_dates(rng: Random, today: date) -> tuple[date, date]:
+    """An Event that started up to a year ago and ended within the last
+    week, so its last weeks are inside the age limit on a match."""
     start = today - timedelta(days=rng.randint(30, 365))
-    end = min(start + timedelta(days=rng.randint(0, 60)), today)
+    end = today - timedelta(days=rng.randint(0, 7))
     return start, end
+
+
+def _first_match_day(start: date, today: date) -> date:
+    """The first day an Event's seeded matches may be played: its start,
+    or the oldest date ``record_match`` accepts (#594) plus a day, so a
+    run that crosses midnight UTC still records every match."""
+    return max(start, earliest_played_on(today) + timedelta(days=1))
 
 
 def _game_winners(rng: Random, best_of: int) -> list[Team]:
@@ -226,7 +235,10 @@ def seed(*, players: int, password: str) -> SeedSummary:
         hosts.append((member.account, event))
         sources.append(
             _Source(
-                submitter=member.account, event=event, first_day=start, last_day=end
+                submitter=member.account,
+                event=event,
+                first_day=_first_match_day(start, today),
+                last_day=end,
             )
         )
     for index, club in enumerate(clubs):
@@ -236,7 +248,7 @@ def seed(*, players: int, password: str) -> SeedSummary:
                 submitter=submitter,
                 event=host,
                 club=club,
-                first_day=host.start_date,
+                first_day=_first_match_day(host.start_date, today),
                 last_day=host.end_date,
             )
         )

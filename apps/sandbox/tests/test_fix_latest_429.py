@@ -21,7 +21,7 @@ from django.utils import timezone
 
 from apps.sandbox import activity, seed
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.match_age_limit]
 
 MIDDLEWARE = "apps.sandbox.middleware.SandboxActivityMiddleware"
 LIST_URL = "/api/v1/partner/matches"

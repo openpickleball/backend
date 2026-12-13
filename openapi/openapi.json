@@ -749,6 +749,7 @@
             "type": "array"
           },
           "played_on": {
+            "description": "The date played. The match's own date is always accepted, however old. A changed date is refused (`too_old`) when it is more than 30 days, counted in UTC days, before the day the match was recorded. When the match is itself a correction, that is the day the first match it goes back to was recorded.",
             "format": "date",
             "title": "Played On",
             "type": "string"
@@ -3794,6 +3795,7 @@
             "type": "array"
           },
           "played_on": {
+            "description": "The date played. The match's own date is always accepted, however old. A changed date is refused (`too_old`) when it is more than 30 days, counted in UTC days, before the day the match was recorded. When the match is itself a correction, that is the day the first match it goes back to was recorded.",
             "format": "date",
             "title": "Played On",
             "type": "string"
@@ -3893,6 +3895,7 @@
             "type": "array"
           },
           "played_on": {
+            "description": "The date played. A match played more than 30 days before today is refused (`too_old`), with or without an Event, and so is one in the future (`future_date`). The 30 days are counted in UTC days.",
             "format": "date",
             "title": "Played On",
             "type": "string"
@@ -4296,6 +4299,7 @@
             "description": "Only for a match with no `event`, from an application approved to submit matches directly: `tournament`, `league`, or `rec_verified`. Required then, and refused with an `event`, whose kind sets the type."
           },
           "played_on": {
+            "description": "The date played. A match played more than 30 days before today is refused (`too_old`), with or without an Event, and so is one in the future (`future_date`). The 30 days are counted in UTC days.",
             "format": "date",
             "title": "Played On",
             "type": "string"
@@ -6302,6 +6306,7 @@
             "title": "Location"
           },
           "played_on": {
+            "description": "The date played. The match's own date is always accepted, however old. A changed date is refused (`too_old`) when it is more than 30 days, counted in UTC days, before the day the match was recorded. When the match is itself a correction, that is the day the first match it goes back to was recorded.",
             "format": "date",
             "title": "Played On",
             "type": "string"
@@ -16346,7 +16351,7 @@
         ]
       },
       "post": {
-        "description": "Add a match to your Event. It counts at once.\n\nFor a member, either role, of the verified organizer that runs the\nEvent, with two-factor authentication, once the organizer's trial has\nended, and until 30 days after the Event's end date (UTC). You may\nadd a match you played in. The body\nis create_match's; the date must be within the Event's dates. Its\nplayers get the recorded match notice and can dispute it. The answer\nis 201 with the new match, or 200 when it repeats a pending match\nexactly (the Event's or a player's own report), which it then\nconfirms. It never confirms a match you played in when that match, or\nan earlier match it corrects, was disputed, unless the dispute was\nwithdrawn: that is 409 duplicate_match, and a player on each team, or\nanother member, confirms it. Refusals: 403\nreauthentication_required when the session's latest two-factor step\nis older than a few minutes, before any lookup: confirm through\nauth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404\nfor anyone else or an unknown Event; 409 organizer_trial during the trial; 409\nchange_window_closed after the 30 days; 409 duplicate_match for a\nmatch already recorded; 422 for a body problem.",
+        "description": "Add a match to your Event. It counts at once.\n\nFor a member, either role, of the verified organizer that runs the\nEvent, with two-factor authentication, once the organizer's trial has\nended, and until 30 days after the Event's end date (UTC). You may\nadd a match you played in. The body\nis create_match's; the date must be within the Event's dates, and at\nmost 30 days before today (UTC). Its\nplayers get the recorded match notice and can dispute it. The answer\nis 201 with the new match, or 200 when it repeats a pending match\nexactly (the Event's or a player's own report), which it then\nconfirms. It never confirms a match you played in when that match, or\nan earlier match it corrects, was disputed, unless the dispute was\nwithdrawn: that is 409 duplicate_match, and a player on each team, or\nanother member, confirms it. Refusals: 403\nreauthentication_required when the session's latest two-factor step\nis older than a few minutes, before any lookup: confirm through\nauth/2fa/reauthenticate or auth/webauthn/reauthenticate, then retry; 404\nfor anyone else or an unknown Event; 409 organizer_trial during the trial; 409\nchange_window_closed after the 30 days; 409 duplicate_match for a\nmatch already recorded; 422 for a body problem.",
         "operationId": "create_event_match",
         "parameters": [
           {
@@ -16491,7 +16496,7 @@
     },
     "/api/v1/organizer/events/{code}/results-files": {
       "post": {
-        "description": "Upload a CSV results file for an Event of your verified Organizer.\n\nThe file is in the CSV results format (``docs/csv-format.md``), at\nmost 1 MiB and 1000 match rows. Every player needs an OPEN player\nID, which only a player 13 or older can have, so the upload asks for\nno age confirmation; a row without a known player ID fails. A\nsession whose latest two-factor step (any sign-in step, without\ntwo-factor authentication) is older than a few minutes gets 403 with code\n`reauthentication_required`: confirm through\n`auth/2fa/reauthenticate` or `auth/webauthn/reauthenticate` (or\n`auth/reauthenticate` without two-factor authentication), then\nretry. ``game_target`` (11, 15, or 21), ``win_by`` (1 or 2, default\n2), ``score_cap`` (above the game target, or left out for none), and\n``location`` apply to every row. Anyone who may not manage the\nEvent's matches gets the same 404 as an unknown Event. A larger file\ngets 413. An Event that ended more than 30 days ago (UTC) gets 409\nwith code `change_window_closed`, during the organizer's trial too,\nafter the size checks; nothing is stored. The file is processed in\nthe background: the response is 202 with the file pending, and\n``get_results_file`` shows the report. Only the good rows are\nrecorded. A row that repeats a match already recorded, a pending one\nincluded, is reported as a duplicate. A row may name your own\nplayer: a member may upload matches they played in.",
+        "description": "Upload a CSV results file for an Event of your verified Organizer.\n\nThe file is in the CSV results format (``docs/csv-format.md``), at\nmost 1 MiB and 1000 match rows. Every player needs an OPEN player\nID, which only a player 13 or older can have, so the upload asks for\nno age confirmation; a row without a known player ID fails. A\nsession whose latest two-factor step (any sign-in step, without\ntwo-factor authentication) is older than a few minutes gets 403 with code\n`reauthentication_required`: confirm through\n`auth/2fa/reauthenticate` or `auth/webauthn/reauthenticate` (or\n`auth/reauthenticate` without two-factor authentication), then\nretry. ``game_target`` (11, 15, or 21), ``win_by`` (1 or 2, default\n2), ``score_cap`` (above the game target, or left out for none), and\n``location`` apply to every row. Anyone who may not manage the\nEvent's matches gets the same 404 as an unknown Event. A larger file\ngets 413. An Event that ended more than 30 days ago (UTC) gets 409\nwith code `change_window_closed`, during the organizer's trial too,\nafter the size checks; nothing is stored. The file is processed in\nthe background: the response is 202 with the file pending, and\n``get_results_file`` shows the report. Only the good rows are\nrecorded. A row played more than 30 days before the upload (UTC)\nfails with `too_old`. A row that repeats a match already recorded, a pending one\nincluded, is reported as a duplicate, unless it is too old by then.\nA row may name your own player: a member may upload matches they played in.",
         "operationId": "create_results_file",
         "parameters": [
           {
@@ -20009,7 +20014,7 @@
         ]
       },
       "post": {
-        "description": "Submit one match in the open submission format, version 1.\n\nA new match answers 201. Its status is `confirmed`, or `pending` while\nthe Event's Organizer is in its trial period. An application approved\nto submit matches directly may leave out `event` and label the match\nwith `match_type` instead; that match is `pending` until a player on\neach team confirms it, and never names a Club. When your match is\nalready in OPEN as a pending match the players reported themselves,\nwith the same players, date, and scores, your submission for an\nEvent confirms that match instead and answers 200 with it as stored: its own\n`external_id` (empty), no Event, and its players' team order. That\nmatch is not your application's submission, so the reads do not list\nit. A submission with no Event never confirms a match: its exact\nduplicate of any stored match that is not voided always answers 409.\n\nThe checks run in this order: the body, then the Event (an unknown\nEvent is a 422 on `body.event`, and nothing else is checked), then\nyour application's authority for that Event (403 before any player,\nClub, or platform player ID is looked up), then the players and the\nClub (422), then the match itself (403, 422, or 409). With no Event,\nthe Event step is skipped, and the authority check is your\napplication's approval to submit directly, with no Club (the same\n403); a platform player ID then finds only a player who linked it\nthrough Log in with OPEN. A repeated `external_id` is a 409 that\nnames the earlier match.",
+        "description": "Submit one match in the open submission format, version 1.\n\nA new match answers 201. Its status is `confirmed`, or `pending` while\nthe Event's Organizer is in its trial period. An application approved\nto submit matches directly may leave out `event` and label the match\nwith `match_type` instead; that match is `pending` until a player on\neach team confirms it, and never names a Club. When your match is\nalready in OPEN as a pending match the players reported themselves,\nwith the same players, date, and scores, your submission for an\nEvent confirms that match instead and answers 200 with it as stored: its own\n`external_id` (empty), no Event, and its players' team order. That\nmatch is not your application's submission, so the reads do not list\nit. A submission with no Event never confirms a match: its exact\nduplicate of any stored match that is not voided answers 409.\n\nThe checks run in this order: the body, then the Event (an unknown\nEvent is a 422 on `body.event`, and nothing else is checked), then\nyour application's authority for that Event (403 before any player,\nClub, or platform player ID is looked up), then the players and the\nClub (422), then the match itself (403, 422, or 409). With no Event,\nthe Event step is skipped, and the authority check is your\napplication's approval to submit directly, with no Club (the same\n403); a platform player ID then finds only a player who linked it\nthrough Log in with OPEN. A repeated `external_id` is a 409 that\nnames the earlier match. A match sent again more than 30 days after\nit was played (UTC) gets 422 `too_old` instead of a 200 or a 409,\nrecorded or not: list your matches by `external_id` to see whether\nit was recorded. The list leaves out a match the players reported\nthemselves that your submission confirmed (the 200).",
         "operationId": "submit_partner_match",
         "parameters": [],
         "requestBody": {
@@ -20137,7 +20142,7 @@
     },
     "/api/v1/partner/matches/bulk": {
       "post": {
-        "description": "Submit from 1 to 100 matches in one request, each in the open\nsubmission format, version 1.\n\nEach match is checked and recorded on its own, in request order, with\nthe single endpoint's checks in the same order (the Event, your\napplication's authority for it, or with no Event your approval to\nsubmit directly, before any player is looked up, the players and\nClub, then the match), and each recorded in its own\ntransaction. It is never all or nothing: one invalid match fails only\nitself, and the others are still recorded. The answer is 200 with a\n`succeeded` and a `failed` list. An empty list or more than 100\nmatches is a 422 on `body.matches`, and nothing is checked or\nrecorded.\n\nA repeated `external_id`, from an earlier request or earlier in this\none, fails with `duplicate_match` and names the earlier match, so\nsending the same request again records nothing new and lists every\nmatch as a duplicate. A bulk request never confirms a pending match\nthe players reported themselves: that match fails as a duplicate.\nThe matches one request records form one batch, and each player gets\none notice for the whole batch. The request counts once against your\napplication's rate limit. Rating updates run after the request, not\nin it. To re-check a request's matches later, list them by external\nID (`GET /api/v1/partner/matches`).",
+        "description": "Submit from 1 to 100 matches in one request, each in the open\nsubmission format, version 1.\n\nEach match is checked and recorded on its own, in request order, with\nthe single endpoint's checks in the same order (the Event, your\napplication's authority for it, or with no Event your approval to\nsubmit directly, before any player is looked up, the players and\nClub, then the match), and each recorded in its own\ntransaction. It is never all or nothing: one invalid match fails only\nitself, and the others are still recorded. The answer is 200 with a\n`succeeded` and a `failed` list. An empty list or more than 100\nmatches is a 422 on `body.matches`, and nothing is checked or\nrecorded.\n\nA repeated `external_id`, from an earlier request or earlier in this\none, fails with `duplicate_match` and names the earlier match, so\nsending the same request again records nothing new and lists every\nmatch as a duplicate. The exception is a match played more than 30\ndays ago (UTC) by then: it fails with `too_old`, recorded or not, so\nlist it by external ID. A bulk request never confirms a pending match\nthe players reported themselves: that match fails as a duplicate.\nThe matches one request records form one batch, and each player gets\none notice for the whole batch. The request counts once against your\napplication's rate limit. Rating updates run after the request, not\nin it. To re-check a request's matches later, list them by external\nID (`GET /api/v1/partner/matches`).",
         "operationId": "submit_partner_matches_bulk",
         "parameters": [],
         "requestBody": {

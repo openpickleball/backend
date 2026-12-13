@@ -19,6 +19,10 @@ at upload only, not again per row. It does not apply the trial rule.
 Organizers are vetted, so a member may upload matches they played in
 (the user's decision on #585), as in the single-match operations since
 #596.
+A row is refused when it was played more than ``MATCH_MAX_AGE_DAYS`` days
+before the UTC day the file was uploaded (``too_old``, #594, ADR 0133),
+not the day it is processed, so a retry never refuses a row that was in
+time.
 A batch row never confirms a pending match: an exact duplicate of one is
 reported as a duplicate (ADR 0036).
 
@@ -75,7 +79,7 @@ logged but row ids and error classes: the file holds names and IDs.
 import logging
 import unicodedata
 from dataclasses import asdict, dataclass, field
-from datetime import timedelta
+from datetime import UTC, date, timedelta
 from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Final
@@ -433,9 +437,11 @@ def _record_row(
     batch: SubmissionBatch,
     uploader: "_User | None",
     event: Event | None,
+    received_on: date,
 ) -> RowResult:
     """Record one parsed row, or say why not. Call it under the file lock,
-    with no match of this batch at the row's sequence."""
+    with no match of this batch at the row's sequence. ``received_on`` is
+    the UTC day the file was uploaded (#594)."""
     unknown = [
         player for player in (*row.team_a, *row.team_b) if player.code not in players
     ]
@@ -479,6 +485,7 @@ def _record_row(
             event_label=row.event_label,
             sequence=row.sequence,
             submission_batch=batch,
+            received_on=received_on,
         )
     except DuplicateMatchError as error:
         return RowResult(
@@ -695,6 +702,7 @@ def _process_row(
                     batch=batch,
                     uploader=batch.submitted_by_user,
                     event=batch.event,
+                    received_on=results_file.created_at.astimezone(UTC).date(),
                 )
         _store(results_file, result)
     return result

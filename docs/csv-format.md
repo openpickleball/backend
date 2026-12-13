@@ -65,6 +65,7 @@ Every file has a header row and then one row per match. The columns come in this
 
 - Enter the date played as `YYYY-MM-DD`, such as `2026-04-11`. Other forms, such as `04/11/2026` or `20260411`, fail with `invalid_date`.
 - A date in the future fails with `future_date`.
+- The upload also fails a row played more than 30 days before the day the file was uploaded, by the UTC date, with `too_old` (#594, ADR 0133). It is the day of the upload that counts, not the day the file is processed. The Event's dates do not change this limit, so upload a long Event's results as it goes. The dates on this page and in the template are examples: use the dates your matches were played.
 - The upload (#71) also fails a row dated before its Event's start date or after its end date with `outside_event_dates`.
 
 ## Scores
@@ -96,7 +97,7 @@ Every player in the file must be 13 or older (ADR 0009, #114). The file has no a
 
 ## Who may upload, and until when
 
-The upload is for a member of the Event's verified Organizer. It is refused with 409 `change_window_closed` when the Event's stored end date is more than 30 days before today, by the UTC date (#585, ADR 0126), during the Organizer's trial too, and nothing is stored. A member sets the Event's dates and can change them while no match names the Event, so the window is firm only for an Event that already has matches. The window is checked when the file is uploaded, not again while it is processed: a file uploaded on the last day can still record rows for a little over 3 days (`PENDING_EXPIRY`, until the sweep expires it) when its processing is retried. A member may upload matches they played in: a row with the uploader's own player is recorded like any other row.
+The upload is for a member of the Event's verified Organizer. It is refused with 409 `change_window_closed` when the Event's stored end date is more than 30 days before today, by the UTC date (#585, ADR 0126), during the Organizer's trial too, and nothing is stored. A member sets the Event's dates and can change them while no match names the Event, so the window is firm only for an Event that already has matches. Each row also has its own limit, which no Event date changes: 30 days from the date played (see Dates). The window is checked when the file is uploaded, not again while it is processed: a file uploaded on the last day can still record rows for a little over 3 days (`PENDING_EXPIRY`, until the sweep expires it) when its processing is retried. A member may upload matches they played in: a row with the uploader's own player is recorded like any other row.
 
 The upload also needs a recent two-factor step (#232): when the organizer's last one is more than a few minutes old, the upload is refused with 403 `reauthentication_required`, before the Event is looked up. The organizer confirms their two-factor method again and uploads the file again.
 
@@ -126,7 +127,7 @@ Messages are fixed text. They name columns, game numbers, and allowed values, an
 The upload's report gives each row one result:
 
 - `recorded`, with the new match's OPEN Code. A `name_mismatch` warning on a name column means the name differs from the player's display name. A `possible_duplicate` warning means the match is held from counting until review, because another match has the same two teams and date with other scores.
-- `duplicate`, when the same match is already recorded, or waits for confirmation. The report gives its OPEN Code when you may know it. The upload never confirms a waiting match.
+- `duplicate`, when the same match is already recorded, or waits for confirmation. The report gives its OPEN Code when you may know it. The upload never confirms a waiting match. A row that is too old by the day of the upload is `failed` with `too_old` instead, even when the match is already recorded.
 - `failed`, with each reason. Besides the codes below, `forbidden` means you may not submit for this Event, and `voided` means the row's match was voided.
 
 During an Organizer's trial (ADR 0064), the matches an upload records wait for a player on each team to confirm them, or for a moderator's release, before they count. Each player gets one email asking them to confirm.
@@ -158,6 +159,7 @@ Each example starts from a valid doubles row and changes one thing.
 | A game skipped | Game 2 empty, game 3 filled | `missing_game` | game 2's columns |
 | No games | Every score cell empty | `no_games` | the game columns |
 | Future date | A date after today | `future_date` | `date` |
+| Date too old | A date more than 30 days before the upload | `too_old` | `date` |
 | Date outside the Event | A date after the Event's last day | `outside_event_dates` | `date` |
 | Wrong date form | `2026/04/11` or `2026-02-30` | `invalid_date` | `date` |
 | Wrong team size for `matchType` | `D` with one player a side, or `S` with two | `team_size` | the ID columns of that team that hold a player (both of the team's ID columns when it has none) |

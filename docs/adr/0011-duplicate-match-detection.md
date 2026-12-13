@@ -6,6 +6,7 @@
 - Amended by: [ADR 0036](0036-csv-results-files.md) (a batch submission never confirms a pending exact duplicate; the all-or-nothing upload mode is deferred)
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: partner sharing no longer leaves out players aged 13 to 17)
 - Date: 2026-11-15
+- Amended by: [ADR 0133](0133-matches-older-than-30-days-are-refused.md) (issue #594: a resend more than 30 days after the match was played gets `too_old`, not the 409)
 
 ## Context
 

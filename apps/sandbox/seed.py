@@ -151,18 +151,20 @@ class MatchSpec:
     then: MatchStatus = MatchStatus.CONFIRMED
 
 
+# Each is played at least a day inside the 30-day limit on a new match
+# (#594), so a setup that crosses midnight UTC still records them all.
 SANDBOX_MATCHES: tuple[MatchSpec, ...] = (
-    MatchSpec((0,), (1,), ((11, 7),), 30),
-    MatchSpec((2,), (3,), ((11, 9),), 29),
-    MatchSpec((0, 1), (2, 3), ((11, 5), (8, 11), (11, 6)), 28),
-    MatchSpec((4, 5), (6, 7), ((11, 4), (11, 8)), 27),
-    MatchSpec((4,), (5,), ((6, 11),), 26),
-    MatchSpec((6,), (7,), ((11, 3),), 25),
-    MatchSpec((0, 4), (1, 5), ((11, 9),), 24),
-    MatchSpec((2,), (6,), ((11, 8), (9, 11), (11, 7)), 23),
-    MatchSpec((3,), (9,), ((11, 6),), 22),
-    MatchSpec((1,), (2,), ((11, 4),), 21, MatchStatus.DISPUTED),
-    MatchSpec((5,), (7,), ((11, 2),), 20, MatchStatus.VOIDED),
+    MatchSpec((0,), (1,), ((11, 7),), 29),
+    MatchSpec((2,), (3,), ((11, 9),), 28),
+    MatchSpec((0, 1), (2, 3), ((11, 5), (8, 11), (11, 6)), 27),
+    MatchSpec((4, 5), (6, 7), ((11, 4), (11, 8)), 26),
+    MatchSpec((4,), (5,), ((6, 11),), 25),
+    MatchSpec((6,), (7,), ((11, 3),), 24),
+    MatchSpec((0, 4), (1, 5), ((11, 9),), 23),
+    MatchSpec((2,), (6,), ((11, 8), (9, 11), (11, 7)), 22),
+    MatchSpec((3,), (9,), ((11, 6),), 21),
+    MatchSpec((1,), (2,), ((11, 4),), 20, MatchStatus.DISPUTED),
+    MatchSpec((5,), (7,), ((11, 2),), 19, MatchStatus.VOIDED),
 )
 
 

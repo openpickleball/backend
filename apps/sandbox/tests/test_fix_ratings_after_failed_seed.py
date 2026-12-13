@@ -14,7 +14,7 @@ from django.test import override_settings
 from apps.ratings.models import RatingReplay, RatingState
 from apps.sandbox import seed
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.match_age_limit]
 
 
 class _Killed(Exception):

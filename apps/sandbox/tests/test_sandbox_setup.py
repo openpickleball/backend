@@ -21,6 +21,7 @@ from apps.clubs.models import Club, MemberRole, Organizer, OrganizerMember
 from apps.events.models import Event
 from apps.matches.models import Match, MatchFormat, MatchStatus
 from apps.matches.permissions import has_direct_authority
+from apps.matches.services import earliest_played_on
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import SCOPE_SETS, ScopeSet
 from apps.platform_links.models import PlatformPlayerLink
@@ -30,7 +31,7 @@ from apps.players.sharing import ratings_shared_with_partners, shared_with_partn
 from apps.ratings.models import RatingState
 from apps.sandbox import seed
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.match_age_limit]
 
 SANDBOX = {"OPEN_SANDBOX": True, "DEBUG": True}
 
@@ -189,6 +190,16 @@ def test_the_matches_were_submitted_by_the_application(seeded: str) -> None:
     assert statuses.count(MatchStatus.DISPUTED) == 1
     assert statuses.count(MatchStatus.VOIDED) == 1
     assert statuses.count(MatchStatus.CONFIRMED) == len(statuses) - 2
+
+
+def test_the_matches_stay_within_the_age_limit_past_midnight(sandbox: None) -> None:
+    """A run that crosses midnight UTC still records every match, so each
+    was played at least a day inside the 30-day limit (#594)."""
+    # Read before the seed: the test itself may cross midnight.
+    oldest = earliest_played_on(timezone.localdate())
+    _setup()
+
+    assert all(match.played_on > oldest for match in Match.objects.all())
 
 
 def test_ratings_are_computed_before_the_command_returns(seeded: str) -> None:

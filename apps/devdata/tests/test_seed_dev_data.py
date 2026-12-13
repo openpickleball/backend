@@ -12,6 +12,7 @@ from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.db import connection
+from django.utils import timezone
 from pytest_django.fixtures import Settings
 
 from apps.accounts.tests.headless import BROWSER, browser_client, csrf_header, login
@@ -20,7 +21,11 @@ from apps.devdata.management.commands.seed_dev_data import DEV_LOGINS, DEV_PASSW
 from apps.encryption.keys import is_token
 from apps.events.models import Event
 from apps.matches.models import FlagReason, FlagRule, Match, MatchFlag, MatchStatus
+from apps.matches.services import earliest_played_on
 from apps.players.models import GenderDivision, Player
+
+# The seed runs under the real 30-day limit (#594).
+pytestmark = pytest.mark.match_age_limit
 
 SEED_MODULE = "apps.devdata.seed"
 EXAMPLE_DOMAINS = ("example.com", "example.net", "example.org")
@@ -93,6 +98,18 @@ def test_event_matches_fall_inside_their_event() -> None:
     for match in Match.objects.filter(event__isnull=False).select_related("event"):
         assert match.event is not None
         assert match.event.start_date <= match.played_on <= match.event.end_date
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("debug_on")
+def test_matches_stay_within_the_age_limit_past_midnight() -> None:
+    """A run that crosses midnight UTC still records every match, so each
+    was played at least a day inside the 30-day limit (#594)."""
+    # Read before the seed: the test itself may cross midnight.
+    oldest = earliest_played_on(timezone.localdate())
+    call_command("seed_dev_data", "--players", "8")
+
+    assert all(match.played_on > oldest for match in Match.objects.all())
 
 
 @pytest.mark.django_db

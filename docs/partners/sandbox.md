@@ -62,16 +62,16 @@ The interactive API docs are at `http://localhost:8000/api/v1/docs`. In the sand
 
 ## Send a match with no Event
 
-The sandbox application is also approved to submit matches directly, so you can try a match with no Event. "Matches with no Event" in the match payload documentation (`docs/partners/match-payload.md`) explains these matches. Use two OPEN Codes that setup printed:
+The sandbox application is also approved to submit matches directly, so you can try a match with no Event. "Matches with no Event" in the match payload documentation (`docs/partners/match-payload.md`) explains these matches. Use two OPEN Codes that setup printed, and a date in the last 30 days, since an older one is refused with 422 `too_old`:
 
 ```bash
-curl -s -X POST -H "Authorization: Bearer <access token>" -H "Content-Type: application/json" -d '{"external_id": "my-first-direct-match", "match_type": "league", "played_on": "2026-06-01", "format": "singles", "team_a": [{"code": "<first OPEN Code>"}], "team_b": [{"code": "<second OPEN Code>"}], "games": [{"team_a": 11, "team_b": 7}]}' http://localhost:8000/api/v1/partner/matches
+curl -s -X POST -H "Authorization: Bearer <access token>" -H "Content-Type: application/json" -d '{"external_id": "my-first-direct-match", "match_type": "league", "played_on": "<a recent date, YYYY-MM-DD>", "format": "singles", "team_a": [{"code": "<first OPEN Code>"}], "team_b": [{"code": "<second OPEN Code>"}], "games": [{"team_a": 11, "team_b": 7}]}' http://localhost:8000/api/v1/partner/matches
 ```
 
 It answers 201 with `status` `pending`. Some things to know:
 
 - Name the players by OPEN Code. The seeded platform player IDs (`sandbox-player-1` and the rest) come from the Organizer's links, which count only for its Events. On a match with no Event they fail with `unmapped_player`.
-- Sending the same request twice gives 409 `duplicate_match`, with `duplicate_external_id` on `external_id`. Use a new `external_id` for each match.
+- Sending the same request twice gives 409 `duplicate_match`, with `duplicate_external_id` on `external_id`, while the date played is within the last 30 days. Use a new `external_id` for each match.
 - If you forget `event` on an Event match, the answer depends on the match. With a `club` it is 403 `forbidden`. With players named by the seeded platform player IDs it is 422 `unmapped_player`. With players named by OPEN Code and no `club` it is 422 `match_type_required`, or a match recorded with no Event if you sent a `match_type`. In production, an application that is not approved to submit directly gets 403 `forbidden` every time.
 - A sandbox set up with an older image does not have this approval. Every match with no Event then gets 403 `forbidden`. Start it with a newer image and reset it (see "Reset").
 
