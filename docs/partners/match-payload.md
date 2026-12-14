@@ -235,8 +235,8 @@ A Club can remove its grant at any time. Then:
 
 - a new match that names the Club gets 403 `forbidden`. You can send it without `club`;
 - your matches that name the Club stay as they are, and you can still read them;
-- you cannot correct or vouch for one: both get 404. An OPEN moderator cannot release one from your trial period, so its players have to confirm it;
-- after your trial period you can still void one, with a `reason` if it is disputed.
+- after your trial period, you cannot correct one or vouch for one: both get 404. You can still void one, with a `reason` if it is disputed;
+- during your trial period, all three get 409 `conflict`, as they do for every match with no Event. An OPEN moderator cannot release a match that names the Club, so its players have to confirm it.
 
 ## Teams and games
 
@@ -280,7 +280,7 @@ Every error body is an `ErrorResponse`: `code`, `message`, and `errors`, a list 
 
 - **422, `validation_error`.** One item per problem. `field` is the path in the body, such as `body.games.1` or `body.team_b.0`. Common codes: `unknown_player` (no player has this OPEN Code), `unmapped_player` (no confirmed link for this platform player ID; not checked while the event is unknown), `unknown_event`, `unknown_club`, `player_reference`, `team_size`, `too_many_games`, `no_games`, `cannot_infer`, `target_not_reached`, `future_date`, `too_old`, and `outside_event_dates`. On `body.match_type`: `match_type_required` (a match with no Event and no `match_type`) and `match_type_with_event` (a `match_type` sent with an `event`). A `match_type` that is not one of the three labels, `self_reported` included, gets `invalid_choice`, the code a bad `format` gets. A refused `external_id` or `platform_player_id` gets `blank`, `whitespace`, `invalid` (a control character), or `too_long`. A refused `location` or label gets `invalid` or `too_long`, and a list over its limit gets `too_long`.
 - **409, `duplicate_match`.** One item. Field `match` with code `duplicate_match` when the same teams, date, and scores were already recorded, or field `external_id` with code `duplicate_external_id` when your application already used that `external_id`. The item has `existing_code`, the earlier match's OPEN Code, when you may know it. A repeated `external_id` always names it, except a repeat of an earlier match within one bulk check, which names no code (see "Checking a bulk request").
-- **403, `forbidden`.** Your application may not submit this match, for example for this Event, or with no Event without approval to submit directly (which is also the answer when you forget `event`, see "If you forget the Event"), or with no Event and a Club that has not granted your application. The message never says which rule refused it. An unknown Event, Club, or player code is a 422. See "Order of checks" below.
+- **403, `forbidden`.** Your application may not submit this match, for example for this Event, or with no Event without approval to submit directly (which is also the answer when you forget `event`, see "If you forget the Event"), or with no Event and a Club that has not granted your application. The message never says which rule refused it. An unknown Event, Club, or player code is a 422, except that an unknown Club on a match with no Event is this 403 too. See "Order of checks" below.
 - **Bulk (#72).** Each match that fails is reported as a `SubmissionFailureOut`: your `external_id` (null when the item had none that passes the `external_id` rules) and the same `code`, `message`, and `errors` the single endpoint would return for that match, with each body field path under the match's place in the request (`body.matches.3.games.1` for the fourth match). A duplicate's item keeps its field, `match` or `external_id`. Each match is recorded on its own, so one failure does not stop the others. See "Bulk requests" below.
 
 ## Which Organizers your application acts for
