@@ -7,7 +7,8 @@ creation, duplicates, holds, disputes, corrections, voids, unusual
 flags, and notices. A direct match has no Event and an application submitter, and
 stores the app's label (``tournament``, ``league``, or ``rec_verified``).
 Only an application with direct authority (``has_direct_authority``)
-submits, changes, or voids one, and only with no Club until #556 (D2).
+submits, changes, or voids one. ``test_direct_club_matches`` covers the
+ones that name a Club (#556).
 Made-up data only.
 """
 
@@ -361,7 +362,7 @@ def test_a_sandbox_row_has_it_only_in_a_sandbox(settings: Any) -> None:
     assert can_create_match(application, _submission(_players()))
 
 
-def test_a_direct_match_with_a_club_is_refused_for_every_actor(
+def test_a_direct_match_with_an_ungranted_club_is_refused_for_every_actor(
     direct: PartnerApplication,
 ) -> None:
     players = _players()
@@ -389,11 +390,12 @@ def test_an_unsaved_application_is_refused() -> None:
 # Criterion 2: can_submit_direct.
 
 
-def test_can_submit_direct_needs_authority_and_no_club(
+def test_can_submit_direct_needs_authority_and_no_ungranted_club(
     direct: PartnerApplication,
 ) -> None:
-    assert can_submit_direct(direct, names_club=False) is True
-    assert can_submit_direct(direct, names_club=True) is False
+    assert can_submit_direct(direct, club=None) is True
+    ungranted = ClubFactory.create().public_code
+    assert can_submit_direct(direct, club=ungranted) is False
 
 
 @pytest.mark.parametrize("make", WITHOUT_AUTHORITY.values(), ids=WITHOUT_AUTHORITY)
@@ -402,14 +404,14 @@ def test_can_submit_direct_refuses_without_authority(
 ) -> None:
     settings.OPEN_SANDBOX = False
 
-    assert can_submit_direct(make(), names_club=False) is False
+    assert can_submit_direct(make(), club=None) is False
 
 
 def test_can_submit_direct_refuses_an_account() -> None:
     player = PlayerFactory.create()
 
-    assert can_submit_direct(player.account, names_club=False) is False
-    assert can_submit_direct(AnonymousUser(), names_club=False) is False
+    assert can_submit_direct(player.account, club=None) is False
+    assert can_submit_direct(AnonymousUser(), club=None) is False
 
 
 # Criteria 15 and 16: changing and voiding a direct match.
@@ -448,13 +450,14 @@ def test_an_app_never_changes_another_submitters_no_event_match(
         assert not can_void_match(direct, match)
 
 
-def test_a_direct_match_with_a_club_is_not_changed_until_556(
+def test_the_app_still_voids_a_match_whose_club_does_not_grant_it(
     direct: PartnerApplication,
 ) -> None:
+    """The correction needs the grant, in ``can_create_match`` (#556)."""
     match = _direct_match(direct, club=ClubFactory.create())
 
-    assert not can_change_match(direct, match)
-    assert not can_void_match(direct, match)
+    assert can_change_match(direct, match)
+    assert can_void_match(direct, match)
 
 
 def test_a_missing_or_unsaved_match_is_refused(direct: PartnerApplication) -> None:

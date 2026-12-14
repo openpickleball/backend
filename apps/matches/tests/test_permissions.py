@@ -406,28 +406,28 @@ def test_an_application_never_changes_a_match_it_did_not_submit(
     assert not can_change_match(application, match)
 
 
-# ADR 0128, #555: direct authority adds only the match with neither.
+# ADR 0128, #555: direct authority adds only the match with no Event.
 
 
 @pytest.mark.parametrize("shape", SHAPES)
-def test_direct_authority_adds_only_a_match_with_neither(
+def test_direct_authority_adds_only_a_match_with_no_event(
     scene: Scene, shape: str
 ) -> None:
     application = direct_application()
 
     # It acts for no Organizer, so Event shapes stay refused, and a Club
-    # with no Event is refused for every actor (decision D2).
+    # with no Event needs that Club's grant (#556), which none gave.
     assert can_create_match(application, scene.submission(shape)) is (shape == NEITHER)
-    # A match with neither is the app's direct match, with its label; an
-    # app match with no Event and the self_reported type is never its to
-    # change (#555).
+    # Its stored match with no Event is its direct match, with its label,
+    # also with a Club: the void needs no grant (#556). An app match with
+    # no Event and the self_reported type is never its to change (#555).
     match = scene.match(
         shape,
         submitted_by_user=None,
         submitted_by_application=application,
-        match_type=MatchType.TOURNAMENT if shape == NEITHER else None,
+        match_type=MatchType.TOURNAMENT if shape in (NEITHER, CLUB) else None,
     )
-    assert can_change_match(application, match) is (shape == NEITHER)
+    assert can_change_match(application, match) is (shape in (NEITHER, CLUB))
 
 
 def test_an_unexpected_actor_type_cannot_change(scene: Scene) -> None:

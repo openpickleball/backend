@@ -101,14 +101,14 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         403,
         "Your application may not do this, for example submit a match for "
         "this Event, or a match with no Event without approval to submit "
-        "matches directly. A match with no Event may not name a Club. It "
-        "never says which rule refused it.",
+        "matches directly or with a Club that has not granted your "
+        "application. It never says which rule refused it.",
         Retry.AFTER_CHANGE,
         "Check that the Event's Organizer owns or granted your application "
         "and is verified, and that the match's Club allows that Organizer. "
         "For a match with no Event, check that your application is approved "
-        "to submit matches directly and leave out `club`. Do not retry until "
-        "that changes.",
+        "to submit matches directly, and that the Club it names grants your "
+        "application, or leave out `club`. Do not retry until that changes.",
     ),
     ErrorCode(
         "insufficient_scope",

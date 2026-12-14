@@ -166,11 +166,8 @@ def test_the_app_settles_no_other_dispute(
     of_event = MatchFactory.create(
         by_application=True, submitted_by_application=trusted, event=event
     )
-    with_club = MatchFactory.create(
-        direct=True, submitted_by_application=trusted, club=ClubFactory.create()
-    )
 
-    for match in (of_event, with_club, MatchFactory.create(), Match()):
+    for match in (of_event, MatchFactory.create(), Match()):
         assert not settles_direct_dispute(trusted, match)
     for actor in (
         direct_application(trial=False),
@@ -1115,7 +1112,7 @@ def test_after_its_trial_the_app_vouches_for_no_trial_match(
     _refuses_a_vouch(in_trial, match, MatchActionDenied)
 
 
-def test_the_app_vouches_for_no_match_of_anothers_or_with_a_club(
+def test_the_app_vouches_for_no_match_of_anothers_or_with_an_ungranted_club(
     held: tuple[Match, Match, MatchFlag], trusted: PartnerApplication
 ) -> None:
     other = direct_application(trial=False)

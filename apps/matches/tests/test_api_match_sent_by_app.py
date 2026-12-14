@@ -150,7 +150,6 @@ def test_a_direct_match_shows_the_name_of_the_app_that_sent_it(
 
 
 def test_a_direct_match_with_a_club_shows_it_too(app: PartnerApplication) -> None:
-    """Made by the factory: no path records one before #556."""
     match = DoublesMatchFactory.create(
         direct=True, submitted_by_application=app, club=ClubFactory.create()
     )

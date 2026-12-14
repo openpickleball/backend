@@ -103,7 +103,7 @@ from typing import TYPE_CHECKING, Any, TypeGuard
 from django.contrib.auth import get_user_model
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import IntegrityError, connection, transaction
-from django.db.models import CharField, Exists, OuterRef, Q, QuerySet
+from django.db.models import CharField, Exists, Model, OuterRef, Q, QuerySet
 from django.db.models.functions import Cast
 from django.utils import timezone
 from oauth2_provider.models import get_application_model
@@ -111,7 +111,7 @@ from oauth2_provider.models import get_application_model
 from apps.accounts.locks import hold_active_account
 from apps.audit.models import AuditAction, AuditEvent
 from apps.audit.services import record_event, snapshot
-from apps.clubs.models import Organizer
+from apps.clubs.models import Club, Organizer
 from apps.events.models import Event
 from apps.matches.models import (
     DIRECT_MATCH_TYPES,
@@ -155,12 +155,12 @@ from apps.matches.signals import MatchChange, match_changed, match_confirmed
 from apps.matches.unusual import (
     flag_unusual_submission as flag_unusual_submission,  # Patched by tests.
 )
+from apps.partners.models import ClubApplicationGrant
 from apps.players.models import GenderDivision, Player
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
-    from apps.clubs.models import Club
     from apps.partners.models import PartnerApplication
 
 PLAYERS_PER_TEAM: dict[MatchFormat, int] = {
@@ -1443,9 +1443,30 @@ def hold_organizer_trial(event_id: int | None) -> bool:
     return bool(row[1])
 
 
-def hold_direct_authority(application: "PartnerApplication") -> bool:
+def _key_share_row(model: type[Model], **columns: int) -> bool:
+    """Lock ``model``'s row with these column values ``FOR KEY SHARE`` until
+    the transaction ends. False when there is none. Django has no key share
+    mode, so this is raw SQL, as in ``apps.accounts.locks``."""
+    quote = connection.ops.quote_name
+    where = " AND ".join(f"{quote(column)} = %s" for column in columns)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT 1 FROM {quote(model._meta.db_table)} WHERE {where} FOR KEY SHARE",
+            list(columns.values()),
+        )
+        return cursor.fetchone() is not None
+
+
+def hold_direct_authority(
+    application: "PartnerApplication", *, club_id: int | None = None
+) -> bool:
     """Share-lock the application row, check its direct authority again,
     and say whether it is in its trial.
+
+    With ``club_id``, the Club a direct match names, the Club must still
+    grant the application (#556). Pass it for what puts a result under the
+    Club's name: a new match, a correction, the application's vouch, and a
+    moderator's release. A void leaves it out.
 
     Takes the row ``FOR KEY SHARE``, then reads ``has_direct_authority``
     (ADR 0128, #555), and raises ``MatchPermissionDenied`` (fixed text)
@@ -1457,6 +1478,19 @@ def hold_direct_authority(application: "PartnerApplication") -> bool:
     (``apps.partners.trials``), so such a change that commits while
     this call waits is seen, and one that starts later waits for this
     transaction.
+
+    With a Club, three rows are locked ``FOR KEY SHARE``, in this order:
+
+    1. the Club. A removal through ``apps.partners.club_grants`` holds it
+       ``FOR UPDATE`` and then takes the grant, and the new Match's foreign
+       key needs it at commit, so taking the grant first would deadlock;
+    2. the application. Deleting one locks it and then its grants;
+    3. the grant, so a delete of its row that holds neither of the others
+       is waited for, or waits, too.
+
+    So a transaction that holds a Club ``FOR UPDATE`` must never then lock
+    a Match or Player row, or take a lineup lock: this call waits for the
+    Club while it holds those.
 
     Lock order. ``record_match`` takes it after the Players' share locks
     and ``hold_organizer_trial``, and before the submitter lock, after
@@ -1480,6 +1514,8 @@ def hold_direct_authority(application: "PartnerApplication") -> bool:
     deletion locks the Player before the Account's applications, which
     keeps that order.
     """
+    if club_id is not None and not _key_share_row(Club, id=club_id):
+        raise MatchPermissionDenied
     pk_column = application._meta.pk.column
     assert pk_column is not None
     quote = connection.ops.quote_name
@@ -1491,7 +1527,13 @@ def hold_direct_authority(application: "PartnerApplication") -> bool:
             [application.pk],
         )
         row = cursor.fetchone()
-    if row is None or not has_direct_authority(application):
+    if row is None:
+        raise MatchPermissionDenied
+    if club_id is not None and not _key_share_row(
+        ClubApplicationGrant, club_id=club_id, application_id=application.pk
+    ):
+        raise MatchPermissionDenied
+    if not has_direct_authority(application):
         raise MatchPermissionDenied
     # Direct authority needs the direct approval, so an empty trial end
     # means the application is in its trial.
@@ -2198,10 +2240,11 @@ def record_match(
     ``match.confirm`` or signal,
     and its exact duplicate of a pending Match raises instead of
     confirming it. No submitter's duplicate ever confirms a pending trial
-    match. A match with a Club and no Event
-    is refused with ``MatchPermissionDenied`` (ADR 0021). A direct match
-    (no Event, no Club, an application with direct authority, ADR 0128,
-    #555) stores the app's ``match_type`` label and follows the
+    match. An Account's match with a Club and no Event
+    is refused with ``MatchPermissionDenied`` (ADR 0021), and so is an
+    application's whose Club does not grant it (#556). A direct match
+    (no Event, an application with direct authority, ADR 0128, #555)
+    stores the app's ``match_type`` label and follows the
     application's trial the same way (#557): in it, a trial match
     (``application_trial``), pending with one ``match.trial_record``, and
     out of it confirmed, with its ``match.confirm`` and signal, unless it
@@ -2213,10 +2256,12 @@ def record_match(
     a result. In the trial it confirms none, and no submitter's duplicate
     confirms a pending direct match: both raise ``DuplicateMatchError``.
     The app's
-    direct authority and trial are read again under its row's share lock
+    direct authority and trial, and the grant of a Club the match names,
+    are read again under their rows' share locks
     (``hold_direct_authority``), after the Players' share locks and
-    before the submitter lock, so a suspension or withdrawal that commits
-    meanwhile refuses it with ``MatchPermissionDenied``. A self-submission
+    before the submitter lock, so a suspension, a withdrawal, or a removed
+    grant that commits meanwhile refuses it with ``MatchPermissionDenied``. A
+    self-submission
     (no Event, no Club, decision F1) is created pending. Such a submitter's
     exact duplicate of a pending Match, sent without a batch, confirms
     that Match the same way instead of raising,
@@ -2316,8 +2361,7 @@ def record_match(
         received_on=received_on,
     )
     # A permitted submission with an Event comes from a submitter with event
-    # authority. One with a Club and no Event was refused above (ADR 0021).
-    # It is created confirmed unless the Organizer is in its trial (read
+    # authority. It is created confirmed unless the Organizer is in its trial (read
     # under the lock below, #371).
     trusted = event is not None
     # A direct match (ADR 0128, #555): no Event, from an application with
@@ -2347,11 +2391,14 @@ def record_match(
         application_trial = False
         trial_rule = "trial"
         if direct:
-            # The app's direct authority and its trial, again under its row's share
-            # lock, in the trial's slot: after the Players' locks, before
-            # the submitter lock (ADR 0128, #555).
+            # The app's direct authority and its trial, and the Club's
+            # grant (#556), again under share locks, in the trial's slot:
+            # after the Players' locks, before the submitter lock (ADR
+            # 0128, #555).
             assert submitted_by_application is not None
-            application_trial = hold_direct_authority(submitted_by_application)
+            application_trial = hold_direct_authority(
+                submitted_by_application, club_id=club.pk if club is not None else None
+            )
             if not application_trial and repeats_unsettled(
                 draft, submitted_by_application
             ):
