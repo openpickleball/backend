@@ -104,7 +104,7 @@ def test_str_names_the_row_only() -> None:
 
 def test_a_wrong_application_id_is_refused_without_repeating_it() -> None:
     review = ApplicationReview(flag_count=3)
-    review.application_id = "MARKER"  # type: ignore[assignment]
+    review.application_id = "MARKER"
 
     with pytest.raises(ValidationError) as raised:
         review.clean_fields()
