@@ -17,8 +17,9 @@ one are the same ``NotFound``.
   failed tries (``resting_until``, #86) and forgets since when it failed
   (``failing_since``, #87). A new URL does not turn an endpoint on.
 - ``turn_off_failing``: OPEN turns off an endpoint that keeps failing
-  (#87, ADR 0137). Only ``apps.webhooks.delivery`` calls it, and decides
-  when. The one function here that no partner calls.
+  (#87, ADR 0137) and stores the email to the application's owner
+  (``apps.webhooks.emails``). Only ``apps.webhooks.delivery`` calls it, and
+  decides when. The one function here that no partner calls.
 - ``delete_endpoint``: removes the row and its secrets.
 - ``rotate_secret``: a new signing secret. The old one stays valid for
   ``WEBHOOK_SECRET_OVERLAP_HOURS`` (0 ends it at once), and only the
@@ -80,6 +81,7 @@ from apps.outbound_http.client import (
 )
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import Scope, scopes_for
+from apps.webhooks.emails import queue_disabled_email
 from apps.webhooks.models import (
     WebhookEndpoint,
     WebhookEvent,
@@ -307,6 +309,7 @@ def turn_off_failing(
             "failing_since": DjangoJSONEncoder().default(endpoint.failing_since),
         },
     )
+    queue_disabled_email(endpoint, at=now)
 
 
 def delete_endpoint(application: PartnerApplication, code: str) -> None:

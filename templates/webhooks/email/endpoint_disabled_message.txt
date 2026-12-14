@@ -1,0 +1,9 @@
+{% extends "emails/base_message.txt" %}
+{% block content %}OPEN, the Open Pickleball Evaluation Network, turned off webhook endpoint {{ endpoint_code }} of your partner application {{ client_id }} on {{ disabled_at }}. It had not accepted any event for three days or longer.
+
+OPEN sends nothing to this endpoint while it is off. Events that come due meanwhile are dropped, and you cannot get them later. Your other endpoints are not affected.
+
+To turn it on again, first make sure that your server answers events with a 2xx status. Then update the endpoint through the partner API with "active" set to true. If the URL was wrong, send the new URL in the same request. A new URL alone does not turn the endpoint on.
+
+Read the ratings and matches you missed through the API.{% endblock content %}
+{% block reason %}You received this email because the OPEN account that uses this email address owns partner application {{ client_id }}.{% endblock reason %}
