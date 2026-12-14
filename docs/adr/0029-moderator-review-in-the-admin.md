@@ -8,6 +8,7 @@
 - Amended by: [ADR 0054](0054-organizer-self-service.md) (the `Moderator` group also views Organizer Verification Requests, `clubs.view_organizerverificationrequest`, and moderators close them from the admin with a typed reason)
 - Amended by: [ADR 0059](0059-moderator-removal-of-an-under-13-player.md) (the `Moderator` group also holds `players.view_player`, the read-only Player admin with the encrypted fields hidden, and `players.remove_underage_player`, the removal of an under-13 player's personal data)
 - Amended by: [ADR 0107](0107-profile-pictures-behind-a-setting.md) (the `Moderator` group also holds `players.remove_picture` and `players.view_picturereport`: moderators see open Picture Reports and the reported player's current picture in the admin, remove it, optionally block further uploads, and close reports with a reason)
+- Amended by: [ADR 0137](0137-failing-webhook-endpoints-are-turned-off.md) (the `Moderator` group also holds `webhooks.view_webhookdelivery`, the read-only log of tries to send webhook events)
 - Date: 2026-11-24
 
 ## Context

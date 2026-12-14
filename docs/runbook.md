@@ -110,6 +110,10 @@ A rollback to a release before #86 (ADR 0136) has more effects, until a release 
 - An Account deletion that fails this way changes nothing: it is one transaction, and the Account stays as it was. Note each one (Sentry, or the web logs, with the request ID), and have it tried again once the new release runs: by the player, or by staff from the Account admin. Do not delete rows by hand.
 - Beat keeps the schedule entry `send-due-webhook-events` in the database, so the old worker logs an unregistered task each minute. That is harmless.
 
+A rollback to a release with #86 but before #87 (ADR 0137) is safe. Endpoints that OPEN turned off stay off, and a partner can still turn one on. But the old release does not change `failing_since`, so an endpoint can work again and still count as failing. Right before rolling forward, forget those times from a console on the `worker` component. An endpoint that still fails then gets a new 72 hours. It is SQL, because the old release's code does not know the column:
+
+`python manage.py shell -c "from django.db import connection; connection.cursor().execute('UPDATE webhooks_webhookendpoint SET failing_since = NULL WHERE disabled_at IS NULL')"`
+
 ### A bulk void stopped partway
 
 A moderator's bulk void runs in the background (ADR 0125). The match's admin page lists its run under "Bulk void runs". Its parts take about a minute each and queue the next one, and the `sweep-bulk-void-runs` beat entry queues again any run with no progress for 15 minutes, so a run that stopped (a worker restart, a time limit, a broker error) finishes on its own within about 15 minutes. The matches it voided stay voided, and the run keeps its progress and counts.
@@ -126,17 +130,16 @@ The web process or the worker, whichever queued the email, logs "Email budget: N
 
 ### A partner says webhook events do not arrive
 
-OPEN keeps each try to send an event for 30 days (ADR 0136), but no admin page shows them yet (#87). The worker logs one line per try: `Webhook event <row id> try <n>: <outcome> (<status code or kind of error>).` The outcome is `delivered`, `retry`, or `failed`. No line names the partner or its URL.
+OPEN keeps each try to send an event for 30 days (ADR 0136). Look at them in the admin under "Webhook deliveries" (ADR 0137): search for the endpoint's OPEN Code or an event ID, which the partner can give you, or filter by application. A try's own page says whether the endpoint is on, resting, off, or turned off by OPEN. A moderator can see this page, and nobody can change it. An event shown as "Dropped" was deleted before a try, because the application could no longer have it or the endpoint was off. The worker logs one line per try: `Webhook event <row id> try <n>: <outcome> (<status code or kind of error>).` The outcome is `delivered`, `retry`, or `failed`. No line names the partner or its URL.
 
-For one endpoint, by the OPEN Code the partner gives, read its state and its latest tries in a Django shell (`manage.py shell`) on the app's console. This shows no URL, secret, or body:
+The admin shows an endpoint only through its tries. For one with none, or for since when it fails, read its state in a Django shell (`manage.py shell`) on the app's console. This shows no URL, secret, or body:
 
 ```python
 from apps.webhooks.models import WebhookEndpoint
 
 endpoint = WebhookEndpoint.objects.get(public_code="W-XXXX-XXXX")
-print(endpoint.disabled_at, endpoint.failures_in_a_row, endpoint.resting_until)
-for tried in endpoint.deliveries.order_by("-started_at")[:20]:
-    print(tried, tried.started_at, tried.duration_ms, tried.status_code, tried.error)
+print(endpoint.disabled_at, endpoint.is_off_by_open, endpoint.failing_since)
+print(endpoint.failures_in_a_row, endpoint.resting_until)
 ```
 
 - No tries at all: the endpoint rests after failures (`resting_until` is in the future), or the worker is busy or the application used its 30 seconds of the minute, and the event goes later. If nothing comes for longer, check that the worker runs (step 4). Otherwise the endpoint is off, did not ask for the event, or the application may not have it (`docs/partners/webhooks.md`, "Which events you get").
@@ -145,6 +148,28 @@ for tried in endpoint.deliveries.order_by("-started_at")[:20]:
 - 408, 425, or 429: the partner's server asked to wait. OPEN tries again, like after a 5xx.
 - A 3xx or any other 4xx: the partner's server refused the event, and OPEN does not send it again.
 - `interrupted`: the worker was killed during the try. A few after a deploy are normal. Many mean the worker restarts again and again (step 2).
+- The endpoint was turned off by OPEN: it took nothing for 72 hours and lost at least 5 events. The worker logged `Webhook event <row id> try <n>: OPEN turned its endpoint off.`, an Audit Event `webhook.disable` says how many events were lost and since when, and the owner got an email. The partner fixes its server and turns the endpoint on through the API (`docs/partners/webhooks.md`, "When OPEN turns an endpoint off"). Staff cannot do it for them.
+
+### Many webhook endpoints were turned off at once
+
+Then the cause is probably OPEN's: its worker could not reach the internet for three days. Fix that first. The partners got an email each, and each can turn its endpoint on. To do it for them, take the time the outage ended and run this in a Django shell on the app's console. It records no Audit Event, so note in the incident's record what you ran:
+
+```python
+from datetime import datetime, UTC
+
+from apps.webhooks.models import WebhookEndpoint
+
+since = datetime(2026, 1, 1, 0, 0, tzinfo=UTC)  # when the first one was turned off
+found = WebhookEndpoint.objects.filter(disabled_by_open=True, disabled_at__gte=since)
+print(list(found.values_list("public_code", "disabled_at")))
+found.update(
+    disabled_at=None,
+    disabled_by_open=False,
+    failing_since=None,
+    resting_until=None,
+    failures_in_a_row=0,
+)
+```
 
 ### Webhook events arrive late
 

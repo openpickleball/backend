@@ -47,6 +47,7 @@ The answer is a 201 with the endpoint and its signing `secret` (the values here 
   "active": true,
   "created_at": "2026-12-13T09:00:00.000Z",
   "disabled_at": null,
+  "disabled_by_open": false,
   "previous_secret_expires_at": null,
   "secret": "whsec_..."
 }
@@ -269,7 +270,7 @@ Answer with any 2xx status as soon as you have stored the event. OPEN reads only
 | Any 2xx | The event is done. |
 | Any 5xx, or 408, 425, or 429 | Sends it again later. |
 | No answer, a broken connection, a certificate that does not check out, or a name that does not resolve | Sends it again later. |
-| Any other 4xx | Gives up on this event. A 410 does not turn the endpoint off. |
+| Any other 4xx | Gives up on this event. A 410 alone does not turn the endpoint off. |
 | A redirect (3xx) | Gives up on this event. OPEN never follows a redirect, so register the final URL. |
 
 OPEN waits 3 seconds to connect, 5 seconds for your server to say anything, and 15 seconds in all. Past that the try failed, and you may get the event again even if you handled it.
@@ -282,11 +283,30 @@ OPEN tries an event up to 8 times by default. After each failed try it waits lon
 
 A `Retry-After` header with a 5xx, 408, 425, or 429 can make a wait longer, up to 12 hours. It can be a number of seconds or a date. It never makes a wait shorter.
 
-After a failure of the kind that OPEN sends again, your endpoint rests: nothing at all is sent to it for 1 minute. This is also so after the last try of an event. Each failure in a row doubles that, up to 30 minutes. `Retry-After` can make a rest longer too, up to an hour. Events that wait for a rest to end do not use up a try. Any answer that ends an event, a 2xx or a refusal, starts the count again at 1 minute. A new URL ends a rest at once. Do not turn the endpoint off to end one: an event that comes due while it is off is dropped.
+After a failure of the kind that OPEN sends again, your endpoint rests: nothing at all is sent to it for 1 minute. This is also so after the last try of an event. Each failure in a row doubles that, up to 30 minutes. `Retry-After` can make a rest longer too, up to an hour. Events that wait for a rest to end do not use up a try. Any answer that ends an event, a 2xx or a refusal, starts the count again at 1 minute. A new URL ends a rest at once. Turning the endpoint off does not help: an event that comes due while it is off is dropped.
 
 An event that is 72 hours old is never sent. If your server was down for days, read the current ratings and matches through the API.
 
-OPEN does not turn off an endpoint that keeps failing, and does not email you about it.
+### When OPEN turns an endpoint off
+
+OPEN turns off an endpoint that takes nothing for days. Both of these must be so:
+
+- Your server has answered no event with a 2xx for at least 72 hours since a try failed. Every other result counts as a failure here: no answer, a 5xx, a 401 or 404, a redirect.
+- At least 5 events have been lost since then: OPEN tried them and gave up.
+
+One 2xx starts the time again. So a short outage does not turn an endpoint off while events keep coming, however many it costs, and neither does one event that your server refuses. But OPEN learns that your server works only from a 2xx. If no event comes for days after an outage that cost you 5 events, the time runs on until the next 2xx.
+
+OPEN then emails the owner of your application once, at the address they use to log in to OPEN. The endpoint shows `active` false and `disabled_by_open` true. If you turn an endpoint off yourself, `disabled_by_open` is false.
+
+While the endpoint is off, OPEN sends nothing to it. New changes write no event for it, and events that still wait are dropped when they come due. You cannot get them later. Your other endpoints go on as before.
+
+To turn it on again:
+
+1. Fix your server, so that it answers events with a 2xx.
+2. Send a `PATCH` with `{"active": true}`. If the URL was wrong, send the new `url` in the same request. A new URL alone does not turn the endpoint on.
+3. Read the ratings and matches you missed through the API.
+
+OPEN sends new events at once, and the 72 hours start again at the next failure.
 
 ### Keep up
 
@@ -304,7 +324,7 @@ OPEN deletes an event, and its record of each try, about 30 days after the chang
 
 Send a `PATCH` with only what changes: `url`, `events`, or `active`. `events` replaces the whole list. A null is refused.
 
-Set `active` to false to turn the endpoint off, and to true to turn it on again. `disabled_at` says when it was turned off.
+Set `active` to false to turn the endpoint off, and to true to turn it on again. `disabled_at` says when it was turned off, and `disabled_by_open` whether [OPEN did it](#when-open-turns-an-endpoint-off) because it kept failing.
 
 A new URL keeps the signing secret. If the old receiver should not have it, rotate the secret too.
 

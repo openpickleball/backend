@@ -4,6 +4,7 @@
 - Amends: [ADR 0135](0135-webhook-events-outbox.md) (an event has a state, its tries are recorded, and a lost queue message is found again)
 - Amends: [ADR 0134](0134-webhook-endpoint-registration.md) (how OPEN signs, and an endpoint that fails rests)
 - Amends: [ADR 0065](0065-outbound-http-client.md) (`request(read_body=False)` leaves the response body unread)
+- Amended by: [ADR 0137](0137-failing-webhook-endpoints-are-turned-off.md) (#87: an endpoint that fails for days is turned off, and moderators see each try)
 - Date: 2026-12-13
 
 This answers issue #86. Turning off an endpoint that keeps failing, its email, and the admin log are #87's. Test events are #88's.

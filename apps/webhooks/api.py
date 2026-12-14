@@ -204,6 +204,11 @@ def update_webhook_endpoint(
     is checked and limited as at registration, and keeps the signing
     secret: rotate the secret too if the old receiver should not have it.
     Another application's endpoint and an unknown code get the same 404.
+
+    OPEN turns an endpoint off when it took no event for 72 hours and lost
+    several (5 by default), and emails your application's owner. Then
+    `disabled_by_open` is true. Set `active` to true to turn it on again: a
+    new `url` alone does not.
     """
     with _service_errors(request):
         endpoint = services.update_endpoint(
