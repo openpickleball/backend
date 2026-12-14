@@ -35,7 +35,7 @@ It prints:
 - the base URL, `http://localhost:8000`, and the token URL, `http://localhost:8000/oauth/token/`;
 - `client_id` `open-sandbox-client` and its client secret. Both are published sandbox values, the same for everyone, and they are not secrets;
 - the scopes the application holds: every scope;
-- the Organizer's and the Event's OPEN Codes;
+- the Organizer's, the Event's, and the Club's OPEN Codes;
 - each made-up player's platform player ID (`sandbox-player-1` to `sandbox-player-10`), OPEN Code, and name.
 
 The credentials and platform player IDs are fixed. OPEN Codes are random, so they change after a reset: always use the codes setup printed.
@@ -71,10 +71,11 @@ curl -s -X POST -H "Authorization: Bearer <access token>" -H "Content-Type: appl
 It answers 201 with `status` `pending`, because the sandbox application is in its trial period and stays in it ("The trial period" in the same document). In production, the trial period ends, and a match then answers `confirmed`, unless its players still have to confirm it. Some things to know:
 
 - Name the players by OPEN Code. The seeded platform player IDs (`sandbox-player-1` and the rest) come from the Organizer's links, which count only for its Events. On a match with no Event they fail with `unmapped_player`.
+- The seeded Club grants the sandbox application, so you may add `"club": "<Club code>"` with the code setup printed. Any other Club code gets 403 `forbidden`, the answer you get in production from a Club that has not granted your application. See "Naming a Club" in the same document.
 - You cannot correct, void, or vouch for a match with no Event here. Each gets 409 `conflict`, as in any trial period.
 - Sending the same request twice gives 409 `duplicate_match`, with `duplicate_external_id` on `external_id`, while the date played is within the last 30 days. Use a new `external_id` for each match.
-- If you forget `event` on an Event match, the answer depends on the match. With a `club` it is 403 `forbidden`. With players named by the seeded platform player IDs it is 422 `unmapped_player`. With players named by OPEN Code and no `club` it is 422 `match_type_required`, or a match recorded with no Event if you sent a `match_type`. In production, an application that is not approved to submit directly gets 403 `forbidden` every time.
-- A sandbox set up with an older image does not have this approval. Every match with no Event then gets 403 `forbidden`. Start it with a newer image and reset it (see "Reset").
+- If you forget `event` on an Event match, the answer depends on the match. With any `club` but the seeded one it is 403 `forbidden`. With players named by the seeded platform player IDs it is 422 `unmapped_player`. With players named by OPEN Code it is 422 `match_type_required`, or a match recorded with no Event if you sent a `match_type`. In production, an application that is not approved to submit directly gets 403 `forbidden` every time.
+- A sandbox set up with an older image may not have this approval or the Club's grant. A match with no Event, or one that names the Club, then gets 403 `forbidden`. Start it with a newer image and reset it (see "Reset").
 
 ## Receive webhooks
 
