@@ -28,8 +28,9 @@ One worker process serves every partner, so an application gets only
 together, and an endpoint rests after a failure. An event that waits for
 either stays due and uses up no try.
 
-An endpoint that takes nothing for ``WEBHOOK_DISABLE_AFTER_HOURS`` is
-turned off (#87, ADR 0137), only here, in the record of a failed try. The
+An endpoint that takes nothing for ``WEBHOOK_DISABLE_AFTER_HOURS`` and
+loses events on several days is turned off (#87, ADR 0137), only here, in
+the record of a failed try. The
 record reads the application without a lock: the services lock it before
 the endpoint.
 
@@ -46,7 +47,7 @@ import random
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
 from typing import Any, Final
@@ -55,6 +56,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.db import connection, transaction
 from django.db.models import (
+    Count,
     DateTimeField,
     ExpressionWrapper,
     F,
@@ -66,7 +68,7 @@ from django.db.models import (
     Value,
     Window,
 )
-from django.db.models.functions import RowNumber
+from django.db.models.functions import RowNumber, TruncDate
 from django.utils import timezone
 from kombu.exceptions import OperationalError
 
@@ -502,9 +504,11 @@ def _turn_off_if_failing(endpoint: WebhookEndpoint, now: datetime) -> bool:
     """Turn the endpoint off when it has failed for long enough and lost
     enough events, the one this try ended included. Returns whether it did.
 
-    Both are needed: a short outage can fail any number of events, and one
-    event OPEN cannot deliver says little about an endpoint that gets few.
-    The events are counted last, so a usual failure costs no query.
+    Enough is a number of events and a number of days (UTC) they ended on.
+    A short outage can fail any number of events, and the time since it
+    runs on while no event comes, since only a 2xx ends it. One event OPEN
+    cannot deliver says little about an endpoint that gets few. The events
+    are counted last, so a usual failure costs no query.
     """
     since = endpoint.failing_since
     if (
@@ -520,10 +524,16 @@ def _turn_off_if_failing(endpoint: WebhookEndpoint, now: datetime) -> bool:
         # OPEN never tried the others: it was down.
         attempts__gt=0,
         finished_at__gte=since,
-    ).count()
-    if lost < settings.WEBHOOK_DISABLE_AFTER_FAILED_EVENTS:
+    ).aggregate(
+        events=Count("pk"),
+        days=Count(TruncDate("finished_at", tzinfo=UTC), distinct=True),
+    )
+    if (
+        lost["events"] < settings.WEBHOOK_DISABLE_AFTER_FAILED_EVENTS
+        or lost["days"] < settings.WEBHOOK_DISABLE_AFTER_DAYS_WITH_LOST_EVENTS
+    ):
         return False
-    turn_off_failing(endpoint, failed_events=lost, now=now)
+    turn_off_failing(endpoint, failed_events=lost["events"], now=now)
     return True
 
 

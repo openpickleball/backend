@@ -106,3 +106,8 @@ def test_an_endpoint_is_not_turned_off_before_an_event_had_its_whole_chance() ->
     ends (#87)."""
     assert settings.WEBHOOK_DISABLE_AFTER_HOURS == 72
     assert settings.WEBHOOK_DISABLE_AFTER_HOURS >= settings.WEBHOOK_SEND_WINDOW_HOURS
+
+
+def test_an_outage_over_midnight_alone_turns_nothing_off() -> None:
+    """It can end events on two days (#87)."""
+    assert settings.WEBHOOK_DISABLE_AFTER_DAYS_WITH_LOST_EVENTS == 3

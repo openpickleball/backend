@@ -197,8 +197,7 @@ def test_an_event_that_will_be_tried_again_does_not_count(
 def test_the_failures_must_last_the_whole_time(
     minutes: int, off: bool, webhook_receiver: FakeReceiver
 ) -> None:
-    """A short outage never turns an endpoint off, however many events it
-    cost."""
+    """However many events were lost meanwhile, on however many days."""
     webhook_receiver.answers = [404]
     hours = settings.WEBHOOK_DISABLE_AFTER_HOURS + minutes / 60
 

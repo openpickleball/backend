@@ -102,24 +102,29 @@ def lost_events(
     *,
     status: WebhookEventStatus = WebhookEventStatus.FAILED,
     attempts: int = 1,
-    ended_ago: timedelta = timedelta(hours=1),
+    ended_ago: timedelta = timedelta(days=1),
 ) -> list[WebhookEvent]:
-    """Events of ``endpoint`` that ended without delivery."""
-    events: list[WebhookEvent] = WebhookEventFactory.create_batch(
-        count,
-        endpoint=endpoint,
-        status=status,
-        attempts=attempts,
-        next_attempt_at=None,
-        finished_at=timezone.now() - ended_ago,
-    )
+    """Events of ``endpoint`` that ended without delivery: the last one
+    ``ended_ago``, and the others at the same time of up to three days in a
+    row, so they fall on three dates whatever the time is now."""
+    now = timezone.now()
+    events: list[WebhookEvent] = [
+        WebhookEventFactory.create(
+            endpoint=endpoint,
+            status=status,
+            attempts=attempts,
+            next_attempt_at=None,
+            finished_at=now - ended_ago - timedelta(days=number % 3),
+        )
+        for number in range(count)
+    ]
     return events
 
 
 def failing_event(*, hours: float = 73, lost: int = 4) -> WebhookEvent:
     """A waiting event of an endpoint that has failed for ``hours`` and
-    lost ``lost`` events meanwhile. With the defaults, one more lost event
-    turns the endpoint off."""
+    lost ``lost`` events meanwhile, one, two, and three days ago. With the
+    defaults, one more lost event turns the endpoint off."""
     event = match_event()
     event.endpoint.failing_since = timezone.now() - timedelta(hours=hours)
     event.endpoint.save(update_fields=["failing_since"])
