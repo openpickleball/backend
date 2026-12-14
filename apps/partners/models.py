@@ -52,7 +52,7 @@ from oauth2_provider.models import AbstractApplication
 
 from apps.audit.access import AccessChange, Actor, AuditedAccessModel
 from apps.audit.models import AuditAction
-from apps.clubs.models import Organizer, _LinkMessagesModel
+from apps.clubs.models import Club, Organizer, _LinkMessagesModel
 from apps.partners.scopes import ScopeSet
 
 # Written only through update_fields, by the approval service (#29).
@@ -135,6 +135,7 @@ _HASH_SHAPED_SECRET = (
     "Choose a client secret that does not look like a stored password hash."
 )
 # An unknown id, or an id of the wrong type, on a link (_LinkMessagesModel).
+_CLUB_MESSAGES = {"invalid": "Choose an existing club."}
 _ORGANIZER_MESSAGES = {"invalid": "Choose an existing organizer."}
 _ACCOUNT_MESSAGES = {"invalid": "Choose an existing account."}
 _APPLICATION_MESSAGES = {"invalid": "Choose an existing partner application."}
@@ -903,6 +904,113 @@ class OrganizerApplicationGrant(_LinkMessagesModel, AuditedAccessModel):
                 scope=ORGANIZER,
                 scope_id=self.organizer_id,
                 code=self.organizer.public_code,
+                exclude=account_ids(actor),
+            )
+        )
+
+
+class ClubApplicationGrant(_LinkMessagesModel, AuditedAccessModel):
+    """A Club's permission for one Partner Application to name it on direct
+    matches (#556, ADR 0128).
+
+    ``apps.matches.permissions`` uses it: an application with direct
+    authority may name the Club on a match with no Event only while the
+    Club grants it. The grant gives that one right: no trust, no
+    confirmation, no read of the Club, and nothing on a match with an
+    Event, which needs the Club Organizer Grant. An application with no
+    direct authority gets nothing from it, so a suspension ends its use
+    and the row stays. Change it only through ``apps.audit.access`` (the
+    admin and ``apps.partners.club_grants`` do), which records each add,
+    change, and removal.
+    """
+
+    club = models.ForeignKey(
+        Club,
+        on_delete=models.CASCADE,
+        related_name="application_grants",
+        error_messages=_CLUB_MESSAGES,
+    )
+    application = models.ForeignKey(
+        PartnerApplication,
+        on_delete=models.CASCADE,
+        related_name="club_grants",
+        error_messages=_APPLICATION_MESSAGES,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    AUDIT_ADD = AuditAction.CLUB_APPLICATION_GRANT_ADD
+    AUDIT_CHANGE = AuditAction.CLUB_APPLICATION_GRANT_CHANGE
+    AUDIT_REMOVE = AuditAction.CLUB_APPLICATION_GRANT_REMOVE
+    AUDIT_RELATED = ("club", "application")
+    # The Club before the grant row, as the self-service removal and
+    # ``apps.matches.services.hold_direct_authority`` lock them.
+    AUDIT_LOCK_FIRST = ("club",)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["club", "application"],
+                name="partners_clubapplicationgrant_unique_pair",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # Codes, never a name (CLAUDE.md, Personal data).
+        return f"{self.club.public_code} {self.application.client_id}"
+
+    def audit_values(self) -> dict[str, Any]:
+        # The Club's OPEN Code and the client id, never a name or secret.
+        return {
+            "club": self.club.public_code,
+            "application": self.application.client_id,
+        }
+
+    def access_notice(
+        self,
+        change: AccessChange,
+        *,
+        actor: Actor,
+        before: dict[str, Any] | None,
+        after: dict[str, Any] | None,
+    ) -> None:
+        """Tell the Club's admins, but the actor (#232). Never the
+        application's client id or name. A row moved to another Club or
+        application reads as a removal from the stored side and an add on
+        the new one."""
+        from apps.clubs.notices import (
+            CLUB,
+            NoticeKind,
+            SecurityNotice,
+            account_ids,
+            schedule_notice,
+        )
+
+        if change == "change" and before is not None:
+            old_club = (
+                Club.objects.filter(public_code=before["club"])
+                .values_list("pk", flat=True)
+                .first()
+            )
+            if old_club is not None:
+                schedule_notice(
+                    SecurityNotice(
+                        kind=NoticeKind.CLUB_APPLICATION_GRANT_REMOVED,
+                        scope=CLUB,
+                        scope_id=old_club,
+                        code=before["club"],
+                        exclude=account_ids(actor),
+                    )
+                )
+        schedule_notice(
+            SecurityNotice(
+                kind=(
+                    NoticeKind.CLUB_APPLICATION_GRANT_REMOVED
+                    if change == "remove"
+                    else NoticeKind.CLUB_APPLICATION_GRANT_ADDED
+                ),
+                scope=CLUB,
+                scope_id=self.club_id,
+                code=self.club.public_code,
                 exclude=account_ids(actor),
             )
         )

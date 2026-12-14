@@ -5,8 +5,8 @@ Organizer is trusted, tells that Organizer's or Club's other admins by
 email, so a takeover of one admin's Account is seen by the rest:
 
 - Organizer Members added, removed, or given another role, Club admins
-  added or removed, Club Organizer Grants made or removed (to the Club's
-  admins), and Organizer Application Grants made or removed (to the
+  added or removed, Club Organizer Grants and Club Application Grants
+  (#556) made or removed (to the Club's admins), and Organizer Application Grants made or removed (to the
   Organizer's admins). ``apps.audit.access`` calls each row's
   ``access_notice`` after it records the add, change, or removal, so the
   admin, the self-service services, and Account deletion all send them.
@@ -70,6 +70,8 @@ class NoticeKind(StrEnum):
     CLUB_GRANT_REMOVED = "club_grant_removed"
     APPLICATION_GRANT_ADDED = "application_grant_added"
     APPLICATION_GRANT_REMOVED = "application_grant_removed"
+    CLUB_APPLICATION_GRANT_ADDED = "club_application_grant_added"
+    CLUB_APPLICATION_GRANT_REMOVED = "club_application_grant_removed"
     APPLICATION_REGISTERED = "application_registered"
     ORGANIZER_VERIFIED = "organizer_verified"
     ORGANIZER_UNVERIFIED = "organizer_unverified"
@@ -99,6 +101,14 @@ _SUMMARIES: Final[dict[NoticeKind, str]] = {
     ),
     NoticeKind.APPLICATION_GRANT_REMOVED: (
         "A partner application no longer has permission to act for organizer {code}."
+    ),
+    NoticeKind.CLUB_APPLICATION_GRANT_ADDED: (
+        "Club {code} now allows a partner application to name it on matches "
+        "the application submits directly."
+    ),
+    NoticeKind.CLUB_APPLICATION_GRANT_REMOVED: (
+        "Club {code} no longer allows a partner application to name it on "
+        "matches the application submits directly."
     ),
     NoticeKind.APPLICATION_REGISTERED: (
         "An admin registered a partner application owned by organizer {code}. "

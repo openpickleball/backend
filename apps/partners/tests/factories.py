@@ -10,11 +10,16 @@ from faker import Faker
 
 from apps.accounts.tests.factories import UserFactory
 from apps.clubs.models import MemberRole
-from apps.clubs.tests.factories import OrganizerFactory, OrganizerMemberFactory
+from apps.clubs.tests.factories import (
+    ClubFactory,
+    OrganizerFactory,
+    OrganizerMemberFactory,
+)
 from apps.partners.models import (
     APPROVAL_FIELDS,
     LINKING_FIELDS,
     REQUEST_FIELDS,
+    ClubApplicationGrant,
     OrganizerApplicationGrant,
     PartnerApplication,
 )
@@ -53,6 +58,16 @@ class OrganizerApplicationGrantFactory(DjangoModelFactory[OrganizerApplicationGr
         model = OrganizerApplicationGrant
 
     organizer = SubFactory(OrganizerFactory)  # type: ignore[no-untyped-call]
+    application = SubFactory(PartnerApplicationFactory)  # type: ignore[no-untyped-call]
+
+
+class ClubApplicationGrantFactory(DjangoModelFactory[ClubApplicationGrant]):
+    """A Club's grant to a new Partner Application (#556)."""
+
+    class Meta:
+        model = ClubApplicationGrant
+
+    club = SubFactory(ClubFactory)  # type: ignore[no-untyped-call]
     application = SubFactory(PartnerApplicationFactory)  # type: ignore[no-untyped-call]
 
 

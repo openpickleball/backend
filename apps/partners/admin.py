@@ -1,4 +1,5 @@
-"""Admin for Partner Applications and Organizer Application Grants.
+"""Admin for Partner Applications, Organizer Application Grants, and Club
+Application Grants.
 
 django-oauth-toolkit registers its own admin for the swapped Application
 model. This module runs after it (``apps.partners`` follows
@@ -61,6 +62,7 @@ from apps.partners.models import (
     LINKING_FIELDS,
     NOT_IN_FULL_SAVE,
     REVIEW_PERMISSION,
+    ClubApplicationGrant,
     OrganizerApplicationGrant,
     PartnerApplication,
 )
@@ -668,4 +670,16 @@ class OrganizerApplicationGrantAdmin(
     list_display = ("organizer", "application", "created_at")
     list_select_related = ("organizer", "application")
     raw_id_fields = ("organizer", "application")
+    readonly_fields = ("created_at",)
+
+
+@admin.register(ClubApplicationGrant)
+class ClubApplicationGrantAdmin(
+    AccessAuditAdminMixin, admin.ModelAdmin[ClubApplicationGrant]
+):
+    # apps.audit.access records the Audit Events (#101).
+    audited_by_service = True
+    list_display = ("club", "application", "created_at")
+    list_select_related = ("club", "application")
+    raw_id_fields = ("club", "application")
     readonly_fields = ("created_at",)
