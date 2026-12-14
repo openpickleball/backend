@@ -28,6 +28,11 @@ One worker process serves every partner, so an application gets only
 together, and an endpoint rests after a failure. An event that waits for
 either stays due and uses up no try.
 
+An endpoint that takes nothing for ``WEBHOOK_DISABLE_AFTER_HOURS`` and
+loses events on several days is turned off (#87, ADR 0137), only here, in
+the record of a failed try. The record reads the application without a
+lock: the services lock it before the endpoint.
+
 ``queue_due_events`` runs each minute and queues what is due: an event
 whose wait is over, whose lease ran out, or whose queue message was lost.
 
@@ -41,7 +46,7 @@ import random
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
 from typing import Any, Final
@@ -50,6 +55,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.db import connection, transaction
 from django.db.models import (
+    Count,
     DateTimeField,
     ExpressionWrapper,
     F,
@@ -61,7 +67,7 @@ from django.db.models import (
     Value,
     Window,
 )
-from django.db.models.functions import RowNumber
+from django.db.models.functions import RowNumber, TruncDate
 from django.utils import timezone
 from kombu.exceptions import OperationalError
 
@@ -80,7 +86,7 @@ from apps.webhooks.models import (
     WebhookEventStatus,
 )
 from apps.webhooks.outbox import recheck_event
-from apps.webhooks.services import signing_secrets
+from apps.webhooks.services import signing_secrets, turn_off_failing
 from apps.webhooks.signing import SignedRequest, signed_request
 
 logger = logging.getLogger(__name__)
@@ -403,6 +409,7 @@ def _record(claimed: _Try, answer: _Answer, *, duration: float) -> None:
     """Store the answer. Anything may have changed during the request: a
     deleted endpoint or event leaves nothing to write, and never gets a new
     row."""
+    turned_off = False
     with transaction.atomic():
         endpoint = (
             WebhookEndpoint.objects.select_for_update(no_key=True)
@@ -426,6 +433,14 @@ def _record(claimed: _Try, answer: _Answer, *, duration: float) -> None:
         # nothing about the new one.
         if endpoint.url == claimed.url:
             _apply_to_endpoint(endpoint, answer, now)
+            if answer.outcome != Outcome.DELIVERED:
+                turned_off = _turn_off_if_failing(endpoint, now)
+    if turned_off:
+        logger.warning(
+            "Webhook event %s try %s: OPEN turned its endpoint off.",
+            claimed.event_id,
+            claimed.number,
+        )
 
 
 def _apply_to_event(
@@ -454,6 +469,20 @@ def _apply_to_event(
 def _apply_to_endpoint(
     endpoint: WebhookEndpoint, answer: _Answer, now: datetime
 ) -> None:
+    """Store what the answer says of the endpoint: how long it rests, and
+    since when it fails (#87)."""
+    fields = ["resting_until", "failures_in_a_row", "failing_since"]
+    before = [getattr(endpoint, name) for name in fields]
+    _apply_to_rest(endpoint, answer, now)
+    if answer.outcome == Outcome.DELIVERED:
+        endpoint.failing_since = None
+    elif endpoint.failing_since is None:
+        endpoint.failing_since = now
+    if [getattr(endpoint, name) for name in fields] != before:
+        endpoint.save(update_fields=fields)
+
+
+def _apply_to_rest(endpoint: WebhookEndpoint, answer: _Answer, now: datetime) -> None:
     """Let an endpoint that gave no useful answer rest, longer each time in
     a row. One that answered, even with a refusal, works."""
     if answer.outcome == Outcome.RETRY:
@@ -464,15 +493,47 @@ def _apply_to_endpoint(
         endpoint.failures_in_a_row = min(
             endpoint.failures_in_a_row + 1, _FAILURES_COUNTED
         )
-    elif answer.status_code is None:
-        # OPEN refused the URL, so nothing is known of the receiver.
-        return
-    elif endpoint.failures_in_a_row == 0 and endpoint.resting_until is None:
-        return
-    else:
+    elif answer.status_code is not None:
         endpoint.resting_until = None
         endpoint.failures_in_a_row = 0
-    endpoint.save(update_fields=["resting_until", "failures_in_a_row"])
+    # Else OPEN refused the URL, so nothing is known of the receiver.
+
+
+def _turn_off_if_failing(endpoint: WebhookEndpoint, now: datetime) -> bool:
+    """Turn the endpoint off when it has failed for long enough and lost
+    enough events, the one this try ended included. Returns whether it did.
+
+    Enough is a number of events and a number of days (UTC) they ended on.
+    A short outage can fail any number of events, and the time since it
+    runs on while no event comes, since only a 2xx ends it. One event OPEN
+    cannot deliver says little about an endpoint that gets few. The events
+    are counted last, so a usual failure costs no query.
+    """
+    since = endpoint.failing_since
+    if (
+        since is None
+        or not endpoint.is_active
+        or now - since < timedelta(hours=settings.WEBHOOK_DISABLE_AFTER_HOURS)
+        or not endpoint.application.is_approved
+    ):
+        return False
+    lost = WebhookEvent.objects.filter(
+        endpoint=endpoint,
+        status__in=[WebhookEventStatus.FAILED, WebhookEventStatus.EXPIRED],
+        # OPEN never tried the others: it was down.
+        attempts__gt=0,
+        finished_at__gte=since,
+    ).aggregate(
+        events=Count("pk"),
+        days=Count(TruncDate("finished_at", tzinfo=UTC), distinct=True),
+    )
+    if (
+        lost["events"] < settings.WEBHOOK_DISABLE_AFTER_FAILED_EVENTS
+        or lost["days"] < settings.WEBHOOK_DISABLE_AFTER_DAYS_WITH_LOST_EVENTS
+    ):
+        return False
+    turn_off_failing(endpoint, failed_events=lost["events"], now=now)
+    return True
 
 
 def _finish(event: WebhookEvent, status: WebhookEventStatus) -> None:

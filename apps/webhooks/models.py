@@ -11,9 +11,12 @@ also says when the event is due, so a lost queue message loses nothing.
 A ``WebhookDelivery`` is one try to send one event, written and finished
 only by ``apps.webhooks.delivery``.
 
+OPEN turns an endpoint off when it keeps failing (#87, ADR 0137).
+
 The URL and the secrets are stored encrypted (ADR 0046). The secrets are
 not hashed, because OPEN must sign with them. ``__str__`` (and so
-``repr``) is the OPEN Code alone, and no admin is registered.
+``repr``) is the OPEN Code alone. Only the deliveries have an admin page,
+which shows no URL, secret, or body (``apps.webhooks.admin``, #87).
 
 Write endpoints only through ``apps.webhooks.services``: it checks the URL,
 keeps the limit, and records the Audit Events. ``bulk_create`` and
@@ -108,6 +111,13 @@ class WebhookEndpoint(PublicCodeModel):
     # database defaults let the release before #86 still insert a row.
     resting_until = models.DateTimeField(null=True, blank=True)
     failures_in_a_row = models.PositiveSmallIntegerField(default=0, db_default=0)
+    # When the first try after the last 2xx failed (#87, ADR 0137). Empty
+    # while the endpoint works.
+    failing_since = models.DateTimeField(null=True, blank=True)
+    # Whether OPEN, not the partner, wrote ``disabled_at``. Read it through
+    # ``is_off_by_open``: the release before #87 turns an endpoint on without
+    # clearing it, so no constraint ties the two together.
+    disabled_by_open = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         verbose_name = "webhook endpoint"
@@ -136,6 +146,11 @@ class WebhookEndpoint(PublicCodeModel):
     def is_active(self) -> bool:
         """Whether the endpoint is on."""
         return self.disabled_at is None
+
+    @property
+    def is_off_by_open(self) -> bool:
+        """Whether the endpoint is off because OPEN turned it off."""
+        return self.disabled_by_open and not self.is_active
 
 
 class WebhookEvent(models.Model):
