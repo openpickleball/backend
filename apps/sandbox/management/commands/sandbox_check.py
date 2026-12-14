@@ -12,6 +12,7 @@ gate). It always exits 0; an unknown ``client_id`` is a
 """
 
 from argparse import ArgumentParser
+from datetime import UTC, datetime
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
@@ -40,20 +41,26 @@ def _line(passed: bool, text: str) -> str:
 
 def _refreshed(application: PartnerApplication, record: activity.Activity) -> bool:
     """Whether the application got a client credentials token after an
-    earlier one of its tokens expired. The record remembers the tokens it
-    used after the daily cleanup deletes them; the stored tokens also count
-    when it did not use them on the partner API."""
+    earlier one of its tokens expired.
+
+    The daily cleanup deletes expired tokens, so the first expiry is the
+    earlier of the one in the record, which knows the tokens used on the
+    partner API, and the one among the stored tokens. The new token may be
+    one that was not used yet.
+    """
     if record.refreshed:
         return True
     tokens = get_access_token_model().objects.filter(
         application=application, user__isnull=True
     )
-    first_expiry = tokens.filter(expires__lte=timezone.now()).aggregate(
-        first=Min("expires")
-    )["first"]
-    return (
-        first_expiry is not None and tokens.filter(created__gte=first_expiry).exists()
-    )
+    now = timezone.now()
+    stored = tokens.filter(expires__lte=now).aggregate(first=Min("expires"))["first"]
+    expiries = [] if stored is None else [stored]
+    if record.first_expiry is not None:
+        used = datetime.fromtimestamp(record.first_expiry, tz=UTC)
+        if used <= now:
+            expiries.append(used)
+    return bool(expiries) and tokens.filter(created__gte=min(expiries)).exists()
 
 
 class Command(BaseCommand):
