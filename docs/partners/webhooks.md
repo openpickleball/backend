@@ -289,12 +289,15 @@ An event that is 72 hours old is never sent. If your server was down for days, r
 
 ### When OPEN turns an endpoint off
 
-OPEN turns off an endpoint that takes nothing for days. Both of these must be so:
+OPEN turns off an endpoint that takes nothing for days. All of these must be so:
 
 - Your server has answered no event with a 2xx for at least 72 hours since a try failed. Every other result counts as a failure here: no answer, a 5xx, a 401 or 404, a redirect.
 - At least 5 events have been lost since then: OPEN tried them and gave up.
+- OPEN gave up on them on at least 3 different days, in UTC.
 
-One 2xx starts the time again. So a short outage does not turn an endpoint off while events keep coming, however many it costs, and neither does one event that your server refuses. But OPEN learns that your server works only from a 2xx. If no event comes for days after an outage that cost you 5 events, the time runs on until the next 2xx.
+One 2xx starts all of this again. So one short outage does not turn an endpoint off, however many events it costs, and neither does one event that your server refuses. An endpoint that never works, and gets an event every day, is turned off after 3 to about 5 days.
+
+OPEN learns that your server works only from a 2xx. So failures far apart count together when no event was delivered between them. For example, an outage over midnight UTC costs you events on two days. If your server then fails again on a third day, and took no event in between, OPEN can turn the endpoint off.
 
 OPEN then emails the owner of your application once, at the address they use to log in to OPEN. The endpoint shows `active` false and `disabled_by_open` true. If you turn an endpoint off yourself, `disabled_by_open` is false.
 
@@ -306,7 +309,7 @@ To turn it on again:
 2. Send a `PATCH` with `{"active": true}`. If the URL was wrong, send the new `url` in the same request. A new URL alone does not turn the endpoint on.
 3. Read the ratings and matches you missed through the API.
 
-OPEN sends new events at once, and the 72 hours start again at the next failure.
+OPEN sends new events at once, and counts the failures from zero.
 
 ### Keep up
 

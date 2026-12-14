@@ -22306,7 +22306,7 @@
         ]
       },
       "patch": {
-        "description": "Change an endpoint's URL, its events, or whether it is on.\n\nSend only what changes. `events` replaces the whole list. A new `url`\nis checked and limited as at registration, and keeps the signing\nsecret: rotate the secret too if the old receiver should not have it.\nAnother application's endpoint and an unknown code get the same 404.\n\nOPEN turns an endpoint off when it took no event for 72 hours and lost\nseveral (5 by default), and emails your application's owner. Then\n`disabled_by_open` is true. Set `active` to true to turn it on again: a\nnew `url` alone does not.",
+        "description": "Change an endpoint's URL, its events, or whether it is on.\n\nSend only what changes. `events` replaces the whole list. A new `url`\nis checked and limited as at registration, and keeps the signing\nsecret: rotate the secret too if the old receiver should not have it.\nAnother application's endpoint and an unknown code get the same 404.\n\nOPEN turns an endpoint off when it took no event for 72 hours and lost\nseveral (5 by default) on at least 3 different days, and emails your\napplication's owner. Then `disabled_by_open` is true. Set `active` to\ntrue to turn it on again: a new `url` alone does not.",
         "operationId": "update_webhook_endpoint",
         "parameters": [
           {

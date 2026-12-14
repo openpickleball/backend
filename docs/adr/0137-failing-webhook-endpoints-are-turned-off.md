@@ -23,10 +23,12 @@ OPEN turns an endpoint off right after a failed try, when all of this is so:
 - The endpoint is on, the try used its current URL, and its application is approved.
 - It has given no 2xx for 72 hours since a try failed (`failing_since`).
 - At least 5 events that OPEN tried have ended without delivery since then (`WEBHOOK_DISABLE_AFTER_FAILED_EVENTS`, 1 to 100).
+- Those events ended on at least 3 different days, in UTC (`WEBHOOK_DISABLE_AFTER_DAYS_WITH_LOST_EVENTS`).
 
 Every failed try sets `failing_since` when it is empty: no answer, a 5xx, a 404, a redirect, a URL the outbound client refuses. Only a 2xx, a new URL, or turning the endpoint on clears it. So a receiver that answers every event with a 401 for three days is turned off too. It takes no event, whatever it answers.
 
 - **Why a time and a count.** The time alone would turn off an endpoint that gets one event a week and failed once. The count alone would turn off an endpoint after a bad deploy of five minutes that answers 404, since a 404 ends an event at once.
+- **Why three days with a lost event.** OPEN learns that an endpoint works only when it sends something, so the 72 hours run on while no event comes. Without this, one bad deploy that cost 5 events, then three quiet days, then one more failure would turn off an endpoint that worked in between. An outage and one later failure fall on two days, or on three if the outage ran over midnight. An endpoint that is gone loses events day after day. The number is fixed in settings. The day is always UTC, never the current time zone, so the answer is the same wherever the code runs.
 - **Why 72 hours.** An event is tried for at most 72 hours, so one from the start of the outage has had its whole chance. A weekend without staff is shorter. It is fixed in settings.
 - **Why not `failures_in_a_row`.** It counts tries, not events, and a 4xx or a redirect resets it. It says how long to rest, and stays as ADR 0136 decided.
 - **Only events OPEN tried count.** If OPEN was down, events expire without a try, and that is not the partner's failure.
@@ -52,13 +54,13 @@ Every failed try sets `failing_since` when it is empty: no answer, a 5xx, a 404,
 
 ## Consequences
 
+- An endpoint that never works is turned off 3 to about 5 days after its first failure, if it gets an event every day or more often. One that gets one event a day takes 4 to 5 days. A busy one that gives only 5xx rests most of the time, so most of its events end only when they are 72 hours old, and it takes up to about 5 days too. One that gets one event a week takes about four weeks.
 - An endpoint that loses fewer than 5 events in the 30 days OPEN keeps them is never turned off. It costs almost nothing.
-- The 72 hours run from the first failure, also through a quiet time with no events. An endpoint that lost 5 events in a short outage, then got no event at all for three days, is turned off if its very next try fails, though it may have worked in between. OPEN cannot tell, since nothing was sent. The owner gets the email and can turn it on at once.
-- If OPEN's own network failed for three days, every endpoint would look broken and would be turned off at its next failed try. The runbook says how to find and turn on the endpoints.
-- An event whose tries all fail ends after about a day, so an endpoint that is simply down is turned off a little after three days.
+- One mistake is still possible. An outage that runs over midnight loses events on two days. If other, separate failures lose events on a third day, 72 hours or more after the first failure, and there are 5 lost events in all, the endpoint is turned off, though it may have worked in between. OPEN cannot tell, since no event got a 2xx in between. The owner gets the email and can turn it on at once.
+- If OPEN's own network failed for three days or more, every endpoint would look broken, and those that lost enough events would be turned off. Each owner gets an email and turns the endpoint on.
 - An owner who deleted their Account or is inactive gets no email. The API still shows `disabled_by_open`.
 - An Account deletion that runs at the same moment can let one email go to the old address, as with the approval email.
-- After a rollback to the release before this one, failures and successes do not change `failing_since`. The runbook says what to clear before rolling forward.
+- After a rollback to the release before this one, failures and successes do not change `failing_since`. So a success meanwhile is not seen, and events lost before it still count after rolling forward.
 
 ## Alternatives not chosen
 

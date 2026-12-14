@@ -110,9 +110,7 @@ A rollback to a release before #86 (ADR 0136) has more effects, until a release 
 - An Account deletion that fails this way changes nothing: it is one transaction, and the Account stays as it was. Note each one (Sentry, or the web logs, with the request ID), and have it tried again once the new release runs: by the player, or by staff from the Account admin. Do not delete rows by hand.
 - Beat keeps the schedule entry `send-due-webhook-events` in the database, so the old worker logs an unregistered task each minute. That is harmless.
 
-A rollback to a release with #86 but before #87 (ADR 0137) is safe. Endpoints that OPEN turned off stay off, and a partner can still turn one on. But the old release does not change `failing_since`, so an endpoint can work again and still count as failing. Right before rolling forward, forget those times from a console on the `worker` component. An endpoint that still fails then gets a new 72 hours. It is SQL, because the old release's code does not know the column:
-
-`python manage.py shell -c "from django.db import connection; connection.cursor().execute('UPDATE webhooks_webhookendpoint SET failing_since = NULL WHERE disabled_at IS NULL')"`
+A rollback to a release with #86 but before #87 (ADR 0137) is safe. Endpoints that OPEN turned off stay off, and a partner can still turn one on. But the old release does not change `failing_since`, so an endpoint can work again and still count as failing. After rolling forward OPEN can then turn it off sooner than it should, if it also lost 5 events on 3 different days. Its first success ends that, and the partner can turn it on again.
 
 ### A bulk void stopped partway
 
@@ -148,28 +146,11 @@ print(endpoint.failures_in_a_row, endpoint.resting_until)
 - 408, 425, or 429: the partner's server asked to wait. OPEN tries again, like after a 5xx.
 - A 3xx or any other 4xx: the partner's server refused the event, and OPEN does not send it again.
 - `interrupted`: the worker was killed during the try. A few after a deploy are normal. Many mean the worker restarts again and again (step 2).
-- The endpoint was turned off by OPEN: it took nothing for 72 hours and lost at least 5 events. The worker logged `Webhook event <row id> try <n>: OPEN turned its endpoint off.`, an Audit Event `webhook.disable` says how many events were lost and since when, and the owner got an email. The partner fixes its server and turns the endpoint on through the API (`docs/partners/webhooks.md`, "When OPEN turns an endpoint off"). Staff cannot do it for them.
+- The endpoint was turned off by OPEN: it took nothing for 72 hours and lost at least 5 events, on 3 different days. The worker logged `Webhook event <row id> try <n>: OPEN turned its endpoint off.`, an Audit Event `webhook.disable` says how many events were lost and since when, and the owner got an email. The partner fixes its server and turns the endpoint on through the API (`docs/partners/webhooks.md`, "When OPEN turns an endpoint off"). Staff cannot do it for them.
 
 ### Many webhook endpoints were turned off at once
 
-Then the cause is probably OPEN's: its worker could not reach the internet for three days. Fix that first. The partners got an email each, and each can turn its endpoint on. To do it for them, take the time the outage ended and run this in a Django shell on the app's console. It records no Audit Event, so note in the incident's record what you ran:
-
-```python
-from datetime import datetime, UTC
-
-from apps.webhooks.models import WebhookEndpoint
-
-since = datetime(2026, 1, 1, 0, 0, tzinfo=UTC)  # when the first one was turned off
-found = WebhookEndpoint.objects.filter(disabled_by_open=True, disabled_at__gte=since)
-print(list(found.values_list("public_code", "disabled_at")))
-found.update(
-    disabled_at=None,
-    disabled_by_open=False,
-    failing_since=None,
-    resting_until=None,
-    failures_in_a_row=0,
-)
-```
+Then the cause is probably OPEN's: its worker could not reach the internet for three days or more. Fix that first. Each partner got an email and turns its own endpoint on through the API. Staff cannot do it for them.
 
 ### Webhook events arrive late
 

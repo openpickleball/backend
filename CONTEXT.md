@@ -119,7 +119,7 @@ The time after each direct submission approval of a Partner Application during w
 _Avoid_: probation, partner trial, sandbox (that is the local partner sandbox).
 
 **Webhook Endpoint**:
-An https URL that a Partner Application registers to hear from OPEN, with the events it asks for and a signing secret (#84, ADR 0134). It belongs to that one application, which alone sees and changes it, up to a limit per application. The secret is shown once, when the endpoint is created or its secret is rotated; after a rotation the old secret stays valid for a short overlap. After a failure that can pass, such as no answer or a 5xx, it rests for a while and its events wait (#86, ADR 0136). OPEN turns it off when it has taken nothing for three days and lost several events, and emails the owner of the application (#87, ADR 0137). The application turns it on again. Backend: `webhooks.WebhookEndpoint`.
+An https URL that a Partner Application registers to hear from OPEN, with the events it asks for and a signing secret (#84, ADR 0134). It belongs to that one application, which alone sees and changes it, up to a limit per application. The secret is shown once, when the endpoint is created or its secret is rotated; after a rotation the old secret stays valid for a short overlap. After a failure that can pass, such as no answer or a 5xx, it rests for a while and its events wait (#86, ADR 0136). OPEN turns it off when it has taken nothing for three days and lost several events, on three different days, and emails the owner of the application (#87, ADR 0137). The application turns it on again. Backend: `webhooks.WebhookEndpoint`.
 _Avoid_: hook, callback, subscription (that is a browser's push subscription).
 
 **Webhook Event**:
