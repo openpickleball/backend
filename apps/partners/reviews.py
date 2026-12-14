@@ -38,6 +38,7 @@ This module must not import ``apps.partners.approval``, which imports it.
 
 import logging
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.db import DatabaseError, transaction
@@ -45,8 +46,11 @@ from django.db.models import Max
 from django.utils import timezone
 
 from apps.audit.models import AuditAction
-from apps.audit.services import record_event
-from apps.partners.models import ApplicationReview, PartnerApplication
+from apps.audit.services import record_event, snapshot
+from apps.partners.models import ApplicationReview, PartnerApplication, ReviewCloseRule
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import _User
 
 logger = logging.getLogger(__name__)
 
@@ -179,3 +183,49 @@ def _open_one(candidate: PartnerApplication, threshold: int, now: datetime) -> b
             after={"application": locked.client_id, "flag_count": count},
         )
     return True
+
+
+def close_open_reviews(
+    application: PartnerApplication,
+    *,
+    actor: "_User",
+    reason: str,
+    rule: ReviewCloseRule,
+) -> int:
+    """Close the open review of ``application``; return how many closed.
+
+    For ``apps.partners.approval``: call inside the transaction that holds
+    the application row's lock. One ``application_review.close`` Audit
+    Event each, with ``actor``, ``reason``, and ``rule``.
+    """
+    open_reviews = ApplicationReview.objects.select_for_update().filter(
+        application_id=application.pk, closed_at__isnull=True
+    )
+    count = 0
+    for review in open_reviews.order_by("pk"):
+        close_review(review, actor=actor, reason=reason, rule=rule)
+        count += 1
+    return count
+
+
+def close_review(
+    locked: ApplicationReview, *, actor: "_User", reason: str, rule: ReviewCloseRule
+) -> None:
+    """Close one open review and record it.
+
+    For ``apps.partners.approval`` and ``close_open_reviews``: call inside
+    the transaction that holds the application row's lock, then the
+    review row's. It checks nothing.
+    """
+    before = snapshot(locked, _CLOSE_FIELDS)
+    locked.closed_at = timezone.now()
+    locked.close_rule = rule
+    locked.save(update_fields=_CLOSE_FIELDS)
+    record_event(
+        action=AuditAction.APPLICATION_REVIEW_CLOSE,
+        target=locked,
+        actor=actor,
+        before=before,
+        after=snapshot(locked, _CLOSE_FIELDS),
+        reason=reason,
+    )

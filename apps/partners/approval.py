@@ -97,6 +97,13 @@ starts a new trial. Each
 records one Audit Event (``oauth_app.direct_approve`` and
 ``oauth_app.direct_withdraw``) with ``before`` and ``after`` holding only
 the direct fields, plus ``stage`` in an approval's ``after``.
+
+An app review (#560, ADR 0128, ``apps.partners.reviews``) is cleared with
+``clear_application_review``, under the same reason and actor rules, with
+one ``application_review.close`` event. Revocation, ``withdraw_direct``,
+and a Scope Set without ``matches:write`` close an open one in their own
+transaction; a suspension leaves it open. The application row is locked
+before the review row, as the daily count that opens one does.
 """
 
 import unicodedata
@@ -128,9 +135,12 @@ from apps.partners.models import (
     LINKING_FIELDS,
     REQUEST_FIELDS,
     REVIEW_PERMISSION,
+    ApplicationReview,
     LinkConsent,
     PartnerApplication,
+    ReviewCloseRule,
 )
+from apps.partners.reviews import close_open_reviews, close_review
 from apps.partners.scopes import SCOPE_SETS, Scope, ScopeSet
 
 if TYPE_CHECKING:
@@ -148,6 +158,7 @@ __all__ = [
     "approve_application",
     "approve_direct",
     "approve_linking",
+    "clear_application_review",
     "clear_pending_first_approval",
     "direct_first_counts",
     "direct_problem",
@@ -612,9 +623,9 @@ def revoke_application(
 ) -> bool:
     """Revoke the application for good: clear approval, the Scope Set, any
     first approval, suspension, an open production access request, and
-    the Log in with OPEN approval, end every token, and delete its Link
-    Consents (#76). False, recording nothing, when it is already
-    revoked.
+    the Log in with OPEN approval, end every token, delete its Link
+    Consents (#76), and close its open app review (#560). False,
+    recording nothing, when it is already revoked.
 
     Its trial matches still waiting for confirmation are voided in the
     background (#559, ADR 0128): when it may have one, the run is stored
@@ -654,6 +665,12 @@ def revoke_application(
         run = start_revocation_void(locked, actor=account, reason=reason)
         if run is not None:
             queue_bulk_void(run)
+        close_open_reviews(
+            locked,
+            actor=account,
+            reason=reason,
+            rule=ReviewCloseRule.APPLICATION_REVOKED,
+        )
         ended = revoke_tokens(locked)
         delete_link_consents(locked)
         record_event(
@@ -686,8 +703,8 @@ def set_scope_set(
     direct submission approval and any pending first one (#554), so
     widening the set again, which one moderator may do for an
     Organizer-owned application, never brings direct authority back
-    without two new direct approvals. False, recording nothing, for the
-    same set.
+    without two new direct approvals. It closes an open app review too
+    (#560). False, recording nothing, for the same set.
     """
     granted = _check_scope_set(scope_set)
     reason = _check_reason(reason)
@@ -712,10 +729,18 @@ def set_scope_set(
         locked.scope_set = granted
         _clear_first(locked)
         written = ["scope_set", *_FIRST_FIELDS]
-        if Scope.MATCHES_WRITE not in SCOPE_SETS[granted]:
+        ends_direct = Scope.MATCHES_WRITE not in SCOPE_SETS[granted]
+        if ends_direct:
             _clear_direct(locked)
             written += _DIRECT_SNAPSHOT_FIELDS
         locked.save(update_fields=written)
+        if ends_direct:
+            close_open_reviews(
+                locked,
+                actor=account,
+                reason=reason,
+                rule=ReviewCloseRule.DIRECT_APPROVAL_ENDED,
+            )
         record_event(
             action=AuditAction.OAUTH_APP_SCOPE_SET,
             target=locked,
@@ -902,9 +927,10 @@ def withdraw_direct(
     application.
 
     Ends no token: client credentials tokens stay, and direct authority is
-    read on every request. Allowed on a suspended application; refused on
-    a revoked one, which can never be changed again. False, recording
-    nothing, when there is nothing to clear.
+    read on every request. Closes an open app review (#560). Allowed on a
+    suspended application; refused on a revoked one, which can never be
+    changed again. False, recording nothing, when there is nothing to
+    clear.
     """
     reason = _check_reason(reason)
     account = _check_actor(actor)
@@ -920,6 +946,12 @@ def withdraw_direct(
         before = snapshot(locked, _DIRECT_SNAPSHOT_FIELDS)
         _clear_direct(locked)
         locked.save(update_fields=_DIRECT_SNAPSHOT_FIELDS)
+        close_open_reviews(
+            locked,
+            actor=account,
+            reason=reason,
+            rule=ReviewCloseRule.DIRECT_APPROVAL_ENDED,
+        )
         record_event(
             action=AuditAction.OAUTH_APP_DIRECT_WITHDRAW,
             target=locked,
@@ -929,6 +961,33 @@ def withdraw_direct(
             reason=reason,
         )
     _copy(locked, application)
+    return True
+
+
+def clear_application_review(
+    review: ApplicationReview,
+    *,
+    actor: "_User | AnonymousUser",
+    reason: str,
+) -> bool:
+    """Clear an open app review (#560) as a moderator: it was looked at.
+
+    Changes only the review. The same flags do not open it again. Allowed
+    while the application is suspended. False, recording nothing, when it
+    is already closed.
+    """
+    reason = _check_reason(reason)
+    account = _check_actor(actor)
+    with transaction.atomic():
+        _lock(review.application, account)
+        locked = ApplicationReview.objects.select_for_update().get(pk=review.pk)
+        if locked.closed_at is not None:
+            return False
+        close_review(
+            locked, actor=account, reason=reason, rule=ReviewCloseRule.MODERATOR
+        )
+    review.closed_at = locked.closed_at
+    review.close_rule = locked.close_rule
     return True
 
 
