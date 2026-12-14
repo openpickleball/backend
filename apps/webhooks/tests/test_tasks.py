@@ -1,7 +1,6 @@
 """Queuing a webhook event, checking it again, and the sweep (#85).
 
-Nothing is sent yet (#86): the task only drops an event its application
-may no longer have. Made-up data only.
+``test_delivery.py`` covers sending (#86). Made-up data only.
 """
 
 import logging
@@ -21,28 +20,27 @@ from apps.matches.models import Match, MatchFormat
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON
 from apps.matches.tests.factories import direct_application
-from apps.outbound_http import client
 from apps.partners.approval import suspend_application
 from apps.partners.tests.factories import approved_application, reviewer
 from apps.platform_links import services as links
 from apps.players.tests.factories import PlayerFactory
 from apps.webhooks import outbox, tasks
-from apps.webhooks.models import WebhookEndpoint, WebhookEvent, WebhookEventType
+from apps.webhooks.models import (
+    WebhookDelivery,
+    WebhookEndpoint,
+    WebhookEvent,
+    WebhookEventStatus,
+    WebhookEventType,
+)
 from apps.webhooks.tests.builders import endpoint_for, link_player
-from apps.webhooks.tests.factories import URL_MARKER, WebhookEventFactory
+from apps.webhooks.tests.factories import (
+    URL_MARKER,
+    WebhookDeliveryFactory,
+    WebhookEventFactory,
+)
 from config.celery import app as celery_app
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture(autouse=True)
-def _no_http(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No test here, and nothing this issue adds, sends a request."""
-
-    def refuse(*args: Any, **kwargs: Any) -> None:
-        raise AssertionError("A webhook event was sent.")
-
-    monkeypatch.setattr(client, "request", refuse)
 
 
 @pytest.fixture
@@ -162,7 +160,9 @@ def test_an_event_still_allowed_stays(
     tasks.deliver_event(rating.pk)
     tasks.deliver_event(rating.pk)
 
-    assert WebhookEvent.objects.get() == rating
+    kept = WebhookEvent.objects.get()
+    assert kept == rating
+    assert kept.status == WebhookEventStatus.DELIVERED
     with django_capture_on_commit_callbacks(execute=True):
         _submit()
     assert WebhookEvent.objects.count() == 3
@@ -245,6 +245,38 @@ def test_the_sweep_deletes_more_than_one_batch(
 
     assert outbox.sweep_events() == 5
     assert WebhookEvent.objects.count() == 0
+
+
+def test_the_sweep_deletes_an_events_tries_with_it() -> None:
+    old = WebhookEventFactory.create(created_at=timezone.now() - timedelta(days=31))
+    for number in (1, 2):
+        WebhookDeliveryFactory.create(webhook_event=old, attempt=number)
+    kept = WebhookDeliveryFactory.create()
+
+    tasks.sweep_events()
+
+    assert list(WebhookDelivery.objects.all()) == [kept]
+
+
+def test_the_sweep_deletes_the_old_tries_of_events_that_were_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(outbox, "SWEEP_BATCH", 2)
+    now = timezone.now()
+    limit = timedelta(days=settings.WEBHOOK_EVENT_RETENTION_DAYS)
+    for _ in range(5):
+        WebhookDeliveryFactory.create(started_at=now - limit - timedelta(minutes=1))
+    young = WebhookDeliveryFactory.create(started_at=now - limit + timedelta(hours=1))
+    # A try whose event is still there goes only with it.
+    event = WebhookEventFactory.create()
+    held = WebhookDeliveryFactory.create(
+        webhook_event=event, started_at=now - timedelta(days=400)
+    )
+    WebhookEvent.objects.exclude(pk=event.pk).delete()
+
+    tasks.sweep_events()
+
+    assert set(WebhookDelivery.objects.all()) == {young, held}
 
 
 def test_the_sweep_runs_daily() -> None:

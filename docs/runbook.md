@@ -36,6 +36,8 @@ Where `SENTRY_DSN` is set (#65), Sentry holds the errors from `web` and the work
 - Issues: each unhandled error, grouped, with its stack trace and the request's method and path (scrubbed, see `config/sentry.py`). The request ID is not sent to Sentry, so match an issue to log lines by its time and path.
 - Crons: one monitor per beat entry. A missed or failed monitor means the task was not sent (beat is down), never reached a worker, or failed. The `worker-heartbeat` monitor runs every 5 minutes. A stopped beat shows as a missed check-in within about 5 minutes. A stopped worker leaves the check-in in progress until the monitor's maximum runtime (30 minutes by default), so the Operations page's "late" (step 4, after 15 minutes) is the quicker sign for a worker.
 
+  The `send-due-webhook-events` monitor runs every minute, and its message expires after 55 seconds. While one long task (a rating replay, for example) holds the one worker, its runs are dropped and their check-ins time out. That is harmless if it ends with the long task: the next run finds the same events. If it goes on, treat it as a worker that stopped.
+
 ### 4. The staff Operations page
 
 At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, ADR 0066). It reads only, and shows:
@@ -101,6 +103,13 @@ What a failed Deploy run means depends on where it failed (README, [Releases and
 
 To roll back, run Deploy by hand from the earlier tag. It runs that tag's own workflow and rebuilds the PWA from the current frontend `main`. A release waiting for approval holds the deploy group and the rollback would wait behind it: reject it first. Migrations are not undone. Roll back only to a release that reads `DATABASE_POOLED` (the first tag with #103, or later). An older release ignores it, so once the live spec has no app-level `DIRECT_DATABASE_URL`, web, worker, and beat would run unpooled through the transaction pool, with no startup error. If a rollback past it cannot be avoided, first put `DIRECT_DATABASE_URL` back at app level, which hands the owner's credentials to web, worker, and beat again (ADR 0087), and remove it from app level again after rolling forward.
 
+A rollback to a release before #86 (ADR 0136) has more effects, until a release with #86 runs again:
+
+- No webhook event is sent. The events wait in the database, and are sent after rolling forward unless they are 72 hours old by then.
+- The old release does not know the record of each try (`webhooks.WebhookDelivery`), so the database refuses its delete of an event or an endpoint that has one. The daily `sweep-webhook-events` task, a partner's delete of an endpoint, and the Account deletion of a player with such a rating event fail with an `IntegrityError`.
+- An Account deletion that fails this way changes nothing: it is one transaction, and the Account stays as it was. Note each one (Sentry, or the web logs, with the request ID), and have it tried again once the new release runs: by the player, or by staff from the Account admin. Do not delete rows by hand.
+- Beat keeps the schedule entry `send-due-webhook-events` in the database, so the old worker logs an unregistered task each minute. That is harmless.
+
 ### A bulk void stopped partway
 
 A moderator's bulk void runs in the background (ADR 0125). The match's admin page lists its run under "Bulk void runs". Its parts take about a minute each and queue the next one, and the `sweep-bulk-void-runs` beat entry queues again any run with no progress for 15 minutes, so a run that stopped (a worker restart, a time limit, a broker error) finishes on its own within about 15 minutes. The matches it voided stay voided, and the run keeps its progress and counts.
@@ -114,6 +123,32 @@ A run that still shows "queued or running" after that keeps failing. Look in the
 ### Email budget warnings
 
 The web process or the worker, whichever queued the email, logs "Email budget: N of M daily sends used." once a day when the day's emails (counted per UTC day) reach `EMAIL_BUDGET_WARNING_PERCENT` of `EMAIL_DAILY_BUDGET`, and "Email budget reached" when they reach the budget (ADR 0127). Account and security emails still send. Once the digest share is used, "Email digests deferred: N accounts waiting" (from the worker) means match notice digests wait for the next UTC day; nothing is lost. If the provider plan allows more, add `EMAIL_DAILY_BUDGET` to the app-level `envs` of `.do/production.yaml` (`scope: RUN_TIME`), change its Production column in the README's settings table to `spec`, and release; otherwise wait for the next UTC day. "Could not reserve a digest send" means Valkey could not be read: digests wait until it is back.
+
+### A partner says webhook events do not arrive
+
+OPEN keeps each try to send an event for 30 days (ADR 0136), but no admin page shows them yet (#87). The worker logs one line per try: `Webhook event <row id> try <n>: <outcome> (<status code or kind of error>).` The outcome is `delivered`, `retry`, or `failed`. No line names the partner or its URL.
+
+For one endpoint, by the OPEN Code the partner gives, read its state and its latest tries in a Django shell (`manage.py shell`) on the app's console. This shows no URL, secret, or body:
+
+```python
+from apps.webhooks.models import WebhookEndpoint
+
+endpoint = WebhookEndpoint.objects.get(public_code="W-XXXX-XXXX")
+print(endpoint.disabled_at, endpoint.failures_in_a_row, endpoint.resting_until)
+for tried in endpoint.deliveries.order_by("-started_at")[:20]:
+    print(tried, tried.started_at, tried.duration_ms, tried.status_code, tried.error)
+```
+
+- No tries at all: the endpoint rests after failures (`resting_until` is in the future), or the worker is busy or the application used its 30 seconds of the minute, and the event goes later. If nothing comes for longer, check that the worker runs (step 4). Otherwise the endpoint is off, did not ask for the event, or the application may not have it (`docs/partners/webhooks.md`, "Which events you get").
+- `timeout`, `connection`, `tls`, `dns`, or a 5xx: the partner's server. OPEN tries again for about a day and lets the endpoint rest meanwhile.
+- `refused`: the URL now leads to an address that is not public. The partner changes the URL or its DNS.
+- 408, 425, or 429: the partner's server asked to wait. OPEN tries again, like after a 5xx.
+- A 3xx or any other 4xx: the partner's server refused the event, and OPEN does not send it again.
+- `interrupted`: the worker was killed during the try. A few after a deploy are normal. Many mean the worker restarts again and again (step 2).
+
+### Webhook events arrive late
+
+One worker sends every event, beside all other tasks. The endpoints of one application share 30 seconds of each minute (ADR 0136), so one slow partner cannot hold the worker. Two or more slow applications together still can. Then every event waits its turn: a retry goes in turns, the application tried longest ago first, and the first try of a new event goes when its own message reaches the front of the queue. Nothing is lost before the 72 hour limit. To see who is slow, sum `duration_ms` of the last hour's `WebhookDelivery` rows by `endpoint__application`.
 
 ### Common causes
 

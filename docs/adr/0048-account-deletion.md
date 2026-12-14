@@ -12,7 +12,8 @@
 - Amended by: [ADR 0109](0109-rating-percentiles.md) (deletion also deletes the Player's stored rating percentiles, under the Player lock)
 - Amended by: [ADR 0116](0116-remembered-link-consent.md) (#76: deletion also deletes the Account's remembered Log in with OPEN consents, `partners.LinkConsent`)
 - Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md), 2026-12-13 (#559: `confirm_match` of an app's trial match also takes the acting Account `FOR KEY SHARE` first and checks it is active, so that confirmation is refused after a deletion instead of failing at commit; see Locks)
-- Amended by: [ADR 0135](0135-webhook-events-outbox.md) (#85: deletion also deletes the Player's waiting rating events, under the Player lock)
+- Amended by: [ADR 0135](0135-webhook-events-outbox.md) (#85: deletion also deletes the Player's webhook rating events, under the Player lock)
+- Amended by: [ADR 0136](0136-signed-webhook-delivery.md) (#86: those events are kept until 30 days after the change, sent or not, and deletion deletes them in every state, with the record of each try)
 - Date: 2026-11-26
 
 ## Context

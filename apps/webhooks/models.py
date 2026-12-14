@@ -1,11 +1,15 @@
-"""Webhook endpoints (#84, ADR 0134) and the event outbox (#85, ADR 0135).
+"""Webhook endpoints (#84, ADR 0134), the event outbox (#85, ADR 0135),
+and the tries to send each event (#86, ADR 0136).
 
 A ``WebhookEndpoint`` is one https URL of one Partner Application, the
-events it asked for, and the secret OPEN will sign with.
+events it asked for, and the secret OPEN signs with.
 
 A ``WebhookEvent`` is one event for one endpoint, written in the same
-transaction as the change it tells about (``apps.webhooks.outbox``). OPEN
-does not send events yet: #86 signs and delivers them.
+transaction as the change it tells about (``apps.webhooks.outbox``). It
+also says when the event is due, so a lost queue message loses nothing.
+
+A ``WebhookDelivery`` is one try to send one event, written and finished
+only by ``apps.webhooks.delivery``.
 
 The URL and the secrets are stored encrypted (ADR 0046). The secrets are
 not hashed, because OPEN must sign with them. ``__str__`` (and so
@@ -25,6 +29,7 @@ from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Now
 from django.utils import timezone
 
 from apps.encryption.fields import EncryptedTextField
@@ -52,6 +57,29 @@ class WebhookEventType(models.TextChoices):
     MATCH_DELETED = "match.deleted", "Match deleted"
 
 
+class WebhookEventStatus(models.TextChoices):
+    """Where an event stands. Only a pending one is ever sent."""
+
+    PENDING = "pending", "Pending"
+    DELIVERED = "delivered", "Delivered"
+    # OPEN gave up: the receiver refused it for good, or the last try failed.
+    FAILED = "failed", "Failed"
+    # Too old to send, or from before OPEN sent events at all.
+    EXPIRED = "expired", "Expired"
+
+
+class DeliveryError(models.TextChoices):
+    """Why a try got no answer. Never more than the kind of error."""
+
+    TIMEOUT = "timeout", "Timeout"
+    TLS = "tls", "TLS error"
+    CONNECTION = "connection", "Connection error"
+    PROTOCOL = "protocol", "Protocol error"
+    DNS = "dns", "The name did not resolve"
+    REFUSED = "refused", "OPEN may not send to the URL"
+    INTERRUPTED = "interrupted", "The worker stopped before the end"
+
+
 class WebhookEndpoint(PublicCodeModel):
     """One URL of one Partner Application, with its events and secrets."""
 
@@ -75,6 +103,11 @@ class WebhookEndpoint(PublicCodeModel):
     created_at = models.DateTimeField(default=timezone.now, editable=False)
     # Set while the endpoint is off. The one source of the active flag.
     disabled_at = models.DateTimeField(null=True, blank=True)
+    # After a failed try OPEN leaves the endpoint alone until this time,
+    # longer after each failure in a row (``apps.webhooks.delivery``). The
+    # database defaults let the release before #86 still insert a row.
+    resting_until = models.DateTimeField(null=True, blank=True)
+    failures_in_a_row = models.PositiveSmallIntegerField(default=0, db_default=0)
 
     class Meta:
         verbose_name = "webhook endpoint"
@@ -118,6 +151,11 @@ class WebhookEvent(models.Model):
     sending can take the match out (``outbox.recheck_event``). The payload of a rating event is
     personal data: the row goes with the player's Account deletion, and
     with the daily sweep. It is not shown in the admin.
+
+    ``next_attempt_at`` says when the event is due, and only a pending one
+    has it. While a try runs it is the end of that try's lease. Every
+    column that decides this has a database default, since the release
+    before #86 writes rows without them while it is being replaced.
     """
 
     event_id = models.UUIDField(default=uuid4, editable=False)
@@ -141,11 +179,29 @@ class WebhookEvent(models.Model):
         related_name="webhook_events",
     )
     created_at = models.DateTimeField(default=timezone.now, editable=False)
+    status = models.CharField(
+        max_length=16,
+        choices=WebhookEventStatus.choices,
+        default=WebhookEventStatus.PENDING,
+        db_default=WebhookEventStatus.PENDING,
+    )
+    # How many tries were started.
+    attempts = models.PositiveSmallIntegerField(default=0, db_default=0)
+    next_attempt_at = models.DateTimeField(
+        null=True, blank=True, default=timezone.now, db_default=Now()
+    )
+    # When it was delivered, failed, or expired.
+    finished_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         verbose_name = "webhook event"
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["created_at"], name="webhooks_event_created_idx"),
+            models.Index(
+                fields=["next_attempt_at"],
+                condition=Q(status=WebhookEventStatus.PENDING),
+                name="webhooks_event_due_idx",
+            ),
         ]
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(
@@ -168,7 +224,77 @@ class WebhookEvent(models.Model):
                 ),
                 name="webhooks_event_type_fits_links",
             ),
+            models.CheckConstraint(
+                condition=Q(
+                    status=WebhookEventStatus.PENDING,
+                    next_attempt_at__isnull=False,
+                    finished_at__isnull=True,
+                )
+                | Q(
+                    status__in=[
+                        WebhookEventStatus.DELIVERED,
+                        WebhookEventStatus.FAILED,
+                        WebhookEventStatus.EXPIRED,
+                    ],
+                    next_attempt_at__isnull=True,
+                    finished_at__isnull=False,
+                ),
+                name="webhooks_event_due_only_while_pending",
+            ),
         ]
 
     def __str__(self) -> str:
         return str(self.event_id)
+
+
+class WebhookDelivery(models.Model):
+    """One try to send one event (#86): when, how long, and what came back.
+
+    ``status_code`` is the receiver's answer and ``error`` the kind of
+    error when there was none. Both are empty while the try runs. The row
+    holds no body, URL, or answer text. It stays when the check before
+    sending drops its event, so it names no player and no match. Every
+    other deletion of an event deletes its tries (``outbox.delete_events``
+    and the sweep).
+    """
+
+    webhook_event = models.ForeignKey(
+        WebhookEvent,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="deliveries",
+        # The unique constraint's index starts with it.
+        db_index=False,
+    )
+    # The ID that was sent, kept when the event is gone.
+    event_id = models.UUIDField(editable=False)
+    endpoint = models.ForeignKey(
+        WebhookEndpoint,
+        on_delete=models.CASCADE,
+        related_name="deliveries",
+        # The index on the start time starts with it.
+        db_index=False,
+    )
+    event_type = models.CharField(max_length=32, choices=WebhookEventType.choices)
+    attempt = models.PositiveSmallIntegerField()
+    started_at = models.DateTimeField(default=timezone.now, editable=False)
+    duration_ms = models.PositiveIntegerField(null=True, blank=True)
+    status_code = models.PositiveSmallIntegerField(null=True, blank=True)
+    error = models.CharField(max_length=16, choices=DeliveryError.choices, blank=True)
+
+    class Meta:
+        verbose_name = "webhook delivery"
+        verbose_name_plural = "webhook deliveries"
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(
+                fields=["endpoint", "started_at"], name="webhooks_delivery_endpoint_idx"
+            ),
+        ]
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["webhook_event", "attempt"], name="webhooks_delivery_once"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.event_id} try {self.attempt}"

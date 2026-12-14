@@ -21937,7 +21937,7 @@
         ]
       },
       "post": {
-        "description": "Register a URL for events.\n\nOPEN does not send events yet: you can register now, and nothing\narrives until a later release.\n\nThe URL must be https on port 443, with no user name, password, or\n`#fragment`, and its name must resolve to public addresses only. Any\nother URL is a 422 with code `webhook_url`, which never says why. The\nanswer holds the signing `secret`, once: store it now, since OPEN\nnever shows it again. If you lose the answer, find the endpoint in the\nlist and rotate its secret. 409 when your application already has as\nmany endpoints as it may keep (5 by default); one that is turned off\ncounts too.\n\nOPEN looks up the URL's host name, so creates and URL changes that need a\nlookup share a lower limit of their own (5 a minute and 50 a day by\ndefault). Past it the answer is a 429 with a `Retry-After` header.",
+        "description": "Register a URL for events.\n\nOPEN sends each event as a signed `POST` with a JSON body. Check the\nsignature with the endpoint's `secret`, and answer with a 2xx. After\na 5xx, a 408, 425, or 429, or no answer, OPEN sends it again for about\na day, with the same event ID. Any other 4xx and a redirect end it.\n\nThe URL must be https on port 443, with no user name, password, or\n`#fragment`, and its name must resolve to public addresses only. Any\nother URL is a 422 with code `webhook_url`, which never says why. The\nanswer holds the signing `secret`, once: store it now, since OPEN\nnever shows it again. If you lose the answer, find the endpoint in the\nlist and rotate its secret. 409 when your application already has as\nmany endpoints as it may keep (5 by default); one that is turned off\ncounts too.\n\nOPEN looks up the URL's host name, so creates and URL changes that need a\nlookup share a lower limit of their own (5 a minute and 50 a day by\ndefault). Past it the answer is a 429 with a `Retry-After` header.",
         "operationId": "create_webhook_endpoint",
         "parameters": [],
         "requestBody": {
@@ -22055,7 +22055,7 @@
     },
     "/api/v1/partner/webhooks/{code}": {
       "delete": {
-        "description": "Delete an endpoint with its URL, its signing secrets, and the events\nwaiting for it.\n\nThis cannot be undone. To turn an endpoint off and keep it, set\n`active` to false instead. OPEN does not send events yet, on or off.\nAnother application's endpoint and an unknown code get the same 404.",
+        "description": "Delete an endpoint with its URL, its signing secrets, and all its\nevents, sent or not.\n\nThis cannot be undone. To turn an endpoint off and keep it, set\n`active` to false instead: nothing is sent to it while it is off.\nAnother application's endpoint and an unknown code get the same 404.",
         "operationId": "delete_webhook_endpoint",
         "parameters": [
           {
@@ -22429,7 +22429,7 @@
     },
     "/api/v1/partner/webhooks/{code}/rotate-secret": {
       "post": {
-        "description": "Give an endpoint a new signing secret.\n\nThe answer holds the new `secret`, once: store it now. The old one\nstays valid until `previous_secret_expires_at` (24 hours by default).\nOnce OPEN sends events, each one during that time is signed with both,\nso you can switch without dropping any. Rotating again during that\ntime ends the older secret at once: only the secret the latest\nrotation replaced is kept. Another application's endpoint and an\nunknown code get the same 404.",
+        "description": "Give an endpoint a new signing secret.\n\nThe answer holds the new `secret`, once: store it now. The old one\nstays valid until `previous_secret_expires_at` (24 hours by default).\nDuring that time each event is signed with both, so you can switch\nwithout dropping any. Rotating again during that time ends the older\nsecret at once: only the secret the latest rotation replaced is kept.\nAnother application's endpoint and an unknown code get the same 404.",
         "operationId": "rotate_webhook_secret",
         "parameters": [
           {

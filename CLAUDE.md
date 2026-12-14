@@ -153,7 +153,7 @@ uv run pre-commit run --all-files
 - `docs/partners/sandbox.md`: the local partner sandbox (#74, ADR 0114): run `sandbox/compose.yaml`, the published credentials, lowering the limits, the advisory check, and reset.
 - `docs/partners/error-codes.md`: every error code a partner operation and `/oauth/token/` can return, with its status, meaning, retry rule, and action (#520). Generated from `config/error_codes.py` by `export_error_codes`; never edit it by hand.
 - `docs/partners/match-payload.md`: the open submission format, version 1 (#80): the one match payload every partner path uses, its fields, errors, and the CSV column map. `apps/matches/submission_format.py` is its code.
-- `docs/partners/webhooks.md`: registering webhook endpoints (#84): the operations, the URL rules, the events, and rotating the signing secret. OPEN does not send events yet.
+- `docs/partners/webhooks.md`: registering webhook endpoints (#84): the operations, the URL rules, the events, checking the signature, the retries, and rotating the signing secret.
 - `docs/csv-format.md`: the CSV results format organizers upload (#70, #71), with its column-to-field map and common errors. `docs/csv-results-template.csv` is its template, with made-up players.
 - GitHub issue #1: the backend plan's decisions (Q1 to Q16, F1 to F11) and checked package versions.
 - Organization-wide policy lives in the `openpickleball/.github` repository: charter, governance, roadmap, contributing guide, security policy, licensing. A local checkout may exist at `../OPEN-pickleball`.

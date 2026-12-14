@@ -4,7 +4,7 @@ import secrets
 from datetime import timedelta
 
 from django.utils import timezone
-from factory.declarations import LazyFunction, SubFactory
+from factory.declarations import LazyFunction, SelfAttribute, SubFactory
 from factory.django import DjangoModelFactory
 from oauth2_provider.models import get_access_token_model, set_token_value
 
@@ -13,6 +13,7 @@ from apps.matches.tests.factories import MatchFactory
 from apps.partners.models import PartnerApplication
 from apps.partners.tests.factories import approved_application
 from apps.webhooks.models import (
+    WebhookDelivery,
     WebhookEndpoint,
     WebhookEvent,
     WebhookEventType,
@@ -49,6 +50,19 @@ class WebhookEventFactory(DjangoModelFactory[WebhookEvent]):
     event_type = WebhookEventType.MATCH_CONFIRMED
     payload = LazyFunction(dict)  # type: ignore[no-untyped-call]
     match = SubFactory(MatchFactory)  # type: ignore[no-untyped-call]
+
+
+class WebhookDeliveryFactory(DjangoModelFactory[WebhookDelivery]):
+    """The first try of a new event, with no result yet."""
+
+    class Meta:
+        model = WebhookDelivery
+
+    webhook_event = SubFactory(WebhookEventFactory)  # type: ignore[no-untyped-call]
+    event_id = SelfAttribute("webhook_event.event_id")  # type: ignore[no-untyped-call]
+    endpoint = SelfAttribute("webhook_event.endpoint")  # type: ignore[no-untyped-call]
+    event_type = SelfAttribute("webhook_event.event_type")  # type: ignore[no-untyped-call]
+    attempt = 1
 
 
 def access_token(

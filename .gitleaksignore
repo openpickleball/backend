@@ -16,3 +16,7 @@
 78e07549d0ba3e9fafa2ecb4f106ac2be9db95fd:apps/accounts/tests/test_ascii_policy.py:generic-api-key:18
 78e07549d0ba3e9fafa2ecb4f106ac2be9db95fd:apps/accounts/tests/test_review_fixes.py:generic-api-key:15
 78e07549d0ba3e9fafa2ecb4f106ac2be9db95fd:apps/accounts/tests/test_review_fixes.py:generic-api-key:16
+
+# Made-up webhook signing secret for a test. It decodes to
+# "made-up-signing-secret-00000001". No endpoint uses it.
+77cee10e9be887814fb8676ff53c2af780a39da1:apps/webhooks/tests/test_fix_documented_check_refuses_any_timestamp.py:generic-api-key:15

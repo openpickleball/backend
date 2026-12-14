@@ -48,7 +48,12 @@ from apps.partners.models import PartnerApplication
 from apps.players.models import Player
 from apps.ratings.models import RatingHistory, RatingState
 from apps.ratings.stats import SHARED_KEYS
-from apps.webhooks.models import WebhookEndpoint, WebhookEvent, WebhookEventType
+from apps.webhooks.models import (
+    WebhookDelivery,
+    WebhookEndpoint,
+    WebhookEvent,
+    WebhookEventType,
+)
 from apps.webhooks.payloads import (
     event_payload,
     rating_shown_changed,
@@ -63,7 +68,7 @@ from apps.webhooks.recipients import (
 
 logger = logging.getLogger(__name__)
 
-# How many events the sweep deletes in one transaction.
+# How many events, or tries left over, the sweep deletes in one transaction.
 SWEEP_BATCH: Final = 1000
 
 
@@ -177,8 +182,8 @@ def _record(
 
 def _enqueue(event_id: int) -> None:
     """Queue the event's task. A broker error (an outage) is logged by row
-    id and class only, and the change stays committed. The row stays too:
-    #86 queues it again."""
+    id and class only, and the change stays committed. The row stays due
+    too, and ``delivery.queue_due_events`` queues it again."""
     from apps.webhooks.tasks import deliver_event
 
     try:
@@ -192,8 +197,8 @@ def _enqueue(event_id: int) -> None:
 def recheck_event(event_id: int) -> bool:
     """Ask the rules again about one waiting event: True when it may go.
 
-    Call it before every try to send an event (#86), and then read the
-    body from the row, never from a copy loaded before. It deletes an
+    ``delivery`` calls it before every try to send an event, and then reads
+    the body from the row, never from a copy loaded before. It deletes an
     event whose endpoint may no longer have it. It keeps a rating event
     whose application may no longer read the match behind the change, since
     the rating is still the application's to know, but takes the match out
@@ -227,26 +232,37 @@ def recheck_event(event_id: int) -> bool:
 
 
 def delete_events(events: "QuerySet[WebhookEvent]") -> None:
-    """Delete ``events``, locked in id order. Call it in the caller's
-    transaction."""
-    ids = list(
-        events.select_for_update(of=("self",))
-        .order_by("pk")
-        .values_list("pk", flat=True)
+    """Delete ``events``, locked in id order, and the record of each try to
+    send them (#86). Call it in the caller's transaction."""
+    _delete_locked(
+        list(
+            events.select_for_update(of=("self",))
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
     )
-    WebhookEvent.objects.filter(pk__in=ids).delete()
+
+
+def _delete_locked(event_ids: list[int]) -> None:
+    """Delete these events, which the caller locked, and their tries. A try
+    is recorded under the event's lock too (``delivery``), so it cannot be
+    written meanwhile."""
+    WebhookDelivery.objects.filter(webhook_event__in=event_ids).delete()
+    WebhookEvent.objects.filter(pk__in=event_ids).delete()
 
 
 def delete_events_for_player(player_id: int) -> None:
-    """Delete the player's rating events (Account deletion, ADR 0048).
-    Call it under the Player lock."""
+    """Delete the player's rating events and their tries (Account deletion,
+    ADR 0048). Call it under the Player lock."""
     delete_events(WebhookEvent.objects.filter(player_id=player_id))
 
 
 def sweep_events() -> int:
-    """Delete every event older than ``WEBHOOK_EVENT_RETENTION_DAYS``, and
-    return how many. It works in batches and skips a row another
-    transaction holds, which the next run finds again."""
+    """Delete every event older than ``WEBHOOK_EVENT_RETENTION_DAYS`` with
+    its tries, and then the tries that old whose event was dropped before
+    (``recheck_event``). Returns how many events. It works in batches and
+    skips a row another transaction holds, which the next run finds
+    again."""
     cutoff = timezone.now() - timedelta(days=settings.WEBHOOK_EVENT_RETENTION_DAYS)
     old = WebhookEvent.objects.filter(created_at__lt=cutoff)
     deleted = 0
@@ -257,8 +273,21 @@ def sweep_events() -> int:
                 .order_by("pk")
                 .values_list("pk", flat=True)[:SWEEP_BATCH]
             )
-            WebhookEvent.objects.filter(pk__in=ids).delete()
+            _delete_locked(ids)
         deleted += len(ids)
+        if len(ids) < SWEEP_BATCH:
+            break
+    left_over = WebhookDelivery.objects.filter(
+        webhook_event__isnull=True, started_at__lt=cutoff
+    )
+    while True:
+        with transaction.atomic():
+            ids = list(
+                left_over.select_for_update(skip_locked=True)
+                .order_by("pk")
+                .values_list("pk", flat=True)[:SWEEP_BATCH]
+            )
+            WebhookDelivery.objects.filter(pk__in=ids).delete()
         if len(ids) < SWEEP_BATCH:
             return deleted
 
