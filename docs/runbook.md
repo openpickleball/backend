@@ -110,7 +110,11 @@ A rollback to a release before #86 (ADR 0136) has more effects, until a release 
 - An Account deletion that fails this way changes nothing: it is one transaction, and the Account stays as it was. Note each one (Sentry, or the web logs, with the request ID), and have it tried again once the new release runs: by the player, or by staff from the Account admin. Do not delete rows by hand.
 - Beat keeps the schedule entry `send-due-webhook-events` in the database, so the old worker logs an unregistered task each minute. That is harmless.
 
-A rollback to a release with #86 but before #87 (ADR 0137) is safe. Endpoints that OPEN turned off stay off, and a partner can still turn one on. But the old release does not change `failing_since`, so an endpoint can work again and still count as failing. After rolling forward OPEN can then turn it off sooner than it should, if it also lost 5 events on 3 different days. Its first success ends that, and the partner can turn it on again.
+A rollback to a release with #86 but before #87 (ADR 0137) is safe. Endpoints that OPEN turned off stay off, and a partner can still turn one on. But the old release does not know `failing_since` and `disabled_by_open`, so nothing clears them while it runs: not a success, not a new URL, and not turning an endpoint on. After rolling forward:
+
+- An endpoint that works again can still count as failing, until its next success. If it also lost 5 events on 3 different days since then, its next failed try turns it off.
+- An endpoint that OPEN had turned off, and the partner turned on during the rollback, can be turned off again at once by its next failed try, with another email, unless a success comes first. The partner can turn it on again, and that clears both.
+- If the partner turned such an endpoint on and then off again during the rollback, it shows as turned off by OPEN until it is turned on again.
 
 ### A bulk void stopped partway
 

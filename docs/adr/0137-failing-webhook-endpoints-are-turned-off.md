@@ -42,7 +42,7 @@ Every failed try sets `failing_since` when it is empty: no answer, a 5xx, a 404,
 - One email to the owner of the application, at the Account's login address, as for the approval email. It does not go to the security contact, which partners give for security problems. It names the client ID, the endpoint's OPEN Code, and the time, and says how to turn the endpoint on. It holds no URL, secret, event, or link.
 - The email is stored in the same transaction as the turn off (ADR 0016). So a killed worker or a broker outage loses no email, and two tries that fail at once send one. If the email cannot be stored, that is logged and the endpoint stays off.
 - Nothing is sent while the endpoint is off. Its waiting events are dropped when they come due, as before.
-- The partner turns it on again with `active` true. That clears `failing_since` and the rest, so one more failure does not turn it off again: it takes another 72 hours. A new URL alone clears the time but does not turn the endpoint on.
+- The partner turns it on again with `active` true. That clears `failing_since` and the rest, so one more failure does not turn it off again: it takes another 72 hours. A try that began before that and fails after it turns nothing off, but it starts the new 72 hours and can let the endpoint rest for a minute, or up to an hour if the answer asked for it with `Retry-After`. A new URL alone clears the time but does not turn the endpoint on.
 
 ### The delivery log
 
@@ -60,7 +60,7 @@ Every failed try sets `failing_since` when it is empty: no answer, a 5xx, a 404,
 - If OPEN's own network failed for three days or more, every endpoint would look broken, and those that lost enough events would be turned off. Each owner gets an email and turns the endpoint on.
 - An owner who deleted their Account or is inactive gets no email. The API still shows `disabled_by_open`.
 - An Account deletion that runs at the same moment can let one email go to the old address, as with the approval email.
-- After a rollback to the release before this one, failures and successes do not change `failing_since`. So a success meanwhile is not seen, and events lost before it still count after rolling forward.
+- After a rollback to the release before this one, failures and successes do not change `failing_since`. So a success meanwhile is not seen, and events lost before it still count after rolling forward. Turning an endpoint on does not clear `failing_since` or `disabled_by_open` either, so after rolling forward its next failed try can turn it off again at once, and one that the partner then turned off itself shows as turned off by OPEN (`docs/runbook.md`).
 
 ## Alternatives not chosen
 
