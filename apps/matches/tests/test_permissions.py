@@ -3,8 +3,10 @@
 Table-driven: every actor kind against every match shape (event only,
 club only, event and club, neither), for both functions. Only a verified
 Organizer is trusted (ADR 0021): a Club Role gives nothing, a match with a
-Club and no Event is refused, and a match with a Club needs that Club's
-grant to the Event's Organizer. Made-up data only.
+Club and no Event is refused, except an application's with direct
+authority and that Club's grant (#556, ``test_direct_club_matches``), and
+an Event match with a Club needs that Club's grant to the Event's
+Organizer. Made-up data only.
 """
 
 import dataclasses
@@ -207,6 +209,8 @@ def _with_club_role(scene: Scene, account: User) -> User:
 @pytest.mark.parametrize("kind", sorted(CREATE_TABLE))
 def test_a_club_only_match_is_refused_for_every_actor(scene: Scene, kind: str) -> None:
     # ADR 0021: a match with a Club and no Event has no Organizer behind it.
+    # The one exception, an application with direct authority that the Club
+    # grants (#556), is not in this table.
     build, _permitted = CREATE_TABLE[kind]
 
     assert not can_create_match(build(scene), scene.submission(CLUB))

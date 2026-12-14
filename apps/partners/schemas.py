@@ -1,5 +1,6 @@
 """The API's request and response schemas for self-serve Partner
-Applications (#430) and Organizer Application Grants (#231).
+Applications (#430), Organizer Application Grants (#231), and Club
+Application Grants (#556).
 
 No schema carries a row id. An application is named by its
 ``client_id``, its owning Organizer by its OPEN Code. Only the

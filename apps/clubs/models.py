@@ -638,7 +638,8 @@ class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):
 class ClubRole(_LinkMessagesModel, AuditedAccessModel):
     """An Account's role at a Club.
 
-    A Club admin manages the Club's profile and its Club Organizer Grants.
+    A Club admin manages the Club's profile, its Club Organizer Grants, and
+    its Club Application Grants (#556).
     A Club Role gives no authority to submit or change a match (ADR 0021).
     Change it only through ``apps.audit.access`` (the admin and
     ``apps.clubs.club_self_service`` do), which records each add, change,

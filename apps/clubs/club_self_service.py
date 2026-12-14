@@ -217,11 +217,13 @@ def update_club(
     their home club. The check reads committed Events, Matches,
     and home clubs under the Club lock. A home club is set only while
     its Club is held ``FOR KEY SHARE``, so a new one waits for the rename
-    (``apps.players.services._hold_club``). Nothing on the Event or match
-    paths locks the Club (their
-    foreign keys are deferred, so the key check runs at their commit), so
-    a first Event or match committing at the same moment may miss it.
-    That is accepted: nothing is recorded under the old name yet, the
+    (``apps.players.services._hold_club``). So is a direct match that
+    names the Club (``apps.matches.services.hold_direct_authority``,
+    #556), so the rename waits for it and then finds it. Nothing else on
+    the Event or match paths locks the Club (their foreign keys are
+    deferred, so the key check runs at their commit), so the check may
+    miss a first Event, or a first match with an Event, that commits at
+    the same moment. That is accepted: nothing is recorded under the old name yet, the
     same as a rename just before it.
     """
     given = {"name": name, "city": city, "region": region}

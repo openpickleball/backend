@@ -1797,9 +1797,10 @@ def submit_partner_match(
     application's approval to submit directly and, when the match names
     a `club`, that Club's grant to your application. Without either, it
     is the same 403, also for a Club code that does not exist. A
-    platform player ID then finds only a player who linked it Log in with OPEN. A repeated `external_id` is a 409 that names the
-    earlier match. A match sent again more than 30 days after
-    it was played (UTC) gets 422 `too_old` instead of a 200 or a 409,
+    platform player ID then finds only a player who linked it through Log
+    in with OPEN. A repeated `external_id` is a 409 that names the earlier
+    match. A match sent again more than 30 days after it was played (UTC)
+    gets 422 `too_old` instead of a 200 or a 409,
     recorded or not: list your matches by `external_id` to see whether
     it was recorded. The list leaves out a match the players reported
     themselves that your submission confirmed (the 200).
@@ -1858,9 +1859,9 @@ def submit_partner_matches_bulk(
     Each match is checked and recorded on its own, in request order, with
     the single endpoint's checks in the same order (the Event, your
     application's authority for it, or with no Event your approval to
-    submit directly, before any player is looked up, the players and
-    Club, then the match), and each recorded in its own
-    transaction. It is never all or nothing: one invalid match fails only
+    submit directly and, for a match that names a Club, that Club's grant
+    to your application, before any player is looked up, the players and
+    Club, then the match), and each recorded in its own transaction. It is never all or nothing: one invalid match fails only
     itself, and the others are still recorded. The answer is 200 with a
     `succeeded` and a `failed` list. An empty list or more than 100
     matches is a 422 on `body.matches`, and nothing is checked or
@@ -1923,7 +1924,8 @@ def check_partner_matches_bulk(
 
     Each match runs the bulk endpoint's checks in the same order (the
     Event, your application's authority for it, or with no Event your
-    approval to submit directly, before any player is looked up, the
+    approval to submit directly and, for a match that names a Club, that
+    Club's grant to your application, before any player is looked up, the
     players and Club, the match rules, then the duplicates), and nothing
     is recorded. The answer is 200 with a
     `passed` and a `failed` list; each failure has the bulk endpoint's
@@ -1937,9 +1939,10 @@ def check_partner_matches_bulk(
     bulk request records it with a flag for review.
 
     A pass is advisory. The Ledger, the Organizer's verification and
-    grants, your approval to submit directly, platform player links,
-    Event dates, and players can change between the check and the
-    submission, and another submission can land first, so the submission's own answer is the one that counts.
+    grants, your approval to submit directly, a Club's grant to your
+    application, platform player links, Event dates, and players can
+    change between the check and the submission, and another submission
+    can land first, so the submission's own answer is the one that counts.
     The check counts once against your application's rate limit, like a
     submission.
     """
