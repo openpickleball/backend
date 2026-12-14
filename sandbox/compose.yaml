@@ -14,6 +14,10 @@
 # sandbox-only value, not a secret. The field encryption key is generated
 # on first start into the keys volume, so none is written here.
 #
+# To receive webhooks on this machine, register
+# http://host.docker.internal:<port> (docs/partners/sandbox.md, "Receive
+# webhooks").
+#
 # The partner limits and the token lifetime default to production's
 # values. Lower one for a run, for example:
 #   API_PARTNER_THROTTLE_PER_MINUTE=2 docker compose -f compose.yaml up -d --wait
@@ -106,6 +110,10 @@ services:
 
   web:
     <<: *app
+    extra_hosts: &partner-machine
+      # Docker Desktop has this name already. Docker Engine on Linux does
+      # not. web checks a webhook URL on it, and the worker sends to it.
+      - "host.docker.internal:host-gateway"
     command:
       - sh
       - -c
@@ -131,12 +139,27 @@ services:
   # The Celery worker, consuming every queue. Emails print to its log.
   worker:
     <<: *app
+    extra_hosts: *partner-machine
     command:
       - sh
       - -c
       - |
         export FIELD_ENCRYPTION_KEYS="$$(cat /keys/field-encryption-key)"
         exec celery -A config worker -Q ratings,email,webhooks,default -l info
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+  # Queues the periodic tasks, as in production: each minute the webhook
+  # events that are due again. Run one only.
+  beat:
+    <<: *app
+    command:
+      - sh
+      - -c
+      - |
+        export FIELD_ENCRYPTION_KEYS="$$(cat /keys/field-encryption-key)"
+        exec celery -A config beat -l info
     depends_on:
       setup:
         condition: service_completed_successfully

@@ -23,6 +23,7 @@ An access token with the `webhooks:manage` scope. Both Scope Sets hold it, so a 
 | `update_webhook_endpoint` | `PATCH /api/v1/partner/webhooks/{code}` |
 | `delete_webhook_endpoint` | `DELETE /api/v1/partner/webhooks/{code}` |
 | `rotate_webhook_secret` | `POST /api/v1/partner/webhooks/{code}/rotate-secret` |
+| `send_webhook_test_event` | `POST /api/v1/partner/webhooks/{code}/test`, [in the sandbox only](#test-your-receiver-in-the-sandbox) |
 
 You see and change only your own application's endpoints. Any other code gets a 404.
 
@@ -71,6 +72,8 @@ An application may keep 5 endpoints by default. One that is turned off counts to
 - A host name must resolve in public DNS, and only to public addresses.
 - An IP address is accepted if it is public and written in its usual form, but a host name is recommended.
 
+In [your own sandbox](#test-your-receiver-in-the-sandbox), one URL that breaks these rules is accepted too: your own machine.
+
 Any other URL gets a 422 on `body.url` with code `webhook_url`. The answer never says which rule refused it. OPEN checks the URL when you register it and when you change it. It checks again each time it sends. If the name then leads to an address that is not public, OPEN sends nothing and does not try that event again.
 
 OPEN looks up a host name each time it checks a URL. So registering endpoints and changing their URLs has a lower limit of its own: 5 a minute and 50 a day for your application by default. Past it you get a 429 with code `throttled` and a `Retry-After` header. A URL refused as written, such as one with `http://`, does not count. Neither does an IP address, which needs no lookup.
@@ -100,15 +103,16 @@ Your own changes send events too. If you void a match through the API, you get i
 
 ### The format
 
-Every event is a JSON object with the same five fields:
+Every event is a JSON object with the same five fields. A test event has one more:
 
 | Field | What it holds |
 | --- | --- |
 | `id` | The event's ID, a UUID. If you have two endpoints, both copies have the same ID. Use it to skip an event you already handled. |
 | `type` | One of the four events. |
 | `version` | The format's version, now `1`. A new field can appear without a new version, so ignore fields you do not know. |
-| `created_at` | When the change happened, in UTC. Times have the format of the rest of the API: milliseconds and a `Z`. The fraction is left out when it is zero, so parse them as ISO 8601. |
+| `created_at` | When the change happened, in UTC. For a test event, when you asked for it. Times have the format of the rest of the API: milliseconds and a `Z`. The fraction is left out when it is zero, so parse them as ISO 8601. |
 | `data` | The fields below, by `type`. |
+| `test` | Always `true`, and only in a [test event](#test-your-receiver-in-the-sandbox) from your own sandbox. A real event never has it. |
 
 Events can arrive late, twice, or out of order, since a failed one is sent again later. Compare `updated_at` with what you stored, or read the rating or match again through the API.
 
@@ -261,6 +265,84 @@ def receive(secret, headers, body, database):
 
 Keep the IDs for at least a week. The timestamp check stops an old request, and the ID check stops a new copy of one you handled. You need both.
 
+## Test your receiver in the sandbox
+
+In the [partner sandbox](sandbox.md), the OPEN backend on your own machine, you can ask for an event of any type at any time. OPEN signs it, sends it, tries it again, and turns off a failing endpoint as it does for a real event.
+
+1. Start the sandbox and get a token with the `webhooks:manage` scope ([The partner sandbox](sandbox.md)).
+2. Register your receiver. The sandbox runs in Docker, so it calls your machine `host.docker.internal`:
+
+   ```bash
+   curl -X POST http://localhost:8000/api/v1/partner/webhooks \
+     -H "Authorization: Bearer $TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"url": "http://host.docker.internal:9000/open", "events": ["rating.updated", "match.confirmed", "match.updated", "match.deleted"]}'
+   ```
+
+   Keep the `code` and the `secret` from the answer.
+3. Start your receiver, or the small one below. "Receive webhooks" in [The partner sandbox](sandbox.md#receive-webhooks) says which address it must listen on.
+4. Ask for an event. Put the endpoint's `code` in place of `<code>`:
+
+   ```bash
+   curl -X POST http://localhost:8000/api/v1/partner/webhooks/<code>/test \
+     -H "Authorization: Bearer $TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"type": "match.confirmed"}'
+   ```
+
+The answer is a 202 with the event's `id`, its `type`, and `created_at`. OPEN does not wait for the delivery, so the event can arrive before the answer.
+
+This receiver needs only Python. It listens on port 9000, on the address you give it, or on `127.0.0.1` if you give none. Save the `verify` code from [Check the signature](#check-the-signature) as `receiver.py`, and add this below it:
+
+```python
+import os
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+SECRET = os.environ["WEBHOOK_SECRET"]
+ADDRESS = sys.argv[1] if len(sys.argv) > 1 else "127.0.0.1"
+
+
+class Receiver(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["content-length"]))
+        try:
+            event = verify(SECRET, self.headers, body)
+        except ValueError as error:
+            print("Refused:", error, flush=True)
+            # Not a 4xx: OPEN would give up on the event. After a 500 it
+            # sends the event again, when you may have fixed the secret.
+            self.send_response(500)
+        else:
+            print("Verified:", event["type"], event["id"], event["data"], flush=True)
+            self.send_response(204)
+        self.end_headers()
+
+
+HTTPServer((ADDRESS, 9000), Receiver).serve_forever()
+```
+
+Start it with the endpoint's secret. With Docker Desktop (on Windows, use a shell such as WSL or Git Bash):
+
+```bash
+WEBHOOK_SECRET='<secret>' python3 receiver.py
+```
+
+With Docker Engine on Linux, add the address to listen on, usually `172.17.0.1` ([how to find yours](sandbox.md#receive-webhooks)):
+
+```bash
+WEBHOOK_SECRET='<secret>' python3 receiver.py 172.17.0.1
+```
+
+Things to know:
+
+- **Only in a sandbox you run yourself.** Everywhere else, production included, the operation answers 404 for every code.
+- **The data is made up.** A test event has the same fields as a real one, and also `"test": true`. Its OPEN Codes, such as `P-TEST-TEST`, belong to no record. An operation with the code in its path, such as `GET /api/v1/partner/matches/{code}`, answers 404. A ratings lookup (`GET /api/v1/partner/ratings`) answers 200, with `found` false for that player.
+- **The endpoint must be ready for a real event.** If it is off you get a 409 with code `webhook_endpoint_off`, and if it did not ask for the type, a 409 with code `webhook_event_not_chosen`. You need no link to a player, no match, and no scope but `webhooks:manage`.
+- **Each request makes a new event** with its own ID, for that one endpoint.
+- **To see a retry,** answer with a 500, or stop your receiver, then ask for an event. OPEN sends it again after about one to two minutes.
+- **After several failures in a row the endpoint rests longer,** up to 30 minutes, and a new test event waits for that too. To go on at once, turn the endpoint off and on again (`active` false, then true), or give it a new URL ([How to answer](#how-to-answer)). That ends only the rest: an event that already failed still waits until its own next try is due.
+
 ## How to answer
 
 Answer with any 2xx status as soon as you have stored the event. OPEN reads only the status and one header, `Retry-After`. It never reads the body.
@@ -283,7 +365,7 @@ OPEN tries an event up to 8 times by default. After each failed try it waits lon
 
 A `Retry-After` header with a 5xx, 408, 425, or 429 can make a wait longer, up to 12 hours. It can be a number of seconds or a date. It never makes a wait shorter.
 
-After a failure of the kind that OPEN sends again, your endpoint rests: nothing at all is sent to it for 1 minute. This is also so after the last try of an event. Each failure in a row doubles that, up to 30 minutes. `Retry-After` can make a rest longer too, up to an hour. Events that wait for a rest to end do not use up a try. Any answer that ends an event, a 2xx or a refusal, starts the count again at 1 minute. A new URL ends a rest at once. Turning the endpoint off does not help: an event that comes due while it is off is dropped.
+After a failure of the kind that OPEN sends again, your endpoint rests: nothing at all is sent to it for 1 minute. This is also so after the last try of an event. Each failure in a row doubles that, up to 30 minutes. `Retry-After` can make a rest longer too, up to an hour. Events that wait for a rest to end do not use up a try. Any answer that ends an event, a 2xx or a refusal, starts the count again at 1 minute. A new URL ends a rest at once, and so does turning the endpoint off and on again. Turn it on again soon: an event that comes due while it is off is dropped.
 
 An event that is 72 hours old is never sent. If your server was down for days, read the current ratings and matches through the API.
 

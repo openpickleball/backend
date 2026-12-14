@@ -6,6 +6,7 @@
 - Amends: [ADR 0013](0013-match-confirmation-and-changes.md) (two more signals, `match_corrected` and `match_voided`, sent whether or not the match counted)
 - Amends: [ADR 0090](0090-partner-match-correction-and-void.md) (the outbox exists, and has signals of its own)
 - Amended by: [ADR 0136](0136-signed-webhook-delivery.md) (#86: OPEN sends the events, each has a state, and a lost queue message is found again)
+- Amended by: [ADR 0138](0138-webhook-test-events-in-the-sandbox.md) (#88: a test event names no player and no match)
 - Date: 2026-12-13
 
 This answers issue #85. Signing, delivery, and retries (#86), automatic disabling and the admin (#87), and test events (#88) are separate. OPEN sends nothing until #86 lands.

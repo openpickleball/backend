@@ -371,8 +371,16 @@ def _used_its_minute(application_id: int, now: datetime) -> bool:
 def _post(url: str, headers: Mapping[str, str], body: bytes) -> OutboundResponse:
     """The one request (a seam tests replace). The answer is its status, so
     the body is never read: a long or slow one would otherwise turn a
-    success into an error, and send the event again."""
-    return request("POST", url, headers=headers, body=body, read_body=False)
+    success into an error, and send the event again. In a sandbox the
+    receiver may be the partner's own machine (ADR 0138)."""
+    return request(
+        "POST",
+        url,
+        headers=headers,
+        body=body,
+        read_body=False,
+        allow_sandbox_receiver=True,
+    )
 
 
 def _send(claimed: _Try) -> _Answer:

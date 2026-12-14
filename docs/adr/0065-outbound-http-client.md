@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Amended by: [ADR 0136](0136-signed-webhook-delivery.md) (#86: `request(read_body=False)` leaves the response body unread)
+- Amended by: [ADR 0138](0138-webhook-test-events-in-the-sandbox.md) (#88: webhooks may reach the partner's own machine over http, in a sandbox only)
 - Date: 2026-11-28
 
 ## Context

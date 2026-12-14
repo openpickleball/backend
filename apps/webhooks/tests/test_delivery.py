@@ -164,7 +164,12 @@ def test_the_post_goes_through_the_outbound_client_and_reads_no_body(
     assert calls == [
         (
             ("POST", URL),
-            {"headers": {"webhook-id": "made-up"}, "body": b"{}", "read_body": False},
+            {
+                "headers": {"webhook-id": "made-up"},
+                "body": b"{}",
+                "read_body": False,
+                "allow_sandbox_receiver": True,
+            },
         )
     ]
 

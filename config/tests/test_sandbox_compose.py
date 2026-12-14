@@ -16,7 +16,7 @@ import yaml
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 COMPOSE = BASE_DIR / "sandbox" / "compose.yaml"
 IMAGE_VARIABLE = re.compile(r"^\$\{OPEN_SANDBOX_IMAGE:\?(?P<message>[^}]+)\}$")
-APP_SERVICES = {"setup", "web", "worker"}
+APP_SERVICES = {"setup", "web", "worker", "beat"}
 PASSED_THROUGH = {
     "API_PARTNER_THROTTLE_PER_MINUTE": "120",
     "API_PARTNER_THROTTLE_PER_DAY": "10000",
@@ -42,7 +42,15 @@ def _environment(service: dict[str, Any]) -> dict[str, str]:
 
 
 def test_it_has_the_planned_services() -> None:
-    assert set(_services()) == {"keys", "db", "cache", "setup", "web", "worker"}
+    assert set(_services()) == {
+        "keys",
+        "db",
+        "cache",
+        "setup",
+        "web",
+        "worker",
+        "beat",
+    }
 
 
 def test_every_app_service_runs_the_published_image() -> None:
@@ -106,7 +114,7 @@ def test_setup_migrates_and_seeds_before_web_and_worker_start() -> None:
     command = " ".join(services["setup"]["command"])
     assert "manage.py migrate" in command
     assert command.index("migrate") < command.index("sandbox_setup")
-    for name in ("web", "worker"):
+    for name in ("web", "worker", "beat"):
         depends = services[name]["depends_on"]
         assert depends["setup"] == {"condition": "service_completed_successfully"}
 
@@ -114,6 +122,36 @@ def test_setup_migrates_and_seeds_before_web_and_worker_start() -> None:
 def test_the_worker_consumes_every_queue() -> None:
     command = " ".join(_services()["worker"]["command"])
     assert "-Q ratings,email,webhooks,default" in command
+
+
+def test_one_beat_runs_the_periodic_tasks() -> None:
+    """Without it no failed webhook event is sent again (#88, ADR 0138)."""
+    beats = {
+        name: " ".join(service["command"])
+        for name, service in _services().items()
+        if "celery" in " ".join(service.get("command", []))
+        and " beat" in " ".join(service["command"])
+    }
+
+    assert set(beats) == {"beat"}
+    assert "celery -A config beat" in beats["beat"]
+    # The same key as the other app services.
+    assert "FIELD_ENCRYPTION_KEYS" in beats["beat"]
+
+
+def test_only_web_and_worker_know_the_partners_machine() -> None:
+    """Web checks a webhook URL and the worker sends to it. Docker Engine
+    does not give the name by itself."""
+    hosts = {
+        name: service["extra_hosts"]
+        for name, service in _services().items()
+        if "extra_hosts" in service
+    }
+
+    assert hosts == {
+        "web": ["host.docker.internal:host-gateway"],
+        "worker": ["host.docker.internal:host-gateway"],
+    }
 
 
 def test_the_data_stores_are_the_production_versions_and_unpublished() -> None:

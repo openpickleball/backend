@@ -41,6 +41,7 @@ ONE = [
     ("PATCH", "/{code}", {"url": "https://other.example.com/hook"}),
     ("DELETE", "/{code}", None),
     ("POST", "/{code}/rotate-secret", None),
+    ("POST", "/{code}/test", {"type": "match.confirmed"}),
 ]
 EVERY = [("POST", "", BODY), ("GET", "", None), *ONE]
 
@@ -591,7 +592,7 @@ def test_the_schemas_keep_secrets_and_urls_out_of_their_repr() -> None:
 # The document
 
 
-def test_the_document_lists_the_six_operations() -> None:
+def test_the_document_lists_the_seven_operations() -> None:
     paths = api.get_openapi_schema(path_prefix="/api/v1/")["paths"]
     found = {
         operation["operationId"]: operation
@@ -607,6 +608,7 @@ def test_the_document_lists_the_six_operations() -> None:
         "update_webhook_endpoint",
         "delete_webhook_endpoint",
         "rotate_webhook_secret",
+        "send_webhook_test_event",
     }
     for operation in found.values():
         assert operation["security"] == [{"PartnerAuth": ["webhooks:manage"]}]
