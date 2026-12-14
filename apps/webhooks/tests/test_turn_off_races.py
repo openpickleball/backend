@@ -158,6 +158,12 @@ def test_an_answer_from_before_a_partners_change_turns_nothing_off(
     if change is _give_a_new_url:
         # The old URL's failure says nothing about the new one.
         assert _endpoint().failing_since is None
+    if change is _turn_on_again:
+        # The late failure counts as the first of a fresh 72 hours.
+        endpoint = _endpoint()
+        assert endpoint.is_active
+        assert endpoint.failing_since is not None
+        assert timezone.now() - endpoint.failing_since < timedelta(minutes=1)
 
 
 @pytest.mark.parametrize("change", CHANGES)

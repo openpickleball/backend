@@ -30,9 +30,8 @@ either stays due and uses up no try.
 
 An endpoint that takes nothing for ``WEBHOOK_DISABLE_AFTER_HOURS`` and
 loses events on several days is turned off (#87, ADR 0137), only here, in
-the record of a failed try. The
-record reads the application without a lock: the services lock it before
-the endpoint.
+the record of a failed try. The record reads the application without a
+lock: the services lock it before the endpoint.
 
 ``queue_due_events`` runs each minute and queues what is due: an event
 whose wait is over, whose lease ran out, or whose queue message was lost.

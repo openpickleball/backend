@@ -22,7 +22,6 @@ from django.db.models import Q, QuerySet
 from django.http import HttpRequest
 from django.utils import timezone
 
-from apps.partners.models import PartnerApplication
 from apps.public_ids.codes import CodeType, normalize
 from apps.webhooks.models import WebhookDelivery, WebhookEndpoint, WebhookEventStatus
 
@@ -62,9 +61,8 @@ class ApplicationFilter(_ValueFilter):
 
     def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, str]]:
         return _as_choices(
-            PartnerApplication.objects.filter(webhook_endpoints__isnull=False)
-            .order_by("client_id")
-            .values_list("client_id", flat=True)
+            WebhookEndpoint.objects.order_by("application__client_id")
+            .values_list("application__client_id", flat=True)
             .distinct()
         )
 

@@ -26,7 +26,7 @@ from apps.webhooks.models import (
     WebhookEventType,
     generate_secret,
 )
-from apps.webhooks.tests.builders import match_event, rating_event
+from apps.webhooks.tests.builders import endpoint_for, match_event, rating_event
 from apps.webhooks.tests.factories import URL_MARKER, WebhookDeliveryFactory
 
 if TYPE_CHECKING:
@@ -145,6 +145,23 @@ def test_the_application_and_endpoint_filters_use_public_names(
     for name in ("application", "endpoint"):
         for unknown in ("nope", "\x00", str(mine.endpoint_id)):
             assert _found(moderator, **{name: unknown}) == set()
+
+
+def test_the_application_filter_names_each_application_once(
+    moderator: Client,
+) -> None:
+    first, second = _tried().endpoint.application, _tried().endpoint.application
+    endpoint_for(first)
+
+    page = moderator.get(reverse(LIST))
+
+    (choices,) = [
+        spec.lookup_choices
+        for spec in page.context["cl"].filter_specs
+        if spec.title == "application"
+    ]
+    names = sorted([first.client_id, second.client_id])
+    assert choices == [(name, name) for name in names]
 
 
 def test_the_event_type_filter(moderator: Client) -> None:

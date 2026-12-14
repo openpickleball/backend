@@ -4,9 +4,11 @@ Security-sensitive (CLAUDE.md, hard rule 8): the URL is chosen outside
 OPEN, and the signing secret is what lets a partner trust an event. ADR
 0134 records the rules. ``apps.webhooks.delivery`` sends the events (#86).
 
-Every function takes the calling application, and finds an endpoint only
-among that application's own: another application's code and an unknown
-one are the same ``NotFound``.
+Every function a partner's request reaches takes the calling application,
+and finds an endpoint only among that application's own: another
+application's code and an unknown one are the same ``NotFound``.
+``turn_off_failing`` is the exception: OPEN calls it itself, with the
+endpoint's row.
 
 - ``create_endpoint``: a new endpoint and its signing secret, which only
   this result and a rotation's hold. ``LimitReached`` at
@@ -19,7 +21,7 @@ one are the same ``NotFound``.
 - ``turn_off_failing``: OPEN turns off an endpoint that keeps failing
   (#87, ADR 0137) and stores the email to the application's owner
   (``apps.webhooks.emails``). Only ``apps.webhooks.delivery`` calls it, and
-  decides when. The one function here that no partner calls.
+  decides when.
 - ``delete_endpoint``: removes the row and its secrets.
 - ``rotate_secret``: a new signing secret. The old one stays valid for
   ``WEBHOOK_SECRET_OVERLAP_HOURS`` (0 ends it at once), and only the
@@ -56,9 +58,11 @@ so that would deadlock. This is why its Audit Event has no actor
 application: the foreign key would lock the application's row.
 
 Each change records one Audit Event in its transaction, with the
-application as actor (nobody for OPEN's turn off), and holds only the events, whether the endpoint is
-on, whether the URL changed, when the old secret ends, and why OPEN turned
-it off. Never the URL or a secret. An update that changes nothing records none.
+application as actor (nobody for OPEN's turn off). It holds only the
+events, whether the endpoint is on, whether the URL changed, and when the
+old secret ends, and for OPEN's turn off the rule, how many events were
+lost, and since when the endpoint failed. Never the URL or a secret. An
+update that changes nothing records none.
 """
 
 from collections.abc import Callable, Iterable
