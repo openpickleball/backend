@@ -131,8 +131,8 @@ A run that still shows "queued or running" after that keeps failing. Look in the
 The daily task opened it because the matches a partner application sent with no Event got many unusual submission flags (ADR 0128). Nothing has changed for the application or its matches.
 
 1. In the admin, open Application reviews, filter by open, and open the review. A moderator who owns the application, or is a member of its organizer, does not see the review: another moderator takes it.
-2. On the review's page, open "Direct matches": it lists the matches the application sent with no Event. The flags themselves are not shown. Look for a large number of matches recorded in one day or one batch, and for players with many matches on one date. A large league day can be real.
-3. If the matches look right, select the review, type a reason, and run "Clear selected app reviews". The same flags do not open it again.
+2. On the review's page, open "Direct matches": it lists the matches the application sent with no Event. The flags themselves are not shown. Look for a large number of matches recorded in one day or one batch (each match's page shows both), and for players with many matches on one date. A large league day can be real.
+3. If the matches look right, go back to the list, select the review, type a reason, and run "Clear selected app reviews". The same flags do not open it again.
 4. If they do not, act on the application's page: suspend it while you find out more (the review stays open), withdraw direct submission, or revoke it for good. The last two close the review. Revoking also voids its trial matches still waiting for confirmation; matches that already counted stay until a moderator voids them in bulk.
 
 ### Email budget warnings
