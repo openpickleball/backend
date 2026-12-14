@@ -16,10 +16,11 @@ what is missing, and writes nothing. Every message is fixed text that
 never repeats an input.
 
 Each call records at most one Audit Event of its own in the same
-transaction, none when it changes nothing (a call that also closes an open
-app review records that close as a second event, below), with ``before`` and ``after`` from ``snapshot``
-of the review fields, ``is_sandbox``, and ``production_requested_at``
-(never the name, purpose, contact address, or secret), and the reason.
+transaction, none when it changes nothing, with ``before`` and ``after``
+from ``snapshot`` of the review fields, ``is_sandbox``, and
+``production_requested_at`` (never the name, purpose, contact address, or
+secret), and the reason. A call that also closes an open app review
+records that close as a second event (below).
 Calls that may also change the Log in with OPEN or direct submission
 fields add those fields to the snapshot (revocation the linking fields,
 suspension and set Scope Set the direct fields); the linking and direct
