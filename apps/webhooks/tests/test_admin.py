@@ -150,8 +150,15 @@ def test_the_application_and_endpoint_filters_use_public_names(
 def test_the_application_filter_names_each_application_once(
     moderator: Client,
 ) -> None:
-    first, second = _tried().endpoint.application, _tried().endpoint.application
-    endpoint_for(first)
+    """In the database's order. Lowercase names, since Postgres sorts mixed
+    case by its collation and Python by code point."""
+    names = ["madeupa", "madeupb"]
+    # The later name first, with two endpoints.
+    for name in reversed(names):
+        application = _tried().endpoint.application
+        PartnerApplication.objects.filter(pk=application.pk).update(client_id=name)
+        if name == "madeupb":
+            endpoint_for(application)
 
     page = moderator.get(reverse(LIST))
 
@@ -160,7 +167,6 @@ def test_the_application_filter_names_each_application_once(
         for spec in page.context["cl"].filter_specs
         if spec.title == "application"
     ]
-    names = sorted([first.client_id, second.client_id])
     assert choices == [(name, name) for name in names]
 
 

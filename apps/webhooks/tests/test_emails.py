@@ -106,9 +106,12 @@ def test_the_email_names_the_endpoint_and_nothing_secret(
         SECURITY_CONTACT,
         str(event.event_id),
         event.match.public_code,
-        "404",
     ):
         assert marker not in shown
+    # The random codes can hold any three digits themselves.
+    for code in (event.endpoint.public_code, event.endpoint.application.client_id):
+        shown = shown.replace(code, "(code)")
+    assert "404" not in shown
 
 
 def test_a_later_failure_sends_no_second_email(
