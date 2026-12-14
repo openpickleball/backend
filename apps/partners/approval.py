@@ -15,8 +15,9 @@ breaks a state rule raises ``ApprovalRefused`` with fixed text naming
 what is missing, and writes nothing. Every message is fixed text that
 never repeats an input.
 
-Each call records at most one Audit Event in the same transaction, none
-when it changes nothing, with ``before`` and ``after`` from ``snapshot``
+Each call records at most one Audit Event of its own in the same
+transaction, none when it changes nothing (a call that also closes an open
+app review records that close as a second event, below), with ``before`` and ``after`` from ``snapshot``
 of the review fields, ``is_sandbox``, and ``production_requested_at``
 (never the name, purpose, contact address, or secret), and the reason.
 Calls that may also change the Log in with OPEN or direct submission
@@ -94,7 +95,7 @@ application's trial (#557) starts at a completed direct approval:
 (``apps.partners.trials``), is kept by a suspension and cleared with the
 approval, so a withdrawal or a narrowed set followed by two new approvals
 starts a new trial. Each
-records one Audit Event (``oauth_app.direct_approve`` and
+records one Audit Event of its own (``oauth_app.direct_approve`` and
 ``oauth_app.direct_withdraw``) with ``before`` and ``after`` holding only
 the direct fields, plus ``stage`` in an approval's ``after``.
 
@@ -102,7 +103,8 @@ An app review (#560, ADR 0128, ``apps.partners.reviews``) is cleared with
 ``clear_application_review``, under the same reason and actor rules, with
 one ``application_review.close`` event. Revocation, ``withdraw_direct``,
 and a Scope Set without ``matches:write`` close an open one in their own
-transaction; a suspension leaves it open. The application row is locked
+transaction, with that event besides their own; a suspension leaves it
+open. The application row is locked
 before the review row, as the daily count that opens one does.
 """
 

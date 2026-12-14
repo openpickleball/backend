@@ -1701,7 +1701,8 @@ PARTNER_REVIEW_FLAG_COUNT = _version("PARTNER_REVIEW_FLAG_COUNT", 3)
 
 # Days back the Organizer admin's moderator review counts disputes and
 # signal flags on the Organizer's Events' matches. It also bounds the
-# Re-review flag count (#394) and the app review flag count (#560). Unset or empty gives 90.
+# Re-review flag count (#394) and the app review flag count (#560). Unset
+# or empty gives 90.
 ORGANIZER_REVIEW_WINDOW_DAYS = _days("ORGANIZER_REVIEW_WINDOW_DAYS", 90)
 
 

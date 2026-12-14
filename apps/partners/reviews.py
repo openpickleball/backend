@@ -21,9 +21,11 @@ A moderator clears one with a reason
 The approval service closes the open one in the same transaction when it
 revokes the application (``application_revoked``) or ends its direct
 approval (``direct_approval_ended``), through ``close_open_reviews``. Each
-open and close records one Audit Event, ``application_review.open`` (no
-actor) and ``application_review.close``, with the ``client_id``, never the
-name. A review changes nothing else: no application, Match, flag, or
+open and close records one Audit Event with the review as target:
+``application_review.open`` (no actor, ``after`` with the ``client_id``
+and the flag count) and ``application_review.close`` (the moderator and
+the reason, ``before`` and ``after`` with only ``closed_at`` and
+``close_rule``). Neither holds the application's name. A review changes nothing else: no application, Match, flag, or
 rating field, and no authority. It sends no email and no webhook event,
 and the partner is never told.
 

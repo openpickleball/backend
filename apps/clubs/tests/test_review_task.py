@@ -1,9 +1,10 @@
 """The daily verification review task (#394). Made-up data only.
 
 ``review_organizer_verifications`` closes stale verification requests,
-then opens re-reviews on unusual flags, and returns the total count. One
-step's failure never skips the other; the task raises after both. Safe to
-run twice.
+opens re-reviews on unusual flags, then opens app reviews (#560, tested in
+``apps/partners/tests/test_app_review_task.py``), and returns the total
+count. One step's failure never skips another; the task raises after all
+ran. Safe to run twice.
 """
 
 from datetime import timedelta
