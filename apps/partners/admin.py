@@ -828,7 +828,9 @@ class ApplicationReviewAdmin(admin.ModelAdmin[ApplicationReview]):
     review changes nothing on its own.
     """
 
-    list_display = ("application_client_id", "flag_count", "opened_at", "is_open")
+    # The first column links the row's own page, so it must not be the
+    # application's link: a link inside a link does not work.
+    list_display = ("opened_at", "application_client_id", "flag_count", "is_open")
     list_filter = (OpenReviewFilter,)
     list_select_related = ("application",)
     search_fields = ("application__client_id",)
