@@ -195,6 +195,18 @@ class AuditAction(models.TextChoices):
         "organizer_application_grant.remove",
         "Organizer application grant removed",
     )
+    CLUB_APPLICATION_GRANT_ADD = (
+        "club_application_grant.add",
+        "Club application grant added",
+    )
+    CLUB_APPLICATION_GRANT_CHANGE = (
+        "club_application_grant.change",
+        "Club application grant changed",
+    )
+    CLUB_APPLICATION_GRANT_REMOVE = (
+        "club_application_grant.remove",
+        "Club application grant removed",
+    )
     PLATFORM_PLAYER_LINK_CREATE = (
         "platform_player_link.create",
         "Platform player link created",

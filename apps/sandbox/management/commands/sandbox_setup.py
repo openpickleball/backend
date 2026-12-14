@@ -41,6 +41,7 @@ class Command(BaseCommand):
         write(f"client_secret:  {seed.SANDBOX_CLIENT_SECRET}")
         write(f"Scopes:         {' '.join(summary.scopes)}")
         write(f"Organizer code: {summary.organizer_code}")
+        write(f"Club code:      {summary.club_code}")
         write(f"Event code:     {summary.event_code}")
         write(f"Seeded matches: {summary.matches}")
         write("Players (platform player ID, OPEN Code, made-up name):")

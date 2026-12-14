@@ -89,8 +89,9 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
         "address is not verified)."
     ),
     ConflictCode.ALREADY_GRANTED: (
-        "the Club already allows this Organizer, or the Organizer already owns "
-        "or granted this partner application."
+        "the Club already allows this Organizer, the Organizer already owns "
+        "or granted this partner application, or the Club already grants this "
+        "partner application."
     ),
     ConflictCode.ALREADY_VERIFIED: "the Organizer is already verified.",
     ConflictCode.REQUEST_OPEN: "the Organizer already has an open request.",

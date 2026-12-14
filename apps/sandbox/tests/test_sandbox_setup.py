@@ -22,7 +22,7 @@ from apps.events.models import Event
 from apps.matches.models import Match, MatchFormat, MatchStatus
 from apps.matches.permissions import has_direct_authority
 from apps.matches.services import earliest_played_on
-from apps.partners.models import PartnerApplication
+from apps.partners.models import ClubApplicationGrant, PartnerApplication
 from apps.partners.scopes import SCOPE_SETS, ScopeSet
 from apps.platform_links.models import PlatformPlayerLink
 from apps.players.age import ADULT_AGE, age_limit_date, age_on
@@ -389,14 +389,50 @@ def test_a_forgotten_event_asks_for_a_match_type(seeded: str) -> None:
     ]
 
 
-def test_a_forgotten_event_with_a_club_is_forbidden(seeded: str) -> None:
-    body = _direct_body(club=Club.objects.get(name=seed.CLUB_NAME).public_code)
+def _club_code() -> str:
+    return Club.objects.get(name=seed.CLUB_NAME).public_code
+
+
+def test_the_setup_prints_the_club_that_grants_the_application(seeded: str) -> None:
+    grant = ClubApplicationGrant.objects.get()
+
+    assert grant.club.public_code == _club_code()
+    assert grant.application.client_id == seed.SANDBOX_CLIENT_ID
+    assert f"Club code:      {_club_code()}\n" in seeded
+
+
+def test_the_sandbox_takes_a_direct_match_that_names_its_club(seeded: str) -> None:
+    response = _submit(
+        _partner(seeded, "matches:write"), _direct_body(club=_club_code())
+    )
+
+    assert response.status_code == 201, response.content
+    assert response.json()["club"] == _club_code()
+
+
+def test_a_direct_match_with_another_club_is_forbidden(seeded: str) -> None:
+    other = Club.objects.create(name="Made-up Other Club")
+
+    response = _submit(
+        _partner(seeded, "matches:write"), _direct_body(club=other.public_code)
+    )
+
+    assert response.status_code == 403, response.content
+    assert response.json()["code"] == "forbidden"
+
+
+def test_a_forgotten_event_with_the_granting_club_asks_for_a_match_type(
+    seeded: str,
+) -> None:
+    body = _direct_body(club=_club_code())
     del body["match_type"]
 
     response = _submit(_partner(seeded, "matches:write"), body)
 
-    assert response.status_code == 403, response.content
-    assert response.json()["code"] == "forbidden"
+    assert response.status_code == 422, response.content
+    assert [(item["field"], item["code"]) for item in response.json()["errors"]] == [
+        ("body.match_type", "match_type_required")
+    ]
 
 
 def test_a_forgotten_event_with_a_seeded_platform_id_names_the_player(

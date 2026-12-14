@@ -851,7 +851,8 @@ def resolve_dispute(
         try:
             hold_organizer_trial(event_id)
             if event_id is None and locked.submitted_by_application_id is not None:
-                _hold_direct_change(locked)
+                # Only as voided (settles), which needs no Club's grant.
+                _hold_direct_change(locked, under_club=False)
         except MatchPermissionDenied:
             raise MatchActionDenied from None
         if not settles(locked) or (
@@ -954,17 +955,24 @@ def _in_direct_trial(actor: Actor) -> bool:
     return isinstance(actor, get_application_model()) and in_direct_trial(actor)
 
 
-def _hold_direct_change(locked: Match) -> None:
+def _hold_direct_change(locked: Match, *, under_club: bool) -> None:
     """Hold the submitting app's row and check that it may change ``locked``,
     its direct match (ADR 0128).
 
-    Last in the lock order (``hold_direct_authority``). A suspension or
-    withdrawal that committed meanwhile raises ``MatchPermissionDenied``,
-    and an app in its trial ``MatchStateError`` (#558).
+    ``under_club`` is True for a change that puts a result under the name
+    of the Club the match names, a correction or a vouch: the Club must
+    still grant the app (#556). A void passes False.
+
+    Last in the lock order (``hold_direct_authority``). A suspension, a
+    withdrawal, or a removed grant that committed meanwhile raises
+    ``MatchPermissionDenied``, and an app in its trial ``MatchStateError``
+    (#558).
     """
     application = locked.submitted_by_application
     assert application is not None
-    if hold_direct_authority(application):
+    if hold_direct_authority(
+        application, club_id=locked.club_id if under_club else None
+    ):
         raise MatchStateError
 
 
@@ -977,7 +985,8 @@ def void_match(
     submitted the match while the Event's verified Organizer owns or
     granted it, or a member of that Organizer whose Player is not in the
     match's correction chain. The application that submitted a direct
-    match voids it while it has direct authority (ADR 0128). Anyone else,
+    match voids it while it has direct authority (ADR 0128), also after a
+    Club it names removed its grant (#556). Anyone else,
     a moderator included, gets
     ``MatchActionDenied`` before anything about the match is read. An
     application in its trial voids none of its direct matches, whatever
@@ -1087,7 +1096,7 @@ def void_match(
         try:
             trial = hold_organizer_trial(event_id)
             if direct:
-                _hold_direct_change(locked)
+                _hold_direct_change(locked, under_club=False)
         except MatchPermissionDenied:
             raise MatchActionDenied from None
         if as_organizer:
@@ -1323,7 +1332,8 @@ def edit_match(
     trial (``settles_direct_dispute``, #558); anyone else gets
     ``MatchStateError``, as for a voided match. So does an application in
     its trial for any of its direct matches, before the reason rule and
-    validation (#558).
+    validation (#558). An application's correction of a direct match that
+    names a Club needs that Club's grant, as a new match does (#556).
     On the player path (``as_player=True``, below) a participant also
     edits a disputed self-reported match.
     For a match with an Event, the write transaction first share-locks the
@@ -1554,8 +1564,9 @@ def edit_match(
                 # The app's direct authority and its trial again under its
                 # row's share lock, in the trial's slot (ADR 0128, #555,
                 # #558): a suspension or withdrawal that committed meanwhile
-                # refuses the edit, and so does a trial.
-                _hold_direct_change(locked)
+                # refuses the edit, and so do a removed grant of the Club
+                # the match names (#556) and a trial.
+                _hold_direct_change(locked, under_club=True)
                 # The correction of a disputed match waits for its players,
                 # also when the match had counted: sending the same scores
                 # again must not settle what a player disputed (#558). So
@@ -2054,10 +2065,12 @@ def vouch_for_match(match: Match, *, actor: Actor) -> Match:
     its Event's verified Organizer (``settles_dispute``), a self-reported
     match and a trial match (#371) by its players, and a direct match by
     its players (#555) or by the application that submitted it, out of its
-    trial (#558). Anyone else gets ``MatchActionDenied`` first.
+    trial (#558) and, when it names a Club, while that Club grants the
+    application (#556). Anyone else gets ``MatchActionDenied`` first.
     Under the match's lineup and row locks, a direct match's application is
     checked again (``_hold_direct_change``: ``MatchActionDenied`` once its
-    authority ended, ``MatchStateError`` in a trial). A voided match, and a match
+    authority or the Club's grant ended, ``MatchStateError`` in a trial). A
+    voided match, and a match
     that no open possible duplicate flag holds (one whose other match is
     not voided), raise ``MatchStateError``.
 
@@ -2092,7 +2105,7 @@ def vouch_for_match(match: Match, *, actor: Actor) -> Match:
             # Before the flag rows, in the order every direct change takes
             # its locks (#558).
             try:
-                _hold_direct_change(locked)
+                _hold_direct_change(locked, under_club=True)
             except MatchPermissionDenied:
                 raise MatchActionDenied from None
         if locked.status == MatchStatus.VOIDED:
@@ -3662,7 +3675,8 @@ class BulkReleaseResult:
     else while the run went on. ``refused``: the actor may not release it
     (``_releases``), its Organizer is no longer verified (checked under
     the Organizer's share lock), its application has no direct authority
-    (checked under the application's share lock, #557), or the actor
+    (checked under the application's share lock, #557), the Club it names
+    no longer grants the application (#556), or the actor
     stopped being a moderator partway through the run.
     """
 
@@ -3782,8 +3796,9 @@ def release_application_matches(
 
     The same checks as ``release_submission_batch``, in the same order;
     an application with no stored row raises ``ValueError``. While the
-    application has no direct authority, every match is refused, and a
-    correction or a repeat always is (``_only_its_players_decide``, #558).
+    application has no direct authority, every match is refused, and so is
+    one whose Club no longer grants the application (#556). A correction
+    or a repeat always is (``_only_its_players_decide``, #558).
     """
     from apps.partners.models import PartnerApplication
 
@@ -3806,10 +3821,11 @@ def _hold_release(match: Match) -> Match:
     The lineup lock first. Then, for an Organizer's trial match, its
     Event's Organizer row ``FOR KEY SHARE`` (``hold_organizer_trial``, the
     order ``record_match`` takes them in) and the Match's row lock. For an
-    application's (#557), the Match's row lock and then the application
-    row (``hold_direct_authority``), which is always locked last. An
-    Organizer that is no longer verified, or an application with no direct
-    authority, raises ``MatchActionDenied``.
+    application's (#557), the Match's row lock, then, for a match that
+    names a Club, the Club row, then the application row and the Club's
+    grant (``hold_direct_authority``, #556), always last. An Organizer that
+    is no longer verified, an application with no direct authority, or one
+    the match's Club no longer grants, raises ``MatchActionDenied``.
     """
     advisory_lock(stored_lineup_lock_key(match))
     stored = (
@@ -3823,7 +3839,7 @@ def _hold_release(match: Match) -> Match:
             return _lock_row(match)
         locked = _lock_row(match)
         assert stored.submitted_by_application is not None  # A check constraint.
-        hold_direct_authority(stored.submitted_by_application)
+        hold_direct_authority(stored.submitted_by_application, club_id=stored.club_id)
     except MatchPermissionDenied:
         raise MatchActionDenied from None
     return locked
@@ -3898,8 +3914,9 @@ def _release_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
     A moderator who may not release it (``_releases``) gets
     ``MatchActionDenied`` before anything is read. Then the locks of
     ``_hold_release``. An Organizer that is no longer verified, or an
-    application with no direct authority (#557), refuses
-    the release (``MatchActionDenied``, counted as refused), so the trial
+    application with no direct authority (#557) or no grant from the Club
+    the match names (#556), refuses the release (``MatchActionDenied``,
+    counted as refused), so the trial
     matches of neither ever count this way. A match
     that is not a pending trial match raises ``MatchStateError``.
     Otherwise it is confirmed with one ``match.confirm`` Audit Event (the

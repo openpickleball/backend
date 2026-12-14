@@ -42,10 +42,14 @@ authority until its New Member Hold ends (#232, ADR 0057).
 
 A Club Role gives no authority to submit or change a match.
 
-Club consent: a match that names a Club, or whose Event names one, needs a
-Club Organizer Grant from each such Club to the Event's Organizer. The
-grant is consent, not trust: the Organizer must still be verified. Both
-Clubs are read from the database (the Event's by the Event's id).
+Club consent: a match with an Event that names a Club, or whose Event
+names one, needs a Club Organizer Grant from each such Club to the Event's
+Organizer. The grant is consent, not trust: the Organizer must still be
+verified. Both Clubs are read from the database (the Event's by the
+Event's id). A direct match that names a Club needs that Club's Club
+Application Grant to the application instead (#556,
+``club_grants_application``). It gives an application with direct
+authority that one right, and nothing on a match with an Event.
 
 Self-submission, for a match with no Event and no Club (decision F1): an
 Account whose Player plays in the match. An application may never
@@ -58,16 +62,20 @@ application records a direct match: no Event, an application submitter
 (``apps.matches.models.direct_match_q``), and the app's label as its
 type. It reads its own direct matches (``partner_readable``) even after
 its direct authority ends, and changes or voids one only while it has
-direct authority and is out of its trial (``in_direct_trial``, #558).
+direct authority and is out of its trial (``in_direct_trial``, #558). What
+puts a result under a Club's name needs the Club's grant each time: a new
+match, a correction, the application's vouch, and a moderator's release of
+its trial match. A void files nothing under the Club's name, so the
+application voids a match that names a Club also after the Club removed
+its grant. The players' actions and the application's reads never need it.
 
 ``can_create_match`` needs event authority and club consent for a match
 with an Event. ``can_submit_for_event`` is event authority alone, which
 the partner match endpoints (#32) check before they resolve a
 submission's codes; ``can_submit_direct`` is its counterpart for a match
-with no Event. A match with a Club and no Event is refused for every
-actor until a Club's grant to an app is built (#556, decision D2 on
-#555). A match with neither needs direct authority from an application,
-or self-submission from an Account.
+with no Event. A match with no Event needs direct authority from an
+application, and the Club's grant when it names one (#556), or
+self-submission from an Account, which never names a Club.
 
 ``can_manage_events`` decides who may create, change, and delete an
 Organizer's Events through the API (#125): an Account that is a member
@@ -86,9 +94,9 @@ and an Organizer settling it needs ``settles_dispute`` and a reason. An
 application may change only a match it submitted, while it is approved
 and has event authority over the stored match's Event now: removing its
 Organizer Application Grant, or unverifying the Organizer, ends the right
-(ADR 0118, amending ADR 0021). For its own direct match (no Event, no
-Club until #556) it needs direct authority now instead (ADR 0128); it
-never changes a match with no Event that another submitter sent.
+(ADR 0118, amending ADR 0021). For its own direct match (no Event) it
+needs direct authority now instead (ADR 0128); it never changes a match with
+no Event that another submitter sent.
 An Account may change a match whose Event's verified Organizer it is a
 member of. A Club admin, a self-submitter, a participant, and a
 moderator (as such) may not. An edit also needs ``can_create_match`` for
@@ -126,6 +134,7 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
 - ``settles_direct_dispute``: the application that submitted a direct
   match ending its dispute by voiding or correcting it, with a required
   reason, only out of its trial (#558). It never confirms one.
+  A correction also needs the grant of a Club the match names (#556).
 - ``can_correct_as_player`` and ``corrects_as_player``: a participant
   correcting a self-reported match (no Event, no Club, type
   ``self_reported``, so never a direct match, #555) with the same two
@@ -141,9 +150,10 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   their players (``participant_player``, ``VouchLevel.PLAYER``), and so is
   a direct match, with or without a Club (#555). The application that
   submitted a direct match vouches for it too (``ORGANIZER``, #558), out
-  of its trial, and never for a trial match or one with a Club; that one
-  vouch covers the match's whole side (``direct_app_vouch_q``). A legacy
-  club-only match, and an Event match whose Organizer is not verified,
+  of its trial, never for a trial match, and for one with a Club only
+  while the Club grants it (#556); that one vouch covers the match's whole
+  side (``direct_app_vouch_q``). A legacy club-only match, which an
+  Account submitted, and an Event match whose Organizer is not verified,
   have no level: nobody vouches for them.
 - ``settles_void_dispute``: who settles the players' dispute of a void the
   Event's Organizer made itself (#586, ADR 0131): ``settles_dispute``'s
@@ -204,6 +214,9 @@ so a stale instance cannot pass. An unsaved actor, Event, or Club is
 refused. The reads take no row locks: a role or grant removed while a
 submission is in flight can let that one submission through. Locking role
 and grant rows would serialize unrelated submissions, so this is accepted.
+A direct match is the exception: its application row, and its Club and the
+Club's grant when it names one, are share-locked and read again before the
+write (``apps.matches.services.hold_direct_authority``).
 """
 
 from collections.abc import Collection
@@ -215,7 +228,7 @@ from typing import TYPE_CHECKING, ClassVar, cast
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
-from django.db.models import F, OuterRef, Q, QuerySet
+from django.db.models import Exists, F, OuterRef, Q, QuerySet
 from oauth2_provider.models import get_application_model
 
 from apps.accounts.mfa import accounts_with_mfa
@@ -236,9 +249,10 @@ from apps.matches.models import (
     MatchType,
     direct_match_q,
 )
-from apps.partners.models import OrganizerApplicationGrant
+from apps.partners.models import ClubApplicationGrant, OrganizerApplicationGrant
 from apps.partners.scopes import SCOPE_SETS, Scope
 from apps.players.models import Player
+from apps.public_ids.codes import CodeType, normalize
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -481,6 +495,28 @@ def _clubs_consent(organizer_id: int, club_ids: Collection[int | None]) -> bool:
     return granted == named
 
 
+def club_grants_application(application: "PartnerApplication", club_id: int) -> bool:
+    """True when the Club lets ``application`` name it on a direct match
+    (its Club Application Grant, #556). Read from the database by ids.
+    Not a check of direct authority, which every use needs too."""
+    return ClubApplicationGrant.objects.filter(
+        club_id=club_id, application_id=application.pk
+    ).exists()
+
+
+def may_name_its_club_q() -> Q:
+    """For a queryset of direct matches: the ones that name no Club, or a
+    Club that grants the application that submitted them now (#556)."""
+    return Q(club__isnull=True) | Q(
+        Exists(
+            ClubApplicationGrant.objects.filter(
+                club_id=OuterRef("club_id"),
+                application_id=OuterRef("submitted_by_application_id"),
+            )
+        )
+    )
+
+
 def can_create_match(actor: Actor, submission: MatchSubmission) -> bool:
     """True when ``actor`` may submit a Match of this shape.
 
@@ -492,16 +528,20 @@ def can_create_match(actor: Actor, submission: MatchSubmission) -> bool:
     if account is None and application is None:
         return False
     if event is None:
-        if club is not None:
-            # A Club and no Event: refused until a Club's grant to an app
-            # exists (#556, decision D2 on #555).
-            return False
         if application is not None:
-            # A direct match (ADR 0128). An application never self-submits.
-            return has_direct_authority(application)
-        # A self-submission (decision F1).
+            # A direct match (ADR 0128), under the Club's grant when it
+            # names one (#556). An application never self-submits.
+            return has_direct_authority(application) and (
+                club is None
+                or (
+                    club.pk is not None
+                    and club_grants_application(application, club.pk)
+                )
+            )
+        # A self-submission (decision F1), which never names a Club.
         return (
             account is not None
+            and club is None
             and Player.objects.filter(
                 account=account, pk__in=submission.player_ids
             ).exists()
@@ -556,19 +596,33 @@ def can_submit_for_event(actor: Actor, event: Event) -> bool:
     return application is not None and _application_acts_for(application, organizer_id)
 
 
-def can_submit_direct(actor: Actor, *, names_club: bool) -> bool:
+def can_submit_direct(actor: Actor, *, club: str | None) -> bool:
     """True when ``actor`` may submit a match with no Event (#555, ADR
     0128): an application with direct authority now
-    (``has_direct_authority``), for a match that names no Club.
+    (``has_direct_authority``) and, when the match names a Club, that
+    Club's grant (#556). ``club`` is the code as submitted, or None for a
+    match that names none.
 
     The direct counterpart of ``can_submit_for_event``: the partner match
     endpoints call it before they resolve any Player, Club, or platform
-    player ID, so a refused application learns nothing about them. A Club
-    on a direct match is refused until #556 adds the Club's grant to an
-    app (decision D2). ``record_match()`` checks every rule again. Read
-    from the database by id.
+    player ID, so a refused application learns nothing about them. The
+    grant is looked up by the application and the Club's code, so a
+    malformed code, an unknown one, and a Club that does not grant the
+    application are one refusal. ``record_match()`` checks every rule
+    again. Read from the database by id.
     """
-    return not names_club and has_direct_authority(actor)
+    application = _saved_application(actor)
+    if application is None or not has_direct_authority(application):
+        return False
+    if club is None:
+        return True
+    code = normalize(club, CodeType.CLUB)
+    return (
+        code is not None
+        and ClubApplicationGrant.objects.filter(
+            application_id=application.pk, club__public_code=code
+        ).exists()
+    )
 
 
 def check_can_create_match(actor: Actor, submission: MatchSubmission) -> None:
@@ -599,15 +653,14 @@ def can_change_match(actor: Actor, match: Match) -> bool:
 def _application_changes(application: "PartnerApplication", match_pk: int) -> bool:
     """True when ``application`` submitted the stored match and may change
     it now: event authority over its Event (a removed grant or an unverify
-    ends it, ADR 0118), or, for its direct match with no Event and no
-    Club, direct authority (ADR 0128, #555). A match with no Event that
-    names a Club is refused until #556 adds the Club's grant to an app
-    (decision D2), so direct authority gives no power over an older
-    club-only match. No row (a match it did not submit, or none) is
+    ends it, ADR 0118), or, for its direct match with no Event, direct
+    authority (ADR 0128, #555). A Club on a direct match changes nothing
+    here: a void needs no grant, and ``can_create_match`` asks for it on a
+    correction (#556). No row (a match it did not submit, or none) is
     refused, and is never read as a match with no Event."""
     submitted = (
         Match.objects.filter(pk=match_pk, submitted_by_application_id=application.pk)
-        .values("event_id", "club_id", "match_type")
+        .values("event_id", "match_type")
         .first()
     )
     if submitted is None:
@@ -616,10 +669,8 @@ def _application_changes(application: "PartnerApplication", match_pk: int) -> bo
     if event_id is None:
         # Only a direct match: an older app match with no Event and the
         # self_reported type is never the app's to change (#555).
-        return (
-            submitted["club_id"] is None
-            and submitted["match_type"] in DIRECT_MATCH_TYPES
-            and has_direct_authority(application)
+        return submitted["match_type"] in DIRECT_MATCH_TYPES and has_direct_authority(
+            application
         )
     return _application_event_authority(application, event_id)
 
@@ -636,10 +687,10 @@ def can_void_match(actor: Actor, match: Match) -> bool:
     own-result rule of ``settles_dispute`` and ``moderates``). A match
     with no Event has no Organizer: only the application that submitted
     it, while it has direct authority, voids it this way (ADR 0128, #555),
-    with no Event read, and not while it names a Club (#556). The
-    match's status is not checked here: a disputed match is voided only
-    through ``resolve_dispute``. Everything is read from the database by
-    ids.
+    with no Event read, also when the Club it names removed its grant
+    (#556). The match's status is not checked here: a disputed match is
+    voided only through ``resolve_dispute``. Everything is read from the
+    database by ids.
     """
     if match.pk is None:
         return False
@@ -959,8 +1010,10 @@ def settles_direct_dispute(actor: Actor, match: Match) -> bool:
     voiding or correcting it (#558, ADR 0128).
 
     That is the application that submitted it, while ``can_change_match``
-    allows it (no Event, no Club, a direct label, direct authority now),
-    and only out of its trial. It is the app taking its own result back,
+    allows it (no Event, a direct label, direct authority now), and only
+    out of its trial. A correction also needs the grant of a Club the
+    match names (``can_create_match``, #556), and a void does not. It is the
+    app taking its own result back,
     never the Organizer level (``settles_dispute``): no one confirms a
     disputed direct match this way, and the correction waits for the
     players. The match's status is not checked here. Everything is read
@@ -1299,7 +1352,9 @@ def vouch_level(actor: Actor, match: Match) -> VouchLevel | None:
     when the actor is a participant (``participant_player``).
     ``ORGANIZER`` also for the application that submitted a direct match
     it may settle a dispute of (``settles_direct_dispute``: out of its
-    trial, direct authority now, no Club), unless it is a trial match:
+    trial, direct authority now) and, when the match names a Club, while
+    that Club grants it (``may_name_its_club_q``, #556), since the vouch
+    makes the match count under the Club's name. Never for a trial match:
     that one stays with its players, also after the trial (#558). None for
     everyone else, and for every actor on a legacy club-only match. The
     match's status and flags are not checked here. Everything is read from
@@ -1311,7 +1366,9 @@ def vouch_level(actor: Actor, match: Match) -> VouchLevel | None:
         return VouchLevel.ORGANIZER
     if (
         settles_direct_dispute(actor, match)
-        and not Match.objects.filter(pk=match.pk, application_trial=True).exists()
+        and Match.objects.filter(
+            may_name_its_club_q(), pk=match.pk, application_trial=False
+        ).exists()
     ):
         return VouchLevel.ORGANIZER
     if participant_player(actor, match) is not None and (

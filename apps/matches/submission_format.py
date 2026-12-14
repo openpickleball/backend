@@ -19,7 +19,8 @@ The partner endpoints check and record each match through
 ``apps.matches.partner_submissions`` (ADR 0085's order): the Event by
 code, the application's authority for it
 (``permissions.can_submit_for_event``), or with no Event its direct
-authority (``permissions.can_submit_direct``, ADR 0128, #555), before
+authority and the grant of a Club it names
+(``permissions.can_submit_direct``, ADR 0128, #555, #556), before
 ``resolve_submission`` (with
 ``apps.platform_links.services.platform_player_resolver(application)``,
 #82, ADR 0083), then ``record_submission`` in its own transaction, with
@@ -307,8 +308,8 @@ class MatchSubmissionIn(Schema):
     no Event, and then labels the match with ``match_type``:
     ``tournament``, ``league``, or ``rec_verified``. With an Event,
     ``match_type`` is refused and the Event's kind sets it. ``club`` is a
-    Club's OPEN Code. A
-    missing scoring type means side-out, a missing game target 11, a
+    Club's OPEN Code; with no Event, the Club must grant the application
+    (#556). A missing scoring type means side-out, a missing game target 11, a
     missing win-by 2, a missing score cap none (#564), and a missing
     best-of is inferred from the games. Each team is a list of
     player references; each game the points each team won. The field
@@ -463,8 +464,8 @@ def resolve_submission(
     whether a Player, Event, or Club code exists, and whether a Player's
     Account is active, to any caller, players aged 13 to 17 included.
     Callers (#32, #72) check the application's authority for the Event,
-    or its direct authority for a match with no Event, first, and decide
-    whether to answer an unknown Event with 403.
+    or its direct authority (and the Club's grant) for a match with no
+    Event, first, and decide whether to answer an unknown Event with 403.
     """
     issues: list[MatchIssue] = []
 

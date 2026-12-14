@@ -1,11 +1,12 @@
 """Audit Events for rows that grant access or consent (#158, ADR 0033).
 
-Organizer Members, Club Roles, Club Organizer Grants, and Organizer
-Application Grants decide who may submit counted matches (CLAUDE.md, hard
-rule 8). Their models inherit ``AuditedAccessModel``, which names their
-actions and their ``audit_values()``. The admin, and any service that
-changes these rows, changes them only through the functions here, passing
-the acting Account explicitly:
+Organizer Members, Club Roles, Club Organizer Grants, Organizer
+Application Grants, and Club Application Grants (#556) decide who may
+submit counted matches, and whom one may name (CLAUDE.md, hard rule 8).
+Their models inherit ``AuditedAccessModel``, which names their actions
+and their ``audit_values()``. The admin, and any service that changes
+these rows, changes them only through the functions here, passing the
+acting Account explicitly:
 
 - ``save_access_row()`` saves one row and records an add or a change in
   the same transaction, with an optional ``reason`` (a moderator ending

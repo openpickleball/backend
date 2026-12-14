@@ -26,7 +26,7 @@ All three record each match through the same service, so the same score checks a
 | --- | --- | --- | --- | --- |
 | `external_id` | string | Yes | none | Your own ID for the match. 1 to 128 characters, with no control character and no space at either end. Unique per partner application. |
 | `event` | string or null | Yes, unless approved to submit directly | null | The Event's OPEN Code, such as `E-3W1Y-K8BB`. The Event must belong to the verified Organizer you submit for. Leave it out, or send null, only for a match with no Event (see "Matches with no Event"). |
-| `club` | string or null | No | null | A Club's OPEN Code. The Club must have granted the Event's Organizer the right to name it. An empty string is an unknown Club: leave `club` out or send null for none. A match with no Event may not name a Club for now. |
+| `club` | string or null | No | null | A Club's OPEN Code. The Club must have granted the Event's Organizer the right to name it. An empty string is an unknown Club: leave `club` out or send null for none. On a match with no Event, the Club must have granted your application (see "Naming a Club"). |
 | `played_on` | string | Yes | none | The date played, as `YYYY-MM-DD`. Not in the future, at most 30 days before today in UTC (see "How old a match may be"), and within the Event's dates when there is an Event. |
 | `location` | string | No | `""` | A place's name, such as a court or park. At most 200 characters. Never a street address. |
 | `format` | string | Yes | none | `singles` or `doubles`. |
@@ -159,9 +159,9 @@ You can try this in the [partner sandbox](sandbox.md), whose application already
 
 A match meant for an Event but sent without `event` is read as a match with no Event, so no error names `body.event`. The answer depends on your application and on the rest of the match. OPEN checks in this order, and the first case that fits answers:
 
-1. Your application has no approval to submit directly, or the match names a `club`: 403 `forbidden`. With a `club` you get this even when your application has the approval.
+1. Your application has no approval to submit directly, or the match names a `club` that has not granted your application: 403 `forbidden`.
 2. A player is named by a `platform_player_id` that only an Organizer linked: 422 `unmapped_player` on that player, such as `body.team_b.0`. Nothing mentions the match type.
-3. Every player is found and there is no `club`: 422 `match_type_required` on `body.match_type`. If you also sent a `match_type`, there is no error: OPEN records the match with no Event.
+3. Every player is found: 422 `match_type_required` on `body.match_type`. If you also sent a `match_type`, there is no error: OPEN records the match with no Event.
 
 If you see one of these on a match for an Event, check first that you sent `event`.
 
@@ -170,7 +170,7 @@ If you see one of these on a match for an Event, check first that you sent `even
 - **Trial period.** Your application starts in a trial period when it gets this approval. During it, a match with no Event is recorded `pending`. It counts toward ratings once at least one player on each team confirms it in OPEN, or an OPEN moderator releases it. Your application cannot confirm it, and sending it again does not either. A pending match that no one confirms can expire and be voided, like any pending match.
 - **After the trial period.** A new match with no Event is recorded `confirmed` and counts at once. Matches recorded during the trial period stay `pending` until they are confirmed or released. A few later ones are `pending` too. See "The trial period" and "After the trial period".
 - **Telling the players.** OPEN asks the players of a match recorded during your trial period to confirm it. After the trial period, OPEN tells the players that a match was recorded, so they can dispute a wrong one. These go out in OPEN's notice emails and in the OPEN app. They never name your application, so ask your users in your own app too. OPEN also tells them when the match is held as a possible duplicate, and when a player disputes it, it tells the players of the other team.
-- **No Club.** A `club` gets 403 `forbidden`.
+- **Club.** You may name a Club that granted your application. Any other `club` gets 403 `forbidden` (see "Naming a Club").
 - **Players.** Name each player by OPEN Code, or by your `platform_player_id` for a player who linked through Log in with OPEN (see "Player references").
 - **Duplicates.** An exact duplicate of a stored match is a 409, as for any match, unless it is too old by then (422 `too_old`). The exception is a pending match the players reported themselves: after your trial period, sending the same match on its own confirms it (see "After the trial period"). During the trial period it is refused as a duplicate match. A near duplicate is recorded and held as a possible duplicate, as for any match. After your trial period you can vouch for your match (see "Vouching for a held match").
 - **Disputes.** A player may dispute it. The players can withdraw the dispute, and one that nobody settles expires and the match is voided. After your trial period you can also end it, by voiding or correcting the match with a `reason`. You can never confirm a disputed match: a correction of one is `pending` until a player on each team confirms it. During your trial period, your correction or void gets 409 `conflict`.
@@ -215,7 +215,7 @@ A match repeats an earlier one of yours when it has the same players on the same
 
 `POST /api/v1/partner/matches/{code}/vouch` says that your match is a separate match, not a repeat of another. It takes no body. The hold ends when the other match is vouched for too, by its own side: its players, its Organizer, or the application that sent it. It also ends when one of the two is voided. If the hold is still open after the hold period (14 days by default) and the earlier match is confirmed, OPEN voids the newer one, so a vouch from your side alone may not save it. The answer is your match (200), and `held` shows whether something still holds it. A vouch cannot be undone. Sending it again while the hold is open changes nothing. If a new possible duplicate appears later, vouch again. Once nothing holds the match, a vouch gets 409 `conflict`.
 
-It works only after your trial period, for a match with no Event that was recorded `confirmed`. During the trial period, for a match that was recorded `pending` (even if its players have confirmed it since), and for a match nothing holds, the answer is 409 `conflict`. A match with an Event, a match that is not yours, and an unknown code get 404.
+It works only after your trial period, for a match with no Event that was recorded `confirmed`. During the trial period, for a match that was recorded `pending` (even if its players have confirmed it since), and for a match nothing holds, the answer is 409 `conflict`. A match with an Event, a match that is not yours, a match whose Club has removed its grant to your application (see "Naming a Club"), and an unknown code get 404.
 
 ### Who sees your application's name
 
@@ -223,9 +223,20 @@ OPEN shows the players who sent the match. On a match with no Event, every signe
 
 OPEN does not show players your name on a match with an Event. They see the Event there.
 
-### Not available yet
+### Naming a Club
 
-You cannot name a Club on a match with no Event yet.
+You may send `club` on a match with no Event only while that Club grants your application. An admin of the Club does it in OPEN: give them your `client_id`. OPEN accepts it only for an application that is approved to submit directly. A Club's grant to an Organizer does not cover these matches, and your grant does not cover matches with an Event.
+
+Without the grant, a match that names a Club gets 403 `forbidden`. You get the same answer for a Club code that does not exist, so check the code too. To test a grant, send the same match to `POST /api/v1/partner/matches/bulk/check`, which records nothing, in two requests: one without `club`, then one with it. If both pass, the Club grants your application. If only the second one fails with the code `forbidden`, the Club does not grant your application, or the code is wrong. If both fail with it, your application does not have the approval to submit directly.
+
+The grant lets you name the Club and nothing more. It does not confirm a match or shorten your trial period.
+
+A Club can remove its grant at any time. Then:
+
+- a new match that names the Club gets 403 `forbidden`. You can send it without `club`;
+- your matches that name the Club stay as they are, and you can still read them;
+- after your trial period, you cannot correct one or vouch for one: both get 404, except that a vouch for a match that was recorded `pending` gets 409 `conflict`, as always. You can still void one, with a `reason` if it is disputed;
+- during your trial period, all three get 409 `conflict`, as they do for every match with no Event. An OPEN moderator cannot release a match that names the Club, so its players have to confirm it.
 
 ## Teams and games
 
@@ -269,7 +280,7 @@ Every error body is an `ErrorResponse`: `code`, `message`, and `errors`, a list 
 
 - **422, `validation_error`.** One item per problem. `field` is the path in the body, such as `body.games.1` or `body.team_b.0`. Common codes: `unknown_player` (no player has this OPEN Code), `unmapped_player` (no confirmed link for this platform player ID; not checked while the event is unknown), `unknown_event`, `unknown_club`, `player_reference`, `team_size`, `too_many_games`, `no_games`, `cannot_infer`, `target_not_reached`, `future_date`, `too_old`, and `outside_event_dates`. On `body.match_type`: `match_type_required` (a match with no Event and no `match_type`) and `match_type_with_event` (a `match_type` sent with an `event`). A `match_type` that is not one of the three labels, `self_reported` included, gets `invalid_choice`, the code a bad `format` gets. A refused `external_id` or `platform_player_id` gets `blank`, `whitespace`, `invalid` (a control character), or `too_long`. A refused `location` or label gets `invalid` or `too_long`, and a list over its limit gets `too_long`.
 - **409, `duplicate_match`.** One item. Field `match` with code `duplicate_match` when the same teams, date, and scores were already recorded, or field `external_id` with code `duplicate_external_id` when your application already used that `external_id`. The item has `existing_code`, the earlier match's OPEN Code, when you may know it. A repeated `external_id` always names it, except a repeat of an earlier match within one bulk check, which names no code (see "Checking a bulk request").
-- **403, `forbidden`.** Your application may not submit this match, for example for this Event, or with no Event without approval to submit directly (which is also the answer when you forget `event`, see "If you forget the Event"), or with no Event and a Club. The message never says which rule refused it. An unknown Event, Club, or player code is a 422. See "Order of checks" below.
+- **403, `forbidden`.** Your application may not submit this match, for example for this Event, or with no Event without approval to submit directly (which is also the answer when you forget `event`, see "If you forget the Event"), or with no Event and a Club that has not granted your application. The message never says which rule refused it. An unknown Event, Club, or player code is a 422, except that an unknown Club on a match with no Event is this 403 too. See "Order of checks" below.
 - **Bulk (#72).** Each match that fails is reported as a `SubmissionFailureOut`: your `external_id` (null when the item had none that passes the `external_id` rules) and the same `code`, `message`, and `errors` the single endpoint would return for that match, with each body field path under the match's place in the request (`body.matches.3.games.1` for the fourth match). A duplicate's item keeps its field, `match` or `external_id`. Each match is recorded on its own, so one failure does not stop the others. See "Bulk requests" below.
 
 ## Which Organizers your application acts for
@@ -325,7 +336,7 @@ Each read shows the match as it is now, so a match disputed, held, or voided aft
 - **Duplicates.** A match already in OPEN fails as it would in a bulk request, and names the earlier match only when a bulk request would. A near duplicate (same players and date, other scores) passes: a bulk request records it with a flag for review.
 - **Repeats within the request.** A match that repeats the `external_id`, or the players, date, and scores, of an earlier match in the same request that passed fails as a bulk request would fail it, but without `existing_code`: that earlier match is not recorded yet, so it has no OPEN Code. For a repeated `external_id`, the failure's `code` is `duplicate_match` and its one error item has field `external_id` and code `duplicate_external_id`. For repeated players, date, and scores, the `code` is `duplicate_match` and the item has field `match` and code `duplicate_match`. A repeat of an earlier match that failed is checked on its own.
 - **Records nothing.** A check records no match, batch, flag, or audit event, sends no notice, and queues no rating work.
-- **A pass is advisory.** Between the check and the submission, other matches can be recorded (another submission can land first), the Organizer can be unverified or remove its grant, a platform player link can be removed, an Event's dates can change, a match can become too old, and a player can delete their Account. The bulk request's own answer is the one that counts.
+- **A pass is advisory.** Between the check and the submission, other matches can be recorded (another submission can land first), the Organizer can be unverified or remove its grant, a Club can remove its grant, your approval to submit directly can end, a platform player link can be removed, an Event's dates can change, a match can become too old, and a player can delete their Account. The bulk request's own answer is the one that counts.
 - **Rate limit.** A check counts once against your application's rate limit, like a bulk request, however many matches it holds.
 
 ### Corrections
@@ -338,7 +349,7 @@ A disputed match is corrected or voided only with a `reason` in the JSON body, s
 
 ### Who may change a match
 
-Only your application, for a match it submitted, while the Event's Organizer owns or grants your application and is verified. For a match with no Event, only while your application is approved to submit directly, and only for a match with no Club and its own `match_type`. Another application's match, any other match, a match after the Organizer removes its grant or is unverified, and an unknown code all get the same 404, before the body's players are looked up. A correction also needs the consent of each Club the match names to the Event's Organizer; without it the correction gets the same 404, after the players are looked up, though you can still read and void the match.
+Only your application, for a match it submitted, while the Event's Organizer owns or grants your application and is verified. For a match with no Event, only while your application is approved to submit directly. Another application's match, any other match, a match after the Organizer removes its grant or is unverified, and an unknown code all get the same 404, before the body's players are looked up. A correction also needs the consent of each Club the match names: its grant to the Event's Organizer, or, with no Event, its grant to your application. Without it the correction gets the same 404, after the players are looked up, though you can still read and void the match.
 
 ### Order of checks
 
@@ -346,7 +357,7 @@ A submission is checked in this order, and the first failure answers:
 
 1. The body: a field that does not parse is a 422.
 2. The Event: an unknown or malformed Event code is a 422 on `body.event`, and nothing else is checked. With no Event, this step is skipped.
-3. Your application's authority for that Event, or, with no Event, its approval to submit directly and no `club`: a 403 `forbidden`, before any player, Club, or platform player ID is looked up.
+3. Your application's authority for that Event, or, with no Event, its approval to submit directly and, for a `club`, that Club's grant to your application: a 403 `forbidden`, before any player, Club, or platform player ID is looked up.
 4. The players and the Club: unknown codes and unmapped platform player IDs are a 422.
 5. The match itself: a 403 (such as a Club that did not grant the Organizer), a 422 (such as invalid scores, or a `match_type` issue), or a 409 (a duplicate).
 
@@ -360,7 +371,7 @@ A correction (`PATCH`) or a void (`DELETE`) is checked in this order:
 2. The match: a 404 when it is not a match your application may change (see "Who may change a match"), before anything in the body is looked up.
 3. A voided match, a disputed match you cannot settle (see "Reasons"), or a match with no Event during your trial period: a 409 with code `conflict`.
 4. For a correction, the players: unknown codes and unmapped platform player IDs are a 422.
-5. For a correction, the consent of each Club the match names: the same 404 as step 2 when one is missing. A match with no Event names no Club, so this step does not apply.
+5. For a correction, the consent of each Club the match names: the same 404 as step 2 when one is missing. For a match with no Event, that is the Club's grant to your application.
 6. The reason, then the match itself: a 422 on `body.reason`, a 422 (such as invalid scores), or a 409 (a duplicate).
 
 ## What OPEN never asks for
@@ -375,7 +386,7 @@ Partners who already send matches to a standard external rating system will find
 - **Teams are lists.** A typical payload has numbered player slots. A list makes singles and doubles the same shape, with no empty second slot.
 - **Each player reference says what kind it is.** A reference is either an OPEN Code or your platform ID, never a bare value OPEN has to guess about. This keeps an OPEN Code from being read as a platform ID, or the reverse.
 - **No player names.** Names are not unique and never identify a player in OPEN. A name cannot find or create a player.
-- **An Event is required, with one exception.** OPEN trusts a match because a verified Organizer stands behind it, and the Event says which Organizer (ADR 0021). A match with a Club and no Event is refused. An application approved to submit directly may send a match with no Event and a `match_type` (see "Matches with no Event").
+- **An Event is required, with one exception.** OPEN trusts a match because a verified Organizer stands behind it, and the Event says which Organizer (ADR 0021). An application approved to submit directly may send a match with no Event and a `match_type` (see "Matches with no Event"). Any other match with no Event is refused, with or without a Club.
 - **Scoring type and game target are fields with defaults.** They are not implied by the event or a separate setting. The game target is one value for the whole match (decision F15).
 - **Best-of is optional.** OPEN infers it from the games when you leave it out, with one documented rule.
 - **Your match ID is unique per application.** Sending the same `external_id` again is a 409 that names the earlier match, not a second copy (decision F2). This makes a retry safe. Retry within 30 days of the date played: after that the answer is 422 `too_old`, and a read of the list by `external_id` shows whether the match was recorded. One exception: when your submission confirmed a match the players reported themselves (see Responses), that match does not carry your `external_id`. Sending the same match again as a single submission then returns that same match again, as confirmed, with nothing new stored. The list does not show that match, so after the 30 days you cannot check it this way. Sending it again in a bulk request fails that item as a duplicate match (code `duplicate_match`, the 409 body) with no `existing_code`, since your application did not submit that match. Either way it is never counted twice.

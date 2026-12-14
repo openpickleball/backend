@@ -79,7 +79,7 @@
       },
       "ApplicationGrantIn": {
         "additionalProperties": false,
-        "description": "The application to grant, by its client_id (#231). Any client_id\nthat cannot be granted gets the same 422, which never says why.",
+        "description": "The application to grant, by its client_id (#231, #556). Any client_id\nthat cannot be granted gets the same 422, which never says why.",
         "properties": {
           "application": {
             "description": "The application's client_id.",
@@ -204,6 +204,37 @@
           "you"
         ],
         "title": "ClubAdminOut",
+        "type": "object"
+      },
+      "ClubApplicationOut": {
+        "description": "A Partner Application the Club lets name it on matches submitted\ndirectly, with no Event (#556).\n\n``application`` is its client_id and ``name`` the name its owner gave\nit. ``status`` says whether it may act now, and ``granted_at`` is when\nthe grant was made.",
+        "properties": {
+          "application": {
+            "description": "The application's client_id.",
+            "title": "Application",
+            "type": "string"
+          },
+          "granted_at": {
+            "format": "date-time",
+            "title": "Granted At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApplicationStatus",
+            "description": "`active`: approved and not suspended or revoked; it names the Club while it is also approved to submit matches directly. `pending`: it may not act: not approved, or still in the sandbox. `suspended`: suspended by a moderator, so it may not act. `revoked`: revoked by a moderator. The grant of one that may not act does nothing, and stays listed until it is removed."
+          }
+        },
+        "required": [
+          "application",
+          "name",
+          "status",
+          "granted_at"
+        ],
+        "title": "ClubApplicationOut",
         "type": "object"
       },
       "ClubCreateIn": {
@@ -4238,7 +4269,7 @@
         "type": "string"
       },
       "MatchSubmissionIn": {
-        "description": "A partner's match, in the open submission format, version 1.\n\n``external_id`` is the partner's own identifier for the match, unique\nper application. ``event`` is the Event's OPEN Code. An application\napproved to submit matches directly may leave it out for a match with\nno Event, and then labels the match with ``match_type``:\n``tournament``, ``league``, or ``rec_verified``. With an Event,\n``match_type`` is refused and the Event's kind sets it. ``club`` is a\nClub's OPEN Code. A\nmissing scoring type means side-out, a missing game target 11, a\nmissing win-by 2, a missing score cap none (#564), and a missing\nbest-of is inferred from the games. Each team is a list of\nplayer references; each game the points each team won. The field\nnames are ``record_match()``'s argument names, so its issues name the\npayload fields.",
+        "description": "A partner's match, in the open submission format, version 1.\n\n``external_id`` is the partner's own identifier for the match, unique\nper application. ``event`` is the Event's OPEN Code. An application\napproved to submit matches directly may leave it out for a match with\nno Event, and then labels the match with ``match_type``:\n``tournament``, ``league``, or ``rec_verified``. With an Event,\n``match_type`` is refused and the Event's kind sets it. ``club`` is a\nClub's OPEN Code; with no Event, the Club must grant the application\n(#556). A missing scoring type means side-out, a missing game target 11, a\nmissing win-by 2, a missing score cap none (#564), and a missing\nbest-of is inferred from the games. Each team is a list of\nplayer references; each game the points each team won. The field\nnames are ``record_match()``'s argument names, so its issues name the\npayload fields.",
         "properties": {
           "best_of": {
             "anyOf": [
@@ -10517,6 +10548,363 @@
         ]
       }
     },
+    "/api/v1/clubs/{code}/application-grants": {
+      "get": {
+        "description": "The Partner Applications the Club lets name it on matches they\nsubmit directly, with no Event, by client_id. For a Club admin with\ntwo-factor authentication.\n\nSuspended and revoked applications stay listed, so an admin can still\nremove their grant.",
+        "operationId": "list_club_application_grants",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ClubApplicationOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Club Application Grants",
+        "tags": [
+          "clubs"
+        ]
+      },
+      "post": {
+        "description": "Let a Partner Application name the Club on matches it submits\ndirectly, with no Event, by its client_id. For a Club admin with\ntwo-factor authentication.\n\nThe grant is permission to name the Club, nothing more: it does not\nconfirm a match, and it does not cover a match with an Event, which\nneeds the Club's grant to that Event's Organizer. Only an application\nOPEN approved to submit matches directly can be granted; any other\nclient_id gets the same 422. 409 when the Club already grants it. The\nClub's other admins are told by email.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "operationId": "grant_club_application",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationGrantIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClubApplicationOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, the Organizer already owns or granted this partner application, or the Club already grants this partner application.",
+            "x-error-codes": [
+              "already_granted"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Grant Club Application",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/application-grants/{application}": {
+      "delete": {
+        "description": "Stop letting a Partner Application name the Club. ``application``\nis its client_id. For a Club admin with two-factor authentication.\n\nMatches already recorded keep the Club. The application's next match\nthat names the Club, and its correction of one that does, are\nrefused. It may still void one, but only after its trial period and\nwhile OPEN approves it to submit matches directly. The Club's other\nadmins are told by email. An application the Club does not grant\ngets the same 404 as an unknown one.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "operationId": "remove_club_application_grant",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "application",
+            "required": true,
+            "schema": {
+              "title": "Application",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Remove Club Application Grant",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
     "/api/v1/clubs/{code}/invites": {
       "post": {
         "description": "Invite an email address to be an admin of the Club. For a Club\nadmin with MFA.\n\nThe answer is the same whether or not the address has an OPEN\nAccount, is already an admin, or was invited before: an invite email\nwith a link that works once goes to any address that is not an\nadmin's, replacing an earlier invite to it. The invitee accepts\nwhile signed in with that address (`accept_club_invite`). 409 when\nthe Club has too many open invites. Limited per Account to a number\nof invites a day; past that the answer is 429 with a Retry-After\nheader.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
@@ -10846,7 +11234,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, or the Organizer already owns or granted this partner application.",
+            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, the Organizer already owns or granted this partner application, or the Club already grants this partner application.",
             "x-error-codes": [
               "already_granted"
             ]
@@ -17842,7 +18230,7 @@
                 }
               }
             },
-            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, or the Organizer already owns or granted this partner application.",
+            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, the Organizer already owns or granted this partner application, or the Club already grants this partner application.",
             "x-error-codes": [
               "already_granted"
             ]
@@ -20376,7 +20764,7 @@
         ]
       },
       "post": {
-        "description": "Submit one match in the open submission format, version 1.\n\nA new match answers 201. Its status is `confirmed`, or `pending` while\nthe Event's Organizer is in its trial period. An application approved\nto submit matches directly may leave out `event` and label the match\nwith `match_type` instead; such a match never names a Club. It is\n`confirmed`, or, while your application is in its trial period,\n`pending` until a player on each team confirms it or an OPEN\nmoderator releases it. After your trial period it is still `pending`\nwhen it repeats a result that its players decide: a match of yours\nthat was recorded `pending` for them, or a match that is disputed now,\nor was voided, with a dispute that was never withdrawn. The second\nkind is a match of yours, or one the players reported that your\nsubmission confirmed, with or without an Event. A match repeats\nit with the same players on the same date, or with the same teams and\nscores at most 30 days apart, also after that match was voided. Only\na player on each team can confirm such a match: a moderator releases\nonly matches recorded during your trial period.\n\nWhen your match is\nalready in OPEN as a pending match the players reported themselves,\nwith the same players, date, and scores, your submission\nconfirms that match instead and answers 200 with it as stored: its own\n`external_id` (empty), no Event, and its players' team order. That\nmatch is not your application's submission, so the reads do not list\nit. A submission with no Event confirms no match, and gets the 409 of\nan exact duplicate, while your application is in its trial period,\nwhen it repeats a match as above, or when the reported match is\ndisputed now, or replaced a disputed one.\n\nThe checks run in this order: the body, then the Event (an unknown\nEvent is a 422 on `body.event`, and nothing else is checked), then\nyour application's authority for that Event (403 before any player,\nClub, or platform player ID is looked up), then the players and the\nClub (422), then the match itself (403, 422, or 409). With no Event,\nthe Event step is skipped, and the authority check is your\napplication's approval to submit directly, with no Club (the same\n403); a platform player ID then finds only a player who linked it\nthrough Log in with OPEN. A repeated `external_id` is a 409 that\nnames the earlier match. A match sent again more than 30 days after\nit was played (UTC) gets 422 `too_old` instead of a 200 or a 409,\nrecorded or not: list your matches by `external_id` to see whether\nit was recorded. The list leaves out a match the players reported\nthemselves that your submission confirmed (the 200).",
+        "description": "Submit one match in the open submission format, version 1.\n\nA new match answers 201. Its status is `confirmed`, or `pending` while\nthe Event's Organizer is in its trial period. An application approved\nto submit matches directly may leave out `event` and label the match\nwith `match_type` instead. Such a match may name a `club` only while\nthat Club grants your application: a Club admin adds the grant. It is\n`confirmed`, or, while your application is in its trial period,\n`pending` until a player on each team confirms it or an OPEN\nmoderator releases it. After your trial period it is still `pending`\nwhen it repeats a result that its players decide: a match of yours\nthat was recorded `pending` for them, or a match that is disputed now,\nor was voided, with a dispute that was never withdrawn. The second\nkind is a match of yours, or one the players reported that your\nsubmission confirmed, with or without an Event. A match repeats\nit with the same players on the same date, or with the same teams and\nscores at most 30 days apart, also after that match was voided. Only\na player on each team can confirm such a match: a moderator releases\nonly matches recorded during your trial period.\n\nWhen your match is\nalready in OPEN as a pending match the players reported themselves,\nwith the same players, date, and scores, your submission\nconfirms that match instead and answers 200 with it as stored: its own\n`external_id` (empty), no Event, and its players' team order. That\nmatch is not your application's submission, so the reads do not list\nit. A submission with no Event confirms no match, and gets the 409 of\nan exact duplicate, while your application is in its trial period,\nwhen it repeats a match as above, or when the reported match is\ndisputed now, or replaced a disputed one.\n\nThe checks run in this order: the body, then the Event (an unknown\nEvent is a 422 on `body.event`, and nothing else is checked), then\nyour application's authority for that Event (403 before any player,\nClub, or platform player ID is looked up), then the players and the\nClub (422), then the match itself (403, 422, or 409). With no Event,\nthe Event step is skipped, and the authority check is your\napplication's approval to submit directly and, when the match names\na `club`, that Club's grant to your application. Without either, it\nis the same 403, also for a Club code that does not exist. A\nplatform player ID then finds only a player who linked it through Log\nin with OPEN. A repeated `external_id` is a 409 that names the earlier\nmatch. A match sent again more than 30 days after it was played (UTC)\ngets 422 `too_old` instead of a 200 or a 409,\nrecorded or not: list your matches by `external_id` to see whether\nit was recorded. The list leaves out a match the players reported\nthemselves that your submission confirmed (the 200).",
         "operationId": "submit_partner_match",
         "parameters": [],
         "requestBody": {
@@ -20436,7 +20824,7 @@
                 }
               }
             },
-            "description": "Code `forbidden`: your application may not submit a match for this Event, or with this Club, or, with no Event, is not approved to submit matches directly (a match with no Event may not name a Club). The message never says which rule refused it. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "description": "Code `forbidden`: your application may not submit a match for this Event, or with this Club, or, with no Event, is not approved to submit matches directly or names a Club that has not granted your application. The message never says which rule refused it. Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
             "headers": {
               "WWW-Authenticate": {
                 "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
@@ -20504,7 +20892,7 @@
     },
     "/api/v1/partner/matches/bulk": {
       "post": {
-        "description": "Submit from 1 to 100 matches in one request, each in the open\nsubmission format, version 1.\n\nEach match is checked and recorded on its own, in request order, with\nthe single endpoint's checks in the same order (the Event, your\napplication's authority for it, or with no Event your approval to\nsubmit directly, before any player is looked up, the players and\nClub, then the match), and each recorded in its own\ntransaction. It is never all or nothing: one invalid match fails only\nitself, and the others are still recorded. The answer is 200 with a\n`succeeded` and a `failed` list. An empty list or more than 100\nmatches is a 422 on `body.matches`, and nothing is checked or\nrecorded.\n\nA repeated `external_id`, from an earlier request or earlier in this\none, fails with `duplicate_match` and names the earlier match, so\nsending the same request again records nothing new and lists every\nmatch as a duplicate. The exception is a match played more than 30\ndays ago (UTC) by then: it fails with `too_old`, recorded or not, so\nlist it by external ID. A bulk request never confirms a pending match\nthe players reported themselves: that match fails as a duplicate. A\nmatch with no Event gets the status the single endpoint gives it.\nThe matches one request records form one batch, and each player gets\none notice for the whole batch. The request counts once against your\napplication's rate limit. Rating updates run after the request, not\nin it. To re-check a request's matches later, list them by external\nID (`GET /api/v1/partner/matches`).",
+        "description": "Submit from 1 to 100 matches in one request, each in the open\nsubmission format, version 1.\n\nEach match is checked and recorded on its own, in request order, with\nthe single endpoint's checks in the same order (the Event, your\napplication's authority for it, or with no Event your approval to\nsubmit directly and, for a match that names a Club, that Club's grant\nto your application, before any player is looked up, the players and\nClub, then the match), and each recorded in its own transaction. It is\nnever all or nothing: one invalid match fails only itself, and the\nothers are still recorded. The answer is 200 with a `succeeded` and a\n`failed` list. An empty list or more than 100 matches is a 422 on\n`body.matches`, and nothing is checked or recorded.\n\nA repeated `external_id`, from an earlier request or earlier in this\none, fails with `duplicate_match` and names the earlier match, so\nsending the same request again records nothing new and lists every\nmatch as a duplicate. The exception is a match played more than 30\ndays ago (UTC) by then: it fails with `too_old`, recorded or not, so\nlist it by external ID. A bulk request never confirms a pending match\nthe players reported themselves: that match fails as a duplicate. A\nmatch with no Event gets the status the single endpoint gives it.\nThe matches one request records form one batch, and each player gets\none notice for the whole batch. The request counts once against your\napplication's rate limit. Rating updates run after the request, not\nin it. To re-check a request's matches later, list them by external\nID (`GET /api/v1/partner/matches`).",
         "operationId": "submit_partner_matches_bulk",
         "parameters": [],
         "requestBody": {
@@ -20609,7 +20997,7 @@
     },
     "/api/v1/partner/matches/bulk/check": {
       "post": {
-        "description": "Check from 1 to 100 matches without submitting them: the body of\n`POST /api/v1/partner/matches/bulk`, answered with what that request\nwould do now.\n\nEach match runs the bulk endpoint's checks in the same order (the\nEvent, your application's authority for it, or with no Event your\napproval to submit directly, before any player is looked up, the\nplayers and Club, the match rules, then the duplicates), and nothing\nis recorded. The answer is 200 with a\n`passed` and a `failed` list; each failure has the bulk endpoint's\nerror body for that match. An empty list or more than 100 matches is\na 422 on `body.matches`.\n\nA match that repeats the `external_id`, or the teams, date, and\nscores, of an earlier match in this request that passed fails as it\nwould in the bulk request, but without `existing_code`: that match is\nnot recorded yet, so it has no code. A near duplicate passes, as the\nbulk request records it with a flag for review.\n\nA pass is advisory. The Ledger, the Organizer's verification and\ngrants, your approval to submit directly, platform player links,\nEvent dates, and players can change between the check and the\nsubmission, and another submission can land first, so the submission's own answer is the one that counts.\nThe check counts once against your application's rate limit, like a\nsubmission.",
+        "description": "Check from 1 to 100 matches without submitting them: the body of\n`POST /api/v1/partner/matches/bulk`, answered with what that request\nwould do now.\n\nEach match runs the bulk endpoint's checks in the same order (the\nEvent, your application's authority for it, or with no Event your\napproval to submit directly and, for a match that names a Club, that\nClub's grant to your application, before any player is looked up, the\nplayers and Club, the match rules, then the duplicates), and nothing\nis recorded. The answer is 200 with a\n`passed` and a `failed` list; each failure has the bulk endpoint's\nerror body for that match. An empty list or more than 100 matches is\na 422 on `body.matches`.\n\nA match that repeats the `external_id`, or the teams, date, and\nscores, of an earlier match in this request that passed fails as it\nwould in the bulk request, but without `existing_code`: that match is\nnot recorded yet, so it has no code. A near duplicate passes, as the\nbulk request records it with a flag for review.\n\nA pass is advisory. The Ledger, the Organizer's verification and\ngrants, your approval to submit directly, a Club's grant to your\napplication, platform player links, Event dates, and players can\nchange between the check and the submission, and another submission\ncan land first, so the submission's own answer is the one that counts.\nThe check counts once against your application's rate limit, like a\nsubmission.",
         "operationId": "check_partner_matches_bulk",
         "parameters": [],
         "requestBody": {
@@ -20983,7 +21371,7 @@
         ]
       },
       "patch": {
-        "description": "Correct a match your application submitted.\n\nOPEN never edits a match in place. The match is voided and a\ncorrection is recorded with a new OPEN Code, which this answers with.\nThe old match then names it as its `correction`. The correction keeps\nthe match's `external_id`, Event, and Club, and, for a match with no\nEvent, its `match_type`. The correction of a match with no Event is\n`pending` when the old match was, when the old match was disputed or\nrecorded for its players to decide, or when the corrected match\nrepeats one its players decide (see `submit_partner_match`), and\n`confirmed` otherwise. A `pending` correction of a match with no Event\ncounts only once a player on each team confirms it. Give the date,\nformat, and games whole. A team left out keeps the match's players on that\nteam, including a player OPEN no longer shares with you (shown with a\nnull `code`). A location, scoring type, game target, or label left out\nkeeps the match's value, and a missing best-of is inferred from the\ngames. The correction is checked like a new submission: invalid scores\nget 422, and a correction that repeats another match gets 409.\n\nA disputed match is corrected only with a `reason`, which is kept in\nthe match's audit log and cannot be erased, so do not name a player in\nit. The correction of a disputed match is confirmed for a match with an\nEvent, and waits for the players for one with no Event. While the\nEvent's Organizer is in its\ntrial period, or for a match recorded during it, a disputed match gets\n409: the players settle it. Any other match takes no reason (422). A\nvoided match gets 409. While your application is in its trial period,\nevery match with no Event gets 409, whatever its status: its players\nconfirm or dispute it. Another application's match, a match for an\nEvent whose Organizer no longer owns or grants your application, or\nis no longer verified, a match with no Event after your approval to\nsubmit directly ends, and an unknown code all get the same 404. So\ndoes a correction of a match whose Club, or whose Event's Club, has\nsince removed its grant to the Organizer.",
+        "description": "Correct a match your application submitted.\n\nOPEN never edits a match in place. The match is voided and a\ncorrection is recorded with a new OPEN Code, which this answers with.\nThe old match then names it as its `correction`. The correction keeps\nthe match's `external_id`, Event, and Club, and, for a match with no\nEvent, its `match_type`. The correction of a match with no Event is\n`pending` when the old match was, when the old match was disputed or\nrecorded for its players to decide, or when the corrected match\nrepeats one its players decide (see `submit_partner_match`), and\n`confirmed` otherwise. A `pending` correction of a match with no Event\ncounts only once a player on each team confirms it. Give the date,\nformat, and games whole. A team left out keeps the match's players on that\nteam, including a player OPEN no longer shares with you (shown with a\nnull `code`). A location, scoring type, game target, or label left out\nkeeps the match's value, and a missing best-of is inferred from the\ngames. The correction is checked like a new submission: invalid scores\nget 422, and a correction that repeats another match gets 409.\n\nA disputed match is corrected only with a `reason`, which is kept in\nthe match's audit log and cannot be erased, so do not name a player in\nit. The correction of a disputed match is confirmed for a match with an\nEvent, and waits for the players for one with no Event. While the\nEvent's Organizer is in its\ntrial period, or for a match recorded during it, a disputed match gets\n409: the players settle it. Any other match takes no reason (422). A\nvoided match gets 409. While your application is in its trial period,\nevery match with no Event gets 409, whatever its status: its players\nconfirm or dispute it. Another application's match, a match for an\nEvent whose Organizer no longer owns or grants your application, or\nis no longer verified, a match with no Event after your approval to\nsubmit directly ends, and an unknown code all get the same 404. So\ndoes a correction of a match whose Club, or whose Event's Club, has\nsince removed its grant to the Organizer, and, for a match with no\nEvent, of a match whose Club has since removed its grant to your\napplication.",
         "operationId": "update_partner_match",
         "parameters": [
           {
@@ -21132,7 +21520,7 @@
     },
     "/api/v1/partner/matches/{code}/vouch": {
       "post": {
-        "description": "Vouch that a held match your application sent is not a duplicate.\n\nOnly for a match with no Event. A match with the same teams and date\nas another, with other scores, is `held`: neither counts until each is\nvouched for. Your vouch covers your match. The other match needs its\nown, from its players, its organizer, or the application that sent it.\nOnce both have one, each counts again once it is confirmed and nothing\nelse holds it. The response is your match only: the other one is never\nnamed. A vouch cannot be undone. Vouching again records nothing new\nunless another hold has opened on the match since.\n\nYour players may vouch for the match too. Only they may while your\napplication is in its trial period, and for a match that waited for\nits players when it was recorded: those get 409. So do a voided match\nand one nothing holds. A match with an Event, another application's\nmatch, a match after your approval to submit directly ends, and an\nunknown code all get the same 404.",
+        "description": "Vouch that a held match your application sent is not a duplicate.\n\nOnly for a match with no Event. A match with the same teams and date\nas another, with other scores, is `held`: neither counts until each is\nvouched for. Your vouch covers your match. The other match needs its\nown, from its players, its organizer, or the application that sent it.\nOnce both have one, each counts again once it is confirmed and nothing\nelse holds it. The response is your match only: the other one is never\nnamed. A vouch cannot be undone. Vouching again records nothing new\nunless another hold has opened on the match since.\n\nYour players may vouch for the match too. Only they may while your\napplication is in its trial period, and for a match that waited for\nits players when it was recorded: those get 409. So do a voided match\nand one nothing holds. A match with an Event, another application's\nmatch, a match after your approval to submit directly ends, a match\nwhose Club has since removed its grant to your application (its\nplayers still may), and an unknown code all get the same 404.",
         "operationId": "vouch_for_partner_match",
         "parameters": [
           {
@@ -24428,7 +24816,7 @@
       "name": "events"
     },
     {
-      "description": "Clubs, their admins and invites, and the Organizers they grant. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "Clubs, their admins and invites, and the Organizers and partner applications they grant. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "clubs"
     },
     {

@@ -22,7 +22,9 @@
 
 A Club Role and a Club Organizer Grant give no authority to submit,
 confirm, or change a match (ADR 0021): a grant is consent for a verified
-Organizer to name the Club. The invite has its own throttle,
+Organizer to name the Club. The Club's grants to Partner Applications, at
+``/clubs/{code}/application-grants``, are in ``apps.partners.club_api``
+(#556). The invite has its own throttle,
 ``ClubInviteThrottle``, which replaces the router's Account throttle,
 since each invite sends an email.
 """

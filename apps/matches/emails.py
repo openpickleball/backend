@@ -34,6 +34,7 @@ from apps.matches.models import (
 )
 from apps.matches.permissions import (
     DIRECT_DUPLICATE_RULE,
+    may_name_its_club_q,
     organizer_voided_at,
     participant_player,
     void_disputable_until,
@@ -189,12 +190,13 @@ def _notice(
         ).exists()
     else:
         # The app that sent a direct match can vouch for it, unless it is
-        # a trial match or names a Club (permissions.vouch_level, #558).
+        # a trial match or names a Club that does not grant the app
+        # (permissions.vouch_level, #558, #556).
         context["app_can_vouch"] = Match.objects.filter(
             direct_match_q(),
+            may_name_its_club_q(),
             pk=match.pk,
             application_trial=False,
-            club__isnull=True,
         ).exists()
     return render_email(prefix, account.email, context)
 
