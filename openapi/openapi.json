@@ -9226,6 +9226,11 @@
             "description": "When the endpoint was turned off, or null while it is on.",
             "title": "Disabled At"
           },
+          "disabled_by_open": {
+            "description": "True while the endpoint is off because OPEN turned it off, after it kept failing. Turn it on again with `active` true.",
+            "title": "Disabled By Open",
+            "type": "boolean"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/WebhookEventType"
@@ -9258,6 +9263,7 @@
           "active",
           "created_at",
           "disabled_at",
+          "disabled_by_open",
           "previous_secret_expires_at"
         ],
         "title": "WebhookEndpointOut",
@@ -9293,6 +9299,11 @@
             ],
             "description": "When the endpoint was turned off, or null while it is on.",
             "title": "Disabled At"
+          },
+          "disabled_by_open": {
+            "description": "True while the endpoint is off because OPEN turned it off, after it kept failing. Turn it on again with `active` true.",
+            "title": "Disabled By Open",
+            "type": "boolean"
           },
           "events": {
             "items": {
@@ -9331,6 +9342,7 @@
           "active",
           "created_at",
           "disabled_at",
+          "disabled_by_open",
           "previous_secret_expires_at",
           "secret"
         ],

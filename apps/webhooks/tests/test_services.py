@@ -235,8 +235,72 @@ def test_a_new_url_or_turning_it_on_ends_an_endpoints_rest(change: str) -> None:
     assert set(event.after) == {"events", "active", "url_changed"}
 
 
+def _off_by_open() -> WebhookEndpoint:
+    """An endpoint OPEN turned off after three days of failures (#87)."""
+    now = timezone.now()
+    endpoint: WebhookEndpoint = WebhookEndpointFactory.create(
+        disabled_at=now,
+        disabled_by_open=True,
+        failing_since=now - timedelta(hours=73),
+        failures_in_a_row=3,
+        resting_until=now + timedelta(minutes=4),
+    )
+    return endpoint
+
+
+def test_turning_on_an_endpoint_open_turned_off_clears_everything() -> None:
+    endpoint = _off_by_open()
+
+    services.update_endpoint(
+        endpoint.application, endpoint.public_code, active=True, before_lookup=uncounted
+    )
+
+    stored = WebhookEndpoint.objects.get()
+    assert stored.is_active
+    assert stored.disabled_by_open is False
+    assert stored.failing_since is None
+    assert (stored.failures_in_a_row, stored.resting_until) == (0, None)
+    (event,) = _events()
+    assert event.action == AuditAction.WEBHOOK_UPDATE
+    assert event.actor_application_id == endpoint.application_id
+
+
+def test_a_new_url_starts_the_time_again_and_turns_nothing_on() -> None:
+    endpoint = _off_by_open()
+
+    services.update_endpoint(
+        endpoint.application,
+        endpoint.public_code,
+        url=OTHER_URL,
+        before_lookup=uncounted,
+    )
+
+    stored = WebhookEndpoint.objects.get()
+    assert stored.failing_since is None
+    assert stored.is_off_by_open
+
+
+def test_a_partners_own_turn_off_is_not_opens() -> None:
+    """Also when the release before #87 turned the endpoint on again and
+    left the mark."""
+    endpoint = WebhookEndpointFactory.create(disabled_by_open=True)
+
+    services.update_endpoint(
+        endpoint.application,
+        endpoint.public_code,
+        active=False,
+        before_lookup=uncounted,
+    )
+
+    stored = WebhookEndpoint.objects.get()
+    assert not stored.is_active
+    assert not stored.is_off_by_open
+
+
 def test_any_other_update_keeps_an_endpoints_rest() -> None:
     endpoint = _resting()
+    since = timezone.now() - timedelta(hours=9)
+    WebhookEndpoint.objects.update(failing_since=since)
 
     services.update_endpoint(
         endpoint.application,
@@ -250,6 +314,7 @@ def test_any_other_update_keeps_an_endpoints_rest() -> None:
     endpoint.refresh_from_db()
     assert endpoint.failures_in_a_row == 3
     assert endpoint.resting_until is not None
+    assert endpoint.failing_since == since
 
 
 def test_an_update_that_changes_nothing_records_and_resolves_nothing(

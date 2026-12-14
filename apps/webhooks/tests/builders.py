@@ -1,4 +1,4 @@
-"""Builders for the webhook event tests (#85, #86). Made-up data only."""
+"""Builders for the webhook event tests (#85, #86, #87). Made-up data only."""
 
 from dataclasses import dataclass
 from datetime import timedelta
@@ -94,6 +94,37 @@ def make_due(event: WebhookEvent) -> None:
     WebhookEndpoint.objects.filter(
         pk=event.endpoint_id, resting_until__isnull=False
     ).update(resting_until=past)
+
+
+def lost_events(
+    endpoint: WebhookEndpoint,
+    count: int,
+    *,
+    status: WebhookEventStatus = WebhookEventStatus.FAILED,
+    attempts: int = 1,
+    ended_ago: timedelta = timedelta(hours=1),
+) -> list[WebhookEvent]:
+    """Events of ``endpoint`` that ended without delivery."""
+    events: list[WebhookEvent] = WebhookEventFactory.create_batch(
+        count,
+        endpoint=endpoint,
+        status=status,
+        attempts=attempts,
+        next_attempt_at=None,
+        finished_at=timezone.now() - ended_ago,
+    )
+    return events
+
+
+def failing_event(*, hours: float = 73, lost: int = 4) -> WebhookEvent:
+    """A waiting event of an endpoint that has failed for ``hours`` and
+    lost ``lost`` events meanwhile. With the defaults, one more lost event
+    turns the endpoint off."""
+    event = match_event()
+    event.endpoint.failing_since = timezone.now() - timedelta(hours=hours)
+    event.endpoint.save(update_fields=["failing_since"])
+    lost_events(event.endpoint, lost)
+    return event
 
 
 @dataclass

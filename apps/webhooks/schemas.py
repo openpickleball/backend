@@ -120,6 +120,12 @@ class WebhookEndpointOut(Schema):
     disabled_at: datetime | None = Field(
         description="When the endpoint was turned off, or null while it is on."
     )
+    disabled_by_open: bool = Field(
+        description=(
+            "True while the endpoint is off because OPEN turned it off, after "
+            "it kept failing. Turn it on again with `active` true."
+        )
+    )
     previous_secret_expires_at: datetime | None = Field(
         description=(
             "When the signing secret the latest rotation replaced stops being "
@@ -156,5 +162,6 @@ def _fields(endpoint: WebhookEndpoint) -> dict[str, Any]:
         "active": endpoint.is_active,
         "created_at": endpoint.created_at,
         "disabled_at": endpoint.disabled_at,
+        "disabled_by_open": endpoint.is_off_by_open,
         "previous_secret_expires_at": previous_secret_ends_at(endpoint),
     }

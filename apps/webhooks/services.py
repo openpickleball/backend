@@ -14,7 +14,11 @@ one are the same ``NotFound``.
   full application resolves nothing, and again under the lock.
 - ``update_endpoint``: any of the URL, the events, and the active flag. A
   new URL, or turning the endpoint on, also ends the rest it was in after
-  failed tries (``resting_until``, #86).
+  failed tries (``resting_until``, #86) and forgets since when it failed
+  (``failing_since``, #87). A new URL does not turn an endpoint on.
+- ``turn_off_failing``: OPEN turns off an endpoint that keeps failing
+  (#87, ADR 0137). Only ``apps.webhooks.delivery`` calls it, and decides
+  when. The one function here that no partner calls.
 - ``delete_endpoint``: removes the row and its secrets.
 - ``rotate_secret``: a new signing secret. The old one stays valid for
   ``WEBHOOK_SECRET_OVERLAP_HOURS`` (0 ends it at once), and only the
@@ -44,10 +48,15 @@ first wins (``ApplicationNotApproved``, ``ScopeLost``).
 Token requests and match submissions take the application only ``FOR KEY
 SHARE`` and do not wait.
 
+``turn_off_failing`` runs under the endpoint's lock alone, which its caller
+holds. It must not take the application's after it, the reverse of the
+order above, so its Audit Event has no actor application: that foreign key
+would lock the application's row.
+
 Each change records one Audit Event in its transaction, with the
-application as actor, and holds only the events, whether the endpoint is
-on, whether the URL changed, and when the old secret ends. Never the URL
-or a secret. An update that changes nothing records none.
+application as actor (nobody for OPEN's turn off), and holds only the events, whether the endpoint is
+on, whether the URL changed, when the old secret ends, and why OPEN turned
+it off. Never the URL or a secret. An update that changes nothing records none.
 """
 
 from collections.abc import Callable, Iterable
@@ -248,10 +257,12 @@ def _write_update(
         turned_on = active is True and not endpoint.is_active
         if active is not None and active != endpoint.is_active:
             endpoint.disabled_at = None if active else timezone.now()
+            endpoint.disabled_by_open = False
         if url_changed or turned_on:
             # The partner fixed something: send again at once (#86).
             endpoint.resting_until = None
             endpoint.failures_in_a_row = 0
+            endpoint.failing_since = None
         after = _state(endpoint)
         if url_changed or before != after:
             endpoint.save(
@@ -259,8 +270,10 @@ def _write_update(
                     "url",
                     "events",
                     "disabled_at",
+                    "disabled_by_open",
                     "resting_until",
                     "failures_in_a_row",
+                    "failing_since",
                 ]
             )
             record_event(
@@ -271,6 +284,29 @@ def _write_update(
                 after={**after, "url_changed": url_changed},
             )
     return endpoint
+
+
+def turn_off_failing(
+    endpoint: WebhookEndpoint, *, failed_events: int, now: datetime
+) -> None:
+    """Turn ``endpoint`` off because it lost ``failed_events`` events since
+    ``failing_since``. Call it in a transaction that holds the endpoint
+    ``FOR NO KEY UPDATE``, with the row as it is stored."""
+    before = _state(endpoint)
+    endpoint.disabled_at = now
+    endpoint.disabled_by_open = True
+    endpoint.save(update_fields=["disabled_at", "disabled_by_open"])
+    record_event(
+        action=AuditAction.WEBHOOK_DISABLE,
+        target=endpoint,
+        before=before,
+        after={
+            **_state(endpoint),
+            "rule": "failing",
+            "failed_events": failed_events,
+            "failing_since": DjangoJSONEncoder().default(endpoint.failing_since),
+        },
+    )
 
 
 def delete_endpoint(application: PartnerApplication, code: str) -> None:

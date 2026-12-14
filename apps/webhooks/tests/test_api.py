@@ -194,6 +194,7 @@ def test_create_answers_the_endpoint_with_its_secret_once(token: str) -> None:
         "events": ["rating.updated", "match.deleted"],
         "active": True,
         "disabled_at": None,
+        "disabled_by_open": False,
         "previous_secret_expires_at": None,
         "secret": stored.secret,
     }
@@ -354,6 +355,7 @@ def test_patch_changes_only_what_is_given(
     assert off.status_code == 200
     assert off.json()["active"] is False
     assert off.json()["disabled_at"] is not None
+    assert off.json()["disabled_by_open"] is False
     assert off.json()["url"] == URL
     assert "secret" not in off.json()
 
@@ -367,6 +369,24 @@ def test_patch_changes_only_what_is_given(
     assert on.json()["active"] is True
     assert on.json()["disabled_at"] is None
     assert on.json()["events"] == ["rating.updated"]
+
+
+def test_a_partner_sees_that_open_turned_an_endpoint_off_and_turns_it_on(
+    endpoint: WebhookEndpoint, token: str
+) -> None:
+    WebhookEndpoint.objects.update(disabled_at=timezone.now(), disabled_by_open=True)
+    path = f"/{endpoint.public_code}"
+
+    for shown in (_call(token, "GET", path).json(), _call(token, "GET").json()[0]):
+        assert shown["active"] is False
+        assert shown["disabled_by_open"] is True
+        assert shown["disabled_at"] is not None
+
+    on = _call(token, "PATCH", path, {"active": True})
+
+    assert on.json()["active"] is True
+    assert on.json()["disabled_by_open"] is False
+    assert on.json()["disabled_at"] is None
 
 
 def test_an_empty_patch_changes_nothing(endpoint: WebhookEndpoint, token: str) -> None:
