@@ -11,9 +11,12 @@ also says when the event is due, so a lost queue message loses nothing.
 A ``WebhookDelivery`` is one try to send one event, written and finished
 only by ``apps.webhooks.delivery``.
 
+OPEN turns an endpoint off when it keeps failing (#87, ADR 0137).
+
 The URL and the secrets are stored encrypted (ADR 0046). The secrets are
 not hashed, because OPEN must sign with them. ``__str__`` (and so
-``repr``) is the OPEN Code alone, and no admin is registered.
+``repr``) is the OPEN Code alone. Only the deliveries have an admin page,
+which shows no URL, secret, or body (``apps.webhooks.admin``, #87).
 
 Write endpoints only through ``apps.webhooks.services``: it checks the URL,
 keeps the limit, and records the Audit Events. ``bulk_create`` and

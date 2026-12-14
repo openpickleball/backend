@@ -198,8 +198,12 @@ def test_an_endpoints_events_go_with_it() -> None:
     assert list(WebhookEvent.objects.all()) == [kept]
 
 
-def test_events_have_no_admin_page() -> None:
-    assert not site.is_registered(WebhookEvent)
+@pytest.mark.parametrize("model", [WebhookEndpoint, WebhookEvent])
+def test_endpoints_and_events_have_no_admin_page(
+    model: type[WebhookEndpoint] | type[WebhookEvent],
+) -> None:
+    """Only the tries have one (``test_admin.py``)."""
+    assert not site.is_registered(model)
 
 
 # Whether an event is due, and its tries (#86, ADR 0136)
@@ -328,7 +332,3 @@ def test_a_try_outlives_its_event_but_not_its_endpoint() -> None:
 
     delivery.endpoint.delete()
     assert not WebhookDelivery.objects.exists()
-
-
-def test_tries_have_no_admin_page() -> None:
-    assert not site.is_registered(WebhookDelivery)

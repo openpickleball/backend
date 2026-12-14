@@ -61,6 +61,7 @@ EXPECTED = {
     "players.view_picturereport",
     "partners.review_partnerapplication",
     "partners.view_partnerapplication",
+    "webhooks.view_webhookdelivery",
 }
 
 
