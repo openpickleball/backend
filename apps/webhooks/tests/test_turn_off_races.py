@@ -5,6 +5,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import timedelta
+from functools import partial
 from typing import Any
 
 import pytest
@@ -102,7 +103,7 @@ def test_two_tries_that_fail_at_once_turn_it_off_once(
         return 404
 
     webhook_receiver.otherwise = during
-    runs = [_Other(lambda pk=one.pk: tasks.deliver_event(pk)) for one in others]
+    runs = [_Other(partial(tasks.deliver_event, one.pk)) for one in others]
     for run in runs:
         run.join()
 
@@ -190,7 +191,7 @@ def test_a_change_that_waits_for_the_turn_off_does_not_deadlock(
     """The change holds the application and waits for the endpoint, which
     the turn off holds. Both must end, one after the other."""
     running: list[_Other] = []
-    real = delivery.turn_off_failing
+    real = services.turn_off_failing
 
     def slowly(endpoint: WebhookEndpoint, **kwargs: Any) -> None:
         running.append(_Other(lambda: change(event)))
@@ -287,7 +288,7 @@ def test_a_worker_killed_before_the_commit_leaves_neither(
     class Killed(BaseException):
         pass
 
-    real = delivery.turn_off_failing
+    real = services.turn_off_failing
 
     def killed(endpoint: WebhookEndpoint, **kwargs: Any) -> None:
         real(endpoint, **kwargs)

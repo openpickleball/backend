@@ -164,7 +164,7 @@ def test_the_status_filter_and_column(moderator: Client) -> None:
     for status in WebhookEventStatus:
         delivery = _tried()
         if status != WebhookEventStatus.PENDING:
-            WebhookEvent.objects.filter(pk=delivery.webhook_event_id).update(
+            WebhookEvent.objects.filter(event_id=delivery.event_id).update(
                 status=status, next_attempt_at=None, finished_at=timezone.now()
             )
         by_status[status.value] = delivery
@@ -172,10 +172,10 @@ def test_the_status_filter_and_column(moderator: Client) -> None:
     _drop(dropped)
     by_status["dropped"] = dropped
 
-    for status, delivery in by_status.items():
-        assert _found(moderator, status=status) == {delivery}
+    for name, delivery in by_status.items():
+        assert _found(moderator, status=name) == {delivery}
         detail = moderator.get(reverse(CHANGE, args=[delivery.pk]))
-        assert status.capitalize() in detail.content.decode()
+        assert name.capitalize() in detail.content.decode()
 
 
 def test_the_result_filter(moderator: Client) -> None:
