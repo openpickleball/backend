@@ -149,11 +149,11 @@ def create_webhook_endpoint(
     `#fragment`, and its name must resolve to public addresses only. Only
     the partner sandbox also takes `http://host.docker.internal:<port>`,
     your own machine. Any other URL is a 422 with code `webhook_url`, which
-    never says why. The answer holds the signing `secret`, once: store it now, since OPEN
-    never shows it again. If you lose the answer, find the endpoint in the
-    list and rotate its secret. 409 when your application already has as
-    many endpoints as it may keep (5 by default); one that is turned off
-    counts too.
+    never says why. The answer holds the signing `secret`, once: store it
+    now, since OPEN never shows it again. If you lose the answer, find the
+    endpoint in the list and rotate its secret. 409 when your application
+    already has as many endpoints as it may keep (5 by default); one that is
+    turned off counts too.
 
     OPEN looks up the URL's host name, so creates and URL changes that need a
     lookup share a lower limit of their own (5 a minute and 50 a day by

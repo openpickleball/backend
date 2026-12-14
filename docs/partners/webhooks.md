@@ -320,7 +320,7 @@ class Receiver(BaseHTTPRequestHandler):
 HTTPServer((ADDRESS, 9000), Receiver).serve_forever()
 ```
 
-Start it with the endpoint's secret. With Docker Desktop (macOS, Windows):
+Start it with the endpoint's secret. With Docker Desktop (on Windows, use a shell such as WSL or Git Bash):
 
 ```bash
 WEBHOOK_SECRET='<secret>' python3 receiver.py
@@ -363,7 +363,7 @@ OPEN tries an event up to 8 times by default. After each failed try it waits lon
 
 A `Retry-After` header with a 5xx, 408, 425, or 429 can make a wait longer, up to 12 hours. It can be a number of seconds or a date. It never makes a wait shorter.
 
-After a failure of the kind that OPEN sends again, your endpoint rests: nothing at all is sent to it for 1 minute. This is also so after the last try of an event. Each failure in a row doubles that, up to 30 minutes. `Retry-After` can make a rest longer too, up to an hour. Events that wait for a rest to end do not use up a try. Any answer that ends an event, a 2xx or a refusal, starts the count again at 1 minute. A new URL ends a rest at once. Turning the endpoint off does not help: an event that comes due while it is off is dropped.
+After a failure of the kind that OPEN sends again, your endpoint rests: nothing at all is sent to it for 1 minute. This is also so after the last try of an event. Each failure in a row doubles that, up to 30 minutes. `Retry-After` can make a rest longer too, up to an hour. Events that wait for a rest to end do not use up a try. Any answer that ends an event, a 2xx or a refusal, starts the count again at 1 minute. A new URL ends a rest at once, and so does turning the endpoint off and on again. Turn it on again soon: an event that comes due while it is off is dropped.
 
 An event that is 72 hours old is never sent. If your server was down for days, read the current ratings and matches through the API.
 
