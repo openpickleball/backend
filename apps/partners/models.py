@@ -1020,6 +1020,72 @@ class ClubApplicationGrant(_LinkMessagesModel, AuditedAccessModel):
 LINK_REQUEST_PKCE_METHOD = "S256"
 
 
+class ReviewCloseRule(models.TextChoices):
+    """What closed an app review (#560)."""
+
+    MODERATOR = "moderator", "Cleared by a moderator"
+    APPLICATION_REVOKED = "application_revoked", "Application revoked"
+    DIRECT_APPROVAL_ENDED = "direct_approval_ended", "Direct approval ended"
+
+
+class ApplicationReview(_LinkMessagesModel):
+    """A Partner Application approved for direct submission that moderators
+    must look at again (#560, ADR 0128): an app review.
+
+    Only ``apps.partners.reviews`` opens one, when the daily task counts
+    enough unusual submission flags on the application's direct matches.
+    A moderator clears it with a reason
+    (``apps.partners.approval.clear_application_review``), and the approval
+    service closes it when the application is revoked or its direct approval
+    ends. At most one open review per application (a partial unique
+    constraint). A review changes nothing else: no application, Match,
+    flag, or rating field, and no authority. The partner is never told.
+    """
+
+    # PROTECT, like OrganizerRereview.organizer: the record of the review
+    # stays. The application's matches already refuse its delete.
+    application = models.ForeignKey(
+        PartnerApplication,
+        on_delete=models.PROTECT,
+        related_name="app_reviews",
+        error_messages=_APPLICATION_MESSAGES,
+    )
+    # How many unusual submission flags the daily task counted.
+    flag_count = models.PositiveIntegerField()
+    opened_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    # What closed it; empty while open.
+    close_rule = models.CharField(
+        max_length=32, choices=ReviewCloseRule, blank=True, default=""
+    )
+
+    class Meta:
+        default_permissions = ("view",)
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["application"],
+                condition=Q(closed_at__isnull=True),
+                name="partners_one_open_review_per_application",
+                violation_error_message=(
+                    "This application already has an open review."
+                ),
+            ),
+            models.CheckConstraint(
+                condition=Q(closed_at__isnull=True, close_rule="")
+                | Q(closed_at__isnull=False, close_rule__in=ReviewCloseRule.values),
+                name="partners_applicationreview_close_whole",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        # The row id only: Django lists protected rows by this text.
+        return f"Application review {self.pk}"
+
+    @property
+    def is_open(self) -> bool:
+        return self.closed_at is None
+
+
 class LinkRequest(models.Model):
     """A pending Log in with OPEN request (#75), between the authorize
     step and the player's approval or denial on the PWA's consent page,

@@ -796,6 +796,7 @@ MODERATOR_PERMISSIONS: tuple[str, ...] = (
     "players.view_picturereport",
     "partners.review_partnerapplication",
     "partners.view_partnerapplication",
+    "partners.view_applicationreview",
     "webhooks.view_webhookdelivery",
 )
 

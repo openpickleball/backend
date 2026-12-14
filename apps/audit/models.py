@@ -207,6 +207,11 @@ class AuditAction(models.TextChoices):
         "club_application_grant.remove",
         "Club application grant removed",
     )
+    APPLICATION_REVIEW_OPEN = "application_review.open", "Application review opened"
+    APPLICATION_REVIEW_CLOSE = (
+        "application_review.close",
+        "Application review closed",
+    )
     PLATFORM_PLAYER_LINK_CREATE = (
         "platform_player_link.create",
         "Platform player link created",
