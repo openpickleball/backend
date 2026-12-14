@@ -21,6 +21,8 @@ marked `match_age_limit`.
 `--shard K/N` runs one part of the suite, as each CI shard job does (#606).
 `_throttle_clock_stands_still` fixes the API throttles' clock in every test,
 so no window edge falls between two requests (#616).
+`_no_cached_oauth_server` makes OPEN's OAuth views build their server again in
+every test.
 """
 
 import time
@@ -43,6 +45,7 @@ from apps.matches import services
 from apps.matches.tests.digest import flush_digests_after_notices
 from apps.notifications import push, subscriptions
 from apps.notifications.tests.push_service import FakePushService
+from apps.partners.views import RevokeTokenView, TokenView
 from apps.webhooks import delivery as webhook_delivery
 from apps.webhooks import services as webhook_services
 from apps.webhooks.tests.receiver import FakeReceiver
@@ -141,6 +144,21 @@ def _empty_cache() -> None:
     ran before it in the same process.
     """
     cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_cached_oauth_server() -> None:
+    """Start every test without a server cached on OPEN's OAuth views.
+
+    django-oauth-toolkit stores the server on the view class at its first
+    request, the token lifetime included. A test that overrides
+    ``OAUTH2_PROVIDER`` would leave its server to the tests that run after
+    it in the same process, and their tokens would get its lifetime.
+    """
+    for view in (TokenView, RevokeTokenView):
+        # The class's own attribute only, and none before its first request.
+        if "_oauthlib_core" in vars(view):
+            delattr(view, "_oauthlib_core")
 
 
 @pytest.fixture(autouse=True)
