@@ -49,10 +49,11 @@ first wins (``ApplicationNotApproved``, ``ScopeLost``).
 Token requests and match submissions take the application only ``FOR KEY
 SHARE`` and do not wait.
 
-``turn_off_failing`` runs under the endpoint's lock alone, which its caller
-holds. It must not take the application's after it, the reverse of the
-order above, so its Audit Event has no actor application: that foreign key
-would lock the application's row.
+``turn_off_failing`` runs under the endpoint's and an event's lock, which
+its caller holds, and must not wait for the application or an Account.
+Account deletion holds both ``FOR UPDATE`` while it waits for the events,
+so that would deadlock. This is why its Audit Event has no actor
+application: the foreign key would lock the application's row.
 
 Each change records one Audit Event in its transaction, with the
 application as actor (nobody for OPEN's turn off), and holds only the events, whether the endpoint is
