@@ -289,8 +289,9 @@ def send_webhook_test_event(
 
     OPEN signs the event, sends it, and tries it again like a real one. Its
     body has the same fields, with made-up values, and also `"test": true`,
-    which no real event has. Its OPEN Codes belong to no record. The answer
-    comes before OPEN sends the event, and its `id` is the event's ID.
+    which no real event has. Its OPEN Codes belong to no record. The answer's
+    `id` is the event's ID. OPEN does not wait for the delivery, so the event
+    can arrive before the answer.
 
     The endpoint must be on and have asked for the event's type. Otherwise
     the answer is a 409, and nothing is sent. Another application's endpoint

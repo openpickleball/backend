@@ -97,7 +97,7 @@ The sandbox sends webhook events, and it can send them to a receiver on your own
 
 **See each try.** `docker compose logs worker` has a line for each, such as `Webhook event 12 try 1: delivered (204).` or `try 1: retry (timeout).`
 
-**If nothing arrives after several failures,** the endpoint is resting, for up to 30 minutes, and a new test event waits for that too. Turn the endpoint off and on again, or give it a new URL.
+**If nothing arrives after several failures,** the endpoint is resting, for up to 30 minutes, and a new test event waits for that too. Turn the endpoint off and on again, or give it a new URL. An event that already failed still waits until its own next try is due.
 
 **If your sandbox is older,** update both parts:
 
@@ -106,7 +106,7 @@ The sandbox sends webhook events, and it can send them to a receiver on your own
 
 ## Same behavior as production
 
-The sandbox runs the production code with the production defaults: the same throttles, token lifetime, error codes, and idempotency rules. Production's scheduled tasks run too, as long as the sandbox is on, and they can change matches, your own included. A match held as a possible duplicate of an earlier confirmed match is voided after 14 days, and a disputed match, such as the seeded one, after 30 days. A match that only waits for its players stays `pending`. Four things differ:
+The sandbox runs the production code with the production defaults: the same throttles, token lifetime, error codes, and idempotency rules. Production's scheduled tasks run too, as long as the sandbox is on, and they can change matches, your own included. A match held as a possible duplicate of an earlier confirmed match is voided after 14 days, and a disputed match, such as the seeded one, after 30 days. A match that only waits for its players stays `pending`. About once a week they also recalculate the ratings, which can send you `rating.updated` events. Four things differ:
 
 - the data;
 - the approval: the sandbox application is approved with every scope and to submit matches directly, with no review;
@@ -147,7 +147,7 @@ It reports, one line each, `[pass]` or `[not yet]`:
 - your application submitted matches of its own (not the seeded ones);
 - it got a 409 `duplicate_match`. The single-match submit (`POST /api/v1/partner/matches`) and a correction (`PATCH /api/v1/partner/matches/{code}`) answer 409. The bulk endpoint reports a duplicate inside its 200 answer, in `failed`, and that is not counted. Submit one match twice to see it;
 - it got a 429, and after the latest 429 it waited for `Retry-After` before its next request (an early request fails only the wait it came during; a new 429 that comes after a completed wait starts a fresh count);
-- it got a new token after an earlier one expired. This counts tokens you used on the partner API: the sandbox deletes expired tokens each day, and remembers only those.
+- it got a new token after an earlier one expired. Use each token on the partner API: the sandbox deletes expired tokens each day, and then remembers only the ones you used.
 
 The report is advisory. The sandbox runs on your machine, so it proves nothing to production. You may attach it to your production access request, and moderators read it as a help, not as a condition.
 

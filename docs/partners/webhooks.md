@@ -62,8 +62,6 @@ An application may keep 5 endpoints by default. One that is turned off counts to
 
 ## The URL
 
-In [your own sandbox](#test-your-receiver-in-the-sandbox), one URL that breaks these rules is accepted too: your own machine.
-
 - It must use https, on port 443.
 - It must have no user name or password.
 - It must have no `#fragment`. A fragment is never sent to a server.
@@ -73,6 +71,8 @@ In [your own sandbox](#test-your-receiver-in-the-sandbox), one URL that breaks t
 - Its host should be a host name: letters, digits, and hyphens, in parts split by dots, with no dot at the end and no underscore. A part must not start or end with a hyphen. An international name is accepted too. OPEN converts it to its `xn--` form for the lookup, and stores and returns it as you typed it.
 - A host name must resolve in public DNS, and only to public addresses.
 - An IP address is accepted if it is public and written in its usual form, but a host name is recommended.
+
+In [your own sandbox](#test-your-receiver-in-the-sandbox), one URL that breaks these rules is accepted too: your own machine.
 
 Any other URL gets a 422 on `body.url` with code `webhook_url`. The answer never says which rule refused it. OPEN checks the URL when you register it and when you change it. It checks again each time it sends. If the name then leads to an address that is not public, OPEN sends nothing and does not try that event again.
 
@@ -110,7 +110,7 @@ Every event is a JSON object with the same five fields. A test event has one mor
 | `id` | The event's ID, a UUID. If you have two endpoints, both copies have the same ID. Use it to skip an event you already handled. |
 | `type` | One of the four events. |
 | `version` | The format's version, now `1`. A new field can appear without a new version, so ignore fields you do not know. |
-| `created_at` | When the change happened, in UTC. Times have the format of the rest of the API: milliseconds and a `Z`. The fraction is left out when it is zero, so parse them as ISO 8601. |
+| `created_at` | When the change happened, in UTC. For a test event, when you asked for it. Times have the format of the rest of the API: milliseconds and a `Z`. The fraction is left out when it is zero, so parse them as ISO 8601. |
 | `data` | The fields below, by `type`. |
 | `test` | Always `true`, and only in a [test event](#test-your-receiver-in-the-sandbox) from your own sandbox. A real event never has it. |
 
@@ -290,7 +290,7 @@ In the [partner sandbox](sandbox.md), the OPEN backend on your own machine, you 
      -d '{"type": "match.confirmed"}'
    ```
 
-The answer is a 202 with the event's `id`, its `type`, and `created_at`. It comes before OPEN sends the event.
+The answer is a 202 with the event's `id`, its `type`, and `created_at`. OPEN does not wait for the delivery, so the event can arrive before the answer.
 
 This receiver needs only Python. It listens on port 9000, on the address you give it, or on `127.0.0.1` if you give none. Save the `verify` code from [Check the signature](#check-the-signature) as `receiver.py`, and add this below it:
 
@@ -310,7 +310,9 @@ class Receiver(BaseHTTPRequestHandler):
             event = verify(SECRET, self.headers, body)
         except ValueError as error:
             print("Refused:", error, flush=True)
-            self.send_response(400)
+            # Not a 4xx: OPEN would give up on the event. After a 500 it
+            # sends the event again, when you may have fixed the secret.
+            self.send_response(500)
         else:
             print("Verified:", event["type"], event["id"], event["data"], flush=True)
             self.send_response(204)
@@ -335,11 +337,11 @@ WEBHOOK_SECRET='<secret>' python3 receiver.py 172.17.0.1
 Things to know:
 
 - **Only in a sandbox you run yourself.** Everywhere else, production included, the operation answers 404 for every code.
-- **The data is made up.** A test event has the same fields as a real one, and also `"test": true`. Its OPEN Codes, such as `P-TEST-TEST`, belong to no record, so reading one through the API gives a 404.
-- **The endpoint must be ready for a real event.** If it is off you get a 409 with code `webhook_endpoint_off`, and if it did not ask for the type, a 409 with code `webhook_event_not_chosen`. You need no link to a player and no match.
+- **The data is made up.** A test event has the same fields as a real one, and also `"test": true`. Its OPEN Codes, such as `P-TEST-TEST`, belong to no record. An operation with the code in its path, such as `GET /api/v1/partner/matches/{code}`, answers 404. A ratings lookup (`GET /api/v1/partner/ratings`) answers 200, with `found` false for that player.
+- **The endpoint must be ready for a real event.** If it is off you get a 409 with code `webhook_endpoint_off`, and if it did not ask for the type, a 409 with code `webhook_event_not_chosen`. You need no link to a player, no match, and no scope but `webhooks:manage`.
 - **Each request makes a new event** with its own ID, for that one endpoint.
 - **To see a retry,** answer with a 500, or stop your receiver, then ask for an event. OPEN sends it again after about one to two minutes.
-- **After several failures in a row the endpoint rests longer,** up to 30 minutes, and a new test event waits for that too. To go on at once, turn the endpoint off and on again (`active` false, then true), or give it a new URL ([How to answer](#how-to-answer)).
+- **After several failures in a row the endpoint rests longer,** up to 30 minutes, and a new test event waits for that too. To go on at once, turn the endpoint off and on again (`active` false, then true), or give it a new URL ([How to answer](#how-to-answer)). That ends only the rest: an event that already failed still waits until its own next try is due.
 
 ## How to answer
 

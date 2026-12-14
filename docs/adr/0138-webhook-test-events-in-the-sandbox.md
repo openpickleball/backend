@@ -29,7 +29,7 @@ The sandbox also had no beat, so a failed event was never sent again there.
 
 ### The event
 
-- It is a `WebhookEvent` row with `is_test`, and takes the usual path: signed, sent, tried again, logged, and counted toward a rest and toward turning the endpoint off. A partner sees what production does, and the delivery code has no special case.
+- It is a `WebhookEvent` row with `is_test`, and takes the usual path: signed, sent, tried again, logged, and counted toward a rest, toward turning the endpoint off, and in the application's 30 seconds of sending a minute (ADR 0136). A partner sees what production does, and the delivery code has no special case.
 - The body has a top-level `"test": true`. A real event never has the field, so its body does not change and the payload version stays 1.
 - The functions that build a real event's data build its data too, from records that are never saved. Its OPEN Codes have the right shape and a wrong check character, so no record can have them.
 - A database constraint lets a test event name no player and no match, and keeps the rules for the others. The check before each try drops a test event outside a sandbox.
@@ -50,7 +50,7 @@ The sandbox also had no beat, so a failed event was never sent again there.
 
 ## Consequences
 
-- On Linux a receiver that listens on `127.0.0.1` gets nothing. It must listen on Docker's bridge address or on all addresses (`docs/partners/sandbox.md`).
+- With Docker Engine on Linux, a receiver that listens on `127.0.0.1` gets nothing. It must listen on Docker's bridge address or on all addresses (`docs/partners/sandbox.md`).
 - A Docker that gives the machine an address outside RFC 1918 does not work. The partner can use a tunnel with a public https URL.
 - In the sandbox, an application can send requests to any service on the partner's machine that listens on such an address and a port from 1024. The partner runs both, and the answer's body is never read.
 - The scheduled tasks of production now run in the sandbox too.
