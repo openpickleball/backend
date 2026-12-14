@@ -1,7 +1,15 @@
-"""The refusal every sandbox command shares (#74, ADR 0114)."""
+"""Whether this deployment is a sandbox, and the refusal every sandbox
+command shares (#74, ADR 0114)."""
 
 from django.conf import settings
 from django.core.management.base import CommandError
+
+
+def in_sandbox() -> bool:
+    """Whether this deployment is a sandbox: ``OPEN_SANDBOX`` and DEBUG both
+    on. Settings refuse ``OPEN_SANDBOX`` with DEBUG off, so one wrong value
+    in production never makes this true. Read at each call."""
+    return bool(settings.OPEN_SANDBOX and settings.DEBUG)
 
 
 def require_sandbox(command: str) -> None:

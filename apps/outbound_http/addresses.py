@@ -7,6 +7,9 @@ it is in 2000::/3 (global unicast) and passes the same checks, or when it
 is in the NAT64 well-known prefix 64:ff9b::/96 and the IPv4 address
 inside it is allowed. Every other IPv6 form, IPv4-mapped,
 IPv4-compatible, and IPv4-translated addresses included, is refused.
+
+``is_sandbox_receiver_address`` is another rule, for the partner's own
+machine in a sandbox only (#88, ADR 0138).
 """
 
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network
@@ -66,3 +69,21 @@ def is_allowed_address(address: IPAddress) -> bool:
     if address.is_multicast or not address.is_global:
         return False
     return not any(address in network for network in _REFUSED_V6)
+
+
+# Where Docker puts the machine it runs on. An allowlist (RFC 1918): never
+# loopback, link-local, a metadata service, or IPv6, whose private range
+# (fd00::/8) also holds a cloud metadata address.
+_SANDBOX_RECEIVER_V4: tuple[IPv4Network, ...] = (
+    IPv4Network("10.0.0.0/8"),
+    IPv4Network("172.16.0.0/12"),
+    IPv4Network("192.168.0.0/16"),
+)
+
+
+def is_sandbox_receiver_address(address: IPAddress) -> bool:
+    """Return True only for a private (RFC 1918) IPv4 address. Use it for
+    the sandbox receiver's host alone, never for another destination."""
+    return isinstance(address, IPv4Address) and any(
+        address in network for network in _SANDBOX_RECEIVER_V4
+    )
