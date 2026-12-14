@@ -46,6 +46,9 @@ def test_every_waiting_event_is_expired(executor: MigrationExecutor) -> None:
         assert event.status == WebhookEventStatus.EXPIRED
         assert event.next_attempt_at is None
         assert event.finished_at is not None
+    # The factories write the latest columns.
+    executor.loader.build_graph()
+    executor.migrate(executor.loader.graph.leaf_nodes())
     assert WebhookEventFactory.create().status == WebhookEventStatus.PENDING
 
 
