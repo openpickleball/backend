@@ -76,9 +76,37 @@ It answers 201 with `status` `pending`, because the sandbox application is in it
 - If you forget `event` on an Event match, the answer depends on the match. With a `club` it is 403 `forbidden`. With players named by the seeded platform player IDs it is 422 `unmapped_player`. With players named by OPEN Code and no `club` it is 422 `match_type_required`, or a match recorded with no Event if you sent a `match_type`. In production, an application that is not approved to submit directly gets 403 `forbidden` every time.
 - A sandbox set up with an older image does not have this approval. Every match with no Event then gets 403 `forbidden`. Start it with a newer image and reset it (see "Reset").
 
+## Receive webhooks
+
+The sandbox sends webhook events, and it can send them to a receiver on your own machine. It can also send a made-up test event of any type when you ask. "Test your receiver in the sandbox" in the webhook documentation (`docs/partners/webhooks.md`) has the requests and a small receiver to copy. A token for them needs the `webhooks:manage` scope.
+
+**The URL.** Register `http://host.docker.internal:<port>/<path>`. That name is your machine, as seen from Docker. Write it exactly so, in lower case, with `http` and a port from 1024 to 65535. The sandbox takes no other address on your machine or your network: not `localhost`, an IP address, or `https` with this name.
+
+**Where your receiver listens.**
+
+- **Docker Desktop** (macOS, Windows): `127.0.0.1` works.
+- **Docker Engine on Linux:** `127.0.0.1` does not work, since the requests come in from Docker's network. Listen on the address this prints, usually `172.17.0.1`:
+
+  ```bash
+  docker compose exec worker getent ahostsv4 host.docker.internal
+  ```
+
+  `0.0.0.0` works too, but then everyone on your network can reach the receiver. A firewall on your machine can block the requests. Allow the port from Docker's networks if every try ends in a timeout.
+
+**If that does not work,** for example with a Docker that gives your machine another kind of address, use a tunnel that gives your receiver a public `https` URL. The normal rules for a URL then apply.
+
+**See each try.** `docker compose logs worker` has a line for each, such as `Webhook event 12 try 1: delivered (204).` or `try 1: retry (timeout).`
+
+The `beat` service sends a failed event again. If your `compose.yaml` has no `beat` service, download the file again: an older one sends each event only once and does not know your machine's name.
+
 ## Same behavior as production
 
-The sandbox runs the production code with the production defaults: the same throttles, token lifetime, error codes, and idempotency rules. Three things differ: the data, the approval (the sandbox application is approved with every scope and to submit matches directly, with no review), and the API reference pages, whose Try it out sends every method in the sandbox and only GET requests on production.
+The sandbox runs the production code with the production defaults: the same throttles, token lifetime, error codes, and idempotency rules. Production's scheduled tasks run too, as long as the sandbox is on: for example, the seeded disputed match is voided once its dispute is more than 30 days old. Four things differ:
+
+- the data;
+- the approval: the sandbox application is approved with every scope and to submit matches directly, with no review;
+- the API reference pages, whose Try it out sends every method in the sandbox and only GET requests on production;
+- webhooks: only the sandbox sends test events, and only the sandbox takes `http://host.docker.internal:<port>` as a webhook URL.
 
 Emails print to the worker's log (`docker compose logs worker`).
 

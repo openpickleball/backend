@@ -5,6 +5,7 @@
 - Amended by: [ADR 0135](0135-webhook-events-outbox.md) (#85: what each event holds and who gets it, and the lock on an endpoint)
 - Amended by: [ADR 0136](0136-signed-webhook-delivery.md) (#86: how OPEN signs, and an endpoint that fails rests)
 - Amended by: [ADR 0137](0137-failing-webhook-endpoints-are-turned-off.md) (#87: OPEN turns off an endpoint that keeps failing, and the API says so)
+- Amended by: [ADR 0138](0138-webhook-test-events-in-the-sandbox.md) (#88: test events, and the partner's own machine as a URL, in a sandbox only)
 - Date: 2026-12-13
 
 This answers issue #84. Events (#85), signing and delivery (#86), automatic disabling (#87), and test events (#88) are separate.

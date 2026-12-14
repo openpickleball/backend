@@ -126,6 +126,10 @@ _Avoid_: hook, callback, subscription (that is a browser's push subscription).
 One message for one Webhook Endpoint about a rating or match change, stored with the change and sent after it (#85, ADR 0135). It holds no more than its Partner Application could read through the API. The endpoints of one application share its event ID. It is pending until it is delivered, fails for good, or is too old to send. Backend: `webhooks.WebhookEvent`, its types `WebhookEventType`, its state `WebhookEventStatus`.
 _Avoid_: Event on its own (that is a competition), notification (that is the in-app list).
 
+**Webhook Test Event**:
+A Webhook Event with made-up data that a Partner Application asks for, to try its receiver (#88, ADR 0138). It exists only in the partner sandbox. It is signed, sent, and tried again like any other, and its body says `"test": true`. Its OPEN Codes belong to no record. Backend: `webhooks.WebhookEvent.is_test`.
+_Avoid_: test Event (an Event is a competition), ping, sample webhook.
+
 **Webhook Delivery**:
 One try to send one Webhook Event to its Webhook Endpoint, with the time, the number of the try, and the status code or the kind of error (#86, ADR 0136). After a failure that can pass, the event is tried again with the same event ID, up to a limit. A redirect or a refusal (most 4xx) ends the event. It holds no body, URL, or answer text. Backend: `webhooks.WebhookDelivery`.
 _Avoid_: attempt or retry on its own, webhook log.

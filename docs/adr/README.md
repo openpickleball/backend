@@ -183,3 +183,4 @@ Add each record here when it merges.
 - [0135. Webhook events are written with the change, one row per endpoint](0135-webhook-events-outbox.md) (issue #85)
 - [0136. Webhook events are signed, and Postgres says when one is due](0136-signed-webhook-delivery.md) (issue #86)
 - [0137. OPEN turns off a webhook endpoint that keeps failing](0137-failing-webhook-endpoints-are-turned-off.md) (issue #87)
+- [0138. Webhook test events exist only in the sandbox, which may reach the partner's machine](0138-webhook-test-events-in-the-sandbox.md) (issue #88)
