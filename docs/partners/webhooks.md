@@ -295,9 +295,9 @@ OPEN turns off an endpoint that takes nothing for days. All of these must be so:
 - At least 5 events have been lost since then: OPEN tried them and gave up.
 - OPEN gave up on them on at least 3 different days, in UTC.
 
-One 2xx starts all of this again. So one short outage does not turn an endpoint off, however many events it costs, and neither does one event that your server refuses. An endpoint that never works, and gets an event every day, is turned off after 3 to about 5 days.
+One 2xx starts all of this again. So one outage of a few hours does not turn an endpoint off, however many events it costs, and neither does one event that your server refuses. An endpoint that never works, and gets an event every day, is turned off after 3 to about 5 days.
 
-OPEN learns that your server works only from a 2xx. So failures far apart count together when no event was delivered between them. For example, an outage over midnight UTC costs you events on two days. If your server then fails again on a third day, and took no event in between, OPEN can turn the endpoint off.
+OPEN learns that your server works only from a 2xx. So failures far apart count together when no event was delivered between them. For example, an outage over midnight UTC costs you events on two days. If your server then fails again on a third day, and took no event in between, OPEN can turn the endpoint off. An outage of more than a day can cost you events on three days by itself.
 
 OPEN then emails the owner of your application once, at the address they use to log in to OPEN. The endpoint shows `active` false and `disabled_by_open` true. If you turn an endpoint off yourself, `disabled_by_open` is false.
 
