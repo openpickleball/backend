@@ -227,7 +227,7 @@ OPEN does not show players your name on a match with an Event. They see the Even
 
 You may send `club` on a match with no Event only while that Club grants your application. An admin of the Club does it in OPEN: give them your `client_id`. OPEN accepts it only for an application that is approved to submit directly. A Club's grant to an Organizer does not cover these matches, and your grant does not cover matches with an Event.
 
-Without the grant, a match that names a Club gets 403 `forbidden`. You get the same answer for a Club code that does not exist, so check the code too. To test a grant, send one match twice to `POST /api/v1/partner/matches/bulk/check`, which records nothing: once without `club`, then with it. If only the second one is in `failed` with the code `forbidden`, the Club does not grant your application, or the code is wrong. If both are, your application does not have the approval to submit directly.
+Without the grant, a match that names a Club gets 403 `forbidden`. You get the same answer for a Club code that does not exist, so check the code too. To test a grant, send the same match to `POST /api/v1/partner/matches/bulk/check`, which records nothing, in two requests: one without `club`, then one with it. If both pass, the Club grants your application. If only the second one fails with the code `forbidden`, the Club does not grant your application, or the code is wrong. If both fail with it, your application does not have the approval to submit directly.
 
 The grant lets you name the Club and nothing more. It does not confirm a match or shorten your trial period.
 
