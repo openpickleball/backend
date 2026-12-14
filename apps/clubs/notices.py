@@ -6,10 +6,11 @@ email, so a takeover of one admin's Account is seen by the rest:
 
 - Organizer Members added, removed, or given another role, Club admins
   added or removed, Club Organizer Grants and Club Application Grants
-  (#556) made or removed (to the Club's admins), and Organizer Application Grants made or removed (to the
-  Organizer's admins). ``apps.audit.access`` calls each row's
-  ``access_notice`` after it records the add, change, or removal, so the
-  admin, the self-service services, and Account deletion all send them.
+  (#556) made or removed (to the Club's admins), and Organizer
+  Application Grants made or removed (to the Organizer's admins).
+  ``apps.audit.access`` calls each row's ``access_notice`` after it
+  records the add, change, or removal, so the admin, the self-service
+  services, and Account deletion all send them.
   A change of nothing but a New Member Hold sends none, and
   ``record_cascaded_removals`` sends none (the parent row is going).
 - An Organizer verified or unverified (``apps.clubs.services``).

@@ -1488,9 +1488,10 @@ def hold_direct_authority(
     3. the grant, so a delete of its row that holds neither of the others
        is waited for, or waits, too.
 
-    So a transaction that holds a Club ``FOR UPDATE`` must never then lock
-    a Match or Player row, or take a lineup lock: this call waits for the
-    Club while it holds those.
+    So a transaction that holds a Club ``FOR UPDATE`` must never then take
+    a lineup lock, lock a Match row, or lock a Player row in a mode that
+    conflicts with ``FOR KEY SHARE``: this call waits for the Club while
+    it holds those.
 
     Lock order. ``record_match`` takes it after the Players' share locks
     and ``hold_organizer_trial``, and before the submitter lock, after

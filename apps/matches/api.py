@@ -1861,11 +1861,11 @@ def submit_partner_matches_bulk(
     application's authority for it, or with no Event your approval to
     submit directly and, for a match that names a Club, that Club's grant
     to your application, before any player is looked up, the players and
-    Club, then the match), and each recorded in its own transaction. It is never all or nothing: one invalid match fails only
-    itself, and the others are still recorded. The answer is 200 with a
-    `succeeded` and a `failed` list. An empty list or more than 100
-    matches is a 422 on `body.matches`, and nothing is checked or
-    recorded.
+    Club, then the match), and each recorded in its own transaction. It is
+    never all or nothing: one invalid match fails only itself, and the
+    others are still recorded. The answer is 200 with a `succeeded` and a
+    `failed` list. An empty list or more than 100 matches is a 422 on
+    `body.matches`, and nothing is checked or recorded.
 
     A repeated `external_id`, from an earlier request or earlier in this
     one, fails with `duplicate_match` and names the earlier match, so

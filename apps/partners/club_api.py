@@ -144,8 +144,8 @@ def remove_club_application_grant(
     that names the Club, and its correction of one that does, are
     refused. It may still void one, but only after its trial period and
     while OPEN approves it to submit matches directly. The Club's other
-    admins are told by email. An application the Club does not grant gets the same 404 as an
-    unknown one.
+    admins are told by email. An application the Club does not grant
+    gets the same 404 as an unknown one.
 
     A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again

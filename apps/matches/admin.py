@@ -40,7 +40,8 @@ a match an open flag links to such a match (#326), and, for a release, a
 match of an Organizer the moderator is a member of or of an application
 they own, every match of one with no direct authority, a match whose Club
 no longer grants its application (#556), and an application's correction
-or repeat that waits for its players only (#558). Pages and messages show matches and players by OPEN Code, and an application by its
+or repeat that waits for its players only (#558). Pages and
+messages show matches and players by OPEN Code, and an application by its
 ``client_id``, only, never a name or an email.
 """
 
