@@ -292,7 +292,7 @@ In the [partner sandbox](sandbox.md), the OPEN backend on your own machine, you 
 
 The answer is a 202 with the event's `id`, its `type`, and `created_at`. It comes before OPEN sends the event.
 
-This receiver needs only Python. Save the `verify` code from [Check the signature](#check-the-signature) as `receiver.py`, and add this below it:
+This receiver needs only Python. It listens on port 9000, on the address you give it, or on `127.0.0.1` if you give none. Save the `verify` code from [Check the signature](#check-the-signature) as `receiver.py`, and add this below it:
 
 ```python
 import os
@@ -320,10 +320,16 @@ class Receiver(BaseHTTPRequestHandler):
 HTTPServer((ADDRESS, 9000), Receiver).serve_forever()
 ```
 
-Start it with the endpoint's secret:
+Start it with the endpoint's secret. With Docker Desktop (macOS, Windows):
 
 ```bash
 WEBHOOK_SECRET='<secret>' python3 receiver.py
+```
+
+With Docker Engine on Linux, add the address to listen on, usually `172.17.0.1` ([how to find yours](sandbox.md#receive-webhooks)):
+
+```bash
+WEBHOOK_SECRET='<secret>' python3 receiver.py 172.17.0.1
 ```
 
 Things to know:
@@ -333,6 +339,7 @@ Things to know:
 - **The endpoint must be ready for a real event.** If it is off you get a 409 with code `webhook_endpoint_off`, and if it did not ask for the type, a 409 with code `webhook_event_not_chosen`. You need no link to a player and no match.
 - **Each request makes a new event** with its own ID, for that one endpoint.
 - **To see a retry,** answer with a 500, or stop your receiver, then ask for an event. OPEN sends it again after about one to two minutes.
+- **After several failures in a row the endpoint rests longer,** up to 30 minutes, and a new test event waits for that too. To go on at once, turn the endpoint off and on again (`active` false, then true), or give it a new URL ([How to answer](#how-to-answer)).
 
 ## How to answer
 

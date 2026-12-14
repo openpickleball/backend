@@ -146,9 +146,10 @@ def create_webhook_endpoint(
     a day, with the same event ID. Any other 4xx and a redirect end it.
 
     The URL must be https on port 443, with no user name, password, or
-    `#fragment`, and its name must resolve to public addresses only. Any
-    other URL is a 422 with code `webhook_url`, which never says why. The
-    answer holds the signing `secret`, once: store it now, since OPEN
+    `#fragment`, and its name must resolve to public addresses only. Only
+    the partner sandbox also takes `http://host.docker.internal:<port>`,
+    your own machine. Any other URL is a 422 with code `webhook_url`, which
+    never says why. The answer holds the signing `secret`, once: store it now, since OPEN
     never shows it again. If you lose the answer, find the endpoint in the
     list and rotate its secret. 409 when your application already has as
     many endpoints as it may keep (5 by default); one that is turned off

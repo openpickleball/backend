@@ -97,11 +97,16 @@ The sandbox sends webhook events, and it can send them to a receiver on your own
 
 **See each try.** `docker compose logs worker` has a line for each, such as `Webhook event 12 try 1: delivered (204).` or `try 1: retry (timeout).`
 
-The `beat` service sends a failed event again. If your `compose.yaml` has no `beat` service, download the file again: an older one sends each event only once and does not know your machine's name.
+**If nothing arrives after several failures,** the endpoint is resting, for up to 30 minutes, and a new test event waits for that too. Turn the endpoint off and on again, or give it a new URL.
+
+**If your sandbox is older,** update both parts:
+
+- The image. An older one answers 404 for the test operation and 422 for the URL of your own machine.
+- `compose.yaml`. The `beat` service sends a failed event again. An older file has no `beat`, so it sends each event only once. With Docker Engine on Linux it also does not know the name `host.docker.internal`.
 
 ## Same behavior as production
 
-The sandbox runs the production code with the production defaults: the same throttles, token lifetime, error codes, and idempotency rules. Production's scheduled tasks run too, as long as the sandbox is on: for example, the seeded disputed match is voided once its dispute is more than 30 days old. Four things differ:
+The sandbox runs the production code with the production defaults: the same throttles, token lifetime, error codes, and idempotency rules. Production's scheduled tasks run too, as long as the sandbox is on, and they can change matches, your own included. A match held as a possible duplicate of an earlier confirmed match is voided after 14 days, and a disputed match, such as the seeded one, after 30 days. A match that only waits for its players stays `pending`. Four things differ:
 
 - the data;
 - the approval: the sandbox application is approved with every scope and to submit matches directly, with no review;

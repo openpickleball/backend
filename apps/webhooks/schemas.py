@@ -71,7 +71,9 @@ _URL_SCHEMA: Final[dict[str, Any]] = {
     "examples": ["https://hooks.example.com/open"],
     "description": (
         "A public https URL on port 443, with no user name, password, or "
-        "#fragment, whose name resolves to public addresses only."
+        "#fragment, whose name resolves to public addresses only. Only the "
+        "partner sandbox also takes `http://host.docker.internal:<port>`, with "
+        "a port from 1024 to 65535."
     ),
 }
 _EVENTS_SCHEMA: Final[dict[str, Any]] = {

@@ -2,7 +2,8 @@
 and the tries to send each event (#86, ADR 0136).
 
 A ``WebhookEndpoint`` is one https URL of one Partner Application, the
-events it asked for, and the secret OPEN signs with.
+events it asked for, and the secret OPEN signs with. In a sandbox the URL
+may also be the partner's own machine over http (#88, ADR 0138).
 
 A ``WebhookEvent`` is one event for one endpoint, written in the same
 transaction as the change it tells about (``apps.webhooks.outbox``). It

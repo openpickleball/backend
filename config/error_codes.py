@@ -508,6 +508,8 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "space, or backslash, and with everything in the path and query but "
         "plain ASCII percent-encoded. Use a host name that resolves to "
         "public addresses only. An IP address is accepted if it is public. "
+        "Only the partner sandbox also takes `http://host.docker.internal:<port>`, "
+        "with a port from 1024 to 65535. "
         "The answer never says which rule refused it.",
         Retry.AFTER_FIX,
         "Check each of these rules. If the name is new, check that public "
