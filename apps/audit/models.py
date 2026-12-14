@@ -104,6 +104,7 @@ class AuditAction(models.TextChoices):
     )
     WEBHOOK_CREATE = "webhook.create", "Webhook endpoint created"
     WEBHOOK_UPDATE = "webhook.update", "Webhook endpoint changed"
+    WEBHOOK_DISABLE = "webhook.disable", "Webhook endpoint turned off by OPEN"
     WEBHOOK_DELETE = "webhook.delete", "Webhook endpoint deleted"
     WEBHOOK_SECRET_ROTATE = (
         "webhook.secret_rotate",

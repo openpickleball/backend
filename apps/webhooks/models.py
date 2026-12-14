@@ -108,6 +108,13 @@ class WebhookEndpoint(PublicCodeModel):
     # database defaults let the release before #86 still insert a row.
     resting_until = models.DateTimeField(null=True, blank=True)
     failures_in_a_row = models.PositiveSmallIntegerField(default=0, db_default=0)
+    # When the first try after the last 2xx failed (#87, ADR 0137). Empty
+    # while the endpoint works.
+    failing_since = models.DateTimeField(null=True, blank=True)
+    # Whether OPEN, not the partner, wrote ``disabled_at``. Read it through
+    # ``is_off_by_open``: the release before #87 turns an endpoint on without
+    # clearing it, so no constraint ties the two together.
+    disabled_by_open = models.BooleanField(default=False, db_default=False)
 
     class Meta:
         verbose_name = "webhook endpoint"
@@ -136,6 +143,11 @@ class WebhookEndpoint(PublicCodeModel):
     def is_active(self) -> bool:
         """Whether the endpoint is on."""
         return self.disabled_at is None
+
+    @property
+    def is_off_by_open(self) -> bool:
+        """Whether the endpoint is off because OPEN turned it off."""
+        return self.disabled_by_open and not self.is_active
 
 
 class WebhookEvent(models.Model):

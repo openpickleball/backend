@@ -86,6 +86,28 @@ def test_an_endpoint_is_active_until_it_is_disabled() -> None:
     assert not endpoint.is_active
 
 
+@pytest.mark.parametrize(
+    ("off", "by_open", "expected"),
+    [(True, True, True), (True, False, False), (False, False, False)],
+)
+def test_an_endpoint_says_whether_open_turned_it_off(
+    off: bool, by_open: bool, expected: bool
+) -> None:
+    endpoint = WebhookEndpoint(
+        disabled_at=timezone.now() if off else None, disabled_by_open=by_open
+    )
+
+    assert endpoint.is_off_by_open is expected
+
+
+def test_an_endpoint_the_old_release_turned_on_is_not_off_by_open() -> None:
+    """During a deploy the release before #87 clears ``disabled_at`` and
+    knows nothing of ``disabled_by_open``."""
+    endpoint = WebhookEndpoint(disabled_at=None, disabled_by_open=True)
+
+    assert endpoint.is_off_by_open is False
+
+
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     "values",
@@ -251,6 +273,7 @@ def test_the_release_before_this_one_can_still_write_both_rows() -> None:
 
     endpoint = WebhookEndpoint.objects.get(public_code="W-0000-0000")
     assert (endpoint.failures_in_a_row, endpoint.resting_until) == (0, None)
+    assert (endpoint.failing_since, endpoint.disabled_by_open) == (None, False)
     event = WebhookEvent.objects.exclude(pk=old_event.pk).get()
     assert (event.status, event.attempts) == (WebhookEventStatus.PENDING, 0)
     assert event.next_attempt_at is not None

@@ -1061,6 +1061,12 @@ WEBHOOK_SECRET_OVERLAP_HOURS = _hours("WEBHOOK_SECRET_OVERLAP_HOURS", 24)
 # Retry-After answers or rests can make an event expire before its last
 # try at any number. Unset or empty gives 8.
 WEBHOOK_MAX_ATTEMPTS = _whole_number("WEBHOOK_MAX_ATTEMPTS", 8, 1, 10)
+# How many events must have ended without delivery before OPEN turns off a
+# webhook endpoint that gave no 2xx for WEBHOOK_DISABLE_AFTER_HOURS (#87,
+# ADR 0137). Unset or empty gives 5.
+WEBHOOK_DISABLE_AFTER_FAILED_EVENTS = _whole_number(
+    "WEBHOOK_DISABLE_AFTER_FAILED_EVENTS", 5, 1, 100
+)
 
 # Every record goes to stdout as one JSON object per line, with an
 # allowlist of fields and the message scrubbed (config/logging.py, #66,
@@ -2344,6 +2350,11 @@ WEBHOOK_LEASE_SECONDS = 600
 # WEBHOOK_REST_MAX_SECONDS.
 WEBHOOK_APPLICATION_SECONDS_PER_MINUTE = 30
 WEBHOOK_REST_MAX_SECONDS = 1800
+# OPEN turns an endpoint off only after this many hours of failed tries with
+# no 2xx between them (#87, ADR 0137), and WEBHOOK_DISABLE_AFTER_FAILED_EVENTS
+# events lost meanwhile. As long as WEBHOOK_SEND_WINDOW_HOURS, so an event
+# from the start of the outage has had its whole chance.
+WEBHOOK_DISABLE_AFTER_HOURS = 72
 # How many due events the minute's beat task queues, for one endpoint and
 # in all.
 WEBHOOK_DISPATCH_PER_ENDPOINT = 200
