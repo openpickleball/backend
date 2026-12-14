@@ -2,11 +2,12 @@
 
 ``sandbox_setup`` calls ``seed()`` only in a sandbox deployment
 (``OPEN_SANDBOX`` and DEBUG on, ADR 0114). Every partner gets the same
-data: one owner Account, one verified Organizer it administers, one
-Event, the Partner Application with the published sandbox credentials,
-made-up Players with confirmed platform player links, and Event matches
-the application submitted. Every name and address is made up, on the
-reserved ``sandbox.invalid`` domain (CLAUDE.md, hard rule 1).
+data: one owner Account, one verified Organizer it administers, one Club
+that grants the Organizer and the application, one Event, the Partner
+Application with the published sandbox credentials, made-up Players with
+confirmed platform player links, and Event matches the application
+submitted. Every name and address is made up, on the reserved
+``sandbox.invalid`` domain (CLAUDE.md, hard rule 1).
 
 The production image holds no development package, so this module uses
 plain model and service code only, never factory_boy or Faker. The
@@ -22,7 +23,9 @@ sandbox, it is approved for direct submission the same way, so a partner
 can try a match with no Event (#561, ADR 0128), which stays pending
 because the application stays in its trial (#557), and it stays marked
 ``is_sandbox`` (so it acts only in a sandbox deployment,
-``PartnerApplication.is_approved``). One made-up player is
+``PartnerApplication.is_approved``). The Club's grants to the Organizer
+and to the application (#556) are created directly too, with no Club
+admin, so a direct match may name the Club. One made-up player is
 aged 15, to show that a partner sees a player aged 13 to 17 like an
 adult (ADR 0123).
 
@@ -67,7 +70,12 @@ from apps.matches.models import (
 )
 from apps.matches.services import record_match
 from apps.matches.workflow import dispute_match, void_match
-from apps.partners.models import APPROVAL_FIELDS, DIRECT_FIELDS, PartnerApplication
+from apps.partners.models import (
+    APPROVAL_FIELDS,
+    DIRECT_FIELDS,
+    ClubApplicationGrant,
+    PartnerApplication,
+)
 from apps.partners.scopes import SCOPE_SETS, ScopeSet
 from apps.platform_links.models import PlatformPlayerLink
 from apps.platform_links.services import confirm_link, create_link
@@ -188,6 +196,7 @@ class SandboxSummary:
     client_id: str
     scopes: tuple[str, ...]
     organizer_code: str
+    club_code: str
     event_code: str
     matches: int
     players: tuple[SeededPlayer, ...]
@@ -357,12 +366,18 @@ def _seed() -> None:
         end_date=today + timedelta(days=365),
     )
     application = _application(owner, organizer, moderator)
+    # Test setup, as the Club's grant to the Organizer is: no Club admin.
+    ClubApplicationGrant.objects.create(club=_club(organizer), application=application)
     players = []
     for spec in SANDBOX_PLAYERS:
         player = _player(spec)
         _link(owner, organizer, spec, player)
         players.append(player)
     _matches(application, event, players)
+
+
+def _club(organizer: Organizer) -> Club:
+    return Club.objects.get(name=CLUB_NAME, organizer_grants__organizer=organizer)
 
 
 def _summary(*, created: bool) -> SandboxSummary:
@@ -384,6 +399,7 @@ def _summary(*, created: bool) -> SandboxSummary:
         client_id=application.client_id,
         scopes=tuple(sorted(scope.value for scope in SCOPE_SETS[ScopeSet.SUBMITTER])),
         organizer_code=organizer.public_code,
+        club_code=_club(organizer).public_code,
         event_code=event.public_code,
         # The seeded matches only, so the partner's own submissions and
         # corrections (which keep the corrected match's external ID) never
