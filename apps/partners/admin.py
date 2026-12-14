@@ -20,8 +20,9 @@ daily task ends it.
 
 App reviews (#560) are read-only here too. A moderator clears open ones
 with a typed reason
-(``apps.partners.approval.clear_application_review``). The application's
-page and list link its open one. An Account never sees a review of an
+(``apps.partners.approval.clear_application_review``). A review's page
+links the application's direct matches in the match admin, and the
+application's page and list link its open review. An Account never sees a review of an
 application it owns or whose owning Organizer it is a member of: the
 review admin leaves it out, and the application's page and list say only
 that it is not shown.
@@ -49,6 +50,7 @@ from django.db.models import (
 from django.http import HttpRequest
 from django.urls import reverse
 from django.utils.html import format_html
+from django.utils.http import urlencode
 from django.utils.safestring import SafeString
 from oauth2_provider.admin import ApplicationAdmin
 
@@ -105,6 +107,7 @@ NO_OPEN_REVIEW = "None"
 # the same text whether or not one is open.
 REVIEW_NOT_SHOWN = "Not shown to you"
 VIEW_APP_REVIEW_PERMISSION = "partners.view_applicationreview"
+VIEW_MATCH_PERMISSION = "matches.view_match"
 SCOPE_SET_PROBLEM = "Choose the Scope Set: read only or submitter."
 MEETS_RULES = "Meets the approval rules (the sandbox check is deferred, ADR 0114)."
 MEETS_LINKING_RULES = "Meets the Log in with OPEN rules."
@@ -840,6 +843,7 @@ class ApplicationReviewAdmin(admin.ModelAdmin[ApplicationReview]):
     fields = (
         "application_client_id",
         "flag_count",
+        "direct_matches",
         "opened_at",
         "closed_at",
         "close_rule",
@@ -847,7 +851,19 @@ class ApplicationReviewAdmin(admin.ModelAdmin[ApplicationReview]):
     readonly_fields = fields
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[ApplicationReview]:
-        return super().get_queryset(request).exclude(_tied_q(request, "application__"))
+        reviews: QuerySet[ApplicationReview] = (
+            super()
+            .get_queryset(request)
+            .exclude(_tied_q(request, "application__"))
+            # For direct_matches, which gets no request.
+            .annotate(
+                viewer_sees_matches=Value(
+                    request.user.has_perm(VIEW_MATCH_PERMISSION),
+                    output_field=BooleanField(),
+                )
+            )
+        )
+        return reviews
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False
@@ -878,6 +894,26 @@ class ApplicationReviewAdmin(admin.ModelAdmin[ApplicationReview]):
                 current_app=self.admin_site.name,
             ),
             review.application.client_id,
+        )
+
+    @admin.display(description="Direct matches")
+    def direct_matches(self, review: ApplicationReview) -> str | SafeString:
+        """The match list, filtered to the application's direct matches (no
+        Event), for a viewer who may view matches. The match admin offers
+        no submitter filter."""
+        # mypy does not know the annotation of get_queryset.
+        row: Any = review
+        if not row.viewer_sees_matches:
+            return "-"
+        return format_html(
+            '<a href="{}?{}">View the direct matches</a>',
+            reverse("admin:matches_match_changelist", current_app=self.admin_site.name),
+            urlencode(
+                {
+                    "submitted_by_application__id__exact": review.application_id,
+                    "event__isnull": True,
+                }
+            ),
         )
 
     @admin.display(boolean=True, description="Open")
