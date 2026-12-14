@@ -1689,13 +1689,19 @@ ORGANIZER_TRIAL_DAYS_BASIC = _days("ORGANIZER_TRIAL_DAYS_BASIC", 90)
 # hold on its direct matches. Unset or empty gives 25 and 30.
 PARTNER_TRIAL_MATCHES = _version("PARTNER_TRIAL_MATCHES", 25)
 PARTNER_TRIAL_DAYS = _days("PARTNER_TRIAL_DAYS", 30)
+# Signal flags (unusual submission, ADR 0049) on an application's direct
+# matches, within ORGANIZER_REVIEW_WINDOW_DAYS, since its direct submission
+# approval, and since its last app review closed, that open an app review
+# (#560). The daily task counts them, leaving out first_matches flags,
+# which the trial already covers. Unset or empty gives 3.
+PARTNER_REVIEW_FLAG_COUNT = _version("PARTNER_REVIEW_FLAG_COUNT", 3)
 
 
 # Organizer review (#271)
 
 # Days back the Organizer admin's moderator review counts disputes and
 # signal flags on the Organizer's Events' matches. It also bounds the
-# Re-review flag count (#394). Unset or empty gives 90.
+# Re-review flag count (#394) and the app review flag count (#560). Unset or empty gives 90.
 ORGANIZER_REVIEW_WINDOW_DAYS = _days("ORGANIZER_REVIEW_WINDOW_DAYS", 90)
 
 
