@@ -454,6 +454,20 @@ def _apply_to_event(
 def _apply_to_endpoint(
     endpoint: WebhookEndpoint, answer: _Answer, now: datetime
 ) -> None:
+    """Store what the answer says of the endpoint: how long it rests, and
+    since when it fails (#87)."""
+    fields = ["resting_until", "failures_in_a_row", "failing_since"]
+    before = [getattr(endpoint, name) for name in fields]
+    _apply_to_rest(endpoint, answer, now)
+    if answer.outcome == Outcome.DELIVERED:
+        endpoint.failing_since = None
+    elif endpoint.failing_since is None:
+        endpoint.failing_since = now
+    if [getattr(endpoint, name) for name in fields] != before:
+        endpoint.save(update_fields=fields)
+
+
+def _apply_to_rest(endpoint: WebhookEndpoint, answer: _Answer, now: datetime) -> None:
     """Let an endpoint that gave no useful answer rest, longer each time in
     a row. One that answered, even with a refusal, works."""
     if answer.outcome == Outcome.RETRY:
@@ -464,15 +478,10 @@ def _apply_to_endpoint(
         endpoint.failures_in_a_row = min(
             endpoint.failures_in_a_row + 1, _FAILURES_COUNTED
         )
-    elif answer.status_code is None:
-        # OPEN refused the URL, so nothing is known of the receiver.
-        return
-    elif endpoint.failures_in_a_row == 0 and endpoint.resting_until is None:
-        return
-    else:
+    elif answer.status_code is not None:
         endpoint.resting_until = None
         endpoint.failures_in_a_row = 0
-    endpoint.save(update_fields=["resting_until", "failures_in_a_row"])
+    # Else OPEN refused the URL, so nothing is known of the receiver.
 
 
 def _finish(event: WebhookEvent, status: WebhookEventStatus) -> None:
