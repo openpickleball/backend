@@ -215,7 +215,7 @@ A match repeats an earlier one of yours when it has the same players on the same
 
 `POST /api/v1/partner/matches/{code}/vouch` says that your match is a separate match, not a repeat of another. It takes no body. The hold ends when the other match is vouched for too, by its own side: its players, its Organizer, or the application that sent it. It also ends when one of the two is voided. If the hold is still open after the hold period (14 days by default) and the earlier match is confirmed, OPEN voids the newer one, so a vouch from your side alone may not save it. The answer is your match (200), and `held` shows whether something still holds it. A vouch cannot be undone. Sending it again while the hold is open changes nothing. If a new possible duplicate appears later, vouch again. Once nothing holds the match, a vouch gets 409 `conflict`.
 
-It works only after your trial period, for a match with no Event that was recorded `confirmed`. During the trial period, for a match that was recorded `pending` (even if its players have confirmed it since), and for a match nothing holds, the answer is 409 `conflict`. A match with an Event, a match that is not yours, and an unknown code get 404.
+It works only after your trial period, for a match with no Event that was recorded `confirmed`. During the trial period, for a match that was recorded `pending` (even if its players have confirmed it since), and for a match nothing holds, the answer is 409 `conflict`. A match with an Event, a match that is not yours, a match whose Club has removed its grant to your application (see "Naming a Club"), and an unknown code get 404.
 
 ### Who sees your application's name
 
@@ -227,7 +227,7 @@ OPEN does not show players your name on a match with an Event. They see the Even
 
 You may send `club` on a match with no Event only while that Club grants your application. An admin of the Club does it in OPEN: give them your `client_id`. OPEN accepts it only for an application that is approved to submit directly. A Club's grant to an Organizer does not cover these matches, and your grant does not cover matches with an Event.
 
-Without the grant, a match that names a Club gets 403 `forbidden`. You get the same answer for a Club code that does not exist, so check the code too. To test a grant, send the match to `POST /api/v1/partner/matches/bulk/check`, which records nothing.
+Without the grant, a match that names a Club gets 403 `forbidden`. You get the same answer for a Club code that does not exist, so check the code too. To test a grant, send one match twice to `POST /api/v1/partner/matches/bulk/check`, which records nothing: once without `club`, then with it. If only the second one is in `failed` with the code `forbidden`, the Club does not grant your application, or the code is wrong. If both are, your application does not have the approval to submit directly.
 
 The grant lets you name the Club and nothing more. It does not confirm a match or shorten your trial period.
 
@@ -235,7 +235,7 @@ A Club can remove its grant at any time. Then:
 
 - a new match that names the Club gets 403 `forbidden`. You can send it without `club`;
 - your matches that name the Club stay as they are, and you can still read them;
-- after your trial period, you cannot correct one or vouch for one: both get 404. You can still void one, with a `reason` if it is disputed;
+- after your trial period, you cannot correct one or vouch for one: both get 404, except that a vouch for a match that was recorded `pending` gets 409 `conflict`, as always. You can still void one, with a `reason` if it is disputed;
 - during your trial period, all three get 409 `conflict`, as they do for every match with no Event. An OPEN moderator cannot release a match that names the Club, so its players have to confirm it.
 
 ## Teams and games
@@ -336,7 +336,7 @@ Each read shows the match as it is now, so a match disputed, held, or voided aft
 - **Duplicates.** A match already in OPEN fails as it would in a bulk request, and names the earlier match only when a bulk request would. A near duplicate (same players and date, other scores) passes: a bulk request records it with a flag for review.
 - **Repeats within the request.** A match that repeats the `external_id`, or the players, date, and scores, of an earlier match in the same request that passed fails as a bulk request would fail it, but without `existing_code`: that earlier match is not recorded yet, so it has no OPEN Code. For a repeated `external_id`, the failure's `code` is `duplicate_match` and its one error item has field `external_id` and code `duplicate_external_id`. For repeated players, date, and scores, the `code` is `duplicate_match` and the item has field `match` and code `duplicate_match`. A repeat of an earlier match that failed is checked on its own.
 - **Records nothing.** A check records no match, batch, flag, or audit event, sends no notice, and queues no rating work.
-- **A pass is advisory.** Between the check and the submission, other matches can be recorded (another submission can land first), the Organizer can be unverified or remove its grant, a platform player link can be removed, an Event's dates can change, a match can become too old, and a player can delete their Account. The bulk request's own answer is the one that counts.
+- **A pass is advisory.** Between the check and the submission, other matches can be recorded (another submission can land first), the Organizer can be unverified or remove its grant, a Club can remove its grant, your approval to submit directly can end, a platform player link can be removed, an Event's dates can change, a match can become too old, and a player can delete their Account. The bulk request's own answer is the one that counts.
 - **Rate limit.** A check counts once against your application's rate limit, like a bulk request, however many matches it holds.
 
 ### Corrections

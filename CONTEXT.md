@@ -143,7 +143,7 @@ A Club's consent for one Organizer to name it on its Events and matches (ADR 002
 _Avoid_: club authority.
 
 **Club Application Grant**:
-A Club's consent for one Partner Application to name it on its Direct Matches (ADR 0128, #556). A Club admin gives it only to an application with Direct Authority. It gives consent, not trust: it confirms nothing, changes no Application Trial, allows no read of the Club, and does nothing for a match with an Event. A Club that removes a grant stops new Direct Matches under its name, and Corrections, vouches by the application, and Releases of recorded ones; the recorded Matches stay in the Ledger, and the application may still void its own. The grant of the same name that ADR 0021 removed let an application submit trusted matches; this one does not. Backend: `partners.ClubApplicationGrant`.
+A Club's consent for one Partner Application to name it on its Direct Matches (ADR 0128, #556). A Club admin gives it only to an application with Direct Authority. It gives consent, not trust: it confirms nothing, changes no Application Trial, allows no read of the Club, and does nothing for a match with an Event. A Club that removes a grant stops new Direct Matches under its name, and Corrections, vouches by the application, and Releases of recorded ones; the recorded Matches stay in the Ledger, and the application may still void its own once its Application Trial has ended, while it has Direct Authority. The grant of the same name that ADR 0021 removed let an application submit trusted matches; this one does not. Backend: `partners.ClubApplicationGrant`.
 _Avoid_: club authority, Club Organizer Grant (that one is for an Organizer).
 
 **External ID**:

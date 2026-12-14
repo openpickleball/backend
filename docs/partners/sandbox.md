@@ -75,7 +75,7 @@ It answers 201 with `status` `pending`, because the sandbox application is in it
 - You cannot correct, void, or vouch for a match with no Event here. Each gets 409 `conflict`, as in any trial period.
 - Sending the same request twice gives 409 `duplicate_match`, with `duplicate_external_id` on `external_id`, while the date played is within the last 30 days. Use a new `external_id` for each match.
 - If you forget `event` on an Event match, the answer depends on the match. With any `club` but the seeded one it is 403 `forbidden`. With players named by the seeded platform player IDs it is 422 `unmapped_player`. With players named by OPEN Code it is 422 `match_type_required`, or a match recorded with no Event if you sent a `match_type`. In production, an application that is not approved to submit directly gets 403 `forbidden` every time.
-- A sandbox set up with an older image may not have this approval or the Club's grant. A match with no Event, or one that names the Club, then gets 403 `forbidden`. Start it with a newer image and reset it (see "Reset").
+- A sandbox set up with an older image may not have this approval or the Club's grant. Without the approval, every match with no Event gets 403 `forbidden`. Without the grant, only a match with no Event that names the Club does. Start it with a newer image and reset it (see "Reset").
 
 ## Receive webhooks
 
