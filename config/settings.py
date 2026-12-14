@@ -1540,8 +1540,8 @@ CELERY_BEAT_SCHEDULE = {
     },
     # Closes verification requests whose moderator question went
     # unanswered, then opens re-reviews of verified Organizers past the
-    # unusual flag count (#394, ADR 0064). A run missed for an hour is
-    # dropped.
+    # unusual flag count (#394, ADR 0064) and app reviews of applications
+    # past theirs (#560, ADR 0128). A run missed for an hour is dropped.
     "review-organizer-verifications": {
         "task": "apps.clubs.tasks.review_organizer_verifications",
         "schedule": crontab(hour=4, minute=25),
