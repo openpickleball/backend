@@ -38,9 +38,13 @@ def _line(passed: bool, text: str) -> str:
     return f"{PASS if passed else NOT_YET} {text}"
 
 
-def _refreshed(application: PartnerApplication) -> bool:
+def _refreshed(application: PartnerApplication, record: activity.Activity) -> bool:
     """Whether the application got a client credentials token after an
-    earlier one of its tokens expired."""
+    earlier one of its tokens expired. The record remembers the tokens it
+    used after the daily cleanup deletes them; the stored tokens also count
+    when it did not use them on the partner API."""
+    if record.refreshed:
+        return True
     tokens = get_access_token_model().objects.filter(
         application=application, user__isnull=True
     )
@@ -109,7 +113,7 @@ class Command(BaseCommand):
             ),
             throttle,
             _line(
-                _refreshed(application),
+                _refreshed(application, record),
                 "Got a new token after an earlier one expired.",
             ),
             ADVISORY,

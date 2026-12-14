@@ -7,9 +7,17 @@ time a 429 allowed the next request, how many requests came before that
 time (``early``), and whether one came at or after it (``waited``, 0 or
 1). A 429 during a wait (an early request) continues that wait; a 429
 with no wait pending starts a new one, so one early request does not
-count against a later 429. It holds counts and one time only, never
-a request, a body, a token, or anything about a player. ``sandbox_check``
-reads it. The record is advisory: the partner holds the whole stack.
+count against a later 429.
+
+It also holds the earliest expiry of the client credentials tokens the
+application used (``first_expiry``), and whether it then used one created
+at or after that time (``refreshed``, 0 or 1). The daily
+``clear_expired_tokens`` deletes expired tokens, so the database alone
+forgets this (#88). A player's token counts for neither.
+
+The record holds counts, flags, and two times only, never a request, a
+body, a token, or anything about a player. ``sandbox_check`` reads it. The
+record is advisory: the partner holds the whole stack.
 """
 
 from dataclasses import asdict, dataclass, replace
@@ -38,6 +46,10 @@ class Activity:
     # When the latest 429 allowed the next request (a POSIX timestamp),
     # until a request comes at or after it.
     retry_at: float | None = None
+    # The earliest expiry of the client credentials tokens used (a POSIX
+    # timestamp), and 1 once one created at or after it was used.
+    first_expiry: float | None = None
+    refreshed: int = 0
 
     @property
     def handled_latest_429(self) -> bool:
@@ -65,12 +77,30 @@ def write(client_id: str, record: Activity) -> None:
     cache.set(cache_key(client_id), asdict(record), TIMEOUT_SECONDS)
 
 
+@dataclass(frozen=True)
+class TokenTimes:
+    """When a client credentials token was created and when it expires."""
+
+    created: datetime
+    expires: datetime
+
+
+def _with_token(record: Activity, token: TokenTimes) -> Activity:
+    expires = token.expires.timestamp()
+    if record.first_expiry is None:
+        return replace(record, first_expiry=expires)
+    if token.created.timestamp() >= record.first_expiry:
+        return replace(record, refreshed=1)
+    return replace(record, first_expiry=min(record.first_expiry, expires))
+
+
 def record_request(
     client_id: str,
     *,
     status: int,
     duplicate: bool,
     retry_after_seconds: int | None,
+    token: TokenTimes | None = None,
     now: datetime | None = None,
 ) -> None:
     """Count one partner API answer for ``client_id``.
@@ -80,7 +110,8 @@ def record_request(
     is counted, and a 429 is counted and sets the time of
     ``retry_after_seconds`` from now: during a pending wait (an early
     request) it continues that wait, otherwise it starts a new one with
-    nothing early and nothing waited.
+    nothing early and nothing waited. ``token`` is the request's client
+    credentials token, or None for a player's.
     """
     moment = (now or datetime.now(tz=UTC)).timestamp()
     record = read(client_id)
@@ -96,4 +127,6 @@ def record_request(
         if not pending:
             record = replace(record, early=0, waited=0)
         record = replace(record, throttled=record.throttled + 1, retry_at=moment + wait)
+    if token is not None:
+        record = _with_token(record, token)
     write(client_id, record)

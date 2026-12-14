@@ -152,7 +152,7 @@ def test_a_request_after_retry_after_counts_as_waiting(sandbox: None) -> None:
     assert record.retry_at is None
 
 
-def test_the_record_holds_counts_and_a_time_only(sandbox: None) -> None:
+def test_the_record_holds_counts_flags_and_times_only(sandbox: None) -> None:
     token = _token()
     with override_settings(API_PARTNER_THROTTLE_PER_MINUTE=1):
         _get(token)
@@ -160,7 +160,15 @@ def test_the_record_holds_counts_and_a_time_only(sandbox: None) -> None:
 
     stored = cache.get(activity.cache_key(seed.SANDBOX_CLIENT_ID))
 
-    assert set(stored) == {"duplicates", "throttled", "early", "waited", "retry_at"}
+    assert set(stored) == {
+        "duplicates",
+        "throttled",
+        "early",
+        "waited",
+        "retry_at",
+        "first_expiry",
+        "refreshed",
+    }
     assert all(
         isinstance(value, (int, float)) or value is None for value in stored.values()
     )

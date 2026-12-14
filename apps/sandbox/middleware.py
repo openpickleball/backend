@@ -3,8 +3,9 @@
 Settings add this middleware, last, only when ``OPEN_SANDBOX`` is on, so
 production never runs it. It acts only on ``/api/v1/partner/`` answers to
 a request that ``PartnerAuth`` accepted (``request.auth`` is the access
-token), and writes only counts and a time per ``client_id``
-(``apps.sandbox.activity``), never anything from the request or a player.
+token), and writes only counts, flags, and times per ``client_id``
+(``apps.sandbox.activity``), never a token, or anything from the request
+or a player.
 """
 
 import json
@@ -25,6 +26,15 @@ def _client_id(request: HttpRequest) -> str | None:
         return None
     application = token.application
     return None if application is None else str(application.client_id)
+
+
+def _token_times(request: HttpRequest) -> activity.TokenTimes | None:
+    """The times of the client credentials token ``_client_id`` found, or
+    None for a player's token."""
+    token = request.auth  # type: ignore[attr-defined]
+    if token.user_id is not None:
+        return None
+    return activity.TokenTimes(created=token.created, expires=token.expires)
 
 
 def _is_duplicate(response: HttpResponse) -> bool:
@@ -60,5 +70,6 @@ class SandboxActivityMiddleware:
             retry_after_seconds=(
                 _retry_after(response) if response.status_code == 429 else None
             ),
+            token=_token_times(request),
         )
         return response
