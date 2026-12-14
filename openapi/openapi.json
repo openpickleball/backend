@@ -79,7 +79,7 @@
       },
       "ApplicationGrantIn": {
         "additionalProperties": false,
-        "description": "The application to grant, by its client_id (#231). Any client_id\nthat cannot be granted gets the same 422, which never says why.",
+        "description": "The application to grant, by its client_id (#231, #556). Any client_id\nthat cannot be granted gets the same 422, which never says why.",
         "properties": {
           "application": {
             "description": "The application's client_id.",
@@ -204,6 +204,37 @@
           "you"
         ],
         "title": "ClubAdminOut",
+        "type": "object"
+      },
+      "ClubApplicationOut": {
+        "description": "A Partner Application the Club lets name it on matches submitted\ndirectly, with no Event (#556).\n\n``application`` is its client_id and ``name`` the name its owner gave\nit. ``status`` says whether it may act now, and ``granted_at`` is when\nthe grant was made.",
+        "properties": {
+          "application": {
+            "description": "The application's client_id.",
+            "title": "Application",
+            "type": "string"
+          },
+          "granted_at": {
+            "format": "date-time",
+            "title": "Granted At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApplicationStatus",
+            "description": "`active`: approved and not suspended or revoked; it names the Club while it is also approved to submit matches directly. `pending`: it may not act: not approved, or still in the sandbox. `suspended`: suspended by a moderator, so it may not act. `revoked`: revoked by a moderator. The grant of one that may not act does nothing, and stays listed until it is removed."
+          }
+        },
+        "required": [
+          "application",
+          "name",
+          "status",
+          "granted_at"
+        ],
+        "title": "ClubApplicationOut",
         "type": "object"
       },
       "ClubCreateIn": {
@@ -10512,6 +10543,363 @@
           }
         ],
         "summary": "Remove Club Admin",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/application-grants": {
+      "get": {
+        "description": "The Partner Applications the Club lets name it on matches they\nsubmit directly, with no Event, by client_id. For a Club admin with\ntwo-factor authentication.\n\nSuspended and revoked applications stay listed, so an admin can still\nremove their grant.",
+        "operationId": "list_club_application_grants",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ClubApplicationOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Club Application Grants",
+        "tags": [
+          "clubs"
+        ]
+      },
+      "post": {
+        "description": "Let a Partner Application name the Club on matches it submits\ndirectly, with no Event, by its client_id. For a Club admin with\ntwo-factor authentication.\n\nThe grant is permission to name the Club, nothing more: it does not\nconfirm a match, and it does not cover a match with an Event, which\nneeds the Club's grant to that Event's Organizer. Only an application\nOPEN approved to submit matches directly can be granted; any other\nclient_id gets the same 422. 409 when the Club already grants it. The\nClub's other admins are told by email.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "operationId": "grant_club_application",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationGrantIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClubApplicationOut"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `already_granted`: the Club already allows this Organizer, or the Organizer already owns or granted this partner application.",
+            "x-error-codes": [
+              "already_granted"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Grant Club Application",
+        "tags": [
+          "clubs"
+        ]
+      }
+    },
+    "/api/v1/clubs/{code}/application-grants/{application}": {
+      "delete": {
+        "description": "Stop letting a Partner Application name the Club. ``application``\nis its client_id. For a Club admin with two-factor authentication.\n\nMatches already recorded keep the Club. The application's next match\nthat names the Club, and its correction of one that does, are\nrefused; it may still void one. The Club's other admins are told by\nemail. An application the Club does not grant gets the same 404 as an\nunknown one.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "operationId": "remove_club_application_grant",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "C-7K3M-QX9V"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a club. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "C-7K3M-QX9V"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "application",
+            "required": true,
+            "schema": {
+              "title": "Application",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Remove Club Application Grant",
         "tags": [
           "clubs"
         ]

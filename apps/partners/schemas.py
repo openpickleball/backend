@@ -338,8 +338,32 @@ class OrganizerApplicationOut(Schema):
     granted_at: datetime | None
 
 
+class ClubApplicationOut(Schema):
+    """A Partner Application the Club lets name it on matches submitted
+    directly, with no Event (#556).
+
+    ``application`` is its client_id and ``name`` the name its owner gave
+    it. ``status`` says whether it may act now, and ``granted_at`` is when
+    the grant was made.
+    """
+
+    application: str = Field(description="The application's client_id.")
+    name: str
+    status: ApplicationStatus = Field(
+        description=(
+            "`active`: approved and not suspended or revoked; it names the "
+            "Club while it is also approved to submit matches directly. "
+            "`pending`: it may not act: not approved, or still in the "
+            "sandbox. `suspended`: suspended by a moderator, so it may not "
+            "act. `revoked`: revoked by a moderator. The grant of one that "
+            "may not act does nothing, and stays listed until it is removed."
+        )
+    )
+    granted_at: datetime
+
+
 class ApplicationGrantIn(Schema):
-    """The application to grant, by its client_id (#231). Any client_id
+    """The application to grant, by its client_id (#231, #556). Any client_id
     that cannot be granted gets the same 422, which never says why."""
 
     model_config = ConfigDict(extra="forbid")
