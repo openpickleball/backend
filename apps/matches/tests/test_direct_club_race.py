@@ -264,6 +264,36 @@ def test_a_correction_or_vouch_that_waits_for_a_removal_is_refused(
     assert not MatchVouch.objects.exists()
 
 
+@pytest.mark.parametrize("act", [_correct, _vouch])
+@pytest.mark.parametrize("remove", [_by_the_club, _by_staff], ids=["club", "staff"])
+def test_a_removal_waits_for_a_correction_or_vouch_that_came_first(
+    remove: Removal,
+    act: Callable[[Match, PartnerApplication], None],
+    application: PartnerApplication,
+    grant: ClubApplicationGrant,
+    admin: User,
+    players: list[Player],
+) -> None:
+    report = record_match(
+        submitted_by_user=players[0].account, **_content(players, games=((11, 3),) * 2)
+    ).match
+    confirm_match(report, actor=players[0].account)
+    confirm_match(report, actor=players[2].account)
+    match = _send(application, players, grant.club)
+
+    outcome, waited = _race(
+        lambda: act(match, application), lambda: remove(grant, admin)
+    )
+
+    assert waited
+    assert outcome == {"first": "done", "second": "done"}
+    assert not ClubApplicationGrant.objects.exists()
+    if act is _vouch:
+        assert MatchVouch.objects.get().match_id == match.pk
+    else:
+        assert Match.objects.get(corrects=match).club_id == grant.club_id
+
+
 def test_a_void_does_not_wait_for_a_removal(
     application: PartnerApplication,
     grant: ClubApplicationGrant,
@@ -289,6 +319,30 @@ def test_a_void_does_not_wait_for_a_removal(
         assert outcome == ["done"]
 
     assert Match.objects.get().status == MatchStatus.VOIDED
+
+
+@pytest.mark.parametrize("remove", [_by_the_club, _by_staff], ids=["club", "staff"])
+def test_a_removal_waits_for_a_release_that_came_first(
+    remove: Removal, players: list[Player], moderator: User
+) -> None:
+    in_trial = direct_application()
+    grant = ClubApplicationGrantFactory.create(application=in_trial)
+    admin: User = UserFactory.create(mfa=True)
+    ClubRoleFactory.create(club=grant.club, account=admin)
+    match = _send(in_trial, players, grant.club)
+
+    def release() -> None:
+        result = release_application_matches(
+            in_trial, recorded_since=date(2020, 1, 1), actor=moderator, reason=REASON
+        )
+        assert result.released == 1
+
+    outcome, waited = _race(release, lambda: remove(grant, admin))
+
+    assert waited
+    assert outcome == {"first": "done", "second": "done"}
+    assert not ClubApplicationGrant.objects.exists()
+    assert Match.objects.get(pk=match.pk).status == MatchStatus.CONFIRMED
 
 
 def test_a_release_that_waits_for_a_removal_is_refused(

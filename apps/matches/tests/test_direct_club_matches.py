@@ -512,6 +512,22 @@ def test_the_players_vouch_for_it_without_the_grant(
     assert Match.objects.get(pk=match.pk).is_counted()
 
 
+def test_voiding_its_other_match_lifts_the_hold_without_the_grant(
+    app: PartnerApplication, club: Club, players: list[Player]
+) -> None:
+    """Accepted (ADR 0128): the match was recorded under the grant, and the
+    void files nothing new under the Club's name."""
+    other = _send(app, players, None, games=OTHER_GAMES)
+    match = _send(app, players, club)
+    assert MatchFlag.objects.filter(match=match, duplicate_of=other).exists()
+    assert not match.is_counted()
+    _ungrant(club)
+
+    void_match(other, actor=app)
+
+    assert Match.objects.get(pk=match.pk).is_counted()
+
+
 # A moderator's release of a trial match.
 
 
