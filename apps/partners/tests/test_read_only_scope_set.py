@@ -66,6 +66,7 @@ WEBHOOK_WRITES = {
     "update_webhook_endpoint",
     "delete_webhook_endpoint",
     "rotate_webhook_secret",
+    "send_webhook_test_event",
 }
 LEFT_OUT = READS_BY_BODY | WEBHOOK_WRITES
 

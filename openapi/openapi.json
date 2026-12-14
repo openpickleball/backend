@@ -9398,6 +9398,52 @@
         "title": "WebhookEventType",
         "type": "string"
       },
+      "WebhookTestEventIn": {
+        "description": "Which test event to send.",
+        "properties": {
+          "type": {
+            "description": "The event to send. The endpoint must have asked for it.",
+            "enum": [
+              "rating.updated",
+              "match.confirmed",
+              "match.updated",
+              "match.deleted"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "WebhookTestEventIn",
+        "type": "object"
+      },
+      "WebhookTestEventOut": {
+        "description": "The test event OPEN is about to send.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "description": "The event's ID: `id` in the body and `webhook-id` in the headers.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/WebhookEventType"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "created_at"
+        ],
+        "title": "WebhookTestEventOut",
+        "type": "object"
+      },
       "WinBy": {
         "description": "The margin a game is won by (#564). The engine's ``GameFormat.win_by``.",
         "enum": [
@@ -22559,6 +22605,155 @@
           }
         ],
         "summary": "Rotate Webhook Secret",
+        "tags": [
+          "partner"
+        ]
+      }
+    },
+    "/api/v1/partner/webhooks/{code}/test": {
+      "post": {
+        "description": "Send one of your endpoints a test event. This works only in the\npartner sandbox that you run yourself: everywhere else, production\nincluded, the answer is a 404 for every code.\n\nOPEN signs the event, sends it, and tries it again like a real one. Its\nbody has the same fields, with made-up values, and also `\"test\": true`,\nwhich no real event has. Its OPEN Codes belong to no record. The answer\ncomes before OPEN sends the event, and its `id` is the event's ID.\n\nThe endpoint must be on and have asked for the event's type. Otherwise\nthe answer is a 409, and nothing is sent. Another application's endpoint\nand an unknown code get the same 404.",
+        "operationId": "send_webhook_test_event",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a webhook_endpoint. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "W-7K3M-QX9B"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a webhook_endpoint. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "W-7K3M-QX9B"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookTestEventIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookTestEventOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict. Code `webhook_endpoint_off`: the webhook endpoint is off, so it gets no event. Code `webhook_event_not_chosen`: the webhook endpoint did not ask for this type of event.",
+            "x-error-codes": [
+              "webhook_endpoint_off",
+              "webhook_event_not_chosen"
+            ]
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "webhooks:manage"
+            ]
+          }
+        ],
+        "summary": "Send Webhook Test Event",
         "tags": [
           "partner"
         ]

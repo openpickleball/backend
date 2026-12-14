@@ -116,7 +116,7 @@ def _suspend(application: PartnerApplication) -> None:
     )
 
 
-@pytest.mark.parametrize("change", ["create", "update", "delete", "rotate"])
+@pytest.mark.parametrize("change", ["create", "update", "delete", "rotate", "test"])
 def test_a_suspension_that_commits_first_wins(change: str) -> None:
     endpoint = WebhookEndpointFactory.create()
     # The request's copy, loaded by PartnerAuth before the suspension.
@@ -129,7 +129,7 @@ def test_a_suspension_that_commits_first_wins(change: str) -> None:
     _assert_unchanged(endpoint)
 
 
-@pytest.mark.parametrize("change", ["create", "update", "delete", "rotate"])
+@pytest.mark.parametrize("change", ["create", "update", "delete", "rotate", "test"])
 def test_a_scope_set_without_the_scope_wins(
     change: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -153,6 +153,11 @@ def _change(change: str, application: PartnerApplication, code: str) -> None:
             )
         case "delete":
             services.delete_endpoint(application, code)
+        case "test":
+            with override_settings(OPEN_SANDBOX=True, DEBUG=True):
+                services.send_test_event(
+                    application, code, WebhookEventType.MATCH_CONFIRMED
+                )
         case _:
             services.rotate_secret(application, code)
 

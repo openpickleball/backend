@@ -26,6 +26,10 @@ endpoint's row.
 - ``rotate_secret``: a new signing secret. The old one stays valid for
   ``WEBHOOK_SECRET_OVERLAP_HOURS`` (0 ends it at once), and only the
   secret the latest rotation replaced is kept.
+- ``send_test_event``: a Webhook Test Event (#88, ADR 0138), only in a
+  sandbox: anywhere else every code is ``NotFound``. The endpoint must be
+  on (``EndpointOff``) and have asked for the type (``EventNotChosen``), as
+  for a real event.
 - ``signing_secrets``: what to sign an event with now.
 
 URL check: ``_public_destination`` (the outbound client's registration
@@ -37,7 +41,8 @@ just before a name is resolved and never otherwise: the API counts its
 throttle there and raises to stop the request. Every refusal is one
 ``InvalidURL`` with fixed text: never the reason, the host, or an address,
 so the API does not help map a network. The check is never trusted later:
-a delivery resolves and checks again.
+a delivery resolves and checks again. In a sandbox it also takes the
+partner's own machine (``allow_sandbox_receiver``, ADR 0138).
 
 Locks: the application ``FOR NO KEY UPDATE``, then the endpoint ``FOR NO
 KEY UPDATE``, or ``FOR UPDATE`` to delete it. A change that wrote an event
@@ -62,7 +67,8 @@ application as actor (nobody for OPEN's turn off). It holds only the
 events, whether the endpoint is on, whether the URL changed, and when the
 old secret ends, and for OPEN's turn off the rule, how many events were
 lost, and since when the endpoint failed. Never the URL or a secret. An
-update that changes nothing records none.
+update that changes nothing records none, and neither does a test event,
+since it changes nothing about the endpoint.
 """
 
 from collections.abc import Callable, Iterable
@@ -86,6 +92,7 @@ from apps.outbound_http.client import (
 )
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import Scope, scopes_for
+from apps.sandbox.checks import in_sandbox
 from apps.webhooks.emails import queue_disabled_email
 from apps.webhooks.models import (
     WebhookEndpoint,
@@ -93,7 +100,7 @@ from apps.webhooks.models import (
     WebhookEventType,
     generate_secret,
 )
-from apps.webhooks.outbox import delete_events
+from apps.webhooks.outbox import delete_events, record_test_event
 from config.conflicts import ConflictCode
 
 # Fixed texts, never a submitted value.
@@ -101,6 +108,8 @@ INVALID_URL_MESSAGE: Final = (
     "Give a public https URL on port 443, with no user name, password, or #fragment."
 )
 LIMIT_MESSAGE: Final = "Your application has as many webhook endpoints as it may keep."
+OFF_MESSAGE: Final = "The webhook endpoint is off."
+NOT_CHOSEN_MESSAGE: Final = "The webhook endpoint did not ask for this event."
 
 URL_MAX_LENGTH: Final = 2048
 
@@ -125,6 +134,24 @@ class LimitReached(ValueError):
         super().__init__(LIMIT_MESSAGE)
 
 
+class EndpointOff(ValueError):
+    """The endpoint is off, so it gets no event."""
+
+    code = ConflictCode.WEBHOOK_ENDPOINT_OFF
+
+    def __init__(self) -> None:
+        super().__init__(OFF_MESSAGE)
+
+
+class EventNotChosen(ValueError):
+    """The endpoint did not ask for this type of event."""
+
+    code = ConflictCode.WEBHOOK_EVENT_NOT_CHOSEN
+
+    def __init__(self) -> None:
+        super().__init__(NOT_CHOSEN_MESSAGE)
+
+
 class ApplicationNotApproved(PermissionError):
     """The application lost its approval while the request ran."""
 
@@ -144,7 +171,7 @@ class IssuedSecret:
 
 def _public_destination(url: str) -> Destination:
     """The outbound client's registration check (a seam tests replace)."""
-    return validate_destination(url)
+    return validate_destination(url, allow_sandbox_receiver=True)
 
 
 def _check_url(url: str, before_lookup: Callable[[], None]) -> None:
@@ -159,10 +186,10 @@ def _check_url(url: str, before_lookup: Callable[[], None]) -> None:
     if len(url) > URL_MAX_LENGTH or "#" in url:
         raise InvalidURL
     try:
-        needs_lookup = validate_url(url).ip_literal is None
+        destination = validate_url(url, allow_sandbox_receiver=True)
     except (OutboundHTTPError, ValueError):
         raise InvalidURL from None
-    if needs_lookup:
+    if destination.ip_literal is None:
         before_lookup()
     try:
         _public_destination(url)
@@ -359,6 +386,21 @@ def rotate_secret(application: PartnerApplication, code: str) -> IssuedSecret:
             after=_overlap(endpoint),
         )
     return IssuedSecret(endpoint, secret)
+
+
+def send_test_event(
+    application: PartnerApplication, code: str, event_type: WebhookEventType
+) -> WebhookEvent:
+    """Queue one Webhook Test Event. See the module docstring."""
+    if not in_sandbox():
+        raise NotFound
+    with transaction.atomic():
+        _, endpoint = _lock_own(application, code)
+        if not endpoint.is_active:
+            raise EndpointOff
+        if event_type not in endpoint.events:
+            raise EventNotChosen
+        return record_test_event(endpoint, event_type)
 
 
 def previous_secret_ends_at(

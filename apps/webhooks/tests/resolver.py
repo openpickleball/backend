@@ -33,7 +33,7 @@ class FakeResolver:
     def public_destination(self, url: str) -> Destination:
         self.checked.append(url)
         self.depths.append(len(connection.savepoint_ids))
-        destination = client.validate_url(url)
+        destination = client.validate_url(url, allow_sandbox_receiver=True)
         if reason := self.refused_hosts.get(destination.host):
             raise DestinationRefused(reason)
         return destination

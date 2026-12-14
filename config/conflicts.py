@@ -63,6 +63,8 @@ class ConflictCode(StrEnum):
     ORGANIZER_TRIAL = "organizer_trial"
     CHANGE_WINDOW_CLOSED = "change_window_closed"
     WEBHOOK_ENDPOINT_LIMIT = "webhook_endpoint_limit"
+    WEBHOOK_ENDPOINT_OFF = "webhook_endpoint_off"
+    WEBHOOK_EVENT_NOT_CHOSEN = "webhook_event_not_chosen"
     # Only a match's MatchStateError, whose code it was before ADR 0102.
     CONFLICT = "conflict"
     DUPLICATE_MATCH = "duplicate_match"
@@ -144,6 +146,12 @@ CONFLICT_DESCRIPTIONS: Final[Mapping[ConflictCode, str]] = {
     ),
     ConflictCode.WEBHOOK_ENDPOINT_LIMIT: (
         "your application already has as many webhook endpoints as it may keep."
+    ),
+    ConflictCode.WEBHOOK_ENDPOINT_OFF: (
+        "the webhook endpoint is off, so it gets no event."
+    ),
+    ConflictCode.WEBHOOK_EVENT_NOT_CHOSEN: (
+        "the webhook endpoint did not ask for this type of event."
     ),
     ConflictCode.CONFLICT: (
         "the match does not allow this change now. Its status can be the cause. "

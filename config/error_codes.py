@@ -166,6 +166,16 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "Delete an endpoint you no longer use, or change one instead of "
         "creating another. One that is turned off counts too.",
     ),
+    _conflict(
+        ConflictCode.WEBHOOK_ENDPOINT_OFF,
+        Retry.AFTER_CHANGE,
+        "Turn the endpoint on with `active` true, then ask for the test event again.",
+    ),
+    _conflict(
+        ConflictCode.WEBHOOK_EVENT_NOT_CHOSEN,
+        Retry.AFTER_CHANGE,
+        "Add the type to the endpoint's `events`, or ask for one it already has.",
+    ),
     ErrorCode(
         "too_large",
         413,
@@ -269,7 +279,7 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "The value is not one of the allowed choices, such as a `format`, "
         "`scoring_type`, `game_target`, `win_by`, `best_of`, or `match_type` "
         "(`self_reported` is not a choice there), a webhook endpoint's "
-        "`events`, or a `status` filter.",
+        "`events`, a webhook test event's `type`, or a `status` filter.",
         Retry.AFTER_FIX,
         "Send one of the values the API reference lists.",
     ),

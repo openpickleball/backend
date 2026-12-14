@@ -10,12 +10,13 @@ body.
 
 from datetime import datetime
 from typing import Annotated, Any, Final
+from uuid import UUID
 
 from ninja import Field, Schema
 from pydantic import BeforeValidator, WithJsonSchema
 from pydantic_core import PydanticCustomError
 
-from apps.webhooks.models import WebhookEndpoint, WebhookEventType
+from apps.webhooks.models import WebhookEndpoint, WebhookEvent, WebhookEventType
 from apps.webhooks.services import (
     INVALID_URL_MESSAGE,
     URL_MAX_LENGTH,
@@ -27,6 +28,7 @@ _EVENTS_LIST: Final = "Give the events as a list."
 _EVENTS_EMPTY: Final = "Name at least one event."
 _EVENTS_UNKNOWN: Final = "Name only events OPEN has."
 _EVENTS_TWICE: Final = "Name each event once."
+_TYPE_UNKNOWN: Final = "Name one event OPEN has."
 _ACTIVE: Final = "Give true or false."
 
 
@@ -56,6 +58,12 @@ def _active(value: object) -> bool:
     return value
 
 
+def _type(value: object) -> WebhookEventType:
+    if not isinstance(value, str) or value not in WebhookEventType.values:
+        raise PydanticCustomError("invalid_choice", _TYPE_UNKNOWN)
+    return WebhookEventType(value)
+
+
 _URL_SCHEMA: Final[dict[str, Any]] = {
     "type": "string",
     "format": "uri",
@@ -72,6 +80,11 @@ _EVENTS_SCHEMA: Final[dict[str, Any]] = {
     "minItems": 1,
     "uniqueItems": True,
     "description": "The events the endpoint is for, each named once.",
+}
+_TYPE_SCHEMA: Final[dict[str, Any]] = {
+    "type": "string",
+    "enum": WebhookEventType.values,
+    "description": "The event to send. The endpoint must have asked for it.",
 }
 _ACTIVE_SCHEMA: Final[dict[str, Any]] = {
     "type": "boolean",
@@ -141,6 +154,33 @@ class WebhookEndpointSecretOut(WebhookEndpointOut):
     secret: str = Field(
         repr=False,
         description="The signing secret, shown once: `whsec_` and standard base64.",
+    )
+
+
+class WebhookTestEventIn(Schema):
+    """Which test event to send."""
+
+    type: Annotated[
+        WebhookEventType, BeforeValidator(_type), WithJsonSchema(_TYPE_SCHEMA)
+    ]
+
+
+class WebhookTestEventOut(Schema):
+    """The test event OPEN is about to send."""
+
+    id: UUID = Field(
+        description="The event's ID: `id` in the body and `webhook-id` in the headers."
+    )
+    type: WebhookEventType
+    created_at: datetime
+
+
+def sent_test_event_out(event: WebhookEvent) -> WebhookTestEventOut:
+    """The answer for a queued Webhook Test Event."""
+    return WebhookTestEventOut(
+        id=event.event_id,
+        type=WebhookEventType(event.event_type),
+        created_at=event.created_at,
     )
 
 

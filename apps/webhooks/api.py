@@ -1,10 +1,11 @@
 """A Partner Application's webhook endpoints, at /api/v1/partner/webhooks
 (#84, ADR 0134).
 
-Six partner operations, each with a ``webhooks:manage`` token
+Seven partner operations, each with a ``webhooks:manage`` token
 (``PartnerAuth``) and the per application throttle, through
-``apps.webhooks.services``: create, list, read, update, delete, and
-rotate the signing secret. ``apps.webhooks.delivery`` sends the events.
+``apps.webhooks.services``: create, list, read, update, delete, rotate the
+signing secret, and send a Webhook Test Event (#88, ADR 0138), which is a
+404 for every code outside a sandbox. ``apps.webhooks.delivery`` sends the events.
 
 An application reaches only its own endpoints. Another application's
 code, an unknown one, and a malformed one get the same 404, before any
@@ -45,8 +46,11 @@ from apps.webhooks.schemas import (
     WebhookEndpointOut,
     WebhookEndpointSecretOut,
     WebhookEndpointUpdateIn,
+    WebhookTestEventIn,
+    WebhookTestEventOut,
     endpoint_out,
     secret_out,
+    sent_test_event_out,
 )
 from config.api_errors import ErrorResponse
 from config.conflicts import Conflict, ConflictCode, conflict_responses
@@ -110,7 +114,11 @@ def _service_errors(request: HttpRequest) -> Iterator[None]:
         raise NinjaValidationError(
             [{"loc": ("body", "url"), "type": "webhook_url", "msg": str(error)}]
         ) from None
-    except services.LimitReached as error:
+    except (
+        services.LimitReached,
+        services.EndpointOff,
+        services.EventNotChosen,
+    ) as error:
         raise Conflict(error.code, str(error)) from None
     except services.ApplicationNotApproved:
         # As PartnerAuth refuses the application's next request.
@@ -261,3 +269,34 @@ def rotate_webhook_secret(
     with _service_errors(request):
         issued = services.rotate_secret(partner_application(request), code)
     return secret_out(issued)
+
+
+@partner_router.post(
+    "/webhooks/{code}/test",
+    response={202: WebhookTestEventOut, 404: ErrorResponse, 409: ErrorResponse},
+    operation_id="send_webhook_test_event",
+    openapi_extra=conflict_responses(
+        ConflictCode.WEBHOOK_ENDPOINT_OFF, ConflictCode.WEBHOOK_EVENT_NOT_CHOSEN
+    ),
+)
+def send_webhook_test_event(
+    request: HttpRequest, code: EndpointCode, payload: WebhookTestEventIn
+) -> Status[WebhookTestEventOut]:
+    """Send one of your endpoints a test event. This works only in the
+    partner sandbox that you run yourself: everywhere else, production
+    included, the answer is a 404 for every code.
+
+    OPEN signs the event, sends it, and tries it again like a real one. Its
+    body has the same fields, with made-up values, and also `"test": true`,
+    which no real event has. Its OPEN Codes belong to no record. The answer
+    comes before OPEN sends the event, and its `id` is the event's ID.
+
+    The endpoint must be on and have asked for the event's type. Otherwise
+    the answer is a 409, and nothing is sent. Another application's endpoint
+    and an unknown code get the same 404.
+    """
+    with _service_errors(request):
+        event = services.send_test_event(
+            partner_application(request), code, payload.type
+        )
+    return Status(202, sent_test_event_out(event))
