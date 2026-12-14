@@ -7,7 +7,7 @@ reads and writes no row.
 
 The OPEN Codes have the shape of real ones, but their check character is
 wrong. ``codes.normalize`` refuses them, so no record can ever have one
-and the API answers 404 for them.
+and the API finds no record for them.
 """
 
 from typing import Final, assert_never
