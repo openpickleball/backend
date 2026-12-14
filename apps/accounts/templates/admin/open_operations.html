@@ -64,6 +64,10 @@ failed shows "unavailable". Times are UTC (TIME_ZONE).
 <th scope="row">Open re-reviews</th>
 <td>{% with check=report.moderation.open_rereviews %}{% if check.ok %}{{ check.value }}{% else %}unavailable{% endif %}{% endwith %}</td>
 </tr>
+<tr>
+<th scope="row">Open app reviews</th>
+<td>{% with check=report.moderation.open_app_reviews %}{% if check.ok %}{{ check.value }}{% else %}unavailable{% endif %}{% endwith %}</td>
+</tr>
 </table>
 </div>
 

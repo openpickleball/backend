@@ -40,6 +40,7 @@ from apps.clubs.models import OrganizerRereview, OrganizerVerificationQuestion
 from apps.emails.models import QueuedEmail
 from apps.matches.admin import disputed_or_held
 from apps.matches.models import Match, RatingFormat
+from apps.partners.models import ApplicationReview
 from apps.ratings.engine_adapter import live_config, snapshot_considered_match_ids
 from apps.ratings.models import EngineSnapshot, RatingHistory, RatingReplay, RatingState
 from config.celery import HEARTBEAT_CACHE_KEY
@@ -101,6 +102,8 @@ class ModerationSection:
     open_questions: Check[int]
     overdue_questions: Check[int]
     open_rereviews: Check[int]
+    # App reviews (#560), a count only.
+    open_app_reviews: Check[int]
 
 
 @dataclass(frozen=True)
@@ -266,6 +269,11 @@ def _overdue_question_count() -> int:
 def _open_rereview_count() -> int:
     """Verified Organizers waiting in the re-review queue."""
     return OrganizerRereview.objects.filter(closed_at__isnull=True).count()
+
+
+def _open_app_review_count() -> int:
+    """Partner Applications waiting in the app review queue."""
+    return ApplicationReview.objects.filter(closed_at__isnull=True).count()
 
 
 # Background work
@@ -434,6 +442,9 @@ def build_report() -> OperationsReport:
                 "overdue_questions", _db_check(_overdue_question_count)
             ),
             open_rereviews=_run("open_rereviews", _db_check(_open_rereview_count)),
+            open_app_reviews=_run(
+                "open_app_reviews", _db_check(_open_app_review_count)
+            ),
         ),
         queues=_queue_rows(),
         email=_run("email_outbox", _db_check(_email_outbox)),
