@@ -1,5 +1,5 @@
-"""Admin for Partner Applications, Organizer Application Grants, and Club
-Application Grants.
+"""Admin for Partner Applications, app reviews, Organizer Application
+Grants, and Club Application Grants.
 
 django-oauth-toolkit registers its own admin for the swapped Application
 model. This module runs after it (``apps.partners`` follows
@@ -17,6 +17,15 @@ reason, shown only to an Account with
 ``partners.review_partnerapplication``. The trial of an application
 approved for direct submission (#557) is shown, never changed: only the
 daily task ends it.
+
+App reviews (#560) are read-only here too. A moderator clears open ones
+with a typed reason
+(``apps.partners.approval.clear_application_review``). A review's page
+links the application's direct matches in the match admin, and the
+application's page and list link its open review. An Account never sees a review of an
+application it owns or whose owning Organizer it is a member of: the
+review admin leaves it out, and the application's page and list say only
+that it is not shown.
 """
 
 from collections.abc import Callable
@@ -28,8 +37,21 @@ from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import (
+    BooleanField,
+    Case,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+)
 from django.http import HttpRequest
+from django.urls import reverse
+from django.utils.html import format_html
+from django.utils.http import urlencode
+from django.utils.safestring import SafeString
 from oauth2_provider.admin import ApplicationAdmin
 
 from apps.accounts.deletion import is_deleted_email
@@ -38,6 +60,7 @@ from apps.audit.access import delete_access_row
 from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.admin_actions import ReasonActionForm, action_reason, reason_problem
 from apps.audit.admin_audit import audited_by_service
+from apps.clubs.models import OrganizerMember
 from apps.partners.approval import (
     DIRECT_FIRST_STALE,
     ApprovalOutcome,
@@ -47,6 +70,7 @@ from apps.partners.approval import (
     approve_application,
     approve_direct,
     approve_linking,
+    clear_application_review,
     direct_first_counts,
     direct_problem,
     direct_state_problem,
@@ -64,6 +88,7 @@ from apps.partners.models import (
     LINKING_FIELDS,
     NOT_IN_FULL_SAVE,
     REVIEW_PERMISSION,
+    ApplicationReview,
     ClubApplicationGrant,
     OrganizerApplicationGrant,
     PartnerApplication,
@@ -76,6 +101,13 @@ _ALWAYS_EXCLUDED: tuple[str, ...] = ("hash_client_secret",)
 
 # Fixed texts, never a submitted value or an application's name.
 BLANK_REVIEW_REASON = "Give a reason to review partner applications."
+BLANK_CLEAR_REASON = "Give a reason to clear app reviews."
+NO_OPEN_REVIEW = "None"
+# For a viewer tied to the application, or who may not view app reviews:
+# the same text whether or not one is open.
+REVIEW_NOT_SHOWN = "Not shown to you"
+VIEW_APP_REVIEW_PERMISSION = "partners.view_applicationreview"
+VIEW_MATCH_PERMISSION = "matches.view_match"
 SCOPE_SET_PROBLEM = "Choose the Scope Set: read only or submitter."
 MEETS_RULES = "Meets the approval rules (the sandbox check is deferred, ADR 0114)."
 MEETS_LINKING_RULES = "Meets the Log in with OPEN rules."
@@ -166,6 +198,45 @@ def _scope_set(request: HttpRequest) -> str | None:
     return raw if isinstance(raw, str) and raw in _GRANTED else None
 
 
+def _tied_q(request: HttpRequest, prefix: str = "") -> Q:
+    """The applications the signed-in Account owns, or whose owning
+    Organizer it is a member of, in any role: the ones it may not review
+    (``apps.partners.approval``). ``prefix`` is the lookup path to the
+    application."""
+    account_id = request.user.pk
+    return Q(**{f"{prefix}user_id": account_id}) | Q(
+        **{
+            f"{prefix}organizer_id__in": OrganizerMember.objects.filter(
+                account_id=account_id
+            ).values("organizer_id")
+        }
+    )
+
+
+class OpenAppReviewFilter(admin.SimpleListFilter):
+    """Applications with or without an open app review (#560). Neither
+    side lists one whose review is not shown to the viewer."""
+
+    title = "open app review"
+    parameter_name = "app_review"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, str]]:
+        return [("yes", "Open"), ("no", "None")]
+
+    def queryset(
+        self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
+    ) -> QuerySet[PartnerApplication]:
+        if self.value() not in ("yes", "no"):
+            return queryset
+        # The annotations of PartnerApplicationAdmin.get_queryset, which
+        # mypy does not know.
+        shown: dict[str, Any] = {
+            "app_review_hidden": False,
+            "app_review_id__isnull": self.value() == "no",
+        }
+        return queryset.filter(**shown)
+
+
 @admin.register(PartnerApplication)
 class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     list_display = (
@@ -181,8 +252,10 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "suspended_at",
         "revoked_at",
         "production_requested_at",
+        "open_app_review",
     )
     list_filter = (
+        OpenAppReviewFilter,
         "is_sandbox",
         "production_requested_at",
         "requested_scope_set",
@@ -214,6 +287,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         *LINKING_FIELDS,
         "direct_check",
         "direct_trial",
+        "open_app_review",
         *DIRECT_FIELDS,
     )
     actions = (
@@ -229,6 +303,48 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "withdraw_direct_selected",
     )
     action_form = PartnerApplicationActionForm
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[PartnerApplication]:
+        """Each application with its open app review (#560) and whether that
+        is hidden from the viewer, so ``open_app_review`` needs no query
+        per row."""
+        open_review = ApplicationReview.objects.filter(
+            application_id=OuterRef("pk"), closed_at__isnull=True
+        )
+        # A condition on an empty owner or Organizer is unknown, so never
+        # true: Case makes it False.
+        hidden = (
+            Case(
+                When(_tied_q(request), then=Value(True)),
+                default=Value(False),
+                output_field=BooleanField(),
+            )
+            if request.user.has_perm(VIEW_APP_REVIEW_PERMISSION)
+            else Value(True, output_field=BooleanField())
+        )
+        applications: QuerySet[PartnerApplication] = (
+            super()
+            .get_queryset(request)
+            .annotate(
+                app_review_hidden=hidden,
+                app_review_id=Subquery(open_review.values("pk")[:1]),
+                app_review_opened_at=Subquery(open_review.values("opened_at")[:1]),
+                app_review_flag_count=Subquery(open_review.values("flag_count")[:1]),
+            )
+        )
+        return applications
+
+    def lookup_allowed(self, lookup: str, value: str, request: HttpRequest) -> bool:
+        """Refuse every lookup on the app reviews and on the annotations of
+        ``get_queryset`` (Django answers 400), except the list's own
+        filter: the viewer may not know whether a hidden one exists
+        (#560)."""
+        if (
+            lookup.startswith("app_review")
+            and lookup != OpenAppReviewFilter.parameter_name
+        ):
+            return False
+        return super().lookup_allowed(lookup, value, request)
 
     def get_exclude(
         self, request: HttpRequest, obj: PartnerApplication | None = None
@@ -455,6 +571,29 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             f"{progress.earliest_end.astimezone(UTC).date().isoformat()} (UTC)"
         )
 
+    @admin.display(description="Open app review")
+    def open_app_review(self, application: PartnerApplication) -> str | SafeString:
+        """The open app review (#560), linked: the day it opened and its
+        flag count. From ``get_queryset``'s annotations."""
+        if application.pk is None:
+            return "-"
+        # mypy does not know the annotations of get_queryset.
+        row: Any = application
+        if row.app_review_hidden:
+            return REVIEW_NOT_SHOWN
+        if row.app_review_id is None:
+            return NO_OPEN_REVIEW
+        return format_html(
+            '<a href="{}">Open since {} (UTC), flags counted: {}</a>',
+            reverse(
+                "admin:partners_applicationreview_change",
+                args=[row.app_review_id],
+                current_app=self.admin_site.name,
+            ),
+            row.app_review_opened_at.astimezone(UTC).date().isoformat(),
+            row.app_review_flag_count,
+        )
+
     @audited_by_service
     @admin.action(
         permissions=["review"],
@@ -661,6 +800,151 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             f"{application.client_id} was not changed: {why}",
             level=messages.WARNING,
         )
+
+
+class OpenReviewFilter(admin.SimpleListFilter):
+    """Open (not closed) or closed app reviews."""
+
+    title = "open"
+    parameter_name = "open"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, str]]:
+        return [("yes", "Open"), ("no", "Closed")]
+
+    def queryset(
+        self, request: HttpRequest, queryset: QuerySet[ApplicationReview]
+    ) -> QuerySet[ApplicationReview]:
+        if self.value() in ("yes", "no"):
+            return queryset.filter(closed_at__isnull=self.value() == "yes")
+        return queryset
+
+
+@admin.register(ApplicationReview)
+class ApplicationReviewAdmin(admin.ModelAdmin[ApplicationReview]):
+    """Applications back in the moderators' queue (#560). Read-only.
+
+    Reviews of an application the viewer owns, or whose owning Organizer
+    the viewer is a member of, are left out of the list, the change page,
+    and the clear action (``get_queryset``). A moderator clears one with a
+    typed reason (``apps.partners.approval.clear_application_review``), or
+    suspends, withdraws, or revokes the application from its own page. A
+    review changes nothing on its own.
+    """
+
+    # The first column links the row's own page, so it must not be the
+    # application's link: a link inside a link does not work.
+    list_display = ("opened_at", "application_client_id", "flag_count", "is_open")
+    list_filter = (OpenReviewFilter,)
+    list_select_related = ("application",)
+    search_fields = ("application__client_id",)
+    ordering = ("-opened_at", "-pk")
+    actions = ("clear_selected",)
+    action_form = ReasonActionForm
+    fields = (
+        "application_client_id",
+        "flag_count",
+        "direct_matches",
+        "opened_at",
+        "closed_at",
+        "close_rule",
+    )
+    readonly_fields = fields
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[ApplicationReview]:
+        reviews: QuerySet[ApplicationReview] = (
+            super()
+            .get_queryset(request)
+            .exclude(_tied_q(request, "application__"))
+            # For direct_matches, which gets no request.
+            .annotate(
+                viewer_sees_matches=Value(
+                    request.user.has_perm(VIEW_MATCH_PERMISSION),
+                    output_field=BooleanField(),
+                )
+            )
+        )
+        return reviews
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(
+        self, request: HttpRequest, obj: ApplicationReview | None = None
+    ) -> bool:
+        return False
+
+    def has_delete_permission(
+        self, request: HttpRequest, obj: ApplicationReview | None = None
+    ) -> bool:
+        return False
+
+    def has_review_permission(self, request: HttpRequest) -> bool:
+        """Django shows an action marked ``permissions=["review"]`` only
+        when this is True. The service checks the actor again."""
+        return request.user.has_perm(REVIEW_PERMISSION)
+
+    @admin.display(description="Application", ordering="application__client_id")
+    def application_client_id(self, review: ApplicationReview) -> SafeString:
+        """The client id, linked to the application's page, never its name."""
+        return format_html(
+            '<a href="{}">{}</a>',
+            reverse(
+                "admin:partners_partnerapplication_change",
+                args=[review.application_id],
+                current_app=self.admin_site.name,
+            ),
+            review.application.client_id,
+        )
+
+    @admin.display(description="Direct matches")
+    def direct_matches(self, review: ApplicationReview) -> str | SafeString:
+        """The match list, filtered to the application's direct matches (no
+        Event), for a viewer who may view matches. The match admin offers
+        no submitter filter."""
+        # mypy does not know the annotation of get_queryset.
+        row: Any = review
+        if not row.viewer_sees_matches:
+            return "-"
+        return format_html(
+            '<a href="{}?{}">View the direct matches</a>',
+            reverse("admin:matches_match_changelist", current_app=self.admin_site.name),
+            urlencode(
+                {
+                    "submitted_by_application__id__exact": review.application_id,
+                    "event__isnull": True,
+                }
+            ),
+        )
+
+    @admin.display(boolean=True, description="Open")
+    def is_open(self, review: ApplicationReview) -> bool:
+        return review.is_open
+
+    @audited_by_service
+    @admin.action(permissions=["review"], description="Clear selected app reviews")
+    def clear_selected(
+        self, request: HttpRequest, queryset: QuerySet[ApplicationReview]
+    ) -> None:
+        reason = action_reason(request)
+        problem = reason_problem(reason, BLANK_CLEAR_REASON)
+        if problem is not None:
+            self.message_user(request, problem, level=messages.WARNING)
+            return
+        count = 0
+        for review in queryset.select_related("application").order_by("pk"):
+            try:
+                if clear_application_review(review, actor=request.user, reason=reason):
+                    count += 1
+            except NotAllowedToReview as refused:
+                # The client id only: the name may name a person.
+                self.message_user(
+                    request,
+                    f"The review of {review.application.client_id} was not "
+                    f"cleared: {refused}",
+                    level=messages.WARNING,
+                )
+        if count:
+            self.message_user(request, f"{count} app review(s) cleared.")
 
 
 @admin.register(OrganizerApplicationGrant)

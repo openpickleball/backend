@@ -44,7 +44,7 @@ At `<ADMIN_URL>operations/` (staff with two-factor authentication, #141, ADR 006
 
 - Ratings: the latest rating change, the oldest match not rated yet, and provisional ratings per format.
 - Replays: the ten most recent, with their versions and durations.
-- Moderation: disputed or held matches, open moderator questions, overdue moderator questions (the next daily run closes their requests), and open re-reviews (#394).
+- Moderation: disputed or held matches, open moderator questions, overdue moderator questions (the next daily run closes their requests), open re-reviews (#394), and open app reviews (#560; see [An app review is open](#an-app-review-is-open)).
 - Background work: tasks waiting in each queue and whether a worker consumes it, the email outbox, and the last worker heartbeat. "late" means no worker has run the heartbeat for over 15 minutes: the worker or beat is down, or the `default` queue is stuck. "none yet" after a deploy is normal for up to 5 minutes, and also follows a cache clear.
 
 A check that fails shows "unavailable". The reason is in the web logs as `Operations check <name> failed: <exception class>`.
@@ -125,6 +125,15 @@ Revoking a Partner Application stores such a run too, for its trial matches stil
 A run that still shows "queued or running" after that keeps failing. Look in the worker's runtime logs for "Bulk void run N failed" or "Bulk void run N could not be queued", with the run's number and the error class, and check that the worker and beat are running and the worker reads the `default` queue. Once the cause is fixed, the next sweep finishes the run. To queue it at once, run this from a console on the `worker` component, with the run's number for `N`:
 
 `python manage.py shell -c "from apps.matches.tasks import run_bulk_void; run_bulk_void.delay(N)"`
+
+### An app review is open
+
+The daily task opened it because the matches a partner application sent with no Event got many unusual submission flags (ADR 0128). Nothing has changed for the application or its matches.
+
+1. In the admin, open Application reviews, filter by open, and open the review. A moderator who owns the application, or is a member of its organizer, does not see the review: another moderator takes it.
+2. On the review's page, open "Direct matches": it lists the matches the application sent with no Event. The flags themselves are not shown. Look for a large number of matches recorded in one day or one batch (each match's page shows both), and for players with many matches on one date. A large league day can be real.
+3. If the matches look right, go back to the list, select the review, type a reason, and run "Clear selected app reviews". The same flags do not open it again.
+4. If they do not, act on the application's page: suspend it while you find out more (the review stays open), withdraw direct submission, or revoke it for good. The last two close the review. Revoking also voids its trial matches still waiting for confirmation; matches that already counted stay until a moderator voids them in bulk.
 
 ### Email budget warnings
 

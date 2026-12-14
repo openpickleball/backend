@@ -36,8 +36,9 @@ trusted submissions that correct nothing (``_new_submissions``). For a
 match with an Event they are matches with an Event, as before #555, so
 an application's direct matches never flag its Event matches (the
 Organizer review and Re-reviews count those flags); a direct match's
-counts also take the application's direct matches (decision D4 on #555;
-#560 may count them apart) (``_counted_with``). An ``edit_match()``
+counts take both, the application's whole daily volume, since the
+application is one submitter (decision D4 on #555, kept by #560)
+(``_counted_with``). An ``edit_match()``
 correction keeps its original's submitter and Event with a new
 ``created_at``, but it is not a new submission, so it never uses up a
 first count or raises a daily number; a player's self-submission (no
@@ -59,8 +60,10 @@ rating or status, sends no signal or notice, writes no Audit Event, and
 no API response shows it. The submitter is never refused or limited.
 Moderators see these flags only as counts in the Organizer review
 (``apps.clubs.reports.organizer_review``, ADR 0037), and all but
-``first_matches`` flags also count toward a Re-review of a verified Organizer (``apps.clubs.rereviews``,
-ADR 0064 as amended on #394).
+``first_matches`` flags also count toward a Re-review of a verified
+Organizer, for a match with an Event (``apps.clubs.rereviews``, ADR 0064
+as amended on #394), or toward an app review of the application, for a
+direct match (``apps.partners.reviews``, #560, ADR 0128).
 
 Nothing here reads payment status (CLAUDE.md, hard rule 7).
 """
@@ -101,8 +104,9 @@ def _counted_with(match: Match) -> QuerySet[Match]:
     """The new submissions ``match``'s counts take: for a match with an
     Event, only matches with an Event, as before #555, so an app's direct
     matches never flag its Event matches, whose flags the Organizer review
-    and Re-reviews count; for a direct match, every new trusted submission
-    (decision D4 on #555; #560 may count them apart)."""
+    and Re-reviews count; for a direct match, every new trusted submission,
+    since the application is one submitter (decision D4 on #555, kept by
+    #560, whose app reviews count only the flags on direct matches)."""
     if match.event_id is not None:
         return _new_submissions().filter(event__isnull=False)
     return _new_submissions()
