@@ -23,6 +23,10 @@ change waits for a delete, which waits for nothing that change holds.
 A waiting event can outlast what its application may read.
 ``recheck_event`` asks the rules again before it is sent.
 
+``record_test_event`` writes a Webhook Test Event (#88, ADR 0138), only in
+a sandbox and only because the partner asked: made-up data, for one
+endpoint. From there it goes the way of every other event.
+
 Each row queues one ``deliver_event`` task once the change commits. A
 path that deletes several rows locks them in id order first
 (``delete_events``), or skips the locked ones (the sweep), so two of them
@@ -48,6 +52,7 @@ from apps.partners.models import PartnerApplication
 from apps.players.models import Player
 from apps.ratings.models import RatingHistory, RatingState
 from apps.ratings.stats import SHARED_KEYS
+from apps.sandbox.checks import in_sandbox
 from apps.webhooks.models import (
     WebhookDelivery,
     WebhookEndpoint,
@@ -65,6 +70,7 @@ from apps.webhooks.recipients import (
     rating_match_code,
     rating_recipients,
 )
+from apps.webhooks.sample_events import sample_data
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +184,30 @@ def _record(
         # Not robust: a robust callback would swallow an eager task's error
         # in tests, and log its text.
         transaction.on_commit(partial(_enqueue, event.pk))
+
+
+def record_test_event(
+    endpoint: WebhookEndpoint, event_type: WebhookEventType
+) -> WebhookEvent:
+    """Write one Webhook Test Event for ``endpoint`` and queue it on
+    commit. Call it in a transaction that holds the endpoint, which must be
+    on and have asked for ``event_type`` (``services.send_test_event``)."""
+    if not in_sandbox():
+        raise RuntimeError("Webhook Test Events exist only in a sandbox.")
+    event_id = uuid4()
+    created_at = timezone.now()
+    event = WebhookEvent.objects.create(
+        event_id=event_id,
+        endpoint=endpoint,
+        event_type=event_type,
+        payload=event_payload(
+            event_id, event_type, created_at, sample_data(event_type), test=True
+        ),
+        created_at=created_at,
+        is_test=True,
+    )
+    transaction.on_commit(partial(_enqueue, event.pk))
+    return event
 
 
 def _enqueue(event_id: int) -> None:

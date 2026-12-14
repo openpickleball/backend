@@ -16,6 +16,9 @@ An event never tells an application more than it could read for itself:
   still read it (``partner_readable``). A link to a participant gives
   nothing: that application cannot read the match.
 
+A Webhook Test Event (#88, ADR 0138) holds only made-up data, so it needs
+no link, match, or data scope. It goes only in a sandbox.
+
 Everything is read from the database, never from a caller's instance.
 """
 
@@ -30,6 +33,7 @@ from apps.partners.scopes import Scope, scopes_for
 from apps.platform_links.services import applications_linked_to
 from apps.players.models import Player
 from apps.players.sharing import ratings_shared_with_partners
+from apps.sandbox.checks import in_sandbox
 from apps.webhooks.models import WebhookEndpoint, WebhookEvent, WebhookEventType
 
 
@@ -118,6 +122,15 @@ def match_recipients(
 def event_still_allowed(event: WebhookEvent) -> bool:
     """Whether the event's own endpoint may still have it."""
     endpoint_ids = [event.endpoint_id]
+    if event.is_test:
+        return in_sandbox() and bool(
+            _endpoints(
+                WebhookEventType(event.event_type),
+                Scope.WEBHOOKS_MANAGE,
+                Q(),
+                endpoint_ids,
+            )
+        )
     if event.player_id is not None:
         return bool(rating_recipients(event.player_id, endpoint_ids=endpoint_ids))
     assert event.match is not None

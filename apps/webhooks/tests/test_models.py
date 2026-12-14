@@ -189,6 +189,41 @@ def test_a_rating_event_names_a_player_and_a_match_event_only_a_match(
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("event_type", WebhookEventType)
+@pytest.mark.parametrize("has_player", [True, False])
+@pytest.mark.parametrize("has_match", [True, False])
+def test_a_test_event_names_no_player_and_no_match(
+    event_type: WebhookEventType, has_player: bool, has_match: bool
+) -> None:
+    values = {
+        "event_type": event_type,
+        "is_test": True,
+        "player": PlayerFactory.create() if has_player else None,
+        "match": MatchFactory.create() if has_match else None,
+    }
+    if not has_player and not has_match:
+        assert WebhookEventFactory.create(**values).pk
+        return
+    with pytest.raises(IntegrityError), transaction.atomic():
+        WebhookEventFactory.create(**values)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("event_type", WebhookEventType)
+def test_an_event_that_names_nothing_is_only_a_test_event(
+    event_type: WebhookEventType,
+) -> None:
+    with pytest.raises(IntegrityError), transaction.atomic():
+        WebhookEventFactory.create(event_type=event_type, player=None, match=None)
+
+
+@pytest.mark.django_db
+def test_a_test_event_has_one_of_the_types() -> None:
+    with pytest.raises(IntegrityError), transaction.atomic():
+        WebhookEventFactory.create(event_type="made.up", is_test=True, match=None)
+
+
+@pytest.mark.django_db
 def test_an_endpoints_events_go_with_it() -> None:
     event = WebhookEventFactory.create()
     kept = WebhookEventFactory.create()
@@ -282,6 +317,7 @@ def test_the_release_before_this_one_can_still_write_both_rows() -> None:
     assert (event.status, event.attempts) == (WebhookEventStatus.PENDING, 0)
     assert event.next_attempt_at is not None
     assert event.finished_at is None
+    assert event.is_test is False
 
 
 @pytest.mark.django_db

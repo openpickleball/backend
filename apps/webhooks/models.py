@@ -167,6 +167,10 @@ class WebhookEvent(models.Model):
     personal data: the row goes with the player's Account deletion, and
     with the daily sweep. It is not shown in the admin.
 
+    ``is_test`` marks a Webhook Test Event (#88, ADR 0138): made-up data a
+    partner asked for in a sandbox. It names no player and no match, and
+    every other event names one, so neither can pass as the other.
+
     ``next_attempt_at`` says when the event is due, and only a pending one
     has it. While a try runs it is the end of that try's lease. Every
     column that decides this has a database default, since the release
@@ -207,6 +211,7 @@ class WebhookEvent(models.Model):
     )
     # When it was delivered, failed, or expired.
     finished_at = models.DateTimeField(null=True, blank=True)
+    is_test = models.BooleanField(default=False, db_default=False, editable=False)
 
     class Meta:
         verbose_name = "webhook event"
@@ -225,10 +230,12 @@ class WebhookEvent(models.Model):
             ),
             models.CheckConstraint(
                 condition=Q(
+                    is_test=False,
                     event_type=WebhookEventType.RATING_UPDATED,
                     player__isnull=False,
                 )
                 | Q(
+                    is_test=False,
                     event_type__in=[
                         WebhookEventType.MATCH_CONFIRMED,
                         WebhookEventType.MATCH_UPDATED,
@@ -236,6 +243,12 @@ class WebhookEvent(models.Model):
                     ],
                     player__isnull=True,
                     match__isnull=False,
+                )
+                | Q(
+                    is_test=True,
+                    event_type__in=WebhookEventType.values,
+                    player__isnull=True,
+                    match__isnull=True,
                 ),
                 name="webhooks_event_type_fits_links",
             ),

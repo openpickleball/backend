@@ -4,7 +4,9 @@ Every event is one envelope: ``id``, ``type``, ``version``,
 ``created_at``, and ``data``, whose shape depends on ``type``.
 ``docs/partners/webhooks.md`` documents them for partners: change the two
 together. Adding a field keeps ``PAYLOAD_VERSION``; removing one,
-renaming one, or changing what one means needs a new version.
+renaming one, or changing what one means needs a new version. A Webhook
+Test Event (#88, ADR 0138) also has ``test``, always true. No other event
+has it.
 
 A body holds OPEN Codes, the stored rating values, and the partner's own
 ``external_id``, never a name, a platform player ID, a score, a reason, or
@@ -153,14 +155,19 @@ def event_payload(
     event_type: WebhookEventType,
     created_at: datetime,
     data: BaseModel,
+    *,
+    test: bool = False,
 ) -> dict[str, Any]:
-    """The whole body as plain JSON values, with the API's time format."""
-    body = {
+    """The whole body as plain JSON values, with the API's time format.
+    ``test`` adds ``"test": true``."""
+    body: dict[str, Any] = {
         "id": event_id,
         "type": event_type.value,
         "version": PAYLOAD_VERSION,
         "created_at": created_at,
         "data": data.model_dump(),
     }
+    if test:
+        body["test"] = True
     plain: dict[str, Any] = json.loads(json.dumps(body, cls=DjangoJSONEncoder))
     return plain

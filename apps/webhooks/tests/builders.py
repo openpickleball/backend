@@ -25,6 +25,7 @@ from apps.webhooks.models import (
     WebhookEventStatus,
     WebhookEventType,
 )
+from apps.webhooks.outbox import record_test_event
 from apps.webhooks.tests.factories import WebhookEndpointFactory, WebhookEventFactory
 
 # A marker: no event body and no log line may hold it.
@@ -170,3 +171,13 @@ def organizer_link(player: Player) -> OrganizerLink:
         organizer=organizer, application=application
     )
     return OrganizerLink(organizer, member, application, player)
+
+
+def sample_event(
+    endpoint: WebhookEndpoint | None = None,
+    event_type: WebhookEventType = WebhookEventType.MATCH_CONFIRMED,
+) -> WebhookEvent:
+    """A waiting Webhook Test Event (#88). Call it in a sandbox."""
+    return record_test_event(
+        endpoint or endpoint_for(approved_application()), event_type
+    )

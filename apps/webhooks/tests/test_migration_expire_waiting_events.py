@@ -40,8 +40,11 @@ def test_every_waiting_event_is_expired(executor: MigrationExecutor) -> None:
 
     executor.migrate(AFTER)
 
-    events = list(WebhookEvent.objects.order_by("pk"))
-    assert events == waiting
+    # As the table is after this migration: later columns do not exist yet.
+    state = executor.loader.project_state(AFTER)
+    old_model = state.apps.get_model("webhooks", "WebhookEvent")
+    events = list(old_model.objects.order_by("pk"))
+    assert [event.pk for event in events] == [event.pk for event in waiting]
     for event in events:
         assert event.status == WebhookEventStatus.EXPIRED
         assert event.next_attempt_at is None
