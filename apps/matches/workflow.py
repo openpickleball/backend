@@ -65,8 +65,8 @@ States and transitions:
   The void stands, or a new confirmed match that ``corrects`` the voided
   one is recorded: a copy, or a corrected result. No voided match ever
   changes.
-- ``expire_unconfirmed_matches``: with ``MATCH_CONFIRMATION_EXPIRY_DAYS``
-  set, voids pending matches older than that.
+- ``expire_unconfirmed_matches``: voids pending matches older than
+  ``MATCH_CONFIRMATION_EXPIRY_DAYS`` (30 by default).
 - ``expire_disputes_and_holds``: voids a disputed match whose first open
   dispute is older than ``MATCH_DISPUTE_EXPIRY_DAYS``, and the newer match
   of a possible duplicate flag open for longer than
@@ -2632,7 +2632,7 @@ def viewer_state(player: Player | int | None) -> Case:
 def expire_unconfirmed_matches(now: datetime | None = None) -> int:
     """Void pending matches older than ``MATCH_CONFIRMATION_EXPIRY_DAYS``.
 
-    Does nothing and returns 0 when the setting is None (the default).
+    The age counts from ``created_at``, when OPEN recorded the match.
     Each match is voided in its own transaction, with one ``match.expire``
     Audit Event and no actor, and sends ``release`` for each match it no
     longer holds. A match another transaction holds locked is skipped
@@ -2643,9 +2643,7 @@ def expire_unconfirmed_matches(now: datetime | None = None) -> int:
     limit (``SoftTimeLimitExceeded``) is not a failed match: it stops the
     run at once, keeping the matches already expired.
     """
-    days: int | None = settings.MATCH_CONFIRMATION_EXPIRY_DAYS
-    if days is None:
-        return 0
+    days: int = settings.MATCH_CONFIRMATION_EXPIRY_DAYS
     cutoff = (now or timezone.now()) - timedelta(days=days)
     candidates = list(
         Match.objects.filter(status=MatchStatus.PENDING, created_at__lt=cutoff)
