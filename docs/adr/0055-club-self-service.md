@@ -5,6 +5,7 @@
 - Amended by: [ADR 0057](0057-organizer-and-club-admin-security.md) (Club admin changes need a recent two-factor step, the other admins get security notices, and the last admin must have MFA)
 - Amended by: issue #157, 2026-11-29 (a Club that any player chose as their home club cannot be renamed by its admins either, and the 409 text never says which reason applies)
 - Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#556: a Club admin also grants a Partner Application, so it may name the Club on its matches with no Event; such a match holds the Club `FOR KEY SHARE` before its commit, so a name change waits for it)
+- Amended by: issue #643, 2026-12-15 (`GET /clubs` (`list_my_clubs`) lists the Clubs the signed-in Account is an admin of, each as `get_club` returns it, ordered by OPEN Code; it needs sign-in only, as ADR 0050's `list_my_organizers` does)
 
 This applies [ADR 0054](0054-organizer-self-service.md)'s invite rules to Clubs, and amends [ADR 0030](0030-api-throttling.md) (inviting a Club admin has its own day throttle), [ADR 0048](0048-account-deletion.md) (deletion also removes Club Invites; the new events keep an Account row), and [ADR 0051](0051-player-data-export.md) (Club Invites are left out of the export).
 
