@@ -1,8 +1,7 @@
 """The signed-in Account's own Clubs at GET /api/v1/clubs (#643).
 
-``list_my_clubs`` lists the Clubs where the Account holds a Club Role,
-each with what ``get_club`` returns, ordered by OPEN Code. Made-up data
-only.
+``list_my_clubs`` lists the Clubs the Account is an admin of, each with
+what ``get_club`` returns, ordered by OPEN Code. Made-up data only.
 """
 
 import json
@@ -75,11 +74,25 @@ def _club_out(club: Club) -> dict[str, str]:
     }
 
 
+def _clubs_out_of_code_order() -> list[Club]:
+    """At least three Clubs whose row order is not their OPEN Code order,
+    so a list that ignores the code order shows."""
+    clubs: list[Club] = []
+    for _ in range(50):
+        clubs.append(ClubFactory.create())
+        codes = [club.public_code for club in clubs]
+        if len(clubs) >= 3 and codes != sorted(codes):
+            return clubs
+    raise AssertionError("no Clubs out of code order after 50 tries")
+
+
 def test_lists_the_accounts_own_clubs_ordered_by_code() -> None:
     account = _account()
-    clubs = [ClubFactory.create(), ClubFactory.create()]
-    for club in reversed(clubs):
+    clubs = _clubs_out_of_code_order()
+    for club in clubs:
         _admin_of(club, account)
+    by_pk = [club.public_code for club in sorted(clubs, key=lambda c: c.pk)]
+    assert by_pk != sorted(by_pk)
 
     response = _send(account, "get", BASE)
 

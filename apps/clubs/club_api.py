@@ -4,9 +4,9 @@
 - ``POST /clubs`` (``create_club``): an Account whose login address is
   verified (403 otherwise) creates a Club and is its only admin; 409
   past the per-Account limit. No MFA is needed.
-- ``GET /clubs`` (``list_my_clubs``): the signed-in Account's own Clubs,
-  those where it holds a Club Role, each as ``get_club`` returns it,
-  ordered by OPEN Code. No MFA is needed; no other admin is listed.
+- ``GET /clubs`` (``list_my_clubs``): the Clubs the signed-in Account
+  is an admin of, each as ``get_club`` returns it, ordered by OPEN
+  Code. No MFA is needed; no other admin is listed.
 - ``GET /clubs/{code}`` (``get_club``): any signed-in Account reads a
   Club's public profile (OPEN Code, name, city, region).
 - The operations with a Club code in the path that change the Club or
