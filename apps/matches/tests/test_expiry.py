@@ -38,13 +38,16 @@ def _expire_events() -> list[AuditEvent]:
     return list(AuditEvent.objects.filter(action=AuditAction.MATCH_EXPIRE))
 
 
-def test_unset_does_nothing() -> None:
-    old = _match()
+def test_the_default_voids_pending_matches_after_30_days() -> None:
+    old = _match(age_days=31)
+    young = _match(age_days=29)
 
-    assert expire_unconfirmed_matches() == 0
+    assert expire_unconfirmed_matches() == 1
 
-    assert _status(old) == MatchStatus.PENDING
-    assert _expire_events() == []
+    assert _status(old) == MatchStatus.VOIDED
+    assert _status(young) == MatchStatus.PENDING
+    [event] = _expire_events()
+    assert event.target_object_id == str(old.pk)
 
 
 @override_settings(MATCH_CONFIRMATION_EXPIRY_DAYS=DAYS)
