@@ -28,7 +28,7 @@ A match should move ratings only once both teams agree on it, or once someone tr
 - A match counts when it is confirmed and no `possible_duplicate` flag links it to a match that is not voided (`Match.objects.counted()`). This applies ADR 0011's hold and refines it in one way: a voided match no longer holds the other one.
 - `match_confirmed` is sent once each time a match becomes confirmed, except a correction of a counting match, which sends `match_changed` with `change=edit` instead. `match_changed` is sent when a counting match is voided, corrected, disputed, or held, and when a held match counts again, with the earliest affected date. Both are sent synchronously inside the transaction, after the rows and the Audit Event, so a receiver can write an outbox row in that transaction and must enqueue other work with `transaction.on_commit`.
 - Every status change writes one Audit Event: `match.confirm`, `match.dispute`, `match.void`, `match.expire`, `match.edit`, or `dispute.outcome`. A refused or repeated action writes none.
-- With `MATCH_CONFIRMATION_EXPIRY_DAYS` set (1 to 36500), a daily task voids pending matches submitted (`created_at`) more than that many days ago. Unset, the task does nothing.
+- A daily task (03:00 UTC) voids pending matches submitted (`created_at`) more than `MATCH_CONFIRMATION_EXPIRY_DAYS` days ago, 30 by default (issue #646). A value from 1 to 36500 overrides the default. No value turns expiry off, the same as the dispute and hold periods (ADR 0034). Production leaves the variable unset.
 - Every status change takes the match's lineup advisory lock (the key `record_match()` uses) before its row lock, so whether flag-linked matches count is read and changed one transaction at a time.
 
 ## Consequences
@@ -45,6 +45,11 @@ A match should move ratings only once both teams agree on it, or once someone tr
 - An active superuser is a moderator.
 - Dispute text is not stored in the audit log, which cannot be erased. #31 decided that a dispute takes no text, so none is stored (ADR 0015).
 - `MatchFlag` rows are not guarded. #40 adds flag resolution, and must send `match_changed` when it releases a hold.
+- Pending matches expire after 30 days (issue #646). Before that, they never expired, so an old pending report could hold a real match out of ratings with no end (ADR 0034). 30 days matches the dispute period, gives the players a month to confirm, and keeps a forgotten report from lingering. Expiry counts from when OPEN recorded the match, not the date it was played.
+- Players get no reminder before a pending match expires. They are told when the match is recorded: an entry in the `match_confirmation_requested` email digest, an in-app notification, and a push notification. The match stays in their awaiting-confirmation list for the whole 30 days. A reminder would need a new notification kind and email. It can come later if the pilot shows that players miss pending matches.
+- An expired match is usually more than 30 days past the date it was played, so the players cannot send it again (ADR 0133).
+- A pending earlier match that holds another match as a possible duplicate (ADR 0034) now holds it for at most about 30 days: the expiry voids the pending match, which releases the hold.
+- The first daily run after the deploy voids, at once, every pending match recorded more than 30 days earlier. Each gets a `match.expire` Audit Event, and a match an application submitted also gets a `match.deleted` webhook event. There are no real players in production yet, so only made-up test matches are affected. Before the deploy, a maintainer can count them from `manage.py shell`: `Match.objects.filter(status="pending", created_at__lt=timezone.now() - timedelta(days=30)).count()`. A large backlog is safe: the task stops at its soft time limit, keeps the matches already expired, and the next run continues.
 
 ## Alternatives considered
 
