@@ -4,6 +4,9 @@
 - ``POST /clubs`` (``create_club``): an Account whose login address is
   verified (403 otherwise) creates a Club and is its only admin; 409
   past the per-Account limit. No MFA is needed.
+- ``GET /clubs`` (``list_my_clubs``): the Clubs the signed-in Account
+  is an admin of, each as ``get_club`` returns it, ordered by OPEN
+  Code. No MFA is needed; no other admin is listed.
 - ``GET /clubs/{code}`` (``get_club``): any signed-in Account reads a
   Club's public profile (OPEN Code, name, city, region).
 - The operations with a Club code in the path that change the Club or
@@ -39,7 +42,7 @@ from ninja.errors import HttpError
 
 from apps.clubs import club_self_service, self_service
 from apps.clubs.api import INVITE_SENT_MESSAGE, _mfa_admin
-from apps.clubs.models import Club
+from apps.clubs.models import Club, ClubRoleKind
 from apps.clubs.schemas import (
     ClubAdminOut,
     ClubCreateIn,
@@ -132,6 +135,34 @@ def create_club(request: HttpRequest, payload: ClubCreateIn) -> Status[ClubOut]:
     except DjangoValidationError as error:
         raise model_validation_error(error) from None
     return Status(201, _club_out(club.pk))
+
+
+@club_router.get(
+    "",
+    response={200: list[ClubOut]},
+    operation_id="list_my_clubs",
+)
+def list_my_clubs(request: HttpRequest) -> list[ClubOut]:
+    """The Clubs you are an admin of.
+
+    Each with what `get_club` returns: its OPEN Code, name, city, and
+    region. Ordered by OPEN Code. Empty when you are an admin of none.
+    No other admin is listed. No MFA is needed to read the list; every
+    admin action on a Club needs MFA. Being a Club admin gives no
+    authority to record matches.
+    """
+    account = request_account(request)
+    clubs = (
+        Club.objects.filter(roles__account=account, roles__role=ClubRoleKind.ADMIN)
+        .only("public_code", "name", "city", "region")
+        .order_by("public_code")
+    )
+    return [
+        ClubOut(
+            club=club.public_code, name=club.name, city=club.city, region=club.region
+        )
+        for club in clubs
+    ]
 
 
 @club_router.post(
