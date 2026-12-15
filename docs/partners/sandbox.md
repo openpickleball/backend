@@ -107,7 +107,7 @@ The sandbox sends webhook events, and it can send them to a receiver on your own
 
 ## Same behavior as production
 
-The sandbox runs the production code with the production defaults: the same throttles, token lifetime, error codes, and idempotency rules. Production's scheduled tasks run too, as long as the sandbox is on, and they can change matches, your own included. A match held as a possible duplicate of an earlier confirmed match is voided after 14 days, and a disputed match, such as the seeded one, after 30 days. A match that only waits for its players stays `pending`. About once a week they also recalculate the ratings, which can send you `rating.updated` events. Four things differ:
+The sandbox runs the production code with the production defaults: the same throttles, token lifetime, error codes, and idempotency rules. Production's scheduled tasks run too, as long as the sandbox is on, and they can change matches, your own included. A match held as a possible duplicate of an earlier confirmed match is voided after 14 days, and a disputed match, such as the seeded one, after 30 days. A match that only waits for its players, such as each match your application sends here during its trial, is voided by the first daily run (03:00 UTC) after 30 days from when OPEN recorded it, and you get `match.deleted`. About once a week they also recalculate the ratings, which can send you `rating.updated` events. Four things differ:
 
 - the data;
 - the approval: the sandbox application is approved with every scope and to submit matches directly, with no review;

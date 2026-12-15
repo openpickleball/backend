@@ -71,7 +71,7 @@ The maintainer's decisions on #394, and the details the implementation set:
 ### A trial for every new Organizer (#371)
 
 - While an Organizer is in its trial, a match recorded for one of its Events is created pending, not confirmed. It counts once at least one player on each team confirms it. The Organizer and its applications cannot confirm it alone, and an exact duplicate from them does not confirm it.
-- A moderator may release a trial Organizer's batch, or its matches since a date, with a reason and an Audit Event. The `moderates` rule applies: a moderator never releases a match they played in. This covers the time before launch, when few players will confirm.
+- A moderator may release a trial Organizer's batch, or its matches since a date, with a reason and an Audit Event. The `moderates` rule applies: a moderator never releases a match they played in. This covers the time before launch, when few players will confirm. Amended 2026-12-15 (#646): a pending match expires 30 days after it was recorded, so a release must come within that time (ADR 0013).
 - The trial ends when the Organizer has 25 matches confirmed by players or released and 30 days have passed since its current verification, with no open dispute and no open duplicate hold on its matches. Both numbers are settings. Unverifying and verifying again starts a new trial.
 - The trial applies to every new Organizer in the same way. It is not a penalty for something a flag found, so it needs no appeal, and it does not change ADR 0049's rule that a flag holds nothing.
 - A trial match's notice asks the players to confirm it, in place of the ADR 0041 notice that a match was recorded.
@@ -111,7 +111,7 @@ The maintainer's decisions on #394, and the details the implementation set:
 
 - A wrongly verified Organizer cannot move ratings with fake matches until players on both teams confirm them or a moderator releases them.
 - During the trial the Organizer cannot settle disputes or vouch on any of its Event matches, and it never can for its trial matches, since settling a dispute as confirmed is confirming alone. Its players vouch for a trial match's holds as for a self-reported match. A dispute on any of these matches ends by withdrawal or expiry, and a hold on one of its Event matches recorded before this verification ends by a void or the hold period.
-- A new Organizer's results count later than today, and before launch a moderator must release most of them by hand.
+- A new Organizer's results count later than today, and before launch a moderator must release most of them by hand, within 30 days of their recording, before they expire (ADR 0013, #646, amended 2026-12-15).
 - Moderators review structured evidence that a program has already checked, so reviews are faster and more alike.
 - A grassroots Organizer with no domain can still be verified. It waits longer in its trial.
 
