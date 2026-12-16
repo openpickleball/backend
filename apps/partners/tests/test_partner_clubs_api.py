@@ -14,7 +14,11 @@ from oauth2_provider.models import get_access_token_model, set_token_value
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
-from apps.clubs.tests.factories import ClubFactory, ClubOrganizerGrantFactory
+from apps.clubs.tests.factories import (
+    ClubFactory,
+    ClubOrganizerGrantFactory,
+    ClubRoleFactory,
+)
 from apps.matches.permissions import has_direct_authority
 from apps.matches.tests.factories import direct_application
 from apps.partners.models import ClubApplicationGrant, PartnerApplication
@@ -25,6 +29,7 @@ from apps.partners.tests.factories import (
     approved_application,
     linking_application,
 )
+from apps.players.tests.factories import PlayerFactory
 from config.api import api
 
 if TYPE_CHECKING:
@@ -81,6 +86,8 @@ def test_either_scope_lists_the_granting_clubs(scope: str) -> None:
     ClubApplicationGrantFactory.create(club=first)  # another application's grant
     ClubApplicationGrantFactory.create()  # a Club that granted another only
     ClubOrganizerGrantFactory.create(club=first)
+    admin = PlayerFactory.create(first_name="Zebulonadmin", last_name="Madeupson")
+    ClubRoleFactory.create(club=first, account=admin.account)
 
     response = _get(_token(application, scope))
 
@@ -98,6 +105,9 @@ def test_either_scope_lists_the_granting_clubs(scope: str) -> None:
     assert "Made-up City" not in text
     assert "Made-up Region" not in text
     assert application.client_id not in text
+    assert "Zebulonadmin" not in text
+    assert "Madeupson" not in text
+    assert admin.public_code not in text
 
 
 @pytest.mark.django_db
