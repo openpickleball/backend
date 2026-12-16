@@ -454,8 +454,9 @@ class MatchOut(Schema):
         description=(
             "The match's one state from your side, null when you did not "
             "play in it. When the match is in several states, the first of "
-            "these wins: voided, disputed, needs-you (pending and nobody on "
-            "your team has confirmed it, or held as a possible duplicate "
+            "these wins: voided, disputed, needs-you (pending, or a confirmed "
+            "self-reported match that counts only once each team has "
+            "confirmed it, and nobody on your team has confirmed it, or held as a possible duplicate "
             "and nobody on your team has vouched for it), on-hold (held, "
             "and your team or the app that sent it has vouched, or your "
             "team cannot vouch), waiting (pending, "
