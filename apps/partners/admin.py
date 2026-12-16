@@ -217,15 +217,14 @@ def _hold_undeleted_account(account_id: int) -> bool:
 
 
 def _hold_organizer(organizer_id: int) -> None:
-    """Hold the Organizer row ``FOR KEY SHARE``, the lock a save's own
-    foreign key check takes on it (#633).
+    """Hold the Organizer row ``FOR KEY SHARE`` (#633).
 
-    Taken before the application row, it waits for the ``FOR UPDATE``
-    that Account deletion, approval, member changes, verify, and
-    registration take on the Organizer before the application, so a save
-    never holds the application while it waits for the Organizer. It
-    conflicts only with ``FOR UPDATE``. Django has no share modes, so this
-    is raw SQL.
+    Taken after the owner Account and before the application row, it
+    waits for the ``FOR UPDATE`` that Account deletion, member changes,
+    verify, and unverify take on the Organizer, so a save never holds the
+    application while it waits for the Organizer. ``FOR KEY SHARE``
+    conflicts only with ``FOR UPDATE``. Django has no share modes, so
+    this is raw SQL.
     """
     table = connection.ops.quote_name(Organizer._meta.db_table)
     with connection.cursor() as cursor:
@@ -493,19 +492,24 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         value refuses nothing, and a stale value of a field that is still
         editable is saved as before.
         """
-        # The Organizer the save names first, as every path that locks an
-        # Organizer and an application does (#633): the save's foreign key
-        # check holds it FOR KEY SHARE anyway, and taken only then, after
-        # the application row, it deadlocks with an Account deletion that
-        # holds the Organizer and waits for the application.
+        # Account deletion's order (#633): the Account, then the
+        # Organizer, then the application. A save that held the
+        # application or the Organizer and then waited for an Account or
+        # Organizer that a deletion holds would deadlock with it (the
+        # deferred foreign key checks at commit take the same share locks
+        # when the owner or the Organizer changes). The named owner first,
+        # FOR KEY SHARE, kept for the check below: when it is the stored
+        # owner, its deletion only makes the save wait, and the check of
+        # the stored row then refuses it.
+        owner_kept = obj.user_id is None or _hold_undeleted_account(obj.user_id)
         if obj.organizer_id is not None:
             _hold_organizer(obj.organizer_id)
         # FOR NO KEY UPDATE: it waits for the FOR UPDATE that a review and
         # Account deletion take. The save's own UPDATE locks this row
         # anyway (FOR UPDATE when the unique client_id changes), after the
-        # Organizer held above. The stored owner is read after it, in its
-        # own query (never select_related: a join would return the owner
-        # as it was before the wait).
+        # rows held above. The stored owner is read after it, in its own
+        # query (never select_related: a join would return the owner as it
+        # was before the wait).
         stored = (
             PartnerApplication.objects.select_for_update(no_key=True, of=("self",))
             .filter(pk=obj.pk)
@@ -521,13 +525,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
                 and field.value_from_object(obj) != field.value_from_object(stored)
             ):
                 raise PermissionDenied
-        # The same lock the new owner's foreign key check takes at commit,
-        # after the application's, as there.
-        if (
-            obj.user_id is not None
-            and obj.user_id != stored.user_id
-            and not _hold_undeleted_account(obj.user_id)
-        ):
+        # A new owner held above that a deletion cleared or removed.
+        if obj.user_id != stored.user_id and not owner_kept:
             raise PermissionDenied
 
     def save_model(
