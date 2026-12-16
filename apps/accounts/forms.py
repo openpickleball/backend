@@ -73,7 +73,7 @@ _BIRTH_MONTH_MESSAGES = {
 ACCEPT_TERMS = "Accept the Terms of Service."
 ACCEPT_PRIVACY = "Accept the Privacy Policy."
 _GENDER_DIVISION_MESSAGES = {
-    "required": "Choose a gender division.",
+    "required": "Choose a gender.",
     "invalid_choice": "Choose one of the listed options.",
 }
 

@@ -197,7 +197,7 @@ _MISSING_DETAIL_MESSAGES = {
     "last_name": "Enter your last name.",
     "birth_year": "Enter your birth year.",
     "birth_month": "Enter your birth month.",
-    "gender_division": "Choose a gender division.",
+    "gender_division": "Choose a gender.",
 }
 # Control characters and lone surrogates. Postgres refuses a NUL in a
 # query parameter, which would be a 500.
