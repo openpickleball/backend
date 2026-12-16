@@ -51,6 +51,7 @@ from apps.accounts.models import User
 from apps.accounts.sessions import end_sessions_after_password_change
 from apps.accounts.validators import normalize_email_address
 from apps.audit.admin_access import AccessAuditAdminMixin
+from apps.audit.admin_audit import capture_on_save
 from config.admin_autocomplete import CHOICE_ERRORS
 
 # allauth registers an admin for EmailAddress, whose __str__ returns the
@@ -386,7 +387,9 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
         the staff member's own Account, the other sessions (#100). Only when
         the stored password hash really changed: Django also answers 302
         for conflicting form data, which saves nothing. A POST first locks the
-        stored Account and checks it may still be changed (#344)."""
+        stored Account and checks it may still be changed (#344). Its
+        ``admin.change`` compares with the Account as the save writes it,
+        under the row lock (#630)."""
         old_key = request.session.session_key
         # Django's own lookup: a malformed or unknown id is None here, and
         # Django's view then answers 404.
@@ -395,7 +398,12 @@ class UserAdmin(AccessAuditAdminMixin, BaseUserAdmin[User]):
         with transaction.atomic():
             if request.method == "POST" and stored is not None:
                 self._refuse_change_to_stored(request, stored.pk)
-            response: HttpResponse = super().user_change_password(request, id, form_url)
+                with capture_on_save(request, self.model, stored.pk):
+                    response: HttpResponse = super().user_change_password(
+                        request, id, form_url
+                    )
+            else:
+                response = super().user_change_password(request, id, form_url)
             if request.method == "POST" and response.status_code == 302:
                 account = self.get_object(request, unquote(id))
                 if account is not None and account.password != before:

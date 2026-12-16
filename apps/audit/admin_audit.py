@@ -20,12 +20,26 @@ values (``before`` or ``after`` is None, or ``after`` holds only
 password hash, a secret, or a token never reaches an event; a changed
 field of that kind shows only by name.
 
-What a change compares is read from the database: the stored row when
-the admin loads it for a POST (``get_object``: the change form, the
-Account's set-password view) or before ``save_model`` (the list_editable
-changelist), and again when Django logs the change, after the form and
-its many-to-many fields are saved. Fields Django sets on every save
-(``auto_now``) are not compared.
+What a change compares is read from the database: the stored row as the
+save writes it, and again when Django logs the change, after the form
+and its many-to-many fields are saved (#630). ``save_model`` (the change
+form and the list_editable changelist) and the Account's set-password
+view run their save inside ``capture_on_save``, and the ``pre_save``
+receiver ``_capture_before_write``, on the first ``pre_save`` of exactly
+that object (same concrete model and primary key), locks its row with
+``SELECT ... FOR NO KEY UPDATE`` and reads the before state, its
+many-to-many fields included. That is the row and the mode the save's
+own UPDATE takes next, after any lock the admin's ``save_model`` or the
+model's ``save()`` took first, so the lock order of every admin save
+stays as it was (the Partner Application admin's owner Account,
+Organizer, then application, #633). A change another person committed
+after the page was read is then not listed, unless the save changed it
+(a full save writes a stale value back over it). The row lock does not
+cover many-to-many rows: a change to them outside the admin that does
+not save the row is not serialized with the save. A save that never
+sends ``pre_save`` for the object compares with the row read when the
+admin loaded it for the POST (``get_object``). Fields Django sets on
+every save (``auto_now``) are not compared.
 
 Custom actions record one ``admin.action`` per selected object
 (``after={"action": name}``), before the action runs and in one
@@ -51,13 +65,17 @@ actor, as ``apps.audit.access`` does: an event naming a deleted Account
 fails the delete at commit.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.db import models, transaction
 from django.db.models import QuerySet
+from django.db.models.signals import pre_save
 from django.forms import ModelForm
 from django.http import HttpRequest, HttpResponseBase
 
@@ -123,6 +141,78 @@ def _stored(model: type[models.Model], pk: Any) -> models.Model | None:
     return stored
 
 
+type _Captured = dict[tuple[str, str], tuple[dict[str, Any], Any]]
+
+
+def _captures(request: HttpRequest) -> _Captured:
+    captured: _Captured = getattr(request, _BEFORE_ATTRIBUTE, {})
+    setattr(request, _BEFORE_ATTRIBUTE, captured)
+    return captured
+
+
+@dataclass
+class _SaveTarget:
+    """The object an admin save is about to write."""
+
+    request: HttpRequest
+    model: type[models.Model]
+    pk: str
+    read: bool = False
+
+
+_save_target: ContextVar[_SaveTarget | None] = ContextVar(
+    "open_admin_audit_save_target", default=None
+)
+
+
+@contextmanager
+def capture_on_save(
+    request: HttpRequest, model: type[models.Model], pk: Any
+) -> Iterator[None]:
+    """Read the before state of the ``model`` row ``pk`` under its row
+    lock as the block saves it (see module)."""
+    token = _save_target.set(_SaveTarget(request, model, str(pk)))
+    try:
+        yield
+    finally:
+        _save_target.reset(token)
+
+
+def _capture_before_write(
+    sender: type[models.Model], instance: models.Model, **kwargs: Any
+) -> None:
+    target = _save_target.get()
+    if (
+        target is None
+        or target.read
+        or instance._meta.concrete_model is not target.model._meta.concrete_model
+        or str(instance.pk) != target.pk
+    ):
+        return
+    # Only the first: a save() that writes its row twice compares with
+    # the row as it was before the first write.
+    target.read = True
+    using = kwargs.get("using") or transaction.DEFAULT_DB_ALIAS
+    queryset = target.model._base_manager.using(using).filter(pk=instance.pk)
+    if transaction.get_connection(using).in_atomic_block:
+        # The lock the save's own UPDATE takes next: no change can commit
+        # between this read and the write.
+        queryset = queryset.select_for_update(no_key=True)
+    stored = queryset.first()
+    captured = _captures(target.request)
+    key = (_label(target.model), target.pk)
+    if stored is None:
+        # Not stored (any more): every compared field counts.
+        captured.pop(key, None)
+        return
+    captured[key] = (_state(stored), _values(stored))
+
+
+pre_save.connect(
+    _capture_before_write, dispatch_uid="apps.audit.admin_audit.capture_before_write"
+)
+
+
 def _actor(request: HttpRequest) -> "Actor":
     return getattr(request.user, "_wrapped", request.user)
 
@@ -142,9 +232,9 @@ class AdminAuditMixin(admin.ModelAdmin[Any]):
     # Captures
 
     def _capture(self, request: HttpRequest, pk: Any) -> None:
-        captured: dict[tuple[str, str], tuple[dict[str, Any], Any]] = getattr(
-            request, _BEFORE_ATTRIBUTE, {}
-        )
+        """The fallback before state, read without a lock: replaced by the
+        one ``_capture_before_write`` reads as the save writes the row."""
+        captured = _captures(request)
         key = (_label(self.model), str(pk))
         if key in captured:
             return
@@ -152,15 +242,11 @@ class AdminAuditMixin(admin.ModelAdmin[Any]):
         if stored is None:
             return
         captured[key] = (_state(stored), _values(stored))
-        setattr(request, _BEFORE_ATTRIBUTE, captured)
 
     def _captured(
         self, request: HttpRequest, obj: models.Model
     ) -> tuple[dict[str, Any], Any] | None:
-        captured: dict[tuple[str, str], tuple[dict[str, Any], Any]] = getattr(
-            request, _BEFORE_ATTRIBUTE, {}
-        )
-        return captured.pop((_label(type(obj)), str(obj.pk)), None)
+        return _captures(request).pop((_label(type(obj)), str(obj.pk)), None)
 
     def _model_events(self) -> bool:
         """False for an admin whose service records its own events."""
@@ -178,7 +264,12 @@ class AdminAuditMixin(admin.ModelAdmin[Any]):
         self, request: HttpRequest, obj: Any, form: ModelForm[Any], change: bool
     ) -> None:
         if change and obj.pk is not None and self._model_events():
+            # The list_editable changelist loads no object through
+            # get_object: its fallback is read here.
             self._capture(request, obj.pk)
+            with capture_on_save(request, self.model, obj.pk):
+                super().save_model(request, obj, form, change)
+            return
         super().save_model(request, obj, form, change)
 
     # Adds and changes
