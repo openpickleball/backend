@@ -53,6 +53,7 @@ from django.utils.html import format_html
 from django.utils.http import urlencode
 from django.utils.safestring import SafeString
 from oauth2_provider.admin import ApplicationAdmin
+from oauth2_provider.forms import ApplicationForm
 
 from apps.accounts.deletion import is_deleted_email
 from apps.accounts.locks import hold_active_account
@@ -163,6 +164,30 @@ class PartnerApplicationActionForm(ReasonActionForm):
             ]
         ),
     )
+
+
+# The add form's refusal of an owner a deletion cleared (#633).
+DELETED_OWNER_MESSAGE = "This Account was deleted. Choose another owner."
+
+
+class PartnerApplicationForm(ApplicationForm):
+    """django-oauth-toolkit's admin form (the client secret help and the
+    HS256 warning), refusing on the add form an owner Account that a
+    deletion cleared (#633): its new application would hold registration
+    data that no deletion clears. An Account that staff only deactivated
+    is accepted, as on the change form, where ``_refuse_stale_save``
+    checks a new owner."""
+
+    def clean_user(self) -> Any:
+        owner = self.cleaned_data.get("user")
+        if (
+            self.instance.pk is None
+            and owner is not None
+            and not owner.is_active
+            and is_deleted_email(owner.email)
+        ):
+            raise forms.ValidationError(DELETED_OWNER_MESSAGE, code="deleted")
+        return owner
 
 
 def _owner_deleted(application: PartnerApplication) -> bool:
@@ -320,6 +345,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "withdraw_direct_selected",
     )
     action_form = PartnerApplicationActionForm
+    form = PartnerApplicationForm
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[PartnerApplication]:
         """Each application with its open app review (#560) and whether that
@@ -512,10 +538,16 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         change: bool,
     ) -> None:
         """Save a change only when the stored row still allows it
-        (``_refuse_stale_save``). Django's change view runs this
-        in its transaction, so the lock lasts until the change commits."""
+        (``_refuse_stale_save``), and an addition only when its owner
+        Account was not deleted (#633): the form checked the owner before
+        a deletion in flight could commit, so the Account is held here,
+        before the insert, and a deleted one answers 403, writing
+        nothing. Django's add and change views run this in their
+        transaction, so the locks last until the save commits."""
         if change:
             self._refuse_stale_save(request, obj)
+        elif obj.user_id is not None and not _hold_undeleted_account(obj.user_id):
+            raise PermissionDenied
         super().save_model(request, obj, form, change)
 
     def has_review_permission(self, request: HttpRequest) -> bool:
