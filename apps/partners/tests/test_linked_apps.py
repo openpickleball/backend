@@ -223,6 +223,33 @@ def test_a_consent_alone_lists_the_app_with_its_scopes(
     assert item.last_used_at is None
 
 
+def test_a_consent_wider_than_its_live_token_shows_the_consents_scopes(
+    application: PartnerApplication, account: "_User"
+) -> None:
+    _consent(account, application, "profile:read ratings:read")
+    _token_row(application, account, scope="profile:read")
+
+    [item] = linked_apps.linked_apps(account)
+
+    assert item.scopes == ["profile:read", "ratings:read"]
+
+
+def test_an_ended_tokens_scope_is_not_shown_beside_a_consent(
+    application: PartnerApplication, account: "_User"
+) -> None:
+    _consent(account, application, "profile:read")
+    _token_row(
+        application,
+        account,
+        scope="profile:read ratings:read",
+        expires_in=timedelta(hours=-1),
+    )
+
+    [item] = linked_apps.linked_apps(account)
+
+    assert item.scopes == ["profile:read"]
+
+
 def test_a_live_token_alone_lists_the_app_with_the_tokens_scopes(
     application: PartnerApplication, account: "_User"
 ) -> None:
