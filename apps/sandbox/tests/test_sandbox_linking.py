@@ -227,6 +227,22 @@ def test_a_seeded_player_links_end_to_end(seeded: str, platform_player_id: str) 
         assert linked.status_code == 201, linked.content
 
 
+def test_the_token_endpoint_refuses_the_code_outside_a_sandbox(seeded: str) -> None:
+    with override_settings(**SANDBOX):
+        client, signed_in = _signed_in("sandbox-player-3@sandbox.invalid")
+        assert signed_in.status_code == 200, signed_in.content
+        verifier, challenge = _pkce()
+        approved = _consent(client, "approve", _authorize(client, challenge))
+        assert approved.status_code == 200, approved.content
+        code = _query(approved.json()["redirect_to"])["code"][0]
+
+    with override_settings(OPEN_SANDBOX=False, DEBUG=True):
+        refused = _exchange(code, verifier)
+
+    assert refused.status_code == 400, refused.content
+    assert "access_token" not in refused.json()
+
+
 def test_a_wrong_password_is_refused(seeded: str) -> None:
     with override_settings(**SANDBOX):
         _, response = _signed_in(

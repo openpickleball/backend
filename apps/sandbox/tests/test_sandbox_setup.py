@@ -142,7 +142,11 @@ def test_every_player_has_a_confirmed_link(seeded: str) -> None:
     )
     assert all(link.confirmed_at is not None for link in links)
     assert all(link.player.account.email.endswith("@sandbox.invalid") for link in links)
-    assert all(not link.player.account.has_usable_password() for link in links)
+    # Each player signs in with the published password (#597).
+    assert all(
+        link.player.account.check_password(seed.SANDBOX_PLAYER_PASSWORD)
+        for link in links
+    )
 
 
 def test_the_players_are_the_fixed_made_up_set(seeded: str) -> None:

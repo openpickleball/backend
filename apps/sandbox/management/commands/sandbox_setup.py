@@ -3,8 +3,8 @@
 It runs only in a sandbox deployment (``OPEN_SANDBOX`` and DEBUG on) and
 refuses anywhere else, writing nothing. It seeds the fixed, made-up data
 set in ``apps.sandbox.seed`` once; on a seeded database it writes nothing
-and prints the same summary. The client secret it prints is a published,
-sandbox-only value, not a secret.
+and prints the same summary. The client secret and the player password
+it prints are published, sandbox-only values, not secrets.
 """
 
 from typing import Any
@@ -40,16 +40,22 @@ class Command(BaseCommand):
         write(f"client_id:      {summary.client_id}")
         write(f"client_secret:  {seed.SANDBOX_CLIENT_SECRET}")
         write(f"Scopes:         {' '.join(summary.scopes)}")
+        write(f"Authorize URL:  {seed.SANDBOX_APP_URL}/oauth/authorize/")
+        write(f"Redirect URI:   {summary.redirect_uri}")
+        write(f"Linking scopes: {' '.join(summary.linking_scopes)}")
+        write(f"Player password: {seed.SANDBOX_PLAYER_PASSWORD}")
         write(f"Organizer code: {summary.organizer_code}")
         write(f"Club code:      {summary.club_code}")
         write(f"Event code:     {summary.event_code}")
         write(f"Seeded matches: {summary.matches}")
-        write("Players (platform player ID, OPEN Code, made-up name):")
+        write("Players (platform player ID, OPEN Code, sign-in email, made-up name):")
         width = max(len(player.platform_player_id) for player in summary.players)
+        email_width = max(len(player.email) for player in summary.players)
         for player in summary.players:
             note = _NOTES[player.kind]
             line = (
                 f"  {player.platform_player_id.ljust(width)} "
-                f"{player.player_code}  {player.name}"
+                f"{player.player_code}  {player.email.ljust(email_width)}  "
+                f"{player.name}"
             )
             write(f"{line}  {note}".rstrip())
