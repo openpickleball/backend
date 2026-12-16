@@ -46,14 +46,14 @@ SET_ONCE_MESSAGES = {
     "display_name": "Your display name can't be changed.",
     "birth_year": "Your birth year and month can't be changed.",
     "birth_month": "Your birth year and month can't be changed.",
-    "gender_division": "Your gender division can't be changed.",
+    "gender_division": "Your gender can't be changed.",
 }
 SET_ONCE_FIELDS: tuple[str, ...] = tuple(SET_ONCE_MESSAGES)
 SET_ONCE_CODE = "set_once"
 # Messages never include the submitted value (CLAUDE.md, API). Django's
 # defaults for these keys do.
 _CHOICE_MESSAGES = {"invalid_choice": "Choose one of the listed options."}
-_GENDER_DIVISION_REQUIRED = "Choose a gender division."
+_GENDER_DIVISION_REQUIRED = "Choose a gender."
 _GENDER_DIVISION_MESSAGES = {
     **_CHOICE_MESSAGES,
     "blank": _GENDER_DIVISION_REQUIRED,

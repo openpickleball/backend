@@ -53,8 +53,8 @@ def test_the_linking_scopes_are_the_three_player_reads() -> None:
 
 def test_the_consent_text_for_eligibility_names_what_is_shared_and_why() -> None:
     assert CONSENT_DESCRIPTIONS[Scope.ELIGIBILITY_READ] == (
-        "See your OPEN player ID, age, and gender division, to check which "
-        "events you can enter, whatever your OPEN privacy settings say."
+        "See your OPEN player ID, age, and gender, to check which events "
+        "you can enter, whatever your OPEN privacy settings say."
     )
 
 
@@ -63,6 +63,7 @@ def test_no_other_consent_text_mentions_age_or_division() -> None:
         if scope != Scope.ELIGIBILITY_READ:
             assert " age" not in description
             assert "division" not in description
+            assert "gender" not in description
 
 
 def test_no_write_or_webhook_scope_is_a_linking_scope() -> None:

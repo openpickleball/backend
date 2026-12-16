@@ -84,8 +84,8 @@ CONSENT_DESCRIPTIONS: Mapping[Scope, str] = MappingProxyType(
         ),
         Scope.RATINGS_READ: "See OPEN ratings, yours included, as any partner can.",
         Scope.ELIGIBILITY_READ: (
-            "See your OPEN player ID, age, and gender division, to check which "
-            "events you can enter, whatever your OPEN privacy settings say."
+            "See your OPEN player ID, age, and gender, to check which events "
+            "you can enter, whatever your OPEN privacy settings say."
         ),
     }
 )

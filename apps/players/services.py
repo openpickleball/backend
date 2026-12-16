@@ -234,7 +234,7 @@ CITY_REGION_FROM_18_MESSAGE = (
 )
 RANKINGS_FROM_18_MESSAGE = "You can appear in rankings only from age 18."
 GENDER_DIVISION_FROM_18_MESSAGE = (
-    "Your gender division can be shown to other players only from age 18."
+    "Your gender can be shown to other players only from age 18."
 )
 PICTURE_FROM_18_MESSAGE = (
     "Your profile picture can be shown to other players only from age 18."

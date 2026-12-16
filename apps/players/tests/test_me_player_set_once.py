@@ -43,7 +43,7 @@ pytestmark = [
 CLIENTS = [APP, BROWSER]
 ME_PLAYER = "/api/v1/me/player"
 BIRTH_MESSAGE = "Your birth year and month can't be changed."
-DIVISION_MESSAGE = "Your gender division can't be changed."
+DIVISION_MESSAGE = "Your gender can't be changed."
 MESSAGES = {
     "birth_year": BIRTH_MESSAGE,
     "birth_month": BIRTH_MESSAGE,
