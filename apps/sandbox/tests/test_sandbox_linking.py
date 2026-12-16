@@ -208,9 +208,43 @@ def test_the_output_names_how_to_log_in_with_open(seeded: str) -> None:
     assert "Authorize URL:  http://localhost:5173/oauth/authorize/" in lines
     assert "Redirect URI:   https://localhost:8443/callback" in lines
     assert f"Linking scopes: {' '.join(LINKING_SCOPES)}" in lines
-    assert f"Player password: {seed.SANDBOX_PLAYER_PASSWORD}" in lines
+    assert f"Player pass:    {seed.SANDBOX_PLAYER_PASSWORD}" in lines
     for spec in seed.SANDBOX_PLAYERS:
         line = next(line for line in lines if spec.platform_player_id + " " in line)
         assert spec.email in line
     assert "pbkdf2" not in seeded
     assert "argon2" not in seeded
+
+
+def test_an_older_sandbox_says_log_in_with_open_is_not_set_up(seeded: str) -> None:
+    """A sandbox seeded by an image before #597: no redirect URI, no
+    linking approval, and players with unusable passwords."""
+    PartnerApplication.objects.filter(client_id=seed.SANDBOX_CLIENT_ID).update(
+        redirect_uris="", linking_approved_at=None, linking_approved_by=None
+    )
+    for spec in seed.SANDBOX_PLAYERS:
+        account = get_user_model().objects.get_by_natural_key(spec.email)
+        account.set_unusable_password()
+        account.save(update_fields=["password"])
+
+    with override_settings(**SANDBOX):
+        out = StringIO()
+        call_command("sandbox_setup", stdout=out)
+    again = out.getvalue()
+
+    assert (
+        "Log in with OPEN: not set up in this sandbox. Reset it with a newer "
+        'image (docs/partners/sandbox.md, "Reset").'
+    ) in again.splitlines()
+    for label in ("Authorize URL", "Redirect URI", "Linking scopes", "Player pass"):
+        assert label not in again
+    assert seed.SANDBOX_PLAYER_PASSWORD not in again
+    assert "@sandbox.invalid" not in again
+    assert "sign-in email" not in again
+    # The other lines still print, each player with an OPEN Code.
+    assert "client_secret:" in again
+    for spec in seed.SANDBOX_PLAYERS:
+        line = next(
+            line for line in again.splitlines() if f"{spec.platform_player_id} " in line
+        )
+        assert f"{spec.first_name} {spec.last_name}" in line
