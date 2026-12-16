@@ -8799,6 +8799,25 @@
         "title": "ScoringType",
         "type": "string"
       },
+      "ServiceStatusOut": {
+        "description": "Whether one OPEN service is keeping up. For the public status page.",
+        "properties": {
+          "status": {
+            "description": "delayed when the service's work has waited longer than its threshold; ok otherwise, including when nothing is waiting.",
+            "enum": [
+              "ok",
+              "delayed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ServiceStatusOut",
+        "type": "object"
+      },
       "SignupDetailsOut": {
         "description": "The details given at signup that wait for the player to confirm or\nreplace them (#476, ADR 0094). An empty ``POST /api/v1/me/player``\nconfirms them; a body with profile fields replaces them.",
         "properties": {
@@ -24939,6 +24958,48 @@
         "summary": "List Rankings",
         "tags": [
           "rankings"
+        ]
+      }
+    },
+    "/api/v1/status/email": {
+      "get": {
+        "description": "Whether OPEN is sending its emails.\n\nPublic, for the status page. ``delayed`` means an email OPEN queued\n(a sign-up code, a password reset, a match notice) has waited longer\nthan the threshold to be sent. Nothing waiting is ``ok``.",
+        "operationId": "status_email",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceStatusOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Status Email",
+        "tags": [
+          "status"
         ]
       }
     },

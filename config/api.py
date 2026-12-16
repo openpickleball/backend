@@ -26,7 +26,9 @@ reading a Club, its profile, admins, invites, and Club Organizer Grants,
 and the Club's application grants
 (`apps.partners.club_api.club_router`, #556). The
 public rating status (`apps.ratings.api.status_router`, #140) is at
-/api/v1/status/ratings, with no sign-in. Player rankings
+/api/v1/status/ratings, and the public email and webhook status
+(`config.status.status_router`, #605) at /api/v1/status/email and
+/api/v1/status/webhooks, all with no sign-in. Player rankings
 (`apps.ratings.api.rankings_router`, #259) are at /api/v1/rankings.
 A Partner Application's match submission and reads of its own
 submissions (`apps.matches.api.partner_router`, #32) are at
@@ -218,6 +220,7 @@ from config.conflicts import (
     conflict_description,
 )
 from config.health import router as health_router
+from config.status import status_router as service_status_router
 
 _SCHEMA_REF = "#/components/schemas/{model}"
 
@@ -718,6 +721,7 @@ api = OpenNinjaAPI(
 
 api.add_router("health/", health_router)
 api.add_router("status/", ratings_status_router)
+api.add_router("status/", service_status_router)
 api.add_router("accounts/", accounts_router)
 api.add_router("matches/", matches_router)
 api.add_router("players/", players_router)
