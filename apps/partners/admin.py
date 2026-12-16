@@ -216,8 +216,10 @@ def _hold_undeleted_account(account_id: int) -> bool:
     return email is not None and not is_deleted_email(email)
 
 
-def _hold_organizer(organizer_id: int) -> None:
-    """Hold the Organizer row ``FOR KEY SHARE`` (#633).
+def _hold_organizer(organizer_id: int) -> bool:
+    """Hold the Organizer row ``FOR KEY SHARE`` and return whether it
+    still exists (#633): one with no application can be deleted after the
+    form checked it.
 
     Taken after the owner Account and before the application row, it
     waits for the ``FOR UPDATE`` that Account deletion, member changes,
@@ -231,6 +233,7 @@ def _hold_organizer(organizer_id: int) -> None:
         cursor.execute(
             f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE", [organizer_id]
         )
+        return cursor.fetchone() is not None
 
 
 def _scope_set(request: HttpRequest) -> str | None:
@@ -477,7 +480,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         overwritten, by an edit or by the old value the form still holds.
         Refused with 403, writing nothing:
 
-        - the application no longer exists;
+        - the application no longer exists, or the Organizer it names was
+          deleted;
         - a field that ``get_readonly_fields`` names for the stored row,
           and that a full save writes, would get another value. That is
           the fields a review relied on, the registration data once given
@@ -502,8 +506,10 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         # owner, its deletion only makes the save wait, and the check of
         # the stored row then refuses it.
         owner_kept = obj.user_id is None or _hold_undeleted_account(obj.user_id)
-        if obj.organizer_id is not None:
-            _hold_organizer(obj.organizer_id)
+        # An Organizer deleted since the form checked it would fail the
+        # foreign key check at commit.
+        if obj.organizer_id is not None and not _hold_organizer(obj.organizer_id):
+            raise PermissionDenied
         # FOR NO KEY UPDATE: it waits for the FOR UPDATE that a review and
         # Account deletion take. The save's own UPDATE locks this row
         # anyway (FOR UPDATE when the unique client_id changes), after the
