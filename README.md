@@ -117,6 +117,8 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `API_PARTNER_THROTTLE_PER_MINUTE` | Partner API requests per Partner Application per minute, across all of its tokens (#119). Default 120. | no | no | `120` | default |
 | `API_PARTNER_THROTTLE_PER_DAY` | Partner API requests per Partner Application per day, across all of its tokens. Default 10000. | no | no | `10000` | default |
 | `OPEN_RATING_DELAY_THRESHOLD_SECONDS` | How long the oldest change not yet in ratings may wait before the public rating status reports `delayed` (ADR 0069), 60 to 86400. Default 3600. | no | no | `3600` | default |
+| `OPEN_EMAIL_DELAY_THRESHOLD_SECONDS` | How long the oldest queued email may wait before the public email status reports `delayed` (ADR 0112), 1200 to 86400. Default 1800. | no | no | `1800` | default |
+| `OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS` | How long a due webhook event may wait, with no try at its endpoint, before the public webhook status reports `delayed` (ADR 0112), 2400 to 86400. Default 3600. | no | no | `3600` | default |
 | `API_ORGANIZER_REPORT_THROTTLE_PER_DAY` | Organizer Reports per Account per day (ADR 0037). Default 5. | no | no | `5` | default |
 | `API_DATA_EXPORT_THROTTLE_PER_DAY` | Data export requests per Account per day (ADR 0051). Default 3. | no | no | `3` | default |
 | `API_PROFILE_PICTURE_THROTTLE_PER_DAY` | Profile picture uploads per Account per day (ADR 0107). Default 10. | no | no | `10` | default |
