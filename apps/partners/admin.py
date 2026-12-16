@@ -36,6 +36,7 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
+from django.db import connection
 from django.db.models import (
     BooleanField,
     Case,
@@ -58,7 +59,7 @@ from apps.accounts.locks import hold_active_account
 from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.admin_actions import ReasonActionForm, action_reason, reason_problem
 from apps.audit.admin_audit import audited_by_service
-from apps.clubs.models import OrganizerMember
+from apps.clubs.models import Organizer, OrganizerMember
 from apps.partners.approval import (
     DIRECT_FIRST_STALE,
     ApprovalOutcome,
@@ -188,6 +189,24 @@ def _hold_undeleted_account(account_id: int) -> bool:
         .first()
     )
     return email is not None and not is_deleted_email(email)
+
+
+def _hold_organizer(organizer_id: int) -> None:
+    """Hold the Organizer row ``FOR KEY SHARE``, the lock a save's own
+    foreign key check takes on it (#633).
+
+    Taken before the application row, it waits for the ``FOR UPDATE``
+    that Account deletion, approval, member changes, verify, and
+    registration take on the Organizer before the application, so a save
+    never holds the application while it waits for the Organizer. It
+    conflicts only with ``FOR UPDATE``. Django has no share modes, so this
+    is raw SQL.
+    """
+    table = connection.ops.quote_name(Organizer._meta.db_table)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE", [organizer_id]
+        )
 
 
 def _scope_set(request: HttpRequest) -> str | None:
@@ -448,12 +467,19 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         value refuses nothing, and a stale value of a field that is still
         editable is saved as before.
         """
+        # The Organizer the save names first, as every path that locks an
+        # Organizer and an application does (#633): the save's foreign key
+        # check holds it FOR KEY SHARE anyway, and taken only then, after
+        # the application row, it deadlocks with an Account deletion that
+        # holds the Organizer and waits for the application.
+        if obj.organizer_id is not None:
+            _hold_organizer(obj.organizer_id)
         # FOR NO KEY UPDATE: it waits for the FOR UPDATE that a review and
         # Account deletion take. The save's own UPDATE locks this row
-        # anyway (FOR UPDATE when the unique client_id changes), so taking
-        # it first adds no lock order. The stored owner is read after it,
-        # in its own query (never select_related: a join would return the
-        # owner as it was before the wait).
+        # anyway (FOR UPDATE when the unique client_id changes), after the
+        # Organizer held above. The stored owner is read after it, in its
+        # own query (never select_related: a join would return the owner
+        # as it was before the wait).
         stored = (
             PartnerApplication.objects.select_for_update(no_key=True, of=("self",))
             .filter(pk=obj.pk)
