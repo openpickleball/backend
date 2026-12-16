@@ -18,6 +18,10 @@ _NOTES = {
     seed.PlayerKind.SHARED: "",
     seed.PlayerKind.AGED_13_TO_17: "(aged 13 to 17: shared like an adult)",
 }
+# A seeded player who deleted their Account has no link and no OPEN Code
+# until the sandbox is reset.
+_DELETED = "(Account deleted: reset to restore)"
+_NO_CODE = "-"
 
 
 class Command(BaseCommand):
@@ -51,11 +55,17 @@ class Command(BaseCommand):
         write("Players (platform player ID, OPEN Code, sign-in email, made-up name):")
         width = max(len(player.platform_player_id) for player in summary.players)
         email_width = max(len(player.email) for player in summary.players)
+        code_width = max(
+            len(player.player_code or _NO_CODE) for player in summary.players
+        )
         for player in summary.players:
-            note = _NOTES[player.kind]
+            if player.player_code is None:
+                code, note = _NO_CODE, _DELETED
+            else:
+                code, note = player.player_code, _NOTES[player.kind]
             line = (
                 f"  {player.platform_player_id.ljust(width)} "
-                f"{player.player_code}  {player.email.ljust(email_width)}  "
+                f"{code.ljust(code_width)}  {player.email.ljust(email_width)}  "
                 f"{player.name}"
             )
             write(f"{line}  {note}".rstrip())

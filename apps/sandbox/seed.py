@@ -198,10 +198,12 @@ SANDBOX_MATCHES: tuple[MatchSpec, ...] = (
 
 @dataclass(frozen=True)
 class SeededPlayer:
-    """A seeded Player as the command prints it."""
+    """A seeded Player as the command prints it. ``player_code`` is None
+    when the player deleted their Account, which deleted their seeded
+    link: only a reset brings them back."""
 
     platform_player_id: str
-    player_code: str
+    player_code: str | None
     name: str
     kind: PlayerKind
     email: str
@@ -450,7 +452,11 @@ def _summary(*, created: bool) -> SandboxSummary:
         players=tuple(
             SeededPlayer(
                 platform_player_id=spec.platform_player_id,
-                player_code=links[spec.platform_player_id].public_code,
+                player_code=(
+                    links[spec.platform_player_id].public_code
+                    if spec.platform_player_id in links
+                    else None
+                ),
                 name=f"{spec.first_name} {spec.last_name}",
                 kind=spec.kind,
                 email=spec.email,
