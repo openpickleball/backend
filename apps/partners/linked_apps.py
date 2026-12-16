@@ -11,8 +11,8 @@ Account and never count.
 
 - ``linked_apps`` lists them for one Account, oldest first: the
   ``client_id``, the name, the owning Organizer (or none, a platform),
-  the scopes (the consent's, else the union of the live tokens' and the
-  unexpired codes'), when it was linked (the consent's
+  the scopes (the union of the consent's and those of the live tokens
+  and the unexpired codes, #611), when it was linked (the consent's
   ``first_granted_at``; without a consent, the player's own link's
   ``created_at``; without either, the earliest ``created`` of every
   access token, refresh token, revoked ones included, and code the
@@ -210,11 +210,12 @@ def linked_apps(account: "_User") -> list[LinkedApp]:
         "organizer"
     ):
         pk = application.pk
+        # The union: a code from a consent page made before the current
+        # linking approval records no consent (ADR 0116), so a later,
+        # narrower consent must not hide a live token's scope (#611).
         consent = consents.get(pk)
-        if consent is not None:
-            scopes = sorted(set(consent.scope.split()))
-        else:
-            scopes = sorted(live.get(pk, set()))
+        granted = set(consent.scope.split()) if consent is not None else set()
+        scopes = sorted(granted | live.get(pk, set()))
         organizer = application.organizer
         items.append(
             LinkedApp(
