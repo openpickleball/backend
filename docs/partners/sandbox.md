@@ -100,9 +100,9 @@ VERIFIER=$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n'); CHALLENGE=$(pr
 http://localhost:5173/oauth/authorize/?response_type=code&client_id=open-sandbox-client&redirect_uri=https%3A%2F%2Flocalhost%3A8443%2Fcallback&scope=profile%3Aread%20ratings%3Aread%20eligibility%3Aread&state=<state>&code_challenge=<challenge>&code_challenge_method=S256
 ```
 
-**Sign in** as a seeded player, with a sign-in email setup printed (such as `sandbox-player-1@sandbox.invalid`) and the player password. No seeded player has two-factor authentication. A wrong password is refused, as in production.
+**Sign in** as a seeded player, with a sign-in email setup printed (such as `sandbox-player-1@sandbox.invalid`) and the player password. No seeded player has two-factor authentication. A wrong password is refused, as in production. The app may then offer to add a passkey: choose "Not now".
 
-**Allow** on the consent page. The browser then goes to `https://localhost:8443/callback?code=...&state=...`. If your app listens there (with a local certificate), it gets the code. If nothing listens, the browser shows an error page, but its address bar still holds `code` and `state`: copy the code from there. Check that `state` is the one you sent. **Deny** sends the browser to the same address with `error=access_denied`.
+**Allow** on the consent page. The browser then goes to `https://localhost:8443/callback?code=...&state=...&iss=http%3A%2F%2Flocalhost%3A5173`. If your app listens there (with a local certificate), it gets the code. If nothing listens, the browser shows an error page, but its address bar still holds `code` and `state`: copy the code from there (in some browsers the error page shows the authorize URL instead; then read the callback address from the browser's developer tools, Network tab). Check that `state` is the one you sent, and that `iss` is the address you opened the authorize URL on. **Don't allow** sends the browser to the same address with `error=access_denied`.
 
 **Exchange the code** within 60 seconds, with the client secret and your verifier:
 
