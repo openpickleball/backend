@@ -1443,9 +1443,9 @@ CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
 # The scheduler copies these entries into the database at each beat start,
 # which reverts an admin edit of the same row. Edit them here.
 CELERY_BEAT_SCHEDULE = {
-    # Voids pending matches older than MATCH_CONFIRMATION_EXPIRY_DAYS (#26).
-    # Does nothing while that is unset. A run missed for more than an hour
-    # is dropped, not queued behind the next one.
+    # Voids pending matches older than MATCH_CONFIRMATION_EXPIRY_DAYS (#26,
+    # #646). A run missed for more than an hour is dropped, not queued
+    # behind the next one.
     "expire-unconfirmed-matches": {
         "task": "apps.matches.tasks.expire_unconfirmed_matches",
         "schedule": crontab(hour=3, minute=0),
@@ -1634,9 +1634,10 @@ CELERY_BEAT_SCHEDULE = {
 
 # Matches
 
-# Days a pending (unconfirmed) match waits before the daily task voids it
-# (#26). Unset or empty means pending matches never expire.
-MATCH_CONFIRMATION_EXPIRY_DAYS = _positive_days("MATCH_CONFIRMATION_EXPIRY_DAYS")
+# Days a pending (unconfirmed) match waits, from when OPEN recorded it,
+# before the daily task voids it (#26, #646, ADR 0013). Unset or empty
+# gives 30; there is no value that turns it off.
+MATCH_CONFIRMATION_EXPIRY_DAYS = _days("MATCH_CONFIRMATION_EXPIRY_DAYS", 30)
 
 # Days a dispute stays unsettled before the daily task voids the match, and
 # days a possible duplicate flag stays open before it voids the flagged
