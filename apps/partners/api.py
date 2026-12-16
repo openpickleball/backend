@@ -47,6 +47,9 @@ accepted, ADR 0082) and the router's Account throttle.
 owns it and each that granted it, by OPEN Code, never by name. A token
 with ``matches:write`` or ``matches:read`` (either is enough;
 ``PartnerAuth(any_of=...)``) and the per application throttle.
+It also holds ``GET /partner/clubs`` (``list_partner_clubs``, #654, ADR
+0128 as amended): the Clubs that grant the calling application, by OPEN
+Code and name, paged, with the same auth and throttle.
 """
 
 from collections.abc import Callable
@@ -66,14 +69,15 @@ from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.accounts.mfa import has_mfa
 from apps.matches.api import request_account
-from apps.partners import grants, registration, secrets
+from apps.partners import club_grants, grants, registration, secrets
 from apps.partners.auth import PartnerAuth, partner_application
-from apps.partners.models import PartnerApplication
+from apps.partners.models import ClubApplicationGrant, PartnerApplication
 from apps.partners.schemas import (
     PartnerApplicationOut,
     PartnerApplicationRegisteredOut,
     PartnerApplicationRegisterIn,
     PartnerClientSecretOut,
+    PartnerClubOut,
     PartnerOrganizerOut,
     ProductionRequestIn,
     application_out,
@@ -487,3 +491,54 @@ def list_partner_organizers(request: HttpRequest) -> list[PartnerOrganizerOut]:
         )
         for view in views
     ]
+
+
+class PartnerClubPagination(LimitOffsetPagination):
+    """Limit and offset paging of the application's Club grants, with
+    bounded limit and offset. Each page's grants become
+    ``PartnerClubOut``."""
+
+    class Input(Schema):
+        limit: int = Field(PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE)
+        offset: int = Field(0, ge=0, le=MAX_OFFSET)
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(max_limit=MAX_PAGE_SIZE, **kwargs)
+
+    def paginate_queryset(
+        self,
+        queryset: QuerySet[ClubApplicationGrant],
+        pagination: Any,
+        request: HttpRequest,
+        **params: Any,
+    ) -> Any:
+        page = super().paginate_queryset(queryset, pagination, request, **params)
+        page[self.items_attribute] = [
+            PartnerClubOut(
+                club=grant.club.public_code,
+                name=grant.club.name,
+                granted_at=grant.created_at,
+            )
+            for grant in page[self.items_attribute]
+        ]
+        return page
+
+
+@partner_router.get(
+    "/clubs",
+    response={200: list[PartnerClubOut]},
+    auth=PartnerAuth(any_of=[[Scope.MATCHES_WRITE], [Scope.MATCHES_READ]]),
+    throttle=partner_throttle,
+    operation_id="list_partner_clubs",
+)
+@paginate(PartnerClubPagination)
+def list_partner_clubs(request: HttpRequest) -> QuerySet[ClubApplicationGrant]:
+    """The Clubs that let your application name them on your direct
+    matches, by OPEN Code and name, ordered by OPEN Code.
+
+    A Club's admin grants your application from the Club's side, with
+    your client_id. A grant takes effect only while your application is
+    approved to submit directly; the list shows it either way. The token
+    needs `matches:write` or `matches:read`.
+    """
+    return club_grants.clubs_for_application(partner_application(request))

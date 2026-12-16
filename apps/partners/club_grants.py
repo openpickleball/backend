@@ -2,8 +2,8 @@
 
 A Club Application Grant lets one Partner Application with direct
 authority name the Club on the matches it submits with no Event. It
-gives nothing else: no trust, no confirmation, no read of the Club, and
-nothing on a match with an Event. Who may name a Club is
+gives nothing else: no trust, no confirmation, no read of the Club but
+its code and name (#654), and nothing on a match with an Event. Who may name a Club is
 security-sensitive (CLAUDE.md, hard rule 8).
 
 - ``list_club_applications``: the applications the Club grants, each with
@@ -45,6 +45,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Final
 
 from django.db import transaction
+from django.db.models import QuerySet
 
 from apps.audit.access import delete_access_row, save_access_row
 from apps.clubs import self_service
@@ -59,7 +60,7 @@ from apps.partners.grants import (
     _hold_application,
     application_status,
 )
-from apps.partners.models import ClubApplicationGrant
+from apps.partners.models import ClubApplicationGrant, PartnerApplication
 from apps.partners.registration import is_client_id
 from config.conflicts import ConflictCode
 
@@ -72,6 +73,7 @@ __all__ = [
     "Conflict",
     "NotFound",
     "UnknownApplication",
+    "clubs_for_application",
     "grant_club_application",
     "list_club_applications",
     "remove_club_grant",
@@ -122,6 +124,19 @@ def list_club_applications(
         .select_related("application")
         .order_by("application__client_id")
     ]
+
+
+def clubs_for_application(
+    application: PartnerApplication,
+) -> QuerySet[ClubApplicationGrant]:
+    """The grants ``application`` holds, with their Clubs, by the Club's
+    OPEN Code. Read live by the application's id; listed whether or not
+    the application has direct authority now."""
+    return (
+        ClubApplicationGrant.objects.filter(application_id=application.pk)
+        .select_related("club")
+        .order_by("club__public_code")
+    )
 
 
 def grant_club_application(

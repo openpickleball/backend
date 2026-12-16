@@ -5773,6 +5773,27 @@
         "title": "PagedPartnerApplicationOut",
         "type": "object"
       },
+      "PagedPartnerClubOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PartnerClubOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "count"
+        ],
+        "title": "PagedPartnerClubOut",
+        "type": "object"
+      },
       "PagedPartnerRatingHistoryItemOut": {
         "properties": {
           "count": {
@@ -6323,6 +6344,34 @@
           "previous_secret_expires_at"
         ],
         "title": "PartnerClientSecretOut",
+        "type": "object"
+      },
+      "PartnerClubOut": {
+        "description": "A Club that lets your application name it on your direct matches\n(#654), by OPEN Code and name. ``granted_at`` is when the Club's admin\ngranted it. The grant works only while your application is approved\nto submit directly.",
+        "properties": {
+          "club": {
+            "description": "The Club's OPEN Code.",
+            "title": "Club",
+            "type": "string"
+          },
+          "granted_at": {
+            "description": "When the Club granted your app.",
+            "format": "date-time",
+            "title": "Granted At",
+            "type": "string"
+          },
+          "name": {
+            "description": "The Club's name.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "club",
+          "name",
+          "granted_at"
+        ],
+        "title": "PartnerClubOut",
         "type": "object"
       },
       "PartnerMatchCorrectionIn": {
@@ -20615,6 +20664,131 @@
         "summary": "Report Organizer Operation",
         "tags": [
           "organizers"
+        ]
+      }
+    },
+    "/api/v1/partner/clubs": {
+      "get": {
+        "description": "The Clubs that let your application name them on your direct\nmatches, by OPEN Code and name, ordered by OPEN Code.\n\nA Club's admin grants your application from the Club's side, with\nyour client_id. A grant takes effect only while your application is\napproved to submit directly; the list shows it either way. The token\nneeds `matches:write` or `matches:read`.",
+        "operationId": "list_partner_clubs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedPartnerClubOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `insufficient_scope`: the access token is valid but does not hold every scope the operation lists. `WWW-Authenticate` names them.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The Bearer challenge (RFC 6750), on a refusal of the access token: `error=\"invalid_token\"` for a token that is unknown, expired, revoked, or not usable, none for a request without one, and `error=\"insufficient_scope\"` with `scope` on a 403.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "PartnerAuth": [
+              "matches:write"
+            ]
+          },
+          {
+            "PartnerAuth": [
+              "matches:read"
+            ]
+          }
+        ],
+        "summary": "List Partner Clubs",
+        "tags": [
+          "partner"
         ]
       }
     },
