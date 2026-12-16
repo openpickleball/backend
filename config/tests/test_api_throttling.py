@@ -60,6 +60,7 @@ HEALTH_OPERATIONS = {"health_live", "health_ready"}
 PUBLIC_OPERATIONS = {
     "status_ratings",
     "status_email",
+    "status_webhooks",
     "list_listed_organizers",
 }
 # Signed-in operations with their own throttle instead of the Account one.
