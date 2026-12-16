@@ -67,11 +67,11 @@ reason; anyone else gets the unknown-code 404. The open ones are at
 /api/v1/me/matches/organizer-void-disputes for those members.
 
 The matches awaiting the signed-in player's confirmation are at
-/api/v1/me/matches/awaiting-confirmation (``me_router``): pending matches
-the player played in that nobody on their team has confirmed yet
-(``workflow.awaiting_confirmation``). It reads only the signed-in
-Account's own Player, so it never shows another player's matches. An
-Account with no Player gets an empty page.
+/api/v1/me/matches/awaiting-confirmation (``me_router``): pending matches,
+and confirmed self-reported ones (#647), the player played in that nobody
+on their team has confirmed yet (``workflow.awaiting_confirmation``). It
+reads only the signed-in Account's own Player, so it never shows another
+player's matches. An Account with no Player gets an empty page.
 
 Every match the signed-in Account's Player played in is at
 /api/v1/me/matches (``list_my_matches``, #338), filtered by any of the
@@ -602,7 +602,9 @@ def confirm_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     """Confirm a match you played in.
 
     A pending match becomes confirmed once a player on each team confirms
-    it. Confirming again changes nothing. A disputed or voided match
+    it. A confirmed self-reported match that your team has not confirmed
+    (an organizer or an app sent the same result) is rated once you
+    confirm it. Confirming again changes nothing. A disputed or voided match
     cannot be confirmed (409). Anyone who did not play in the match gets
     404, as for an unknown code.
     """
@@ -1218,12 +1220,18 @@ def list_organizer_void_disputes(request: HttpRequest) -> QuerySet[Match]:
 )
 @paginate(MatchHistoryPagination)
 def list_matches_awaiting_confirmation(request: HttpRequest) -> QuerySet[Match]:
-    """The pending matches waiting for your confirmation, newest first.
+    """The matches waiting for your confirmation, newest first.
 
     A match is listed while it is pending, you played in it, and nobody on
     your team has confirmed it yet. Once you or a teammate confirms it,
     your team is done and it leaves the list. A match you submitted is not
     listed, since submitting confirms it for your team.
+
+    A self-reported match (no Event and no Club) is also listed while it
+    is confirmed and nobody on your team has confirmed it. This happens
+    when an organizer or an app sent the same result and so confirmed the
+    other team's report. It is rated only once a player on each team has
+    confirmed it, so confirm it to have it rated.
     """
     viewer = request_account(request)
     player = Player.objects.filter(account=viewer).first()
@@ -1276,7 +1284,9 @@ def list_my_matches(
 
     - voided: the match is voided.
     - disputed: the match is disputed.
-    - needs-you: you have something to do. The match is pending and
+    - needs-you: you have something to do. The match is pending, or it
+      is a confirmed self-reported match (no Event and no Club) that is
+      rated only once each team has confirmed it, and
       nobody on your team has confirmed it yet, or it is held as a
       possible duplicate and neither your team nor the app that sent it
       directly has vouched for it. Only a match with no Event and no

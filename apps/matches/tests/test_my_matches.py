@@ -27,7 +27,11 @@ from apps.matches.models import (
     RatingFormat,
     Team,
 )
-from apps.matches.tests.factories import DoublesMatchFactory, MatchFactory
+from apps.matches.tests.factories import (
+    DoublesMatchFactory,
+    MatchFactory,
+    confirm_both_teams,
+)
 from apps.matches.workflow import (
     MyMatchState,
     _state_filter,
@@ -62,6 +66,8 @@ def _match(
         MatchParticipant.objects.create(
             match=match, player=player, team=Team.A if index < 2 else Team.B
         )
+    if status == MatchStatus.CONFIRMED:
+        confirm_both_teams(match)
     return match
 
 

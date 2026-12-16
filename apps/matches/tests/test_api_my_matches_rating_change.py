@@ -284,7 +284,8 @@ def test_each_match_gets_its_own_change() -> None:
 
 
 def test_the_show_filter_keeps_the_change() -> None:
-    match, viewer, _ = _singles()
+    # Both teams confirmed it, so it is confirmed from each side (#647).
+    match, viewer, _ = _singles(confirm=((Team.A, 0), (Team.B, 0)))
     live(viewer, match, delta=0.75)
 
     shown = items(viewer, show="confirmed")

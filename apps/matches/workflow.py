@@ -202,6 +202,7 @@ from apps.matches.models import (
     MatchFormat,
     MatchParticipant,
     MatchStatus,
+    MatchType,
     MatchVouch,
     SubmissionBatch,
     Team,
@@ -275,6 +276,7 @@ from apps.matches.signals import (
     match_changed,
     match_confirmed,
     match_corrected,
+    match_teams_confirmed,
     match_voided,
 )
 from apps.players.models import Player
@@ -402,14 +404,21 @@ def _both_teams_confirmed(match: Match) -> bool:
 def awaiting_confirmation(player: Player | int) -> QuerySet[Match]:
     """The matches waiting for ``player``'s team to confirm them. Read only.
 
-    A Match is listed when it is pending, ``player`` played in it, and no
-    player on ``player``'s team has confirmed it. A pending match needs one
-    confirmation from each team (``_both_teams_confirmed``), so once a
+    A Match is listed when ``player`` played in it, no player on
+    ``player``'s team has confirmed it, and it is pending, or it is a
+    confirmed self-reported match (#647, ADR 0024). A pending match needs
+    one confirmation from each team (``_both_teams_confirmed``), so once a
     teammate confirms, the team is done and the match is not listed. A
     match the other team alone confirmed is listed. ``record_match`` itself
     records no confirmation, so a match it created is listed for its
     submitter too, but ``create_match`` confirms for the submitter's team
     in the same transaction (#197), so a match submitted there is not.
+
+    A trusted submitter's exact duplicate confirms a pending self-reported
+    match without the players (``record_match``), but the engine rates a
+    self-reported match only once a player on each team confirmed it. So
+    such a match stays listed for a team that has not confirmed it, and
+    their confirmation rates it (``match_teams_confirmed``).
 
     One row per Match: a Player plays in a Match at most once (a database
     constraint), so the join on participants adds no duplicates.
@@ -424,7 +433,11 @@ def awaiting_confirmation(player: Player | int) -> QuerySet[Match]:
         player__match_participations__team=OuterRef("viewer_team"),
     )
     return (
-        Match.objects.filter(status=MatchStatus.PENDING, participants__player=player)
+        Match.objects.filter(
+            Q(status=MatchStatus.PENDING)
+            | Q(status=MatchStatus.CONFIRMED, match_type=MatchType.SELF_REPORTED),
+            participants__player=player,
+        )
         .annotate(viewer_team=Subquery(viewer_team))
         .filter(~Exists(team_confirmed))
     )
@@ -463,7 +476,11 @@ def confirm_match(match: Match, *, actor: Actor) -> Match:
     An organizer (see ``can_confirm_as_organizer``) confirms a pending
     match alone; for a confirmed match it does nothing. A participant adds
     their confirmation to a pending or confirmed match, and a pending match
-    becomes confirmed once each team has one. A repeat does nothing. A
+    becomes confirmed once each team has one. A repeat does nothing. On a
+    confirmed self-reported match (a trusted submitter's duplicate
+    confirmed it, #647), the confirmation that completes both teams sends
+    ``match_teams_confirmed``, so the match is rated; the status does not
+    change, so it writes no Audit Event and sends no ``match_confirmed``. A
     disputed or voided match raises ``MatchStateError``: a disputed match
     is settled by withdrawing every open dispute (``withdraw_dispute``) or
     by the Event's Organizer. Anyone else gets ``MatchActionDenied``. An
@@ -505,9 +522,19 @@ def confirm_match(match: Match, *, actor: Actor) -> Match:
             assert application is not None  # A check constraint.
             if hold_revocation(application):
                 raise MatchStateError
-        _record_decision(locked, player, ConfirmationDecision.CONFIRM)
+        # A confirmed self-reported match rates only once a player on
+        # each team confirmed it (#647): note whether this confirmation
+        # completes the teams.
+        awaits_teams = (
+            locked.status == MatchStatus.CONFIRMED
+            and locked.match_type == MatchType.SELF_REPORTED
+            and not _both_teams_confirmed(locked)
+        )
+        added = _record_decision(locked, player, ConfirmationDecision.CONFIRM)
         if locked.status == MatchStatus.PENDING and _both_teams_confirmed(locked):
             _confirm(locked, actor)
+        elif awaits_teams and added and _both_teams_confirmed(locked):
+            match_teams_confirmed.send(sender=Match, match=locked)
         return locked
 
 
@@ -2463,9 +2490,10 @@ class MyMatchState(StrEnum):
     # The values of list_my_matches' show filter (#338). This docstring is
     # published in the OpenAPI document, so it speaks to app developers.
 
-    # Pending and waiting for your team's confirmation, or held as a
-    # possible duplicate that your team may vouch for (no Event and no
-    # Club, or a trial match) and has not.
+    # Pending, or a confirmed self-reported match that is rated only once
+    # each team has confirmed it (#647), and waiting for your team's
+    # confirmation, or held as a possible duplicate that your team may
+    # vouch for (no Event and no Club, or a trial match) and has not.
     NEEDS_YOU = "needs-you"
     # Pending, your team confirmed it, the other team has not.
     WAITING = "waiting"

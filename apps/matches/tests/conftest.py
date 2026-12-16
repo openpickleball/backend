@@ -17,7 +17,12 @@ from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match, MatchFormat
 from apps.matches.services import record_match
-from apps.matches.signals import MatchChange, match_changed, match_confirmed
+from apps.matches.signals import (
+    MatchChange,
+    match_changed,
+    match_confirmed,
+    match_teams_confirmed,
+)
 from apps.matches.workflow import confirm_match
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
@@ -28,13 +33,15 @@ class SignalLog:
     """What the workflow signals were sent with.
 
     ``confirmed`` holds each ``match_confirmed`` Match's pk, and
-    ``changed`` each ``match_changed`` as (pk, change, earliest_date).
+    ``changed`` each ``match_changed`` as (pk, change, earliest_date),
+    and ``teams_confirmed`` each ``match_teams_confirmed`` Match's pk.
     That signals are sent inside the transaction is tested by a receiver
     that raises (``test_fix_receiver_rollback.py``).
     """
 
     confirmed: list[int] = field(default_factory=list)
     changed: list[tuple[int, MatchChange, object]] = field(default_factory=list)
+    teams_confirmed: list[int] = field(default_factory=list)
 
     def changes(self, match: Match) -> list[MatchChange]:
         return [change for pk, change, _date in self.changed if pk == match.pk]
@@ -56,11 +63,16 @@ def signals() -> Iterator[SignalLog]:
     ) -> None:
         log.changed.append((match.pk, change, earliest_date))
 
+    def on_teams_confirmed(sender: type[Match], match: Match, **kwargs: Any) -> None:
+        log.teams_confirmed.append(match.pk)
+
     match_confirmed.connect(on_confirmed, weak=False)
     match_changed.connect(on_changed, weak=False)
+    match_teams_confirmed.connect(on_teams_confirmed, weak=False)
     yield log
     match_confirmed.disconnect(on_confirmed)
     match_changed.disconnect(on_changed)
+    match_teams_confirmed.disconnect(on_teams_confirmed)
 
 
 WORKFLOW_PLAYED_ON = date(2026, 6, 1)

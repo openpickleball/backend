@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-29
 - Amended by: [ADR 0100](0100-my-matches-filter-on-viewer-state.md) (each `show` value lists only the matches whose one `viewer_state` it is, so the states no longer overlap in the list)
+- Amended by: #647, [ADR 0024](0024-engine-match-type-confirmers-and-rating-format.md) (`needs-you` also covers a confirmed self-reported match that nobody on your team has confirmed, since it is rated only once each team has)
 
 This answers issue #338.
 
