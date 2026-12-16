@@ -11,7 +11,7 @@ Start with what players see, then narrow down. Each step below says where to loo
 
 App Platform uses the same two checks on the `web` component (`.do/production.yaml`). A failing readiness check stops traffic to that container. A failing liveness check restarts it.
 
-The public status page, [status.openpb.org](https://status.openpb.org) (ADR 0112), shows each public component as up, degraded, or down from checks GitHub Actions runs every 5 minutes, outside DigitalOcean, so it loads while OPEN is down. Its source, incident issues, and how to post an incident or a maintenance notice are in [openpickleball/status](https://github.com/openpickleball/status) (`docs/operations.md`). Post an incident there when players are affected, in plain words, with no hostnames, versions, or error details.
+The public status page, [status.openpb.org](https://status.openpb.org) (ADR 0112), shows each public component as up, degraded, or down from checks GitHub Actions runs every 5 minutes, outside DigitalOcean, so it loads while OPEN is down. Its source, incident issues, and how to post an incident or a maintenance notice are in [openpickleball/status](https://github.com/openpickleball/status) (`docs/operations.md`). Post an incident there when players are affected, in plain words, with no hostnames, versions, or error details. Rating updates, Email, or Webhooks degraded (`/api/v1/status/ratings`, `/status/email`, `/status/webhooks` answer `delayed`) usually means the worker stopped or is held by a long task, or beat stopped: start at step 2 for the `worker` and `beat` components, then Sentry Crons. For Webhooks, also see "Webhook events arrive late" below.
 
 ### 2. App Platform: insights and runtime logs
 
