@@ -916,8 +916,8 @@ class ClubApplicationGrant(_LinkMessagesModel, AuditedAccessModel):
     ``apps.matches.permissions`` uses it: an application with direct
     authority may name the Club on a match with no Event only while the
     Club grants it. The grant gives that one right: no trust, no
-    confirmation, no read of the Club, and nothing on a match with an
-    Event, which needs the Club Organizer Grant. An application with no
+    confirmation, no read of the Club but its code and name (#654), and
+    nothing on a match with an Event, which needs the Club Organizer Grant. An application with no
     direct authority gets nothing from it, so a suspension ends its use
     and the row stays. Change it only through ``apps.audit.access`` (the
     admin and ``apps.partners.club_grants`` do), which records each add,

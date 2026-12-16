@@ -2,8 +2,8 @@
 
 A Club Application Grant lets one Partner Application with direct
 authority name the Club on the matches it submits with no Event. It
-gives nothing else: no trust, no confirmation, no read of the Club, and
-nothing on a match with an Event. Who may name a Club is
+gives nothing else: no trust, no confirmation, no read of the Club but
+its code and name (#654), and nothing on a match with an Event. Who may name a Club is
 security-sensitive (CLAUDE.md, hard rule 8).
 
 - ``list_club_applications``: the applications the Club grants, each with

@@ -35,7 +35,8 @@ at /api/v1/partner/matches/{code}, and its rating reads
 (`apps.ratings.api.partner_router`, #83) at /api/v1/partner/ratings and
 /api/v1/partner/players/{code}/ratings and .../rating-history, and the
 Organizers it acts for (`apps.partners.api.partner_router`, #231) at
-/api/v1/partner/organizers, and its webhook endpoints
+/api/v1/partner/organizers, the Clubs that grant it (#654) at
+/api/v1/partner/clubs, and its webhook endpoints
 (`apps.webhooks.api.partner_router`, #84) at /api/v1/partner/webhooks.
 An Organizer's Partner Applications and its
 Organizer Application Grants (`apps.partners.organizer_api.organizer_router`,
