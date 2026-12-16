@@ -70,6 +70,7 @@ from apps.ratings.engine_adapter import (
     record_live,
     replay_interval_days,
     run_replay,
+    snapshot_considered_match_ids,
     snapshot_holds_match,
 )
 from apps.ratings.models import (
@@ -642,7 +643,10 @@ def update_ratings_for_match(match_id: int) -> LiveUpdateOutcome:
     The cases below change no rating or snapshot; each stores a replay
     request through ``schedule_replay()``. A Match rated live that the
     snapshot no longer holds (a replay dropped it, and it counts again)
-    returns ``replay_needed``. A Match earlier than a player's stored last
+    returns ``replay_needed``, and so does a Match the snapshot considered
+    but did not count (its id is reserved: a replay refused it before it
+    could count, such as a self-reported match a trusted submitter
+    confirmed before the other team did, #647). A Match earlier than a player's stored last
     match in a format it updates, or one the engine finds late, returns
     ``late``. A participant whose stored rating in a format the Match
     updates names another parameter fingerprint, or exists while the
@@ -685,6 +689,13 @@ def update_ratings_for_match(match_id: int) -> LiveUpdateOutcome:
         # another replay.
         if snapshot_holds_match(row.snapshot, match):
             return LiveUpdateOutcome.UNCHANGED
+        # A Match the snapshot considered and refused: a replay ran before
+        # it could count (a self-reported match one team had not confirmed
+        # yet, #647), so the engine reserved its id and a live record is a
+        # duplicate id. Only a replay can count it now.
+        if str(match.public_code) in snapshot_considered_match_ids(row.snapshot):
+            schedule_replay(players, earliest_date=match.played_on)
+            return LiveUpdateOutcome.REPLAY_NEEDED
         # A Match rated live that the snapshot no longer holds: a replay
         # dropped it (a dispute, or a hold) and it counts again. Only a
         # replay can put it back.
