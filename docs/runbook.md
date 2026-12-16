@@ -7,7 +7,7 @@ Start with what players see, then narrow down. Each step below says where to loo
 ### 1. Is the API up?
 
 - `GET https://api.openpb.org/api/v1/health/live` answers `{"status": "ok"}` while the web process serves requests. It checks nothing else.
-- `GET https://api.openpb.org/api/v1/health/ready` answers 200 when the database and the cache both work, and 503 with the check that failed (`"database": "fail"` or `"cache": "fail"`). It never says why: the reason is in the logs, as the exception class only.
+- `GET https://api.openpb.org/api/v1/health/ready` answers 200 with `{"status": "ok"}` when the database and the cache both work, and 503 with `{"status": "unavailable"}` when either fails. The body never names the check. To find it, search the runtime logs for `Readiness check`: each line names the failed check (`database` or `cache`) and the exception class only.
 
 App Platform uses the same two checks on the `web` component (`.do/production.yaml`). A failing readiness check stops traffic to that container. A failing liveness check restarts it.
 
