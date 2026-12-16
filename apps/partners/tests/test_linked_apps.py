@@ -33,11 +33,15 @@ from apps.partners import linked_apps
 from apps.partners.models import LinkConsent, LinkRequest, PartnerApplication
 from apps.partners.tests.factories import approved_application, linking_application
 from apps.partners.tests.linking_flow import (
+    approve,
     approved_code,
     authorize_url,
     base,
+    consent_handle,
     exchange,
+    pkce,
     player_tokens,
+    query,
     refresh,
     signed_in,
 )
@@ -150,6 +154,18 @@ def _oauth_link(
     return link
 
 
+def _withdraw_and_approve_again(application: PartnerApplication) -> None:
+    """The application's linking approval withdrawn and given again later,
+    through ``update_fields`` as the approval service writes it."""
+    application.linking_approved_at = None
+    application.linking_approved_by = None
+    application.save(update_fields=["linking_approved_at", "linking_approved_by"])
+    approver = application.user
+    application.linking_approved_at = timezone.now()
+    application.linking_approved_by = approver
+    application.save(update_fields=["linking_approved_at", "linking_approved_by"])
+
+
 def _apps(account: "_User") -> list[str]:
     return [item.application for item in linked_apps.linked_apps(account)]
 
@@ -217,6 +233,35 @@ def test_a_live_token_alone_lists_the_app_with_the_tokens_scopes(
     assert item.scopes == ["ratings:read"]
     assert item.linked_at == access.created
     assert item.last_used_at == access.created
+
+
+def test_a_narrower_consent_does_not_hide_a_live_tokens_scope(
+    application: PartnerApplication, account: "_User"
+) -> None:
+    # Issue #611: a consent page made before the current linking approval
+    # issues a code and records no consent (ADR 0116). A later, narrower
+    # consent must not hide the wider scope of the token from that code.
+    client = signed_in(account)
+    verifier, challenge = pkce()
+    handle = consent_handle(
+        client.get(
+            authorize_url(application, challenge, scope="profile:read ratings:read")
+        )
+    )
+    _withdraw_and_approve_again(application)
+    approved = approve(client, handle)
+    assert approved.status_code == 200, approved.content
+    code = query(approved.json()["redirect_to"])["code"][0]
+    assert not LinkConsent.objects.filter(account_id=account.pk).exists()
+    issued = exchange(application, code, verifier)
+    assert issued.status_code == 200, issued.content
+
+    player_tokens(application, account, scope="profile:read")
+
+    consent = LinkConsent.objects.get(account_id=account.pk)
+    assert consent.scope == "profile:read"
+    [item] = linked_apps.linked_apps(account)
+    assert item.scopes == ["profile:read", "ratings:read"]
 
 
 def test_a_live_refresh_token_counts_after_its_access_token_expired(
