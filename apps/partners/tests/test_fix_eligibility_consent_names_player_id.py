@@ -33,4 +33,5 @@ def test_the_consent_page_for_eligibility_alone_names_the_player_id() -> None:
     assert shown["scope"] == "eligibility:read"
     assert "OPEN player ID" in shown["description"]
     assert "age" in shown["description"]
-    assert "gender division" in shown["description"]
+    assert "gender" in shown["description"]
+    assert "division" not in shown["description"]
