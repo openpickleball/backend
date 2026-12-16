@@ -1852,9 +1852,10 @@ OPEN_RATING_DELAY_THRESHOLD_SECONDS = _seconds(
 )
 
 # The rating spec version stored with every rating change (#45, decision Q7
-# in #1): the openpickleball/rating-spec tag the ratings follow. The project
-# owner chose its release candidate tag, v1.0.0rc1, stored as 1.0.0rc1. Bump
-# it when rating-spec tags v1.0.0, then run recompute_ratings (#48).
+# in #1): the openpickleball/rating-spec version the ratings follow. rating-spec
+# has no tag or release yet, so 1.0.0rc1 is a placeholder label the project
+# owner chose. Change it when rating-spec publishes its first tag, then run
+# recompute_ratings (#48).
 OPEN_RATING_SPEC_VERSION = "1.0.0rc1"
 
 # Where a player's public profile lives (#53): the rating lookup's

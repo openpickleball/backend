@@ -129,7 +129,7 @@ The `Secrets` workflow (`.github/workflows/secrets.yml`) runs gitleaks over the 
 
 The scan uses only gitleaks' default rules. Inline `gitleaks:allow` comments and a repository `.gitleaks.toml` are ignored. Besides `.gitleaksignore` entries, gitleaks does not scan its default allowlisted paths (such as `node_modules/`, `venv/lib/`, lock files, and `.svg` or `.pdf` files) or files git treats as binary (a `.gitattributes` `-diff` line or a NUL byte makes one). So reviewers check changes to `.gitleaksignore` and `.gitattributes`, and any secret-looking content in an allowlisted path or a binary file. It scans the checked-out commit's whole history, not other branches.
 
-Owner step: add `gitleaks` to the `main` ruleset's required status checks, next to `audit`, so a pull request with a finding cannot merge.
+The `main` ruleset requires the `gitleaks` check, so a pull request with a finding cannot merge.
 
 To scan locally the way the workflow does, with gitleaks installed from its release page and checked against the release's checksums file:
 

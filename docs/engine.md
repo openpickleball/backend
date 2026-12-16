@@ -64,11 +64,11 @@ plain data. It does no rating math.
 ## The rating spec version
 
 `OPEN_RATING_SPEC_VERSION` in `config/settings.py` names the
-openpickleball/rating-spec tag the ratings follow: tag `v1.0.0rc1`, stored as
-`1.0.0rc1`. Every rating
+openpickleball/rating-spec version the ratings follow. It is `1.0.0rc1`, a
+placeholder label: rating-spec has no tag or release yet. Every rating
 state, history row, and replay stores a spec version, by default this one (ADR
-0025). Bump it when rating-spec
-tags v1.0.0, deploy, then run the recompute (`recompute_ratings`, below).
+0025). When rating-spec publishes its first tag, set the setting to that
+version, deploy, then run the recompute (`recompute_ratings`, below).
 
 ## The engine version
 
