@@ -36,7 +36,6 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
 from django.db.models import (
     BooleanField,
     Case,
@@ -56,7 +55,6 @@ from oauth2_provider.admin import ApplicationAdmin
 
 from apps.accounts.deletion import is_deleted_email
 from apps.accounts.locks import hold_active_account
-from apps.audit.access import delete_access_row
 from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.admin_actions import ReasonActionForm, action_reason, reason_problem
 from apps.audit.admin_audit import audited_by_service
@@ -963,22 +961,9 @@ class OrganizerApplicationGrantAdmin(
 class ClubApplicationGrantAdmin(
     AccessAuditAdminMixin, admin.ModelAdmin[ClubApplicationGrant]
 ):
-    """Each delete goes through ``delete_access_row``, which also tells the
-    Club's admins; the mixin's deletes only record the Audit Event."""
-
     # apps.audit.access records the Audit Events (#101).
     audited_by_service = True
     list_display = ("club", "application", "created_at")
     list_select_related = ("club", "application")
     raw_id_fields = ("club", "application")
     readonly_fields = ("created_at",)
-
-    def delete_model(self, request: HttpRequest, obj: ClubApplicationGrant) -> None:
-        delete_access_row(obj, actor=request.user)
-
-    def delete_queryset(
-        self, request: HttpRequest, queryset: QuerySet[ClubApplicationGrant]
-    ) -> None:
-        with transaction.atomic():
-            for grant in queryset.order_by("pk"):
-                delete_access_row(grant, actor=request.user)

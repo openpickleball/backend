@@ -5,6 +5,13 @@ saves or deletes an Organizer Member, a Club Role, or a grant, or deletes
 a row that cascades to one (a Club, an Organizer, a Partner Application,
 an Account). It routes those changes through ``apps.audit.access`` with
 ``request.user`` as the actor, in the admin's transaction.
+
+A delete of access rows themselves (a grant admin's delete page and its
+``delete_selected``) goes through ``delete_access_row``, one row at a
+time in pk order, so the Organizer's or Club's other admins get the
+security notice, as the self-service removal sends it (#653). A delete of
+a parent row records the access rows it cascades to with
+``record_cascaded_removals``, which sends no notice: the parent is going.
 """
 
 from typing import Any
@@ -35,12 +42,19 @@ class AccessAuditAdminMixin(admin.ModelAdmin[Any]):
             super().save_model(request, obj, form, change)
 
     def delete_model(self, request: HttpRequest, obj: Any) -> None:
+        if isinstance(obj, AuditedAccessModel):
+            delete_access_row(obj, actor=request.user)
+            return
         with transaction.atomic():
             record_cascaded_removals([obj], actor=request.user)
             super().delete_model(request, obj)
 
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Any]) -> None:
         with transaction.atomic():
+            if issubclass(self.model, AuditedAccessModel):
+                for row in queryset.order_by("pk"):
+                    delete_access_row(row, actor=request.user)
+                return
             record_cascaded_removals(queryset, actor=request.user)
             super().delete_queryset(request, queryset)
 
