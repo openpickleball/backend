@@ -11,7 +11,12 @@ from django.db import transaction
 from django.dispatch import receiver
 
 from apps.matches.models import Match
-from apps.matches.signals import MatchChange, match_changed, match_confirmed
+from apps.matches.signals import (
+    MatchChange,
+    match_changed,
+    match_confirmed,
+    match_teams_confirmed,
+)
 from apps.ratings.models import ReplayReason
 from apps.ratings.services import _BROKER_ERRORS, request_replay
 
@@ -20,6 +25,25 @@ logger = logging.getLogger(__name__)
 
 @receiver(match_confirmed, sender=Match, dispatch_uid="ratings.queue_rating_update")
 def queue_rating_update(sender: type[Match], match: Match, **kwargs: Any) -> None:
+    """Queue the live rating update for a confirmed ``match``."""
+    _queue_live_update(match)
+
+
+@receiver(
+    match_teams_confirmed,
+    sender=Match,
+    dispatch_uid="ratings.queue_rating_update_teams_confirmed",
+)
+def queue_rating_update_teams_confirmed(
+    sender: type[Match], match: Match, **kwargs: Any
+) -> None:
+    """Queue the live rating update for a confirmed self-reported ``match``
+    whose last team just confirmed it (#647): the engine refused it until
+    then."""
+    _queue_live_update(match)
+
+
+def _queue_live_update(match: Match) -> None:
     """Queue the live rating update for ``match`` once the transaction commits.
 
     Only the row id goes to the broker. Nothing is queued if the

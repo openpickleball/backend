@@ -19,9 +19,11 @@ from apps.audit.models import AuditAction
 from apps.matches import workflow
 from apps.matches.models import (
     BestOf,
+    ConfirmationDecision,
     Game,
     GameTarget,
     Match,
+    MatchConfirmation,
     MatchFormat,
     MatchParticipant,
     MatchStatus,
@@ -281,6 +283,27 @@ def direct_application(
     trial has ended."""
     application = grant_direct_authority(approved_application(scope_set, **kwargs))
     return application if trial else end_direct_trial_for_test(application)
+
+
+def confirm_both_teams(match: Match) -> None:
+    """Add a confirm row from the first player of each team, as a
+    confirmed self-reported match has once both teams confirmed it.
+
+    Test setup only, for a Match built with a factory as confirmed: one
+    with no row from a team waits on that team (#647, ADR 0024).
+    """
+    for team in Team:
+        participant = (
+            MatchParticipant.objects.filter(match=match, team=team)
+            .order_by("pk")
+            .first()
+        )
+        assert participant is not None
+        MatchConfirmation.objects.create(
+            match=match,
+            player_id=participant.player_id,
+            decision=ConfirmationDecision.CONFIRM,
+        )
 
 
 def raw_update(match: Match, **values: Any) -> None:

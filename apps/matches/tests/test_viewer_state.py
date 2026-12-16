@@ -27,7 +27,7 @@ from apps.matches.models import (
     Team,
 )
 from apps.matches.schemas import match_out, with_match_details
-from apps.matches.tests.factories import DoublesMatchFactory
+from apps.matches.tests.factories import DoublesMatchFactory, confirm_both_teams
 from apps.matches.workflow import (
     VIEWER_STATE_PRIORITY,
     MyMatchState,
@@ -66,6 +66,8 @@ def _match(
         MatchParticipant.objects.create(
             match=match, player=player, team=Team.A if index < 2 else Team.B
         )
+    if status == MatchStatus.CONFIRMED:
+        confirm_both_teams(match)
     return match
 
 

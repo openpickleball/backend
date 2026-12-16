@@ -1,5 +1,7 @@
 """Signals the match workflow sends (#26): two when what counts changes,
-and two for each correction and void, whether or not the match counted.
+two for each correction and void, whether or not the match counted, and
+one when a confirmed self-reported match gets its last team's
+confirmation.
 
 ``match_confirmed`` is sent with ``sender=Match`` and ``match``, the Match
 that became confirmed: a pending match confirmed by both teams or by an
@@ -44,6 +46,15 @@ each match voided with no correction: ``void_match()``, a dispute
 resolved as voided, a moderator's bulk void, a revocation's void, and
 expiry. It is not sent for a correction.
 
+``match_teams_confirmed`` is sent with ``sender=Match`` and ``match``,
+once, when a participant's confirmation completes both teams on a
+self-reported match that was already confirmed (a trusted submitter's
+exact duplicate confirmed it, #647, ADR 0024). The engine rates a
+self-reported match only once a player on each team confirmed it, so
+this is when it can be rated. ``match_confirmed`` is not sent, since the
+status does not change. It is for the rating update only, not a webhook
+event.
+
 Timing contract: every signal is sent synchronously with ``Signal.send``
 inside the transaction that made the change, after the rows and the Audit
 Event are written. A receiver may write rows in that transaction (the
@@ -72,3 +83,4 @@ match_confirmed = Signal()
 match_changed = Signal()
 match_corrected = Signal()
 match_voided = Signal()
+match_teams_confirmed = Signal()
