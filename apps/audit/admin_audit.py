@@ -197,7 +197,7 @@ def _capture_before_write(
     if transaction.get_connection(using).in_atomic_block:
         # The lock the save's own UPDATE takes next: no change can commit
         # between this read and the write.
-        queryset = queryset.select_for_update(no_key=True)
+        queryset = queryset.select_for_update(no_key=True, of=("self",))
     stored = queryset.first()
     captured = _captures(target.request)
     key = (_label(target.model), target.pk)
@@ -208,9 +208,16 @@ def _capture_before_write(
     captured[key] = (_state(stored), _values(stored))
 
 
-pre_save.connect(
-    _capture_before_write, dispatch_uid="apps.audit.admin_audit.capture_before_write"
-)
+def connect_before_read() -> None:
+    """Connect ``_capture_before_write`` to ``pre_save``. ``apps.audit``'s
+    ``ready()`` calls it, after every earlier app's ``ready()`` connected
+    its own receivers (django_celery_beat's lock on its PeriodicTasks
+    row among them), so it runs after them, right before the save's
+    UPDATE. A test pins it last."""
+    pre_save.connect(
+        _capture_before_write,
+        dispatch_uid="apps.audit.admin_audit.capture_before_write",
+    )
 
 
 def _actor(request: HttpRequest) -> "Actor":
