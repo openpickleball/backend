@@ -1859,11 +1859,13 @@ OPEN_EMAIL_DELAY_THRESHOLD_SECONDS = _seconds(
     "OPEN_EMAIL_DELAY_THRESHOLD_SECONDS", 1800, minimum=1200
 )
 
-# How long a due webhook event may wait, with no try at its endpoint in
-# that time, before the public webhook status (#605, ADR 0112) reports
-# "delayed". The minimum of 40 minutes is above WEBHOOK_REST_MAX_SECONDS
-# (30 minutes) plus a margin, so a resting endpoint is tried within the
-# window; the default hour also covers one long replay holding the worker.
+# How long a due webhook event may wait, with no try at its endpoint and no
+# rest of its endpoint in that time, before the public webhook status
+# (#605, ADR 0112) reports "delayed". A rest (after a failure, or up to an
+# hour from a receiver's Retry-After) is the partner's wait, so the status
+# counts from its end. The minimum of 40 minutes leaves room after a rest
+# ends for the per-minute dispatch and the application's share of the
+# worker; the default hour also covers one long replay holding the worker.
 OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS = _seconds(
     "OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS", 3600, minimum=2400
 )
