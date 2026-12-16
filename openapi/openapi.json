@@ -25047,7 +25047,7 @@
     },
     "/api/v1/status/webhooks": {
       "get": {
-        "description": "Whether OPEN is sending webhook events to partners.\n\nPublic, for the status page. ``delayed`` means an event has been due\nlonger than the threshold and OPEN has not tried its endpoint in that\ntime. A partner's receiver that is slow or failing is not OPEN's\ndelay: its endpoint is being tried, or its events wait for their next\nretry. Nothing waiting is ``ok``.",
+        "description": "Whether OPEN is sending webhook events to partners.\n\nPublic, for the status page. ``delayed`` means an event has been due\nlonger than the threshold and OPEN has not tried its endpoint in that\ntime. A partner's receiver that is slow or failing is not OPEN's\ndelay: its endpoint is being tried, its events wait for their next\nretry, or the endpoint rests after failures, for up to an hour when\nthe receiver asks with Retry-After. Nothing waiting is ``ok``.",
         "operationId": "status_webhooks",
         "parameters": [],
         "responses": {

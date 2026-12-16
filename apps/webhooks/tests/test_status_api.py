@@ -4,9 +4,10 @@ It needs no sign-in, is throttled per client IP only, is never cached,
 and holds one field, ``status``. ``delayed`` means a pending event has
 been due for longer than ``OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS`` and no
 try started at its endpoint in that time: OPEN stopped sending. A
-partner's slow or failing receiver (its endpoint is being tried, or its
-events wait for a retry time still to come) is not OPEN's delay. Made-up
-data only.
+partner's slow or failing receiver (its endpoint is being tried, its
+events wait for a retry time still to come, or the endpoint rests after
+failures, for up to an hour when the receiver asks with Retry-After) is
+not OPEN's delay. Made-up data only.
 """
 
 import json

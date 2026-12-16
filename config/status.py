@@ -66,7 +66,8 @@ def status_webhooks(request: HttpRequest) -> ServiceStatusOut:
     Public, for the status page. ``delayed`` means an event has been due
     longer than the threshold and OPEN has not tried its endpoint in that
     time. A partner's receiver that is slow or failing is not OPEN's
-    delay: its endpoint is being tried, or its events wait for their next
-    retry. Nothing waiting is ``ok``.
+    delay: its endpoint is being tried, its events wait for their next
+    retry, or the endpoint rests after failures, for up to an hour when
+    the receiver asks with Retry-After. Nothing waiting is ``ok``.
     """
     return ServiceStatusOut(status=webhook_status())

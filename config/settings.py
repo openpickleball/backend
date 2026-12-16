@@ -1853,10 +1853,11 @@ OPEN_RATING_DELAY_THRESHOLD_SECONDS = _seconds(
 
 # How long a queued email may wait before the public email status (#605,
 # ADR 0112) reports "delayed". The send task's worst retry chain is its
-# countdowns (up to 1080 seconds) plus six tries of up to 25 seconds each
-# (ANYMAIL_REQUESTS_TIMEOUT), about 1230 seconds before any queue wait, so
-# the minimum of 25 minutes means a stopped worker, not a provider retry,
-# and the default half hour leaves a margin.
+# countdowns (up to 1080 seconds) plus six tries, each bounded by the
+# task's 60-second soft time limit (ANYMAIL_REQUESTS_TIMEOUT bounds the
+# connect and each read, not the whole try), about 1440 seconds before any
+# queue wait. So a provider retry alone stays under the minimum of 25
+# minutes, and the default half hour leaves a margin.
 OPEN_EMAIL_DELAY_THRESHOLD_SECONDS = _seconds(
     "OPEN_EMAIL_DELAY_THRESHOLD_SECONDS", 1800, minimum=1500
 )
