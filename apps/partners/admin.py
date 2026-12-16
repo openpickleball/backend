@@ -36,6 +36,7 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
+from django.db import connection
 from django.db.models import (
     BooleanField,
     Case,
@@ -52,13 +53,14 @@ from django.utils.html import format_html
 from django.utils.http import urlencode
 from django.utils.safestring import SafeString
 from oauth2_provider.admin import ApplicationAdmin
+from oauth2_provider.forms import ApplicationForm
 
 from apps.accounts.deletion import is_deleted_email
 from apps.accounts.locks import hold_active_account
 from apps.audit.admin_access import AccessAuditAdminMixin
 from apps.audit.admin_actions import ReasonActionForm, action_reason, reason_problem
 from apps.audit.admin_audit import audited_by_service
-from apps.clubs.models import OrganizerMember
+from apps.clubs.models import Organizer, OrganizerMember
 from apps.partners.approval import (
     DIRECT_FIRST_STALE,
     ApprovalOutcome,
@@ -164,6 +166,30 @@ class PartnerApplicationActionForm(ReasonActionForm):
     )
 
 
+# The add form's refusal of an owner a deletion cleared (#633).
+DELETED_OWNER_MESSAGE = "This Account was deleted. Choose another owner."
+
+
+class PartnerApplicationForm(ApplicationForm):
+    """django-oauth-toolkit's admin form (the client secret help and the
+    HS256 warning), refusing on the add form an owner Account that a
+    deletion cleared (#633): its new application would hold registration
+    data that no deletion clears. An Account that staff only deactivated
+    is accepted, as on the change form, where ``_refuse_stale_save``
+    checks a new owner."""
+
+    def clean_user(self) -> Any:
+        owner = self.cleaned_data.get("user")
+        if (
+            self.instance.pk is None
+            and owner is not None
+            and not owner.is_active
+            and is_deleted_email(owner.email)
+        ):
+            raise forms.ValidationError(DELETED_OWNER_MESSAGE, code="deleted")
+        return owner
+
+
 def _owner_deleted(application: PartnerApplication) -> bool:
     """Whether the owner Account is inactive or holds a deletion's
     placeholder address (ADR 0048). An application with no owner is
@@ -188,6 +214,26 @@ def _hold_undeleted_account(account_id: int) -> bool:
         .first()
     )
     return email is not None and not is_deleted_email(email)
+
+
+def _hold_organizer(organizer_id: int) -> bool:
+    """Hold the Organizer row ``FOR KEY SHARE`` and return whether it
+    still exists (#633): one with no application can be deleted after the
+    form checked it.
+
+    Taken after the owner Account and before the application row, it
+    waits for the ``FOR UPDATE`` that Account deletion, member changes,
+    verify, and unverify take on the Organizer, so a save never holds the
+    application while it waits for the Organizer. ``FOR KEY SHARE``
+    conflicts only with ``FOR UPDATE``. Django has no share modes, so
+    this is raw SQL.
+    """
+    table = connection.ops.quote_name(Organizer._meta.db_table)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE", [organizer_id]
+        )
+        return cursor.fetchone() is not None
 
 
 def _scope_set(request: HttpRequest) -> str | None:
@@ -301,6 +347,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "withdraw_direct_selected",
     )
     action_form = PartnerApplicationActionForm
+    form = PartnerApplicationForm
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[PartnerApplication]:
         """Each application with its open app review (#560) and whether that
@@ -433,7 +480,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         overwritten, by an edit or by the old value the form still holds.
         Refused with 403, writing nothing:
 
-        - the application no longer exists;
+        - the application no longer exists, or the Organizer it names was
+          deleted;
         - a field that ``get_readonly_fields`` names for the stored row,
           and that a full save writes, would get another value. That is
           the fields a review relied on, the registration data once given
@@ -448,12 +496,27 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         value refuses nothing, and a stale value of a field that is still
         editable is saved as before.
         """
+        # Account deletion's order (#633): the Account, then the
+        # Organizer, then the application. A save that held the
+        # application or the Organizer and then waited for an Account or
+        # Organizer that a deletion holds would deadlock with it (the
+        # deferred foreign key checks at commit take the same share locks
+        # when the owner or the Organizer changes). The named owner first,
+        # FOR KEY SHARE, kept for the check below. When it is the stored
+        # owner, its deletion makes the save wait rather than deadlock,
+        # and the check of the stored row below refuses whatever the
+        # deletion made read-only.
+        owner_kept = obj.user_id is None or _hold_undeleted_account(obj.user_id)
+        # An Organizer deleted since the form checked it would fail the
+        # foreign key check at commit.
+        if obj.organizer_id is not None and not _hold_organizer(obj.organizer_id):
+            raise PermissionDenied
         # FOR NO KEY UPDATE: it waits for the FOR UPDATE that a review and
         # Account deletion take. The save's own UPDATE locks this row
-        # anyway (FOR UPDATE when the unique client_id changes), so taking
-        # it first adds no lock order. The stored owner is read after it,
-        # in its own query (never select_related: a join would return the
-        # owner as it was before the wait).
+        # anyway (FOR UPDATE when the unique client_id changes), after the
+        # rows held above. The stored owner is read after it, in its own
+        # query (never select_related: a join would return the owner as it
+        # was before the wait).
         stored = (
             PartnerApplication.objects.select_for_update(no_key=True, of=("self",))
             .filter(pk=obj.pk)
@@ -469,13 +532,8 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
                 and field.value_from_object(obj) != field.value_from_object(stored)
             ):
                 raise PermissionDenied
-        # The same lock the new owner's foreign key check takes at commit,
-        # after the application's, as there.
-        if (
-            obj.user_id is not None
-            and obj.user_id != stored.user_id
-            and not _hold_undeleted_account(obj.user_id)
-        ):
+        # A new owner held above that a deletion cleared or removed.
+        if obj.user_id != stored.user_id and not owner_kept:
             raise PermissionDenied
 
     def save_model(
@@ -486,10 +544,21 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         change: bool,
     ) -> None:
         """Save a change only when the stored row still allows it
-        (``_refuse_stale_save``). Django's change view runs this
-        in its transaction, so the lock lasts until the change commits."""
+        (``_refuse_stale_save``), and an addition only when its owner
+        Account was not deleted and its Organizer still exists (#633):
+        the form checked both before a deletion in flight could commit,
+        so each is held here, before the insert, in Account deletion's
+        order (the Account, then the Organizer), and a deleted one
+        answers 403, writing nothing. Django's add and change views run
+        this in their transaction, so the locks last until the save
+        commits."""
         if change:
             self._refuse_stale_save(request, obj)
+        else:
+            if obj.user_id is not None and not _hold_undeleted_account(obj.user_id):
+                raise PermissionDenied
+            if obj.organizer_id is not None and not _hold_organizer(obj.organizer_id):
+                raise PermissionDenied
         super().save_model(request, obj, form, change)
 
     def has_review_permission(self, request: HttpRequest) -> bool:
