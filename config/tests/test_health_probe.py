@@ -71,10 +71,7 @@ def test_ready_with_an_empty_host_gets_200(deployed: None) -> None:
     response = Client().get(READY_URL, HTTP_HOST="")
 
     assert response.status_code == 200
-    assert response.json() == {
-        "status": "ok",
-        "checks": {"database": "ok", "cache": "ok"},
-    }
+    assert response.json() == {"status": "ok"}
     assert "no-store" in response["Cache-Control"]
 
 
@@ -96,7 +93,7 @@ def test_ready_with_a_bad_host_reports_the_database_down(
     response = Client().get(READY_URL, HTTP_HOST=INSTANCE_HOST)
 
     assert response.status_code == 503
-    assert response.json()["checks"]["database"] == "fail"
+    assert response.json() == {"status": "unavailable"}
 
 
 def test_live_over_plain_http_with_an_allowed_host_is_answered(deployed: None) -> None:
