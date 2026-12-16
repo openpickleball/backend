@@ -33,7 +33,11 @@ from apps.partners.admin import (
 from apps.partners.approval import CONFLICT, SAME_MODERATOR, approve_application
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import ScopeSet
-from apps.partners.tests.factories import reviewable_application, reviewer
+from apps.partners.tests.factories import (
+    review_versions,
+    reviewable_application,
+    reviewer,
+)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -77,6 +81,7 @@ def _run(
     data: dict[str, Any] = {
         "action": action,
         "_selected_action": [str(app.pk) for app in applications],
+        **review_versions(applications),
     }
     if reason is not None:
         data["reason"] = reason

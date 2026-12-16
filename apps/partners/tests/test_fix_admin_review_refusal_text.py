@@ -15,7 +15,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organizer
 from apps.matches.permissions import MODERATOR_GROUP
 from apps.partners.models import PartnerApplication
-from apps.partners.tests.factories import reviewable_application
+from apps.partners.tests.factories import review_versions, reviewable_application
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -46,6 +46,7 @@ def _approve(account: "_User", application: PartnerApplication) -> list[str]:
             "_selected_action": [str(application.pk)],
             "reason": "Made-up review reason.",
             "scope_set": "submitter",
+            **review_versions([application]),
         },
         follow=True,
     )
