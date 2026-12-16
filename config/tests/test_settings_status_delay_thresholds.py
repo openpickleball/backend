@@ -21,7 +21,7 @@ print(getattr(settings, {name!r}))
 
 # name, default, minimum
 THRESHOLDS = [
-    ("OPEN_EMAIL_DELAY_THRESHOLD_SECONDS", 1800, 1200),
+    ("OPEN_EMAIL_DELAY_THRESHOLD_SECONDS", 1800, 1500),
     ("OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS", 3600, 2400),
 ]
 
