@@ -2490,10 +2490,10 @@ class MyMatchState(StrEnum):
     # The values of list_my_matches' show filter (#338). This docstring is
     # published in the OpenAPI document, so it speaks to app developers.
 
-    # Pending, or a confirmed self-reported match that counts only once
+    # Pending, or a confirmed self-reported match that is rated only once
     # each team has confirmed it (#647), and waiting for your team's
-    # confirmation, or held as a possible duplicate that your team may vouch for (no Event and no
-    # Club, or a trial match) and has not.
+    # confirmation, or held as a possible duplicate that your team may
+    # vouch for (no Event and no Club, or a trial match) and has not.
     NEEDS_YOU = "needs-you"
     # Pending, your team confirmed it, the other team has not.
     WAITING = "waiting"
