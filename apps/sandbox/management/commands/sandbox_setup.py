@@ -3,8 +3,8 @@
 It runs only in a sandbox deployment (``OPEN_SANDBOX`` and DEBUG on) and
 refuses anywhere else, writing nothing. It seeds the fixed, made-up data
 set in ``apps.sandbox.seed`` once; on a seeded database it writes nothing
-and prints the same summary. The client secret it prints is a published,
-sandbox-only value, not a secret.
+and prints the same summary. The client secret and the player password
+it prints are published, sandbox-only values, not secrets.
 """
 
 from typing import Any
@@ -18,6 +18,16 @@ _NOTES = {
     seed.PlayerKind.SHARED: "",
     seed.PlayerKind.AGED_13_TO_17: "(aged 13 to 17: shared like an adult)",
 }
+# A seeded player who deleted their Account has no link and no OPEN Code
+# until the sandbox is reset.
+_DELETED = "(Account deleted: reset to restore)"
+_NO_CODE = "-"
+# A sandbox seeded before #597 has no Log in with OPEN approval, and its
+# players cannot sign in.
+_NO_LINKING = (
+    "Log in with OPEN: not set up in this sandbox. Reset it with a newer "
+    'image (docs/partners/sandbox.md, "Reset").'
+)
 
 
 class Command(BaseCommand):
@@ -40,16 +50,37 @@ class Command(BaseCommand):
         write(f"client_id:      {summary.client_id}")
         write(f"client_secret:  {seed.SANDBOX_CLIENT_SECRET}")
         write(f"Scopes:         {' '.join(summary.scopes)}")
+        linking = bool(summary.linking_scopes)
+        if linking:
+            write(f"Authorize URL:  {seed.SANDBOX_APP_URL}/oauth/authorize/")
+            write(f"Redirect URI:   {summary.redirect_uri}")
+            write(f"Linking scopes: {' '.join(summary.linking_scopes)}")
+            write(f"Player pass:    {seed.SANDBOX_PLAYER_PASSWORD}")
+        else:
+            write(_NO_LINKING)
         write(f"Organizer code: {summary.organizer_code}")
         write(f"Club code:      {summary.club_code}")
         write(f"Event code:     {summary.event_code}")
         write(f"Seeded matches: {summary.matches}")
-        write("Players (platform player ID, OPEN Code, made-up name):")
+        if linking:
+            write(
+                "Players (platform player ID, OPEN Code, sign-in email, made-up name):"
+            )
+        else:
+            write("Players (platform player ID, OPEN Code, made-up name):")
         width = max(len(player.platform_player_id) for player in summary.players)
+        email_width = max(len(player.email) for player in summary.players)
+        code_width = max(
+            len(player.player_code or _NO_CODE) for player in summary.players
+        )
         for player in summary.players:
-            note = _NOTES[player.kind]
+            if player.player_code is None:
+                code, note = _NO_CODE, _DELETED
+            else:
+                code, note = player.player_code, _NOTES[player.kind]
+            email = f"{player.email.ljust(email_width)}  " if linking else ""
             line = (
                 f"  {player.platform_player_id.ljust(width)} "
-                f"{player.player_code}  {player.name}"
+                f"{code.ljust(code_width)}  {email}{player.name}"
             )
             write(f"{line}  {note}".rstrip())

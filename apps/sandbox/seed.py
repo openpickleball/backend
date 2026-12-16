@@ -15,24 +15,32 @@ Organizer is verified through ``verify_organizer()`` by a sandbox
 moderator Account, links are made and confirmed through the platform
 link services by the Organizer's admin, and matches go through
 ``record_match()``, ``dispute_match()``, and ``void_match()``, the
-paths real data takes. Four steps are test setup, not real paths, done
+paths real data takes. Five steps are test setup, not real paths, done
 with ``update_fields`` exactly as the test helpers do: the Organizer's
 trial ends at once (``end_trial_for_test``), the application is approved
 with every scope and no moderator review, as ADR 0114 decides for the
 sandbox, it is approved for direct submission the same way, so a partner
 can try a match with no Event (#561, ADR 0128), which stays pending
-because the application stays in its trial (#557), and it stays marked
+because the application stays in its trial (#557), it is approved for
+Log in with OPEN the same way, with the one https redirect URI
+``SANDBOX_REDIRECT_URI`` (#597, ADR 0115), and it stays marked
 ``is_sandbox`` (so it acts only in a sandbox deployment,
 ``PartnerApplication.is_approved``). The Club's grants to the Organizer
 and to the application (#556) are created directly too, with no Club
 admin, so a direct match may name the Club. One made-up player is
 aged 15, to show that a partner sees a player aged 13 to 17 like an
-adult (ADR 0123).
+adult (ADR 0123). Each player's Account signs in with the published
+password ``SANDBOX_PLAYER_PASSWORD`` and its email
+``sandbox-player-N@sandbox.invalid``, has no two-factor method, and has
+accepted the current agreements, as signup records them, so a partner
+can link a player through the OPEN app's sign-in and consent pages. The
+owner and the moderator keep unusable passwords.
 
-``SANDBOX_CLIENT_ID`` and ``SANDBOX_CLIENT_SECRET`` are published,
-sandbox-only values, not secrets, like ``seed_dev_data``'s
-``DEV_PASSWORD``: an application marked ``is_sandbox`` never gets a token
-outside a sandbox deployment, and production never holds this one.
+``SANDBOX_CLIENT_ID``, ``SANDBOX_CLIENT_SECRET``, and
+``SANDBOX_PLAYER_PASSWORD`` are published, sandbox-only values, not
+secrets, like ``seed_dev_data``'s ``DEV_PASSWORD``: an application marked
+``is_sandbox`` never gets a token outside a sandbox deployment, and
+production never holds this one or these Accounts.
 """
 
 from dataclasses import dataclass
@@ -47,6 +55,7 @@ from django.contrib.auth.models import Permission
 from django.db import transaction
 from django.utils import timezone
 
+from apps.accounts.agreements import current_versions, record_acceptance
 from apps.audit.access import save_access_row
 from apps.clubs.models import (
     Club,
@@ -73,11 +82,12 @@ from apps.matches.workflow import dispute_match, void_match
 from apps.partners.models import (
     APPROVAL_FIELDS,
     DIRECT_FIELDS,
+    LINKING_FIELDS,
     ClubApplicationGrant,
     PartnerApplication,
 )
-from apps.partners.scopes import SCOPE_SETS, ScopeSet
-from apps.platform_links.models import PlatformPlayerLink
+from apps.partners.scopes import LINKING_SCOPES, SCOPE_SETS, ScopeSet
+from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.platform_links.services import confirm_link, create_link
 from apps.players.age import age_limit_date
 from apps.players.models import GenderDivision, Player
@@ -93,6 +103,14 @@ SANDBOX_CLIENT_ID = "open-sandbox-client"
 SANDBOX_CLIENT_SECRET = "open-sandbox-client-secret-published-for-local-testing"
 # Where the sandbox's web service listens (sandbox/compose.yaml).
 SANDBOX_BASE_URL = "http://localhost:8000"
+# Where the OPEN app runs locally (`pnpm dev`, the compose file's
+# FRONTEND_URL). Its sign-in and consent pages serve Log in with OPEN.
+SANDBOX_APP_URL = "http://localhost:5173"
+# The one registered redirect URI for Log in with OPEN: https only, as in
+# production (ADR 0115).
+SANDBOX_REDIRECT_URI = "https://localhost:8443/callback"
+# Every seeded player signs in with this published, sandbox-only password.
+SANDBOX_PLAYER_PASSWORD = "open-sandbox-player-password"
 
 DOMAIN = "sandbox.invalid"
 OWNER_EMAIL = f"sandbox-owner@{DOMAIN}"
@@ -180,12 +198,15 @@ SANDBOX_MATCHES: tuple[MatchSpec, ...] = (
 
 @dataclass(frozen=True)
 class SeededPlayer:
-    """A seeded Player as the command prints it."""
+    """A seeded Player as the command prints it. ``player_code`` is None
+    when the player deleted their Account, which deleted their seeded
+    link: only a reset brings them back."""
 
     platform_player_id: str
-    player_code: str
+    player_code: str | None
     name: str
     kind: PlayerKind
+    email: str
 
 
 @dataclass(frozen=True)
@@ -195,6 +216,8 @@ class SandboxSummary:
     created: bool
     client_id: str
     scopes: tuple[str, ...]
+    redirect_uri: str
+    linking_scopes: tuple[str, ...]
     organizer_code: str
     club_code: str
     event_code: str
@@ -212,10 +235,11 @@ def _birth(age: int) -> tuple[int, int]:
     return today.year - age, today.month - 1
 
 
-def _account(email: str) -> "_User":
-    """A new Account with an unusable password and a verified login
-    address, as a confirmed signup leaves it. No one signs in as it."""
-    account = get_user_model().objects.create_user(email, None)
+def _account(email: str, password: str | None = None) -> "_User":
+    """A new Account with a verified login address, as a confirmed signup
+    leaves it. With no ``password`` its password is unusable, and no one
+    signs in as it."""
+    account = get_user_model().objects.create_user(email, password)
     EmailAddress.objects.create(user=account, email=email, verified=True, primary=True)
     return account
 
@@ -256,9 +280,9 @@ def _organizer(owner: "_User", moderator: "_User") -> Organizer:
 def _application(
     owner: "_User", organizer: Organizer, moderator: "_User"
 ) -> PartnerApplication:
-    """The sandbox application, approved with every scope and for direct
-    submission (#561), still marked ``is_sandbox`` (test setup: no
-    moderator review, ADR 0114)."""
+    """The sandbox application, approved with every scope, for direct
+    submission (#561), and for Log in with OPEN (#597), still marked
+    ``is_sandbox`` (test setup: no moderator review, ADR 0114)."""
     application = PartnerApplication(
         name=APPLICATION_NAME,
         client_id=SANDBOX_CLIENT_ID,
@@ -268,6 +292,7 @@ def _application(
         user=owner,
         organizer=organizer,
         requested_scope_set=ScopeSet.SUBMITTER,
+        redirect_uris=SANDBOX_REDIRECT_URI,
     )
     application.save()
     application.approved_at = timezone.now()
@@ -279,13 +304,22 @@ def _application(
     application.direct_approved_at = timezone.now()
     application.direct_approved_by = moderator
     application.save(update_fields=list(DIRECT_FIELDS))
+    # Log in with OPEN after production approval too, as a check
+    # constraint requires: one moderator, no pending first approval.
+    application.linking_approved_at = timezone.now()
+    application.linking_approved_by = moderator
+    application.save(update_fields=list(LINKING_FIELDS))
     return application
 
 
 def _player(spec: PlayerSpec) -> Player:
     birth_year, birth_month = _birth(spec.age)
+    account = _account(spec.email, SANDBOX_PLAYER_PASSWORD)
+    # As signup records them, so the API does not hold the Account for
+    # agreements (ADR 0082).
+    record_acceptance(account, current_versions(), timezone.now())
     player = create_player(
-        account=_account(spec.email),
+        account=account,
         first_name=spec.first_name,
         last_name=spec.last_name,
         birth_year=birth_year,
@@ -390,14 +424,25 @@ def _summary(*, created: bool) -> SandboxSummary:
     event = Event.objects.get(organizer=organizer, name=EVENT_NAME)
     links = {
         link.platform_player_id: link.player
+        # Only the seeded Organizer's links, superseded or not, name the
+        # seeded players: a linked player's own link (``oauth_linked``)
+        # may claim another seeded player's ID (#597).
         for link in PlatformPlayerLink.objects.filter(
-            application=application
+            application=application,
+            organizer=organizer,
+            source=LinkSource.ORGANIZER_CONFIRMED,
         ).select_related("player")
     }
     return SandboxSummary(
         created=created,
         client_id=application.client_id,
         scopes=tuple(sorted(scope.value for scope in SCOPE_SETS[ScopeSet.SUBMITTER])),
+        redirect_uri=application.redirect_uris,
+        linking_scopes=(
+            tuple(sorted(scope.value for scope in LINKING_SCOPES))
+            if application.linking_approved_at is not None
+            else ()
+        ),
         organizer_code=organizer.public_code,
         club_code=_club(organizer).public_code,
         event_code=event.public_code,
@@ -412,9 +457,14 @@ def _summary(*, created: bool) -> SandboxSummary:
         players=tuple(
             SeededPlayer(
                 platform_player_id=spec.platform_player_id,
-                player_code=links[spec.platform_player_id].public_code,
+                player_code=(
+                    links[spec.platform_player_id].public_code
+                    if spec.platform_player_id in links
+                    else None
+                ),
                 name=f"{spec.first_name} {spec.last_name}",
                 kind=spec.kind,
+                email=spec.email,
             )
             for spec in SANDBOX_PLAYERS
         ),
