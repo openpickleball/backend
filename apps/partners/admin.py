@@ -58,7 +58,7 @@ from django.db.models import (
     Value,
     When,
 )
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.http import urlencode
@@ -73,6 +73,7 @@ from apps.audit.admin_actions import ReasonActionForm, action_reason, reason_pro
 from apps.audit.admin_audit import audited_by_service
 from apps.clubs.models import Organizer, OrganizerMember
 from apps.partners.approval import (
+    CHANGED_SINCE_REVIEW,
     DIRECT_FIRST_STALE,
     ApprovalOutcome,
     ApprovalRefused,
@@ -148,6 +149,13 @@ NO_REVIEW_VERSION = (
 _REVIEW_VERSION_FIELD = "review_version_{}"
 # How much of the version the list and the change page show.
 _SHORT_VERSION = 8
+# The session key of the versions the change pages a moderator opened
+# showed, by pk (#631), and how many of the latest it keeps.
+_SEEN_VERSIONS_KEY = "partners_review_versions"
+_SEEN_VERSIONS_KEPT = 100
+# Read-only while a platform's first production approval is pending
+# (#631): the second moderator approves what the first saw.
+_FIRST_APPROVAL_REVIEWED = ("name", "redirect_uris", "client_type")
 # An approved application needs a request only to widen (#430).
 APPROVED_NO_REQUEST = "Approved. No production access request is open."
 _GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
@@ -272,7 +280,30 @@ def _reviewed(request: HttpRequest, application: PartnerApplication) -> str:
     raw = request.POST.get(_REVIEW_VERSION_FIELD.format(application.pk))
     if not isinstance(raw, str) or not raw:
         raise ApprovalRefused(NO_REVIEW_VERSION)
+    # A moderator who opened the application's change page reviewed the
+    # fields the list does not show (redirect URIs, owner, purpose,
+    # contact, requested Scope Set): that page's version binds them too.
+    seen = request.session.get(_SEEN_VERSIONS_KEY)
+    shown = seen.get(str(application.pk)) if isinstance(seen, dict) else None
+    if isinstance(shown, str) and shown != raw:
+        raise ApprovalRefused(CHANGED_SINCE_REVIEW)
     return raw
+
+
+def _remember_version(request: HttpRequest, pk: Any) -> None:
+    """Keep in the session the review version of the stored application
+    ``pk``, as its change page shows it (#631): the latest
+    ``_SEEN_VERSIONS_KEPT`` by pk, the oldest dropped first."""
+    stored = PartnerApplication.objects.filter(pk=pk).first()
+    if stored is None:
+        return
+    seen = request.session.get(_SEEN_VERSIONS_KEY)
+    versions: dict[str, str] = dict(seen) if isinstance(seen, dict) else {}
+    versions.pop(str(pk), None)
+    versions[str(pk)] = review_version(stored)
+    while len(versions) > _SEEN_VERSIONS_KEPT:
+        versions.pop(next(iter(versions)))
+    request.session[_SEEN_VERSIONS_KEY] = versions
 
 
 def _tied_q(request: HttpRequest, prefix: str = "") -> Q:
@@ -488,6 +519,10 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         ):
             # The Log in with OPEN review relied on them (#75).
             fields = (*fields, *_LINKING_REVIEWED)
+        if obj is not None and obj.first_approved_at is not None:
+            # A platform's pending first approval approved these (#631):
+            # the second moderator completes what the first saw.
+            fields = (*fields, *_FIRST_APPROVAL_REVIEWED)
         if obj is not None and (
             (owner_gone and not obj.name)
             or obj.direct_approved_at is not None
@@ -502,8 +537,9 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             or obj.first_approved_at is not None
             or obj.revoked_at is not None
         ):
-            return (*fields, *_REVIEWED_LINKS)
-        return fields
+            fields = (*fields, *_REVIEWED_LINKS)
+        # Each once: two rules may name the same field.
+        return tuple(dict.fromkeys(fields))
 
     def _refuse_stale_save(self, request: HttpRequest, obj: PartnerApplication) -> None:
         """Lock the stored row and refuse a save that would change a field
@@ -601,6 +637,25 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         when this is True. The service checks the actor again."""
         return request.user.has_perm(REVIEW_PERMISSION)
 
+    def render_change_form(
+        self,
+        request: HttpRequest,
+        context: dict[str, Any],
+        add: bool = False,
+        change: bool = False,
+        form_url: str = "",
+        obj: PartnerApplication | None = None,
+    ) -> HttpResponse:
+        """On a GET of an existing application's change page, keep the
+        stored row's review version in the session (#631), so an approving
+        action from this session is refused if the application changed
+        since. A failed post keeps the version of the last GET."""
+        if request.method == "GET" and obj is not None and obj.pk is not None:
+            _remember_version(request, obj.pk)
+        return super().render_change_form(
+            request, context, add=add, change=change, form_url=form_url, obj=obj
+        )
+
     @admin.display(description="Approval check")
     def approval_check(self, application: PartnerApplication) -> str:
         """The approval rules for the requested Scope Set, as fixed text."""
@@ -689,10 +744,15 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     @admin.display(description="Review version")
     def review_version_display(self, application: PartnerApplication) -> str:
         """The short review version the list shows (#631), so a moderator
-        can match a list row to the page they reviewed."""
+        can match a list row to the page they reviewed. From the stored
+        row, read again: after a failed post the form's instance holds
+        values that were never saved."""
         if application.pk is None:
             return "-"
-        return review_version(application)[:_SHORT_VERSION]
+        stored = PartnerApplication.objects.filter(pk=application.pk).first()
+        if stored is None:
+            return "-"
+        return review_version(stored)[:_SHORT_VERSION]
 
     @admin.display(description="Open app review")
     def open_app_review(self, application: PartnerApplication) -> str | SafeString:

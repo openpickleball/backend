@@ -389,8 +389,14 @@ def _check_reviewed(locked: PartnerApplication, reviewed: str | None) -> None:
     loaded. Call under the row lock, before any rule or write."""
     if reviewed is None:
         return
-    if not isinstance(reviewed, str) or not hmac.compare_digest(
-        reviewed.encode(), review_version(locked).encode()
+    current = review_version(locked)
+    # Anything but an ASCII string of a version's length is refused before
+    # the comparison, which needs bytes (a lone surrogate cannot encode).
+    if (
+        not isinstance(reviewed, str)
+        or not reviewed.isascii()
+        or len(reviewed) != len(current)
+        or not hmac.compare_digest(reviewed.encode(), current.encode())
     ):
         raise ApprovalRefused(CHANGED_SINCE_REVIEW)
 

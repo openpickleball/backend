@@ -165,6 +165,7 @@ def test_a_blank_reason_changes_nothing() -> None:
             "action": "approve_direct_selected",
             "_selected_action": [str(application.pk)],
             "reason": "   ",
+            **review_versions([application]),
         },
         follow=True,
     )
