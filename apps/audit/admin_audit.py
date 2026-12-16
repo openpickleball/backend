@@ -73,7 +73,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.contrib import admin
 from django.contrib.auth import get_user_model
-from django.db import models, transaction
+from django.db import DEFAULT_DB_ALIAS, models, transaction
 from django.db.models import QuerySet
 from django.db.models.signals import pre_save
 from django.forms import ModelForm
@@ -192,7 +192,7 @@ def _capture_before_write(
     # Only the first: a save() that writes its row twice compares with
     # the row as it was before the first write.
     target.read = True
-    using = kwargs.get("using") or transaction.DEFAULT_DB_ALIAS
+    using = kwargs.get("using") or DEFAULT_DB_ALIAS
     queryset = target.model._base_manager.using(using).filter(pk=instance.pk)
     if transaction.get_connection(using).in_atomic_block:
         # The lock the save's own UPDATE takes next: no change can commit
