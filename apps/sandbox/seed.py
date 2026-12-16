@@ -87,7 +87,7 @@ from apps.partners.models import (
     PartnerApplication,
 )
 from apps.partners.scopes import LINKING_SCOPES, SCOPE_SETS, ScopeSet
-from apps.platform_links.models import PlatformPlayerLink
+from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.platform_links.services import confirm_link, create_link
 from apps.players.age import age_limit_date
 from apps.players.models import GenderDivision, Player
@@ -424,8 +424,13 @@ def _summary(*, created: bool) -> SandboxSummary:
     event = Event.objects.get(organizer=organizer, name=EVENT_NAME)
     links = {
         link.platform_player_id: link.player
+        # Only the seeded Organizer's links, superseded or not, name the
+        # seeded players: a linked player's own link (``oauth_linked``)
+        # may claim another seeded player's ID (#597).
         for link in PlatformPlayerLink.objects.filter(
-            application=application
+            application=application,
+            organizer=organizer,
+            source=LinkSource.ORGANIZER_CONFIRMED,
         ).select_related("player")
     }
     return SandboxSummary(
