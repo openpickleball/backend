@@ -17,8 +17,10 @@ for a server connection. Nothing here bounds a server that goes silent
 while the check holds a server connection: gunicorn's worker timeout ends
 that request.
 
-Neither takes auth. A response says only which check failed, never why:
-driver errors name hosts and ports. The log gets the exception class only.
+Neither takes auth. A response says only whether the app is ready. It
+never names a check, so the public URL does not show which services OPEN
+depends on (#604, ADR 0112). The log names the check that failed and the
+exception class only, never its text: driver errors name hosts and ports.
 Both responses carry `Cache-Control: no-store`, so no proxy serves a stale
 result.
 """
@@ -56,14 +58,8 @@ class LiveOut(Schema):
     status: Literal["ok"]
 
 
-class ReadyChecks(Schema):
-    database: CheckStatus
-    cache: CheckStatus
-
-
 class ReadyOut(Schema):
     status: Literal["ok", "unavailable"]
-    checks: ReadyChecks
 
 
 def _check_database() -> bool:
@@ -128,10 +124,9 @@ def live(request: HttpRequest) -> dict[str, str]:
 )
 @decorate_view(never_cache)
 def ready(request: HttpRequest) -> Status[ReadyOut]:
-    checks = ReadyChecks(
-        database=_run("database", _check_database),
-        cache=_run("cache", _check_cache),
-    )
-    if checks.database == "ok" and checks.cache == "ok":
-        return Status(200, ReadyOut(status="ok", checks=checks))
-    return Status(503, ReadyOut(status="unavailable", checks=checks))
+    # Run both, so a second failure still reaches the log.
+    database = _run("database", _check_database)
+    cache_status = _run("cache", _check_cache)
+    if database == "ok" and cache_status == "ok":
+        return Status(200, ReadyOut(status="ok"))
+    return Status(503, ReadyOut(status="unavailable"))

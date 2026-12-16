@@ -8466,37 +8466,8 @@
         "title": "RatingStatusOut",
         "type": "object"
       },
-      "ReadyChecks": {
-        "properties": {
-          "cache": {
-            "enum": [
-              "ok",
-              "fail"
-            ],
-            "title": "Cache",
-            "type": "string"
-          },
-          "database": {
-            "enum": [
-              "ok",
-              "fail"
-            ],
-            "title": "Database",
-            "type": "string"
-          }
-        },
-        "required": [
-          "database",
-          "cache"
-        ],
-        "title": "ReadyChecks",
-        "type": "object"
-      },
       "ReadyOut": {
         "properties": {
-          "checks": {
-            "$ref": "#/components/schemas/ReadyChecks"
-          },
           "status": {
             "enum": [
               "ok",
@@ -8507,8 +8478,7 @@
           }
         },
         "required": [
-          "status",
-          "checks"
+          "status"
         ],
         "title": "ReadyOut",
         "type": "object"
