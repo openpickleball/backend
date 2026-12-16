@@ -20,7 +20,7 @@ health GET with an allowed host over https, so a bad host on any other
 path still gets 400.
 
 The health views take no auth, read no session, cookie, or input, and
-answer only "ok" or "fail" per check, so skipping the other middleware
+answer only whether the app is ready, so skipping the other middleware
 exposes nothing. A probe answer sets no cookie and gets no HSTS or CORS
 headers; the header middlewares ahead of it still add the Content
 Security Policy, Permissions-Policy, and X-Frame-Options.

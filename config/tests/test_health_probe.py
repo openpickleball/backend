@@ -83,7 +83,7 @@ def test_live_with_no_host_header_gets_200(deployed: None) -> None:
 
 
 @pytest.mark.django_db
-def test_ready_with_a_bad_host_reports_the_database_down(
+def test_ready_with_a_bad_host_answers_503_when_the_database_is_down(
     deployed: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fail() -> None:
