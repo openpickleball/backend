@@ -502,9 +502,10 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         # Organizer that a deletion holds would deadlock with it (the
         # deferred foreign key checks at commit take the same share locks
         # when the owner or the Organizer changes). The named owner first,
-        # FOR KEY SHARE, kept for the check below: when it is the stored
-        # owner, its deletion only makes the save wait, and the check of
-        # the stored row then refuses it.
+        # FOR KEY SHARE, kept for the check below. When it is the stored
+        # owner, its deletion makes the save wait rather than deadlock,
+        # and the check of the stored row below refuses whatever the
+        # deletion made read-only.
         owner_kept = obj.user_id is None or _hold_undeleted_account(obj.user_id)
         # An Organizer deleted since the form checked it would fail the
         # foreign key check at commit.
