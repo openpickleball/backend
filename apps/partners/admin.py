@@ -544,15 +544,20 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     ) -> None:
         """Save a change only when the stored row still allows it
         (``_refuse_stale_save``), and an addition only when its owner
-        Account was not deleted (#633): the form checked the owner before
-        a deletion in flight could commit, so the Account is held here,
-        before the insert, and a deleted one answers 403, writing
-        nothing. Django's add and change views run this in their
-        transaction, so the locks last until the save commits."""
+        Account was not deleted and its Organizer still exists (#633):
+        the form checked both before a deletion in flight could commit,
+        so each is held here, before the insert, in Account deletion's
+        order (the Account, then the Organizer), and a deleted one
+        answers 403, writing nothing. Django's add and change views run
+        this in their transaction, so the locks last until the save
+        commits."""
         if change:
             self._refuse_stale_save(request, obj)
-        elif obj.user_id is not None and not _hold_undeleted_account(obj.user_id):
-            raise PermissionDenied
+        else:
+            if obj.user_id is not None and not _hold_undeleted_account(obj.user_id):
+                raise PermissionDenied
+            if obj.organizer_id is not None and not _hold_organizer(obj.organizer_id):
+                raise PermissionDenied
         super().save_model(request, obj, form, change)
 
     def has_review_permission(self, request: HttpRequest) -> bool:
