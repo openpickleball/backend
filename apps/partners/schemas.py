@@ -381,6 +381,17 @@ class ApplicationGrantIn(Schema):
         return value
 
 
+class PartnerClubOut(Schema):
+    """A Club that lets your application name it on your direct matches
+    (#654), by OPEN Code and name. ``granted_at`` is when the Club's admin
+    granted it. The grant works only while your application is approved
+    to submit directly."""
+
+    club: str = Field(description="The Club's OPEN Code.")
+    name: str = Field(description="The Club's name.")
+    granted_at: datetime = Field(description="When the Club granted your app.")
+
+
 class PartnerOrganizerOut(Schema):
     """An Organizer your application acts for (#231): one that owns it
     (``relation`` ``owner``) or granted it (``grant``), by OPEN Code.
