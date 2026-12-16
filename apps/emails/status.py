@@ -1,6 +1,6 @@
 """The public email status (#605, ADR 0112).
 
-``delayed`` means some queued email has waited at least
+``delayed`` means some queued email has waited longer than
 ``OPEN_EMAIL_DELAY_THRESHOLD_SECONDS``: the email worker, its queue, or
 the provider has stopped sending. A row lives only until it is sent or
 finally fails, and the send task's whole retry chain is shorter than the
@@ -18,10 +18,10 @@ from apps.emails.models import QueuedEmail
 
 
 def email_status() -> Literal["ok", "delayed"]:
-    """``delayed`` when a queued email is at least the threshold old."""
+    """``delayed`` when a queued email is older than the threshold."""
     cutoff = timezone.now() - timedelta(
         seconds=settings.OPEN_EMAIL_DELAY_THRESHOLD_SECONDS
     )
-    if QueuedEmail.objects.filter(created_at__lte=cutoff).exists():
+    if QueuedEmail.objects.filter(created_at__lt=cutoff).exists():
         return "delayed"
     return "ok"

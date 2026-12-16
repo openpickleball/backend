@@ -2,7 +2,7 @@
 
 It needs no sign-in, is throttled per client IP only, is never cached,
 and holds one field, ``status``. ``delayed`` means a queued email has
-waited at least ``OPEN_EMAIL_DELAY_THRESHOLD_SECONDS``: the email worker
+waited longer than ``OPEN_EMAIL_DELAY_THRESHOLD_SECONDS``: the email worker
 or its queue has stopped. Made-up data only.
 """
 
@@ -92,16 +92,17 @@ def test_one_old_email_among_young_ones_is_delayed() -> None:
     assert _status() == "delayed"
 
 
-def test_an_email_exactly_at_the_threshold_is_delayed(
+def test_an_email_exactly_at_the_threshold_is_ok(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # As the rating status: delayed only when longer than the threshold.
     now = timezone.now()
     monkeypatch.setattr("apps.emails.status.timezone.now", lambda: now)
-    row = _queued(now - timedelta(seconds=THRESHOLD - 1))
+    row = _queued(now - timedelta(seconds=THRESHOLD))
     assert _status() == "ok"
 
     QueuedEmail.objects.filter(pk=row.pk).update(
-        created_at=now - timedelta(seconds=THRESHOLD)
+        created_at=now - timedelta(seconds=THRESHOLD + 1)
     )
     assert _status() == "delayed"
 

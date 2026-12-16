@@ -2,10 +2,11 @@
 
 It needs no sign-in, is throttled per client IP only, is never cached,
 and holds one field, ``status``. ``delayed`` means a pending event has
-been due for at least ``OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS`` and no try
-started at its endpoint in that time: OPEN stopped sending. A partner's
-slow or failing receiver (its endpoint is being tried, or its events wait
-for a retry time still to come) is not OPEN's delay. Made-up data only.
+been due for longer than ``OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS`` and no
+try started at its endpoint in that time: OPEN stopped sending. A
+partner's slow or failing receiver (its endpoint is being tried, or its
+events wait for a retry time still to come) is not OPEN's delay. Made-up
+data only.
 """
 
 import json
@@ -20,7 +21,12 @@ from django.test import Client, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from apps.webhooks.models import WebhookDelivery, WebhookEvent, WebhookEventStatus
+from apps.webhooks.models import (
+    WebhookDelivery,
+    WebhookEndpoint,
+    WebhookEvent,
+    WebhookEventStatus,
+)
 from apps.webhooks.tests.factories import (
     WebhookDeliveryFactory,
     WebhookEventFactory,
@@ -151,35 +157,50 @@ def test_a_recent_try_at_another_endpoint_does_not_hide_the_delay() -> None:
     assert _status() == "delayed"
 
 
-def test_an_event_due_exactly_at_the_threshold_is_delayed(
+def test_an_event_due_exactly_at_the_threshold_is_ok(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # As the rating status: delayed only when longer than the threshold.
     now = timezone.now()
     monkeypatch.setattr("apps.webhooks.status.timezone.now", lambda: now)
-    event = _due_event(now - timedelta(seconds=THRESHOLD - 1))
+    event = _due_event(now - timedelta(seconds=THRESHOLD))
     assert _status() == "ok"
 
     WebhookEvent.objects.filter(pk=event.pk).update(
-        next_attempt_at=now - timedelta(seconds=THRESHOLD)
+        next_attempt_at=now - timedelta(seconds=THRESHOLD + 1)
     )
     assert _status() == "delayed"
 
 
-def test_a_try_exactly_at_the_cutoff_is_outside_the_window(
+def test_a_try_exactly_at_the_cutoff_is_inside_the_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     now = timezone.now()
     monkeypatch.setattr("apps.webhooks.status.timezone.now", lambda: now)
     event = _due_event(now - timedelta(seconds=THRESHOLD * 2))
-    delivery = _try_at(event, now - timedelta(seconds=THRESHOLD))
+    delivery = _try_at(event, now - timedelta(seconds=THRESHOLD + 1))
     WebhookEvent.objects.filter(pk=event.pk).update(
         next_attempt_at=now - timedelta(seconds=THRESHOLD * 2)
     )
     assert _status() == "delayed"
 
     WebhookDelivery.objects.filter(pk=delivery.pk).update(
-        started_at=now - timedelta(seconds=THRESHOLD - 1)
+        started_at=now - timedelta(seconds=THRESHOLD)
     )
+    assert _status() == "ok"
+
+
+def test_a_rest_ending_exactly_at_the_cutoff_is_inside_the_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = timezone.now()
+    monkeypatch.setattr("apps.webhooks.status.timezone.now", lambda: now)
+    event = _due_event(now - timedelta(seconds=THRESHOLD * 2))
+    endpoint = WebhookEndpoint.objects.filter(pk=event.endpoint_id)
+    endpoint.update(resting_until=now - timedelta(seconds=THRESHOLD + 1))
+    assert _status() == "delayed"
+
+    endpoint.update(resting_until=now - timedelta(seconds=THRESHOLD))
     assert _status() == "ok"
 
 
