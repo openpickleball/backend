@@ -35,7 +35,12 @@ from apps.partners.approval import (
 )
 from apps.partners.models import DIRECT_FIELDS, PartnerApplication
 from apps.partners.scopes import ScopeSet
-from apps.partners.tests.factories import approve, reviewable_application, reviewer
+from apps.partners.tests.factories import (
+    approve,
+    review_versions,
+    reviewable_application,
+    reviewer,
+)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -82,6 +87,7 @@ def _run(
             "action": action,
             "_selected_action": [str(app.pk) for app in applications],
             "reason": REASON,
+            **review_versions(applications),
         },
         follow=True,
     )

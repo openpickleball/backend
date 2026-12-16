@@ -18,6 +18,17 @@ reason, shown only to an Account with
 approved for direct submission (#557) is shown, never changed: only the
 daily task ends it.
 
+The four approving actions (approve, unsuspend, approve Log in with OPEN,
+and approve for direct submission) approve only what the moderator saw
+(#631). The list shows each application's review version
+(``apps.partners.approval.review_version``) as a short code, with the full
+value in a hidden input inside the changelist form, so the action posts
+it; the change page shows the same short code. The service refuses a row
+whose version changed since the page loaded, and a row posted without one
+(such as one selected with "select all" across pages) is refused here.
+Both warn by ``client_id`` with fixed text; the rest of the selection goes
+through. The other six actions take no version.
+
 App reviews (#560) are read-only here too. A moderator clears open ones
 with a typed reason
 (``apps.partners.approval.clear_application_review``). A review's page
@@ -76,6 +87,7 @@ from apps.partners.approval import (
     direct_state_problem,
     linking_problem,
     reject_application,
+    review_version,
     revoke_application,
     set_scope_set,
     suspend_application,
@@ -127,6 +139,15 @@ DIRECT_NAME_REMINDER = (
     "Its name is shown publicly on its direct matches: refuse a name that is "
     "a person's name."
 )
+# An approving action's row posted without its review version (#631).
+NO_REVIEW_VERSION = (
+    "Its review version was not posted. Run the action from the list, "
+    "where the review version is shown."
+)
+# The posted field for an application's review version, by pk.
+_REVIEW_VERSION_FIELD = "review_version_{}"
+# How much of the version the list and the change page show.
+_SHORT_VERSION = 8
 # An approved application needs a request only to widen (#430).
 APPROVED_NO_REQUEST = "Approved. No production access request is open."
 _GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
@@ -242,6 +263,18 @@ def _scope_set(request: HttpRequest) -> str | None:
     return raw if isinstance(raw, str) and raw in _GRANTED else None
 
 
+def _reviewed(request: HttpRequest, application: PartnerApplication) -> str:
+    """The review version posted for ``application`` from the list (#631).
+
+    Raises ``ApprovalRefused`` (``NO_REVIEW_VERSION``) when none was
+    posted, so ``_apply`` warns by ``client_id`` and goes on with the rest:
+    a row selected across pages, or a hand-made post, was never seen."""
+    raw = request.POST.get(_REVIEW_VERSION_FIELD.format(application.pk))
+    if not isinstance(raw, str) or not raw:
+        raise ApprovalRefused(NO_REVIEW_VERSION)
+    return raw
+
+
 def _tied_q(request: HttpRequest, prefix: str = "") -> Q:
     """The applications the signed-in Account owns, or whose owning
     Organizer it is a member of, in any role: the ones it may not review
@@ -297,6 +330,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "revoked_at",
         "production_requested_at",
         "open_app_review",
+        "review_version_column",
     )
     list_filter = (
         OpenAppReviewFilter,
@@ -333,6 +367,7 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         "direct_trial",
         "open_app_review",
         *DIRECT_FIELDS,
+        "review_version_display",
     )
     actions = (
         "approve_selected",
@@ -638,6 +673,27 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             f"{progress.earliest_end.astimezone(UTC).date().isoformat()} (UTC)"
         )
 
+    @admin.display(description="Review version")
+    def review_version_column(self, application: PartnerApplication) -> SafeString:
+        """The short review version, and the full one in a hidden input
+        inside the changelist form, which the approving actions post
+        (#631). A digest: it shows no value of the application."""
+        version = review_version(application)
+        return format_html(
+            '{}<input type="hidden" name="{}" value="{}">',
+            version[:_SHORT_VERSION],
+            _REVIEW_VERSION_FIELD.format(application.pk),
+            version,
+        )
+
+    @admin.display(description="Review version")
+    def review_version_display(self, application: PartnerApplication) -> str:
+        """The short review version the list shows (#631), so a moderator
+        can match a list row to the page they reviewed."""
+        if application.pk is None:
+            return "-"
+        return review_version(application)[:_SHORT_VERSION]
+
     @admin.display(description="Open app review")
     def open_app_review(self, application: PartnerApplication) -> str | SafeString:
         """The open app review (#560), linked: the day it opened and its
@@ -677,7 +733,11 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
             request,
             queryset,
             lambda app, actor, reason: approve_application(
-                app, actor=actor, scope_set=scope_set, reason=reason
+                app,
+                actor=actor,
+                scope_set=scope_set,
+                reason=reason,
+                reviewed=_reviewed(request, app),
             ),
         )
         approved = outcomes.count(ApprovalOutcome.APPROVED)
@@ -711,7 +771,16 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     def unsuspend_selected(
         self, request: HttpRequest, queryset: QuerySet[PartnerApplication]
     ) -> None:
-        self._apply_and_count(request, queryset, unsuspend_application, "unsuspended")
+        results = self._apply(
+            request,
+            queryset,
+            lambda app, actor, reason: unsuspend_application(
+                app, actor=actor, reason=reason, reviewed=_reviewed(request, app)
+            ),
+        )
+        count = results.count(True)
+        if count:
+            self.message_user(request, f"{count} application(s) unsuspended.")
 
     @audited_by_service
     @admin.action(
@@ -754,7 +823,9 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         outcomes = self._apply(
             request,
             queryset,
-            lambda app, actor, reason: approve_linking(app, actor=actor, reason=reason),
+            lambda app, actor, reason: approve_linking(
+                app, actor=actor, reason=reason, reviewed=_reviewed(request, app)
+            ),
         )
         approved = outcomes.count(ApprovalOutcome.APPROVED)
         first = outcomes.count(ApprovalOutcome.FIRST_RECORDED)
@@ -792,7 +863,9 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         outcomes = self._apply(
             request,
             queryset,
-            lambda app, actor, reason: approve_direct(app, actor=actor, reason=reason),
+            lambda app, actor, reason: approve_direct(
+                app, actor=actor, reason=reason, reviewed=_reviewed(request, app)
+            ),
         )
         approved = outcomes.count(ApprovalOutcome.APPROVED)
         first = outcomes.count(ApprovalOutcome.FIRST_RECORDED)

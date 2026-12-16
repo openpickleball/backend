@@ -107,8 +107,20 @@ and a Scope Set without ``matches:write`` close an open one in their own
 transaction, with that event besides their own; a suspension leaves it
 open. The application row is locked
 before the review row, as the daily count that opens one does.
+
+The four approving calls (``approve_application``,
+``unsuspend_application``, ``approve_linking``, and ``approve_direct``)
+take ``reviewed``, the ``review_version`` the moderator's page showed
+(#631). Under the application's row lock, before any rule or write, a
+value other than the stored row's version raises ``ApprovalRefused``
+(``CHANGED_SINCE_REVIEW``), writing nothing and recording no Audit
+Event, so a rename or a new redirect URI saved after the moderator's
+page loaded is never approved unseen. None skips the check for code
+callers; the admin always passes one.
 """
 
+import hmac
+import json
 import unicodedata
 from enum import StrEnum
 from functools import partial
@@ -118,6 +130,7 @@ from urllib.parse import urlsplit
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from oauth2_provider.models import (
     get_access_token_model,
     get_device_grant_model,
@@ -136,6 +149,7 @@ from apps.partners.emails import send_approval_email
 from apps.partners.models import (
     DIRECT_FIELDS,
     LINKING_FIELDS,
+    NOT_IN_FULL_SAVE,
     REQUEST_FIELDS,
     REVIEW_PERMISSION,
     ApplicationReview,
@@ -150,6 +164,7 @@ if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
 
 __all__ = [
+    "CHANGED_SINCE_REVIEW",
     "NO_REQUEST",
     "OWNER_NOT_ORGANIZER_ADMIN",
     "REVIEW_PERMISSION",
@@ -169,6 +184,7 @@ __all__ = [
     "is_platform",
     "linking_problem",
     "reject_application",
+    "review_version",
     "revoke_account_tokens",
     "revoke_application",
     "revoke_player_tokens",
@@ -310,6 +326,16 @@ DIRECT_FIRST_STALE = (
     "The first direct submission approval no longer counts. Withdraw it, "
     "then two moderators approve again."
 )
+CHANGED_SINCE_REVIEW = (
+    "The application changed after your page loaded. Reload the page and "
+    "review it again."
+)
+
+# review_version's key salt, and the fields a full save writes that it
+# leaves out: the owner rotates the secret, which is never shown, and
+# every admin save bumps ``updated``, even one that changes nothing.
+_REVIEW_VERSION_SALT = "apps.partners.approval.review_version"
+_NOT_REVIEWED = frozenset({"client_secret", "updated"})
 
 
 # Characters that show as nothing, or change how the text around them shows:
@@ -321,6 +347,52 @@ _HIDDEN_CATEGORIES = frozenset({"Cc", "Cs", "Cf", "Zl", "Zp"})
 def is_platform(application: PartnerApplication) -> bool:
     """True for an application with no owning Organizer (ADR 0064)."""
     return application.organizer_id is None
+
+
+def review_version(application: PartnerApplication) -> str:
+    """A keyed digest of what a moderator reviews on ``application`` (#631).
+
+    Every field a full save writes (not in ``NOT_IN_FULL_SAVE``), except
+    the client secret and ``updated``: the name, redirect URIs, client
+    type, owner, Organizer, purpose, security contact, requested Scope
+    Set, the sharing rules date, and the rest. So a staff edit changes it,
+    and the review state, which the service's own rules cover, does not.
+    Keyed with ``SECRET_KEY`` (``salted_hmac``), so it reveals nothing of
+    the values; a key rotation refuses a page loaded before it, once.
+    Reads only.
+    """
+    values = [
+        [field.attname, _version_value(field.value_from_object(application))]
+        for field in PartnerApplication._meta.concrete_fields
+        if field.name not in NOT_IN_FULL_SAVE and field.name not in _NOT_REVIEWED
+    ]
+    digest: str = salted_hmac(
+        _REVIEW_VERSION_SALT,
+        json.dumps(values, separators=(",", ":")),
+        algorithm="sha256",
+    ).hexdigest()
+    return digest
+
+
+def _version_value(value: object) -> str | None:
+    """A field's value as text, the same for an instance and its reload."""
+    if value is None:
+        return None
+    if hasattr(value, "isoformat"):
+        return str(value.isoformat())
+    return str(value)
+
+
+def _check_reviewed(locked: PartnerApplication, reviewed: str | None) -> None:
+    """Refuse when ``reviewed`` is given and is not the locked row's
+    ``review_version``: the application changed after the moderator's page
+    loaded. Call under the row lock, before any rule or write."""
+    if reviewed is None:
+        return
+    if not isinstance(reviewed, str) or not hmac.compare_digest(
+        reviewed.encode(), review_version(locked).encode()
+    ):
+        raise ApprovalRefused(CHANGED_SINCE_REVIEW)
 
 
 def approval_problem(application: PartnerApplication, scope_set: str) -> str | None:
@@ -420,6 +492,7 @@ def approve_application(
     actor: "_User | AnonymousUser",
     scope_set: str,
     reason: str,
+    reviewed: str | None = None,
 ) -> ApprovalOutcome:
     """Approve ``application`` with ``scope_set``, or record a platform's
     first approval. See the module docstring for the rules."""
@@ -428,6 +501,7 @@ def approve_application(
     account = _check_actor(actor)
     with transaction.atomic():
         locked = _lock(application, account, with_organizer=True)
+        _check_reviewed(locked, reviewed)
         if locked.revoked_at is not None:
             raise ApprovalRefused(REVOKED)
         if locked.suspended_at is not None:
@@ -579,6 +653,7 @@ def unsuspend_application(
     *,
     actor: "_User | AnonymousUser",
     reason: str,
+    reviewed: str | None = None,
 ) -> bool:
     """Lift a suspension, once the application meets the approval rules for
     its current Scope Set. One moderator, a platform too. Ends every token
@@ -588,6 +663,7 @@ def unsuspend_application(
     account = _check_actor(actor)
     with transaction.atomic():
         locked = _lock(application, account, with_organizer=True)
+        _check_reviewed(locked, reviewed)
         if locked.revoked_at is not None:
             raise ApprovalRefused(REVOKED)
         if locked.suspended_at is None:
@@ -761,6 +837,7 @@ def approve_linking(
     *,
     actor: "_User | AnonymousUser",
     reason: str,
+    reviewed: str | None = None,
 ) -> ApprovalOutcome:
     """Approve ``application`` for Log in with OPEN (#75), or record a
     platform's first such approval. ``UNCHANGED``, recording nothing, when
@@ -769,6 +846,7 @@ def approve_linking(
     account = _check_actor(actor)
     with transaction.atomic():
         locked = _lock(application, account, with_organizer=True)
+        _check_reviewed(locked, reviewed)
         if locked.revoked_at is not None:
             raise ApprovalRefused(REVOKED)
         if locked.suspended_at is not None:
@@ -865,6 +943,7 @@ def approve_direct(
     *,
     actor: "_User | AnonymousUser",
     reason: str,
+    reviewed: str | None = None,
 ) -> ApprovalOutcome:
     """Approve ``application`` for direct submission (#554, ADR 0128), or
     record the first of its two approvals. ``UNCHANGED``, recording
@@ -875,6 +954,7 @@ def approve_direct(
     account = _check_actor(actor)
     with transaction.atomic():
         locked = _lock(application, account, with_organizer=True)
+        _check_reviewed(locked, reviewed)
         if locked.revoked_at is not None:
             raise ApprovalRefused(REVOKED)
         if locked.suspended_at is not None:

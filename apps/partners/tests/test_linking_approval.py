@@ -60,6 +60,7 @@ from apps.partners.tests.factories import (
     PartnerApplicationFactory,
     approve,
     linking_application,
+    review_versions,
     reviewable_application,
     reviewer,
 )
@@ -626,6 +627,7 @@ def _run(
             "action": action,
             "_selected_action": [str(app.pk) for app in applications],
             "reason": REASON,
+            **review_versions(applications),
         },
         follow=True,
     )

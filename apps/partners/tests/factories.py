@@ -15,6 +15,7 @@ from apps.clubs.tests.factories import (
     OrganizerFactory,
     OrganizerMemberFactory,
 )
+from apps.partners.approval import review_version
 from apps.partners.models import (
     APPROVAL_FIELDS,
     LINKING_FIELDS,
@@ -141,6 +142,20 @@ def reviewable_application(
             mfa=False,
         )
     return open_request(application)
+
+
+def review_versions(applications: list[PartnerApplication]) -> dict[str, str]:
+    """The review version of each stored application, as the changelist
+    posts it with an approving action (#631): ``review_version_<pk>``.
+
+    For a test that posts an action; the list's hidden inputs themselves
+    are tested in ``test_fix_approve_reviewed_version``."""
+    return {
+        f"review_version_{app.pk}": review_version(
+            PartnerApplication.objects.get(pk=app.pk)
+        )
+        for app in applications
+    }
 
 
 def open_request(application: PartnerApplication) -> PartnerApplication:
