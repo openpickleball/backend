@@ -24,11 +24,15 @@ and approve for direct submission) approve only what the moderator saw
 (``apps.partners.approval.review_version``) as a short code, with the full
 value in a hidden input inside the changelist form, so the action posts
 it; the change page shows the same short code. A GET of an existing
-application's change page also keeps the stored row's version in the
-session (the latest 100 by pk), and an approving action refuses a row
-whose posted version differs from it: the change page shows fields the
-list does not. A moderator who never opened that page is held to the
-list's version only. The service refuses a row whose version changed
+application's change page also keeps the version of the row that page
+was rendered from in the session, for the 100 change pages opened most
+recently, and an approving action refuses a row whose posted version
+differs from it with ``CHANGED_SINCE_REVIEW``: the change page shows
+fields the list does not. After the row changes, the moderator's own
+save from the change page included, the approval is refused until the
+moderator opens that application's change page again. A moderator who
+never opened that page, or whose entry was pushed out or lost to two
+tabs writing the session at once, is held to the list's version only. The service refuses a row whose version changed
 since, and a row posted without one (such as one selected with "select
 all" across pages) is refused here. Both warn by ``client_id`` with fixed
 text; the rest of the selection goes through. The other six actions take
@@ -155,9 +159,12 @@ _REVIEW_VERSION_FIELD = "review_version_{}"
 # How much of the version the list and the change page show.
 _SHORT_VERSION = 8
 # The session key of the versions the change pages a moderator opened
-# showed, by pk (#631), and how many of the latest it keeps.
+# showed, by pk (#631), and how many of the most recently opened it
+# keeps. An attribute that carries the version a GET of the change page
+# was rendered from to its short code.
 _SEEN_VERSIONS_KEY = "partners_review_versions"
 _SEEN_VERSIONS_KEPT = 100
+_SHOWN_VERSION_ATTRIBUTE = "_open_review_version_shown"
 # Read-only while a platform's first production approval is pending
 # (#631): the second moderator approves what the first saw.
 _FIRST_APPROVAL_REVIEWED = ("name", "redirect_uris", "client_type")
@@ -295,17 +302,15 @@ def _reviewed(request: HttpRequest, application: PartnerApplication) -> str:
     return raw
 
 
-def _remember_version(request: HttpRequest, pk: Any) -> None:
-    """Keep in the session the review version of the stored application
-    ``pk``, as its change page shows it (#631): the latest
-    ``_SEEN_VERSIONS_KEPT`` by pk, the oldest dropped first."""
-    stored = PartnerApplication.objects.filter(pk=pk).first()
-    if stored is None:
-        return
+def _remember_version(request: HttpRequest, pk: Any, version: str) -> None:
+    """Keep in the session ``version``, the review version the change page
+    of application ``pk`` shows (#631), for the
+    ``_SEEN_VERSIONS_KEPT`` change pages opened most recently: the one
+    opened longest ago is dropped first."""
     seen = request.session.get(_SEEN_VERSIONS_KEY)
     versions: dict[str, str] = dict(seen) if isinstance(seen, dict) else {}
     versions.pop(str(pk), None)
-    versions[str(pk)] = review_version(stored)
+    versions[str(pk)] = version
     while len(versions) > _SEEN_VERSIONS_KEPT:
         versions.pop(next(iter(versions)))
     request.session[_SEEN_VERSIONS_KEY] = versions
@@ -656,11 +661,17 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
         obj: PartnerApplication | None = None,
     ) -> HttpResponse:
         """On a GET of an existing application's change page, keep the
-        stored row's review version in the session (#631), so an approving
-        action from this session is refused if the application changed
-        since. A failed post keeps the version of the last GET."""
+        review version of ``obj``, the row the page is rendered from, in
+        the session (#631), so an approving action from this session is
+        refused if the application changed since. Never a row read again
+        here: a save committed since the page loaded ``obj`` would count
+        as seen. The page's short code shows the same version. A failed
+        post keeps the version of the last GET."""
         if request.method == "GET" and obj is not None and obj.pk is not None:
-            _remember_version(request, obj.pk)
+            version = review_version(obj)
+            # The form's instance is obj, so review_version_display shows it.
+            setattr(obj, _SHOWN_VERSION_ATTRIBUTE, version)
+            _remember_version(request, obj.pk, version)
         return super().render_change_form(
             request, context, add=add, change=change, form_url=form_url, obj=obj
         )
@@ -753,11 +764,16 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
     @admin.display(description="Review version")
     def review_version_display(self, application: PartnerApplication) -> str:
         """The short review version the list shows (#631), so a moderator
-        can match a list row to the page they reviewed. From the stored
-        row, read again: after a failed post the form's instance holds
-        values that were never saved."""
+        can match a list row to the page they reviewed. On a GET, the
+        version of the row the page was rendered from, which the session
+        keeps (``render_change_form``). Otherwise from the stored row,
+        read again: after a failed post the form's instance holds values
+        that were never saved."""
         if application.pk is None:
             return "-"
+        shown = getattr(application, _SHOWN_VERSION_ATTRIBUTE, None)
+        if isinstance(shown, str):
+            return shown[:_SHORT_VERSION]
         stored = PartnerApplication.objects.filter(pk=application.pk).first()
         if stored is None:
             return "-"
