@@ -24,22 +24,32 @@ What a change compares is read from the database: the stored row as the
 save writes it, and again when Django logs the change, after the form
 and its many-to-many fields are saved (#630). ``save_model`` (the change
 form and the list_editable changelist) and the Account's set-password
-view run their save inside ``capture_on_save``, and the ``pre_save``
+view run their save inside ``capture_on_save``. The ``pre_save``
 receiver ``_capture_before_write``, on the first ``pre_save`` of exactly
 that object (same concrete model and primary key), locks its row with
-``SELECT ... FOR NO KEY UPDATE`` and reads the before state, its
-many-to-many fields included. That is the row and the mode the save's
-own UPDATE takes next, after any lock the admin's ``save_model`` or the
-model's ``save()`` took first, so the lock order of every admin save
-stays as it was (the Partner Application admin's owner Account,
-Organizer, then application, #633). A change another person committed
-after the page was read is then not listed, unless the save changed it
-(a full save writes a stale value back over it). The row lock does not
-cover many-to-many rows: a change to them outside the admin that does
-not save the row is not serialized with the save. A save that never
-sends ``pre_save`` for the object compares with the row read when the
-admin loaded it for the POST (``get_object``). Fields Django sets on
-every save (``auto_now``) are not compared.
+``SELECT ... FOR NO KEY UPDATE`` (of that table only) and reads the
+before state, its many-to-many fields included. ``apps.audit``'s
+``ready()`` connects the receiver, so it runs after every other
+``pre_save`` receiver (django_celery_beat's lock on its PeriodicTasks
+row among them), and a test pins it last. Its lock is the row lock the
+save's own UPDATE takes next (which a change to a unique column raises
+to FOR UPDATE, as before), after any lock the admin's ``save_model``,
+another receiver, or the model's ``save()`` took first, so the lock
+order of every admin save stays as it was (the Partner Application
+admin's owner Account, Organizer, then application, #633). Never take
+it in the mixin's ``save_model``, ahead of a subclass's own locks.
+
+A change another person committed after the page was read is then not
+listed, unless the save changed it (a full save writes a stale value
+back over it). The row lock does not cover many-to-many rows: a change
+to them outside the admin that does not save the row is not serialized
+with the save. A save that sends no ``pre_save`` for the object compares
+with the row read without a lock when the admin loaded it for the POST
+(``get_object``) or, for the list_editable changelist, at the start of
+``save_model``. A ``save_model`` override must not write the row with
+``QuerySet.update`` before the object's save: the before state would
+already hold that write. Fields Django sets on every save (``auto_now``)
+are not compared.
 
 Custom actions record one ``admin.action`` per selected object
 (``after={"action": name}``), before the action runs and in one
