@@ -119,9 +119,7 @@ def test_create_player_with_an_empty_gender_division_fails() -> None:
             gender_division="",
         )
 
-    assert caught.value.message_dict == {
-        "gender_division": ["Choose a gender division."]
-    }
+    assert caught.value.message_dict == {"gender_division": ["Choose a gender."]}
     assert not Player.objects.exists()
 
 

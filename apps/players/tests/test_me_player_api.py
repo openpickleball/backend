@@ -271,7 +271,7 @@ def test_with_no_hold_missing_details_get_422_on_each_field() -> None:
     assert fields(response) == {
         "body.birth_year": ("missing", "Enter your birth year."),
         "body.birth_month": ("missing", "Enter your birth month."),
-        "body.gender_division": ("missing", "Choose a gender division."),
+        "body.gender_division": ("missing", "Choose a gender."),
     }
     assert not Player.objects.exists()
 
@@ -292,7 +292,7 @@ def test_with_no_hold_a_missing_gender_division_gets_422(division: object) -> No
 
     assert response.status_code == 422
     assert fields(response) == {
-        "body.gender_division": ("missing", "Choose a gender division."),
+        "body.gender_division": ("missing", "Choose a gender."),
     }
     assert not Player.objects.exists()
 
@@ -312,7 +312,7 @@ def test_with_no_hold_an_empty_gender_division_gets_422() -> None:
     )
 
     assert response.status_code == 422
-    assert fields(response)["body.gender_division"][1] == "Choose a gender division."
+    assert fields(response)["body.gender_division"][1] == "Choose a gender."
     assert not Player.objects.exists()
 
 

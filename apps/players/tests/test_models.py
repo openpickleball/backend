@@ -184,9 +184,7 @@ def test_a_missing_gender_division_is_refused(value: object) -> None:
     with pytest.raises(ValidationError) as caught:
         player.full_clean()
 
-    assert caught.value.message_dict == {
-        "gender_division": ["Choose a gender division."]
-    }
+    assert caught.value.message_dict == {"gender_division": ["Choose a gender."]}
 
 
 def test_the_database_still_allows_an_empty_gender_division() -> None:

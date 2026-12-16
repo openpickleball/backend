@@ -138,8 +138,8 @@ def test_missing_or_malformed_gender_division_is_a_field_error(
 @pytest.mark.parametrize(
     ("value", "message"),
     [
-        (..., "Choose a gender division."),
-        ("", "Choose a gender division."),
+        (..., "Choose a gender."),
+        ("", "Choose a gender."),
         ("other", "Choose one of the listed options."),
     ],
 )
