@@ -23,11 +23,16 @@ and approve for direct submission) approve only what the moderator saw
 (#631). The list shows each application's review version
 (``apps.partners.approval.review_version``) as a short code, with the full
 value in a hidden input inside the changelist form, so the action posts
-it; the change page shows the same short code. The service refuses a row
-whose version changed since the page loaded, and a row posted without one
-(such as one selected with "select all" across pages) is refused here.
-Both warn by ``client_id`` with fixed text; the rest of the selection goes
-through. The other six actions take no version.
+it; the change page shows the same short code. A GET of an existing
+application's change page also keeps the stored row's version in the
+session (the latest 100 by pk), and an approving action refuses a row
+whose posted version differs from it: the change page shows fields the
+list does not. A moderator who never opened that page is held to the
+list's version only. The service refuses a row whose version changed
+since, and a row posted without one (such as one selected with "select
+all" across pages) is refused here. Both warn by ``client_id`` with fixed
+text; the rest of the selection goes through. The other six actions take
+no version.
 
 App reviews (#560) are read-only here too. A moderator clears open ones
 with a typed reason
@@ -483,6 +488,10 @@ class PartnerApplicationAdmin(AccessAuditAdminMixin, ApplicationAdmin):
 
         The redirect URIs and client type too, once the application has a
         Log in with OPEN approval or a pending first one (#75).
+
+        The name, redirect URIs, and client type too, while a platform's
+        first production approval is pending (#631), so the second
+        moderator completes the approval of what the first saw.
 
         The name too, once the application has a direct submission
         approval or a pending first one (#554): it is shown publicly on

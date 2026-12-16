@@ -112,7 +112,8 @@ The four approving calls (``approve_application``,
 ``unsuspend_application``, ``approve_linking``, and ``approve_direct``)
 take ``reviewed``, the ``review_version`` the moderator's page showed
 (#631). Under the application's row lock, before any rule or write, a
-value other than the stored row's version raises ``ApprovalRefused``
+value other than the stored row's version (anything but an ASCII string
+of a version's length included) raises ``ApprovalRefused``
 (``CHANGED_SINCE_REVIEW``), writing nothing and recording no Audit
 Event, so a rename or a new redirect URI saved after the moderator's
 page loaded is never approved unseen. None skips the check for code
