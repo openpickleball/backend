@@ -91,6 +91,17 @@ def test_every_app_service_is_a_sandbox_with_debug_on() -> None:
         assert environment["DJANGO_ALLOWED_HOSTS"] == "localhost,127.0.0.1", name
 
 
+def test_profile_urls_open_the_local_open_app() -> None:
+    """The OPEN app runs locally on FRONTEND_URL for Log in with OPEN
+    (#597), so a profile URL opens it there, not on app.openpb.org."""
+    for name in APP_SERVICES:
+        environment = _environment(_services()[name])
+        assert environment["FRONTEND_URL"] == "http://localhost:5173", name
+        assert (
+            environment["OPEN_PUBLIC_PROFILE_URL"] == "http://localhost:5173/players/"
+        ), name
+
+
 def test_no_encryption_key_is_committed() -> None:
     # The keys service generates one into a volume on first start.
     text = COMPOSE.read_text()
