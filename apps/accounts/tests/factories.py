@@ -63,14 +63,17 @@ def totp_code(secret: str, offset_steps: int = 0) -> str:
 
 
 def hold_totp_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Hold the TOTP clock still, in allauth and in ``totp_code``.
+    """Hold the TOTP clock at the middle of the current period, in allauth
+    and in ``totp_code``.
 
-    A test that uses the codes ``offset_steps`` -1, 0, and 1 as three
-    distinct unused codes breaks when a period ends between two of them:
-    "now minus one" then names a code already used. Only the TOTP
-    counters stop; sessions, caches, and every other clock keep running.
+    The root conftest applies it to every test (#642). With the real
+    clock, a period that ends between making a code and sending it makes
+    allauth refuse the code, and "now minus one" can name a code already
+    used. Only the TOTP counters stop; sessions, caches, and every other
+    clock keep running.
     """
-    now = time.time()
+    period = mfa_settings.TOTP_PERIOD
+    now = time.time() // period * period + period / 2
     still = SimpleNamespace(time=lambda: now)
     monkeypatch.setattr(totp_auth, "time", still)
     monkeypatch.setattr(f"{__name__}.time", still)

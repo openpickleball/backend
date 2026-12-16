@@ -21,6 +21,8 @@ marked `match_age_limit`.
 `--shard K/N` runs one part of the suite, as each CI shard job does (#606).
 `_throttle_clock_stands_still` fixes the API throttles' clock in every test,
 so no window edge falls between two requests (#616).
+`_totp_clock_stands_still` holds the TOTP clock in every test, so no 30-second
+period edge falls between making a code and using it (#642).
 `_no_cached_oauth_server` makes OPEN's OAuth views build their server again in
 every test.
 """
@@ -37,7 +39,7 @@ from apps.accounts import breached
 from apps.accounts.mfa import has_mfa
 from apps.accounts.sessions import start_lifetime
 from apps.accounts.tests.breach import FakeBreachService
-from apps.accounts.tests.factories import UserFactory
+from apps.accounts.tests.factories import UserFactory, hold_totp_clock
 from apps.accounts.tests.headless import pass_mfa, run_on_commit_after_each_request
 from apps.clubs import verification_checks
 from apps.clubs.tests.network import FakeNetwork
@@ -172,6 +174,18 @@ def _throttle_clock_stands_still(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     now = time.time() // MINUTE * MINUTE + MINUTE / 2
     monkeypatch.setattr(FixedWindowThrottle, "timer", staticmethod(lambda: now))
+
+
+@pytest.fixture(autouse=True)
+def _totp_clock_stands_still(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold the TOTP clock at the middle of the current period.
+
+    With the real clock, a period edge between ``totp_code()`` and
+    allauth's check makes allauth refuse the code (#642). allauth's
+    check and ``totp_code`` read the same held time, so ``offset_steps``
+    still names the neighbouring periods.
+    """
+    hold_totp_clock(monkeypatch)
 
 
 @pytest.fixture(autouse=True)

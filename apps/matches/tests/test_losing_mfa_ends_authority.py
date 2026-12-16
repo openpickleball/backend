@@ -18,7 +18,6 @@ from django.core.cache import cache
 from apps.accounts.models import User
 from apps.accounts.tests.factories import (
     UserFactory,
-    hold_totp_clock,
     totp_code,
     totp_secret,
 )
@@ -39,9 +38,8 @@ pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture(autouse=True)
-def _setup(settings: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+def _setup(settings: Any) -> None:
     settings.MFA_TOTP_TOLERANCE = 1
-    hold_totp_clock(monkeypatch)
     cache.clear()
 
 
