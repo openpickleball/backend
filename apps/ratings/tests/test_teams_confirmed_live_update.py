@@ -24,8 +24,14 @@ from apps.matches.tests.factories import direct_application
 from apps.matches.workflow import confirm_match
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
-from apps.ratings import services, tasks
-from apps.ratings.models import RatingHistory
+from apps.ratings import engine_adapter, services, tasks
+from apps.ratings.models import (
+    EngineSnapshot,
+    RatingHistory,
+    RatingReplayRequest,
+    RatingState,
+    ReplayReason,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -111,3 +117,40 @@ def test_the_queued_update_reports_updated(
     assert services.update_ratings_for_match(report.pk) == (
         services.LiveUpdateOutcome.UPDATED
     )
+
+
+def test_a_replay_before_the_completing_confirmation_hands_it_to_a_replay(
+    report: Match,
+    players: list[Player],
+    django_capture_on_commit_callbacks: Capture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A full replay while only team A confirmed: the engine considers the
+    # match, refuses it, and reserves its id in the stored snapshot.
+    with django_capture_on_commit_callbacks(execute=False):
+        services.request_replay(report.played_on, ReplayReason.SCHEDULED)
+    assert services.replay_ratings() == services.ReplayOutcome.REPLAYED
+    queued: list[int] = []
+    monkeypatch.setattr(tasks.update_ratings_for_match, "delay", queued.append)
+    monkeypatch.setattr(tasks.replay_ratings, "apply_async", lambda **kwargs: None)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        confirm_match(report, actor=players[2].account)
+    assert queued == [report.pk]
+
+    # The live update cannot record a reserved id: only a replay can.
+    with django_capture_on_commit_callbacks(execute=False):
+        outcome = services.update_ratings_for_match(report.pk)
+    assert outcome == services.LiveUpdateOutcome.REPLAY_NEEDED
+    assert RatingReplayRequest.objects.exists()
+
+    assert services.replay_ratings() == services.ReplayOutcome.REPLAYED
+    # No player had a rating before: the replay rated the match.
+    [row] = EngineSnapshot.objects.all()
+    assert engine_adapter.snapshot_holds_match(row.snapshot, report)
+    rated = set(
+        RatingState.objects.filter(rating_format=report.rating_format).values_list(
+            "player_id", flat=True
+        )
+    )
+    assert rated == {player.pk for player in players}
