@@ -8799,6 +8799,25 @@
         "title": "ScoringType",
         "type": "string"
       },
+      "ServiceStatusOut": {
+        "description": "Whether one OPEN service is keeping up. For the public status page.",
+        "properties": {
+          "status": {
+            "description": "delayed when the service's work has waited longer than its threshold; ok otherwise, including when nothing is waiting.",
+            "enum": [
+              "ok",
+              "delayed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ServiceStatusOut",
+        "type": "object"
+      },
       "SignupDetailsOut": {
         "description": "The details given at signup that wait for the player to confirm or\nreplace them (#476, ADR 0094). An empty ``POST /api/v1/me/player``\nconfirms them; a body with profile fields replaces them.",
         "properties": {
@@ -24942,6 +24961,48 @@
         ]
       }
     },
+    "/api/v1/status/email": {
+      "get": {
+        "description": "Whether OPEN is sending its emails.\n\nPublic, for the status page. ``delayed`` means an email OPEN queued\n(a sign-up code, a password reset, a match notice) has waited longer\nthan the threshold to be sent. Nothing waiting is ``ok``.",
+        "operationId": "status_email",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceStatusOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Status Email",
+        "tags": [
+          "status"
+        ]
+      }
+    },
     "/api/v1/status/ratings": {
       "get": {
         "description": "Whether ratings are keeping up with confirmed matches.\n\nPublic, for the status page. ``delayed`` means the oldest confirmed\nmatch or ledger change not yet in ratings has waited longer than the\nthreshold. A quiet period with nothing waiting is ``ok``. Holds times,\nan age, and versions only: no rating and no player, match, club, or\nevent code. The versions are the rating spec version and the version\nof the installed rating engine.",
@@ -24979,6 +25040,48 @@
           }
         },
         "summary": "Status Ratings",
+        "tags": [
+          "status"
+        ]
+      }
+    },
+    "/api/v1/status/webhooks": {
+      "get": {
+        "description": "Whether OPEN is sending webhook events to partners.\n\nPublic, for the status page. ``delayed`` means an event has been due\nlonger than the threshold and OPEN has not tried its endpoint in that\ntime. A partner's receiver that is slow or failing is not OPEN's\ndelay: its endpoint is being tried, its events wait for their next\nretry, or the endpoint rests after failures, for up to an hour when\nthe receiver asks with Retry-After. Nothing waiting is ``ok``.",
+        "operationId": "status_webhooks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceStatusOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Status Webhooks",
         "tags": [
           "status"
         ]

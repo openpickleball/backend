@@ -11,6 +11,8 @@ Amended in place on 2026-12-07, by the owner's decision on #139: the status repo
 
 Amended in place on 2026-12-15, by #604 and openpickleball/status#12: the readiness check's public body says only `ok` or `unavailable` and names no dependency; the page shows one API component in place of Results API and Ratings API; Partner docs is back on the page; the "not yet launched" label is gone, since the pilot opened (#68); and the versions in the rating status are not internal detail.
 
+Amended in place on 2026-12-16, by #605: the email and webhook status operations exist, so Email and Webhooks join the components, and ratings read, submission, and general worker signals were considered and not added.
+
 ## Context
 
 Partners, organizers, and players need one place to see whether OPEN is working. That place must keep working while OPEN is down, so it cannot run on OPEN's App Platform apps or call the backend when someone opens it.
@@ -29,13 +31,19 @@ OPEN already has detailed monitoring for maintainers: App Platform insights and 
   | --- | --- | --- |
   | API (slug `results-api`) | `https://api.openpb.org/api/v1/health/ready` | not 200 |
   | Rating updates | `https://api.openpb.org/api/v1/status/ratings` (ADR 0069) | not 200 |
+  | Email | `https://api.openpb.org/api/v1/status/email` (#605) | not 200 |
+  | Webhooks | `https://api.openpb.org/api/v1/status/webhooks` (#605) | not 200 |
   | Web app | `https://app.openpb.org` | not a 2xx or 3xx answer |
   | Partner docs | `https://partner.openpb.org` | not a 2xx or 3xx answer |
   | Developer site | `https://dev.openpb.org` | not a 2xx or 3xx answer |
 
-  Rating updates is degraded when its `status` is `delayed`. Any component is degraded when its check takes longer than 60 seconds, Upptime's default.
+  Rating updates, Email, and Webhooks are each degraded when their `status` is `delayed`. Any component is degraded when its check takes longer than 60 seconds, Upptime's default.
 
-  No two components share one check (openpickleball/status#12). Results API and Ratings API read the same readiness check and always agreed, so they are one API component. It keeps the slug `results-api`, so its history stays. A part of the API can get its own component when it has a check that can fail on its own. Email and Webhooks join when their coarse health signals exist (#35, #85).
+  No two components share one check (openpickleball/status#12). Results API and Ratings API read the same readiness check and always agreed, so they are one API component. It keeps the slug `results-api`, so its history stays. A part of the API can get its own component when it has a check that can fail on its own. Email and Webhooks join the page once a release with their operations is deployed.
+
+  The email and webhook status (#605) answer 200 with one field, `status`, `ok` or `delayed`, with no sign-in, the per client IP throttle, and `Cache-Control: no-store`. They name no queue, worker, host, or provider, and give no count, age, or error. Email is `delayed` when an email OPEN queued has waited longer than `OPEN_EMAIL_DELAY_THRESHOLD_SECONDS` (1500 to 86400, default 1800). The send task's own retries, a provider's timeouts included, end before the minimum, so an email waits that long only when the worker is stopped or busy with other work, a queue message was lost, or a send failed on OPEN's side (an error or a time limit, kept for the sweep). Webhooks is `delayed` when a pending event has been due for longer than `OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS` (2400 to 86400, default 3600) and OPEN started no try at its endpoint within the last threshold, with the wait counted from the later of the event's due time and the end of the endpoint's rest. A partner's slow or failing receiver is not OPEN's delay, so it does not count: its endpoint is still tried, its events wait for a retry time still to come, or the endpoint rests, for up to an hour when the receiver asks with `Retry-After`. Both are `delayed` only when the wait is strictly longer than the threshold, as in the rating status.
+
+  Three more signals were considered and not added (#605). Ratings read: the reads run in the same web process on the same database the readiness check covers, and they need sign-in or a partner token, so there is no public check that can fail on its own. Submission: the same, and a probe that writes would put made-up matches in the Ledger. General worker: a stopped worker shows as delayed in Rating updates, Email, or Webhooks once work waits on it. A stopped beat shows only when work waits on its recovery runs (an email or a replay whose queue message was lost, or a webhook retry, see Consequences); maintainers see it in Sentry Crons. A worker or beat heartbeat is the internal detail this ADR keeps off the page.
 
   The rating status returns the rating spec version, the engine version, and the config version. These are not internal detail: they say which published rules made the ratings, and #579 lists them as safe to publish. They name no host, service, or capacity. Upptime can probe only public URLs, so a background component needs its own coarse public endpoint, as ADR 0069 gives rating updates.
 - **The tools for maintainers.** App Platform alerts on deploys, domains, CPU, memory, and restarts (ADR 0088). Sentry for errors and for beat and worker cron monitors (#65). The staff Operations page for ratings, replays, moderation, and queues (ADR 0066). The runbook (`docs/runbook.md`) starts from the status page and narrows down through these.
@@ -49,8 +57,12 @@ OPEN already has detailed monitoring for maintainers: App Platform insights and 
 
 - The page keeps loading while the backend, both App Platform apps, or DigitalOcean are down, because it depends only on GitHub.
 - A down component shows within one check interval, about 5 minutes, but GitHub Actions can start a scheduled run late, so it can take longer. The page is not a pager: maintainers still rely on App Platform alerts and Sentry for speed.
-- The readiness check and the rating status are probed from GitHub's runners every 5 minutes. The rating status is a public operation behind the per client IP throttle (ADR 0030), so, as ADR 0069 says, it is relied on only after the client IP header check (README, "Check the client IP header") passes on production.
+- The readiness check and the rating status are probed from GitHub's runners every 5 minutes, and the email and webhook status will be once they join the page. The three status operations are public operations behind the per client IP throttle (ADR 0030), so, as ADR 0069 says, they are relied on only after the client IP header check (README, "Check the client IP header") passes on production.
 - The one API component cannot tell a results outage from a ratings outage. A finer split needs a coarse public signal for each, which is new work.
+- Webhooks does not see a stopped beat at an endpoint that keeps getting new events: each new event is tried from its own queue message, so the endpoint has recent tries while its retries wait. It shows once an endpoint with a due retry gets no new event for the whole threshold. Rating updates and Email show a stopped beat only when a replay or an email needs beat's recovery run. Maintainers see a stopped beat in Sentry Crons (`docs/runbook.md`).
+- A send that hits the email task's time limit, or a task lost when a worker is killed during a deploy, keeps its email for the sweep, which retries it about an hour after its last try, so Email can read degraded for about an hour while the worker runs. That is a real delay for that email.
+- An email that keeps failing with an error on OPEN's side stays queued until the sweep deletes it after three days, so Email stays degraded that long. That is a real delay: the email is not being sent. A worker held by one long task (production runs one worker process) delays rating updates, email, and webhooks too, and each shows once its wait passes its threshold.
+- One application's slow endpoint can use up that application's share of the worker, so a second endpoint of the same application can go untried and read as delayed. It needs one application with two endpoints and a receiver slow for the whole threshold, so it is accepted.
 - A maintainer cannot tell from the readiness response which dependency failed. The runtime logs name it (`docs/runbook.md`). No authenticated detailed endpoint was added, because nothing reads the detail: App Platform, the page, and the deploy workflow use only the status code.
 - A component is listed only once its site is served, so the page never shows a site that does not exist yet as down.
 - The status repository holds its own Resend key. It can be rotated or revoked without touching the backend's email.

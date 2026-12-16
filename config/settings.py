@@ -1851,6 +1851,28 @@ OPEN_RATING_DELAY_THRESHOLD_SECONDS = _seconds(
     "OPEN_RATING_DELAY_THRESHOLD_SECONDS", 3600, minimum=60
 )
 
+# How long a queued email may wait before the public email status (#605,
+# ADR 0112) reports "delayed". The send task's worst retry chain is its
+# countdowns (up to 1080 seconds) plus six tries, each bounded by the
+# task's 60-second soft time limit (ANYMAIL_REQUESTS_TIMEOUT bounds the
+# connect and each read, not the whole try), about 1440 seconds before any
+# queue wait. So a provider retry alone stays under the minimum of 25
+# minutes, and the default half hour leaves a margin.
+OPEN_EMAIL_DELAY_THRESHOLD_SECONDS = _seconds(
+    "OPEN_EMAIL_DELAY_THRESHOLD_SECONDS", 1800, minimum=1500
+)
+
+# How long a due webhook event may wait, with no try at its endpoint and no
+# rest of its endpoint in that time, before the public webhook status
+# (#605, ADR 0112) reports "delayed". A rest (after a failure, or up to an
+# hour from a receiver's Retry-After) is the partner's wait, so the status
+# counts from its end. The minimum of 40 minutes leaves room after a rest
+# ends for the per-minute dispatch and the application's share of the
+# worker; the default hour also covers one long replay holding the worker.
+OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS = _seconds(
+    "OPEN_WEBHOOK_DELAY_THRESHOLD_SECONDS", 3600, minimum=2400
+)
+
 # The rating spec version stored with every rating change (#45, decision Q7
 # in #1): the openpickleball/rating-spec version the ratings follow. rating-spec
 # has no tag or release yet, so 1.0.0rc1 is a placeholder label the project
