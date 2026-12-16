@@ -8,6 +8,7 @@ This page is the source for the partner docs page (#184).
 
 - Docker with Docker Compose v2.
 - The file `sandbox/compose.yaml` from the OPEN backend repository. You do not need a clone of the repository or any Python tools: save that one file as `compose.yaml` in an empty folder.
+- For Log in with OPEN only: Node and pnpm, to run the OPEN app (see "Log in with OPEN"). The frontend's `app/.nvmrc` names the Node version.
 - The name of a published backend image, `ghcr.io/openpickleball/backend:<commit>`. Images are tagged only with a full 40-character commit SHA, never a version. Use the commit of the latest release: on the backend repository's Releases page (`https://github.com/openpickleball/backend/releases`), the latest `v*` release names the commit its tag points to. Without a browser, `git ls-remote --tags https://github.com/openpickleball/backend` lists each tag; use the SHA on the `v*` line ending in `^{}`, which is the commit itself. Use the full SHA, not the short one.
 
 ## Start the sandbox
@@ -124,7 +125,7 @@ curl -s -H "Authorization: Bearer <player access token>" http://localhost:8000/a
 curl -s -X PUT -H "Authorization: Bearer <player access token>" -H "Content-Type: application/json" -d '{"platform_player_id": "my-player-1"}' http://localhost:8000/api/v1/me/platform-link
 ```
 
-`GET /api/v1/me` answers the player's OPEN Code, the one setup printed. `sandbox-player-9`, aged 15, links like an adult. After a player allows once, the next authorize request for the same scopes skips the consent page and goes straight to your redirect URI. The player can sign in to the OPEN app at `http://localhost:5173` to see and remove your app among their linked apps.
+`GET /api/v1/me` answers the player's OPEN Code, the one setup printed, and a profile URL that opens the local OPEN app (`http://localhost:5173/players/<OPEN Code>`). `sandbox-player-9`, aged 15, links like an adult. After a player allows once, the next authorize request for the same scopes skips the consent page and goes straight to your redirect URI. The player can sign in to the OPEN app at `http://localhost:5173` to see and remove your app among their linked apps.
 
 A sandbox set up with an older image has no redirect URI, no Log in with OPEN approval, and no player password. Start it with a newer image and reset it (see "Reset").
 

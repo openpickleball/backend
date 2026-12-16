@@ -1,18 +1,21 @@
 # The OPEN partner sandbox: the backend on your own machine, with made-up
 # data (#74, ADR 0114). Not for production. See docs/partners/sandbox.md.
 #
-# Needs Docker only: no clone of the repository and no uv. Images are
-# tagged only with a full commit SHA: use the commit the latest v* release
-# tag points to (docs/partners/sandbox.md says where to find it).
+# Needs Docker only: no clone of the repository and no uv. Log in with
+# OPEN also needs the OPEN app, run with Node and pnpm
+# (docs/partners/sandbox.md, "Log in with OPEN"). Images are tagged only
+# with a full commit SHA: use the commit the latest v* release tag points
+# to (docs/partners/sandbox.md says where to find it).
 #
 # Start:  OPEN_SANDBOX_IMAGE=ghcr.io/openpickleball/backend:<commit> docker compose -f compose.yaml up -d --wait
 # Logs (credentials and OPEN Codes):  docker compose -f compose.yaml logs setup
 # Reset:  docker compose -f compose.yaml down -v && docker compose -f compose.yaml up -d --wait
 #
 # The API listens on http://localhost:8000 only. The database and Valkey
-# publish no port. The client secret setup prints is a published,
-# sandbox-only value, not a secret. The field encryption key is generated
-# on first start into the keys volume, so none is written here.
+# publish no port. The client secret and the player password setup
+# prints are published, sandbox-only values, not secrets. The field
+# encryption key is generated on first start into the keys volume, so
+# none is written here.
 #
 # To receive webhooks on this machine, register
 # http://host.docker.internal:<port> (docs/partners/sandbox.md, "Receive
@@ -34,7 +37,10 @@ x-app: &app
     DIRECT_DATABASE_URL: ""
     DATABASE_POOLED: ""
     REDIS_URL: redis://cache:6379/0
+    # The OPEN app's dev server (pnpm dev) serves these for Log in with
+    # OPEN: its sign-in and consent pages, and player profiles.
     FRONTEND_URL: http://localhost:5173
+    OPEN_PUBLIC_PROFILE_URL: http://localhost:5173/players/
     WEBAUTHN_RP_ID: localhost
     # Production's defaults. Set the variable in your shell to lower one.
     API_PARTNER_THROTTLE_PER_MINUTE: ${API_PARTNER_THROTTLE_PER_MINUTE:-120}
