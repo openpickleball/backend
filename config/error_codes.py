@@ -544,9 +544,12 @@ TOKEN_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         400,
         "The authorization code or refresh token is not valid: expired, "
         "used, revoked, issued to another application, or its player's "
-        "account is no longer active. The password grant always gets it.",
+        "account is no longer active, or used by another request at the "
+        "same moment. The password grant always gets it.",
         Retry.NO,
-        "Start Log in with OPEN again to get a new code.",
+        "If another request of yours refreshed the same token at the same "
+        "moment, use the refresh token it stored. Otherwise, start Log in "
+        "with OPEN again to get a new code.",
     ),
     ErrorCode(
         "unauthorized_client",
