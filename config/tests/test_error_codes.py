@@ -64,6 +64,17 @@ def test_insufficient_scope_says_how_a_player_allows_a_new_scope() -> None:
     assert "Log in with OPEN" in entry.action
 
 
+def test_invalid_grant_tells_the_loser_of_an_overlapping_refresh_what_to_do() -> None:
+    # The loser of two overlapping refreshes (#676) is still linked: the
+    # winner's new refresh token is live, so starting over is wrong.
+    (entry,) = [e for e in TOKEN_ERROR_CODES if e.code == "invalid_grant"]
+
+    assert "used by another request at the same moment" in entry.meaning
+    assert "refresh token" in entry.action
+    assert "stored" in entry.action
+    assert "Log in with OPEN" in entry.action
+
+
 def _operations() -> list[Operation]:
     return [
         operation
