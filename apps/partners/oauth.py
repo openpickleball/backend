@@ -58,9 +58,11 @@ consent request (``apps.partners.linking``):
   (``REFRESH_TOKEN_REUSE_PROTECTION``). The refresh token row is read
   again ``FOR UPDATE`` after the Account and application holds, so one
   revoked meanwhile (a player who removed the app, #77) gets
-  ``invalid_grant`` and no token, and of two refreshes of one token that
-  overlap, the second waits for the first, finds the token rotated, and
-  gets ``invalid_grant`` without ending the family (#676).
+  ``invalid_grant`` and no token. Of two refreshes of one token that both
+  read it before either commits, the second waits for the first, finds
+  the token rotated, and gets ``invalid_grant`` without ending the family
+  (#676). One that reads the token after the first has committed finds
+  it revoked: that is a replay, and it ends the family.
 
 - After the owner rotates the client secret (#118,
   ``apps.partners.secrets``), the previous secret also authenticates the
