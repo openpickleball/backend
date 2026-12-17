@@ -55,9 +55,12 @@ consent request (``apps.partners.linking``):
   oauthlib's refresh grant never calls ``validate_scopes``. A refresh
   token of an Account that is no longer active gets ``invalid_grant``.
   Refresh tokens rotate, and a replayed one revokes its family
-  (``REFRESH_TOKEN_REUSE_PROTECTION``). The refresh token is read again
-  after the Account hold, so one revoked meanwhile (a player who removed
-  the app, #77) gets ``invalid_grant`` and no token.
+  (``REFRESH_TOKEN_REUSE_PROTECTION``). The refresh token row is read
+  again ``FOR UPDATE`` after the Account and application holds, so one
+  revoked meanwhile (a player who removed the app, #77) gets
+  ``invalid_grant`` and no token, and of two refreshes of one token that
+  overlap, the second waits for the first, finds the token rotated, and
+  gets ``invalid_grant`` without ending the family (#676).
 
 - After the owner rotates the client secret (#118,
   ``apps.partners.secrets``), the previous secret also authenticates the
@@ -541,15 +544,20 @@ class PartnerOAuth2Validator(OAuth2Validator):
         Then locks parents first, as ``validate_code`` does: the token's
         Account ``FOR KEY SHARE`` (``hold_active_account``, whose answer
         is the active check), then its application ``FOR KEY SHARE``,
-        before django-oauth-toolkit locks the token rows ``FOR UPDATE``
-        when it saves. Account deletion locks the Account first and then
-        deletes its tokens, so the two never deadlock.
+        then the refresh token row ``FOR UPDATE``, the row
+        django-oauth-toolkit locks again (with its access token) when it
+        saves. Account deletion locks the Account first and then deletes
+        its tokens, so the two never deadlock.
 
-        django-oauth-toolkit's check ran before the hold, and its save
+        django-oauth-toolkit's check ran before the holds, and its save
         does not check ``revoked`` again, so the token row is read again
-        after the hold: a refresh token revoked or deleted meanwhile (a
-        player who removed the app, #77, holds the Account ``FOR
-        UPDATE`` while it revokes) is refused with ``invalid_grant``.
+        under that lock, only while not revoked: a refresh token revoked
+        or deleted meanwhile (a player who removed the app, #77, holds
+        the Account ``FOR UPDATE`` while it revokes) is refused with
+        ``invalid_grant``. Two refreshes of one token that both passed
+        the library check (#676) wait for each other here: the second
+        finds the token rotated by the first and gets ``invalid_grant``,
+        without ending the family, rather than failing in the save.
         """
         valid: bool = super().validate_refresh_token(
             refresh_token, client, request, *args, **kwargs
@@ -559,16 +567,20 @@ class PartnerOAuth2Validator(OAuth2Validator):
         account = getattr(request, "user", None)
         if account is not None and not hold_active_account(account.pk):
             return False
-        checked = getattr(request, "refresh_token_instance", None)
-        if (
-            checked is None
-            or not get_refresh_token_model()
-            .objects.filter(pk=checked.pk, revoked__isnull=True)
-            .exists()
-        ):
-            return False
         application = _application(client if client is not None else request.client)
-        return application is None or _stored(application) is not None
+        if application is not None and _stored(application) is None:
+            return False
+        checked = getattr(request, "refresh_token_instance", None)
+        if checked is None:
+            return False
+        locked = (
+            get_refresh_token_model()
+            .objects.select_for_update(of=("self",))
+            .filter(pk=checked.pk, revoked__isnull=True)
+            .values_list("pk", flat=True)
+            .first()
+        )
+        return locked is not None
 
     def get_default_redirect_uri(
         self, client_id: str, request: Any, *args: Any, **kwargs: Any
