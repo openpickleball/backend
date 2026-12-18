@@ -46,7 +46,7 @@ class MatchHistoryPagination(LimitOffsetPagination):
     """Limit and offset paging of a match history, newest first.
 
     Each page's matches become ``MatchOut`` as the signed-in Account sees
-    them (the Private player rule depends on the viewer), or as the
+    them (who is hidden depends on the viewer), or as the
     Account the view set in ``READ_VIEWER_ATTRIBUTE`` sees them.
     """
 

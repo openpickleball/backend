@@ -120,6 +120,10 @@ from oauth2_provider.models import (
     get_refresh_token_model,
 )
 
+from apps.accounts.deleted import DELETED_EMAIL_DOMAIN as DELETED_EMAIL_DOMAIN
+from apps.accounts.deleted import DELETED_EMAIL_PREFIX as DELETED_EMAIL_PREFIX
+from apps.accounts.deleted import DELETED_PLAYER_NAME as DELETED_PLAYER_NAME
+from apps.accounts.deleted import is_deleted_email as is_deleted_email
 from apps.accounts.models import AgreementAcceptance
 from apps.audit.access import (
     delete_access_row,
@@ -170,15 +174,8 @@ from apps.webhooks.outbox import delete_events_for_player
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
 
-# A Player kept in the Ledger shows this name; others never see it, since
-# an inactive Account's Player is shown as a private player (ADR 0015).
-DELETED_PLAYER_NAME = "Deleted player"
 # The name of an Organizer whose only member deleted their Account.
 REMOVED_ORGANIZER_NAME = "Removed organizer"
-# A kept Account's email: RFC 2606's reserved .invalid domain, so no mail
-# is ever sent to it and nobody can verify it at sign-up.
-DELETED_EMAIL_DOMAIN = "deleted.invalid"
-DELETED_EMAIL_PREFIX = "deleted-"
 
 # The Player fields Account deletion clears on a kept Player, and the
 # value each takes. Display name is required, so it takes a placeholder.
@@ -356,13 +353,6 @@ def delete_account(
 PLACEHOLDER_EMAIL_MESSAGE = (
     "This address is kept for deleted Accounts. Enter another address."
 )
-
-
-def is_deleted_email(email: str) -> bool:
-    """Whether ``email`` is a placeholder a deletion left on a kept row."""
-    return email.startswith(DELETED_EMAIL_PREFIX) and email.endswith(
-        f"@{DELETED_EMAIL_DOMAIN}"
-    )
 
 
 def _lock_organizers(account: "_User") -> None:

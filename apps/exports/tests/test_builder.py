@@ -17,6 +17,7 @@ from django.contrib.auth.models import Permission
 from django.utils import timezone
 from oauth2_provider.models import get_access_token_model
 
+from apps.accounts.deletion import DELETED_EMAIL_DOMAIN, delete_account
 from apps.accounts.models import Agreement, AgreementAcceptance
 from apps.accounts.tests.factories import UserFactory, enroll_totp, totp_secret
 from apps.audit.models import AuditAction
@@ -44,7 +45,6 @@ from apps.matches.models import (
     VoidDispute,
     VoidDisputeOutcome,
 )
-from apps.matches.schemas import PRIVATE_PLAYER_NAME
 from apps.matches.services import record_match
 from apps.matches.tests.factories import direct_application
 from apps.matches.workflow import confirm_match
@@ -195,6 +195,10 @@ def test_matches_show_other_players_only_as_match_responses_do() -> None:
     gone = PlayerFactory.create()
     second = _self_match([player, gone], date(2026, 6, 1))
     get_user_model().objects.filter(pk=gone.account_id).update(is_active=False)
+    deleted = PlayerFactory.create()
+    deleted_before = (deleted.account.email, deleted.display_name)
+    third = _self_match([player, deleted], date(2026, 6, 3))
+    delete_account(deleted.account, actor=deleted.account)
     _self_match(PlayerFactory.create_batch(2), date(2026, 6, 2))
 
     data = _json(build_export(player.account))
@@ -203,6 +207,7 @@ def test_matches_show_other_players_only_as_match_responses_do() -> None:
     assert [m["code"] for m in data["matches"]] == [
         match.public_code,
         second.public_code,
+        third.public_code,
     ]
     first = data["matches"][0]
     assert first["team_a"] == [
@@ -213,7 +218,10 @@ def test_matches_show_other_players_only_as_match_responses_do() -> None:
     ]
     assert first["my_team"] == "A"
     assert data["matches"][1]["team_b"] == [
-        {"code": None, "display_name": PRIVATE_PLAYER_NAME}
+        {"code": None, "display_name": "Inactive player"}
+    ]
+    assert data["matches"][2]["team_b"] == [
+        {"code": None, "display_name": "Deleted player"}
     ]
     for leaked in (
         OTHER_FULL_NAME,
@@ -223,6 +231,8 @@ def test_matches_show_other_players_only_as_match_responses_do() -> None:
         other.account.email,
         gone.account.email,
         gone.display_name,
+        *deleted_before,
+        DELETED_EMAIL_DOMAIN,
     ):
         assert leaked not in text
 

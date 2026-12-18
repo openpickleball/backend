@@ -59,8 +59,8 @@ The player's own Account sees them, unless it asks for a preview with
 ``view_as`` (below). Another Account sees them only while the player's
 ``stats_visibility`` allows it (ADR 0097: the match history, which names
 every partner too, no longer has a setting). A partner whose Account is
-inactive is a Private player, and all of them are merged into one item,
-last (``apps.ratings.records``).
+inactive has no name or code, and all of them are merged into one item,
+last, "Deleted player" or "Inactive player" (``apps.ratings.records``).
 
 A head-to-head record (``get_player_head_to_head``) counts the counted
 matches where two players were on opposite teams, from the first
@@ -528,7 +528,9 @@ def list_player_partner_stats(
     Matches played, won, and lost together, with every doubles match
     counted whatever its rating format. Most matches first, then most
     wins, then by the partner's OPEN Code. Every partner whose Account is
-    inactive is merged into one Private player item with no code, last.
+    inactive is merged into one item with no code, last. It is named
+    "Deleted player" when all of those accounts were deleted, else
+    "Inactive player".
 
     The player sees their own, unless they ask for a preview with
     ``view_as``. Anyone else signed in sees them only

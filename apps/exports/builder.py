@@ -7,7 +7,8 @@ birth year and month, and gender division) are the Account's own Player's
 only.
 Other players appear only in matches, through ``match_out`` with this
 Account as the viewer, so another player's private data never appears:
-an inactive Account's Player shows as a private player.
+a deleted Account's Player shows as "Deleted player", and any other
+inactive Account's as "Inactive player", with no code (ADR 0139).
 
 Audit Events (decision 4 on #39): events that target the Account, its
 Player, its privacy row, its rating states, or its agreement rows, plus

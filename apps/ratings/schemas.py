@@ -48,8 +48,9 @@ each rating mean with the mean reliability of the same players, labeled
 
 ``PlayerPartnerStatsOut`` and ``HeadToHeadOut`` are a player's partner
 records and head-to-head record (issue #56): plain counts of counted
-matches, with no rating and no rating format. A Private player shows as
-``ParticipantOut`` with no code, as in a match (ADR 0015).
+matches, with no rating and no rating format. A player whose Account is
+inactive shows as ``ParticipantOut`` with no code, as in a match (ADR
+0015, ADR 0139).
 
 ``RankingQuery`` and ``RankingOut`` are a player ranking (issue #259,
 ADR 0074): OPEN Codes, display names, and ratings with their reliability
@@ -775,7 +776,9 @@ class PartnerRecordOut(Schema):
     partner: ParticipantOut = Field(
         description=(
             "The partner. Every partner whose Account is inactive is merged "
-            "into one Private player item with a null code, listed last."
+            "into one item with a null code, listed last. It is named "
+            '"Deleted player" when all of those accounts were deleted, else '
+            '"Inactive player".'
         )
     )
     matches_played: int = Field(description=_RECORD_MATCHES)
@@ -790,7 +793,7 @@ class PlayerPartnerStatsOut(Schema):
     partners: list[PartnerRecordOut] = Field(
         description=(
             "One item per partner, most matches first, then most wins, then "
-            "by the partner's OPEN Code; the Private player item last. Empty "
+            "by the partner's OPEN Code; the item with a null code last. Empty "
             "when the player has no counted doubles match."
         )
     )

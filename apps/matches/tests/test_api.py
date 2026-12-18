@@ -6,6 +6,7 @@ every refusal is fixed text that never repeats a submitted value. Made-up
 data only.
 """
 
+import json
 from datetime import datetime
 from typing import Any
 
@@ -540,7 +541,7 @@ def test_voided_match_gets_409(
     assert pending.status == MatchStatus.VOIDED
 
 
-def test_confirm_response_shows_inactive_participant_as_private(
+def test_confirm_response_shows_inactive_participant_as_inactive_player(
     pending: Match, players: list[Player]
 ) -> None:
     get_user_model().objects.filter(pk=players[3].account_id).update(is_active=False)
@@ -550,9 +551,21 @@ def test_confirm_response_shows_inactive_participant_as_private(
     assert response.status_code == 200
     assert response.json()["team_b"][1] == {
         "code": None,
-        "display_name": "Private player",
+        "display_name": "Inactive player",
     }
     assert players[3].display_name not in response.content.decode()
+
+
+def test_the_api_document_names_no_private_player() -> None:
+    """No player can hide their name, so no text may say one did (#659).
+
+    Whitespace is joined first: a description wraps across lines."""
+    document = Client().get("/api/v1/openapi.json").json()
+    text = " ".join(json.dumps(document).replace("\\n", " ").split()).lower()
+
+    assert "private player" not in text
+    assert "deleted player" in text
+    assert "inactive player" in text
 
 
 def test_confirm_and_dispute_are_documented() -> None:

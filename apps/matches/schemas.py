@@ -3,8 +3,10 @@
 A Match in a response names each participant by display name and OPEN
 Code, whatever that player's own Privacy Settings. The one exception is a
 participant whose Account is inactive: ADR 0002 shows a Player's name only
-while their Account is active, so they show as ``PRIVATE_PLAYER_NAME``
-with no code, unless the viewer is that participant's own Account.
+while their Account is active, so they show with no code, as "Deleted
+player" when Account deletion cleared the Account and as "Inactive
+player" otherwise (ADR 0139), unless the viewer is that participant's own
+Account.
 
 No schema here carries a row id, the submitting Account, a flag, or any
 personal field other than a display name. A match names its Event (OPEN
@@ -31,6 +33,7 @@ from ninja import Schema
 from pydantic import AfterValidator, BeforeValidator, Field
 from pydantic_core import PydanticCustomError
 
+from apps.accounts.deleted import DELETED_PLAYER_NAME, is_deleted_email
 from apps.matches.models import (
     BestOf,
     ConfirmationDecision,
@@ -69,7 +72,9 @@ if TYPE_CHECKING:
 
     from apps.players.models import Player
 
-PRIVATE_PLAYER_NAME = "Private player"
+# A player whose Account is inactive but was not deleted: staff turned it
+# off (ADR 0139). A deleted one shows as ``DELETED_PLAYER_NAME``.
+INACTIVE_PLAYER_NAME = "Inactive player"
 
 # Generous caps, well above what ``validate_match`` allows, so an ordinary
 # mistake still gets its message. They only stop a huge body from making
@@ -281,7 +286,9 @@ class MatchVoidIn(Schema):
 
 
 class ParticipantOut(Schema):
-    """A player in a match. ``code`` is null for a Private player."""
+    """A player in a match. ``code`` is null for a player whose account was
+    deleted, shown as "Deleted player", and for one whose account is
+    inactive, shown as "Inactive player"."""
 
     code: str | None
     display_name: str
@@ -536,26 +543,41 @@ def with_match_details(
     )
 
 
-def shown_as_private(
+def hidden_from(
     *, account_id: int, account_active: bool, viewer: "_User | None"
 ) -> bool:
-    """True when a player shows to ``viewer`` as ``PRIVATE_PLAYER_NAME``.
+    """True when ``viewer`` sees a player with no name and no code.
 
     That is a player whose Account is inactive, unless the viewer is that
-    Account (ADR 0002, ADR 0015).
+    Account (ADR 0002, ADR 0015). ``hidden_player_name`` is what they see
+    instead.
     """
     is_viewer = viewer is not None and viewer.pk == account_id
     return not account_active and not is_viewer
 
 
+def hidden_player_name(account_email: str) -> str:
+    """What a player ``hidden_from`` a viewer is called (ADR 0139).
+
+    Read from the Account's email, where a deletion leaves its
+    placeholder, never from the stored display name. Call it only for an
+    inactive Account. The email itself never reaches a response.
+    """
+    if is_deleted_email(account_email):
+        return DELETED_PLAYER_NAME
+    return INACTIVE_PLAYER_NAME
+
+
 def player_out(player: "Player", viewer: "_User | None") -> ParticipantOut:
     """``player`` as ``viewer`` may see them in a match."""
-    if shown_as_private(
+    if hidden_from(
         account_id=player.account_id,
         account_active=player.account.is_active,
         viewer=viewer,
     ):
-        return ParticipantOut(code=None, display_name=PRIVATE_PLAYER_NAME)
+        return ParticipantOut(
+            code=None, display_name=hidden_player_name(player.account.email)
+        )
     return ParticipantOut(code=player.public_code, display_name=player.display_name)
 
 

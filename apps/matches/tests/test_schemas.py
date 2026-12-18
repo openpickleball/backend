@@ -1,9 +1,10 @@
-"""The API's Match schema and the Private player rule (issue #31).
+"""The API's Match schema and the hidden player rule (issues #31, #659).
 
 A participant shows by display name and OPEN Code, whatever their own
 Privacy Settings, except while their Account is inactive: then they show
-as "Private player" with no code (ADR 0002), unless the viewer is that
-participant's own Account. Made-up data only.
+with no code, as "Deleted player" when Account deletion cleared the
+Account and as "Inactive player" otherwise (ADR 0139), unless the viewer
+is that participant's own Account. Made-up data only.
 """
 
 from typing import TYPE_CHECKING
@@ -12,10 +13,10 @@ import pytest
 from django.contrib.auth import get_user_model
 from pytest_django import DjangoAssertNumQueries
 
+from apps.accounts.deletion import delete_account, deleted_email
 from apps.accounts.tests.factories import UserFactory
 from apps.matches.models import Match
 from apps.matches.schemas import (
-    PRIVATE_PLAYER_NAME,
     MatchAppOut,
     MatchClubOut,
     MatchEventOut,
@@ -78,7 +79,7 @@ def test_match_out_lists_teams_games_and_settings(
     }
 
 
-def test_inactive_participant_shows_as_private_player_to_others(
+def test_inactive_participant_shows_as_inactive_player_to_others(
     pending: Match, players: list[Player]
 ) -> None:
     get_user_model().objects.filter(pk=players[3].account_id).update(is_active=False)
@@ -87,13 +88,63 @@ def test_inactive_participant_shows_as_private_player_to_others(
 
     assert out.team_b[1].model_dump() == {
         "code": None,
-        "display_name": PRIVATE_PLAYER_NAME,
+        "display_name": "Inactive player",
     }
-    assert PRIVATE_PLAYER_NAME == "Private player"
     assert players[3].display_name not in out.model_dump_json()
     assert players[3].public_code not in out.model_dump_json()
     # Everyone else still shows by name.
     assert out.team_b[0].display_name == players[2].display_name
+
+
+def test_deleted_participant_shows_as_deleted_player_to_others(
+    pending: Match, players: list[Player]
+) -> None:
+    gone = players[3]
+    old_email, old_name = gone.account.email, gone.display_name
+    delete_account(gone.account, actor=gone.account)
+    kept = get_user_model().objects.get(pk=gone.account_id)
+
+    out = match_out(_loaded(pending, players[0].account), players[0].account)
+
+    assert out.team_b[1].model_dump() == {
+        "code": None,
+        "display_name": "Deleted player",
+    }
+    text = out.model_dump_json()
+    for hidden in (old_email, old_name, gone.public_code, kept.email):
+        assert hidden not in text
+
+
+def test_the_label_never_depends_on_the_stored_display_name(
+    pending: Match, players: list[Player]
+) -> None:
+    deleted, inactive = players[2], players[3]
+    delete_account(deleted.account, actor=deleted.account)
+    Player.objects.filter(pk=deleted.pk).update(display_name="Made-up Leftover")
+    get_user_model().objects.filter(pk=inactive.account_id).update(is_active=False)
+    Player.objects.filter(pk=inactive.pk).update(display_name="Deleted player")
+
+    out = match_out(_loaded(pending, players[0].account), players[0].account)
+
+    assert [shown.display_name for shown in out.team_b] == [
+        "Deleted player",
+        "Inactive player",
+    ]
+
+
+def test_an_active_participant_is_never_relabeled(
+    pending: Match, players: list[Player]
+) -> None:
+    active = players[3]
+    get_user_model().objects.filter(pk=active.account_id).update(email=deleted_email())
+    Player.objects.filter(pk=active.pk).update(display_name="Inactive player")
+
+    out = match_out(_loaded(pending, players[0].account), players[0].account)
+
+    assert out.team_b[1].model_dump() == {
+        "code": active.public_code,
+        "display_name": "Inactive player",
+    }
 
 
 def test_inactive_participant_sees_their_own_name(

@@ -8,8 +8,10 @@ which has no setting, ADR 0097). A viewer they are hidden from gets
 the same 404 as an unknown or malformed code.
 
 Only counted doubles matches count, with no split by rating format. A
-partner whose Account is inactive is a Private player, and every such
-partner is merged into one item, last. Made-up data only.
+partner whose Account is inactive has no code, and every such partner is
+merged into one item, last: "Deleted player" when every one of their
+Accounts was deleted, else "Inactive player" (ADR 0139). Made-up data
+only.
 """
 
 from collections.abc import Iterator
@@ -22,6 +24,7 @@ from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from pytest_django import DjangoAssertNumQueries
 
+from apps.accounts.deletion import DELETED_EMAIL_DOMAIN, delete_account
 from apps.accounts.tests.factories import UserFactory
 from apps.matches.models import (
     FlagReason,
@@ -31,7 +34,6 @@ from apps.matches.models import (
     RatingFormat,
     Team,
 )
-from apps.matches.schemas import PRIVATE_PLAYER_NAME
 from apps.players.models import Player, PlayerPrivacy, Visibility
 from apps.players.services import update_privacy
 from apps.players.tests.factories import PlayerFactory
@@ -311,10 +313,10 @@ def test_partners_are_ordered_by_matches_then_wins_then_code(
     ]
 
 
-# Private players
+# Hidden players
 
 
-def test_inactive_partners_merge_into_one_private_player_last(
+def test_inactive_partners_merge_into_one_inactive_player_last(
     player: Player, partner: Player
 ) -> None:
     first, second = PlayerFactory.create(), PlayerFactory.create()
@@ -330,7 +332,7 @@ def test_inactive_partners_merge_into_one_private_player_last(
     assert response.json()["partners"] == [
         item(partner, 1, 0, 1),
         {
-            "partner": {"code": None, "display_name": PRIVATE_PLAYER_NAME},
+            "partner": {"code": None, "display_name": "Inactive player"},
             "matches_played": 4,
             "wins": 2,
             "losses": 1,
@@ -341,7 +343,64 @@ def test_inactive_partners_merge_into_one_private_player_last(
         assert hidden.public_code not in text
 
 
-def test_the_private_player_item_is_last_even_with_more_matches(
+def test_deleted_partners_merge_into_one_deleted_player_last(
+    player: Player, partner: Player
+) -> None:
+    first, second = PlayerFactory.create(), PlayerFactory.create()
+    hidden = [
+        value
+        for gone in (first, second)
+        for value in (gone.public_code, gone.display_name, gone.account.email)
+    ]
+    for games in (WON, LOST, TIED):
+        doubles(player, first, games)
+    doubles(player, second, WON)
+    doubles(player, partner, LOST)
+    for gone in (first, second):
+        delete_account(gone.account, actor=gone.account)
+
+    response = partners(signed_in(UserFactory.create()), player.public_code)
+
+    assert response.json()["partners"] == [
+        item(partner, 1, 0, 1),
+        {
+            "partner": {"code": None, "display_name": "Deleted player"},
+            "matches_played": 4,
+            "wins": 2,
+            "losses": 1,
+        },
+    ]
+    text = response.content.decode()
+    for value in (*hidden, DELETED_EMAIL_DOMAIN):
+        assert value not in text
+
+
+@pytest.mark.parametrize(("deleted_matches", "inactive_matches"), [(2, 1), (1, 2)])
+def test_deleted_and_inactive_partners_merge_into_one_inactive_player(
+    player: Player, deleted_matches: int, inactive_matches: int
+) -> None:
+    deleted, inactive = PlayerFactory.create(), PlayerFactory.create()
+    for _ in range(deleted_matches):
+        doubles(player, deleted, WON)
+    for _ in range(inactive_matches):
+        doubles(player, inactive, LOST)
+    delete_account(deleted.account, actor=deleted.account)
+    deactivate(inactive)
+
+    response = partners(signed_in(UserFactory.create()), player.public_code)
+
+    assert response.json()["partners"] == [
+        {
+            "partner": {"code": None, "display_name": "Inactive player"},
+            "matches_played": 3,
+            "wins": deleted_matches,
+            "losses": inactive_matches,
+        },
+    ]
+    assert DELETED_EMAIL_DOMAIN not in response.content.decode()
+
+
+def test_the_hidden_player_item_is_last_even_with_more_matches(
     player: Player, partner: Player
 ) -> None:
     hidden = PlayerFactory.create()
