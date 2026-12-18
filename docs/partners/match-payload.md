@@ -83,7 +83,7 @@ The approval ends when a moderator withdraws it, or narrows your application's S
 
 If a moderator withdraws this approval, new matches with no Event get 403 `forbidden`, and corrections, voids, and vouches of the earlier ones get 404. You can still read them.
 
-If a moderator narrows your Scope Set to `results_only`, you keep this approval and both match scopes, and lose the others: rating reads and webhooks stop.
+If a moderator narrows your Scope Set to `results_only`, you keep this approval and both match scopes, and lose the others: webhooks and rating reads with your application's own token stop. Players' tokens from Log in with OPEN do not change.
 
 If a moderator narrows it to `read_only`, you lose more than this approval, because that set holds no match scope. A token you already have then gets 403 `insufficient_scope` on every match request: reads, new matches (with or without an Event), corrections, voids, and vouches. Asking `/oauth/token/` for a new token with a match scope gets 400 `invalid_scope`.
 

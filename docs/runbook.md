@@ -115,7 +115,7 @@ A release before #678 (ADR 0068) does not know the `results_only` Scope Set. Aft
 
 - An application approved with it gets no client credentials token, and the ones it has reach nothing. Log in with OPEN does not depend on the Scope Set, so players' tokens keep working.
 - The owner's list of partner applications fails while one of them holds or asked for that set.
-- Do not run the "Set Scope Set of selected" admin action on an application approved with it. The old release reads the set it holds as empty, so one moderator could give it every scope it asked for, without the review a wider set needs. That would stay after rolling forward.
+- Do not approve an application that holds it, or run the "Set Scope Set of selected" admin action on one. The old release reads the set it holds as empty. One moderator could give it every scope it asked for, without the review a wider set needs, or an approval could keep a direct submission approval that should have ended. Either would stay after rolling forward.
 
 Rolling forward fixes the first two.
 
