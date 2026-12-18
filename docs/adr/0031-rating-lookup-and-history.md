@@ -9,6 +9,7 @@
 - Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: `view_as=signed_in` on the rating lookup and the rating history shows a player their own ratings as another signed-in Account sees them)
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: each rating and history item carries `official`, true only for `singles` and `doubles`; the category values are category stats, not official OPEN ratings)
 - Amended by: [ADR 0108](0108-rating-lookup-cache.md) (#54: the lookup's answer is cached per player and viewer class, cleared after commit)
+- Amended by: [ADR 0140](0140-public-rating-card.md) (#96: one rating read needs no sign-in, the public rating card of an adult who turned it on)
 
 ## Context
 

@@ -14,7 +14,7 @@ Planned services, from the project roadmap:
 
 ## Current status
 
-The Django project, its apps under `apps/`, the django-ninja API at `/api/v1/`, allauth's headless auth at `/_allauth/`, Celery, and the App Platform deploy exist. The full inventory of what has landed, module by module, is in `.claude/rules/current-status.md`. No OPEN rating is published: the rating operations return demonstration ratings to signed-in Accounts (ADR 0031) and to approved Partner Applications holding `ratings:read` (ADR 0086). The work is planned as GitHub issues grouped into outcome milestones (v0.1 MVP through v0.4), epics with sub-issues, native blocked-by links, and the "OPEN backend" org project board. Issue #1 records the plan's decisions and open questions; other issues cite them as "decisions Qn" or "Fn". Read the relevant ones before starting an issue.
+The Django project, its apps under `apps/`, the django-ninja API at `/api/v1/`, allauth's headless auth at `/_allauth/`, Celery, and the App Platform deploy exist. The full inventory of what has landed, module by module, is in `.claude/rules/current-status.md`. No OPEN rating is published: the rating operations return demonstration ratings to signed-in Accounts (ADR 0031) and to approved Partner Applications holding `ratings:read` (ADR 0086), and the public rating card shows them to anyone for an adult who turned it on (ADR 0140). The work is planned as GitHub issues grouped into outcome milestones (v0.1 MVP through v0.4), epics with sub-issues, native blocked-by links, and the "OPEN backend" org project board. Issue #1 records the plan's decisions and open questions; other issues cite them as "decisions Qn" or "Fn". Read the relevant ones before starting an issue.
 
 ## Topic rules
 
@@ -24,6 +24,7 @@ The detailed rules for each area live in `.claude/rules/`, one file per section,
 - "Audit log": `.claude/rules/audit-log.md`
 - "Email": `.claude/rules/email.md`
 - "Players": `.claude/rules/players.md`
+- "Rating card": `.claude/rules/embed.md`
 - "Account deletion": `.claude/rules/account-deletion.md`
 - "Data export": `.claude/rules/data-export.md`
 - "Notifications": `.claude/rules/notifications.md`
@@ -154,6 +155,7 @@ uv run pre-commit run --all-files
 - `docs/partners/error-codes.md`: every error code a partner operation and `/oauth/token/` can return, with its status, meaning, retry rule, and action (#520). Generated from `config/error_codes.py` by `export_error_codes`; never edit it by hand.
 - `docs/partners/match-payload.md`: the open submission format, version 1 (#80): the one match payload every partner path uses, its fields, errors, and the CSV column map. `apps/matches/submission_format.py` is its code.
 - `docs/partners/webhooks.md`: registering webhook endpoints (#84): the operations, the URL rules, the events, checking the signature, the retries, and rotating the signing secret.
+- `docs/partners/rating-card.md`: the public rating card (#96): the iframe to copy, its options and heights, and what "Rating not available" means.
 - `docs/csv-format.md`: the CSV results format organizers upload (#70, #71), with its column-to-field map and common errors. `docs/csv-results-template.csv` is its template, with made-up players.
 - GitHub issue #1: the backend plan's decisions (Q1 to Q16, F1 to F11) and checked package versions.
 - Organization-wide policy lives in the `openpickleball/.github` repository: charter, governance, roadmap, contributing guide, security policy, licensing. A local checkout may exist at `../OPEN-pickleball`.
