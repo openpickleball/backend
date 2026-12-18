@@ -25,7 +25,7 @@ An unknown `theme` or `size` gives the default. You can change an attribute at a
 
 ## Size
 
-The card fills its space up to 500 wide. It sets its own height, which depends only on its width, its `size`, and the visitor's text size. To change the width, style the tag:
+The card fills its space up to 500 pixels wide. It sets its own height, which depends only on its width, its `size`, and the visitor's text size. To change the width, style the tag:
 
 ```css
 open-rating-card {
@@ -33,13 +33,13 @@ open-rating-card {
 }
 ```
 
-Give it at least 240. In a narrower space it may scroll. On a phone, let a row of cards wrap (`flex-wrap: wrap`) and use one column in a grid.
+Give it at least 240 pixels. In a narrower space it may scroll. On a phone, let a row of cards wrap (`flex-wrap: wrap`) and use one column in a grid.
 
 The height always has room for two ratings, because the card does not tell your page what it shows. A player with one rating, and "Rating not available", leave empty space at the bottom of the card, most of all on a phone.
 
 ## If your page has a Content Security Policy
 
-Add OPEN to these two. Nothing inline is needed:
+Add OPEN's address to these two, beside what you already allow (such as `'self'`). Nothing inline is needed:
 
 ```
 script-src https://api.openpb.org; frame-src https://api.openpb.org
@@ -50,7 +50,7 @@ script-src https://api.openpb.org; frame-src https://api.openpb.org
 - Load the script from OPEN, not from a copy. A copy looks for the cards on your own server.
 - Use a plain script tag. `type="module"`, `crossorigin`, and `integrity` do not work. OPEN updates the script in place.
 - A page that sends `Cross-Origin-Embedder-Policy: require-corp` cannot show the card.
-- The browser must support container queries and constructed style sheets. In an older one the tag shows nothing.
+- The browser must support container queries and constructed style sheets. In an older one the tag may show nothing, or leave a lot of empty space below the card.
 
 ## Without the script
 
@@ -79,7 +79,7 @@ Two ratings sit side by side from a width of 480 and one above the other when na
 | 500 | 390 | 520 |
 | 320 | 560 | 720 |
 
-Larger text needs more height, and the frame then scrolls.
+Use a width of at least 320 with these heights. Larger text needs more height, and the frame then scrolls.
 
 ## What it shows
 
@@ -98,7 +98,7 @@ For anyone else, and for a wrong code, the card says "Rating not available". It 
 
 ## Caching, limits, and privacy
 
-- A browser may keep a card for five minutes, and the script for an hour. A new rating, or a player turning the card off, can take that long to show.
+- A browser may keep a card for five minutes. A new rating, or a player turning the card off, can take that long to show. A browser may keep the script for an hour.
 - One visitor (IP address) can load 300 cards a minute and 20,000 a day. Over that, the card says "Rating not available" with status 429 and a `Retry-After` header.
 - The card and the script set and read no cookies, do no tracking, and load nothing from anyone but OPEN. The card itself runs no script.
 - Do not copy the numbers out of the card. To use ratings in your own app, use the partner API.
