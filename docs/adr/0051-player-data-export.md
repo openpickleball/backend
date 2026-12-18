@@ -16,6 +16,7 @@
 - Amended by: [ADR 0119](0119-no-derived-legal-name.md) (#507: the profile no longer holds `legal_name`, so `format_version` is `"4"`)
 - Amended by: [ADR 0131](0131-players-dispute-an-organizers-void.md) (issue #586: a `void_disputes` section lists the player's own disputes of voids, and each match carries `void_dispute`; `format_version` does not change)
 - Amended by: [ADR 0139](0139-deleted-and-inactive-player-labels.md) (#659: another player whose Account is inactive shows as "Deleted player" or "Inactive player", no longer as "Private player"; no key changes, so `format_version` stays `"4"`)
+- Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#674: each item of `organizer_verification_requests` no longer holds `attests_no_players_under_13`, so `format_version` is `"5"`)
 
 ## Context
 
