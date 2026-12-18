@@ -130,7 +130,7 @@ curl -s -X PUT -H "Authorization: Bearer <player access token>" -H "Content-Type
 
 A seeded player can delete their Account in the OPEN app, as in production. That deletes their platform player link too, and setup then prints `(Account deleted: reset to restore)` on their line. Reset the sandbox to bring them back.
 
-A sandbox set up with an older image has no redirect URI, no Log in with OPEN approval, and no player password, and setup says so in place of the Log in with OPEN lines. Start it with a newer image and reset it (see "Reset").
+A sandbox set up with an older image has no redirect URI, no Log in with OPEN approval, and no player password, and setup says so in place of the Log in with OPEN lines. One set up before the rating card has no player with the card on, so setup prints no card address. Start it with a newer image and reset it (see "Reset").
 
 ## Receive webhooks
 

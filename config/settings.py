@@ -874,7 +874,8 @@ CSRF_TRUSTED_ORIGINS = _origins("CSRF_TRUSTED_ORIGINS", require_https=not DEBUG)
 # CORS (django-cors-headers). Browsers on these exact origins may call the
 # API, for example https://app.example.org. Unset or blank allows no
 # origin. Only /api/ and /_allauth/ (account sign-up and login) paths get
-# CORS headers.
+# CORS headers here. The rating card's font files, which any origin may
+# load, get theirs from config/static_headers.py (ADR 0140).
 CORS_ALLOWED_ORIGINS = _origins("CORS_ALLOWED_ORIGINS")
 CORS_URLS_REGEX = r"^/(api|_allauth)/"
 # Never a wildcard, and never read from the environment.

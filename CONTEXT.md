@@ -267,7 +267,7 @@ A list of the established current Ratings in one Official Rating (`singles` or `
 _Avoid_: leaderboard, ladder, standings.
 
 **Rating Card**:
-A small page that OPEN hosts and any website can show in a frame: one Player's OPEN Code and Official Ratings, each with its Reliability level, provisional status, last updated date, and demonstration label. It needs no sign-in, so it shows only a Player of 18 or older who turned it on (`public_card`, off by default). Everyone else gets one neutral card, "Rating not available" (ADR 0140). It shows stored values and computes nothing. Backend: `GET /embed/v1/players/{code}/card`, `apps.embed`.
+A small page that OPEN hosts and any website can show in a frame: one Player's OPEN Code and Official Ratings, each with its Reliability level, provisional status, and demonstration label, and when they were last updated. It needs no sign-in, so it shows only a Player of 18 or older who turned it on (`public_card`, off by default). Everyone else gets one neutral card, "Rating not available" (ADR 0140). It shows stored values and computes nothing. Backend: `GET /embed/v1/players/{code}/card`, `apps.embed`.
 _Avoid_: widget, badge.
 
 **Percentile**:

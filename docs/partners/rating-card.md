@@ -43,7 +43,8 @@ The card works from 320 wide. Larger text needs more height, and the frame then 
 - The player's OPEN Code. Never a name.
 - The doubles rating, or "No Doubles rating yet". The singles rating too, when the player has one.
 - How reliable each rating is: New, Building, or Reliable.
-- "Provisional" when a rating may still change soon, and when it was last updated.
+- "Provisional" when a rating may still change soon.
+- When the ratings were last updated: one date, the latest, on the `compact` card, and a date for each rating on the `full` card.
 - "Demonstration": these numbers are for trying things out while the rating method is being built. They are not official OPEN ratings, so do not present them as official.
 
 ## "Rating not available"
