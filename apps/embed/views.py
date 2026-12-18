@@ -16,8 +16,13 @@ CORS header. It is the one route any site may frame: its own policy
 replaces the site's, and it has no ``X-Frame-Options``. It only shows
 values the engine gave and the backend stored, formatted for reading: no
 rating is computed here (hard rule 2).
+
+``GET /embed/v1/card.js`` is the script behind ``<open-rating-card>`` (issue
+#121). It puts that same card in a frame on a website's page, and draws
+nothing itself.
 """
 
+import hashlib
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -25,6 +30,7 @@ from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from functools import wraps
+from pathlib import Path
 from typing import Final
 
 from csp.constants import NONE, SELF
@@ -32,6 +38,7 @@ from csp.decorators import csp, csp_exempt
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse
 from django.template.loader import render_to_string
+from django.utils.cache import get_conditional_response, patch_cache_control
 from django.views.decorators.clickjacking import xframe_options_exempt
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_safe
@@ -284,3 +291,25 @@ def rating_card(request: HttpRequest, code: str) -> HttpResponse:
     # after the player turned it off.
     response["Cache-Control"] = f"private, max-age={RESPONSE_SECONDS}"
     return response
+
+
+# Beside this module, not under static/: it has one address, with no hash, so
+# a website's page never has to change.
+CARD_SCRIPT: Final = Path(__file__).with_name("card.js").read_bytes()
+_CARD_SCRIPT_ETAG: Final = f'"{hashlib.sha256(CARD_SCRIPT).hexdigest()}"'
+_CARD_SCRIPT_SECONDS: Final = 3600
+
+
+# Public, unlike a card: the same bytes for everyone, with nothing of a player.
+@csrf_exempt
+@require_safe
+def card_script(request: HttpRequest) -> HttpResponse:
+    """The script that defines ``<open-rating-card>``."""
+    response = HttpResponse(CARD_SCRIPT, content_type="text/javascript; charset=utf-8")
+    response["ETag"] = _CARD_SCRIPT_ETAG
+    patch_cache_control(response, public=True, max_age=_CARD_SCRIPT_SECONDS)
+    # A 304 keeps these headers. A 412 gets none, so no cache keeps it.
+    conditional = get_conditional_response(
+        request, etag=_CARD_SCRIPT_ETAG, response=response
+    )
+    return response if conditional is None else conditional

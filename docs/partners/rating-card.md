@@ -1,10 +1,60 @@
 # The rating card
 
-Put a player's OPEN rating on your own page with one iframe. OPEN hosts the card, so it shows the current rating with its reliability. You need no account, key, or script.
+Put a player's OPEN rating on your own page with one script and one tag, or with an iframe. OPEN hosts the card, so it shows the current rating with its reliability. You need no account or key.
 
 ## Copy and paste
 
 Replace `P-XXXX-XXXX` with the player's OPEN Code:
+
+```html
+<script src="https://api.openpb.org/embed/v1/card.js" async></script>
+<open-rating-card open-id="P-XXXX-XXXX"></open-rating-card>
+```
+
+Add the script once per page, and one tag for each player. Write the closing tag: without it, the rest of your page ends up inside the card and does not show.
+
+## Options
+
+| Attribute | Values | Default |
+| --------- | ------ | ------- |
+| `open-id` | The player's OPEN Code | none |
+| `theme` | `auto` follows the visitor's light or dark setting, `light`, `dark` | `auto` |
+| `size` | `compact`, or `full`, which dates each rating and adds two lines of explanation | `compact` |
+
+An unknown `theme` or `size` gives the default. You can change an attribute at any time, and the card follows.
+
+## Size
+
+The card fills its space up to 500 pixels wide. It sets its own height, which depends only on its width, its `size`, and the visitor's text size. To change the width, style the tag:
+
+```css
+open-rating-card {
+  max-width: 400px;
+}
+```
+
+Give it at least 240 pixels. In a narrower space it may scroll. On a phone, let a row of cards wrap (`flex-wrap: wrap`) and use one column in a grid.
+
+The height always has room for two ratings, because the card does not tell your page what it shows. A player with one rating, and "Rating not available", leave empty space at the bottom of the card, most of all on a phone.
+
+## If your page has a Content Security Policy
+
+Add OPEN's address to these two, beside what you already allow (such as `'self'`). Nothing inline is needed:
+
+```
+script-src https://api.openpb.org; frame-src https://api.openpb.org
+```
+
+## If the card does not show
+
+- Load the script from OPEN, not from a copy. A copy looks for the cards on your own server.
+- Use a plain script tag. `type="module"`, `crossorigin`, and `integrity` do not work. OPEN updates the script in place.
+- A page that sends `Cross-Origin-Embedder-Policy: require-corp` cannot show the card.
+- The browser must support container queries and constructed style sheets. In an older one the tag may show nothing, or leave a lot of empty space below the card.
+
+## Without the script
+
+Use an iframe, and choose its height yourself:
 
 ```html
 <iframe
@@ -20,23 +70,16 @@ Replace `P-XXXX-XXXX` with the player's OPEN Code:
 
 Keep the `title`: a screen reader reads it out. The `sandbox` line is optional. Those two permissions let the card's link to the player's OPEN profile open in a new tab.
 
-## Options
+`theme` and `size` go in the address, such as `/card?theme=dark&size=full`.
 
-Add them to the address, such as `/card?theme=dark&size=full`. An unknown value gives the default.
-
-| Option | Values | Default |
-| ------ | ------ | ------- |
-| `theme` | `auto` follows the visitor's light or dark setting, `light`, `dark` | `auto` |
-| `size` | `compact`, or `full`, which dates each rating and adds two lines of explanation | `compact` |
-
-Two ratings sit side by side from a width of 500 and one above the other when narrower. A height that fits:
+Two ratings sit side by side from a width of 480 and one above the other when narrower. A height that fits:
 
 | Width | `compact` | `full` |
 | ----- | --------- | ------ |
 | 500 | 390 | 520 |
 | 320 | 560 | 720 |
 
-The card works from 320 wide. Larger text needs more height, and the frame then scrolls.
+Use a width of at least 320 with these heights. Larger text needs more height, and the frame then scrolls.
 
 ## What it shows
 
@@ -55,11 +98,11 @@ For anyone else, and for a wrong code, the card says "Rating not available". It 
 
 ## Caching, limits, and privacy
 
-- A browser may keep a card for five minutes. A new rating, or a player turning the card off, can take that long to show.
+- A browser may keep a card for five minutes. A new rating, or a player turning the card off, can take that long to show. A browser may keep the script for an hour.
 - One visitor (IP address) can load 300 cards a minute and 20,000 a day. Over that, the card says "Rating not available" with status 429 and a `Retry-After` header.
-- The card sets no cookies, runs no script, and loads nothing from anyone but OPEN.
+- The card and the script set and read no cookies, do no tracking, and load nothing from anyone but OPEN. The card itself runs no script.
 - Do not copy the numbers out of the card. To use ratings in your own app, use the partner API.
 
 ## Try it
 
-The partner sandbox has one player with the card on. `sandbox_setup` prints the card's address: see `docs/partners/sandbox.md`.
+The partner sandbox has one player with the card on. How to show that card on a page of your own is in `docs/partners/sandbox.md`, "Show a rating card".

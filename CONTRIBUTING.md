@@ -111,6 +111,7 @@ uv run pytest --no-cov apps/accounts
 ```
 
 - `uv run pytest -n auto` runs the suite in parallel with pytest-xdist, one worker per CPU. Each worker gets its own test database, so tests must not depend on running in one process or in a set order.
+- The rating card script's browser tests run in an installed Chrome or Chromium. Without one they are skipped on your machine. CI always runs them.
 - CI runs the suite as four shards, each in its own job. To run the same tests as one of them, use `uv run pytest -n auto --no-cov --shard 2/4`. A test's shard comes from its name and path, so a new test needs no setup.
 
 ## Migrations
