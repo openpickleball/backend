@@ -10,7 +10,7 @@
   const script = document.currentScript;
   // A page element named "currentScript" hides the real one. Then, in a module,
   // or in a copy inside the page, there is no address to trust: do nothing.
-  if (!(script instanceof HTMLScriptElement) || !script.src) return;
+  if (!(script instanceof HTMLScriptElement) || !/^https?:/.test(script.src)) return;
   if (customElements.get(NAME)) return;
 
   // The cards are on the host that served this script.
@@ -94,11 +94,13 @@
     }
 
     // Not a <style> element, which a page's own policy can block. A sheet works
-    // only in the document that made it, and a template's has no window.
+    // only in the document that made it. A template's has no window, and an
+    // element named "defaultView" hides a document's.
     #dress() {
-      const view = this.ownerDocument.defaultView;
-      if (!view) return;
-      const sheet = new view.CSSStyleSheet();
+      const here = this.ownerDocument === document;
+      const Sheet = here ? CSSStyleSheet : this.ownerDocument.defaultView?.CSSStyleSheet;
+      if (typeof Sheet !== "function") return;
+      const sheet = new Sheet();
       sheet.replaceSync(STYLE);
       this.shadowRoot.adoptedStyleSheets = [sheet];
     }
