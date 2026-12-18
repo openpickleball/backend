@@ -49,6 +49,18 @@ A ratings lookup by platform player ID also needs the Organizer's OPEN Code, for
 
 The data also holds Event matches your application already submitted (external IDs starting `sandbox-seed-`), one of them disputed and one voided. That prefix is reserved for the seed: do not give your own matches external IDs that start with `sandbox-seed-`, or the check below will not count them.
 
+## Show a rating card
+
+Save this as `index.html` in an empty folder, with the OPEN Code of `sandbox-player-1` that setup printed:
+
+```html
+<!doctype html>
+<script src="http://localhost:8000/embed/v1/card.js" async></script>
+<open-rating-card open-id="P-XXXX-XXXX"></open-rating-card>
+```
+
+Serve the folder with `python3 -m http.server 8081` and open `http://localhost:8081`. The script shows cards from the server it came from, so on your real page only its address changes. With the code of any other seeded player, or a wrong code, the card says "Rating not available".
+
 ## Get a token and make a request
 
 ```bash

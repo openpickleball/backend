@@ -7,6 +7,7 @@
 - Amends: [ADR 0051](0051-player-data-export.md) (the privacy object holds `public_card`)
 - Amends: [ADR 0074](0074-player-rankings.md) (a player's ratings may show without sign-in; rankings may not)
 - Amends: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (current ratings may show without sign-in; everything else it lists still needs it)
+- Amended by: [ADR 0141](0141-rating-card-script.md) (#121: a script that puts the card on a page)
 - Date: 2026-12-18
 
 This answers issue #96.
