@@ -22,6 +22,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from functools import wraps
 from typing import Final
@@ -135,11 +136,20 @@ class Tile:
     rating: CardRating | None
 
 
+def _two_decimals(value: float) -> str:
+    """``value`` as the app's ``toFixed(2)`` shows it: an exact tie goes up.
+
+    Decimal takes the float's exact value, as ``toFixed`` does. Never pass it
+    ``str(value)``: 4.005 is stored as slightly less, and shows as 4.00.
+    """
+    return str(Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
 def _card_rating(state: RatingState) -> CardRating:
     out = rating_out(state, own=False)
     filled = _LEVEL_PARTS[out.reliability_level]
     return CardRating(
-        rating=f"{out.rating:.2f}",
+        rating=_two_decimals(out.rating),
         # The stored level only, as in the app: no reliability number.
         level=_LEVEL_WORDS[out.reliability_level],
         ring=tuple((path, part < filled) for part, path in enumerate(_RING)),
