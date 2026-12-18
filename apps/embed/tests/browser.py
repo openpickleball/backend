@@ -16,7 +16,7 @@ import queue
 import shutil
 import subprocess
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +26,9 @@ from typing import Any, Final
 from urllib.parse import urlsplit
 
 import pytest
+
+# What the ``open_page`` fixture gives a test.
+type Open = Callable[..., Any]
 
 _CHROMES: Final = (
     "google-chrome",

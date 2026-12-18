@@ -4,15 +4,11 @@ Each test opens one page in the installed Chrome (``browser.py``). Made-up
 data only.
 """
 
-from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Any
 
 import pytest
-from pytest_django.live_server_helper import LiveServer
 
-from apps.embed.tests.browser import Site, find_chrome, run_page, serve
+from apps.embed.tests.browser import Open, Site
 from apps.embed.tests.cards import add_rating, turn_card_on
 from apps.matches.models import RatingFormat
 from apps.players.tests.factories import PlayerFactory
@@ -23,33 +19,10 @@ UNKNOWN = "/embed/v1/players/unknown/card?theme=auto&size=compact"
 # The server answers from another thread, so the players must be committed.
 pytestmark = pytest.mark.django_db(transaction=True)
 
-type Open = Callable[..., Any]
-
-
-@pytest.fixture
-def site(settings: Any, live_server: LiveServer) -> Iterator[tuple[Site, str]]:
-    settings.EMBED_CARD_THROTTLE_PER_MINUTE = 100_000
-    with serve(live_server.url.removeprefix("http://")) as serving:
-        yield serving
-
-
-@pytest.fixture
-def open_page(site: tuple[Site, str], tmp_path: Path) -> Open:
-    """Open a page with these checks, and return what they found."""
-    pages, address = site
-
-    def opened(script: str, *, text_size: int = 16, **page: Any) -> Any:
-        pages.add("/club", script, **page)
-        return run_page(
-            find_chrome(), pages, f"{address}/club", tmp_path, text_size=text_size
-        )
-
-    return opened
-
 
 def _players() -> dict[str, str]:
-    """A code for each kind of card. The date is as wide as a date gets."""
-    when = datetime(2026, 5, 30, 12, tzinfo=UTC)
+    """A code for each kind of card. The date is the widest one measured."""
+    when = datetime(2040, 5, 30, 12, tzinfo=UTC)
     two, one, none = (turn_card_on(PlayerFactory.create()) for _ in range(3))
     add_rating(two, updated_at=when)
     add_rating(two, RatingFormat.SINGLES, updated_at=when)
@@ -301,9 +274,11 @@ def test_it_works_under_a_strict_policy(
           refused.push(`${event.violatedDirective} ${event.blockedURI}`);
         });
         report(async () => {
-          const card = document.querySelector("open-rating-card");
           await customElements.whenDefined("open-rating-card");
-          await loaded(card);
+          const card = newCard({ "open-id": "zzz" });
+          const first = loaded(card);
+          document.body.prepend(card);
+          await first;
           const full = loaded(card);
           card.setAttribute("size", "full");
           await full;
@@ -313,7 +288,6 @@ def test_it_works_under_a_strict_policy(
         });
         """,
         head=f'<script src="{open_host}{SCRIPT}" async></script>',
-        body='<open-rating-card open-id="zzz"></open-rating-card>',
         headers={
             "Content-Security-Policy": (
                 f"default-src 'none'; script-src 'self' {open_host}; "
