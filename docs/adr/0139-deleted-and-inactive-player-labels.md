@@ -32,7 +32,8 @@ One label for both would say that an Account was deleted when it was not.
 ## Consequences
 
 - The email of a partner's Account is now read with the partner records, only to choose the label. It never leaves the server.
-- Signed-in players can tell a deleted Account from one that staff turned off. They learn neither who the player was nor why.
+- Signed-in players can tell a deleted Account from one that staff turned off. No response says who the player was or why, but someone who already knew who played in the match also learns which of the two happened to that player.
+- A head-to-head record uses the same labels, but nobody sees one there: an opponent whose Account is inactive is a 404 to everyone else (ADR 0078).
 - An app that compares the display name with "Private player" must change. A null code is the sign of a hidden player, not the name.
 - The name constants and `is_deleted_email` live in `apps/accounts/deleted.py`, which imports nothing first-party. `apps.accounts.deletion` reaches the match schemas through the data export, so the schemas cannot import it.
 
