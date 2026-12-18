@@ -1,11 +1,10 @@
 """What the public rating card shows (issue #96, ADR 0140).
 
-Plain HTML with no script. Every rating has its reliability, its
-provisional status, and the demonstration label next to it, in every theme
-and size. Made-up data only.
+Plain HTML with no script, in the OPEN app's own display: Doubles first,
+each rating with its reliability level, its provisional status, and the
+demonstration label, in every theme and size. Made-up data only.
 """
 
-import re
 from datetime import UTC, date, datetime
 from html.parser import HTMLParser
 
@@ -87,18 +86,12 @@ def test_the_card_shows_the_code_and_the_rating_with_its_labels() -> None:
 
     text = _page(player).text
 
-    assert "OPEN" in text
-    assert player.public_code in text
-    assert re.search(
-        r"Singles 4\.13 Demonstration rating Reliability 72 out of 100, Reliable", text
+    assert text == (
+        f"OPEN {player.public_code} Ratings Demonstration "
+        "Doubles 3.51 Demonstration rating Reliability: Building Provisional "
+        "Singles 4.13 Demonstration rating Reliability: Reliable "
+        "Last updated 18 Dec 2026 See this player on OPEN (opens in a new tab)"
     )
-    assert re.search(
-        r"Doubles 3\.51 Demonstration rating Provisional "
-        r"Reliability 41 out of 100, Building",
-        text,
-    )
-    assert text.index("Singles") < text.index("Doubles")
-    assert "18 Dec 2026" in text
 
 
 @pytest.mark.parametrize("theme", THEMES)
@@ -114,8 +107,9 @@ def test_no_theme_or_size_shows_a_rating_without_its_labels(
     [root] = page.named("html")
     assert root["class"] == f"theme-{theme} size-{size}"
     assert page.text.count("3.51") == 2
-    assert page.text.count("Reliability 41 out of 100, Building") == 2
-    assert page.text.count("Demonstration rating ") >= 2
+    assert page.text.count("Reliability: Building") == 2
+    assert page.text.count("Demonstration rating ") == 2
+    assert [a.get("class") for a in page.named("p")].count("badge") == 1
     assert page.text.count("Provisional") == 2
 
 
@@ -156,34 +150,64 @@ def test_the_full_card_dates_each_rating_and_explains_the_labels() -> None:
     page = _page(player, "?size=full")
 
     assert [attrs["datetime"] for attrs in page.named("time")] == [
-        "2026-11-02",
         "2026-12-18",
+        "2026-11-02",
     ]
     assert "Last updated 2 Nov 2026" in page.text
-    assert "Reliability says how much" in page.text
-    assert "A demonstration rating is" in page.text
-    assert "Reliability says how much" not in _page(player).text
+    for line in (
+        # The app's own words, which it keeps behind an info button.
+        "These numbers are for trying things out while the rating method is "
+        "being built.",
+        "Reliability is how settled a rating is, and how much varied play it rests on.",
+    ):
+        assert line in page.text
+        assert line not in _page(player).text
 
 
 @pytest.mark.parametrize(
-    ("reliability", "established", "shown"),
+    ("reliability", "established", "level", "filled"),
     [
-        (0.0, False, "Reliability 0 out of 100, New"),
-        (29.99, False, "Reliability 29 out of 100, New"),
-        # Rounding up would read as 60 next to Building.
-        (59.6, True, "Reliability 59 out of 100, Building"),
-        (60.0, True, "Reliability 60 out of 100, Reliable"),
-        (60.0, False, "Reliability 60 out of 100, Building"),
-        (100.0, True, "Reliability 100 out of 100, Reliable"),
+        (0.0, False, "New", 1),
+        (29.99, False, "New", 1),
+        (59.6, True, "Building", 2),
+        (60.0, False, "Building", 2),
+        (60.0, True, "Reliable", 3),
+        (100.0, True, "Reliable", 3),
     ],
 )
-def test_reliability_is_rounded_down_next_to_its_level(
-    reliability: float, *, established: bool, shown: str
+def test_reliability_is_the_level_in_words_and_a_ring_with_no_number(
+    reliability: float, *, established: bool, level: str, filled: int
 ) -> None:
     player = turn_card_on(PlayerFactory.create())
     add_rating(player, reliability=reliability, established=established)
 
-    assert shown in _page(player).text
+    page = _page(player, "?size=full")
+
+    assert f"Reliability: {level} " in page.text
+    assert "out of 100" not in page.text
+    assert str(reliability) not in page.text
+    [meter] = [
+        a for a in page.named("p") if (a.get("class") or "").startswith("meter ")
+    ]
+    assert meter["class"] == f"meter {level.lower()}"
+    parts = [a["class"] for a in page.named("path") if a.get("class")]
+    assert parts == ["filled"] * filled + ["open"] * (3 - filled)
+
+
+def test_doubles_always_has_a_tile_and_singles_only_when_rated() -> None:
+    unrated = turn_card_on(PlayerFactory.create())
+    for size in SIZES:
+        page = _page(unrated, f"?size={size}")
+        # No number, so nothing to label, date, or explain.
+        assert page.text == (
+            f"OPEN {unrated.public_code} Ratings Doubles No Doubles rating yet "
+            "See this player on OPEN (opens in a new tab)"
+        )
+
+    singles = turn_card_on(PlayerFactory.create())
+    add_rating(singles, RatingFormat.SINGLES)
+    text = _page(singles).text
+    assert "Doubles No Doubles rating yet Singles 3.51 Demonstration rating" in text
 
 
 @pytest.mark.parametrize(
@@ -219,6 +243,17 @@ def test_a_doubles_category_is_never_shown() -> None:
         html = _html(player, f"?size={size}")
         assert "omen" not in html
         assert "ixed" not in html
+
+
+def test_a_rating_only_in_a_category_shows_nothing_of_it() -> None:
+    player = turn_card_on(PlayerFactory.create(gender_division=GenderDivision.MENS))
+    add_rating(player, RatingFormat.DOUBLES_MEN)
+    other = turn_card_on(PlayerFactory.create())
+
+    # The same as no rating at all.
+    assert _html(player).replace(player.public_code, "CODE") == _html(other).replace(
+        other.public_code, "CODE"
+    )
 
 
 def test_no_personal_detail_is_on_the_card() -> None:
@@ -273,8 +308,9 @@ def test_the_page_reads_well_with_a_screen_reader() -> None:
     assert root["lang"] == "en"
     assert [len(page.named(tag)) for tag in ("title", "h1", "main")] == [1, 1, 1]
     assert len(page.named("h2")) == 1
-    [mark] = page.named("svg")
-    assert mark["aria-hidden"] == "true"
+    # The mark and the ring.
+    svgs = page.named("svg")
+    assert [svg["aria-hidden"] for svg in svgs] == ["true", "true"]
     assert "opens in a new tab" in page.text
 
 
@@ -282,5 +318,5 @@ def test_the_neutral_card_says_only_that_there_is_no_rating() -> None:
     page = _Page()
     page.feed(Client().get(card_url("P-AAAA-AAAA")).content.decode())
 
-    assert page.text == "OPEN rating Rating not available"
+    assert page.text == "OPEN Rating not available"
     assert page.named("a") == []

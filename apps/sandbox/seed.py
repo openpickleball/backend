@@ -33,8 +33,9 @@ adult (ADR 0123). Each player's Account signs in with the published
 password ``SANDBOX_PLAYER_PASSWORD`` and its email
 ``sandbox-player-N@sandbox.invalid``, has no two-factor method, and has
 accepted the current agreements, as signup records them, so a partner
-can link a player through the OPEN app's sign-in and consent pages. The
-owner and the moderator keep unusable passwords.
+can link a player through the OPEN app's sign-in and consent pages. One
+adult, ``SANDBOX_CARD_PLAYER``, turned on the public rating card (#96, ADR
+0140), through ``update_privacy()``. The owner and the moderator keep unusable passwords.
 
 ``SANDBOX_CLIENT_ID``, ``SANDBOX_CLIENT_SECRET``, and
 ``SANDBOX_PLAYER_PASSWORD`` are published, sandbox-only values, not
@@ -91,7 +92,7 @@ from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.platform_links.services import confirm_link, create_link
 from apps.players.age import age_limit_date
 from apps.players.models import GenderDivision, Player
-from apps.players.services import create_player
+from apps.players.services import create_player, update_privacy
 from apps.ratings.models import RatingReplay
 from apps.ratings.services import recompute_ratings
 
@@ -111,6 +112,10 @@ SANDBOX_APP_URL = "http://localhost:5173"
 SANDBOX_REDIRECT_URI = "https://localhost:8443/callback"
 # Every seeded player signs in with this published, sandbox-only password.
 SANDBOX_PLAYER_PASSWORD = "open-sandbox-player-password"
+
+# The seeded adult, rated in singles and doubles, whose public rating card
+# is on (#96). Every other seeded player's card is the neutral one.
+SANDBOX_CARD_PLAYER = "sandbox-player-1"
 
 DOMAIN = "sandbox.invalid"
 OWNER_EMAIL = f"sandbox-owner@{DOMAIN}"
@@ -223,6 +228,9 @@ class SandboxSummary:
     event_code: str
     matches: int
     players: tuple[SeededPlayer, ...]
+    # The rating card of ``SANDBOX_CARD_PLAYER``, or None once the player
+    # turned it off or deleted their Account.
+    card_url: str | None
 
 
 def _birth(age: int) -> tuple[int, int]:
@@ -327,6 +335,8 @@ def _player(spec: PlayerSpec) -> Player:
         city=CITY,
         region=REGION,
     )
+    if spec.platform_player_id == SANDBOX_CARD_PLAYER:
+        update_privacy(player=player, actor=account, changes={"public_card": True})
     return player
 
 
@@ -430,8 +440,9 @@ def _summary(*, created: bool) -> SandboxSummary:
             application=application,
             organizer=organizer,
             source=LinkSource.ORGANIZER_CONFIRMED,
-        ).select_related("player")
+        ).select_related("player__privacy")
     }
+    card_player = links.get(SANDBOX_CARD_PLAYER)
     return SandboxSummary(
         created=created,
         client_id=application.client_id,
@@ -466,6 +477,11 @@ def _summary(*, created: bool) -> SandboxSummary:
                 email=spec.email,
             )
             for spec in SANDBOX_PLAYERS
+        ),
+        card_url=(
+            f"{SANDBOX_BASE_URL}/embed/v1/players/{card_player.public_code}/card"
+            if card_player is not None and card_player.privacy.public_card
+            else None
         ),
     )
 

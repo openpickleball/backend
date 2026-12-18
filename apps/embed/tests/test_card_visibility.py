@@ -22,10 +22,9 @@ from apps.embed.tests.cards import (
     add_rating,
     card_url,
     shown_player,
-    turn_card_on,
 )
 from apps.matches.models import RatingFormat, Team
-from apps.players.models import GenderDivision, Player, PlayerPrivacy
+from apps.players.models import Player, PlayerPrivacy
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
 from apps.ratings.tests.builders import saved_match
@@ -93,16 +92,6 @@ def _deleted() -> str:
     return str(player.public_code)
 
 
-def _unrated() -> str:
-    return str(turn_card_on(PlayerFactory.create()).public_code)
-
-
-def _only_a_category() -> str:
-    player = turn_card_on(PlayerFactory.create(gender_division=GenderDivision.MENS))
-    add_rating(player, RatingFormat.DOUBLES_MEN)
-    return str(player.public_code)
-
-
 def _no_privacy_row() -> str:
     player = shown_player()
     PlayerPrivacy.objects.filter(player=player).delete()
@@ -121,8 +110,6 @@ HIDDEN = (
     _no_birth_month,
     _inactive,
     _deleted,
-    _unrated,
-    _only_a_category,
     _no_privacy_row,
 )
 

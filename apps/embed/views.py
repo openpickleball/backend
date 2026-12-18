@@ -3,9 +3,12 @@
 ``GET /embed/v1/players/{code}/card?theme=&size=`` is the one place a rating
 is shown without sign-in, and only for a player ``public_card_shown``
 allows: an adult with an active Account who turned ``public_card`` on.
-Anyone else, an unknown or malformed code, and a player with no singles or
-doubles rating get one neutral card, with the same status and headers, so
-the answer never says why.
+Anyone else, and an unknown or malformed code, gets one neutral card, with
+the same status and headers, so the answer never says why.
+
+The card looks like the OPEN app's own ratings card (the frontend's
+``ratings-card.svelte`` and ``reliability-meter``): the same tiles in the
+same order, words, ring, and colors. Change them together.
 
 The page is plain HTML from Django, with no script. It reads and sets no
 cookie (``apps.embed.middleware``), and there is no JSON form of it and no
@@ -40,7 +43,6 @@ from apps.ratings.cache import RESPONSE_SECONDS
 from apps.ratings.models import RatingState
 from apps.ratings.reliability import ReliabilityLevel
 from apps.ratings.schemas import rating_out
-from apps.ratings.stats import SHARED_KEYS
 from config.throttling import (
     DAY,
     MINUTE,
@@ -51,11 +53,12 @@ from config.throttling import (
 
 # Any site may frame the card: it shows only what the player made public,
 # and has no form, script, or cookie to misuse. Nothing else is allowed but
-# OPEN's own stylesheet and images.
+# OPEN's own stylesheet, images, and fonts.
 CARD_POLICY: Final = {
     "default-src": [NONE],
     "style-src": [SELF],
     "img-src": [SELF],
+    "font-src": [SELF],
     "base-uri": [NONE],
     "form-action": [NONE],
     "frame-ancestors": ["*"],
@@ -89,34 +92,57 @@ class CardThrottle(FixedWindowThrottle):
 
 card_throttle = CardThrottle("embed_card")
 
+# Doubles, then singles, as in the app. No doubles category is ever here:
+# it names the gender division (ADR 0024).
+_TILES: Final = (RatingFormat.DOUBLES, RatingFormat.SINGLES)
+
 _LEVEL_WORDS: Final = {
     ReliabilityLevel.NEW: "New",
     ReliabilityLevel.BUILDING: "Building",
     ReliabilityLevel.RELIABLE: "Reliable",
 }
+# How many of the ring's parts a level fills, as in the app.
+_LEVEL_PARTS: Final = {
+    ReliabilityLevel.NEW: 1,
+    ReliabilityLevel.BUILDING: 2,
+    ReliabilityLevel.RELIABLE: 3,
+}
+# The app's ring: three equal parts of a circle of radius 8 in a 20 by 20
+# box, clockwise from the top, 30 degrees apart.
+_RING: Final = (
+    "M12.071 2.273A8 8 0 0 1 17.727 12.071",
+    "M15.657 15.657A8 8 0 0 1 4.343 15.657",
+    "M2.273 12.071A8 8 0 0 1 7.929 2.273",
+)
 
 
 @dataclass(frozen=True)
 class CardRating:
     """One rating as the card shows it: text, ready to print."""
 
-    name: str
     rating: str
-    reliability: int
     level: str
+    # The ring's parts: the path, and whether the level fills it.
+    ring: tuple[tuple[str, bool], ...]
     provisional: bool
     demonstration: bool
     updated_at: datetime
 
 
+@dataclass(frozen=True)
+class Tile:
+    name: str
+    rating: CardRating | None
+
+
 def _card_rating(state: RatingState) -> CardRating:
     out = rating_out(state, own=False)
+    filled = _LEVEL_PARTS[out.reliability_level]
     return CardRating(
-        name=str(RatingFormat(state.rating_format).label),
         rating=f"{out.rating:.2f}",
-        # Down, so 59.6 never reads as 60 next to Building.
-        reliability=math.floor(out.reliability),
+        # The stored level only, as in the app: no reliability number.
         level=_LEVEL_WORDS[out.reliability_level],
+        ring=tuple((path, part < filled) for part, path in enumerate(_RING)),
         provisional=out.provisional or not out.established,
         demonstration=out.demonstration,
         updated_at=out.updated_at.astimezone(UTC),
@@ -149,16 +175,17 @@ def _shown_player(raw_code: str) -> Player | None:
     return player
 
 
-def _card_ratings(player: Player) -> list[CardRating]:
-    """The singles and doubles ratings, in that order. A doubles category
-    names the gender division (ADR 0024), so it is never read."""
-    states = {
-        state.rating_format: state
-        for state in RatingState.objects.filter(
-            player=player, rating_format__in=SHARED_KEYS
-        )
+def _tiles(player: Player) -> list[Tile]:
+    """Doubles always has a tile, singles only with a rating: the app's rule."""
+    ratings = {
+        state.rating_format: _card_rating(state)
+        for state in RatingState.objects.filter(player=player, rating_format__in=_TILES)
     }
-    return [_card_rating(states[key]) for key in SHARED_KEYS if key in states]
+    return [
+        Tile(name=str(one.label), rating=ratings.get(one))
+        for one in _TILES
+        if one == RatingFormat.DOUBLES or one in ratings
+    ]
 
 
 def _choice[T: StrEnum](value: str | None, options: type[T], default: T) -> T:
@@ -176,18 +203,22 @@ def _render(request: HttpRequest, raw_code: str | None) -> HttpResponse:
     Rendered without the request, so no context processor touches a user,
     a session, or a CSRF token.
     """
-    player = None if raw_code is None else _shown_player(raw_code)
-    ratings = [] if player is None else _card_ratings(player)
     context: dict[str, object] = {
         "theme": _choice(request.GET.get("theme"), Theme, Theme.AUTO),
         "size": _choice(request.GET.get("size"), Size, Size.COMPACT),
-        "ratings": ratings,
     }
-    if player is not None and ratings:
+    player = None if raw_code is None else _shown_player(raw_code)
+    if player is not None:
         code = str(player.public_code)
-        context["code"] = code
-        context["profile_url"] = f"{settings.OPEN_PUBLIC_PROFILE_URL}{code}"
-        context["updated_at"] = max(rating.updated_at for rating in ratings)
+        tiles = _tiles(player)
+        ratings = [tile.rating for tile in tiles if tile.rating is not None]
+        context |= {
+            "code": code,
+            "profile_url": f"{settings.OPEN_PUBLIC_PROFILE_URL}{code}",
+            "tiles": tiles,
+            "demonstration": any(rating.demonstration for rating in ratings),
+            "updated_at": max((r.updated_at for r in ratings), default=None),
+        }
     return HttpResponse(render_to_string("embed/card.html", context))
 
 

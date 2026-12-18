@@ -38,6 +38,7 @@ It prints:
 - the scopes the application holds: every scope;
 - for Log in with OPEN: the authorize URL `http://localhost:5173/oauth/authorize/`, the redirect URI `https://localhost:8443/callback`, the scopes a player's token may hold (`eligibility:read profile:read ratings:read`), and the player password. The password is a published sandbox value too, the same for every seeded player;
 - the Organizer's, the Event's, and the Club's OPEN Codes;
+- the address of `sandbox-player-1`'s rating card, the one seeded player who turned it on. Every other player's card says "Rating not available". How to put a card on a page is in the rating card documentation (`docs/partners/rating-card.md`);
 - each made-up player's platform player ID (`sandbox-player-1` to `sandbox-player-10`), OPEN Code, sign-in email (`sandbox-player-1@sandbox.invalid` and so on), and name.
 
 The credentials, the player password, the sign-in emails, and the platform player IDs are fixed. OPEN Codes are random, so they change after a reset: always use the codes setup printed.

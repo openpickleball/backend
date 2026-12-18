@@ -32,6 +32,7 @@ from django.core.exceptions import ImproperlyConfigured
 from kombu import Queue
 
 from apps.partners.scopes import SCOPE_DESCRIPTIONS
+from config.static_headers import add_font_cors
 from config.valkey_transport import connection_retry
 
 # Let generic Django classes, such as UserAdmin[User], be subscripted at
@@ -2506,8 +2507,10 @@ STORAGES["profile_pictures"] = _profile_pictures_storage(
 
 # WhiteNoise would add Access-Control-Allow-Origin: * to every static
 # file. CORS covers /api/ and /_allauth/ paths only, so static files get no
-# CORS header.
+# CORS header. The rating card's two font files are the exception: a
+# sandboxed frame asks for a font cross-origin (#96, ADR 0140).
 WHITENOISE_ALLOW_ALL_ORIGINS = False
+WHITENOISE_ADD_HEADERS_FUNCTION = add_font_cors
 
 # Email (ADR 0016). Requests never send mail: allauth's adapter stores
 # each message as a QueuedEmail row and a task on the email queue sends it

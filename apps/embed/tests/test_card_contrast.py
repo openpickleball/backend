@@ -1,11 +1,12 @@
 """The rating card's colors meet WCAG AA in both themes (issue #96).
 
 Reads the values from the stylesheet itself: every text color on every
-background it can sit on is at least 4.5 to 1.
+background it can sit on is at least 4.5 to 1, and the badge's edge and
+the filled parts of the reliability ring at least 3 to 1. The colors are
+the OPEN app's own tokens (its ``layout.css``) and brand-assets' palettes.
 """
 
 import re
-from itertools import product
 from pathlib import Path
 
 import pytest
@@ -14,8 +15,29 @@ import apps.embed
 
 CSS = (Path(apps.embed.__file__).parent / "static" / "embed" / "card.css").read_text()
 AA = 4.5
+AA_GRAPHIC = 3.0
 TEXT = ("--text", "--muted")
-BACKGROUNDS = ("--background", "--surface")
+GRAPHICS = ("--field", "--confirmed", "--warning")
+PALETTES = {
+    "light": {
+        "--background": "#f7f3e8",
+        "--text": "#17150f",
+        "--muted": "#4d493f",
+        "--line": "#d8d1bf",
+        "--field": "#6c6658",
+        "--confirmed": "#3b5c12",
+        "--warning": "#b45309",
+    },
+    "dark": {
+        "--background": "#000000",
+        "--text": "#ffffff",
+        "--muted": "#bdbdbd",
+        "--line": "#3d3d3d",
+        "--field": "#8a8a8a",
+        "--confirmed": "#bad446",
+        "--warning": "#fbbf24",
+    },
+}
 
 
 def _block(selector: str, css: str = CSS) -> dict[str, str]:
@@ -49,12 +71,23 @@ def _contrast(first: str, second: str) -> float:
 LIGHT = ".theme-light,\n.theme-auto"
 
 
-@pytest.mark.parametrize("theme", ["light", "dark"])
-def test_text_contrast_is_at_least_aa(theme: str) -> None:
-    colors = _block(LIGHT) if theme == "light" else _block(".theme-dark")
+def _colors(theme: str) -> dict[str, str]:
+    return _block(LIGHT) if theme == "light" else _block(".theme-dark")
 
-    for text, background in product(TEXT, BACKGROUNDS):
-        assert _contrast(colors[text], colors[background]) >= AA, (text, background)
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_contrast_is_at_least_aa(theme: str) -> None:
+    colors = _colors(theme)
+
+    for name in TEXT:
+        assert _contrast(colors[name], colors["--background"]) >= AA, name
+    for name in GRAPHICS:
+        assert _contrast(colors[name], colors["--background"]) >= AA_GRAPHIC, name
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_the_colors_are_the_apps(theme: str) -> None:
+    assert _colors(theme) == PALETTES[theme]
 
 
 def test_auto_is_the_light_theme_or_the_dark_one() -> None:
