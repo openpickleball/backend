@@ -21,7 +21,8 @@ Through ``apps.partners.registration``:
   403 ``mfa_required`` before any lookup; then another Account's or an
   unknown ``client_id`` is a 404, a revoked or suspended application or
   an approved one already holding the requested set a 409, and a
-  narrower Scope Set a 422 on ``body.requested_scope_set``.
+  Scope Set that does not hold the one already requested a 422 on
+  ``body.requested_scope_set``.
 
 Through ``apps.partners.secrets`` (#118), both with ADR 0057's order:
 MFA (403 ``mfa_required``), then a recent two-factor step (403
@@ -325,11 +326,13 @@ def request_partner_production_access(
     optional: no body asks for the Scope Set already requested. Opens a request
     that moderators review; an application gets tokens only once they
     approve it, with the requested Scope Set or a narrower one. Give
-    `requested_scope_set` as `submitter` to raise a `read_only` request,
-    which goes back to review (an approved application keeps its current
-    Scope Set meanwhile); a narrower one is a 422. Asking again while
-    the request is open changes nothing. 409 for a revoked or suspended
-    application, for an Organizer-owned one whose owning Organizer you no
+    `requested_scope_set` as `submitter` to raise a `read_only` or
+    `results_only` request, which goes back to review (an approved
+    application keeps its current Scope Set meanwhile). The new set must
+    hold every scope of the one already requested: a narrower one is a
+    422, and so is a move between `read_only` and `results_only`. Asking
+    again while the request is open changes nothing. 409 for a revoked
+    or suspended application, for an Organizer-owned one whose owning Organizer you no
     longer administer (removed, demoted, or in a New Member Hold), for one
     whose Organizer changed while you asked (try again), and for an
     approved one that already holds the Scope Set it asks for. Another

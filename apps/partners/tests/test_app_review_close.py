@@ -265,6 +265,21 @@ def test_a_scope_set_without_matches_write_closes_it() -> None:
     _assert_closed(review, "direct_approval_ended", moderator)
 
 
+def test_narrowing_to_a_set_with_matches_write_leaves_it_open() -> None:
+    review = _opened()
+
+    assert set_scope_set(
+        review.application,
+        actor=reviewer(),
+        scope_set=ScopeSet.RESULTS_ONLY,
+        reason=REASON,
+    )
+
+    review.refresh_from_db()
+    assert review.is_open
+    assert _closes() == []
+
+
 def test_filling_an_empty_scope_set_with_matches_write_leaves_it_open() -> None:
     # An application approved before #28 has an empty Scope Set.
     review = _opened()

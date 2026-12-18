@@ -115,7 +115,7 @@ from apps.partners.models import (
     OrganizerApplicationGrant,
     PartnerApplication,
 )
-from apps.partners.scopes import ScopeSet
+from apps.partners.scopes import GRANTED_SCOPE_SETS, ScopeSet
 from apps.partners.trials import trial_progress
 
 # Every secret is hashed (a check constraint), so the choice is never shown.
@@ -130,7 +130,7 @@ NO_OPEN_REVIEW = "None"
 REVIEW_NOT_SHOWN = "Not shown to you"
 VIEW_APP_REVIEW_PERMISSION = "partners.view_applicationreview"
 VIEW_MATCH_PERMISSION = "matches.view_match"
-SCOPE_SET_PROBLEM = "Choose the Scope Set: read only or submitter."
+SCOPE_SET_PROBLEM = "Choose the Scope Set: read only, results only, or submitter."
 MEETS_RULES = "Meets the approval rules (the sandbox check is deferred, ADR 0114)."
 MEETS_LINKING_RULES = "Meets the Log in with OPEN rules."
 LINKING_APPROVED = "Approved for Log in with OPEN."
@@ -170,7 +170,6 @@ _SHOWN_VERSION_ATTRIBUTE = "_open_review_version_shown"
 _FIRST_APPROVAL_REVIEWED = ("name", "redirect_uris", "client_type")
 # An approved application needs a request only to widen (#430).
 APPROVED_NO_REQUEST = "Approved. No production access request is open."
-_GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 # Read-only once reviewed (get_readonly_fields).
 _REVIEWED_LINKS = ("user", "organizer")
 # Read-only once an application has a Log in with OPEN approval or a
@@ -278,9 +277,10 @@ def _hold_organizer(organizer_id: int) -> bool:
 
 
 def _scope_set(request: HttpRequest) -> str | None:
-    """The posted Scope Set, or None when blank or not one of the two."""
+    """The posted Scope Set, or None when blank or not one of
+    ``GRANTED_SCOPE_SETS``."""
     raw = request.POST.get("scope_set", "")
-    return raw if isinstance(raw, str) and raw in _GRANTED else None
+    return raw if isinstance(raw, str) and raw in GRANTED_SCOPE_SETS else None
 
 
 def _reviewed(request: HttpRequest, application: PartnerApplication) -> str:

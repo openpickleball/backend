@@ -12,6 +12,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from apps.partners.scopes import (
+    GRANTED_SCOPE_SETS,
     SCOPE_DESCRIPTIONS,
     SCOPE_SETS,
     Scope,
@@ -45,14 +46,39 @@ def test_read_only_holds_ratings_read_and_webhooks_manage() -> None:
     }
 
 
-def test_submitter_holds_every_scope() -> None:
-    assert SCOPE_SETS[ScopeSet.SUBMITTER] == frozenset(Scope)
+def test_results_only_holds_the_two_match_scopes() -> None:
+    assert SCOPE_SETS[ScopeSet.RESULTS_ONLY] == {"matches:read", "matches:write"}
+
+
+def test_neither_narrower_set_holds_the_other() -> None:
+    """Every comparison of two sets must handle this pair (#678)."""
+    read_only = SCOPE_SETS[ScopeSet.READ_ONLY]
+    results_only = SCOPE_SETS[ScopeSet.RESULTS_ONLY]
+
+    assert not read_only <= results_only
+    assert not results_only <= read_only
+    assert read_only < SCOPE_SETS[ScopeSet.SUBMITTER]
+    assert results_only < SCOPE_SETS[ScopeSet.SUBMITTER]
+
+
+def test_submitter_holds_exactly_the_scopes_it_names() -> None:
+    """Literal names: a new scope joins submitter only by changing this
+    list, which is a decision about every approved submitter (#678)."""
+    assert SCOPE_SETS[ScopeSet.SUBMITTER] == {
+        "matches:read",
+        "matches:write",
+        "ratings:read",
+        "profile:read",
+        "eligibility:read",
+        "webhooks:manage",
+    }
 
 
 def test_every_named_scope_set_is_mapped() -> None:
     named = {scope_set for scope_set in ScopeSet if scope_set != ScopeSet.NONE}
 
     assert set(SCOPE_SETS) == named
+    assert set(GRANTED_SCOPE_SETS) == named
 
 
 def _application(*, approved: bool, scope_set: str) -> SimpleNamespace:
@@ -63,14 +89,14 @@ def _application(*, approved: bool, scope_set: str) -> SimpleNamespace:
     )
 
 
-@pytest.mark.parametrize("scope_set", [ScopeSet.READ_ONLY, ScopeSet.SUBMITTER])
+@pytest.mark.parametrize("scope_set", GRANTED_SCOPE_SETS)
 def test_an_approved_application_holds_its_scope_set(scope_set: ScopeSet) -> None:
     application = _application(approved=True, scope_set=scope_set)
 
     assert scopes_for(application) == SCOPE_SETS[scope_set]  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("scope_set", [ScopeSet.READ_ONLY, ScopeSet.SUBMITTER])
+@pytest.mark.parametrize("scope_set", GRANTED_SCOPE_SETS)
 def test_an_unapproved_application_holds_nothing(scope_set: ScopeSet) -> None:
     application = _application(approved=False, scope_set=scope_set)
 

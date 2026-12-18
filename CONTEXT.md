@@ -107,7 +107,7 @@ What a Partner registers to reach OPEN's APIs through OAuth. An Account with a v
 _Avoid_: client, app (alone), integration.
 
 **Scope Set**:
-The named set of OAuth scopes an approved Partner Application may hold: read-only (`ratings:read`, `webhooks:manage`) or submitter (every scope). An application has none until it is approved, and approval sets it to the set the application requested or a narrower one (#29). Widening it goes back to review (two moderators for a platform); a moderator narrows it, with a reason, by setting the Scope Set. Revocation clears it. A token request may name only scopes in the set, and each partner operation checks the set again (ADR 0068). Backend: `partners.PartnerApplication.scope_set`, `apps.partners.scopes.ScopeSet`.
+The named set of OAuth scopes an approved Partner Application may hold: read only (`ratings:read`, `webhooks:manage`), results only (`matches:write`, `matches:read`), or submitter (each scope it names in `SCOPE_SETS`, today all of them). A new scope joins a set only when the set names it (#678). An application has none until it is approved, and approval sets it to the set the application requested or a narrower one (#29). Widening it goes back to review (two moderators for a platform); a moderator narrows it, with a reason, by setting the Scope Set. Revocation clears it. A token request may name only scopes in the set, and each partner operation checks the set again (ADR 0068). Backend: `partners.PartnerApplication.scope_set`, `apps.partners.scopes.ScopeSet`.
 _Avoid_: access level, plan, tier.
 
 **Direct Authority**:

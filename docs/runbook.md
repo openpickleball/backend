@@ -111,6 +111,14 @@ A rollback to a release before #674 (ADR 0064) breaks Organizer verification req
 
 Roll forward to recover, rather than reverse the migration. A reversal sets the dropped attestation to false on every request, so the old release refuses to verify an Organizer on any request sent before it.
 
+A release before #678 (ADR 0068) does not know the `results_only` Scope Set. After a rollback to one, until a release with #678 runs again:
+
+- An application approved with it gets no client credentials token, and the ones it has reach nothing. Log in with OPEN does not depend on the Scope Set, so players' tokens keep working.
+- The owner's list of partner applications fails while one of them holds or asked for that set.
+- Do not approve an application that holds it, or run the "Set Scope Set of selected" admin action on one. The old release reads the set it holds as empty. One moderator could give it every scope it asked for, without the review a wider set needs, or an approval could keep a direct submission approval that should have ended. Either would stay after rolling forward.
+
+Rolling forward fixes the first two.
+
 A rollback to a release before #86 (ADR 0136) has more effects, until a release with #86 runs again:
 
 - No webhook event is sent. The events wait in the database, and are sent after rolling forward unless they are 72 hours old by then.

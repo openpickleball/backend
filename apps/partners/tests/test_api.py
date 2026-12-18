@@ -427,6 +427,38 @@ def test_the_request_may_raise_the_scope_set() -> None:
     assert response.json()["requested_scope_set"] == ScopeSet.SUBMITTER
 
 
+def test_results_only_may_be_registered_and_requested() -> None:
+    account = _account(mfa=True)
+
+    registered = _register(account, requested_scope_set="results_only")
+
+    assert registered.status_code == 201
+    assert registered.json()["requested_scope_set"] == "results_only"
+    client_id = registered.json()["client_id"]
+    requested = _requested(account, client_id, {"requested_scope_set": "results_only"})
+    assert requested.status_code == 200
+    assert requested.json()["requested_scope_set"] == "results_only"
+    assert requested.json()["production_requested_at"] is not None
+
+
+@pytest.mark.parametrize(
+    ("stored", "asked"),
+    [("read_only", "results_only"), ("results_only", "read_only")],
+)
+def test_a_sideways_request_gets_422(stored: str, asked: str) -> None:
+    account = _account(mfa=True)
+    client_id = _register(account, requested_scope_set=stored).json()["client_id"]
+
+    response = _requested(account, client_id, {"requested_scope_set": asked})
+
+    assert response.status_code == 422
+    assert _errors(response) == [("body.requested_scope_set", NARROWER_REQUEST)]
+    application = PartnerApplication.objects.get(client_id=client_id)
+    assert application.requested_scope_set == stored
+    assert application.production_requested_at is None
+    assert _request_events() == []
+
+
 def test_a_narrower_request_gets_422() -> None:
     account = _account(mfa=True)
     client_id = _register(account, requested_scope_set="submitter").json()["client_id"]

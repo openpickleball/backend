@@ -11,8 +11,14 @@ An application holds the scopes of its Scope Set
 otherwise (``scopes_for``). A client credentials token never holds a
 scope outside that set, and ``PartnerAuth`` checks the set again on every
 request, so a narrowed set takes effect at once (a player's token is
-held to the linking scopes instead, below). A later set (a player's
-read scope, #250) is one more entry in ``SCOPE_SETS``.
+held to the linking scopes instead, below). Every set names its scopes
+one by one, so a scope added to ``Scope`` reaches no approved application
+until a set names it (#678). A later set (a player's read scope, #250) is
+one more entry in ``SCOPE_SETS``.
+
+Two sets need not be one inside the other: neither read only nor results
+only (#678) holds the other. Code that compares two sets compares their
+scopes, and "not narrower" never means "wider".
 
 Log in with OPEN (#75) issues tokens for a player through the
 authorization code grant. Such a token holds only ``LINKING_SCOPES``, and
@@ -100,15 +106,32 @@ class ScopeSet(TextChoices):
 
     NONE = "", "No scopes"
     READ_ONLY = "read_only", "Read only"
+    RESULTS_ONLY = "results_only", "Results only"
     SUBMITTER = "submitter", "Submitter"
 
 
 SCOPE_SETS: Mapping[ScopeSet, frozenset[Scope]] = MappingProxyType(
     {
         ScopeSet.READ_ONLY: frozenset({Scope.RATINGS_READ, Scope.WEBHOOKS_MANAGE}),
-        ScopeSet.SUBMITTER: frozenset(Scope),
+        ScopeSet.RESULTS_ONLY: frozenset({Scope.MATCHES_READ, Scope.MATCHES_WRITE}),
+        # Named one by one, never ``frozenset(Scope)``: a new scope must not
+        # reach every approved submitter application without a review (#678).
+        ScopeSet.SUBMITTER: frozenset(
+            {
+                Scope.MATCHES_READ,
+                Scope.MATCHES_WRITE,
+                Scope.RATINGS_READ,
+                Scope.PROFILE_READ,
+                Scope.ELIGIBILITY_READ,
+                Scope.WEBHOOKS_MANAGE,
+            }
+        ),
     }
 )
+
+# The sets an application may ask for or hold, in the order people see
+# them: every one but no scopes.
+GRANTED_SCOPE_SETS: tuple[ScopeSet, ...] = tuple(SCOPE_SETS)
 
 
 def scopes_for(application: "PartnerApplication | None") -> frozenset[Scope]:

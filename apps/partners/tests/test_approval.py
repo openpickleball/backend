@@ -29,6 +29,7 @@ from apps.clubs.tests.factories import (
 )
 from apps.partners.approval import (
     REVIEW_PERMISSION,
+    WIDER_THAN_REQUESTED,
     ApprovalOutcome,
     ApprovalRefused,
     NotAllowedToReview,
@@ -421,7 +422,7 @@ def test_a_wider_scope_set_than_requested_is_refused(moderator: "_User") -> None
         ScopeSet.READ_ONLY, organizer=verified_organizer()
     )
 
-    assert "wider" in _refused(application, moderator)
+    assert _refused(application, moderator) == WIDER_THAN_REQUESTED
 
 
 def test_a_narrower_scope_set_than_requested_is_granted(
@@ -646,7 +647,7 @@ def test_widening_beyond_the_requested_set_is_refused(moderator: "_User") -> Non
     )
     approved = _approved(application, moderator, ScopeSet.READ_ONLY)
 
-    with pytest.raises(ApprovalRefused, match="wider"):
+    with pytest.raises(ApprovalRefused, match=WIDER_THAN_REQUESTED):
         approve_application(
             approved, actor=reviewer(), scope_set=ScopeSet.SUBMITTER, reason=REASON
         )
@@ -977,7 +978,7 @@ def test_set_scope_set_stays_within_the_requested_set(moderator: "_User") -> Non
     approved = _approved(application, moderator, ScopeSet.READ_ONLY)
     PartnerApplication.objects.filter(pk=application.pk).update(scope_set=ScopeSet.NONE)
 
-    with pytest.raises(ApprovalRefused, match="requested"):
+    with pytest.raises(ApprovalRefused, match=WIDER_THAN_REQUESTED):
         set_scope_set(
             approved, actor=reviewer(), scope_set=ScopeSet.SUBMITTER, reason=REASON
         )

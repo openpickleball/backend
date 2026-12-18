@@ -73,7 +73,7 @@ Your application decides which of its own users may submit. OPEN does not check 
 
 ### Approval to submit directly
 
-This approval is separate from your application's production approval, and it comes after it. Two different OPEN moderators give it. Your application needs the `submitter` Scope Set, which holds `matches:write`, and a name that is safe to show to players: not a person's name, and with no invisible or text direction characters.
+This approval is separate from your application's production approval, and it comes after it. Two different OPEN moderators give it. Your application needs a Scope Set that holds `matches:write` (`results_only` or `submitter`), and a name that is safe to show to players: not a person's name, and with no invisible or text direction characters.
 
 To ask for it, open an issue at https://github.com/openpickleball/partner-docs/issues. Say what your application does and which kinds of matches it would send, and give its `client_id`. The issue is public: never put a client secret or any player's data in it.
 
@@ -83,7 +83,9 @@ The approval ends when a moderator withdraws it, or narrows your application's S
 
 If a moderator withdraws this approval, new matches with no Event get 403 `forbidden`, and corrections, voids, and vouches of the earlier ones get 404. You can still read them.
 
-If a moderator narrows your Scope Set, you lose more than this approval. The only narrower set today, `read_only`, holds no match scope. A token you already have then gets 403 `insufficient_scope` on every match request: reads, new matches (with or without an Event), corrections, voids, and vouches. Asking `/oauth/token/` for a new token with a match scope gets 400 `invalid_scope`.
+If a moderator narrows your Scope Set to `results_only`, you keep this approval and both match scopes, and lose the others: webhooks and rating reads with your application's own token stop. Players' tokens from Log in with OPEN do not change.
+
+If a moderator narrows it to `read_only`, you lose more than this approval, because that set holds no match scope. A token you already have then gets 403 `insufficient_scope` on every match request: reads, new matches (with or without an Event), corrections, voids, and vouches. Asking `/oauth/token/` for a new token with a match scope gets 400 `invalid_scope`.
 
 If your application is suspended or revoked, its tokens stop working, so every request gets 401.
 

@@ -95,6 +95,11 @@ def read_only() -> PartnerApplication:
     return approved_application(scope_set=ScopeSet.READ_ONLY, client_secret=SECRET)
 
 
+@pytest.fixture
+def results_only() -> PartnerApplication:
+    return approved_application(scope_set=ScopeSet.RESULTS_ONLY, client_secret=SECRET)
+
+
 # Issued.
 
 
@@ -130,6 +135,18 @@ def test_read_only_gets_its_scopes(read_only: PartnerApplication, scope: Scope) 
 
     assert response.status_code == 200
     assert response.json()["scope"] == scope.value
+
+
+@pytest.mark.parametrize(
+    "scope", ["matches:read", "matches:write", "matches:read matches:write"]
+)
+def test_results_only_gets_its_scopes(
+    results_only: PartnerApplication, scope: str
+) -> None:
+    response = _request(results_only, scope=scope)
+
+    assert response.status_code == 200
+    assert set(response.json()["scope"].split()) == set(scope.split())
 
 
 def test_credentials_in_the_body_work_too(submitter: PartnerApplication) -> None:
@@ -186,6 +203,23 @@ def test_read_only_cannot_get_a_scope_outside_its_set(
     read_only: PartnerApplication, scope: str
 ) -> None:
     _assert_refused(_request(read_only, scope=scope), 400, "invalid_scope")
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [
+        "ratings:read",
+        "webhooks:manage",
+        "profile:read",
+        "eligibility:read",
+        "matches:write ratings:read",
+        "matches:read matches:write webhooks:manage",
+    ],
+)
+def test_results_only_cannot_get_a_scope_outside_its_set(
+    results_only: PartnerApplication, scope: str
+) -> None:
+    _assert_refused(_request(results_only, scope=scope), 400, "invalid_scope")
 
 
 @pytest.mark.parametrize(

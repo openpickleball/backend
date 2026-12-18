@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Amended by: [ADR 0115](0115-log-in-with-open.md) (#75: the authorization code and refresh token grants, for applications with the Log in with OPEN approval)
+- Amended: 2026-12-18, by issue #678 (the `results_only` Scope Set, and `submitter` names its scopes; see Scope Sets)
 - Date: 2026-11-28
 
 ## Context
@@ -16,7 +17,14 @@ Partners use the client credentials grant. #75 adds authorization code tokens an
 - **Scope Sets.** An approved application holds the scopes of one named Scope Set, kept in one mapping (`SCOPE_SETS`), so a later set is one entry:
   - `read_only`: `ratings:read`, `webhooks:manage`;
   - `submitter`: all five scopes.
-- **Storage.** `PartnerApplication.scope_set` is one `CharField` with `ScopeSet` choices (`""`, `read_only`, `submitter`), `editable=False`, and one of the approval fields (`APPROVAL_FIELDS`): written only through `update_fields`, never by a full `save()`, and refused on a new application. Check constraints keep it to a known value and empty while the application is unapproved. An application holds exactly its Scope Set's scopes while approved, and none otherwise (`scopes_for`). No production code writes it until #29's approval service; in tests, `approve(application, scope_set=ScopeSet.SUBMITTER)` does.
+  - Amendment (#678):
+    - A third set, `results_only`, holds `matches:write` and `matches:read`, for an application that only sends results. Before, such an application had to hold `submitter`, so whoever stole its client secret could ask for every scope, and could register a webhook endpoint of their own.
+    - `submitter` lists its scopes by name: `matches:read`, `matches:write`, `ratings:read`, `profile:read`, `eligibility:read`, and `webhooks:manage`. It was every scope there is, so a new scope reached every approved `submitter` application with no review, as `eligibility:read` did (#563). A new scope now reaches no approved application until a set names it. Adding one to a set gives it to every application that already holds the set, so it is a decision of its own.
+    - Neither `read_only` nor `results_only` holds the other. No request, approval, or set Scope Set moves an application from one to the other directly, since it would gain scopes nobody reviewed or lose some unasked. The owner asks for `submitter`. A moderator who has not approved the application yet may grant either narrower set. For an approved one, moderators approve `submitter`, then narrow it.
+    - Narrowing `submitter` to `results_only` keeps a direct submission approval (ADR 0128), because the set still holds `matches:write`. Its webhook endpoints stay on file but get no event, and it cannot change them, because the set does not hold `webhooks:manage`. It reads its matches instead.
+    - The set limits client credentials tokens only, as before. An application with the Log in with OPEN approval still gets the linking scopes on a player's token, `ratings:read` among them, whichever set it holds (ADR 0115).
+    - No application was moved. A `submitter` application that only sends results may ask a moderator to narrow it.
+- **Storage.** `PartnerApplication.scope_set` is one `CharField` with `ScopeSet` choices (`""`, `read_only`, `submitter`, and since #678 `results_only`), `editable=False`, and one of the approval fields (`APPROVAL_FIELDS`): written only through `update_fields`, never by a full `save()`, and refused on a new application. Check constraints keep it to a known value and empty while the application is unapproved. An application holds exactly its Scope Set's scopes while approved, and none otherwise (`scopes_for`). No production code writes it until #29's approval service; in tests, `approve(application, scope_set=ScopeSet.SUBMITTER)` does.
 - **Enforcement** goes through django-oauth-toolkit's extension points: `SCOPES_BACKEND_CLASS` is `apps.partners.oauth.PartnerScopes`, and `OAUTH2_VALIDATOR_CLASS` is `apps.partners.oauth.PartnerOAuth2Validator`. The token view (`apps.partners.views.TokenView`) adds the throttle and one device code reroute (below).
   - **Grant types.** Only the grants in `apps.partners.oauth.ISSUED_GRANT_TYPES` are issued, today only `client_credentials`, checked before django-oauth-toolkit's own grant check, whatever grant type the application is registered for. Every other grant (`password`, `authorization_code`, `refresh_token`, device code, an unknown one) is refused with no token. #75 adds `authorization_code` and `refresh_token`.
   - **Password grant.** `PartnerOAuth2Validator.validate_user` always returns False. oauthlib checks an Account's username and password before it checks the grant type, so without this a client with valid credentials could test Account passwords at the token endpoint even though no token is issued.
@@ -37,8 +45,10 @@ Partners use the client credentials grant. #75 adds authorization code tokens an
 - The throttle trusts `CLIENT_IP_HEADER`, as ADR 0030's throttles do. A request with no valid value falls into one fallback bucket, shared by every such request, so one unauthenticated client can use up the minute and day budget for every partner in it (a day-long `Retry-After` once the day limit is hit). Whether App Platform replaces a client-sent `do-connecting-ip` header is unverified (#61): if it passes one through, a client can both escape the limit and use up another IP's bucket. The #61 check must pass before any partner relies on these endpoints.
 - Applications approved before this change have an empty Scope Set after migration `0005` and get no token until a Scope Set is written. Only #29's approval service, or an `update_fields` write from a shell, can write one.
 - The defaults (a 30-day refresh lifetime, 30 requests a minute and 1000 a day per IP) are choices a maintainer may change through the environment.
-- A new scope or Scope Set (#250's read scope, #75's linking) is one entry in `apps/partners/scopes.py`.
+- A new scope or Scope Set (#250's read scope, #75's linking) is one entry in `apps/partners/scopes.py`. A new Scope Set also needs a migration for the choices and check constraints, and a new scope is added by name to each set that should hold it (#678).
 
 ## Alternatives considered
 
+- **Two Scope Sets only (#678).** A careful partner can ask for a token with `matches:write` alone, but the set, not the token, limits what a stolen client secret can get.
+- **A list of scopes for each application, in place of named sets (#678).** A moderator would review a different combination each time, and every comparison (wider, narrower) would be between lists.
 - **Custom token view logic.** django-oauth-toolkit's scopes backend and validator are its supported extension points, so the scope, approval, and grant rules live there. The view adds only the throttle and the device code reroute, which django-oauth-toolkit's view handles before the validator runs.

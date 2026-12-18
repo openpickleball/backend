@@ -82,8 +82,8 @@ def approve(
     writes ``approved_at``, ``approved_by``, and ``scope_set`` through
     ``update_fields``, the only write path the model allows, and sets
     ``is_sandbox`` to False, as the approval service does (#74). It records
-    no Audit Event. The default Scope Set holds every scope, so a test that
-    needs fewer passes ``ScopeSet.READ_ONLY``.
+    no Audit Event. The default Scope Set is the widest, so a test that
+    needs fewer scopes passes a narrower one.
     """
     application.approved_at = timezone.now()
     application.approved_by = UserFactory.create()

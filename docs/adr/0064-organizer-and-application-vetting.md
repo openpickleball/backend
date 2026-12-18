@@ -8,6 +8,7 @@
 - Amended: 2026-11-30, by the owner's decisions on #29 (see Partner Application approval)
 - Amended: 2026-12-01, by the owner's decisions on #430 (see Partner Application approval)
 - Amended: 2026-12-18, by the owner's decision on #674 (the form asks for two attestations, no longer for one about players under 13; see Organizer verification)
+- Amended by: [ADR 0068](0068-client-credentials-scopes-and-token-lifetime.md), amendment for issue #678 (a third Scope Set, `results_only`, and how an application moves between two sets that do not hold each other)
 - Amended by: [ADR 0114](0114-where-the-partner-sandbox-runs.md) (#74: the sandbox check gate is deferred until the sandbox is hosted; until then a local check's report is advisory)
 - Amended by: [ADR 0102](0102-stable-409-codes-and-the-verification-request-form.md) (#470: the Organizer's admin members with MFA read the open request's form, whether it names a website, and the website host)
 - Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: direct authority is a separate approval stage by two different moderators; an app's trial starts at its direct authority approval, has its own settings, and is kept across unsuspension; revoking voids its trial matches still pending; flags on its direct matches open an app review; direct authority lets an approved app submit without a verified Organizer)
