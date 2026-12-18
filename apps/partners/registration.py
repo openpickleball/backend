@@ -29,8 +29,10 @@ Neither gives production access: only the approval service
   opens a request (``production_requested_at``) and records one
   ``oauth_app.request`` Audit Event with the requested Scope Set and the
   request time before and after (and, for a raise, the pending first
-  approval). It may raise the requested Scope Set from read only to
-  submitter, or fill an empty one, never narrow it (``InvalidScopeSet``).
+  approval). It may raise the requested Scope Set to one that holds
+  every scope of it (read only or results only to submitter), or fill an
+  empty one, never narrow it or move between read only and results only,
+  which do not hold each other (``InvalidScopeSet``, #678).
   A raise goes back to review: it clears a pending first approval
   (``apps.partners.approval.clear_pending_first_approval``). A revoked or
   suspended application, one whose owner is no longer an admin member of
@@ -83,7 +85,7 @@ from apps.clubs.verification_requests import (
 )
 from apps.partners.approval import clear_pending_first_approval
 from apps.partners.models import REQUEST_FIELDS, PartnerApplication
-from apps.partners.scopes import SCOPE_SETS, ScopeSet
+from apps.partners.scopes import GRANTED_SCOPE_SETS, SCOPE_SETS, ScopeSet
 from apps.public_ids.codes import CodeType, normalize
 from config.conflicts import ConflictCode
 
@@ -93,7 +95,6 @@ if TYPE_CHECKING:
 NAME_MAX_LENGTH: Final = 255
 PURPOSE_MAX_LENGTH: Final = 1000
 REDIRECT_URIS_MAX: Final = 10
-_GRANTED: Final = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 # The client_id column's length. django-oauth-toolkit generates letters
 # and digits, but staff may set any value in the admin.
 CLIENT_ID_MAX_LENGTH: Final = 255
@@ -126,9 +127,10 @@ SUSPENDED_MESSAGE: Final = (
 )
 ALREADY_HELD: Final = "This application already holds the Scope Set it asks for."
 NARROWER_REQUEST: Final = (
-    "A request may only keep or widen the requested Scope Set, never narrow it."
+    "A request may only keep or widen the requested Scope Set: the new one "
+    "must hold every scope of the one already requested."
 )
-NO_SCOPE_SET: Final = "Choose a Scope Set: read only or submitter."
+NO_SCOPE_SET: Final = "Choose a Scope Set: read only, results only, or submitter."
 NOT_ORGANIZER_ADMIN: Final = (
     "You are no longer an admin of this application's organizer, so it "
     "cannot ask for production access."
@@ -300,7 +302,10 @@ def request_production_access(
     """Open a production access request on ``actor``'s application, or
     raise its requested Scope Set. True when it changed something. See
     the module docstring."""
-    if requested_scope_set is not None and requested_scope_set not in _GRANTED:
+    if (
+        requested_scope_set is not None
+        and requested_scope_set not in GRANTED_SCOPE_SETS
+    ):
         raise InvalidScopeSet(NO_SCOPE_SET)
     if not has_mfa(actor):
         raise MFANeeded
@@ -368,10 +373,10 @@ def _wanted_scope_set(
     widens the stored request, or the stored one."""
     current = locked.requested_scope_set
     if requested is None:
-        if current not in _GRANTED:
+        if current not in GRANTED_SCOPE_SETS:
             raise InvalidScopeSet(NO_SCOPE_SET)
         return ScopeSet(current)
-    if current in _GRANTED and not (
+    if current in GRANTED_SCOPE_SETS and not (
         SCOPE_SETS[ScopeSet(current)] <= SCOPE_SETS[requested]
     ):
         raise InvalidScopeSet(NARROWER_REQUEST)
@@ -415,7 +420,7 @@ def _check_registration(registration: Registration) -> None:
         and isinstance(purpose, str)
         and len(purpose) >= 1
         and free_text_ok(purpose, max_length=PURPOSE_MAX_LENGTH, allowed=NOTE_ALLOWED)
-        and registration.requested_scope_set in _GRANTED
+        and registration.requested_scope_set in GRANTED_SCOPE_SETS
         and isinstance(email, str)
         and email == normalize_email_address(email)
         and not normalized_email_errors(email)

@@ -11,7 +11,7 @@ and never repeat the submitted value.
 """
 
 from datetime import datetime
-from typing import Any, Final
+from typing import Any
 
 from ninja import Field, Schema
 from pydantic import ConfigDict, field_validator
@@ -35,7 +35,7 @@ from apps.partners.registration import (
     is_client_id,
     redirect_uri,
 )
-from apps.partners.scopes import ScopeSet
+from apps.partners.scopes import GRANTED_SCOPE_SETS, ScopeSet
 from apps.public_ids.codes import CodeType, normalize
 
 _TEXT = "Enter text."
@@ -50,11 +50,10 @@ _REDIRECT_URIS = (
 _BAD_REDIRECT_URI = "Give an https redirect URI with no fragment."
 _REDIRECT_TWICE = "Name each redirect URI once."
 _SHARING_RULES = "Accept the sharing rules to register an application."
-_GRANTED: Final = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 
 
 def _scope_set(value: object) -> ScopeSet:
-    if not isinstance(value, str) or value not in _GRANTED:
+    if not isinstance(value, str) or value not in GRANTED_SCOPE_SETS:
         raise PydanticCustomError("invalid_choice", NO_SCOPE_SET)
     return ScopeSet(value)
 
@@ -92,8 +91,10 @@ class PartnerApplicationRegisterIn(Schema):
       use a person's name.
     - ``purpose``: what the application is for, 1 to 1000 characters,
       line breaks and tabs allowed. Moderators read it.
-    - ``requested_scope_set``: ``read_only`` or ``submitter``. Approval
-      grants it or a narrower one.
+    - ``requested_scope_set``: ``read_only`` (read ratings, manage
+      webhooks), ``results_only`` (submit matches and read them back), or
+      ``submitter`` (both, and more). Approval grants it or a narrower
+      one.
     - ``security_contact_email``: where OPEN writes about a security
       problem with the application.
     - ``redirect_uris``: optional, up to 10 https links with no fragment.
@@ -200,8 +201,10 @@ class PartnerApplicationRegisterIn(Schema):
 class ProductionRequestIn(Schema):
     """A request for production access. ``requested_scope_set`` is
     optional: leave it out to ask for the Scope Set already requested, or
-    give ``submitter`` to raise a ``read_only`` request (which goes back
-    to review). It never narrows the request."""
+    give ``submitter`` to raise a ``read_only`` or ``results_only`` request
+    (which goes back to review). The new set must hold every scope of the
+    one already requested, so a request never narrows, or moves between
+    ``read_only`` and ``results_only``."""
 
     model_config = ConfigDict(extra="forbid")
 

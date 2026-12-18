@@ -19,7 +19,7 @@ from apps.outbound_http.client import (
     OutboundRequestFailed,
     RefusalReason,
 )
-from apps.partners.approval import suspend_application
+from apps.partners.approval import set_scope_set, suspend_application
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import ScopeSet
 from apps.partners.tests.factories import approved_application, reviewer
@@ -545,6 +545,35 @@ def test_an_event_the_application_may_no_longer_have_is_never_sent(
     assert len(tries) == tries_before
     for made in tries:
         assert (made.webhook_event, made.status_code) == (None, 500)
+
+
+@pytest.mark.parametrize("tries_before", [0, 1])
+def test_a_waiting_match_event_is_dropped_after_narrowing_to_results_only(
+    tries_before: int, webhook_receiver: FakeReceiver
+) -> None:
+    """Results only (#678) still reads the match, but holds no
+    ``webhooks:manage``: the event is never sent, and the endpoint stays."""
+    webhook_receiver.otherwise = 500
+    event = match_event()
+    for _ in range(tries_before):
+        tasks.deliver_event(event.pk)
+    application = event.endpoint.application
+    PartnerApplication.objects.filter(pk=application.pk).update(
+        requested_scope_set=ScopeSet.SUBMITTER
+    )
+
+    assert set_scope_set(
+        application,
+        actor=reviewer(),
+        scope_set=ScopeSet.RESULTS_ONLY,
+        reason="Made-up reason.",
+    )
+    _try_again(event)
+
+    assert len(webhook_receiver.requests) == tries_before
+    assert not WebhookEvent.objects.exists()
+    endpoint = WebhookEndpoint.objects.get(pk=event.endpoint_id)
+    assert endpoint.disabled_at is None
 
 
 def test_a_match_taken_out_by_the_check_is_not_in_the_body_sent(

@@ -199,6 +199,15 @@ def test_an_unknown_scope_set_is_refused(field: str) -> None:
         )
 
 
+def test_an_unknown_held_scope_set_is_refused() -> None:
+    application = approved_application()
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        PartnerApplication.objects.filter(pk=application.pk).update(
+            scope_set="everything"
+        )
+
+
 def test_suspension_needs_approval() -> None:
     application = PartnerApplicationFactory.create()
 

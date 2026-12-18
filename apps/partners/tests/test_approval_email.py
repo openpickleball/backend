@@ -97,6 +97,20 @@ def test_the_approval_queues_one_email_to_the_owner(
     assert owned.name not in f"{row.subject} {row.body} {row.html}"
 
 
+def test_the_email_names_results_only_and_offers_a_wider_set(
+    queued: list[QueuedEmail],
+    owned: PartnerApplication,
+    django_capture_on_commit_callbacks: Capture,
+) -> None:
+    with django_capture_on_commit_callbacks(execute=True):
+        _approve(owned, ScopeSet.RESULTS_ONLY)
+
+    (row,) = queued
+    for part in (row.body, row.html):
+        assert "results only" in part
+        assert "To ask for a wider Scope Set" in part
+
+
 def test_nothing_is_queued_before_commit(
     owned: PartnerApplication, queued: list[QueuedEmail]
 ) -> None:

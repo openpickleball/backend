@@ -284,6 +284,42 @@ def test_set_scope_set_narrows() -> None:
     assert _stored(application).scope_set == ScopeSet.READ_ONLY
 
 
+def test_the_scope_set_select_offers_results_only() -> None:
+    _owned()
+
+    page = _client(_moderator()).get(reverse(CHANGELIST)).content.decode()
+
+    assert '<option value="results_only">Results only</option>' in page
+
+
+def test_approve_with_results_only() -> None:
+    application = _owned(requested_scope_set=ScopeSet.RESULTS_ONLY)
+
+    messages = _run(
+        _client(_moderator()),
+        "approve_selected",
+        [application],
+        scope_set=ScopeSet.RESULTS_ONLY,
+    )
+
+    assert messages == ["1 application(s) approved."]
+    assert _stored(application).scope_set == ScopeSet.RESULTS_ONLY
+
+
+def test_set_scope_set_narrows_submitter_to_results_only() -> None:
+    application = _approved()
+
+    messages = _run(
+        _client(_moderator()),
+        "set_scope_set_selected",
+        [application],
+        scope_set=ScopeSet.RESULTS_ONLY,
+    )
+
+    assert messages == ["Scope Set changed on 1 application(s)."]
+    assert _stored(application).scope_set == ScopeSet.RESULTS_ONLY
+
+
 def test_set_scope_set_needs_a_scope_set() -> None:
     application = _approved()
 

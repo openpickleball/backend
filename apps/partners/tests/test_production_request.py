@@ -2,8 +2,8 @@
 
 The owner, with MFA, asks for production access. The request opens
 (``production_requested_at``) and records one ``oauth_app.request`` Audit
-Event. It may raise the requested Scope Set from read only to submitter
-(back to review), never narrow it. Made-up data only.
+Event. It may raise the requested Scope Set to one that holds it (back to
+review), never narrow it or move it sideways. Made-up data only.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -17,7 +17,11 @@ from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction, AuditEvent
 from apps.clubs.models import MemberRole
 from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organizer
-from apps.partners.approval import ApprovalRefused, approve_application
+from apps.partners.approval import (
+    WIDER_THAN_REQUESTED,
+    ApprovalRefused,
+    approve_application,
+)
 from apps.partners.models import PartnerApplication
 from apps.partners.registration import (
     ALREADY_HELD,
@@ -294,7 +298,7 @@ def test_approval_grants_only_the_requested_set_or_narrower() -> None:
     )
     _request(application)
 
-    with pytest.raises(ApprovalRefused, match="wider"):
+    with pytest.raises(ApprovalRefused, match=WIDER_THAN_REQUESTED):
         approve_application(
             _stored(application),
             actor=reviewer(),

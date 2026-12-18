@@ -40,8 +40,9 @@ from apps.matches.workflow import (
     void_submission_batch,
     withdraw_dispute,
 )
-from apps.partners.approval import revoke_application
+from apps.partners.approval import revoke_application, set_scope_set
 from apps.partners.models import OrganizerApplicationGrant, PartnerApplication
+from apps.partners.scopes import ScopeSet
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
     approved_application,
@@ -49,7 +50,7 @@ from apps.partners.tests.factories import (
 )
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
-from apps.webhooks.models import WebhookEvent
+from apps.webhooks.models import WebhookEndpoint, WebhookEvent
 from apps.webhooks.tests.builders import endpoint_for, link_player
 
 pytestmark = pytest.mark.django_db
@@ -185,6 +186,27 @@ def test_a_confirmed_submission_is_one_event(scene: Scene) -> None:
     assert event.payload["type"] == event.event_type
     assert event.payload["version"] == 1
     assert _sent(scene.application) == [_confirmed(match)]
+
+
+def test_after_narrowing_to_results_only_a_new_match_is_no_event(scene: Scene) -> None:
+    """Results only (#678) may submit and read the match, but holds no
+    ``webhooks:manage``. The endpoint stays, for a later widening."""
+    PartnerApplication.objects.filter(pk=scene.application.pk).update(
+        requested_scope_set=ScopeSet.SUBMITTER
+    )
+    assert set_scope_set(
+        scene.application,
+        actor=reviewer(),
+        scope_set=ScopeSet.RESULTS_ONLY,
+        reason=REASON,
+    )
+
+    match = scene.submit()
+
+    assert match.status == MatchStatus.CONFIRMED
+    assert _sent(scene.application) == []
+    endpoint = WebhookEndpoint.objects.get(application=scene.application)
+    assert endpoint.disabled_at is None
 
 
 def test_a_direct_match_is_one_event() -> None:

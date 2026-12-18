@@ -43,8 +43,11 @@ rejection clears the first approval and closes the request, and the owner
 asks again). When the owner raises the requested Scope Set, the request
 clears a pending first approval (``clear_pending_first_approval``). On an approved
 application, approval only widens its Scope Set, by the same rule; the
-application keeps its current set meanwhile. The sandbox check is not a
-condition: ADR 0114 defers it until a hosted sandbox exists, and a local
+application keeps its current set meanwhile. Read only and results only
+(#678) do not hold each other, so neither approval nor set Scope Set
+moves an application between them (``SCOPE_SETS_APART``): the owner asks
+for submitter, approval widens to it, and set Scope Set narrows it. The
+sandbox check is not a condition: ADR 0114 defers it until a hosted sandbox exists, and a local
 sandbox report is advisory.
 
 Suspension can be undone; revocation is permanent. Both end every token
@@ -159,7 +162,7 @@ from apps.partners.models import (
     ReviewCloseRule,
 )
 from apps.partners.reviews import close_open_reviews, close_review
-from apps.partners.scopes import SCOPE_SETS, Scope, ScopeSet
+from apps.partners.scopes import GRANTED_SCOPE_SETS, SCOPE_SETS, Scope, ScopeSet
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser, _User
@@ -246,7 +249,6 @@ _DIRECT_SNAPSHOT_FIELDS = list(DIRECT_FIELDS)
 _DIRECT_FIRST_FIELDS = ["direct_first_approved_at", "direct_first_approved_by"]
 _FIRST_FIELDS = ["first_approved_at", "first_approved_by", "first_approved_scope_set"]
 _APPROVE_FIELDS = ["approved_at", "approved_by", "scope_set", "is_sandbox"]
-_GRANTED = (ScopeSet.READ_ONLY, ScopeSet.SUBMITTER)
 # A revocation also clears the Log in with OPEN approval, so its event
 # holds the linking fields too.
 _REVOKE_SNAPSHOT_FIELDS = [*_SNAPSHOT_FIELDS, *_LINKING_SNAPSHOT_FIELDS]
@@ -258,7 +260,7 @@ _COPIED_FIELDS = frozenset([*_REVOKE_SNAPSHOT_FIELDS, *_DIRECT_SNAPSHOT_FIELDS])
 
 # Fixed texts, never a submitted value.
 REASON_MESSAGE = f"Give a reason of at most {REASON_MAX_LENGTH} characters."
-SCOPE_SET_MESSAGE = "Choose a Scope Set: read only or submitter."
+SCOPE_SET_MESSAGE = "Choose a Scope Set: read only, results only, or submitter."
 NOT_ALLOWED = (
     "Only an active Account with permission and two-factor authentication "
     "can review partner applications."
@@ -270,7 +272,7 @@ SAME_MODERATOR = "A platform needs a second approval from a different moderator.
 REVOKED = "This application is revoked. Revocation is permanent."
 SUSPENDED = "This application is suspended. Unsuspend it first."
 NOT_REQUESTED = "The application has not requested a Scope Set."
-WIDER_THAN_REQUESTED = "The Scope Set is wider than the one the application requested."
+WIDER_THAN_REQUESTED = "The Scope Set holds a scope the application did not request."
 ORGANIZER_NOT_VERIFIED = "The owning organizer is not verified."
 REDIRECT_NOT_HTTPS = "Every redirect URI must use https."
 NO_SECURITY_CONTACT = "The application has no security contact address."
@@ -303,6 +305,10 @@ REJECT_APPROVED = (
 NO_REQUEST = "The owner has not asked for production access."
 NOT_APPROVED = "Only an approved application can be changed this way."
 SCOPE_SET_WIDENS = "Set Scope Set only narrows a Scope Set. Approve to widen it."
+SCOPE_SETS_APART = (
+    "Neither Scope Set holds the other. Once the owner has asked for "
+    "submitter, approve submitter, then narrow it with set Scope Set."
+)
 LINKING_NEEDS_APPROVAL = "Log in with OPEN needs production approval first."
 LINKING_NOT_CONFIDENTIAL = "Log in with OPEN needs a confidential client."
 LINKING_NO_REDIRECT_URI = "Log in with OPEN needs at least one redirect URI."
@@ -517,7 +523,9 @@ def approve_application(
             current = locked.scope_set
             if current == granted:
                 return ApprovalOutcome.UNCHANGED
-            if current in _GRANTED and not (
+            if _apart(current, granted):
+                raise ApprovalRefused(SCOPE_SETS_APART)
+            if current in GRANTED_SCOPE_SETS and not (
                 SCOPE_SETS[ScopeSet(current)] < SCOPE_SETS[granted]
             ):
                 raise ApprovalRefused(NARROWER_BY_APPROVAL)
@@ -784,8 +792,9 @@ def set_scope_set(
     """Narrow an approved application's Scope Set, or fill an empty one
     (an application approved before #28), within its requested set.
 
-    Never widens a non-empty set: that is approval. Clears any pending
-    first approval. A set without ``matches:write`` also clears the
+    Never widens a non-empty set: that is approval. Never moves between
+    two sets that do not hold each other (#678). Clears any pending first
+    approval. A set without ``matches:write`` also clears the
     direct submission approval and any pending first one (#554), so
     widening the set again, which one moderator may do for an
     Organizer-owned application, never brings direct authority back
@@ -804,7 +813,9 @@ def set_scope_set(
         current = locked.scope_set
         if current == granted:
             return False
-        if current in _GRANTED and not (
+        if _apart(current, granted):
+            raise ApprovalRefused(SCOPE_SETS_APART)
+        if current in GRANTED_SCOPE_SETS and not (
             SCOPE_SETS[granted] < SCOPE_SETS[ScopeSet(current)]
         ):
             raise ApprovalRefused(SCOPE_SET_WIDENS)
@@ -1194,9 +1205,9 @@ def _approval_problem(
         return REVOKED
     if application.suspended_at is not None and not suspended_ok:
         return SUSPENDED
-    if application.requested_scope_set not in _GRANTED:
+    if application.requested_scope_set not in GRANTED_SCOPE_SETS:
         return NOT_REQUESTED
-    if scope_set not in _GRANTED:
+    if scope_set not in GRANTED_SCOPE_SETS:
         return SCOPE_SET_MESSAGE
     requested_problem = _requested_problem(application, ScopeSet(scope_set))
     if requested_problem is not None:
@@ -1254,12 +1265,22 @@ def _granted_scopes(scope_set: str) -> frozenset[Scope]:
         return frozenset()
 
 
+def _apart(current: str, named: ScopeSet) -> bool:
+    """Neither the held set nor the named one holds the other (read only
+    and results only, #678), so moving between them would gain a scope:
+    neither approval nor set Scope Set does it. False for an empty set."""
+    if current not in GRANTED_SCOPE_SETS:
+        return False
+    held, wanted = SCOPE_SETS[ScopeSet(current)], SCOPE_SETS[named]
+    return not held <= wanted and not wanted <= held
+
+
 def _requested_problem(
     application: PartnerApplication, granted: ScopeSet
 ) -> str | None:
     """The requested set must be set and hold every scope of ``granted``."""
     requested = application.requested_scope_set
-    if requested not in _GRANTED:
+    if requested not in GRANTED_SCOPE_SETS:
         return NOT_REQUESTED
     if not SCOPE_SETS[granted] <= SCOPE_SETS[ScopeSet(requested)]:
         return WIDER_THAN_REQUESTED
@@ -1289,7 +1310,7 @@ def _check_reason(reason: object) -> str:
 
 
 def _check_scope_set(scope_set: object) -> ScopeSet:
-    if not isinstance(scope_set, str) or scope_set not in _GRANTED:
+    if not isinstance(scope_set, str) or scope_set not in GRANTED_SCOPE_SETS:
         raise ValueError(SCOPE_SET_MESSAGE)
     return ScopeSet(scope_set)
 

@@ -134,7 +134,7 @@ def test_a_scope_set_without_the_scope_wins(
     change: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     endpoint = WebhookEndpointFactory.create()
-    # Every Scope Set holds webhooks:manage today.
+    # Such as a narrowing to results only (#678) while the request runs.
     monkeypatch.setattr(services, "scopes_for", lambda application: frozenset())
 
     with pytest.raises(services.ScopeLost):
