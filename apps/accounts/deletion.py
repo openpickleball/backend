@@ -596,6 +596,7 @@ def _clear_player(player: Player) -> None:
     private = (*PlayerPrivacy.SETTINGS, *DEPRECATED_PRIVACY_SETTINGS)
     PlayerPrivacy.objects.filter(player=player).update(
         **dict.fromkeys(private, Visibility.PRIVATE),
+        public_card=False,
         name_format=NameFormat.FIRST_LAST_INITIAL,
     )
 
