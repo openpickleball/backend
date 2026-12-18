@@ -29,6 +29,7 @@ from django.conf import settings
 from django.http import HttpRequest, HttpResponse
 from django.template.loader import render_to_string
 from django.views.decorators.clickjacking import xframe_options_exempt
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_safe
 
 from apps.matches.models import RatingFormat
@@ -223,6 +224,9 @@ def _throttled(view: _CardView) -> _CardView:
     return wrapped
 
 
+# Read-only and cookie-free, so there is nothing for a CSRF check to protect;
+# with it, a POST would be a 403 before the 405.
+@csrf_exempt
 @require_safe
 @csp(CARD_POLICY)
 # Always enforced, so a report-only copy of the site's policy would only
