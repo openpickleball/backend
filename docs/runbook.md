@@ -111,6 +111,8 @@ A rollback to a release before #674 (ADR 0064) breaks Organizer verification req
 
 Roll forward to recover, rather than reverse the migration. A reversal sets the dropped attestation to false on every request, so the old release refuses to verify an Organizer on any request sent before it.
 
+A rollback to a release before #678 (ADR 0068) does not know the `results_only` Scope Set. Until a release with #678 runs again, an application approved with it gets no token, and the tokens it has reach nothing. The owner's list of partner applications fails while one of them holds or asked for that set. Nothing is lost: rolling forward fixes it.
+
 A rollback to a release before #86 (ADR 0136) has more effects, until a release with #86 runs again:
 
 - No webhook event is sent. The events wait in the database, and are sent after rolling forward unless they are 72 hours old by then.
