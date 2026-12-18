@@ -7,6 +7,7 @@
 - Amended by: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (#459: another signed-in Account sees a player's confirmed matches whenever the player's Account is active; `match_history_visibility` is retired)
 - Amended by: [ADR 0098](0098-preview-own-profile-as-signed-in-players-see-it.md) (#440: `view_as=signed_in` on a player's match history shows a player their own as another signed-in Account sees it)
 - Amended by: #647, [ADR 0024](0024-engine-match-type-confirmers-and-rating-format.md) (the awaiting confirmation list also holds a confirmed self-reported match that nobody on your team has confirmed, and your confirmation gets it rated)
+- Amended by: [ADR 0139](0139-deleted-and-inactive-player-labels.md) (#659: a participant whose Account is inactive shows as "Deleted player" when the Account was deleted, else as "Inactive player", no longer as "Private player")
 
 ## Context
 

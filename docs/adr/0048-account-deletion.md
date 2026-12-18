@@ -15,6 +15,7 @@
 - Amended by: [ADR 0135](0135-webhook-events-outbox.md) (#85: deletion also deletes the Player's webhook rating events, under the Player lock)
 - Amended by: [ADR 0136](0136-signed-webhook-delivery.md) (#86: those events are kept until 30 days after the change, sent or not, and deletion deletes them in every state, with the record of each try)
 - Date: 2026-11-26
+- Amended by: [ADR 0139](0139-deleted-and-inactive-player-labels.md) (#659: a match lists a kept Player as "Deleted player" with no code, no longer as a private player)
 
 ## Context
 

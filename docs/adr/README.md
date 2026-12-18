@@ -184,3 +184,4 @@ Add each record here when it merges.
 - [0136. Webhook events are signed, and Postgres says when one is due](0136-signed-webhook-delivery.md) (issue #86)
 - [0137. OPEN turns off a webhook endpoint that keeps failing](0137-failing-webhook-endpoints-are-turned-off.md) (issue #87)
 - [0138. Webhook test events exist only in the sandbox, which may reach the partner's machine](0138-webhook-test-events-in-the-sandbox.md) (issue #88)
+- [0139. A deleted player shows as "Deleted player", an inactive one as "Inactive player"](0139-deleted-and-inactive-player-labels.md) (issue #659)

@@ -15,6 +15,7 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
+from apps.accounts.deletion import DELETED_EMAIL_DOMAIN, delete_account
 from apps.accounts.tests.factories import UserFactory
 from apps.matches.models import Match, MatchFormat, MatchStatus
 from apps.matches.services import record_match
@@ -181,7 +182,7 @@ def test_history_of_a_player_whose_account_is_inactive_is_404(
     assert response.json() == NOT_FOUND
 
 
-def test_inactive_opponent_shows_as_private_player(
+def test_inactive_opponent_shows_as_inactive_player(
     players: list[Player], every_status: dict[str, Match]
 ) -> None:
     get_user_model().objects.filter(pk=players[1].account_id).update(is_active=False)
@@ -190,9 +191,28 @@ def test_inactive_opponent_shows_as_private_player(
 
     assert response.status_code == 200
     for item in response.json()["items"]:
-        assert item["team_b"] == [{"code": None, "display_name": "Private player"}]
+        assert item["team_b"] == [{"code": None, "display_name": "Inactive player"}]
     assert players[1].display_name not in response.content.decode()
     assert players[1].public_code not in response.content.decode()
+
+
+def test_deleted_opponent_shows_as_deleted_player(
+    players: list[Player], every_status: dict[str, Match]
+) -> None:
+    gone = players[1]
+    old_email, old_name = gone.account.email, gone.display_name
+    delete_account(gone.account, actor=gone.account)
+
+    response = history(signed_in(players[0].account), players[0].public_code)
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert items
+    for item in items:
+        assert item["team_b"] == [{"code": None, "display_name": "Deleted player"}]
+    text = response.content.decode()
+    for hidden in (old_email, old_name, gone.public_code, DELETED_EMAIL_DOMAIN):
+        assert hidden not in text
 
 
 def test_signed_out_gets_401(players: list[Player]) -> None:

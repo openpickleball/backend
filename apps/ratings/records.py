@@ -11,11 +11,13 @@ names the players' gender divisions (ADR 0024), so doubles matches of
 every rating format count together.
 
 ``partner_records()`` lists each teammate across the player's counted
-doubles matches. A partner whose Account is inactive shows as a Private
-player except to their own Account (``shown_as_private`` in
+doubles matches. A partner whose Account is inactive shows with no name
+or code except to their own Account (``hidden_from`` in
 ``apps.matches.schemas``, ADR 0015). Every such partner is merged into
 one item, sorted last, so separate items cannot tie matches to the same
-private player.
+hidden player. It is named "Deleted player" when every one of their
+Accounts was deleted, else "Inactive player", which is true of them all
+(ADR 0139).
 
 ``head_to_head()`` counts the counted matches where two players were on
 opposite teams, from the first player's side: overall, singles, and
@@ -32,7 +34,11 @@ from typing import TYPE_CHECKING
 from django.db.models import Exists, OuterRef, Subquery
 
 from apps.matches.models import Match, MatchFormat, MatchParticipant
-from apps.matches.schemas import PRIVATE_PLAYER_NAME, shown_as_private
+from apps.matches.schemas import (
+    INACTIVE_PLAYER_NAME,
+    hidden_from,
+    hidden_player_name,
+)
 from apps.players.models import Player
 from apps.ratings.stats import Outcome, games_won, outcome
 
@@ -60,7 +66,7 @@ class RecordCounts:
 @dataclass(frozen=True, slots=True)
 class PartnerRecord:
     """A player's record with one partner. ``code`` is None for the one
-    merged Private player item."""
+    merged item of hidden partners."""
 
     code: str | None
     display_name: str
@@ -81,8 +87,8 @@ def partner_records(player: Player, viewer: "_User") -> list[PartnerRecord]:
 
     One item per teammate across ``player``'s counted doubles matches,
     ordered by matches played (most first), then wins (most first), then
-    the partner's OPEN Code. Every partner shown to ``viewer`` as a
-    Private player is merged into one item with no code, last.
+    the partner's OPEN Code. Every partner hidden from ``viewer`` is
+    merged into one item with no code, last.
     """
     own_team = MatchParticipant.objects.filter(
         match=OuterRef("match"), player=player
@@ -102,20 +108,24 @@ def partner_records(player: Player, viewer: "_User") -> list[PartnerRecord]:
             "player__display_name",
             "player__account_id",
             "player__account__is_active",
+            # Only to tell a deleted Account from an inactive one.
+            "player__account__email",
         )
         .annotate(**games_won())
         .order_by()
     )
     shown: dict[str, tuple[str, RecordCounts]] = {}
-    private = RecordCounts()
+    hidden = RecordCounts()
+    hidden_names: set[str] = set()
     for row in rows:
         result = outcome(row)
-        if shown_as_private(
+        if hidden_from(
             account_id=row["player__account_id"],
             account_active=row["player__account__is_active"],
             viewer=viewer,
         ):
-            private = private.plus(result)
+            hidden = hidden.plus(result)
+            hidden_names.add(hidden_player_name(row["player__account__email"]))
             continue
         code = row["player__public_code"]
         name, counts = shown.get(code, (row["player__display_name"], RecordCounts()))
@@ -132,10 +142,10 @@ def partner_records(player: Player, viewer: "_User") -> list[PartnerRecord]:
             item.code or "",
         )
     )
-    if private.matches_played:
-        found.append(
-            PartnerRecord(code=None, display_name=PRIVATE_PLAYER_NAME, record=private)
-        )
+    if hidden_names:
+        # One name when they all share it, else the one true of them all.
+        name = hidden_names.pop() if len(hidden_names) == 1 else INACTIVE_PLAYER_NAME
+        found.append(PartnerRecord(code=None, display_name=name, record=hidden))
     return found
 
 

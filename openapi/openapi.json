@@ -5858,7 +5858,7 @@
         "type": "object"
       },
       "ParticipantOut": {
-        "description": "A player in a match. ``code`` is null for a Private player.",
+        "description": "A player in a match. ``code`` is null for a player whose account was\ndeleted, shown as \"Deleted player\", and for one whose account is\ninactive, shown as \"Inactive player\".",
         "properties": {
           "code": {
             "anyOf": [
@@ -6848,7 +6848,7 @@
           },
           "partner": {
             "$ref": "#/components/schemas/ParticipantOut",
-            "description": "The partner. Every partner whose Account is inactive is merged into one Private player item with a null code, listed last."
+            "description": "The partner. Every partner whose Account is inactive is merged into one item with a null code, listed last. It is named \"Deleted player\" when all of those accounts were deleted, else \"Inactive player\"."
           },
           "wins": {
             "description": "Matches the player's team won more games in.",
@@ -7218,7 +7218,7 @@
             "type": "string"
           },
           "partners": {
-            "description": "One item per partner, most matches first, then most wins, then by the partner's OPEN Code; the Private player item last. Empty when the player has no counted doubles match.",
+            "description": "One item per partner, most matches first, then most wins, then by the partner's OPEN Code; the item with a null code last. Empty when the player has no counted doubles match.",
             "items": {
               "$ref": "#/components/schemas/PartnerRecordOut"
             },
@@ -9560,7 +9560,7 @@
   "paths": {
     "/api/v1/accounts/me": {
       "delete": {
-        "description": "Delete your Account and your personal data.\n\nReauthenticate first, through allauth's `auth/reauthenticate` (your\npassword) or `auth/2fa/reauthenticate` (a two-factor code); without a\nrecent one you get 403 with code `reauthentication_required`. Your\nemail address, name, birth year and month, gender division, city and\nregion, privacy settings, sessions, two-factor methods, and\norganizer memberships go. Matches you played stay in the ledger, with\nyour player shown as a private player, so other players' ratings do\nnot change. Every session of the Account ends, this one included.\nThe same email address can sign up again afterwards. A staff or\nsuperuser Account gets 409. An Account that must use two-factor\nauthentication sets up a method first (403 `mfa_required`).",
+        "description": "Delete your Account and your personal data.\n\nReauthenticate first, through allauth's `auth/reauthenticate` (your\npassword) or `auth/2fa/reauthenticate` (a two-factor code); without a\nrecent one you get 403 with code `reauthentication_required`. Your\nemail address, name, birth year and month, gender division, city and\nregion, privacy settings, sessions, two-factor methods, and\norganizer memberships go. Matches you played stay in the ledger, with\nyour player shown as \"Deleted player\" with no code, so other players'\nratings do not change. Every session of the Account ends, this one included.\nThe same email address can sign up again afterwards. A staff or\nsuperuser Account gets 409. An Account that must use two-factor\nauthentication sets up a method first (403 `mfa_required`).",
         "operationId": "delete_current_account",
         "parameters": [],
         "responses": {
@@ -24598,7 +24598,7 @@
     },
     "/api/v1/players/{code}/stats/partners": {
       "get": {
-        "description": "A player's record with each partner, from counted doubles matches.\n\nMatches played, won, and lost together, with every doubles match\ncounted whatever its rating format. Most matches first, then most\nwins, then by the partner's OPEN Code. Every partner whose Account is\ninactive is merged into one Private player item with no code, last.\n\nThe player sees their own, unless they ask for a preview with\n``view_as``. Anyone else signed in sees them only\nwhen the player's stats setting is signed-in players, and gets 404, as\nfor an unknown code, otherwise or when the player's Account is\ninactive. With ``view_as=signed_in``, the player sees their own as\nanother signed-in player sees them.",
+        "description": "A player's record with each partner, from counted doubles matches.\n\nMatches played, won, and lost together, with every doubles match\ncounted whatever its rating format. Most matches first, then most\nwins, then by the partner's OPEN Code. Every partner whose Account is\ninactive is merged into one item with no code, last. It is named\n\"Deleted player\" when all of those accounts were deleted, else\n\"Inactive player\".\n\nThe player sees their own, unless they ask for a preview with\n``view_as``. Anyone else signed in sees them only\nwhen the player's stats setting is signed-in players, and gets 404, as\nfor an unknown code, otherwise or when the player's Account is\ninactive. With ``view_as=signed_in``, the player sees their own as\nanother signed-in player sees them.",
         "operationId": "list_player_partner_stats",
         "parameters": [
           {
