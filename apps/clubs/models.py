@@ -1003,7 +1003,7 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     (#470, ADR 0102; never ``statement``, ``listing_results``, or
     ``accepted_evidence_level``): a website, public
     event listings, expected volume, how the Organizer will submit, the
-    Clubs it runs events for, a note, and three attestations. Account
+    Clubs it runs events for, a note, and two attestations. Account
     deletion blanks the free-text fields with the Organizer's name.
     ``statement`` is the old free-text form (ADR 0054), kept read-only on
     closed old requests. The check fields hold the automated checks
@@ -1024,7 +1024,7 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     # closed requests for moderators, blanked by Account deletion.
     statement = models.TextField(blank=True)
     # The structured form (#372). Every request made since has at least
-    # one event link and all three attestations (request_verification).
+    # one event link and both attestations (request_verification).
     website = models.URLField(max_length=2000, blank=True)
     event_links = models.JSONField(default=list, blank=True)
     events_per_month = models.PositiveIntegerField(null=True, blank=True)
@@ -1043,7 +1043,6 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
     club_codes = models.JSONField(default=list, blank=True)
     note = models.TextField(blank=True)
     attests_honest_results = models.BooleanField(default=False)
-    attests_no_players_under_13 = models.BooleanField(default=False)
     attests_void_and_unverify = models.BooleanField(default=False)
     # The automated checks (#373). request_verification sets domain_token
     # (migration 0013 filled it on open requests made before); every other

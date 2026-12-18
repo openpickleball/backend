@@ -101,7 +101,6 @@ def test_the_submitter_gets_their_request_and_no_one_else_does() -> None:
             "clubs": [club.public_code],
             "note": NOTE,
             "attests_honest_results": True,
-            "attests_no_players_under_13": True,
             "attests_void_and_unverify": True,
             "status": "closed",
             "created_at": data["organizer_verification_requests"][0]["created_at"],

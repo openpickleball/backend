@@ -63,7 +63,6 @@ FORM_KEYS = {
     "clubs",
     "note",
     "attests_honest_results",
-    "attests_no_players_under_13",
     "attests_void_and_unverify",
 }
 NEVER = ("statement", "listing_results", "accepted_evidence_level")
@@ -135,7 +134,6 @@ def _full_body(club_code: str) -> dict[str, Any]:
         "clubs": [club_code],
         "note": "Made-up note.\nSecond line.",
         "attests_honest_results": True,
-        "attests_no_players_under_13": True,
         "attests_void_and_unverify": True,
     }
 
@@ -300,7 +298,6 @@ def test_every_refused_actor_gets_the_same_update_answer_and_nothing_written() -
         "clubs": request.club_codes,
         "note": "Made-up changed note.",
         "attests_honest_results": True,
-        "attests_no_players_under_13": True,
         "attests_void_and_unverify": True,
     }
 

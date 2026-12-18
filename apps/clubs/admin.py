@@ -934,7 +934,6 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
                     "clubs_display",
                     "note",
                     "attests_honest_results",
-                    "attests_no_players_under_13",
                     "attests_void_and_unverify",
                     "statement",
                     "created_at",
@@ -1050,11 +1049,7 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
                 for code in sorted(_club_codes(request))
             ),
         )
-        attested = (
-            request.attests_honest_results
-            and request.attests_no_players_under_13
-            and request.attests_void_and_unverify
-        )
+        attested = request.attests_honest_results and request.attests_void_and_unverify
         links = request.event_links if isinstance(request.event_links, list) else []
         if request.closed_at is not None:
             status = format_html("<li>{}</li>", "Status: Closed")

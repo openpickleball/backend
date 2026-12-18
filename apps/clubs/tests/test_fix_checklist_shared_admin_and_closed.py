@@ -43,7 +43,6 @@ def _request(**fields: object) -> OrganizerVerificationRequest:
         organizer=OrganizerFactory.create(),
         event_links=["https://example.com/made-up-ladder/events"],
         attests_honest_results=True,
-        attests_no_players_under_13=True,
         attests_void_and_unverify=True,
         **fields,
     )

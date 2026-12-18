@@ -76,7 +76,6 @@ def _body(**changes: Any) -> dict[str, Any]:
         "clubs": [],
         "note": NOTE,
         "attests_honest_results": True,
-        "attests_no_players_under_13": True,
         "attests_void_and_unverify": True,
     }
     for key, value in changes.items():
@@ -109,7 +108,6 @@ def _form(**changes: Any) -> VerificationRequestForm:
         "matches_per_month": 60,
         "submission_method": SubmissionMethod.CSV,
         "attests_honest_results": True,
-        "attests_no_players_under_13": True,
         "attests_void_and_unverify": True,
     }
     fields.update(changes)
@@ -149,7 +147,6 @@ def test_a_full_form_is_stored_and_answers_with_the_code_only() -> None:
     assert request.club_codes == [second.public_code, first.public_code]
     assert request.note == NOTE.strip()
     assert request.attests_honest_results
-    assert request.attests_no_players_under_13
     assert request.attests_void_and_unverify
     assert request.statement == ""
     [event] = AuditEvent.objects.filter(
@@ -303,7 +300,6 @@ def test_a_bad_field_is_422_with_fixed_text(
     "name",
     [
         "attests_honest_results",
-        "attests_no_players_under_13",
         "attests_void_and_unverify",
     ],
 )
@@ -414,7 +410,6 @@ def test_the_service_refuses_a_form_with_no_event_link() -> None:
     "name",
     [
         "attests_honest_results",
-        "attests_no_players_under_13",
         "attests_void_and_unverify",
     ],
 )
