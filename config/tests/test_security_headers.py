@@ -64,6 +64,21 @@ PAGES = (
     "/api/v1/openapi.json",
 )
 
+# The public rating card, the one route any site may frame (#96, ADR 0140).
+# A malformed code needs no database.
+CARD = "/embed/v1/players/zzz/card"
+CARD_DIRECTIVES = {
+    "default-src": "'none'",
+    "style-src": "'self'",
+    "img-src": "'self'",
+    "font-src": "'self'",
+    "base-uri": "'none'",
+    "form-action": "'none'",
+    "frame-ancestors": "*",
+}
+# Nothing is here: the exception covers the card's route, not its prefix.
+EMBED_NOT_FOUND = "/embed/v1/players/zzz/card/"
+
 # A refused age saves the signup refusal flag in the session.
 AGE_CHECK = "/_allauth/browser/v1/auth/signup/age-check"
 
@@ -137,6 +152,8 @@ def _drive(values: dict[str, str], *, host: str, secure: bool) -> dict[str, Any]
             # Five years old, so always under 13.
             str(age_limit_date().year - 5),
             *PAGES,
+            CARD,
+            EMBED_NOT_FOUND,
         ],
         values,
     )
@@ -216,6 +233,43 @@ def test_permissions_policy_turns_off_every_listed_feature(
     header = production[page]["headers"]["Permissions-Policy"]
     features = [part.strip() for part in header.split(",")]
     assert features == [f"{feature}=()" for feature in PERMISSIONS_POLICY_FEATURES]
+
+
+def _assert_card_headers(answer: dict[str, Any]) -> None:
+    headers = answer["headers"]
+    assert answer["status"] == 200
+    assert _policy(headers[ENFORCED]) == CARD_DIRECTIVES
+    assert REPORT_ONLY not in headers
+    assert "X-Frame-Options" not in headers
+    assert headers["Referrer-Policy"] == "no-referrer"
+    assert headers["X-Content-Type-Options"] == "nosniff"
+    assert headers["Cache-Control"] == "private, max-age=300"
+    assert "Vary" not in headers
+    assert answer["cookies"] == {}
+
+
+def test_any_site_may_frame_the_rating_card(production: dict[str, Any]) -> None:
+    _assert_card_headers(production[CARD])
+
+
+def test_the_card_policy_is_enforced_in_report_only_mode_too(
+    production_report_only: dict[str, Any], local: dict[str, Any]
+) -> None:
+    _assert_card_headers(production_report_only[CARD])
+    _assert_card_headers(local[CARD])
+
+
+def test_a_404_under_embed_refuses_framing(
+    production: dict[str, Any], production_report_only: dict[str, Any]
+) -> None:
+    for answers, header in (
+        (production, ENFORCED),
+        (production_report_only, REPORT_ONLY),
+    ):
+        answer = answers[EMBED_NOT_FOUND]
+        assert answer["status"] == 404
+        assert answer["headers"]["X-Frame-Options"] == "DENY"
+        assert _policy(answer["headers"][header]) == DIRECTIVES
 
 
 def test_permissions_policy_leaves_passkeys_and_fullscreen(

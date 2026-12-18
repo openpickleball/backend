@@ -75,7 +75,7 @@ def test_player_fields_are_exactly_the_planned_set() -> None:
     }
 
 
-def test_privacy_fields_are_exactly_the_settings_and_name_format() -> None:
+def test_privacy_fields_are_the_settings_the_card_and_name_format() -> None:
     names = {field.name for field in PlayerPrivacy._meta.concrete_fields}
 
     # The deprecated columns stay until a later migration drops them
@@ -84,9 +84,14 @@ def test_privacy_fields_are_exactly_the_settings_and_name_format() -> None:
         "player",
         *PlayerPrivacy.SETTINGS,
         *DEPRECATED_PRIVACY_SETTINGS,
+        "public_card",
         "name_format",
     }
-    assert (*PlayerPrivacy.SETTINGS, "name_format") == PlayerPrivacy.FIELDS
+    assert (
+        *PlayerPrivacy.SETTINGS,
+        "public_card",
+        "name_format",
+    ) == PlayerPrivacy.FIELDS
     assert PlayerPrivacy.SETTINGS == (
         "city_region_visibility",
         "stats_visibility",

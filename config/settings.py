@@ -32,6 +32,7 @@ from django.core.exceptions import ImproperlyConfigured
 from kombu import Queue
 
 from apps.partners.scopes import SCOPE_DESCRIPTIONS
+from config.static_headers import add_font_cors
 from config.valkey_transport import connection_retry
 
 # Let generic Django classes, such as UserAdmin[User], be subscripted at
@@ -238,8 +239,9 @@ def _password_min_length(name: str, default: int) -> int:
 
 # The local default admin path. Production must use another (#101).
 _LOCAL_ADMIN_URL = "admin/"
-# First path segments other routes own.
-_RESERVED_ADMIN_SEGMENTS = frozenset({"api", "_allauth", "oauth", "static"})
+# First path segments other routes own. Under embed/ every cookie is
+# stripped (ADR 0140), so nobody could sign in there.
+_RESERVED_ADMIN_SEGMENTS = frozenset({"api", "_allauth", "embed", "oauth", "static"})
 _ADMIN_URL_SHAPE = re.compile(r"(?:[A-Za-z0-9_-]+/)+")
 
 
@@ -271,8 +273,8 @@ def _admin_url(name: str, *, debug: bool) -> str:
         raise ImproperlyConfigured(
             f"Set {name} to path segments of letters, digits, hyphens, and "
             "underscores, each ending in /, with no leading slash, at most "
-            "100 characters, not starting with api/, _allauth/, oauth/, or "
-            "static/ (see .env.example)."
+            "100 characters, not starting with api/, _allauth/, embed/, "
+            "oauth/, or static/ (see .env.example)."
         )
     if not debug and value.lower() == _LOCAL_ADMIN_URL:
         raise ImproperlyConfigured(
@@ -872,7 +874,8 @@ CSRF_TRUSTED_ORIGINS = _origins("CSRF_TRUSTED_ORIGINS", require_https=not DEBUG)
 # CORS (django-cors-headers). Browsers on these exact origins may call the
 # API, for example https://app.example.org. Unset or blank allows no
 # origin. Only /api/ and /_allauth/ (account sign-up and login) paths get
-# CORS headers.
+# CORS headers here. The rating card's font files, which any origin may
+# load, get theirs from config/static_headers.py (ADR 0140).
 CORS_ALLOWED_ORIGINS = _origins("CORS_ALLOWED_ORIGINS")
 CORS_URLS_REGEX = r"^/(api|_allauth)/"
 # Never a wildcard, and never read from the environment.
@@ -988,6 +991,8 @@ INSTALLED_APPS = [
     # Partner webhook endpoints (#84, ADR 0134), and the events OPEN sends
     # to them (#85, #86).
     "apps.webhooks",
+    # The public rating card other websites frame (#96, ADR 0140). No models.
+    "apps.embed",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
     # The partner sandbox's sandbox_setup and sandbox_check commands and
@@ -1191,6 +1196,10 @@ MIDDLEWARE = [
     # public, so no shared cache replays a cookie (#578, ADR 0129). Before
     # SessionMiddleware, so it sees every cookie the later ones set.
     "config.cookie_cache.PrivateWhenCookieMiddleware",
+    # Takes every cookie off a request under /embed/, so nothing after it
+    # reads, refreshes, or deletes one there (#96, ADR 0140). Right before
+    # SessionMiddleware, the first that reads a cookie.
+    "apps.embed.middleware.EmbedCookiesMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -1812,6 +1821,11 @@ API_WEBHOOK_URL_CHECK_THROTTLE_PER_MINUTE = _rate(
 API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY = _rate(
     "API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY", 50
 )
+# Requests per client IP to the public rating card (#96, ADR 0140), its own
+# throttle: one page of a club or tournament site can hold many cards, and
+# each is a request from the visitor's browser.
+EMBED_CARD_THROTTLE_PER_MINUTE = _rate("EMBED_CARD_THROTTLE_PER_MINUTE", 300)
+EMBED_CARD_THROTTLE_PER_DAY = _rate("EMBED_CARD_THROTTLE_PER_DAY", 20_000)
 # Player rankings (#259, ADR 0074): requests per Account to the ranking
 # operation, its own throttle in place of the Account throttle; the
 # largest page; how deep any ranking goes (offset plus limit); and the
@@ -2495,8 +2509,10 @@ STORAGES["profile_pictures"] = _profile_pictures_storage(
 
 # WhiteNoise would add Access-Control-Allow-Origin: * to every static
 # file. CORS covers /api/ and /_allauth/ paths only, so static files get no
-# CORS header.
+# CORS header. The rating card's two font files are the exception: a
+# sandboxed frame asks for a font cross-origin (#96, ADR 0140).
 WHITENOISE_ALLOW_ALL_ORIGINS = False
+WHITENOISE_ADD_HEADERS_FUNCTION = add_font_cors
 
 # Email (ADR 0016). Requests never send mail: allauth's adapter stores
 # each message as a QueuedEmail row and a task on the email queue sends it
@@ -2645,13 +2661,15 @@ CSRF_COOKIE_SAMESITE = "Lax"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
-# No page may be framed. The embed (#96) adds its own exception.
+# No page may be framed, except the public rating card (#96, ADR 0140), whose
+# view drops this header and sets its own policy (apps/embed/views.py).
 X_FRAME_OPTIONS = "DENY"
 
 # Content Security Policy with django-csp 4 (ADR 0040). Same-origin
 # scripts, styles, fonts, and requests only; images may also be data:
 # URLs (the API docs use them). No inline script or style, no eval, no
-# other host, no plugins, and no framing.
+# other host, no plugins, and no framing. The public rating card replaces
+# it with its own, stricter but for framing (apps/embed/views.py).
 _CSP_POLICY = {
     "DIRECTIVES": {
         "default-src": [SELF],

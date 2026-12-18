@@ -135,9 +135,13 @@ PRIVACY_SETTINGS = (
     "area_ranking_visibility",
     "picture_visibility",
 )
-# Every field ``update_privacy()`` changes: the visibility settings, and
-# how the last name is shown in the display name (issue #354, ADR 0062).
-PRIVACY_FIELDS = (*PRIVACY_SETTINGS, "name_format")
+# Every field ``update_privacy()`` changes: the visibility settings,
+# whether anyone may see the rating card (``public_card``, issue #96, ADR
+# 0140), and how the last name is shown in the display name (issue #354,
+# ADR 0062). ``public_card`` stays out of ``PRIVACY_SETTINGS``: those levels
+# are about signed-in viewers, and ``create_player()`` turns them on for an
+# adult.
+PRIVACY_FIELDS = (*PRIVACY_SETTINGS, "public_card", "name_format")
 # Settings ADR 0097 retired. They are not in ``PRIVACY_SETTINGS`` or
 # ``PRIVACY_FIELDS``, so the API never offers them and ``update_privacy()``
 # refuses them as unknown. ``match_history_visibility`` is read by nothing.
@@ -549,7 +553,9 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     Account sees them while the player's Account is active
     (``shown_to_signed_in``, ADR 0097). Their old settings stay as
     deprecated columns (``DEPRECATED_PRIVACY_SETTINGS``), outside
-    ``SETTINGS`` and ``FIELDS``. ``search_visibility`` (#323) decides
+    ``SETTINGS`` and ``FIELDS``. ``public_card`` (#96, ADR 0140) is no
+    visibility level: it shows the singles and doubles ratings to anyone,
+    with no sign-in, on the rating card only. ``search_visibility`` (#323) decides
     whether the player appears in player search; it,
     ``city_region_visibility``, ``ranking_visibility``, and
     ``gender_division_visibility`` cannot be widened while the player is
@@ -560,8 +566,8 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
     """
 
     SETTINGS: ClassVar[tuple[str, ...]] = PRIVACY_SETTINGS
-    # The settings and ``name_format``: every field ``update_privacy()``
-    # changes.
+    # The settings, ``public_card``, and ``name_format``: every field
+    # ``update_privacy()`` changes.
     FIELDS: ClassVar[tuple[str, ...]] = PRIVACY_FIELDS
 
     player = models.OneToOneField(
@@ -701,6 +707,18 @@ class PlayerPrivacy(_LinkMessagesModel, models.Model):
         default=Visibility.PRIVATE,
         db_default=Visibility.PRIVATE,
         error_messages=_CHOICE_MESSAGES,
+    )
+    # Whether anyone on the internet, with no sign-in, sees the player's
+    # singles and doubles ratings on the rating card (issue #96, ADR 0140).
+    # Off for every player until they turn it on, and only a known adult
+    # can (``update_privacy()``). Read only by
+    # ``apps.players.public_card.public_card_shown`` and the card's lookup.
+    # The database default keeps it off for a row the release before this
+    # one inserts during a deploy.
+    public_card = models.BooleanField(
+        default=False,
+        db_default=False,
+        error_messages={"invalid": "Choose on or off."},
     )
     # How the display name shows the last name (issue #354, ADR 0062).
     # ``create_player()`` sets ``FULL`` for an adult; the model default is

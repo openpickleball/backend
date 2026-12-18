@@ -104,8 +104,8 @@ def test_collected_admin_css_is_served_hashed_and_gzipped(tmp_path: Path) -> Non
         assert gzipped["Content-Type"].startswith("text/css")
         assert gzipped["Content-Encoding"] == "gzip"
 
-        # CORS covers /api/ only. Static files get no CORS header, from
-        # any origin.
+        # A static file gets no CORS header, from any origin. The rating
+        # card's font files are the one exception (ADR 0140).
         cross_origin = client.get(href, HTTP_ORIGIN="https://evil.example.org")
         assert cross_origin.status_code == 200
         assert "Access-Control-Allow-Origin" not in cross_origin

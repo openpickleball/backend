@@ -56,7 +56,9 @@ logger = logging.getLogger(__name__)
 # (#488). 3: the lookup's items carry ``percentile`` (#57).
 KEY_VERSION: Final = 3
 # How long a cached response lives. Clearing is the main way an entry
-# goes stale; this bounds an entry whose clear failed.
+# goes stale; this bounds an entry whose clear failed. The public rating
+# card's max-age is the same number (ADR 0140), though it is never cached
+# here.
 RESPONSE_SECONDS: Final = 300
 # A generation token outlives every entry built under it, so a token
 # that expires only orphans entries that already expired.

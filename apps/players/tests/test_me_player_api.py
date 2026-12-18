@@ -371,6 +371,7 @@ def test_a_player_aged_13_to_17_starts_with_every_setting_private() -> None:
     body = response.json()
     privacy = body["privacy"]
     assert privacy.pop("name_format") == "first_last_initial"
+    assert privacy.pop("public_card") is False
     assert set(privacy.values()) == {Visibility.PRIVATE}
     assert body["display_name"] == "Robin Q."
     assert (body["first_name"], body["last_name"]) == ("Robin", "Quill")
@@ -410,6 +411,7 @@ def test_create_takes_the_optional_profile_fields() -> None:
         "ranking_visibility": "signed_in",
         "area_ranking_visibility": "signed_in",
         "picture_visibility": "signed_in",
+        "public_card": False,
         "name_format": "full",
     }
 
@@ -708,6 +710,7 @@ def test_get_returns_the_own_profile(mine: Player) -> None:
             "ranking_visibility": "signed_in",
             "area_ranking_visibility": "signed_in",
             "picture_visibility": "signed_in",
+            "public_card": False,
             "name_format": "full",
         },
         "name_format_locked": False,

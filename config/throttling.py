@@ -28,14 +28,13 @@ to twice a limit across a window edge. Accepted.
   is the proxy). A missing or invalid value, a comma list included, falls
   into one shared bucket. An IPv4-mapped IPv6 address counts as its IPv4
   address, and other IPv6 addresses count by their /64 prefix, so a client
-  cannot rotate addresses within its /64 to escape the limit. Whether
-  App Platform replaces a ``do-connecting-ip`` header the client sent is
-  unverified until the deploy-time check on #61 passes. The one public
-  operation is the rating status (ADR 0069); no public operation may go
-  live until that check passes.
+  cannot rotate addresses within its /64 to escape the limit. App
+  Platform replaces a ``do-connecting-ip`` header the client sent: the
+  check passed on production (#62).
   The OAuth token, revoke, and authorize endpoints' throttle
   (``apps.partners.views``, ADR 0068) already keys on ``client_ip_bucket``, so it relies on the
-  same unverified header trust.
+  same header. So does the public rating card's
+  (``apps.embed.views.CardThrottle``, #96, ADR 0140).
 - ``PartnerThrottle`` keys a partner operation's request by its Partner
   Application's primary key (``request.auth.application_id``, #119), so
   every token of one application shares one budget and two applications

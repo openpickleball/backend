@@ -11,7 +11,8 @@ repos:
     rev: v6.0.0
     hooks:
       - id: trailing-whitespace
-        exclude: ^(LICENSE|apps/[^/]+/migrations/)
+        # The fonts' license texts stay exactly as their authors wrote them.
+        exclude: ^(LICENSE|apps/[^/]+/migrations/|apps/embed/static/embed/fonts/)
       - id: end-of-file-fixer
         exclude: ^(LICENSE|apps/[^/]+/migrations/)
       - id: check-added-large-files

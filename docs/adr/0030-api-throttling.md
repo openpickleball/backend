@@ -10,6 +10,7 @@
 - Amended by: issue #119, 2026-11-29 (partner operations share a per Partner Application throttle, `API_PARTNER_THROTTLE_PER_MINUTE` and `API_PARTNER_THROTTLE_PER_DAY`)
 - Amended by: [ADR 0091](0091-partner-bulk-match-submission.md) (a bulk match request counts once against the partner throttle, whatever its number of matches; no per-match budgeting)
 - Date: 2026-11-24
+- Amended by: [ADR 0140](0140-public-rating-card.md) (#96: the public rating card, outside the API, has its own per-IP limits)
 
 ## Context
 

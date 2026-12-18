@@ -4762,7 +4762,7 @@
             "type": "string"
           },
           "name_format_locked": {
-            "description": "True while the player is 13 to 17: privacy.name_format cannot be changed to full, and privacy.city_region_visibility, privacy.search_visibility, privacy.ranking_visibility, privacy.gender_division_visibility, and privacy.picture_visibility cannot be changed to signed_in. Judged at the time of the request, so the app never works out an age.",
+            "description": "True while the player is 13 to 17: privacy.name_format cannot be changed to full, and privacy.city_region_visibility, privacy.search_visibility, privacy.ranking_visibility, privacy.gender_division_visibility, and privacy.picture_visibility cannot be changed to signed_in, and privacy.public_card cannot be turned on. Judged at the time of the request, so the app never works out an age.",
             "title": "Name Format Locked",
             "type": "boolean"
           },
@@ -7759,6 +7759,18 @@
             ],
             "description": "Who sees the player's profile picture: signed_in for every signed-in player, private for only the player. An adult starts with signed_in, a player aged 13 to 17 with private. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
           },
+          "public_card": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether anyone on the internet, with no sign-in, can see the player's rating card, which any website can show: the OPEN Code and the singles and doubles ratings with their reliability, never the name. Off for every player until they turn it on. Only the player can change it, and only from age 18: turning it on before that, or while the birth year and month are not known, gets a 422. Turning it off is always accepted; a browser that already loaded the card may show it for up to five more minutes.",
+            "title": "Public Card"
+          },
           "ranking_visibility": {
             "anyOf": [
               {
@@ -7826,6 +7838,11 @@
             "$ref": "#/components/schemas/Visibility",
             "description": "Who sees the player's profile picture: signed_in for every signed-in player, private for only the player. An adult starts with signed_in, a player aged 13 to 17 with private. Only the player can change it, and not to signed_in while name_format_locked is true (the player is 13 to 17). Changing it to private and sending the stored value are always accepted."
           },
+          "public_card": {
+            "description": "Whether anyone on the internet, with no sign-in, can see the player's rating card, which any website can show: the OPEN Code and the singles and doubles ratings with their reliability, never the name. Off for every player until they turn it on. Only the player can change it, and only from age 18: turning it on before that, or while the birth year and month are not known, gets a 422. Turning it off is always accepted; a browser that already loaded the card may show it for up to five more minutes.",
+            "title": "Public Card",
+            "type": "boolean"
+          },
           "ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
             "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
@@ -7848,6 +7865,7 @@
           "ranking_visibility",
           "area_ranking_visibility",
           "picture_visibility",
+          "public_card",
           "name_format"
         ],
         "title": "PrivacyOut",
