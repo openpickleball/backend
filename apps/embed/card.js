@@ -8,9 +8,10 @@
 
   const NAME = "open-rating-card";
   const script = document.currentScript;
-  // A page element named "currentScript" hides the real one. Then, or in a
-  // module, there is no address to trust, so do nothing.
-  if (!(script instanceof HTMLScriptElement) || customElements.get(NAME)) return;
+  // A page element named "currentScript" hides the real one. Then, in a module,
+  // or in a copy inside the page, there is no address to trust: do nothing.
+  if (!(script instanceof HTMLScriptElement) || !script.src) return;
+  if (customElements.get(NAME)) return;
 
   // The cards are on the host that served this script.
   const PLAYERS = new URL("players/", script.src);
@@ -24,9 +25,14 @@
   // also the size the card is drawn with. The card has two columns from 30em;
   // the 0.1em more is for a browser that rounds the frame's width down. A test
   // measures the real card.
-  const style = new CSSStyleSheet();
-  style.replaceSync(`
-    :host { display: block; width: 100%; min-width: 0; max-width: 500px; }
+  const STYLE = `
+    :host {
+      display: block;
+      width: 100%;
+      min-width: min(240px, 100%);
+      max-width: 500px;
+      writing-mode: horizontal-tb;
+    }
     :host([hidden]) { display: none; }
     div {
       container-type: inline-size;
@@ -59,7 +65,7 @@
       iframe { height: 24.375em; }
       .full { height: 32.5em; }
     }
-  `);
+  `;
 
   class OpenRatingCard extends HTMLElement {
     static observedAttributes = ["open-id", "theme", "size"];
@@ -70,9 +76,13 @@
 
     constructor() {
       super();
-      const root = this.attachShadow({ mode: "open" });
-      root.adoptedStyleSheets = [style];
-      root.append(this.#box);
+      this.attachShadow({ mode: "open" }).append(this.#box);
+      this.#dress();
+    }
+
+    // Moved to another document, such as a frame's.
+    adoptedCallback() {
+      this.#dress();
     }
 
     connectedCallback() {
@@ -81,6 +91,16 @@
 
     attributeChangedCallback() {
       this.#update();
+    }
+
+    // Not a <style> element, which a page's own policy can block. A sheet works
+    // only in the document that made it, and a template's has no window.
+    #dress() {
+      const view = this.ownerDocument.defaultView;
+      if (!view) return;
+      const sheet = new view.CSSStyleSheet();
+      sheet.replaceSync(STYLE);
+      this.shadowRoot.adoptedStyleSheets = [sheet];
     }
 
     // Several changes in one go load the card once.

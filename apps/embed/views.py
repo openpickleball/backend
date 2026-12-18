@@ -38,10 +38,10 @@ from csp.decorators import csp, csp_exempt
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse
 from django.template.loader import render_to_string
-from django.views.decorators.cache import cache_control
+from django.utils.cache import get_conditional_response, patch_cache_control
 from django.views.decorators.clickjacking import xframe_options_exempt
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import etag, require_safe
+from django.views.decorators.http import require_safe
 
 from apps.matches.models import RatingFormat
 from apps.players.models import Player
@@ -303,8 +303,13 @@ _CARD_SCRIPT_SECONDS: Final = 3600
 # Public, unlike a card: the same bytes for everyone, with nothing of a player.
 @csrf_exempt
 @require_safe
-@cache_control(public=True, max_age=_CARD_SCRIPT_SECONDS)
-@etag(lambda request: _CARD_SCRIPT_ETAG)
 def card_script(request: HttpRequest) -> HttpResponse:
     """The script that defines ``<open-rating-card>``."""
-    return HttpResponse(CARD_SCRIPT, content_type="text/javascript; charset=utf-8")
+    response = HttpResponse(CARD_SCRIPT, content_type="text/javascript; charset=utf-8")
+    response["ETag"] = _CARD_SCRIPT_ETAG
+    patch_cache_control(response, public=True, max_age=_CARD_SCRIPT_SECONDS)
+    # A 304 keeps these headers. A 412 gets none, so no cache keeps it.
+    conditional = get_conditional_response(
+        request, etag=_CARD_SCRIPT_ETAG, response=response
+    )
+    return response if conditional is None else conditional
