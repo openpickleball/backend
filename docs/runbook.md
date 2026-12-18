@@ -103,6 +103,14 @@ What a failed Deploy run means depends on where it failed (README, [Releases and
 
 To roll back, run Deploy by hand from the earlier tag. It runs that tag's own workflow and rebuilds the PWA from the current frontend `main`. A release waiting for approval holds the deploy group and the rollback would wait behind it: reject it first. Migrations are not undone. Roll back only to a release that reads `DATABASE_POOLED` (the first tag with #103, or later). An older release ignores it, so once the live spec has no app-level `DIRECT_DATABASE_URL`, web, worker, and beat would run unpooled through the transaction pool, with no startup error. If a rollback past it cannot be avoided, first put `DIRECT_DATABASE_URL` back at app level, which hands the owner's credentials to web, worker, and beat again (ADR 0087), and remove it from app level again after rolling forward.
 
+A rollback to a release before #674 (ADR 0064) breaks Organizer verification requests until a release with #674 runs again. The old release still expects a column that migration `clubs.0017` dropped, so every query that loads or adds a request fails:
+
+- An Organizer's admins cannot send, read, check, or update a request. Moderators cannot open one, ask a question about it, or verify the Organizer.
+- The data export of an Account that submitted a request fails. The player asks for it again after rolling forward.
+- The daily close of unanswered requests fails for each one due, and closes it on its first run after rolling forward.
+
+Roll forward to recover. Reversing the migration also ends the errors, but it sets the dropped attestation to false on every request, so the old release refuses to verify an Organizer on any request sent before the reversal.
+
 A rollback to a release before #86 (ADR 0136) has more effects, until a release with #86 runs again:
 
 - No webhook event is sent. The events wait in the database, and are sent after rolling forward unless they are 72 hours old by then.
@@ -110,7 +118,7 @@ A rollback to a release before #86 (ADR 0136) has more effects, until a release 
 - An Account deletion that fails this way changes nothing: it is one transaction, and the Account stays as it was. Note each one (Sentry, or the web logs, with the request ID), and have it tried again once the new release runs: by the player, or by staff from the Account admin. Do not delete rows by hand.
 - Beat keeps the schedule entry `send-due-webhook-events` in the database, so the old worker logs an unregistered task each minute. That is harmless.
 
-A rollback to a release with #86 but before #87 (ADR 0137) is safe. Endpoints that OPEN turned off stay off, and a partner can still turn one on. But the old release does not know `failing_since` and `disabled_by_open`, so nothing clears them while it runs: not a success, not a new URL, and not turning an endpoint on. After rolling forward:
+For webhooks, a rollback to a release with #86 but before #87 (ADR 0137) is safe. Endpoints that OPEN turned off stay off, and a partner can still turn one on. But the old release does not know `failing_since` and `disabled_by_open`, so nothing clears them while it runs: not a success, not a new URL, and not turning an endpoint on. After rolling forward:
 
 - An endpoint that works again can still count as failing, until its next success. If it also lost 5 events on 3 different days since then, its next failed try turns it off.
 - An endpoint that OPEN had turned off, and the partner turned on during the rollback, can be turned off again at once by its next failed try, with another email, unless a success comes first. The partner can turn it on again, and that clears both.
