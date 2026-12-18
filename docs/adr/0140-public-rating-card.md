@@ -41,7 +41,7 @@ Every rating read so far needs sign-in (ADR 0031), and ADR 0002 left the embedda
 
 - The card's route alone sends `frame-ancestors *` and no `X-Frame-Options`. There is no list of allowed sites: the card shows only what the player made public, and has no form, script, or sign-in to misuse. Its own policy is `default-src 'none'` with OPEN's own styles, images, and fonts, always enforced. Every other route still refuses framing, other paths under `/embed/` included.
 - `EmbedCookiesMiddleware` takes every cookie off a request under `/embed/`, before the session middleware. Otherwise a signed-in player who opened a club's page could have their session extended, or a cookie set, by a card they never asked for.
-- A 200 answer is `Cache-Control: public, max-age=300`, so a card that was turned off can stay in a browser for five minutes. There is no server cache.
+- A 200 answer is `Cache-Control: private, max-age=300`, so a card that was turned off can stay in a browser that already has it for five minutes. It is never `public`: a shared cache in front of OPEN would go on showing the card to new visitors after the player turned it off or deleted their Account. There is no server cache.
 - The card has its own per-IP limits, `EMBED_CARD_THROTTLE_PER_MINUTE` (300) and `EMBED_CARD_THROTTLE_PER_DAY` (20000), since one page can hold many cards. Over the limit, the answer is the neutral card with status 429.
 - The card sends `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`.
 

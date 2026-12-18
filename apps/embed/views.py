@@ -270,5 +270,7 @@ def _throttled(view: _CardView) -> _CardView:
 def rating_card(request: HttpRequest, code: str) -> HttpResponse:
     """A player's public rating card, or the neutral card."""
     response = _render(request, code)
-    response["Cache-Control"] = f"public, max-age={RESPONSE_SECONDS}"
+    # Private: a shared cache would go on showing the card to new visitors
+    # after the player turned it off.
+    response["Cache-Control"] = f"private, max-age={RESPONSE_SECONDS}"
     return response

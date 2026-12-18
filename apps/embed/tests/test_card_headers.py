@@ -38,7 +38,7 @@ def test_any_site_may_frame_the_card_and_nothing_else_is_loosened() -> None:
         assert response["Referrer-Policy"] == "no-referrer"
         assert response["X-Content-Type-Options"] == "nosniff"
         assert response["X-Robots-Tag"] == "noindex"
-        assert response["Cache-Control"] == "public, max-age=300"
+        assert response["Cache-Control"] == "private, max-age=300"
         assert "camera=()" in response["Permissions-Policy"]
 
 

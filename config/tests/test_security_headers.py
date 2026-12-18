@@ -243,7 +243,7 @@ def _assert_card_headers(answer: dict[str, Any]) -> None:
     assert "X-Frame-Options" not in headers
     assert headers["Referrer-Policy"] == "no-referrer"
     assert headers["X-Content-Type-Options"] == "nosniff"
-    assert headers["Cache-Control"] == "public, max-age=300"
+    assert headers["Cache-Control"] == "private, max-age=300"
     assert "Vary" not in headers
     assert answer["cookies"] == {}
 
