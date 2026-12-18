@@ -13,7 +13,7 @@ This page is the source for the partner docs page (#184).
 
 ## What you need
 
-An access token with the `webhooks:manage` scope. The `read_only` and `submitter` Scope Sets hold it, so a read-only application can manage its webhooks too. The `results_only` set does not: read your matches through the API instead. A player's token from Log in with OPEN never works here.
+An access token with the `webhooks:manage` scope. The `read_only` and `submitter` Scope Sets hold it, so a read-only application can manage its webhooks too. The `results_only` set does not, so read your matches through the API instead. If you ask to be narrowed to it, delete your webhook endpoints first: afterwards they get no events, and you can no longer change or delete them. A player's token from Log in with OPEN never works here.
 
 | Operation | Request |
 | --- | --- |
