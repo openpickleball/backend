@@ -988,6 +988,8 @@ INSTALLED_APPS = [
     # Partner webhook endpoints (#84, ADR 0134), and the events OPEN sends
     # to them (#85, #86).
     "apps.webhooks",
+    # The public rating card other websites frame (#96, ADR 0140). No models.
+    "apps.embed",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
     # The partner sandbox's sandbox_setup and sandbox_check commands and
@@ -1191,6 +1193,10 @@ MIDDLEWARE = [
     # public, so no shared cache replays a cookie (#578, ADR 0129). Before
     # SessionMiddleware, so it sees every cookie the later ones set.
     "config.cookie_cache.PrivateWhenCookieMiddleware",
+    # Takes every cookie off a request under /embed/, so nothing after it
+    # reads, refreshes, or deletes one there (#96, ADR 0140). Right before
+    # SessionMiddleware, the first that reads a cookie.
+    "apps.embed.middleware.EmbedCookiesMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -1812,6 +1818,11 @@ API_WEBHOOK_URL_CHECK_THROTTLE_PER_MINUTE = _rate(
 API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY = _rate(
     "API_WEBHOOK_URL_CHECK_THROTTLE_PER_DAY", 50
 )
+# Requests per client IP to the public rating card (#96, ADR 0140), its own
+# throttle: one page of a club or tournament site can hold many cards, and
+# each is a request from the visitor's browser.
+EMBED_CARD_THROTTLE_PER_MINUTE = _rate("EMBED_CARD_THROTTLE_PER_MINUTE", 300)
+EMBED_CARD_THROTTLE_PER_DAY = _rate("EMBED_CARD_THROTTLE_PER_DAY", 20_000)
 # Player rankings (#259, ADR 0074): requests per Account to the ranking
 # operation, its own throttle in place of the Account throttle; the
 # largest page; how deep any ranking goes (offset plus limit); and the
@@ -2645,13 +2656,15 @@ CSRF_COOKIE_SAMESITE = "Lax"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
-# No page may be framed. The embed (#96) adds its own exception.
+# No page may be framed, except the public rating card (#96, ADR 0140), whose
+# view drops this header and sets its own policy (apps/embed/views.py).
 X_FRAME_OPTIONS = "DENY"
 
 # Content Security Policy with django-csp 4 (ADR 0040). Same-origin
 # scripts, styles, fonts, and requests only; images may also be data:
 # URLs (the API docs use them). No inline script or style, no eval, no
-# other host, no plugins, and no framing.
+# other host, no plugins, and no framing. The public rating card replaces
+# it with its own, stricter but for framing (apps/embed/views.py).
 _CSP_POLICY = {
     "DIRECTIVES": {
         "default-src": [SELF],
