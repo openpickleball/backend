@@ -45,7 +45,7 @@ Signup creates an Account (allauth's headless API, ADR 0014), but the Player com
 - A session refused once stays flagged even after a login to an existing Account in it, until the session ends.
 - An age held for a taken address can never be taken. It stays in the session until the session ends.
 - `SignupView` skips allauth's own decorated `handle` to count each signup once against the rate limit. Logic a future allauth version adds to that method would be skipped too. Check this when upgrading allauth.
-- ADR 0009 gave the removal of an under-13 player's personal data to #114. It moves to #190, which builds on Account deletion (#116). Organizer CSV uploads carry the organizer's 13-and-older confirmation (#70, #71).
+- ADR 0009 gave the removal of an under-13 player's personal data to #114. It moves to #190, which builds on Account deletion (#116). Organizer CSV uploads carry the organizer's 13-and-older confirmation (#70, #71; dropped since by #565, ADR 0009 as amended).
 
 ## Alternatives considered
 
