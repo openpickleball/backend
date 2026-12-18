@@ -239,8 +239,9 @@ def _password_min_length(name: str, default: int) -> int:
 
 # The local default admin path. Production must use another (#101).
 _LOCAL_ADMIN_URL = "admin/"
-# First path segments other routes own.
-_RESERVED_ADMIN_SEGMENTS = frozenset({"api", "_allauth", "oauth", "static"})
+# First path segments other routes own. Under embed/ every cookie is
+# stripped (ADR 0140), so nobody could sign in there.
+_RESERVED_ADMIN_SEGMENTS = frozenset({"api", "_allauth", "embed", "oauth", "static"})
 _ADMIN_URL_SHAPE = re.compile(r"(?:[A-Za-z0-9_-]+/)+")
 
 
@@ -272,8 +273,8 @@ def _admin_url(name: str, *, debug: bool) -> str:
         raise ImproperlyConfigured(
             f"Set {name} to path segments of letters, digits, hyphens, and "
             "underscores, each ending in /, with no leading slash, at most "
-            "100 characters, not starting with api/, _allauth/, oauth/, or "
-            "static/ (see .env.example)."
+            "100 characters, not starting with api/, _allauth/, embed/, "
+            "oauth/, or static/ (see .env.example)."
         )
     if not debug and value.lower() == _LOCAL_ADMIN_URL:
         raise ImproperlyConfigured(
