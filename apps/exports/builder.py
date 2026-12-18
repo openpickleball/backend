@@ -623,7 +623,6 @@ def _verification_requests(account: "_User") -> list[ExportVerificationRequestOu
             ),
             note=row.note,
             attests_honest_results=row.attests_honest_results,
-            attests_no_players_under_13=row.attests_no_players_under_13,
             attests_void_and_unverify=row.attests_void_and_unverify,
             status=(
                 VerificationRequestStatus.OPEN

@@ -252,17 +252,13 @@ def evidence_problem(
     """What ``request`` lacks for ``evidence_level``, as fixed text, or
     None when it meets it.
 
-    Basic: at least one event link, all three attestations, and a current
+    Basic: at least one event link, both attestations, and a current
     grant from a Club the request names. Strong: basic, plus a passed
     domain check (#373, ``apps.clubs.verification_checks``).
     """
     if not request.event_links:
         return NO_LISTING_MESSAGE
-    if not (
-        request.attests_honest_results
-        and request.attests_no_players_under_13
-        and request.attests_void_and_unverify
-    ):
+    if not (request.attests_honest_results and request.attests_void_and_unverify):
         return NO_ATTESTATIONS_MESSAGE
     if not granted_club_codes(request):
         return NO_GRANT_MESSAGE

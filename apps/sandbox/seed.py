@@ -264,7 +264,6 @@ def _organizer(owner: "_User", moderator: "_User") -> Organizer:
         submission_method=SubmissionMethod.OWN_INTEGRATION,
         note="The made-up league of the local partner sandbox.",
         attests_honest_results=True,
-        attests_no_players_under_13=True,
         attests_void_and_unverify=True,
         club_codes=[club.public_code],
     )

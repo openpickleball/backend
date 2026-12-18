@@ -212,7 +212,6 @@ class VerificationRequestForm:
     matches_per_month: int
     submission_method: str
     attests_honest_results: bool
-    attests_no_players_under_13: bool
     attests_void_and_unverify: bool
     website: str = ""
     platform_name: str = ""
@@ -703,9 +702,7 @@ def _check_form(form: VerificationRequestForm) -> None:
     ):
         raise InvalidRequestForm(FORM_LINKS_MESSAGE)
     if not (
-        form.attests_honest_results is True
-        and form.attests_no_players_under_13 is True
-        and form.attests_void_and_unverify is True
+        form.attests_honest_results is True and form.attests_void_and_unverify is True
     ):
         raise InvalidRequestForm(FORM_ATTESTATIONS_MESSAGE)
     counts_ok = all(
@@ -792,7 +789,6 @@ def request_verification(
             platform_name=form.platform_name,
             note=form.note,
             attests_honest_results=True,
-            attests_no_players_under_13=True,
             attests_void_and_unverify=True,
             club_codes=list(form.club_codes),
             domain_token=new_domain_token(),

@@ -671,7 +671,7 @@ def request_organizer_verification(
     (`get_organizer_verification_request`), and to the submitting admin
     in their own data export; nothing of it is repeated in this answer.
     It needs at least one public event listing
-    and all three attestations. A named Club that does not exist gets 422
+    and both attestations. A named Club that does not exist gets 422
     on ``clubs``. A moderator decides; nothing is verified automatically.
     To be verified, the Organizer needs a grant from at least one Club it
     names. 409 when the Organizer is already verified or already has an
@@ -698,7 +698,6 @@ def request_organizer_verification(
         club_codes=tuple(payload.clubs),
         note=payload.note,
         attests_honest_results=payload.attests_honest_results,
-        attests_no_players_under_13=payload.attests_no_players_under_13,
         attests_void_and_unverify=payload.attests_void_and_unverify,
     )
     try:
@@ -805,7 +804,6 @@ def _form_out(
         clubs=[code for code in stored if code in existing],
         note=verification.note,
         attests_honest_results=verification.attests_honest_results,
-        attests_no_players_under_13=verification.attests_no_players_under_13,
         attests_void_and_unverify=verification.attests_void_and_unverify,
     )
 
@@ -968,7 +966,6 @@ def update_organizer_verification_request(
         club_codes=tuple(payload.clubs),
         note=payload.note,
         attests_honest_results=payload.attests_honest_results,
-        attests_no_players_under_13=payload.attests_no_players_under_13,
         attests_void_and_unverify=payload.attests_void_and_unverify,
     )
     try:

@@ -12,7 +12,7 @@ Validation messages are fixed text and never repeat the submitted value.
 import unicodedata
 from collections.abc import Callable
 from datetime import UTC, date, datetime
-from typing import Final
+from typing import Any, Final
 
 from ninja import Field, Schema
 from pydantic import ConfigDict, StrictBool, ValidationInfo, field_validator
@@ -357,8 +357,10 @@ class OrganizerVerificationRequestIn(Schema):
       Organizer is evidence for verification.
     - ``note``: optional, at most 1000 characters, line breaks and tabs
       allowed.
-    - ``attests_honest_results``, ``attests_no_players_under_13``,
-      ``attests_void_and_unverify``: each must be ``true``.
+    - ``attests_honest_results``, ``attests_void_and_unverify``: each must
+      be ``true``.
+    - ``attests_no_players_under_13``: deprecated and ignored (#674).
+      Leave it out.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -372,8 +374,15 @@ class OrganizerVerificationRequestIn(Schema):
     clubs: list[str] = Field(default_factory=list)
     note: str = ""
     attests_honest_results: bool
-    attests_no_players_under_13: bool
     attests_void_and_unverify: bool
+    # No longer asked (#674). Declared only so that an app that still sends
+    # it is not refused by extra="forbid". Any value is accepted, and nothing
+    # may read it.
+    attests_no_players_under_13: Any = Field(
+        default=None,
+        deprecated=True,
+        description="Deprecated and ignored, whatever its value. Leave it out.",
+    )
 
     @field_validator("website", mode="before")
     @classmethod
@@ -463,7 +472,6 @@ class OrganizerVerificationRequestIn(Schema):
 
     @field_validator(
         "attests_honest_results",
-        "attests_no_players_under_13",
         "attests_void_and_unverify",
         mode="before",
     )
@@ -514,7 +522,6 @@ class OrganizerVerificationFormOut(Schema):
     clubs: list[str]
     note: str
     attests_honest_results: bool
-    attests_no_players_under_13: bool
     attests_void_and_unverify: bool
 
 

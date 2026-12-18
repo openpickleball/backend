@@ -508,7 +508,7 @@
             "type": "array"
           },
           "format_version": {
-            "const": "4",
+            "const": "5",
             "title": "Format Version",
             "type": "string"
           },
@@ -2924,10 +2924,6 @@
             "title": "Attests Honest Results",
             "type": "boolean"
           },
-          "attests_no_players_under_13": {
-            "title": "Attests No Players Under 13",
-            "type": "boolean"
-          },
           "attests_void_and_unverify": {
             "title": "Attests Void And Unverify",
             "type": "boolean"
@@ -3028,7 +3024,6 @@
           "clubs",
           "note",
           "attests_honest_results",
-          "attests_no_players_under_13",
           "attests_void_and_unverify",
           "status",
           "created_at",
@@ -5443,10 +5438,6 @@
             "title": "Attests Honest Results",
             "type": "boolean"
           },
-          "attests_no_players_under_13": {
-            "title": "Attests No Players Under 13",
-            "type": "boolean"
-          },
           "attests_void_and_unverify": {
             "title": "Attests Void And Unverify",
             "type": "boolean"
@@ -5520,7 +5511,6 @@
           "clubs",
           "note",
           "attests_honest_results",
-          "attests_no_players_under_13",
           "attests_void_and_unverify"
         ],
         "title": "OrganizerVerificationFormOut",
@@ -5554,15 +5544,16 @@
       },
       "OrganizerVerificationRequestIn": {
         "additionalProperties": false,
-        "description": "A request that moderators verify the Organizer (#372, ADR 0064).\nModerators see it, the Organizer's admins read the open request's\nform back (#470), and the submitting admin gets it in their own data\nexport; no one else does. It never asks for a phone number, a street\naddress, an ID document, or payment.\n\n- ``website``: optional, an ``https`` link to the Organizer's public\n  website or social page (empty means none).\n- ``event_links``: 1 to 5 ``https`` links to public event listings,\n  past or upcoming. A link has an ASCII host (give an\n  internationalized one in its punycode form, ``xn--``), no user name\n  or password, and no whitespace or control, format, or separator\n  character anywhere.\n- ``events_per_month``, ``matches_per_month``: expected numbers, 0 to\n  1000 and 0 to 100000.\n- ``submission_method``: ``csv``, ``platform``, or\n  ``own_integration``; ``platform_name`` (1 to 100 characters) only\n  with ``platform``.\n- ``clubs``: a list of up to 20 OPEN Codes of the Clubs it runs events for,\n  each named once and existing. A named Club's grant to the\n  Organizer is evidence for verification.\n- ``note``: optional, at most 1000 characters, line breaks and tabs\n  allowed.\n- ``attests_honest_results``, ``attests_no_players_under_13``,\n  ``attests_void_and_unverify``: each must be ``true``.",
+        "description": "A request that moderators verify the Organizer (#372, ADR 0064).\nModerators see it, the Organizer's admins read the open request's\nform back (#470), and the submitting admin gets it in their own data\nexport; no one else does. It never asks for a phone number, a street\naddress, an ID document, or payment.\n\n- ``website``: optional, an ``https`` link to the Organizer's public\n  website or social page (empty means none).\n- ``event_links``: 1 to 5 ``https`` links to public event listings,\n  past or upcoming. A link has an ASCII host (give an\n  internationalized one in its punycode form, ``xn--``), no user name\n  or password, and no whitespace or control, format, or separator\n  character anywhere.\n- ``events_per_month``, ``matches_per_month``: expected numbers, 0 to\n  1000 and 0 to 100000.\n- ``submission_method``: ``csv``, ``platform``, or\n  ``own_integration``; ``platform_name`` (1 to 100 characters) only\n  with ``platform``.\n- ``clubs``: a list of up to 20 OPEN Codes of the Clubs it runs events for,\n  each named once and existing. A named Club's grant to the\n  Organizer is evidence for verification.\n- ``note``: optional, at most 1000 characters, line breaks and tabs\n  allowed.\n- ``attests_honest_results``, ``attests_void_and_unverify``: each must\n  be ``true``.\n- ``attests_no_players_under_13``: deprecated and ignored (#674).\n  Leave it out.",
         "properties": {
           "attests_honest_results": {
             "title": "Attests Honest Results",
             "type": "boolean"
           },
           "attests_no_players_under_13": {
-            "title": "Attests No Players Under 13",
-            "type": "boolean"
+            "deprecated": true,
+            "description": "Deprecated and ignored, whatever its value. Leave it out.",
+            "title": "Attests No Players Under 13"
           },
           "attests_void_and_unverify": {
             "title": "Attests Void And Unverify",
@@ -5621,7 +5612,6 @@
           "matches_per_month",
           "submission_method",
           "attests_honest_results",
-          "attests_no_players_under_13",
           "attests_void_and_unverify"
         ],
         "title": "OrganizerVerificationRequestIn",
@@ -20155,7 +20145,7 @@
         ]
       },
       "post": {
-        "description": "Ask OPEN moderators to verify the Organizer. For an admin member\nwith MFA.\n\nThe structured form (#372) is shown to moderators, to the\nOrganizer's admins while the request is open\n(`get_organizer_verification_request`), and to the submitting admin\nin their own data export; nothing of it is repeated in this answer.\nIt needs at least one public event listing\nand all three attestations. A named Club that does not exist gets 422\non ``clubs``. A moderator decides; nothing is verified automatically.\nTo be verified, the Organizer needs a grant from at least one Club it\nnames. 409 when the Organizer is already verified or already has an\nopen request.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Ask OPEN moderators to verify the Organizer. For an admin member\nwith MFA.\n\nThe structured form (#372) is shown to moderators, to the\nOrganizer's admins while the request is open\n(`get_organizer_verification_request`), and to the submitting admin\nin their own data export; nothing of it is repeated in this answer.\nIt needs at least one public event listing\nand both attestations. A named Club that does not exist gets 422\non ``clubs``. A moderator decides; nothing is verified automatically.\nTo be verified, the Organizer needs a grant from at least one Club it\nnames. 409 when the Organizer is already verified or already has an\nopen request.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "request_organizer_verification",
         "parameters": [
           {

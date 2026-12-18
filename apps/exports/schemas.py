@@ -32,7 +32,7 @@ from apps.players.models import PictureReportReason
 from apps.players.schemas import MyPlayerOut
 from apps.ratings.schemas import RatingHistoryItemOut, RatingOut
 
-FORMAT_VERSION: Final = "4"
+FORMAT_VERSION: Final = "5"
 EXPORT_FILENAME: Final = "open-data-export.json"
 
 
@@ -242,7 +242,6 @@ class ExportVerificationRequestOut(Schema):
     clubs: list[str] = Field(description="The named Clubs' OPEN Codes.")
     note: str
     attests_honest_results: bool
-    attests_no_players_under_13: bool
     attests_void_and_unverify: bool
     status: VerificationRequestStatus
     created_at: datetime
@@ -468,7 +467,7 @@ class DataExportOut(Schema):
     its reliability and ``demonstration: true``.
     """
 
-    format_version: Literal["4"]
+    format_version: Literal["5"]
     generated_at: datetime
     account: ExportAccountOut
     email_addresses: list[ExportEmailAddressOut]
