@@ -106,10 +106,10 @@ To roll back, run Deploy by hand from the earlier tag. It runs that tag's own wo
 A rollback to a release before #674 (ADR 0064) breaks Organizer verification requests until a release with #674 runs again. The old release still expects a column that migration `clubs.0017` dropped, so every query that loads or adds a request fails:
 
 - An Organizer's admins cannot send, read, check, or update a request. Moderators cannot open one, ask a question about it, or verify the Organizer.
-- The data export of an Account that submitted a request fails. The player asks for it again after rolling forward.
-- The daily close of unanswered requests fails for each one due, and closes it on its first run after rolling forward.
+- The data export of an Account that submitted a request fails to build. OPEN tries it again about hourly, so it is built after rolling forward, unless 24 hours have passed since the player asked. Then the player asks again.
+- The daily close of unanswered requests fails for each one due, and tries again on its next daily run.
 
-Roll forward to recover. Reversing the migration also ends the errors, but it sets the dropped attestation to false on every request, so the old release refuses to verify an Organizer on any request sent before the reversal.
+Roll forward to recover, rather than reverse the migration. A reversal sets the dropped attestation to false on every request, so the old release refuses to verify an Organizer on any request sent before it.
 
 A rollback to a release before #86 (ADR 0136) has more effects, until a release with #86 runs again:
 
