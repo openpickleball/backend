@@ -45,8 +45,17 @@ def test_read_only_holds_ratings_read_and_webhooks_manage() -> None:
     }
 
 
-def test_submitter_holds_every_scope() -> None:
-    assert SCOPE_SETS[ScopeSet.SUBMITTER] == frozenset(Scope)
+def test_submitter_holds_exactly_the_scopes_it_names() -> None:
+    """Literal names: a new scope joins submitter only by changing this
+    list, which is a decision about every approved submitter (#678)."""
+    assert SCOPE_SETS[ScopeSet.SUBMITTER] == {
+        "matches:read",
+        "matches:write",
+        "ratings:read",
+        "profile:read",
+        "eligibility:read",
+        "webhooks:manage",
+    }
 
 
 def test_every_named_scope_set_is_mapped() -> None:

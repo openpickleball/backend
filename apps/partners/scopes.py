@@ -11,8 +11,10 @@ An application holds the scopes of its Scope Set
 otherwise (``scopes_for``). A client credentials token never holds a
 scope outside that set, and ``PartnerAuth`` checks the set again on every
 request, so a narrowed set takes effect at once (a player's token is
-held to the linking scopes instead, below). A later set (a player's
-read scope, #250) is one more entry in ``SCOPE_SETS``.
+held to the linking scopes instead, below). Every set names its scopes
+one by one, so a scope added to ``Scope`` reaches no approved application
+until a set names it (#678). A later set (a player's read scope, #250) is
+one more entry in ``SCOPE_SETS``.
 
 Log in with OPEN (#75) issues tokens for a player through the
 authorization code grant. Such a token holds only ``LINKING_SCOPES``, and
@@ -106,7 +108,18 @@ class ScopeSet(TextChoices):
 SCOPE_SETS: Mapping[ScopeSet, frozenset[Scope]] = MappingProxyType(
     {
         ScopeSet.READ_ONLY: frozenset({Scope.RATINGS_READ, Scope.WEBHOOKS_MANAGE}),
-        ScopeSet.SUBMITTER: frozenset(Scope),
+        # Named one by one, never ``frozenset(Scope)``: a new scope must not
+        # reach every approved submitter application without a review (#678).
+        ScopeSet.SUBMITTER: frozenset(
+            {
+                Scope.MATCHES_READ,
+                Scope.MATCHES_WRITE,
+                Scope.RATINGS_READ,
+                Scope.PROFILE_READ,
+                Scope.ELIGIBILITY_READ,
+                Scope.WEBHOOKS_MANAGE,
+            }
+        ),
     }
 )
 

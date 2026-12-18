@@ -18,7 +18,7 @@ link services by the Organizer's admin, and matches go through
 paths real data takes. Five steps are test setup, not real paths, done
 with ``update_fields`` exactly as the test helpers do: the Organizer's
 trial ends at once (``end_trial_for_test``), the application is approved
-with every scope and no moderator review, as ADR 0114 decides for the
+as submitter with no moderator review, as ADR 0114 decides for the
 sandbox, it is approved for direct submission the same way, so a partner
 can try a match with no Event (#561, ADR 0128), which stays pending
 because the application stays in its trial (#557), it is approved for
@@ -279,7 +279,7 @@ def _organizer(owner: "_User", moderator: "_User") -> Organizer:
 def _application(
     owner: "_User", organizer: Organizer, moderator: "_User"
 ) -> PartnerApplication:
-    """The sandbox application, approved with every scope, for direct
+    """The sandbox application, approved as submitter, for direct
     submission (#561), and for Log in with OPEN (#597), still marked
     ``is_sandbox`` (test setup: no moderator review, ADR 0114)."""
     application = PartnerApplication(
