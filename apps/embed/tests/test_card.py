@@ -5,12 +5,15 @@ each rating with its reliability level, its provisional status, and the
 demonstration label, in every theme and size. Made-up data only.
 """
 
+import re
 from datetime import UTC, date, datetime
 from html.parser import HTMLParser
+from pathlib import Path
 
 import pytest
 from django.test import Client
 
+import apps.embed
 from apps.embed.tests.cards import (
     SIZES,
     THEMES,
@@ -194,20 +197,51 @@ def test_reliability_is_the_level_in_words_and_a_ring_with_no_number(
     assert parts == ["filled"] * filled + ["open"] * (3 - filled)
 
 
-def test_doubles_always_has_a_tile_and_singles_only_when_rated() -> None:
-    unrated = turn_card_on(PlayerFactory.create())
-    for size in SIZES:
-        page = _page(unrated, f"?size={size}")
-        # No number, so nothing to label, date, or explain.
-        assert page.text == (
-            f"OPEN {unrated.public_code} Ratings Doubles No Doubles rating yet "
-            "See this player on OPEN (opens in a new tab)"
-        )
+@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("size", SIZES)
+@pytest.mark.parametrize(
+    ("rated", "tiles"),
+    [
+        (("singles", "doubles"), ["Doubles 3.51", "Singles 3.51"]),
+        (("doubles",), ["Doubles 3.51"]),
+        (("singles",), ["Doubles No Doubles rating yet", "Singles 3.51"]),
+        ((), ["Doubles No Doubles rating yet"]),
+    ],
+    ids=["both", "doubles_only", "singles_only", "neither"],
+)
+def test_doubles_always_has_a_tile_and_singles_only_when_rated(
+    rated: tuple[str, ...], tiles: list[str], size: str, theme: str
+) -> None:
+    player = turn_card_on(PlayerFactory.create())
+    for rating_format in rated:
+        add_rating(player, rating_format)
+    query = f"?size={size}&theme={theme}"
 
-    singles = turn_card_on(PlayerFactory.create())
-    add_rating(singles, RatingFormat.SINGLES)
-    text = _page(singles).text
-    assert "Doubles No Doubles rating yet Singles 3.51 Demonstration rating" in text
+    page = _page(player, query)
+
+    assert len(page.named("li")) == len(page.named("h2")) == len(tiles)
+    positions = [page.text.index(tile) for tile in tiles]
+    assert positions == sorted(positions)
+    if "singles" not in rated:
+        # Left out completely, hidden text and attributes included.
+        assert "singles" not in _html(player, query).lower()
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_card_with_no_rating_labels_dates_and_explains_nothing(size: str) -> None:
+    player = turn_card_on(PlayerFactory.create())
+
+    assert _page(player, f"?size={size}").text == (
+        f"OPEN {player.public_code} Ratings Doubles No Doubles rating yet "
+        "See this player on OPEN (opens in a new tab)"
+    )
+
+
+def test_one_tile_takes_the_whole_row() -> None:
+    # Two columns would leave an empty half beside it.
+    css = (Path(apps.embed.__file__).parent / "static/embed/card.css").read_text()
+
+    assert re.search(r"li:only-child \{\s*grid-column: 1 / -1;\s*\}", css)
 
 
 @pytest.mark.parametrize(
