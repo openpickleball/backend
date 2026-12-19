@@ -16,6 +16,7 @@ Organizer made here stays unverified until a moderator verifies it.
 - ``rename_organizer``, ``invite_member``, ``list_members``,
   ``change_member_role``, ``remove_member``, ``request_verification``,
   ``update_verification_request`` (to answer a Moderator Question, #394),
+  ``withdraw_verification_request`` (to close the open request, #687),
   ``open_verification_request`` (to read the open request's form, domain
   token, and check states, #373, #470), ``list_club_grants`` (the Clubs that granted it,
   #230), and ``set_listing`` (the public listing on openpb.org, #539).
@@ -61,9 +62,10 @@ membership rows, as Account deletion takes the Account, then the Organizers, the
 their rows (ADR 0048), and ``verify_organizer`` takes the Organizer
 before its requests. ``update_verification_request`` (#394) takes the
 same order as ``request_verification``, then the open request row, then
-its open question row, each ``FOR UPDATE``. A Re-review row is inserted
-only under the Organizer lock (``accept_invite``,
-``change_member_role``). Two concurrent demotions both wait on the
+its open question row, each ``FOR UPDATE``. ``withdraw_verification_request``
+(#687) takes the Account, the Organizer, then the open request row. A
+Re-review row is inserted only under the Organizer lock
+(``accept_invite``, ``change_member_role``). Two concurrent demotions both wait on the
 Organizer lock, so the last admin count cannot pass twice.
 """
 
@@ -119,6 +121,8 @@ from apps.clubs.verification_requests import (
     NOTE_ALLOWED,
     NOTE_MAX_LENGTH,
     PLATFORM_NAME_MAX_LENGTH,
+    RULE_WITHDRAWN,
+    close_locked_request,
     free_text_ok,
     https_link,
     new_domain_token,
@@ -159,6 +163,8 @@ FORM_LINKS_MESSAGE: Final = "Give 1 to 5 https event listing links."
 FORM_ATTESTATIONS_MESSAGE: Final = "Give every attestation."
 FORM_INVALID_MESSAGE: Final = "The verification request form is not valid."
 UNKNOWN_CLUB_MESSAGE: Final = "Choose an existing club."
+# The reason a withdrawal's Audit Event holds (#687).
+WITHDRAWN_REASON: Final = "An admin of the organizer withdrew the request."
 # The public listing (#539, ADR 0124).
 LISTING_UNVERIFIED_MESSAGE: Final = (
     "Only a verified organizer can be listed on openpb.org."
@@ -951,6 +957,34 @@ def update_verification_request(
         )
         transaction.on_commit(partial(queue_checks, request.pk))
     return request
+
+
+def withdraw_verification_request(organizer_id: int, *, actor: "_User") -> None:
+    """Withdraw the Organizer's open verification request (#687, ADR 0064
+    as amended): close it and keep the row.
+
+    For any admin member, not only the one who sent it
+    (``_admin_organizer``). ``NotFound`` for anyone else and when no
+    request is open, recording nothing. A verify closes the open request
+    in its own transaction, so a verified Organizer has none. Records one
+    ``organizer_verification_request.close`` with rule ``withdrawn`` and a
+    fixed reason. An open Moderator Question stays as it is, as with every
+    other close. Changes nothing about verification.
+    """
+    with transaction.atomic():
+        organizer = _admin_organizer(organizer_id, actor)
+        # Read again after any wait for the row, so a moderator's close
+        # that committed first leaves none.
+        locked = (
+            OrganizerVerificationRequest.objects.select_for_update()
+            .filter(organizer_id=organizer.pk, closed_at__isnull=True)
+            .first()
+        )
+        if locked is None:
+            raise NotFound
+        close_locked_request(
+            locked, actor=actor, reason=WITHDRAWN_REASON, rule=RULE_WITHDRAWN
+        )
 
 
 def open_verification_request(

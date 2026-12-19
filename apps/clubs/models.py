@@ -989,8 +989,10 @@ class OrganizerVerificationRequest(_LinkMessagesModel):
 
     Create it only through ``apps.clubs.self_service.request_verification``
     and close it only through ``apps.clubs.verification_requests``: a
-    verify closes it, a moderator closes it with a reason, or the daily
-    task closes it when a Moderator Question went unanswered (#394,
+    verify closes it, a moderator closes it with a reason, an admin member
+    withdraws it (#687,
+    ``apps.clubs.self_service.withdraw_verification_request``), or the
+    daily task closes it when a Moderator Question went unanswered (#394,
     ``apps.clubs.verification_questions``). An admin member changes the
     form only to answer a Moderator Question
     (``apps.clubs.self_service.update_verification_request``). A request
