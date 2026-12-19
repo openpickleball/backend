@@ -321,7 +321,9 @@ def _assert_fails_unprinted(
     """The command fails naming only the error's class, and keeps nothing."""
     with pytest.raises(CommandError) as caught:
         _run(recipient, approver, directory / "dataset.json")
-    assert str(caught.value) == f"The export failed ({name}). Nothing was written."
+    assert str(caught.value) == (
+        f"The export failed ({name}). Check that no file is left at the output path."
+    )
     assert list(directory.iterdir()) == []
     assert _events() == []
 

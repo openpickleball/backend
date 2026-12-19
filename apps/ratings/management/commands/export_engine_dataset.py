@@ -59,9 +59,10 @@ class Command(BaseCommand):
         except EngineDatasetRefused as exc:
             raise CommandError(str(exc)) from None
         except Exception as exc:
-            # Never the error's text, which can quote values.
+            # Never the error's text, which can quote values or the path.
             raise CommandError(
-                f"The export failed ({type(exc).__name__}). Nothing was written."
+                f"The export failed ({type(exc).__name__}). "
+                "Check that no file is left at the output path."
             ) from None
         self.stdout.write(f"Matches exported: {counts.matches}")
         self.stdout.write(
