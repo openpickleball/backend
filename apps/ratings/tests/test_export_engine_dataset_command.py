@@ -133,7 +133,7 @@ def test_the_audit_event_names_the_approver_the_recipient_and_the_deadline(
     assert event.target == recipient
     assert event.before is None
     assert event.after == {
-        "export_id": json.loads(output.read_text())["export_id"],
+        "export": json.loads(output.read_text())["export_id"],
         "matches": 2,
         "delete_by": "2027-03-19",
     }
