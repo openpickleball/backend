@@ -6,9 +6,9 @@ No step costs money. No step creates a token or a secret: if a page offers one, 
 
 ## Part 1: after ADR 0142 is approved
 
-### 1. Settle the backend's version scheme
+### 1. Correct the backend's version scheme in the contributing guide
 
-A decision, not an account. The [contributing guide](https://github.com/openpickleball/.github/blob/main/CONTRIBUTING.md#releases-and-versioning) says calendar versions, and the releases are `v0.1.x`. Keep one and correct the other, and add a row for `clients` to the same table. Moving from `0.x` to calendar versions later still works. Moving back does not: once a client is published as `2026.12.0`, a lower number looks older to both registries.
+Decided in ADR 0142: the backend keeps `vX.Y.Z`. The [contributing guide](https://github.com/openpickleball/.github/blob/main/CONTRIBUTING.md#releases-and-versioning) still says calendar versions. Correct it, and add a row for `clients` to the same table. Do this before the first client release: once a client is published as `2026.12.0`, a lower number looks older to both registries.
 
 ### 2. Create the GitHub repository
 
