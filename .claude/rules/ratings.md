@@ -83,3 +83,14 @@ ADR 0058 records these decisions.
 - `--dry-run` replays and compares with the stored ratings (`_planned_changes()`, which must decide changed or unchanged exactly as `apply_rating()` does, and list the same changes in the same order as `_apply_replay()`; a test compares them), takes no lock, and writes nothing, not even a snapshot row. It is a preview, not one consistent read.
 - Only a dry run takes `--format`, an `--as-of` before the latest counted `played_on` or after `replay_as_of()`, or a `--spec-version` other than `OPEN_RATING_SPEC_VERSION`. A write refuses them (`RecomputeRefused`, fixed text) before writing.
 - The output and the log hold counts and dates only (at verbosity 2, counts per rating format), never a player: a player's code next to a category format would reveal their gender division. An error is logged by class only, and the command prints only its class.
+
+### Engine Dataset
+
+ADR 0144 (#485) records these decisions. A mistake here discloses players' match histories and can't be undone.
+
+- `manage.py export_engine_dataset` calls `export_engine_dataset()` in `apps/ratings/engine_dataset.py`. The Privacy Policy section "Improving the rating engine" says what a copy holds and who is in it. Never add a field, or a player the policy leaves out, before a published policy version says so. A new field also raises `MIN_PRIVACY_VERSION` to that version.
+- The file is built from the named fields of `DatasetMatch`, never from a model's fields. `format` is `singles` or `doubles`, never `rating_format`, which shows gender divisions.
+- Keep the read order in `build_engine_dataset()`: matches and their Accounts, then under-13 removals, then acceptances, which every deletion removes. A removal or deletion that commits after the Accounts are read and before the last read then takes that player's matches out. The removals are read after the Accounts, so a child a moderator removed is always seen as removed, also when read as deleted.
+- A deleted player is one whose Account is inactive with a deletion's placeholder email (`is_deleted_email`), never read from the display name. An opt-out, once it exists, is checked beside the under-13 removals.
+- Random values come from `secrets` only. Never store, print, or log the date offset, or which player has which code.
+- Never run it against production data except by `docs/runbooks/engine-dataset.md`, and never commit, upload, or paste a file it made.

@@ -6,7 +6,7 @@ To set up the project and run the tests, follow [Setup and tests](README.md#setu
 
 ## Two rules that are never negotiable
 
-**No real player data, anywhere.** Do not put real player names, contact details, ratings, or match histories in code, fixtures, seed data, migrations, logs, issues, pull requests, or screenshots. Use made-up or properly de-identified data.
+**No real player data, anywhere.** Do not put real player names, contact details, ratings, or match histories in code, fixtures, seed data, migrations, logs, issues, pull requests, or screenshots. Use made-up data. A de-identified copy of real matches is still personal data, so it does not belong there either.
 
 **OPEN stays free.** The [mission charter](https://github.com/openpickleball/.github/blob/main/CHARTER.md) rules out subscriptions, paid tiers, advertisements, and premium features. Do not add payment flows or anything that puts part of OPEN behind a payment. Players can always export their data.
 

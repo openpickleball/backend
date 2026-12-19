@@ -297,6 +297,10 @@ A rating change applied when a Match arrives, between Replays. Live Updates are 
 The rating engine's whole state, saved after each Live Update that changes a Rating and after each Replay, so the next Live Update continues from it: every rated Player's state by OPEN Code, the processed match ids, and the history the engine's own rules need. One per parameter set. Engine: `RatingEngine.to_snapshot`, `RatingEngine.from_snapshot`. Backend: `ratings.EngineSnapshot` (ADR 0027).
 _Avoid_: checkpoint (a Replay's saved state may use the same row, but the term is Engine Snapshot), cache.
 
+**Engine Dataset**:
+A de-identified copy of the counted Matches, made for one approved volunteer to test and improve the rating engine or the Rating Spec. Each Player is a random code made for that copy, and every date is moved by the same secret number of days. It is still personal data, is never published, and is deleted within 90 days. Backend: `apps.ratings.engine_dataset`, written by `manage.py export_engine_dataset` (ADR 0144).
+_Avoid_: anonymous data, public dataset, data export (a player's copy of their own data).
+
 **Rating History**:
 The append-only record of every change to a Player's Rating in one Rating Format, with what caused it: a Live Update from one Match, or a Replay. A Replay that no longer produces a Rating removes it, with a `removed` row that keeps the removed values. Each other row holds the Rating's values after the change and the engine and spec versions that produced them. Backend: `ratings.RatingHistory`.
 _Avoid_: audit log (each change also records an Audit Event, a different thing).
