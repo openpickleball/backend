@@ -4,20 +4,30 @@
 any admin member, with one close event naming the rule ``withdrawn``, and
 keeps the row. ``NotFound`` for anyone else and when no request is open,
 recording nothing. It changes nothing about verification, and a new
-request can be sent afterwards. Made-up data only.
+request can be sent afterwards.
+
+``withdraw_organizer_verification_request`` (DELETE
+``.../{code}/verification-request``) needs MFA, then a recent two-factor
+step, before any lookup, and answers 204 or one 404.
+``request_organizer_verification`` is limited per Organizer per day,
+counted only for an admin whose request could be made. Made-up data
+only.
 """
 
 import json
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import timedelta
 from typing import Any
 
 import pytest
+from allauth.account.authentication import AUTHENTICATION_METHODS_SESSION_KEY
 from allauth.account.models import EmailAddress
 from django.conf import settings
 from django.contrib.auth.models import Group
+from django.core.cache import cache
 from django.db import connection
+from django.test import Client, override_settings
 from django.utils import timezone
 
 from apps.accounts.models import User
@@ -43,6 +53,7 @@ from apps.clubs.tests.factories import (
     OrganizerFactory,
     OrganizerMemberFactory,
     request_form,
+    request_form_body,
     verification_request,
     verify,
 )
@@ -55,6 +66,10 @@ from apps.clubs.verification_requests import (
 from apps.emails.models import QueuedEmail
 from apps.matches.permissions import MODERATOR_GROUP
 from apps.players.tests.factories import PlayerFactory
+from apps.public_ids.api import PublicCodePath
+from apps.public_ids.codes import CodeType
+from config.auth import MFA_REQUIRED_MESSAGE, STEP_UP_MESSAGE
+from config.throttling import FixedWindowThrottle
 
 pytestmark = pytest.mark.django_db
 
@@ -63,6 +78,26 @@ PLATFORM = "Made-up Bracket App"
 WEBSITE = "https://example.com/made-up-ladder"
 LINK = "https://example.com/made-up-ladder/events"
 QUESTION = "Made-up question: please add the made-up ladder's listing."
+BASE = "/api/v1/organizer/organizers"
+UNKNOWN = PublicCodePath(CodeType.ORGANIZER).example
+NOT_FOUND = {"code": "not_found", "message": "Not found.", "errors": []}
+THROTTLED = {"code": "throttled", "message": "Too many requests.", "errors": []}
+NO_MFA = {"code": "mfa_required", "message": MFA_REQUIRED_MESSAGE, "errors": []}
+STEP_UP = {
+    "code": "reauthentication_required",
+    "message": STEP_UP_MESSAGE,
+    "errors": [],
+}
+NOW = 1_800_000_000.0
+DAY = 24 * 60 * 60
+
+
+@pytest.fixture(autouse=True)
+def _pinned_throttles(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    cache.clear()
+    monkeypatch.setattr(FixedWindowThrottle, "timer", staticmethod(lambda: NOW))
+    yield
+    cache.clear()
 
 
 def _account(*, mfa: bool = True) -> User:
@@ -93,6 +128,31 @@ def _moderator() -> User:
 def _open_request(**fields: Any) -> OrganizerVerificationRequest:
     return verification_request(
         website=WEBSITE, event_links=[LINK], note=NOTE, platform_name=PLATFORM, **fields
+    )
+
+
+def _client(account: User, *, old_step: bool = False) -> Client:
+    client = Client()
+    client.force_login(account)
+    if old_step:
+        session = client.session
+        records = session[AUTHENTICATION_METHODS_SESSION_KEY]
+        for record in records:
+            record["at"] = record["at"] - 3600
+        session[AUTHENTICATION_METHODS_SESSION_KEY] = records
+        session.save()
+    return client
+
+
+def _delete(client: Client, code: str) -> Any:
+    return client.delete(f"{BASE}/{code}/verification-request")
+
+
+def _post(client: Client, code: str, **changes: Any) -> Any:
+    return client.post(
+        f"{BASE}/{code}/verification-request",
+        data=json.dumps(request_form_body(**changes)),
+        content_type="application/json",
     )
 
 
@@ -293,6 +353,193 @@ def test_a_check_in_flight_writes_nothing_to_a_withdrawn_request(
     assert not AuditEvent.objects.filter(
         action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CHECK
     ).exists()
+
+
+# The operation
+
+
+@pytest.mark.parametrize("question", [False, True])
+def test_an_admin_withdraws_then_requests_again(question: bool) -> None:
+    organizer = OrganizerFactory.create()
+    sender, other_admin = _admin_of(organizer), _admin_of(organizer)
+    code = organizer.public_code
+    assert _post(_client(sender), code).status_code == 201
+    request = organizer.verification_requests.get()
+    if question:
+        ask_question(request, actor=_moderator(), note=QUESTION)
+    client = _client(other_admin)
+
+    response = _delete(client, code)
+
+    assert response.status_code == 204
+    assert response.content == b""
+    request.refresh_from_db()
+    assert request.closed_at is not None
+    assert client.get(f"{BASE}/{code}/verification-request").status_code == 404
+    assert _post(client, code).status_code == 201
+    again = organizer.verification_requests.get(closed_at__isnull=True)
+    assert again.domain_token != request.domain_token
+    assert client.get(f"{BASE}/{code}/verification-request").json()["question"] is None
+
+
+def test_every_refused_withdrawal_is_one_404() -> None:
+    request = _open_request()
+    organizer = request.organizer
+    code = organizer.public_code
+    manager = _account()
+    OrganizerMemberFactory.create(organizer=organizer, account=manager)
+    held = _admin_of(organizer, hold_ends_at=timezone.now() + timedelta(hours=1))
+    nothing_open = OrganizerFactory.create()
+    admin_there = _admin_of(nothing_open)
+
+    for actor, target in (
+        (_account(), code),
+        (manager, code),
+        (held, code),
+        (admin_there, code),
+        (admin_there, nothing_open.public_code),
+        (admin_there, UNKNOWN),
+    ):
+        response = _delete(_client(actor), target)
+        assert response.status_code == 404, target
+        assert response.json() == NOT_FOUND
+
+    request.refresh_from_db()
+    assert request.closed_at is None
+    assert _closes() == []
+
+
+def test_a_second_withdrawal_is_404() -> None:
+    request = _open_request()
+    client = _client(_admin_of(request.organizer))
+    code = request.organizer.public_code
+
+    assert _delete(client, code).status_code == 204
+    again = _delete(client, code)
+
+    assert again.status_code == 404
+    assert again.json() == NOT_FOUND
+    assert len(_closes()) == 1
+
+
+def test_no_mfa_then_an_old_step_are_refused_before_any_lookup() -> None:
+    request = _open_request()
+    organizer = request.organizer
+    no_mfa = _admin_of(organizer, mfa=False)
+    admin = _admin_of(organizer)
+
+    for code in (organizer.public_code, UNKNOWN):
+        without = _delete(_client(no_mfa), code)
+        assert (without.status_code, without.json()) == (403, NO_MFA)
+        old = _delete(_client(admin, old_step=True), code)
+        assert (old.status_code, old.json()) == (403, STEP_UP)
+
+    request.refresh_from_db()
+    assert request.closed_at is None
+    assert _closes() == []
+
+
+def test_the_operations_are_documented_without_row_ids() -> None:
+    from config.api import api
+
+    schema = api.get_openapi_schema()
+    path = schema["paths"]["/api/v1/organizer/organizers/{code}/verification-request"]
+
+    assert path["delete"]["operationId"] == "withdraw_organizer_verification_request"
+    assert {int(status) for status in path["delete"]["responses"]} >= {
+        204,
+        401,
+        403,
+        404,
+        429,
+    }
+    assert [p["name"] for p in path["delete"]["parameters"]] == ["code"]
+    assert 429 in {int(status) for status in path["post"]["responses"]}
+
+
+# The daily limit on new requests
+
+
+@override_settings(API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY=2)
+def test_past_the_daily_limit_a_request_is_429_and_creates_nothing() -> None:
+    organizer = OrganizerFactory.create()
+    admin, other_admin = _admin_of(organizer), _admin_of(organizer)
+    code = organizer.public_code
+    # Shared by the Organizer's admins.
+    for client in (_client(admin), _client(other_admin)):
+        assert _post(client, code).status_code == 201
+        assert _delete(client, code).status_code == 204
+    events = AuditEvent.objects.count()
+
+    refused = _post(_client(admin), code)
+
+    assert refused.status_code == 429
+    assert refused.json() == THROTTLED
+    assert refused["Retry-After"] == str(int(DAY - NOW % DAY))
+    assert organizer.verification_requests.count() == 2
+    assert AuditEvent.objects.count() == events
+
+
+@override_settings(API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY=1)
+def test_the_daily_limit_is_per_organizer() -> None:
+    first, second = OrganizerFactory.create(), OrganizerFactory.create()
+    account = _admin_of(first)
+    OrganizerMemberFactory.create(
+        organizer=second, account=account, role=MemberRole.ADMIN
+    )
+    client = _client(account)
+
+    assert _post(client, first.public_code).status_code == 201
+    assert _post(client, second.public_code).status_code == 201
+    assert _delete(client, first.public_code).status_code == 204
+    assert _post(client, first.public_code).status_code == 429
+
+
+@override_settings(API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY=1)
+def test_refused_requests_never_spend_the_daily_limit() -> None:
+    organizer = OrganizerFactory.create()
+    admin = _admin_of(organizer)
+    code = organizer.public_code
+    manager = _account()
+    OrganizerMemberFactory.create(organizer=organizer, account=manager)
+    held = _admin_of(organizer, hold_ends_at=timezone.now() + timedelta(hours=1))
+    no_mfa = _admin_of(organizer, mfa=False)
+    no_club = {"clubs": [PublicCodePath(CodeType.CLUB).example]}
+    open_request = verification_request(organizer)
+
+    for _ in range(2):
+        for actor in (_account(), manager, held):
+            assert _post(_client(actor), code).status_code == 404
+        assert _post(_client(no_mfa), code).status_code == 403
+        assert _post(_client(admin, old_step=True), code).status_code == 403
+        assert _post(_client(admin), code, **no_club).status_code == 422
+        assert _post(_client(admin), code, event_links=[]).status_code == 422
+        assert _post(_client(admin), code).json()["code"] == "request_open"
+    assert _delete(_client(admin), code).status_code == 204
+
+    assert _post(_client(admin), code).status_code == 201
+    assert organizer.verification_requests.exclude(pk=open_request.pk).count() == 1
+
+
+@override_settings(API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY=1)
+def test_past_the_limit_every_other_refusal_stays_the_same() -> None:
+    organizer = OrganizerFactory.create()
+    admin = _admin_of(organizer)
+    code = organizer.public_code
+    assert _post(_client(admin), code).status_code == 201
+
+    still_open = _post(_client(admin), code)
+    assert (still_open.status_code, still_open.json()["code"]) == (409, "request_open")
+    assert _post(_client(_account()), code).status_code == 404
+    assert _post(_client(admin, old_step=True), code).status_code == 403
+    no_club = _post(_client(admin), code, clubs=[PublicCodePath(CodeType.CLUB).example])
+    assert no_club.status_code == 422
+    assert _delete(_client(admin), code).status_code == 204
+    assert _post(_client(admin), code).status_code == 429
+
+    verify(organizer)
+    verified = _post(_client(admin), code)
+    assert (verified.status_code, verified.json()["code"]) == (409, "already_verified")
 
 
 # Two closes at the same moment

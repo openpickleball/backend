@@ -132,6 +132,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `API_ORGANIZER_INVITE_THROTTLE_PER_DAY` | Organizer invites per Account per day (ADR 0054). Default 20. | no | no | `20` | default |
 | `API_CLUB_INVITE_THROTTLE_PER_DAY` | Club admin invites per Account per day (ADR 0055). Default 20. | no | no | `20` | default |
 | `API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR` | Evidence check runs per Organizer per hour (#373), counted after the admin check. Default 5. | no | no | `5` | default |
+| `API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY` | New verification requests per Organizer per day (#687), counted only for an admin whose request could be made. Default 5. | no | no | `5` | default |
 | `EMBED_CARD_THROTTLE_PER_MINUTE` | Requests per client IP per minute to the public rating card (#96, ADR 0140), in place of the client IP throttle. Default 300. | no | no | `300` | default |
 | `EMBED_CARD_THROTTLE_PER_DAY` | Requests per client IP per day to the public rating card. Default 20000. | no | no | `20000` | default |
 | `API_RANKING_THROTTLE_PER_MINUTE` | Player ranking requests per Account per minute (ADR 0074), in place of the Account throttle. Default 30. | no | no | `30` | default |

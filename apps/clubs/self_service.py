@@ -15,6 +15,8 @@ Organizer made here stays unverified until a moderator verifies it.
   Organizer, so the answer never says who is a member.
 - ``rename_organizer``, ``invite_member``, ``list_members``,
   ``change_member_role``, ``remove_member``, ``request_verification``,
+  ``check_can_request`` (whether a request could be made, without locks,
+  #687),
   ``update_verification_request`` (to answer a Moderator Question, #394),
   ``withdraw_verification_request`` (to close the open request, #687),
   ``open_verification_request`` (to read the open request's form, domain
@@ -752,6 +754,32 @@ def _hold_clubs(codes: tuple[str, ...]) -> list[int]:
     return ids
 
 
+def _check_requestable(organizer: Organizer) -> None:
+    """``Conflict`` when the Organizer is already verified or has an open
+    request. One rule for ``check_can_request`` and
+    ``request_verification``."""
+    if organizer.is_verified:
+        raise Conflict(ConflictCode.ALREADY_VERIFIED, ALREADY_VERIFIED_MESSAGE)
+    if OrganizerVerificationRequest.objects.filter(
+        organizer_id=organizer.pk, closed_at__isnull=True
+    ).exists():
+        raise Conflict(ConflictCode.REQUEST_OPEN, REQUEST_OPEN_MESSAGE)
+
+
+def check_can_request(organizer_id: int, *, actor: "_User") -> None:
+    """Whether ``actor`` could request verification now, read without
+    locks (#687): ``NotFound`` unless an admin member, then the
+    ``Conflict``s of ``request_verification``, which checks both again
+    under its locks. The API calls it before it counts the daily limit, so
+    a refused request spends nothing."""
+    if actor.pk is None or not _is_admin(actor.pk, organizer_id):
+        raise NotFound
+    organizer = Organizer.objects.filter(pk=organizer_id).first()
+    if organizer is None:
+        raise NotFound
+    _check_requestable(organizer)
+
+
 def request_verification(
     organizer_id: int, *, actor: "_User", form: VerificationRequestForm
 ) -> OrganizerVerificationRequest:
@@ -779,12 +807,7 @@ def request_verification(
             raise NotFound
         _hold_clubs(form.club_codes)
         organizer = _admin_organizer(organizer_id, actor)
-        if organizer.is_verified:
-            raise Conflict(ConflictCode.ALREADY_VERIFIED, ALREADY_VERIFIED_MESSAGE)
-        if OrganizerVerificationRequest.objects.filter(
-            organizer_id=organizer.pk, closed_at__isnull=True
-        ).exists():
-            raise Conflict(ConflictCode.REQUEST_OPEN, REQUEST_OPEN_MESSAGE)
+        _check_requestable(organizer)
         request = OrganizerVerificationRequest.objects.create(
             organizer=organizer,
             website=form.website,
