@@ -476,6 +476,7 @@ def test_the_underage_action_records_its_event_with_the_field_names() -> None:
             "gender_division",
             "home_club",
             "last_name",
+            "recorded_match_emails",
             "region",
         ],
     }

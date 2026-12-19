@@ -107,6 +107,8 @@ class PlayerAdmin(admin.ModelAdmin[Player]):
         "hidden_gender_division",
         "has_picture",
         "picture_upload_blocked",
+        # So support can see why a player gets no recorded match email.
+        "recorded_match_emails",
     )
     readonly_fields = fields
 

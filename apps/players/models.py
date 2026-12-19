@@ -60,6 +60,7 @@ _GENDER_DIVISION_MESSAGES = {
     "null": _GENDER_DIVISION_REQUIRED,
 }
 _WHOLE_NUMBER = "Enter a whole number."
+_ON_OR_OFF = "Choose on or off."
 _INTEGER_MESSAGES = {"invalid": _WHOLE_NUMBER}
 _BIRTH_REQUIRED = "This field is required."
 CONTROL_CHARACTER_MESSAGE = "Remove control or invalid characters."
@@ -285,6 +286,15 @@ class Player(_LinkMessagesModel, PublicCodeModel):
     # Set by a moderator's removal (ADR 0107): the player cannot upload
     # again.
     picture_upload_blocked = models.BooleanField(default=False, db_default=False)
+    # The player's own choice (issue #303, ADR 0041): whether OPEN emails
+    # them about a match a trusted submitter recorded. Not a privacy
+    # setting: it hides nothing from anyone, and no other email or any
+    # in-app notification follows it. ``db_default`` as for the picture.
+    recorded_match_emails = models.BooleanField(
+        default=True,
+        db_default=True,
+        error_messages={"invalid": _ON_OR_OFF, "null": _ON_OR_OFF},
+    )
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

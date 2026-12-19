@@ -72,6 +72,7 @@ def test_player_fields_are_exactly_the_planned_set() -> None:
         "picture_key",
         "picture_version",
         "picture_upload_blocked",
+        "recorded_match_emails",
     }
 
 
