@@ -40,4 +40,4 @@ Amended 2026-12-19 (#303). A player may turn off the recorded match email (ADR 0
 
 - **Store, then send.** A recorded match notice stores no entry for a player who turned the email off. The in-app notification and push are still made at once.
 - **Checked again at send time.** A recorded match entry also needs the setting to be on when the digest runs. One that waited when the player turned it off is dropped and counted as stale, and the Account's other notices still go out.
-- **A replaced void.** When a new match replaced a voided one, a waiting void entry was always dropped, since the new match has its own notice. It is now dropped only while a recorded match entry for the new match waits for the same Account and the setting is on.
+- **A replaced void.** When a new match with the player in it replaced a voided one, a waiting void entry was dropped, since the new match has its own notice. It is now dropped only while a recorded match entry for the new match waits for the same Account and the setting is on.
