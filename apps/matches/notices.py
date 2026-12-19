@@ -72,7 +72,11 @@ confirms it, so its players get the match confirmation request
   stores no confirmation request.
 
 Recipients are the players ``permissions.participant_player`` allows to
-dispute the match: each participant whose Account is active.
+dispute the match: each participant whose Account is active. A player who
+turned off ``Player.recorded_match_emails`` (#303) gets the in-app
+notification and no digest entry, on every path above: ``_player_notice``
+decides it, for recorded notices only. Every other notice here is stored
+whatever the setting.
 
 Void notices (#566, ADR 0126): when a member of the Event's verified
 Organizer voids a match (``workflow.void_match`` with ``as_organizer=True``,
@@ -107,8 +111,10 @@ In-app notifications (#369, ADR 0075): each recipient whose notice is
 stored also gets one notification per match it lists at once
 (``apps.notifications.services.notify``), with the kind of the notice,
 and all the notifications one callback or batch task made go to one
-``send_push`` task. A notice that failed to store makes no
-notification, and a failed notification never stops the notice.
+``send_push`` task. A recorded notice whose player turned its email off
+(#303) is not stored and still gets its notifications. A notice that
+failed to store makes no notification, and a failed notification never
+stops the notice.
 
 A failure while building or queuing notices is logged with the match's
 (or the batch's) row id and the error class only (Celery's soft time
@@ -267,7 +273,8 @@ class _Notice:
 
     ``teams`` maps a match's row id to the recipient's team in it, and is
     empty for a member of the Event's Organizer. ``ends_on`` is a hold's
-    end date, None for every other kind.
+    end date, None for every other kind. ``email`` is False when the
+    recipient turned this email off (#303): notifications only.
     """
 
     account: "_User"
@@ -275,6 +282,7 @@ class _Notice:
     matches: list[Match]
     teams: dict[int, str]
     ends_on: date | None = None
+    email: bool = True
 
 
 def _one(
@@ -301,14 +309,17 @@ def _queue_one(
     ``build`` returns None when the recipient gets no notice. A failure is
     logged by ``_failed`` and does not stop the other recipients. Once
     the notice is stored for the digest, the recipient's notifications
-    are made and their row ids added to ``made``.
+    are made and their row ids added to ``made``. A notice whose email the
+    recipient turned off (#303) is not stored, so it is not counted, and
+    makes its notifications all the same (none for an inactive Account,
+    which ``notify`` checks itself).
     """
     # The broad catch is safe: the change has committed, and one
     # recipient's notice is never worth dropping the others' over. Only
     # the class is logged, since an error's text can quote an address.
     try:
         notice = build()
-        if notice is None or not _store(notice):
+        if notice is None or (notice.email and not _store(notice)):
             return False
     except SoftTimeLimitExceeded:
         # The task's time is up: stop, rather than log every recipient
@@ -318,7 +329,7 @@ def _queue_one(
         _failed(match_pk, exc, what=what)
         return False
     _notify(notice, made, match_pk, what=what)
-    return True
+    return notice.email
 
 
 def _store(notice: _Notice) -> bool:
@@ -897,13 +908,15 @@ def _player_notice(
 ) -> _Notice | None:
     """The player's notice, listing only the matches they may confirm or
     dispute: a recorded notice, or a trial match's confirmation request
-    (#371)."""
+    (#371). Only a recorded notice follows the player's
+    ``recorded_match_emails`` (#303)."""
     if not player.account.is_active:
         return None
     mine = [match for match in matches if participant_player(player.account, match)]
     if not mine:
         return None
-    return _Notice(player.account, kind, mine, teams)
+    email = kind != NoticeKind.MATCH_RECORDED or player.recorded_match_emails
+    return _Notice(player.account, kind, mine, teams, email=email)
 
 
 def _ends_on(start: datetime, days: int) -> date:

@@ -52,6 +52,16 @@ _HOME_CLUB_VISIBILITY = (
 )
 
 
+_RECORDED_MATCH_EMAILS = (
+    "Whether OPEN emails the player about a match recorded for them that "
+    "counts without their confirmation. On for every player until they turn "
+    "it off, at any age. It covers this one email: the in-app notification "
+    "is always made, and every other email about a match is always sent. "
+    "Only true or false is accepted. No other player and no partner "
+    "application sees it."
+)
+
+
 class PlayerCreateIn(Schema):
     """A new Player for the signed-in Account.
 
@@ -274,6 +284,9 @@ class PlayerUpdateIn(Schema):
     city: str | None = None
     region: str | None = None
     home_club: str | None = Field(None, description=_HOME_CLUB_IN)
+    recorded_match_emails: StrictBool | None = Field(
+        None, description=_RECORDED_MATCH_EMAILS
+    )
     privacy: PrivacyIn | None = None
 
 
@@ -393,6 +406,7 @@ class MyPlayerOut(Schema):
     city: str
     region: str
     home_club: HomeClubOut | None
+    recorded_match_emails: bool = Field(description=_RECORDED_MATCH_EMAILS)
     privacy: PrivacyOut
     name_format_locked: bool = Field(description=_NAME_FORMAT_LOCKED)
     picture: PlayerPictureOut | None = Field(
@@ -417,6 +431,7 @@ def my_player_out(player: Player, privacy: PlayerPrivacy) -> MyPlayerOut:
         city=player.city,
         region=player.region,
         home_club=home_club_out(player),
+        recorded_match_emails=player.recorded_match_emails,
         privacy=PrivacyOut(
             **{name: getattr(privacy, name) for name in PlayerPrivacy.FIELDS}
         ),

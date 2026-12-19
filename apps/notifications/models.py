@@ -3,7 +3,8 @@
 A ``Notification`` is a kind and a pointer (a Match, or the data export
 for ``data_export_ready``), never text: the app builds the wording from
 the kind and reads the Match through the match API. It goes to exactly
-the Accounts the matching email goes to, and the sweep deletes it 90
+the Accounts the matching email goes to, and also to a player who turned
+the recorded match emails off (#303), and the sweep deletes it 90
 days after creation or beyond the newest 500 of its Account.
 
 A ``PushSubscription`` is one browser's web push subscription: its

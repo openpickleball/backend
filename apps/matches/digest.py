@@ -14,10 +14,13 @@ queue) runs ``send_notice_digests`` here:
 - Each entry is checked again against the rule that made it (the match
   is still in the state the notice is about, and the recipient is still
   one the same permission rule allows; a dispute notice goes only to the
-  team that did not open the current dispute); a stale one is dropped
-  without email, in the transaction that queues the Account's email, or
-  alone when nothing can be sent. An inactive Account's entries are all
-  dropped. These are the only drops: each run counts them by category in
+  team that did not open the current dispute; a recorded notice only
+  while the player has ``recorded_match_emails`` on, read once per Account
+  and run, and a void notice only while no recorded notice of a match that
+  replaced the voided one waits to be sent too, #303); a stale one is
+  dropped without email, in the transaction that queues the Account's
+  email, or alone when nothing can be sent. An inactive Account's entries
+  are all dropped. These are the only drops: each run counts them by category in
   ``DigestRun`` and logs them at INFO, with counts only. When checking or
   building one entry fails, the Account's other entries still go out,
   and that entry stays for the next run.
@@ -234,7 +237,7 @@ def _send_one(account_id: int) -> _Outcome:
     """Send one Account's digest, or drop or leave its entries.
 
     Only an inactive Account's entries and stale ones (the notice no
-    longer holds) are dropped, and only while their revision is the one
+    longer holds, or ``_told_otherwise``) are dropped, and only while their revision is the one
     read here. Stale entries go in the transaction that queues the email,
     or alone when nothing can be sent, so every drop that commits is
     counted. An entry that cannot be checked or built is logged by row
@@ -251,12 +254,17 @@ def _send_one(account_id: int) -> _Outcome:
     account = get_user_model().objects.filter(pk=account_id).first()
     if account is None or not account.is_active:
         return _Outcome(inactive=_drop(entries))
+    # Read once, so a change during the run cannot drop both the void notice
+    # of a replaced match and the recorded notice of the match that did.
+    recorded_on = _recorded_emails_on(account_id)
     stale: list[NoticeDigestEntry] = []
     valid: list[NoticeDigestEntry] = []
     broken: list[NoticeDigestEntry] = []
     for entry in entries:
         try:
-            holds = _still_true(entry, account)
+            holds = _still_true(entry, account) and not _told_otherwise(
+                entry, entries, recorded_on=recorded_on
+            )
         except SoftTimeLimitExceeded:
             raise
         # The broad catch is safe: nothing was written, and the entry
@@ -459,8 +467,43 @@ def _disputer_team(entry: NoticeDigestEntry) -> str | None:
     return team
 
 
+def _recorded_emails_on(account_id: int) -> bool:
+    """Whether the Account's player has the recorded match emails on (#303).
+    False for an Account with no Player, which gets no such notice."""
+    return Player.objects.filter(
+        account_id=account_id, recorded_match_emails=True
+    ).exists()
+
+
+def _told_otherwise(
+    entry: NoticeDigestEntry, entries: list[NoticeDigestEntry], *, recorded_on: bool
+) -> bool:
+    """True when the player's setting (#303) or another of the Account's
+    waiting ``entries`` makes this one unwanted.
+
+    A recorded notice is, while the player has its email off: this drops
+    the entries already waiting when they turn it off, and one stored
+    while they did. A void notice is, when a match that replaced the
+    voided one (#586) tells the player itself: the email is on, and that
+    match's recorded notice waits too. The setting alone is not enough,
+    since it may have been off when the new match was recorded. A recorded
+    notice that went out in an earlier run no longer waits, so the void is
+    told then, rather than risk telling neither.
+    """
+    if entry.kind == NoticeKind.MATCH_RECORDED:
+        return not recorded_on
+    if entry.kind == NoticeKind.MATCH_VOIDED:
+        return recorded_on and any(
+            other.kind == NoticeKind.MATCH_RECORDED
+            and other.match.corrects_id == entry.match_id
+            for other in entries
+        )
+    return False
+
+
 def _still_true(entry: NoticeDigestEntry, account: "_User") -> bool:
-    """True while the notice still holds, by the rule that made it."""
+    """True while the notice still holds, by the rule that made it. Whether
+    the player still wants it is ``_told_otherwise``'s."""
     # workflow imports notices, which this module's callers import.
     from apps.matches.workflow import _open_holds_of, awaiting_confirmation
 
@@ -509,15 +552,11 @@ def _still_true(entry: NoticeDigestEntry, account: "_User") -> bool:
                 )
             )
         case NoticeKind.MATCH_VOIDED:
-            # A match that replaced it (#586) with this player in it tells
-            # them itself, as a recorded match.
-            played = MatchParticipant.objects.filter(
-                player__account_id=entry.account_id
-            )
             return (
                 match.status == MatchStatus.VOIDED
-                and played.filter(match_id=match.pk).exists()
-                and not played.filter(match__corrects_id=match.pk).exists()
+                and MatchParticipant.objects.filter(
+                    player__account_id=entry.account_id, match_id=match.pk
+                ).exists()
             )
         case NoticeKind.MATCH_VOID_DISPUTED:
             if _void_dispute_ends_on(entry) is None:

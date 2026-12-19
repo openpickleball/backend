@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-10
 - Amends: [ADR 0016](0016-email-outbox.md) (every email is counted against a daily budget), [ADR 0041](0041-recorded-match-notices.md) (recorded match notices wait for the digest), [ADR 0075](0075-in-app-notifications-and-web-push.md) (a notification is made when the notice is stored, not when its email is queued), [ADR 0126](0126-organizer-match-management.md) (the void notice waits for the digest)
+- Amended by: issue #303, 2026-12-19 (a player who turned off recorded match emails gets no recorded match entry; see "Amendment: recorded match emails turned off")
 
 This answers issue #37.
 
@@ -32,3 +33,11 @@ Each match notice (a confirmation request, a dispute, a hold, a recorded match, 
 - Deferring every email once the budget is used, account emails included. Rejected: a player who cannot get a verification or password reset email cannot use OPEN at all, and a missed sign-in alert or security notice hides a real risk.
 - Counting sends in a database table. Rejected: Valkey's INCR is atomic across workers with no row lock, and the count only needs to live a day or two.
 - A daily digest instead of an hourly one. Rejected: a dispute or hold has a deadline, and the budget already holds the overflow to the next day.
+
+## Amendment: recorded match emails turned off
+
+Amended 2026-12-19 (#303). A player may turn off the recorded match email (ADR 0041, "Amendment: turning off the email"). This changes the first two rules below, and narrows a third that the digest already followed:
+
+- **Store, then send.** A recorded match notice stores no entry for a player who turned the email off. The in-app notification and push are still made at once.
+- **Checked again at send time.** A recorded match entry also needs the setting to be on when the digest runs. One that waited when the player turned it off is dropped and counted as stale, and the Account's other notices still go out.
+- **A replaced void.** When a new match with the player in it replaced a voided one, a waiting void entry was dropped, since the new match has its own notice. It is now dropped only while a recorded match entry for the new match waits for the same Account and the setting is on.

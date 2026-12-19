@@ -40,6 +40,7 @@ CONTEXT: dict[str, Any] = {
     "sessions_url": f"{FRONTEND_URL}/account/sessions",
     "export_url": f"{FRONTEND_URL}/account/export/made-up-key",
     "invite_url": f"{FRONTEND_URL}/organizer/invites/made-up-key",
+    "settings_url": f"{FRONTEND_URL}/settings",
     "url": _URL,
     "code": "M-MADE",
     "played_on": date(2026, 11, 2),

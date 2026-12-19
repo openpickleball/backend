@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-29
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: players aged 13 to 17 are no longer left out of partner sharing), [ADR 0127](0127-notice-digest-and-daily-email-budget.md) (a match notification is made when its notice is stored for the digest)
+- Amended by: issue #303, 2026-12-19 (a player may turn off the recorded match email, [ADR 0041](0041-recorded-match-notices.md); its in-app notification is then made with no email, so it is the one kind whose notification does not need an email or digest entry)
 
 This answers task 1 of issue #369. It lays out the options and the decision for each question. The maintainer accepted every recommendation on #369. Tasks 2 (in-app notifications) and 3 (web push) of #369 build it.
 
@@ -48,7 +49,7 @@ These stay email only:
 - **Sign-in alerts, MFA changes, Organizer and Club security notices, verification, and password reset.** A security notice must reach the person when someone else holds their session. A stolen session can open the app, mark a notification read, or turn push off on a device; it cannot unsend an email. An in-app copy adds little and could suggest the notice was seen when it was not.
 - **Organizer and Club invites (ADR 0054, ADR 0055).** The invitee may have no Account, and the email holds a single-use key that must not be stored a second time.
 
-The recorded match notice is a security notice too, but it also gets an in-app notification because the email still always goes. Hiding the in-app copy hides nothing.
+The recorded match notice is a security notice too, but it also gets an in-app notification because the email still always goes. Hiding the in-app copy hides nothing. (Changed by issue #303: a player may turn that email off, and the in-app notification is then how they hear of the match. The maintainer accepted the weaker check, ADR 0041.)
 
 ### 2. What a notification stores
 

@@ -902,7 +902,9 @@ def update_my_player(request: HttpRequest, payload: PlayerUpdateIn) -> MyPlayerO
     and rebuilds the display name, and ``full`` is refused while the
     player is 13 to 17 (``name_format_locked``, ADR 0062). ``home_club``
     takes a Club OPEN Code, or null to remove it; an unknown or malformed
-    code gets a 422. Both kinds of change
+    code gets a 422. ``recorded_match_emails`` takes only true or false, at
+    any age, and turns off one email, never an in-app notification (issue
+    #303). Both kinds of change
     apply together or not at all: a 422 on either changes nothing. Each kind
     that changes records one Audit Event (profile changes by field name
     only). 404 when the Account has no Player.
