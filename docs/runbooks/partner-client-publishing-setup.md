@@ -1,10 +1,10 @@
 # Set up publishing for the partner clients
 
-What the owner does by hand so the client packages of [ADR 0142](../adr/0142-generated-partner-clients.md) can be published (issue #523). Do nothing here until that record is approved.
+What the owner does by hand so the client packages of [ADR 0142](../adr/0142-generated-partner-clients.md) can be published (issue #523). That record was accepted on 2026-12-19, so part 1 can start.
 
 No step costs money. No step creates a token or a secret: if a page offers one, you do not need it. The registry pages were checked on 2026-12-19 and may change.
 
-## Part 1: after ADR 0142 is approved
+## Part 1: now
 
 ### 1. Correct the backend's version scheme in the contributing guide
 

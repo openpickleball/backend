@@ -244,6 +244,15 @@ def test_one_tile_takes_the_whole_row() -> None:
     assert re.search(r"li:only-child \{\s*grid-column: 1 / -1;\s*\}", css)
 
 
+def test_no_text_is_smaller_than_14_pixels() -> None:
+    css = (Path(apps.embed.__file__).parent / "static/embed/card.css").read_text()
+
+    sizes = re.findall(r"font-size: ([^;]+);", css)
+
+    assert sizes
+    assert min(float(size.removesuffix("rem")) for size in sizes) >= 14 / 16
+
+
 @pytest.mark.parametrize(
     ("established", "live_updates", "provisional"),
     [(True, 0, False), (True, 2, True), (False, 0, True)],
@@ -354,3 +363,6 @@ def test_the_neutral_card_says_only_that_there_is_no_rating() -> None:
 
     assert page.text == "OPEN Rating not available"
     assert page.named("a") == []
+    assert page.named("main") == [{"class": "unavailable"}]
+    # Only this card is in the middle of its frame, not one with no rating.
+    assert _page(turn_card_on(PlayerFactory.create())).named("main") == [{}]

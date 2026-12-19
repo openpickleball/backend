@@ -35,7 +35,7 @@ open-rating-card {
 
 Give it at least 240 pixels. In a narrower space it may scroll. On a phone, let a row of cards wrap (`flex-wrap: wrap`) and use one column in a grid.
 
-The height always has room for two ratings, because the card does not tell your page what it shows. A player with one rating, and "Rating not available", leave empty space at the bottom of the card, most of all on a phone.
+The height always has room for two ratings, because the card does not tell your page what it shows. So some cards have empty space in them. At `compact`, "Rating not available" sits in the middle of its space.
 
 ## If your page has a Content Security Policy
 
@@ -61,7 +61,7 @@ Use an iframe, and choose its height yourself:
   src="https://api.openpb.org/embed/v1/players/P-XXXX-XXXX/card"
   title="OPEN rating for P-XXXX-XXXX"
   width="500"
-  height="390"
+  height="320"
   style="border: 0"
   loading="lazy"
   sandbox="allow-popups allow-popups-to-escape-sandbox"
@@ -72,14 +72,14 @@ Keep the `title`: a screen reader reads it out. The `sandbox` line is optional. 
 
 `theme` and `size` go in the address, such as `/card?theme=dark&size=full`.
 
-Two ratings sit side by side from a width of 480 and one above the other when narrower. A height that fits:
+At `compact`, two ratings sit side by side from a width of 272. At `full`, they do from 480. In a narrower frame they are one above the other. A height that fits:
 
 | Width | `compact` | `full` |
 | ----- | --------- | ------ |
-| 500 | 390 | 520 |
-| 320 | 560 | 720 |
+| 500 | 320 | 520 |
+| 320 | 370 | 720 |
 
-Use a width of at least 320 with these heights. Larger text needs more height, and the frame then scrolls.
+Use a width of at least 320 with these heights. A taller frame also works: the card leaves the rest empty. Larger text needs more height, and the frame then scrolls.
 
 ## What it shows
 
