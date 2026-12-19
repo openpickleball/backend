@@ -155,16 +155,16 @@ def build_engine_dataset() -> EngineDataset:
     Five queries, whatever the number of matches.
     """
     # The order of these reads matters. Each sees what has committed when it
-    # runs (Postgres's default isolation), and a removal that commits in
-    # between must never leave its player in the file:
-    # - the matches and their Accounts are read first, fully into memory;
-    # - then the acceptances, which a deletion removes, so a player read as
-    #   live and deleted since has none and the match is left out;
-    # - then the under-13 removals, so one that commits after the first
-    #   read is always seen.
+    # runs (Postgres's default isolation). The matches and their Accounts
+    # come first, fully into memory, and the acceptances last: a deletion
+    # and an under-13 removal both delete the player's acceptances, so one
+    # that commits before the last read takes the matches of a player read
+    # as live out of the file. A player read as deleted needs no acceptance,
+    # and their under-13 removal, if any, committed before the first read,
+    # so the second read sees it.
     source = _counted_matches()
-    accepted = _accepted_accounts()
     removed = _underage_accounts()
+    accepted = _accepted_accounts()
     included = [
         match
         for match in source
