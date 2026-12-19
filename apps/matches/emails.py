@@ -83,6 +83,12 @@ def match_url(match: Match) -> str:
     return f"{settings.FRONTEND_URL}/matches/{match.public_code}"
 
 
+def settings_url() -> str:
+    """The web app's settings page, where a player turns the recorded match
+    emails off or on (#303)."""
+    return f"{settings.FRONTEND_URL}/settings"
+
+
 def _line(player: Player, match: Match) -> PendingMatchLine:
     team = (
         match.participants.filter(player=player).values_list("team", flat=True).first()
@@ -337,8 +343,11 @@ def render_recorded_notice(
     (``_rating_note``). Each
     Match is listed in the order given, as in the confirmation request:
     its OPEN Code, date, scores from the Player's side, and a link to it
-    (``match_url``). The email names no player, location, submitter,
-    Event, Club, or Organizer, and quotes no text another person wrote.
+    (``match_url``). The email says where the player turns it off
+    (``settings_url``, #303); this only renders, so ``apps.matches.notices``
+    and the digest decide who gets it. It names no player, location,
+    submitter, Event, Club, or Organizer, and quotes no text another person
+    wrote.
 
     Refuses, with fixed text that names no address or code: a Player
     whose Account is inactive (``is_active`` is read from the instance
@@ -382,6 +391,7 @@ def render_recorded_notice(
             "all_direct": all(direct),
             "any_reports": bool(waits),
             "mixed_reports": mixed,
+            "settings_url": settings_url(),
         },
     )
 
@@ -510,7 +520,9 @@ def render_notice_digest(
     Code, date, scores (the recipient's team first, or team A first for
     an Organizer member), the date a dispute or hold ends on its own, the
     last day to dispute a void (#586), the line on rating a
-    recorded report (``_rating_note``), and ``match_url``. It names no player, location, submitter, Event,
+    recorded report (``_rating_note``), and ``match_url``. Only the
+    recorded section says where to turn its emails off (``settings_url``,
+    #303). It names no player, location, submitter, Event,
     Club, or Organizer, and quotes no text another person wrote.
 
     Refuses, with fixed text: an inactive Account, no matches, an unknown
@@ -575,5 +587,6 @@ def render_notice_digest(
         "sections": rendered,
         "any_player": any_player,
         "any_organizer": any_organizer,
+        "settings_url": settings_url(),
     }
     return render_email(NOTICE_DIGEST, account.email, context)

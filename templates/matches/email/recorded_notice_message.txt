@@ -7,4 +7,4 @@ Scores: {{ match.scores }}{% if match.rating_note %}
 View or dispute: {{ match.url }}
 {% endfor %}
 If a score is wrong, or you did not play in a match, dispute it from its page. A disputed match stops counting until the dispute is settled.{% if not any_direct %} If you think the organizer that recorded it is at fault, you can report the organizer to OPEN from the app.{% elif not all_direct %} If an event organizer recorded the match and you think the organizer is at fault, you can report the organizer to OPEN from the app.{% endif %}{% endblock content %}
-{% block reason %}You received this email because {% if any_direct %}a match you played in was recorded on OPEN{% else %}an event organizer recorded a match you played in on OPEN{% endif %}. These notices are always sent, so you can catch a wrong result.{% endblock reason %}
+{% block reason %}You received this email because {% if any_direct %}a match you played in was recorded on OPEN{% else %}an event organizer recorded a match you played in on OPEN{% endif %}. You can turn off recorded match emails in your settings: {{ settings_url }}{% endblock reason %}

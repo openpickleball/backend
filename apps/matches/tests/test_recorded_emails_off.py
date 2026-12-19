@@ -16,10 +16,12 @@ from typing import Any
 from unittest import mock
 
 import pytest
+from django.conf import settings
 from django.core import mail
 
 from apps.accounts.models import User
 from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organizer
+from apps.emails.tests.hygiene import assert_clean_message
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
 from apps.matches import notices, tasks
@@ -58,6 +60,9 @@ RECORDED = NoticeKind.MATCH_RECORDED
 ONE = "A match you played in was recorded on OPEN"
 DIGEST = "Updates on your matches on OPEN"
 VOIDED = "A match you played in was voided on OPEN"
+SETTINGS_URL = f"{settings.FRONTEND_URL}/settings"
+TURN_OFF = "You can turn off recorded match emails in your settings:"
+ALWAYS = "These notices are always sent"
 OTHER_GAMES = ((11, 2), (11, 3))
 
 
@@ -113,6 +118,12 @@ def _each(players: list[Player], count: int = 1) -> Counter[int]:
 
 def _to(player: Player) -> list[Any]:
     return [m for m in mail.outbox if m.to == [player.account.email]]
+
+
+def _texts(message: Any) -> tuple[str, str]:
+    """The message's text and HTML bodies."""
+    [(html, _)] = message.alternatives
+    return str(message.body), str(html)
 
 
 # No entry, but the notification, on every path
@@ -445,3 +456,89 @@ def test_a_replaced_void_is_told_when_the_new_match_is_not(
         assert message.subject == VOIDED
         assert match.public_code in message.body
     assert [m.subject for m in _to(players[2])] == [ONE]
+
+
+# The emails say where to turn it off
+
+
+def test_the_recorded_notice_links_to_the_setting(
+    event: Event,
+    member: User,
+    players: list[Player],
+    django_capture_on_commit_callbacks: Capture,
+) -> None:
+    with django_capture_on_commit_callbacks(execute=True):
+        event_match(event, players, member)
+    run_digests()
+
+    [message] = _to(players[0])
+    text, html = _texts(message)
+    assert message.subject == ONE
+    assert f"{TURN_OFF} {SETTINGS_URL}\n" in text
+    assert html.count(TURN_OFF) == 1
+    assert f'<a href="{SETTINGS_URL}"' in html
+    # The URL shows as text too.
+    assert f">{SETTINGS_URL}</a>" in html
+    for body in (text, html):
+        assert ALWAYS not in body
+    assert_clean_message(message)
+
+
+def test_a_digest_links_to_the_setting_in_its_recorded_section(
+    event: Event,
+    member: User,
+    players: list[Player],
+    django_capture_on_commit_callbacks: Capture,
+) -> None:
+    others = [PlayerFactory.create() for _ in range(3)]
+    with django_capture_on_commit_callbacks(execute=True):
+        event_match(event, [players[0], *others], member)
+        organizer_void(event_match(event, players, member), member)
+    run_digests()
+
+    [message] = _to(players[0])
+    text, html = _texts(message)
+    assert message.subject == DIGEST
+    assert f"{TURN_OFF} {SETTINGS_URL}\n" in text
+    assert text.index("RECORDED MATCHES") < text.index(TURN_OFF)
+    assert html.index("Recorded matches</p>") < html.index(TURN_OFF)
+    assert f'<a href="{SETTINGS_URL}"' in html
+    assert f">{SETTINGS_URL}</a>" in html
+    for body in (text, html):
+        assert body.count(TURN_OFF) == 1
+    assert_clean_message(message)
+
+
+def test_a_digest_with_no_recorded_section_does_not_name_the_setting(
+    event: Event,
+    member: User,
+    players: list[Player],
+    django_capture_on_commit_callbacks: Capture,
+) -> None:
+    with django_capture_on_commit_callbacks(execute=True):
+        match = organizer_void(event_match(event, players, member), member)
+        dispute_void(match, actor=players[1].account)
+    run_digests()
+
+    [message] = _to(players[0])
+    assert message.subject == DIGEST
+    for body in _texts(message):
+        assert TURN_OFF not in body
+        assert SETTINGS_URL not in body
+
+
+def test_the_void_notice_still_says_it_is_always_sent(
+    event: Event,
+    member: User,
+    players: list[Player],
+    django_capture_on_commit_callbacks: Capture,
+) -> None:
+    with django_capture_on_commit_callbacks(execute=True):
+        organizer_void(event_match(event, players, member), member)
+    run_digests()
+
+    [message] = _to(players[0])
+    assert message.subject == VOIDED
+    for body in _texts(message):
+        assert ALWAYS in body
+        assert SETTINGS_URL not in body
