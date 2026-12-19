@@ -17,7 +17,11 @@ from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
-from apps.ratings.engine_dataset import EngineDatasetRefused, export_engine_dataset
+from apps.ratings.engine_dataset import (
+    EngineDatasetNotWritten,
+    EngineDatasetRefused,
+    export_engine_dataset,
+)
 
 
 class Command(BaseCommand):
@@ -56,7 +60,7 @@ class Command(BaseCommand):
                 approved_by=options["approved_by"],
                 output=options["output"],
             )
-        except EngineDatasetRefused as exc:
+        except (EngineDatasetRefused, EngineDatasetNotWritten) as exc:
             raise CommandError(str(exc)) from None
         except Exception as exc:
             # Never the error's text, which can quote values or the path.

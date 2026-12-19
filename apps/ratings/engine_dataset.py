@@ -35,8 +35,10 @@ import datetime
 import json
 import os
 import secrets
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -311,6 +313,17 @@ class EngineDatasetRefused(Exception):
     """The export may not run. The message is fixed text."""
 
 
+class EngineDatasetNotWritten(Exception):
+    """The export was recorded, but its file could not be written and was
+    removed. The message is fixed text and the error's class."""
+
+    def __init__(self, error: str) -> None:
+        super().__init__(
+            f"The export was recorded, but no copy was made ({error}). "
+            "Run it again for a new one."
+        )
+
+
 _AGREEMENTS = (
     "The Terms and the Privacy Policy in use do not state this purpose "
     f"(Terms version {MIN_TERMS_VERSION} and Privacy Policy version "
@@ -338,11 +351,13 @@ def export_engine_dataset(
     them, the path, or the agreements in use, and before it writes when too
     few players are in the dataset.
 
-    The file and its ``engine_dataset.export`` Audit Event succeed or fail
-    together: the file is written inside the transaction that records the
-    event, and removed when anything fails, the commit included. Only a
-    process killed outright between the write and the commit leaves a file
-    with no event. Never call it inside another transaction.
+    No copy exists without its ``engine_dataset.export`` Audit Event: the
+    event is committed while the new file is still empty, and only then is
+    the data written. An error before the commit removes the file this run
+    made and records nothing. An error after it removes the file, keeps
+    the event, and raises ``EngineDatasetNotWritten``. A process killed
+    outright can leave an empty file, or after the commit a whole or partial
+    one that the event covers. Never call it inside another transaction.
     """
     if (
         settings.TERMS_OF_SERVICE_VERSION < MIN_TERMS_VERSION
@@ -351,7 +366,8 @@ def export_engine_dataset(
         raise EngineDatasetRefused(_AGREEMENTS)
     path = _new_file_path(output)
     accounts = get_user_model().objects
-    created = False
+    file: BinaryIO | None = None
+    recorded = False
     try:
         with transaction.atomic(durable=True):
             # Held until the commit, so neither is deleted meanwhile.
@@ -367,6 +383,8 @@ def export_engine_dataset(
             dataset = build_engine_dataset()
             if dataset.counts.live_players < MIN_LIVE_PLAYERS:
                 raise EngineDatasetRefused(_TOO_FEW)
+            data = dataset_json(dataset).encode()
+            file = _create_private(path)
             record_event(
                 action=AuditAction.ENGINE_DATASET_EXPORT,
                 target=accounts.get(pk=recipient),
@@ -377,22 +395,33 @@ def export_engine_dataset(
                     "delete_by": _delete_by().isoformat(),
                 },
             )
-            try:
-                # O_EXCL: never an existing file, nor through a link.
-                descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            except FileExistsError:
-                raise EngineDatasetRefused(_EXISTS) from None
-            created = True
-            with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-                file.write(dataset_json(dataset))
-                file.flush()
-                os.fsync(file.fileno())
-    except BaseException:
-        # Only the file this run made.
-        if created:
+        recorded = True
+        # Only after the commit: no byte of a copy before its event.
+        with file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+    except BaseException as error:
+        if file is not None:
+            # Only the file this run made. Closing can fail again on the
+            # bytes a full disk refused.
+            with suppress(OSError):
+                file.close()
             path.unlink(missing_ok=True)
+        if recorded and isinstance(error, Exception):
+            raise EngineDatasetNotWritten(type(error).__name__) from None
         raise
     return dataset.counts
+
+
+def _create_private(path: Path) -> BinaryIO:
+    """A new, empty file only its owner can read, open for writing."""
+    try:
+        # O_EXCL: never an existing file, nor through a link.
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        raise EngineDatasetRefused(_EXISTS) from None
+    return os.fdopen(descriptor, "wb")
 
 
 def _new_file_path(output: Path) -> Path:
