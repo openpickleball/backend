@@ -14,10 +14,11 @@ queue) runs ``send_notice_digests`` here:
 - Each entry is checked again against the rule that made it (the match
   is still in the state the notice is about, and the recipient is still
   one the same permission rule allows; a dispute notice goes only to the
-  team that did not open the current dispute); a stale one is dropped
-  without email, in the transaction that queues the Account's email, or
-  alone when nothing can be sent. An inactive Account's entries are all
-  dropped. These are the only drops: each run counts them by category in
+  team that did not open the current dispute; a recorded notice only
+  while the player has ``recorded_match_emails`` on, #303); a stale one is
+  dropped without email, in the transaction that queues the Account's
+  email, or alone when nothing can be sent. An inactive Account's entries
+  are all dropped. These are the only drops: each run counts them by category in
   ``DigestRun`` and logs them at INFO, with counts only. When checking or
   building one entry fails, the Account's other entries still go out,
   and that entry stays for the next run.
@@ -477,9 +478,14 @@ def _still_true(entry: NoticeDigestEntry, account: "_User") -> bool:
                 and awaiting_confirmation(player).filter(pk=match.pk).exists()
             )
         case NoticeKind.MATCH_RECORDED:
+            # The setting is read again here (#303): this drops the
+            # entries already waiting when the player turns it off, and
+            # one stored while they did.
+            player = participant_player(account, match)
             return (
                 match.status in (MatchStatus.CONFIRMED, MatchStatus.DISPUTED)
-                and participant_player(account, match) is not None
+                and player is not None
+                and player.recorded_match_emails
             )
         case NoticeKind.MATCH_DISPUTED:
             if match.status != MatchStatus.DISPUTED or _dispute_ends_on(entry) is None:
@@ -510,14 +516,18 @@ def _still_true(entry: NoticeDigestEntry, account: "_User") -> bool:
             )
         case NoticeKind.MATCH_VOIDED:
             # A match that replaced it (#586) with this player in it tells
-            # them itself, as a recorded match.
-            played = MatchParticipant.objects.filter(
-                player__account_id=entry.account_id
-            )
+            # them itself, as a recorded match, unless they turned that
+            # email off (#303).
+            player = participant_player(account, match)
             return (
                 match.status == MatchStatus.VOIDED
-                and played.filter(match_id=match.pk).exists()
-                and not played.filter(match__corrects_id=match.pk).exists()
+                and player is not None
+                and not (
+                    player.recorded_match_emails
+                    and MatchParticipant.objects.filter(
+                        player_id=player.pk, match__corrects_id=match.pk
+                    ).exists()
+                )
             )
         case NoticeKind.MATCH_VOID_DISPUTED:
             if _void_dispute_ends_on(entry) is None:
