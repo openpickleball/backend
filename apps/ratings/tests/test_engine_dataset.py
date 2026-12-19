@@ -12,7 +12,7 @@ import json
 import re
 import secrets
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -34,6 +34,7 @@ from apps.matches.models import (
     MatchType,
     Team,
 )
+from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.players.models import GenderDivision, Player
 from apps.players.tests.factories import PlayerFactory
 from apps.players.underage import remove_underage_player
@@ -109,6 +110,15 @@ def _strings(value: object) -> list[str]:
     if isinstance(value, list):
         return [text for item in value for text in _strings(item)]
     return [value] if isinstance(value, str) else []
+
+
+def _numbers(value: object) -> list[int]:
+    """Every number in parsed JSON, in the file's order."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return [number for item in value for number in _numbers(item)]
+    return [value] if isinstance(value, int) else []
 
 
 def test_the_file_holds_exactly_the_listed_fields() -> None:
@@ -402,6 +412,7 @@ def test_the_order_of_the_players_in_a_team_is_random() -> None:
 
 def test_nothing_from_the_source_rows_is_in_the_text() -> None:
     club = ClubFactory.create(name="Madeup Pickleball Club")
+    home_club = ClubFactory.create(name="Madeup Home Club")
     event = EventFactory.create(kind=EventKind.LEAGUE, name="Madeup Winter League")
     people = [
         PlayerFactory.create(
@@ -410,6 +421,7 @@ def test_nothing_from_the_source_rows_is_in_the_text() -> None:
             city=f"Madeupton{n}",
             region=f"Madeupshire{n}",
             gender_division=GenderDivision.MENS,
+            home_club=home_club,
         )
         for n in range(4)
     ]
@@ -422,7 +434,22 @@ def test_nothing_from_the_source_rows_is_in_the_text() -> None:
         location="Madeup Courts",
         event_label="Madeup Event Label",
         bracket_label="Madeup Bracket Label",
+        # 18:47 on the day played, where it was played.
+        played_at=datetime(2026, 3, 1, 23, 47, tzinfo=UTC),
+        played_at_utc_offset=-300,
+        sequence=4321,
+        games=((11, 5), (8, 11), (11, 9)),
     )
+    assert match.submitted_by_application is not None
+    for number, player in enumerate(people[:3]):
+        PlatformPlayerLink.objects.create(
+            application=match.submitted_by_application,
+            platform_player_id=f"platform-player-{number}",
+            player=player,
+            source=LinkSource.OAUTH_LINKED,
+            confirmed_by=player.account,
+            confirmed_at=timezone.now(),
+        )
     delete_account(people[3].account, actor=people[3].account)
 
     dataset = build_engine_dataset()
@@ -432,12 +459,16 @@ def test_nothing_from_the_source_rows_is_in_the_text() -> None:
         match.public_code,
         match.rating_format,
         "external-id-485",
+        "platform-player",
         "Madeup",
         "deleted",
         "Deleted",
         event.public_code,
         club.public_code,
+        home_club.public_code,
         "mens",
+        "23:47",
+        "18:47",
     ]
     for player in people:
         secret += [
@@ -455,7 +486,17 @@ def test_nothing_from_the_source_rows_is_in_the_text() -> None:
     # Every value left is a code, a moved date, or a score.
     [only] = dataset.matches
     expected = {dataset.export_id, only.date.isoformat(), "doubles", "league"}
-    assert set(_strings(json.loads(text))) == expected | _codes(only)
+    data = json.loads(text)
+    strings = _strings(data)
+    assert set(strings) == expected | _codes(only)
+    # The only numbers are the format version and the scores, so no birth
+    # year, sequence, or offset.
+    scores = [score for game in only.games for score in game]
+    assert sorted(scores) == [5, 8, 9, 11, 11, 11]
+    assert _numbers(data) == [1, *scores]
+    for player in people:
+        assert player.birth_year not in _numbers(data)
+        assert str(player.birth_year) not in strings
 
 
 def test_the_number_of_queries_does_not_grow_with_the_matches(
