@@ -7,7 +7,7 @@ browser takes the two names for two sites. The page's own name passes them on
 too, so a page can also load a card it is allowed to look inside.
 
 A page posts what it found to ``/result`` as JSON, so nothing here waits a
-fixed time.
+fixed time. A Chrome that fails before that is started again.
 """
 
 import http.client
@@ -15,7 +15,10 @@ import os
 import queue
 import shutil
 import subprocess
+import tempfile
 import threading
+import time
+import warnings
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -37,6 +40,12 @@ _CHROMES: Final = (
     "chromium-browser",
 )
 _SECONDS: Final = 90
+# How often to look whether Chrome itself has failed, and how many times to
+# start it. It starts a crashed network service again, but not the requests
+# that were lost, so the page may never send anything (#96).
+_STEP: Final = 0.25
+_STARTS: Final = 3
+_CRASH: Final = "Network service crashed"
 
 # Helpers every page has.
 _LIBRARY: Final = """
@@ -205,9 +214,35 @@ def serve(upstream: str) -> Iterator[tuple[Site, str]]:
 def run_page(
     chrome: str, site: Site, url: str, profile: Path, *, text_size: int = 16
 ) -> Any:
-    """Open ``url`` in a new headless Chrome and return what its checks found."""
-    log = profile / "chrome.log"
-    with log.open("wb") as output:
+    """Open ``url`` in a new headless Chrome and return what its checks found.
+
+    Only a Chrome that failed before the page sent what it found is started
+    again. What a page found is always returned, so it is never asked twice.
+    """
+    for start in range(1, _STARTS + 1):
+        # A failed start leaves nothing for the next one.
+        site.results = queue.Queue()
+        seen = len(site.seen)
+        folder = Path(tempfile.mkdtemp(prefix="chrome-", dir=profile))
+        result, failure = _run_chrome(chrome, site, url, folder, text_size)
+        if result and "found" in result:
+            return result["found"]
+        # A crash makes the page's own requests fail, so its error says nothing.
+        if result and failure != _CRASH:
+            pytest.fail(result["error"])
+        del site.seen[seen:]
+        warnings.warn(f"Chrome failed (start {start}): {failure}", stacklevel=2)
+    pytest.fail(
+        f"Chrome failed {_STARTS} times before the page sent what it found. "
+        f"Chrome said:\n{_said(folder)[-2000:]}"
+    )
+
+
+def _run_chrome(
+    chrome: str, site: Site, url: str, folder: Path, text_size: int
+) -> tuple[dict[str, Any] | None, str | None]:
+    """What the page sent, if anything, and how Chrome failed, if it did."""
+    with (folder / "chrome.log").open("wb") as output:
         process = subprocess.Popen(
             [
                 chrome,
@@ -222,19 +257,28 @@ def run_page(
                 "--no-proxy-server",
                 "--window-size=1200,900",
                 f"--blink-settings=defaultFontSize={text_size}",
-                f"--user-data-dir={profile / 'profile'}",
+                f"--user-data-dir={folder / 'profile'}",
                 url,
             ],
             stdout=output,
             stderr=output,
         )
+        result, failure = None, None
+        end = time.monotonic() + _SECONDS
         try:
-            result = site.results.get(timeout=_SECONDS)
-        except queue.Empty:
-            pytest.fail(
-                f"The page sent nothing in {_SECONDS} seconds. Chrome said:\n"
-                + log.read_text(errors="replace")[-2000:]
-            )
+            while result is None and failure is None:
+                try:
+                    result = site.results.get(timeout=_STEP)
+                except queue.Empty:
+                    if process.poll() is not None:
+                        failure = f"it stopped with status {process.returncode}"
+                if _CRASH in _said(folder):
+                    failure = _CRASH
+                if result is None and failure is None and time.monotonic() > end:
+                    pytest.fail(
+                        f"The page sent nothing in {_SECONDS} seconds. Chrome said:\n"
+                        + _said(folder)[-2000:]
+                    )
         finally:
             process.terminate()
             try:
@@ -242,6 +286,11 @@ def run_page(
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
-    if "error" in result:
-        pytest.fail(result["error"])
-    return result["found"]
+    if result is None and not site.results.empty():
+        # It arrived while Chrome was being stopped.
+        result = site.results.get_nowait()
+    return result, failure
+
+
+def _said(folder: Path) -> str:
+    return (folder / "chrome.log").read_text(errors="replace")
