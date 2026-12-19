@@ -519,8 +519,9 @@ def test_the_card_fits_the_heights_already_in_use(
             assert needs[width] <= height, (name, width)
             assert needs[max(240, width - SCROLLBAR)] <= height, (name, width)
         if text_size == 16:
-            # The iframes in our guide, which partners copied.
-            for width, height in ((500, 390), (320, 560)):
+            # The iframes in our guide, which partners copy: the sizes it gives
+            # now, and the ones it gave before.
+            for width, height in ((500, 320), (320, 370), (500, 390), (320, 560)):
                 assert needs[width - SCROLLBAR] <= height, (name, width)
                 assert needs[width] <= height, (name, width)
 
