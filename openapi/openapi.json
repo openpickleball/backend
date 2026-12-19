@@ -4786,7 +4786,7 @@
             "$ref": "#/components/schemas/PrivacyOut"
           },
           "recorded_match_emails": {
-            "description": "Whether OPEN emails the player about a match recorded for them that counts without their confirmation. On for every player until they turn it off, at any age. It covers this one email: the in-app notification is always made, and every other email about a match is always sent. Only true or false is accepted. Only the player sees it.",
+            "description": "Whether OPEN emails the player about a match recorded for them that counts without their confirmation. On for every player until they turn it off, at any age. It covers this one email: the in-app notification is always made, and every other email about a match is always sent. Only true or false is accepted. No other player and no partner application sees it.",
             "title": "Recorded Match Emails",
             "type": "boolean"
           },
@@ -7678,7 +7678,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether OPEN emails the player about a match recorded for them that counts without their confirmation. On for every player until they turn it off, at any age. It covers this one email: the in-app notification is always made, and every other email about a match is always sent. Only true or false is accepted. Only the player sees it.",
+            "description": "Whether OPEN emails the player about a match recorded for them that counts without their confirmation. On for every player until they turn it off, at any age. It covers this one email: the in-app notification is always made, and every other email about a match is always sent. Only true or false is accepted. No other player and no partner application sees it.",
             "title": "Recorded Match Emails"
           },
           "region": {

@@ -3,7 +3,8 @@
 ``notify`` makes the notifications for one Account, one per match (or one
 for a ready data export), next to the email that tells the Account the
 same thing: the email's recipient code calls it, so a notification goes
-to exactly the Accounts the email goes to. ``queue_push`` then queues one
+to exactly the Accounts the email goes to, and also to a player who turned
+the recorded match emails off (#303). ``queue_push`` then queues one
 ``send_push`` task with the row ids a callback or batch task made, after
 commit.
 """

@@ -57,7 +57,8 @@ _RECORDED_MATCH_EMAILS = (
     "counts without their confirmation. On for every player until they turn "
     "it off, at any age. It covers this one email: the in-app notification "
     "is always made, and every other email about a match is always sent. "
-    "Only true or false is accepted. Only the player sees it."
+    "Only true or false is accepted. No other player and no partner "
+    "application sees it."
 )
 
 
