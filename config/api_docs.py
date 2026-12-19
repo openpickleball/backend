@@ -52,8 +52,11 @@ _SECURITY = "https://github.com/openpickleball/.github/blob/main/SECURITY.md"
 API_DESCRIPTION = f"""\
 The free and open API of OPEN, the Open Pickleball Evaluation Network.
 
-**Start here.** Read the [partner docs]({_PARTNER_DOCS}) and follow the \
+**Start here.** Connect your app with the \
+[quick start](https://partner.openpb.org/guides/quick-start/). To send \
+matches, follow the \
 [integration steps](https://partner.openpb.org/guides/integration/#the-steps). \
+The [partner docs]({_PARTNER_DOCS}) have the rest. \
 Every error code a partner can get is in the \
 [error code reference](https://partner.openpb.org/error-codes/).
 
