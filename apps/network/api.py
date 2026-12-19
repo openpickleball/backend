@@ -77,7 +77,10 @@ def get_network_status(
     # 429 or an error answer must never be cached publicly.
     response["ETag"] = etag
     patch_cache_control(response, public=True, max_age=CACHE_SECONDS)
-    conditional = get_conditional_response(request, etag=etag, response=response)
-    if conditional is None or conditional is response:
-        return body
-    return conditional
+    # If-None-Match only: for other conditional headers Django may answer an
+    # empty 412, which this operation does not declare.
+    if "If-None-Match" in request.headers:
+        conditional = get_conditional_response(request, etag=etag, response=response)
+        if conditional is not None and conditional.status_code == 304:
+            return conditional
+    return body
