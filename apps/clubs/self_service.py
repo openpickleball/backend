@@ -771,7 +771,8 @@ def check_can_request(organizer_id: int, *, actor: "_User") -> None:
     locks (#687): ``NotFound`` unless an admin member, then the
     ``Conflict``s of ``request_verification``, which checks both again
     under its locks. The API calls it before it counts the daily limit, so
-    a refused request spends nothing."""
+    a request refused here spends nothing. Two sent at the same moment can
+    both pass here; then both count and one gets the ``Conflict``."""
     if actor.pk is None or not _is_admin(actor.pk, organizer_id):
         raise NotFound
     organizer = Organizer.objects.filter(pk=organizer_id).first()

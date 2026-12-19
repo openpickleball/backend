@@ -77,8 +77,8 @@ request for any admin member, by the same order (MFA, the step-up, then
 the lookup), and 404 when none is open. Since a new request can follow at
 once, ``request_organizer_verification`` counts
 ``OrganizerVerificationRequestThrottle``, per Organizer per day, itself,
-after the unknown Club's 422, the admin check, and the 409s, so a refused
-request spends nothing.
+after the unknown Club's 422, the admin check, and the 409s, so a request
+refused there spends nothing.
 
 The public listing on openpb.org (#539, ADR 0124):
 ``PUT /organizer/organizers/{code}/listing`` (``set_organizer_listing``)
@@ -705,7 +705,9 @@ def request_organizer_verification(
         raise Http404 from None
     except self_service.Conflict as error:
         raise Conflict(error.code, str(error)) from None
-    # Counted only now, so a request that could not be made spends nothing.
+    # Counted only now, so a request refused above spends nothing. One that
+    # loses a race after this (a request sent at the same moment, a Club
+    # deleted since) has counted.
     throttle = OrganizerVerificationRequestThrottle(organizer_id)
     if not throttle.allow_request(request):
         wait = throttle.wait()
