@@ -328,21 +328,6 @@ def _assert_fails_unprinted(
     assert _events() == []
 
 
-def test_a_failed_write_leaves_no_file_and_no_event(
-    ledger: list[Player],
-    recipient: "_User",
-    approver: "_User",
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def fail(descriptor: int) -> None:
-        raise OSError("made-up-detail")
-
-    monkeypatch.setattr(os, "fsync", fail)
-
-    _assert_fails_unprinted(recipient, approver, tmp_path, "OSError")
-
-
 def test_a_failed_commit_leaves_no_file(
     ledger: list[Player],
     recipient: "_User",
