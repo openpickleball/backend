@@ -53,7 +53,7 @@ Keep this file under 40,000 characters: put a new area's rules in its own rules 
 - Settings from environment variables via django-environ; `.env.example` holds placeholders only
 - pytest, pytest-django, pytest-cov, pytest-xdist, factory_boy; ruff, mypy with django-stubs, pre-commit
 - gunicorn serves the app (`gunicorn.conf.py`), WhiteNoise serves static files, django-cors-headers handles CORS
-- django-allauth 65 in headless mode for Account sign-up, login, email verification, and password reset (ADR 0014), no social login
+- django-allauth 65 in headless mode for Account sign-up, login, email verification, and password reset (ADR 0014), no social login yet (planned, #176)
 - django-oauth-toolkit 3.4 for partner OAuth2 (decisions Q2, Q3), with local type stubs in `typings/oauth2_provider` (`mypy_path`)
 - django-anymail 15 with the Resend extra for outgoing email (ADR 0016); only the Resend extra is installed
 - django-csp 4 for the Content Security Policy (ADR 0040), in its 4.x settings format (`CONTENT_SECURITY_POLICY` dicts); its system check refuses the old `CSP_*` settings, so no Django setting may be named `CSP_REPORT_ONLY`
