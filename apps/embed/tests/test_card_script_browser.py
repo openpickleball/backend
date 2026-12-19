@@ -27,24 +27,31 @@ SCROLLBAR = 17
 
 def _players() -> dict[str, str]:
     """A code for each kind of card. The date is the widest one measured, and
-    so is the level, which is provisional too."""
+    so is the level, "Building". Every rating is provisional, one more line,
+    but for those of "settled"."""
     when = datetime(2040, 5, 30, 12, tzinfo=UTC)
     widest: dict[str, Any] = {
+        "updated_at": when,
+        "reliability": 41.5,
+    }
+    settled: dict[str, Any] = {
         "updated_at": when,
         "reliability": 72.0,
         "established": True,
         "calculated_as_of": date(2040, 5, 29),
-        "live_updates_since_recalculation": 1,
     }
-    two, doubles, singles, none = (
-        turn_card_on(PlayerFactory.create()) for _ in range(4)
+    two, settled_two, doubles, singles, none = (
+        turn_card_on(PlayerFactory.create()) for _ in range(5)
     )
     add_rating(two, **widest)
     add_rating(two, RatingFormat.SINGLES, **widest)
+    add_rating(settled_two, **settled)
+    add_rating(settled_two, RatingFormat.SINGLES, **settled)
     add_rating(doubles, **widest)
     add_rating(singles, RatingFormat.SINGLES, **widest)
     return {
         "two": str(two.public_code),
+        "settled": str(settled_two.public_code),
         "doubles": str(doubles.public_code),
         "singles": str(singles.public_code),
         "none": str(none.public_code),
@@ -408,7 +415,7 @@ def _measure(
         f"{MEASURE} report(() => measure({_players()!r}, {sizes!r}, {widths!r}));",
         text_size=text_size,
     )
-    assert len(rows) == len(sizes) * 2 * 5
+    assert len(rows) == len(sizes) * 2 * 6
     for row in rows:
         name = (row["size"], row["theme"], row["kind"])
         for found in ("heights", "needs"):
@@ -427,7 +434,9 @@ def test_every_card_fits_the_height(open_page: Open, text_size: int) -> None:
     for row in rows:
         name = (row["size"], row["theme"], row["kind"])
         heights, needs = row["heights"], row["needs"]
-        ratings = {"two": 2, "doubles": 1, "singles": 1}.get(row["kind"], 0)
+        ratings = {"two": 2, "settled": 2, "doubles": 1, "singles": 1}.get(
+            row["kind"], 0
+        )
         assert (row["ratings"], row["badge"]) == (ratings, min(ratings, 1)), name
         assert not [w for w in widths if needs[w] > heights[w]], name
         # The size never says anything about the player.
@@ -468,9 +477,10 @@ def test_the_compact_card_is_short(open_page: Open) -> None:
     # so half of its room is above it.
     room = {
         "two": (6, 6, 6),
+        "settled": (30, 30, 30),
         "doubles": (30, 30, 6),
         "singles": (30, 30, 6),
-        "none": (368, 344, 320),
+        "none": (123, 123, 99),
         "unavailable": (2 * 139, 2 * 127, 2 * 115),
     }
 
@@ -482,7 +492,7 @@ def test_the_compact_card_is_short(open_page: Open) -> None:
         assert all(
             0 <= one <= most for one, most in zip(left, room[row["kind"]], strict=True)
         ), (name, left)
-        if row["kind"] in ("two", "singles"):
+        if row["kind"] in ("two", "settled", "singles"):
             # The two tiles go side by side.
             assert needs[271] - needs[272] > 60, name
 

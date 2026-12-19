@@ -68,7 +68,7 @@ def test_an_element_named_default_view_does_not_stop_the_card(
 
     assert found == {
         "hidden": True,
-        "here": [500, 390],
-        "back": [500, 390],
+        "here": [500, 320],
+        "back": [500, 320],
         "failures": [],
     }

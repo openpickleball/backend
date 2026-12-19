@@ -1,6 +1,6 @@
 /* The public rating card (apps/embed, ADR 0140). It looks like the OPEN app's
-   ratings card: the sizes below are that card's, and the colors are the app's
-   tokens, set only here. A test checks their contrast in both themes. */
+   ratings card: the full card's sizes are that card's, and the colors are the
+   app's tokens, set only here. A test checks their contrast in both themes. */
 
 @font-face {
   font-family: "Krona One";
@@ -146,7 +146,8 @@ h1 {
   line-height: 1.25rem;
 }
 
-/* Columns by the room the tiles have: one when narrow, two from 448px. */
+/* Columns by the room the tiles have. The full card has one when narrow, and
+   two from 448px. The compact card has two sooner, below. */
 .room {
   container-type: inline-size;
 }
@@ -270,7 +271,8 @@ a:focus-visible {
   gap: 0.5rem;
 }
 
-/* Two columns as soon as "Reliable" and its ring fit in one. */
+/* Two columns as soon as "Building", the widest level, and its ring fit in
+   one. */
 @container (min-width: 15rem) {
   .size-compact .tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));

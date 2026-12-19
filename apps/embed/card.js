@@ -29,6 +29,7 @@
   // after the width where the card gets shorter. If the card is too tall for a
   // moment, while its fonts load, a scrollbar makes it that much narrower. A
   // height that does not hold the narrower card keeps the scrollbar for good.
+  // (With smaller text, or a page zoomed out, the margin is less than that.)
   const STYLE = `
     :host {
       display: block;
