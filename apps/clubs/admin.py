@@ -35,7 +35,8 @@ statement, the automated check fields (#373), and a read-only moderator
 checklist from ``evidence_level_met``, the rule ``verify_organizer``
 uses, with the automated checks' results (#373): each event listing's
 result by position, whether the submitting admin's verified address is
-on the website host, and repeat applicants by OPEN Code. These are
+on the website host, repeat applicants by OPEN Code, and how many
+earlier requests the Organizer withdrew (#687). These are
 information only and change no evidence level, and the repeat applicants
 leave out every Organizer the viewer is a member of. Outside the admin,
 the Organizer's admin members with MFA read the open request's creation
@@ -123,6 +124,7 @@ from apps.clubs.verification_requests import (
     evidence_level_met,
     granted_club_codes,
     shared_admin_codes,
+    withdrawn_before,
 )
 from apps.players.models import Player
 
@@ -1066,7 +1068,7 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
             "<li>Domain check: {}{}</li>"
             "<li>Listing check: {}{}</li>{}"
             "<li>Submitting admin's verified address is on the website host: {}</li>"
-            "{}{}{}</ul>",
+            "{}<li>Earlier requests this organizer withdrew: {}</li>{}{}</ul>",
             len(links),
             clubs or format_html("<li>{}</li>", "None"),
             "all given" if attested else "missing",
@@ -1079,6 +1081,8 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
             # domain check, and never the address itself.
             address_on_website(request),
             _repeat_applicants(request),
+            # Information only: an admin member's withdrawal is no refusal.
+            withdrawn_before(request),
             _questions(request),
             status,
         )

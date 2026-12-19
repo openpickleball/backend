@@ -28,6 +28,7 @@ from django.contrib.auth.models import Group
 from django.core.cache import cache
 from django.db import connection
 from django.test import Client, override_settings
+from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
@@ -540,6 +541,45 @@ def test_past_the_limit_every_other_refusal_stays_the_same() -> None:
     verify(organizer)
     verified = _post(_client(admin), code)
     assert (verified.status_code, verified.json()["code"]) == (409, "already_verified")
+
+
+# What moderators see
+
+
+def _checklist_page(request: OrganizerVerificationRequest) -> str:
+    response = _client(_moderator()).get(
+        reverse("admin:clubs_organizerverificationrequest_change", args=[request.pk])
+    )
+    assert response.status_code == 200
+    return response.content.decode()
+
+
+def test_the_request_page_counts_the_organizers_earlier_withdrawals() -> None:
+    first = _open_request()
+    organizer = first.organizer
+    admin = _admin_of(organizer)
+    line = "Earlier requests this organizer withdrew: {}<"
+    assert line.format(0) in _checklist_page(first)
+
+    withdraw_verification_request(organizer.pk, actor=admin)
+    second = verification_request(organizer)
+
+    assert line.format(1) in _checklist_page(second)
+    assert line.format(0) in _checklist_page(first)
+
+
+def test_a_withdrawal_is_not_a_refusal_for_repeat_applicants() -> None:
+    request = _open_request()
+    withdrawn = verification_request(website="https://example.com/other")
+    refused = verification_request(website="https://example.com/refused")
+    withdraw_verification_request(
+        withdrawn.organizer_id, actor=_admin_of(withdrawn.organizer)
+    )
+    close_verification_request(refused, actor=_moderator(), reason="Made-up reason.")
+
+    applicants = verification_checks.repeat_applicants(request, viewer=_moderator())
+
+    assert [a.organizer for a in applicants] == [refused.organizer.public_code]
 
 
 # Two closes at the same moment
