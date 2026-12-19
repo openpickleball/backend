@@ -993,6 +993,9 @@ INSTALLED_APPS = [
     "apps.webhooks",
     # The public rating card other websites frame (#96, ADR 0140). No models.
     "apps.embed",
+    # The public network stats: rounded counts across matches, ratings,
+    # organizers, events, and partners (#580, ADR 0143).
+    "apps.network",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
     # The partner sandbox's sandbox_setup and sandbox_check commands and
@@ -1636,6 +1639,14 @@ CELERY_BEAT_SCHEDULE = {
     "refresh-rating-percentiles": {
         "task": "apps.ratings.tasks.refresh_percentiles",
         "schedule": crontab(minute="5-59/15"),
+        "options": {"expire_seconds": 900},
+    },
+    # Stores the public network stats, as rounded counts (#580, ADR 0143).
+    # Ten minutes after each replay run, so it usually sees the replay's
+    # ratings. A run missed for 15 minutes is dropped.
+    "refresh-network-snapshot": {
+        "task": "apps.network.tasks.refresh_network_snapshot",
+        "schedule": crontab(minute="10-59/15"),
         "options": {"expire_seconds": 900},
     },
 }
