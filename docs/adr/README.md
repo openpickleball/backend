@@ -187,3 +187,4 @@ Add each record here when it merges.
 - [0139. A deleted player shows as "Deleted player", an inactive one as "Inactive player"](0139-deleted-and-inactive-player-labels.md) (issue #659)
 - [0140. A public rating card that any website can frame](0140-public-rating-card.md) (issue #96)
 - [0141. The rating card script shows the hosted card in a frame](0141-rating-card-script.md) (issue #121)
+- [0142. Generated Python and TypeScript clients for partners](0142-generated-partner-clients.md) (issue #523)
