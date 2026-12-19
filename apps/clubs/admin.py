@@ -747,7 +747,8 @@ def _withdrawals(request: OrganizerVerificationRequest) -> SafeString:
     if not count or not request.is_open:
         return line
     return format_html(
-        "{}<li>To verify, give this request number with the verify action: {}</li>",
+        "{}<li>To verify, select only this organizer and give this request "
+        "number: {}</li>",
         line,
         request.pk,
     )

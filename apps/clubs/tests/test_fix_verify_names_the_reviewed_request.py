@@ -1,4 +1,5 @@
-"""A verify never lands on a request the moderator did not read (#687).
+"""After a withdrawal, a verify lands only on the request the moderator
+named (#687).
 
 An Organizer admin can withdraw the request a moderator read and send
 another before the moderator verifies. Once an Organizer withdrew an

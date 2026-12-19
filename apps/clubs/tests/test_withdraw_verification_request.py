@@ -10,8 +10,7 @@ request can be sent afterwards.
 ``.../{code}/verification-request``) needs MFA, then a recent two-factor
 step, before any lookup, and answers 204 or one 404.
 ``request_organizer_verification`` is limited per Organizer per day,
-counted only for an admin whose request could be made. Made-up data
-only.
+counted after the admin check and the 409s. Made-up data only.
 """
 
 import json
@@ -571,7 +570,7 @@ def test_the_request_page_counts_the_organizers_earlier_withdrawals() -> None:
 def test_the_request_page_says_when_its_number_is_needed_to_verify() -> None:
     first = _open_request()
     organizer = first.organizer
-    needed = "To verify, give this request number with the verify action: {}<"
+    needed = "To verify, select only this organizer and give this request number: {}<"
     before = _checklist_page(first)
     assert "Request number:" in before
     assert needed.format(first.pk) not in before
