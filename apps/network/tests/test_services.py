@@ -135,7 +135,7 @@ def test_a_match_held_as_a_possible_duplicate_does_not_count() -> None:
     assert (snapshot.matches_total, snapshot.matches_last_30_days) == (None, None)
 
 
-def test_the_window_is_30_dates_by_the_date_played() -> None:
+def test_the_window_starts_29_days_ago_by_the_date_played() -> None:
     _matches(9)
     edge = _match(played_on=TODAY - timedelta(days=29))
     assert _refreshed().matches_last_30_days == 10
@@ -145,6 +145,16 @@ def test_the_window_is_30_dates_by_the_date_played() -> None:
     snapshot = _refreshed()
     assert snapshot.matches_last_30_days is None
     assert snapshot.matches_total == 10
+
+
+def test_a_match_dated_tomorrow_in_utc_is_in_the_window() -> None:
+    # Just played in a time zone ahead of UTC.
+    _matches(9)
+    _match(played_on=TODAY + timedelta(days=1))
+
+    snapshot = _refreshed()
+
+    assert (snapshot.matches_total, snapshot.matches_last_30_days) == (10, 10)
 
 
 # Rated players

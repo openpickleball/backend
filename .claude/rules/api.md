@@ -9,6 +9,7 @@ paths:
   - "config/health*.py"
   - "apps/openapi/**"
   - "openapi/**"
+  - "apps/network/**"
 ---
 
 ## API

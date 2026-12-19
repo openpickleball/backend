@@ -4936,11 +4936,11 @@
           },
           "players_rated_doubles": {
             "$ref": "#/components/schemas/NetworkCountOut",
-            "description": "Players with a doubles rating, provisional ones included."
+            "description": "Players with a doubles rating, provisional ones included, whose account is active."
           },
           "players_rated_singles": {
             "$ref": "#/components/schemas/NetworkCountOut",
-            "description": "Players with a singles rating, provisional ones included."
+            "description": "Players with a singles rating, provisional ones included, whose account is active."
           }
         },
         "required": [
@@ -25157,7 +25157,7 @@
     },
     "/api/v1/status/network": {
       "get": {
-        "description": "How much OPEN is used: matches, rated players, organizers, and partners.\n\nPublic: no sign-in. Every count covers all of OPEN and is rounded down\nto the nearest 10; a count under 10 is null with ``below_threshold``\ntrue, which also covers zero. Show it as \"fewer than 10\". The last\nreplay's as-of date, config version, and config fingerprint are as\nstored. OPEN counts about every 15 minutes, and the answer may be\ncached for five minutes: send its ETag back in ``If-None-Match`` to\nget 304 when nothing changed. 503 before the first count.",
+        "description": "How much OPEN is used: matches, rated players, organizers, and partners.\n\nPublic: no sign-in. Every count covers all of OPEN and is rounded down\nto the nearest 10; a count under 10 is null with ``below_threshold``\ntrue, which also covers zero. Show it as \"fewer than 10\". The last\nreplay's as-of date, config version, and config fingerprint are as\nstored. OPEN counts about every 15 minutes, and the answer may be\ncached for five minutes: send its ETag back in ``If-None-Match`` to\nget 304 until OPEN counts again. 503 before the first count.",
         "operationId": "get_network_status",
         "parameters": [],
         "responses": {
@@ -25310,7 +25310,7 @@
       "name": "log in with open"
     },
     {
-      "description": "The public rating status: when ratings last changed and the engine version. No sign-in; not part of the partner contract.",
+      "description": "The public status of ratings, email, and webhooks, and the network stats. No sign-in; not part of the partner contract.",
       "name": "status"
     },
     {

@@ -19,8 +19,9 @@ What each count holds:
 - Partner Applications: approved, and not suspended, revoked, or still
   sandbox only.
 
-The window is the last 30 UTC dates by the date a match was played,
-today included.
+The window is every match played on or after the UTC date 29 days ago. It
+has no upper end: a match just played in a time zone ahead can be dated
+tomorrow in UTC, and it counts too.
 """
 
 import logging

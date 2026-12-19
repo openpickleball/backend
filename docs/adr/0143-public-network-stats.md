@@ -18,7 +18,7 @@ The maintainer decided the rule on #580 on 2026-12-19.
 
 - **The rule.** A count under 10 is `null` with `below_threshold: true`. A true zero is answered the same way. Every other count is rounded down to the nearest 10, so 19 is 10. The rule covers every count in the response. An app shows a hidden count as "fewer than 10".
 - **The operation.** `GET /api/v1/status/network` (`get_network_status`), with no sign-in and only the per client IP throttle (ADR 0030).
-- **What is counted.** Every count covers all of OPEN. "The last 30 days" is the last 30 UTC dates, today included, by the date a match was played.
+- **What is counted.** Every count covers all of OPEN. "The last 30 days" is every match played on or after the UTC date 29 days ago. A match just played in a time zone ahead can be dated tomorrow in UTC, and it counts too.
 
   | Count | What it holds |
   | --- | --- |
@@ -41,7 +41,8 @@ This amends ADR 0074, decision 7, and ADR 0109. A ranking and the rating lookup 
 
 What the numbers can still tell, accepted with the rule:
 
-- **A step.** When a count moves by 10, the true count reached a multiple of 10 since the last refresh. One more match, player, Organizer, Event, or application was added or left. It does not say which. Someone who submits matches of their own can work out the true total that way, and then see when another match counts, but not whose.
+- **A step.** When a count changes, the true count crossed a multiple of 10 since the last refresh, up or down. It does not say which match, player, Organizer, Event, or application was added or left. Someone who submits matches of their own can work out the true total that way, and then see when another match counts, but not whose.
+- **Many at once.** A results file, or a moderator's bulk void, can move the match counts by many tens in one refresh. Someone who already knows which Event or submitter it was learns roughly how many matches it had. It names nobody, and a signed-in Account can already work out about the same from players' match histories.
 - **Two counts together.** The total minus the last 30 days gives the number of older matches, to within 10.
 - **Compared with public lists.** More active Organizers than the public listing shows (ADR 0124), or more approved applications than partners announce, says that some are not listed. It does not say which.
 - **Compared with rankings.** More rated players than a ranking could show says that some players are not in rankings. It says about how many, never who. A player who left rankings is not marked in any way.

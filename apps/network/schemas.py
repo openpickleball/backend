@@ -47,10 +47,16 @@ class NetworkStatusOut(Schema):
         )
     )
     players_rated_singles: NetworkCountOut = Field(
-        description="Players with a singles rating, provisional ones included."
+        description=(
+            "Players with a singles rating, provisional ones included, whose account "
+            "is active."
+        )
     )
     players_rated_doubles: NetworkCountOut = Field(
-        description="Players with a doubles rating, provisional ones included."
+        description=(
+            "Players with a doubles rating, provisional ones included, whose account "
+            "is active."
+        )
     )
     organizers_active_last_30_days: NetworkCountOut = Field(
         description=(

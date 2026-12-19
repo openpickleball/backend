@@ -123,8 +123,8 @@ API_TAGS: list[dict[str, str]] = [
     {
         "name": "status",
         "description": (
-            "The public rating status: when ratings last changed and the "
-            "engine version. No sign-in; not part of the partner contract."
+            "The public status of ratings, email, and webhooks, and the "
+            "network stats. No sign-in; not part of the partner contract."
         ),
     },
     {

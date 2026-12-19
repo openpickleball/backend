@@ -66,7 +66,7 @@ def get_network_status(
     replay's as-of date, config version, and config fingerprint are as
     stored. OPEN counts about every 15 minutes, and the answer may be
     cached for five minutes: send its ETag back in ``If-None-Match`` to
-    get 304 when nothing changed. 503 before the first count.
+    get 304 until OPEN counts again. 503 before the first count.
     """
     snapshot = NetworkSnapshot.objects.filter(pk=SNAPSHOT_PK).first()
     if snapshot is None:
