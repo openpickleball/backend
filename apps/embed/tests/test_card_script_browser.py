@@ -4,7 +4,8 @@ Each test opens one page in the installed Chrome (``browser.py``). Made-up
 data only.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from typing import Any
 
 import pytest
 
@@ -20,16 +21,32 @@ UNKNOWN = "/embed/v1/players/unknown/card?theme=auto&size=compact"
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
+# The widest scrollbar a browser puts inside a frame.
+SCROLLBAR = 17
+
+
 def _players() -> dict[str, str]:
-    """A code for each kind of card. The date is the widest one measured."""
+    """A code for each kind of card. The date is the widest one measured, and
+    so is the level, which is provisional too."""
     when = datetime(2040, 5, 30, 12, tzinfo=UTC)
-    two, one, none = (turn_card_on(PlayerFactory.create()) for _ in range(3))
-    add_rating(two, updated_at=when)
-    add_rating(two, RatingFormat.SINGLES, updated_at=when)
-    add_rating(one, updated_at=when)
+    widest: dict[str, Any] = {
+        "updated_at": when,
+        "reliability": 72.0,
+        "established": True,
+        "calculated_as_of": date(2040, 5, 29),
+        "live_updates_since_recalculation": 1,
+    }
+    two, doubles, singles, none = (
+        turn_card_on(PlayerFactory.create()) for _ in range(4)
+    )
+    add_rating(two, **widest)
+    add_rating(two, RatingFormat.SINGLES, **widest)
+    add_rating(doubles, **widest)
+    add_rating(singles, RatingFormat.SINGLES, **widest)
     return {
         "two": str(two.public_code),
-        "one": str(one.public_code),
+        "doubles": str(doubles.public_code),
+        "singles": str(singles.public_code),
         "none": str(none.public_code),
         "unavailable": "zzz",
     }
@@ -300,101 +317,248 @@ def test_it_works_under_a_strict_policy(
     assert found == {"refused": [], "width": 500, "tall": True, "border": "0px"}
 
 
-@pytest.mark.parametrize("text_size", [16, 20, 24])
-def test_every_card_fits_the_height(open_page: Open, text_size: int) -> None:
-    """The frame's height at each width holds the real card, whoever it is of.
-
-    The page loads each card again under its own name, where it may look
-    inside, and measures it at every width.
-    """
-    players = _players()
-    found = open_page(
-        f"const PLAYERS = {players!r};"
-        """
-        const WIDTHS = [];
-        for (let width = 240; width <= 600; width += 5) WIDTHS.push(width);
-
-        report(async () => {
-          await loadScript(`${OPEN}/embed/v1/card.js`);
-          const rows = [];
-          for (const size of ["compact", "full"]) {
-            const heights = {};
-            for (const [kind, code] of Object.entries(PLAYERS)) {
-              const card = newCard({ "open-id": code, size });
-              card.style.maxWidth = "none";
-              document.body.prepend(card);
-              await tick();
-              heights[kind] = WIDTHS.map((width) => {
-                card.style.width = `${width}px`;
-                const box = frameOf(card).getBoundingClientRect();
-                return box.width === width ? box.height : `${box.width} wide`;
-              });
-              card.remove();
-            }
-            for (const theme of ["light", "dark"]) {
-              for (const [kind, code] of Object.entries(PLAYERS)) {
-                const frame = document.createElement("iframe");
-                frame.style.cssText = "border: 0; height: 3000px";
-                frame.src = `/embed/v1/players/${code}/card?theme=${theme}&size=${size}`;
-                document.body.prepend(frame);
-                await new Promise((resolve) => { frame.onload = resolve; });
-                const inside = frame.contentDocument;
-                // As wide as a code gets.
-                const shown = inside.querySelector(".code");
-                if (shown) shown.textContent = "P-WMWM-WMWM";
-                await inside.fonts.ready;
-                rows.push({
-                  size, theme, kind,
-                  ratings: inside.querySelectorAll(".value").length,
-                  badge: inside.querySelectorAll(".badge").length,
-                  heights: heights[kind],
-                  needs: WIDTHS.map((width) => {
-                    frame.style.width = `${width}px`;
-                    const root = inside.documentElement;
-                    if (root.scrollWidth > root.clientWidth) return "too wide";
-                    return inside.querySelector("main").getBoundingClientRect().bottom;
-                  }),
-                });
-                frame.remove();
-              }
-            }
-          }
-          return { widths: WIDTHS, rows };
+# For a page that measures cards. It loads each card again under its own name,
+# where it may look inside.
+MEASURE = """
+// A card in a frame of the page's own, as wide as its code gets.
+const openCard = async (code, theme, size) => {
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "border: 0; height: 3000px";
+  frame.src = `/embed/v1/players/${code}/card?theme=${theme}&size=${size}`;
+  document.body.prepend(frame);
+  await new Promise((resolve) => { frame.onload = resolve; });
+  const inside = frame.contentDocument;
+  const shown = inside.querySelector(".code");
+  if (shown) shown.textContent = "P-WMWM-WMWM";
+  await inside.fonts.ready;
+  return frame;
+};
+// With the usual text size, these stay on one line and inside their boxes.
+const WHOLE = ".wordmark, .code, .badge, .value, .meter";
+const usual = getComputedStyle(document.documentElement).fontSize === "16px";
+const broken = (inside) => usual && [...inside.querySelectorAll(WHOLE)].some((part) => {
+  if (part.scrollWidth > part.clientWidth) return true;
+  const text = [...part.childNodes].findLast((node) => node.data?.trim())
+    ?? part.firstChild;
+  const range = inside.createRange();
+  range.selectNodeContents(text);
+  return new Set([...range.getClientRects()].map((box) => box.top)).size > 1;
+});
+// How tall the card's content is at each width, or what is wrong with it.
+const needsOf = (frame, widths) => {
+  const inside = frame.contentDocument;
+  const main = inside.querySelector("main");
+  // The neutral card is as tall as its frame. Measure its content alone.
+  main.style.minHeight = "0";
+  const needs = widths.map((width) => {
+    frame.style.width = `${width}px`;
+    const root = inside.documentElement;
+    if (root.scrollWidth > root.clientWidth) return "too wide";
+    if (broken(inside)) return "broken text";
+    return main.getBoundingClientRect().bottom;
+  });
+  main.style.minHeight = "";
+  return needs;
+};
+// How tall the element makes its frame at each width.
+const heightsOf = async (code, size, widths) => {
+  const card = newCard({ "open-id": code, size });
+  card.style.maxWidth = "none";
+  document.body.prepend(card);
+  await tick();
+  const heights = widths.map((width) => {
+    card.style.width = `${width}px`;
+    const box = frameOf(card).getBoundingClientRect();
+    return box.width === width ? box.height : `${box.width} wide`;
+  });
+  card.remove();
+  return heights;
+};
+// Both, for every card of these sizes.
+const measure = async (players, sizes, widths) => {
+  await loadScript(`${OPEN}/embed/v1/card.js`);
+  const rows = [];
+  for (const size of sizes) {
+    for (const [kind, code] of Object.entries(players)) {
+      const heights = await heightsOf(code, size, widths);
+      for (const theme of ["light", "dark"]) {
+        const frame = await openCard(code, theme, size);
+        const inside = frame.contentDocument;
+        rows.push({
+          size, theme, kind, heights,
+          ratings: inside.querySelectorAll(".value").length,
+          badge: inside.querySelectorAll(".badge").length,
+          needs: needsOf(frame, widths),
         });
-        """,
+        frame.remove();
+      }
+    }
+  }
+  return rows;
+};
+"""
+
+
+def _measure(
+    open_page: Open, sizes: list[str], widths: list[int], text_size: int = 16
+) -> list[dict[str, Any]]:
+    """Each card's ``heights`` (the frame's) and ``needs`` (the content's),
+    by width."""
+    rows: list[dict[str, Any]] = open_page(
+        f"{MEASURE} report(() => measure({_players()!r}, {sizes!r}, {widths!r}));",
         text_size=text_size,
     )
-
-    rows = found["rows"]
-    assert len(rows) == 2 * 2 * 4
+    assert len(rows) == len(sizes) * 2 * 5
     for row in rows:
         name = (row["size"], row["theme"], row["kind"])
-        ratings = {"two": 2, "one": 1}.get(row["kind"], 0)
+        for found in ("heights", "needs"):
+            row[found] = dict(zip(widths, row[found], strict=True))
+            wrong = {w: v for w, v in row[found].items() if isinstance(v, str)}
+            assert not wrong, name
+    return rows
+
+
+@pytest.mark.parametrize("text_size", [16, 20, 24])
+def test_every_card_fits_the_height(open_page: Open, text_size: int) -> None:
+    """The frame's height at each width holds the real card, whoever it is of."""
+    widths = list(range(240, 601))
+    rows = _measure(open_page, ["compact", "full"], widths, text_size)
+
+    for row in rows:
+        name = (row["size"], row["theme"], row["kind"])
+        heights, needs = row["heights"], row["needs"]
+        ratings = {"two": 2, "doubles": 1, "singles": 1}.get(row["kind"], 0)
         assert (row["ratings"], row["badge"]) == (ratings, min(ratings, 1)), name
-        clipped = [
-            (width, height, needs)
-            for width, height, needs in zip(
-                found["widths"], row["heights"], row["needs"], strict=True
-            )
-            if isinstance(height, str) or isinstance(needs, str) or needs > height
-        ]
-        assert not clipped, name
+        assert not [w for w in widths if needs[w] > heights[w]], name
         # The size never says anything about the player.
         unavailable = next(
             other
             for other in rows
             if (other["size"], other["kind"]) == (row["size"], "unavailable")
         )
-        assert row["heights"] == unavailable["heights"]
-        # Two ratings leave little room below them, above all with the usual
-        # text size. The card has two columns from 30em, and the element a
-        # moment later, so that rounding never clips the card.
-        if row["kind"] == "two":
+        assert heights == unavailable["heights"], name
+        if row["size"] == "compact":
+            # A scrollbar that shows for a moment, while the fonts load, makes
+            # the card narrower. If it is then too tall, the scrollbar stays.
+            beside = {w: needs[w - SCROLLBAR] for w in widths[SCROLLBAR:]}
+            assert not [w for w in beside if beside[w] > heights[w]], name
+            if row["kind"] == "two":
+                # And no more room than that asks for. Each height starts a
+                # little over 1em after the width where the card gets shorter.
+                step = text_size * 5 // 4
+                spare = [
+                    (heights[w] - needs[w - step]) / text_size for w in widths[step:]
+                ]
+                assert max(spare) <= (2 if text_size == 16 else 7), name
+        elif row["kind"] == "two":
+            # Two ratings leave little room below them, above all with the
+            # usual text size. The card has two columns from 30em, and the
+            # element a moment later, so that rounding never clips the card.
             spare = [
-                (height - needs) / text_size
-                for width, height, needs in zip(
-                    found["widths"], row["heights"], row["needs"], strict=True
-                )
-                if not 30 <= width / text_size < 30.1
+                (heights[w] - needs[w]) / text_size
+                for w in widths
+                if not 30 <= w / text_size < 30.1
             ]
             assert max(spare) <= (4 if text_size == 16 else 7), name
+
+
+def test_the_compact_card_is_short(open_page: Open) -> None:
+    rows = _measure(open_page, ["compact"], [271, 272, 320, 343, 500])
+    # The room below the content, at most. The neutral card is in the middle,
+    # so half of its room is above it.
+    room = {
+        "two": (6, 6, 6),
+        "doubles": (30, 30, 6),
+        "singles": (30, 30, 6),
+        "none": (368, 344, 320),
+        "unavailable": (2 * 139, 2 * 127, 2 * 115),
+    }
+
+    for row in rows:
+        name = (row["theme"], row["kind"])
+        heights, needs = row["heights"], row["needs"]
+        assert [heights[w] for w in (320, 343, 500)] == [368, 344, 320], name
+        left = [heights[w] - needs[w] for w in (320, 343, 500)]
+        assert all(
+            0 <= one <= most for one, most in zip(left, room[row["kind"]], strict=True)
+        ), (name, left)
+        if row["kind"] in ("two", "singles"):
+            # The two tiles go side by side.
+            assert needs[271] - needs[272] > 60, name
+
+
+# card.js before the card got shorter, kept by a browser for up to an hour:
+# the height in em from each width in em.
+OLD_HEIGHTS = ((0, 42.5), (14, 37), (15, 35), (30.1, 24.375))
+
+
+@pytest.mark.parametrize("text_size", [16, 20, 24])
+def test_the_card_fits_the_heights_already_in_use(
+    open_page: Open, text_size: int
+) -> None:
+    widths = list(range(240, 601))
+    for row in _measure(open_page, ["compact"], widths, text_size):
+        name = (row["theme"], row["kind"])
+        needs = row["needs"]
+        for width in widths:
+            height = text_size * next(
+                height
+                for start, height in reversed(OLD_HEIGHTS)
+                if width >= start * text_size
+            )
+            assert needs[width] <= height, (name, width)
+            assert needs[max(240, width - SCROLLBAR)] <= height, (name, width)
+        if text_size == 16:
+            # The iframes in our guide, which partners copied.
+            for width, height in ((500, 390), (320, 560)):
+                assert needs[width - SCROLLBAR] <= height, (name, width)
+                assert needs[width] <= height, (name, width)
+
+
+@pytest.mark.parametrize("text_size", [16, 17, 24])
+def test_the_neutral_card_is_in_the_middle(open_page: Open, text_size: int) -> None:
+    found = open_page(
+        MEASURE
+        + """
+        report(async () => {
+          const rows = [];
+          for (const size of ["compact", "full"]) {
+            const frame = await openCard("zzz", "light", size);
+            const inside = frame.contentDocument;
+            const root = inside.documentElement;
+            for (const width of [240, 320.5, 343, 500]) {
+              for (const height of [239, 240.3, 317, 320.4, 344.5, 391, 560.7]) {
+                frame.style.width = `${width}px`;
+                frame.style.height = `${height}px`;
+                const top = inside.querySelector(".wordmark").getBoundingClientRect();
+                const end = inside.querySelector("h1").getBoundingClientRect();
+                rows.push({
+                  size, width, height,
+                  scrolls: root.scrollHeight > root.clientHeight
+                    || root.scrollWidth > root.clientWidth
+                    || frame.contentWindow.innerWidth !== root.clientWidth,
+                  above: top.top,
+                  below: root.clientHeight - end.bottom,
+                  before: end.left,
+                  after: root.clientWidth - end.right,
+                });
+              }
+            }
+            frame.remove();
+          }
+          return rows;
+        });
+        """,
+        text_size=text_size,
+    )
+
+    assert len(found) == 2 * 4 * 7
+    for row in found:
+        assert not row["scrolls"], row
+        if row["size"] == "compact":
+            assert row["above"] == pytest.approx(row["below"], abs=1), row
+            assert row["before"] == pytest.approx(row["after"], abs=1), row
+        else:
+            # The full card's is at the top, as it was.
+            assert row["above"] == text_size, row
+            assert row["before"] == text_size, row
