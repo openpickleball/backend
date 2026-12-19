@@ -27,7 +27,7 @@ Organizer-confirmed links are unique per application and Organizer (ADR 0083), s
 - **The batch.** Both variants share one set of rules. Up to 100 values in total (`player` OPEN Codes plus `platform_player_id` values, repeats counted); 101, or none, is a 422 with fixed text. One result per value, in the order sent (codes, then platform player IDs), echoing the value and giving `found`, the player's OPEN Code, profile URL, and ratings.
 - **Lookup by platform player ID (owner's decision).** The caller names the Organizer by OPEN Code (`organizer`), only that Organizer's confirmed links of the application apply, and the Organizer must own the application or have granted it an Organizer Application Grant (ADR 0021). Verification of the Organizer is not part of the rule, as for the partner match reads (ADR 0085). Platform player IDs without `organizer` are a 422; an `organizer` that is malformed, unknown, or does not act for the application is one fixed 422, also when only codes are sent. Links are read only through `apps.platform_links.services.players_for_platform_player_ids`, which applies the resolver's rules (confirmed, `organizer_confirmed`, this application and Organizer, an active Account).
 - **History items name no match.** A partner history item has no `match` field. The stored `delta` is shown.
-- **Peak ratings are not part of this.** ADR 0079 (#174) is not merged; a partner read of peaks waits for it.
+- **Peak ratings are not part of this.** ADR 0079 (#174) is not merged (its text is in pull request #417); a partner read of peaks waits for it.
 - **Nothing reads payment status** (hard rule 7).
 
 ## Consequences
