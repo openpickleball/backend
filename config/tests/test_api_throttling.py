@@ -61,6 +61,7 @@ PUBLIC_OPERATIONS = {
     "status_ratings",
     "status_email",
     "status_webhooks",
+    "get_network_status",
     "list_listed_organizers",
 }
 # Signed-in operations with their own throttle instead of the Account one.

@@ -4835,6 +4835,131 @@
         "title": "NameFormat",
         "type": "string"
       },
+      "NetworkCountOut": {
+        "description": "One count across all of OPEN, never exact.",
+        "properties": {
+          "below_threshold": {
+            "description": "true when the count is under 10 and so is null: show \"fewer than 10\". It does not say whether the count is zero.",
+            "title": "Below Threshold",
+            "type": "boolean"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The count, rounded down to the nearest 10, so 19 is 10. null when it is under 10, zero included.",
+            "title": "Count"
+          }
+        },
+        "required": [
+          "count",
+          "below_threshold"
+        ],
+        "title": "NetworkCountOut",
+        "type": "object"
+      },
+      "NetworkStatusOut": {
+        "description": "Network stats for all of OPEN.\n\nNo breakdown by region, club, age, or gender division, and no name or\nOPEN Code.",
+        "properties": {
+          "demonstration": {
+            "description": "true while OPEN ratings are demonstration ratings.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "events_active_last_30_days": {
+            "$ref": "#/components/schemas/NetworkCountOut",
+            "description": "Events with a counted match played in the last 30 days."
+          },
+          "generated_at": {
+            "description": "When OPEN counted. It counts about every 15 minutes.",
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "last_replay_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The as-of date of the last replay of the match ledger. null when there has been none.",
+            "title": "Last Replay As Of"
+          },
+          "last_replay_config_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The fingerprint of the last replay's config.",
+            "title": "Last Replay Config Fingerprint"
+          },
+          "last_replay_config_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The config version of the last replay.",
+            "title": "Last Replay Config Version"
+          },
+          "matches_last_30_days": {
+            "$ref": "#/components/schemas/NetworkCountOut",
+            "description": "The matches in matches_total played in the last 30 days (UTC dates)."
+          },
+          "matches_total": {
+            "$ref": "#/components/schemas/NetworkCountOut",
+            "description": "Matches that count toward ratings: confirmed, and not disputed, voided, or held as a possible duplicate."
+          },
+          "organizers_active_last_30_days": {
+            "$ref": "#/components/schemas/NetworkCountOut",
+            "description": "Verified organizers of an event with a counted match played in the last 30 days."
+          },
+          "partner_applications_approved": {
+            "$ref": "#/components/schemas/NetworkCountOut",
+            "description": "Partner applications approved for production now."
+          },
+          "players_rated_doubles": {
+            "$ref": "#/components/schemas/NetworkCountOut",
+            "description": "Players with a doubles rating, provisional ones included."
+          },
+          "players_rated_singles": {
+            "$ref": "#/components/schemas/NetworkCountOut",
+            "description": "Players with a singles rating, provisional ones included."
+          }
+        },
+        "required": [
+          "generated_at",
+          "demonstration",
+          "matches_total",
+          "matches_last_30_days",
+          "players_rated_singles",
+          "players_rated_doubles",
+          "organizers_active_last_30_days",
+          "events_active_last_30_days",
+          "partner_applications_approved",
+          "last_replay_as_of",
+          "last_replay_config_version",
+          "last_replay_config_fingerprint"
+        ],
+        "title": "NetworkStatusOut",
+        "type": "object"
+      },
       "NotificationKind": {
         "description": "What a notification is about. The app words each one.",
         "enum": [
@@ -25025,6 +25150,61 @@
           }
         },
         "summary": "Status Email",
+        "tags": [
+          "status"
+        ]
+      }
+    },
+    "/api/v1/status/network": {
+      "get": {
+        "description": "How much OPEN is used: matches, rated players, organizers, and partners.\n\nPublic: no sign-in. Every count covers all of OPEN and is rounded down\nto the nearest 10; a count under 10 is null with ``below_threshold``\ntrue, which also covers zero. Show it as \"fewer than 10\". The last\nreplay's as-of date, config version, and config fingerprint are as\nstored. OPEN counts about every 15 minutes, and the answer may be\ncached for five minutes: send its ETag back in ``If-None-Match`` to\nget 304 when nothing changed. 503 before the first count.",
+        "operationId": "get_network_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkStatusOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "304": {
+            "description": "Not Modified"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Network Status",
         "tags": [
           "status"
         ]
