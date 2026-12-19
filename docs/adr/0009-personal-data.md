@@ -17,6 +17,7 @@
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: players aged 13 to 17 are shared with partners like adults, outside their privacy settings; a Player under 13 or with a removed birth year and month still is not)
 - Amended by: [ADR 0132](0132-a-players-age-and-what-partners-see.md) (#563: a profile shows signed-in Accounts the age of a player 18 or over and the one age group, `50+`, behind `age_group_visibility`; a partner reads the age and gender division of a player, aged 13 to 17 included, only with that player's own Log in with OPEN token holding `eligibility:read`)
 - Amended by: [ADR 0140](0140-public-rating-card.md) (#96: an adult can turn on a public rating card, which shows anyone their OPEN Code and their singles and doubles ratings)
+- Amended by: [ADR 0144](0144-de-identified-engine-dataset.md) (#485: match results are also used to test and improve the rating engine and the rating spec, from de-identified copies that approved volunteers hold for at most 90 days)
 
 ## Context
 
