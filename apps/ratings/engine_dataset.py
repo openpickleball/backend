@@ -27,8 +27,8 @@ Left out: a match of a player whose Account is not deleted and who has not
 accepted the Terms and Privacy Policy versions that first stated this
 purpose, and a match of a player a moderator removed for being under 13.
 
-``export_engine_dataset`` writes a copy to a new file and records it as
-one Audit Event. Nothing here logs.
+``export_engine_dataset`` records one Audit Event, then writes the copy to
+a new file. Nothing here logs.
 """
 
 import datetime
@@ -390,7 +390,9 @@ def export_engine_dataset(
                 target=accounts.get(pk=recipient),
                 actor=approver,
                 after={
-                    "export_id": dataset.export_id,
+                    # The file's export_id. A key that ends in _id would be
+                    # dropped from the recipient's own data export.
+                    "export": dataset.export_id,
                     "matches": dataset.counts.matches,
                     "delete_by": _delete_by().isoformat(),
                 },
