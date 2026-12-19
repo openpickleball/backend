@@ -107,7 +107,7 @@ npm cannot add a trusted publisher to a package that does not exist, so you publ
 
 ### 9. Make the first release
 
-1. In `openpickleball/clients`, run the Release workflow by hand from `main`. It takes the newest backend release, so you do not wait for a new one.
+1. In `openpickleball/clients`, look for a Release run that is already waiting for approval, and use that one. If there is none, start one by hand from `main`. It takes the newest backend release, so you do not wait for a new one.
 2. Read the run's summary, then approve it. One approval publishes to both.
 3. Check that both pages show the version and its provenance:
    - `https://pypi.org/project/openpickleball-client/`
@@ -120,6 +120,6 @@ npm cannot add a trusted publisher to a package that does not exist, so you publ
 
 The workflow looks for a new backend release each day and waits for one approval. Read the summary and approve. To skip the wait, run it by hand.
 
-If only one registry got the version, open that same run and choose **Re-run failed jobs** within 30 days. Do not start a new run for it.
+If only one registry got the version, open that same run and choose **Re-run failed jobs** as soon as you can, and within 14 days. It may ask for your approval again. Do not start a new run for it.
 
 If no run has started for a new release after a day, check that GitHub has not turned the schedule off: it does that after 60 days with no activity in the repository.

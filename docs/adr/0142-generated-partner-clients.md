@@ -87,9 +87,9 @@ The Python name follows `openpickleball-engine`. On 2026-12-18 a read-only looku
 5. After approval it checks that no newer client version is out, then publishes to PyPI and npm.
 6. When both have it, it creates the tag and GitHub release in the client repository. That release marks the version as done.
 
-Only one run waits for approval at a time. A daily run for the same release does nothing, and a run for a newer release cancels the waiting one. After a rejection, the next daily run asks again.
+Only one run waits for approval at a time. Another run for the same release does nothing, and a run for a newer release cancels the waiting one. After a rejection, the next daily run asks again.
 
-If only one registry got the version, a maintainer reruns the failed job in the same run. It uses the same built files and skips the registry that has them. GitHub allows that for 30 days, so the files are kept that long. A new run never finishes a half-published version, since its files could differ: it stops and says so.
+If only one registry got the version, a maintainer reruns the failed job in the same run. It uses the same built files and skips those a registry already has. This has to happen within 14 days: after that PyPI takes no more files for a version. The built files are kept for at least 30 days, as long as GitHub allows a rerun. A new run never finishes a half-published version, since its files could differ: it stops and says so.
 
 A backend release is passed over if its document was never signed (as happened to `v0.1.1`), or if a newer one comes out before its run passes and is approved. The next release then goes out as usual. So one bad release never blocks the ones after it, and npm never gets an older version after a newer one, which it refuses to mark as the latest.
 
