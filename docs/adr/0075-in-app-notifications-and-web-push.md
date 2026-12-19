@@ -49,7 +49,7 @@ These stay email only:
 - **Sign-in alerts, MFA changes, Organizer and Club security notices, verification, and password reset.** A security notice must reach the person when someone else holds their session. A stolen session can open the app, mark a notification read, or turn push off on a device; it cannot unsend an email. An in-app copy adds little and could suggest the notice was seen when it was not.
 - **Organizer and Club invites (ADR 0054, ADR 0055).** The invitee may have no Account, and the email holds a single-use key that must not be stored a second time.
 
-The recorded match notice is a security notice too, but it also gets an in-app notification because the email still always goes. Hiding the in-app copy hides nothing.
+The recorded match notice is a security notice too, but it also gets an in-app notification because the email still always goes. Hiding the in-app copy hides nothing. (Changed by issue #303: a player may turn that email off, and the in-app notification is then how they hear of the match. The maintainer accepted the weaker check, ADR 0041.)
 
 ### 2. What a notification stores
 
