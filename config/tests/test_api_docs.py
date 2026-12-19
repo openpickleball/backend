@@ -52,8 +52,9 @@ NOT_APP_ONLY = {"partner", "log in with open", "status", "health"}
 # Every link the description must carry, each checked to resolve when
 # it was written (#578).
 DESCRIPTION_LINKS = [
-    "https://partner.openpb.org/",
+    "https://partner.openpb.org/guides/quick-start/",
     "https://partner.openpb.org/guides/integration/#the-steps",
+    "https://partner.openpb.org/",
     "https://partner.openpb.org/error-codes/",
     "https://github.com/openpickleball/backend/blob/main/docs/adr/"
     "0121-partner-api-versioning-and-deprecation.md",
