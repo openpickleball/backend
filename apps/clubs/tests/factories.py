@@ -286,8 +286,15 @@ def verify(
         )
     )
     qualify_for_verify(organizer, evidence_level=evidence_level)
+    # The verifier names the open request, as after a withdrawal they must.
+    reviewed = OrganizerVerificationRequest.objects.filter(
+        organizer=organizer, closed_at__isnull=True
+    ).first()
     verified = verify_organizer(
-        organizer, actor=verifier, evidence_level=evidence_level
+        organizer,
+        actor=verifier,
+        evidence_level=evidence_level,
+        reviewed_request=None if reviewed is None else reviewed.pk,
     )
     if not trial:
         end_trial_for_test(verified)

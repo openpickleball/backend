@@ -26,7 +26,8 @@ transaction:
   through ``close_locked_request``.
 
 ``withdrawn_before()`` counts an Organizer's earlier withdrawals for the
-moderator checklist (#687). Information only: it changes no evidence
+moderator checklist and ``verify_organizer``, which after one needs the
+number of the request the moderator read (#687). It changes no evidence
 level.
 
 ``evidence_level_met()`` says which evidence level a request meets now
@@ -291,8 +292,9 @@ def evidence_level_met(request: OrganizerVerificationRequest) -> EvidenceLevel |
 
 def withdrawn_before(request: OrganizerVerificationRequest) -> int:
     """How many earlier requests of ``request``'s Organizer an admin member
-    withdrew (#687), from their close events. Information for the
-    checklist only: it changes no evidence level."""
+    withdrew (#687), from their close events. Above 0,
+    ``verify_organizer`` needs the number of the request the moderator
+    read. It changes no evidence level."""
     earlier = OrganizerVerificationRequest.objects.filter(
         organizer_id=request.organizer_id,
         pk__lt=request.pk,

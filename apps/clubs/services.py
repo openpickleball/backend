@@ -21,9 +21,12 @@ A verify needs evidence from the Organizer's open Verification Request
 they accept (``strong`` or ``basic``), and the request must meet it
 (``apps.clubs.verification_requests.evidence_problem``). Without an open
 request, or with too little evidence, the verify raises
-``VerificationEvidenceRefused`` and writes nothing. The accepted level is
-stored on the Organizer (``evidence_level``, cleared on unverify), in the
-verify Audit Event, and on the request it closes.
+``VerificationEvidenceRefused`` and writes nothing. An admin member can
+withdraw a request and send another (#687), so the moderator may name the
+request they read (``reviewed_request``): one that is not the open request
+is refused, and after a withdrawal naming it is required. The accepted
+level is stored on the Organizer (``evidence_level``, cleared on
+unverify), in the verify Audit Event, and on the request it closes.
 
 A verify that changes the status starts the Organizer's trial (#371,
 ADR 0064): ``trial_ended_at`` is cleared and ``trial_days`` holds the
@@ -70,6 +73,7 @@ from apps.clubs.rereviews import close_open_rereviews
 from apps.clubs.verification_requests import (
     close_open_verification_requests,
     evidence_problem,
+    withdrawn_before,
 )
 
 if TYPE_CHECKING:
@@ -95,6 +99,14 @@ MAX_TRIAL_DAYS = 36500
 NO_OPEN_REQUEST_MESSAGE = (
     "This organizer has no open verification request. Verify only on one."
 )
+REQUEST_NUMBER_NEEDED_MESSAGE = (
+    "This organizer withdrew an earlier request. Read the open request and "
+    "give its request number."
+)
+REQUEST_NUMBER_WRONG_MESSAGE = (
+    "The open request is not the one with this request number. Read the open "
+    "request again."
+)
 INVALID_LEVEL_MESSAGE = "Choose an evidence level: strong or basic."
 TRIAL_DAYS_MESSAGE = (
     "A longer trial is a whole number of days, at least the shortest trial "
@@ -107,9 +119,9 @@ class NotAllowedToVerify(PermissionError):
 
 
 class VerificationEvidenceRefused(ValueError):
-    """The Organizer has no open Verification Request, or it does not meet
-    the evidence level the moderator named (#372). Fixed text naming what
-    is missing."""
+    """The Organizer has no open Verification Request, it is not the one
+    the moderator read (#687), or it does not meet the evidence level the
+    moderator named (#372). Fixed text naming what is missing."""
 
 
 class NotAllowedToEndHolds(PermissionError):
@@ -158,6 +170,7 @@ def verify_organizer(
     reason: str = "",
     evidence_level: str,
     trial_days: int | None = None,
+    reviewed_request: int | None = None,
 ) -> Organizer:
     """Mark ``organizer`` verified by ``actor`` on ``evidence_level`` and
     return it.
@@ -170,6 +183,12 @@ def verify_organizer(
     lock, the open Verification Request is locked and must meet the level
     (``VerificationEvidenceRefused`` when there is none or it does not),
     for staff too (#372). A grant removed after this check is accepted.
+
+    ``reviewed_request`` is the row id of the request the moderator read,
+    the "Request number" on its admin page (#687). An admin member can
+    withdraw that request and send another, so a number that is not the open
+    request's is refused, and so is no number once the Organizer withdrew
+    an earlier request (``VerificationEvidenceRefused``).
 
     A verification that changes the status starts a new trial (#371, ADR
     0064). ``trial_days`` gives a longer trial than the shortest for the
@@ -185,6 +204,7 @@ def verify_organizer(
         verified=True,
         trial_days=trial_days,
         evidence_level=evidence_level,
+        reviewed_request=reviewed_request,
     )
 
 
@@ -217,9 +237,12 @@ def _check_trial_days(trial_days: int | None, evidence_level: str) -> None:
         raise ValueError(TRIAL_DAYS_MESSAGE)
 
 
-def _check_evidence(locked: Organizer, evidence_level: str) -> None:
-    """Lock the open request and refuse unless it meets the level. Under
-    the Organizer lock, before any write."""
+def _check_evidence(
+    locked: Organizer, evidence_level: str, reviewed_request: int | None
+) -> None:
+    """Lock the open request and refuse unless it is the one the moderator
+    read (#687) and it meets the level. Under the Organizer lock, which a
+    withdrawal and a new request also take, before any write."""
     request = (
         OrganizerVerificationRequest.objects.select_for_update()
         .filter(organizer_id=locked.pk, closed_at__isnull=True)
@@ -227,6 +250,11 @@ def _check_evidence(locked: Organizer, evidence_level: str) -> None:
     )
     if request is None:
         raise VerificationEvidenceRefused(NO_OPEN_REQUEST_MESSAGE)
+    if reviewed_request is None:
+        if withdrawn_before(request):
+            raise VerificationEvidenceRefused(REQUEST_NUMBER_NEEDED_MESSAGE)
+    elif reviewed_request != request.pk:
+        raise VerificationEvidenceRefused(REQUEST_NUMBER_WRONG_MESSAGE)
     problem = evidence_problem(request, evidence_level)
     if problem is not None:
         raise VerificationEvidenceRefused(problem)
@@ -269,6 +297,7 @@ def _set_verified(
     verified: bool,
     trial_days: int | None = None,
     evidence_level: str = "",
+    reviewed_request: int | None = None,
 ) -> Organizer:
     organizer.verification_changed = False
     if not (
@@ -301,7 +330,7 @@ def _set_verified(
         changed = locked.is_verified != verified
         if changed and verified:
             # Evidence comes only from an open request (#372).
-            _check_evidence(locked, evidence_level)
+            _check_evidence(locked, evidence_level, reviewed_request)
         if changed:
             before = snapshot(locked, _FIELDS)
             # Each verification starts a new trial (#371); an unverify

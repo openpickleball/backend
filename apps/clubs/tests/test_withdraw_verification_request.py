@@ -568,6 +568,23 @@ def test_the_request_page_counts_the_organizers_earlier_withdrawals() -> None:
     assert line.format(0) in _checklist_page(first)
 
 
+def test_the_request_page_says_when_its_number_is_needed_to_verify() -> None:
+    first = _open_request()
+    organizer = first.organizer
+    needed = "To verify, give this request number with the verify action: {}<"
+    before = _checklist_page(first)
+    assert "Request number:" in before
+    assert needed.format(first.pk) not in before
+
+    withdraw_verification_request(organizer.pk, actor=_admin_of(organizer))
+    second = verification_request(organizer)
+
+    assert needed.format(second.pk) in _checklist_page(second)
+    # Closed, so nothing to verify, even after an earlier withdrawal.
+    withdraw_verification_request(organizer.pk, actor=_admin_of(organizer))
+    assert needed.format(second.pk) not in _checklist_page(second)
+
+
 def test_a_withdrawal_is_not_a_refusal_for_repeat_applicants() -> None:
     request = _open_request()
     withdrawn = verification_request(website="https://example.com/other")
