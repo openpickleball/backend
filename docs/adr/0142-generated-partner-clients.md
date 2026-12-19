@@ -72,9 +72,9 @@ The Python name follows `openpickleball-engine`. On 2026-12-18 a read-only looku
 ### Who may publish
 
 - **Only the client repository's `release.yml`, from `main`.** Both registries accept it through trusted publishing, so no publishing token is stored anywhere. Both registries then publish signed provenance for the package, the same kind of proof ADR 0120 gives the document.
-- **A person approves each release.** The workflow's `pypi` and `npm` environments each need an approval from a reviewer the owner names, as the engine's `pypi` environment does. The same people should hold both.
+- **A person approves each release, once.** One job publishes to both registries. Its `release` environment needs an approval from a reviewer the owner names, as the engine's `pypi` environment does. The job runs no project code: it downloads the built files, checks their hash, and uploads them.
 - **Nobody publishes from their own computer.** The one exception is npm's first, empty version: npm has no way to set up trusted publishing for a package that does not exist.
-- The job that publishes runs no project code: it downloads the built files, checks their hash, and uploads them.
+- The registries do not enforce that last rule. An owner of either package could still upload by hand, so those accounts are the remaining risk. Both need two-factor authentication, and a version with no provenance is a sign that something is wrong.
 
 ### How a backend release starts a client release
 
@@ -84,10 +84,14 @@ The Python name follows `openpickleball-engine`. On 2026-12-18 a read-only looku
 2. It downloads `openapi.json` and `openapi.sigstore.json`, and checks the attestation against this repository's `release.yml` at that tag, as ADR 0120 describes. A missing file or a failed check stops the run, and nothing is published.
 3. It prepares the document, generates, and builds both packages.
 4. It tests the built packages against the sandbox at that release: the token, one read, one submit, and the error statuses.
-5. After approval it publishes to PyPI and npm. A rerun skips a registry that already has the version.
+5. After approval it checks that no newer client version is out, then publishes to PyPI and npm.
 6. When both have it, it creates the tag and GitHub release in the client repository. That release marks the version as done.
 
-A backend release is passed over if its document was never signed (as happened to `v0.1.1`), if its run fails or is not approved, or if a newer one comes out first. The next release then goes out as usual. So one bad release never blocks the ones after it, and npm never gets an older version after a newer one, which it refuses to mark as the latest.
+Only one run waits for approval at a time. A daily run for the same release does nothing, and a run for a newer release cancels the waiting one. After a rejection, the next daily run asks again.
+
+If only one registry got the version, a maintainer reruns the failed job in the same run. It uses the same built files and skips the registry that has them. GitHub allows that for 30 days, so the files are kept that long. A new run never finishes a half-published version, since its files could differ: it stops and says so.
+
+A backend release is passed over if its document was never signed (as happened to `v0.1.1`), or if a newer one comes out before its run passes and is approved. The next release then goes out as usual. So one bad release never blocks the ones after it, and npm never gets an older version after a newer one, which it refuses to mark as the latest.
 
 Approving is the only manual step in a normal release. Nothing in this repository changes: its release job gets no access to the client repository.
 
@@ -136,9 +140,10 @@ The steps are in [Set up publishing for the partner clients](../runbooks/partner
 
 **Who may publish**
 
+- **A separate environment and approval for each registry.** One could be approved without the other, which leaves a half-published version.
 - **npm's staged publishing**, where the workflow only submits and a person approves on npm with two-factor. It is stricter, since a takeover of the GitHub repository could not publish. But each approver needs an npm account with rights to the package, and the two languages would be approved in two places. We can turn it on later without changing the package.
 - **Publishing tokens stored in GitHub.** They can leak and they need rotating.
-- **TestPyPI first, as the engine does.** npm has nothing like it, and it adds a third approval. Testing the built packages against the sandbox covers more.
+- **TestPyPI first, as the engine does.** npm has nothing like it, and it adds a second approval. Testing the built packages against the sandbox covers more.
 
 **Starting a release**
 
