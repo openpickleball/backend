@@ -993,6 +993,9 @@ INSTALLED_APPS = [
     "apps.webhooks",
     # The public rating card other websites frame (#96, ADR 0140). No models.
     "apps.embed",
+    # The public network stats: rounded counts across matches, ratings,
+    # organizers, events, and partners (#580, ADR 0143).
+    "apps.network",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
     # The partner sandbox's sandbox_setup and sandbox_check commands and
