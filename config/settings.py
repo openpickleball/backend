@@ -1641,6 +1641,14 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute="5-59/15"),
         "options": {"expire_seconds": 900},
     },
+    # Stores the public network stats, as rounded counts (#580, ADR 0143).
+    # Ten minutes after each replay run, so it usually sees the replay's
+    # ratings. A run missed for 15 minutes is dropped.
+    "refresh-network-snapshot": {
+        "task": "apps.network.tasks.refresh_network_snapshot",
+        "schedule": crontab(minute="10-59/15"),
+        "options": {"expire_seconds": 900},
+    },
 }
 
 
