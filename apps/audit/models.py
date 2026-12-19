@@ -110,6 +110,10 @@ class AuditAction(models.TextChoices):
         "webhook.secret_rotate",
         "Webhook endpoint signing secret rotated",
     )
+    ENGINE_DATASET_EXPORT = (
+        "engine_dataset.export",
+        "De-identified match dataset exported",
+    )
     PRIVACY_CHANGE = "privacy.change", "Privacy setting change"
     PLAYER_PROFILE_CHANGE = "player.profile_change", "Player profile change"
     PLAYER_PERSONAL_DATA_VIEW = (
