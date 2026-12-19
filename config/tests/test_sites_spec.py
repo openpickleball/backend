@@ -112,7 +112,7 @@ def test_the_developer_site_builds_with_zensical() -> None:
 
 def test_the_partner_docs_build_with_their_builder() -> None:
     # partner-docs (#184) builds itself; the build verifies each listed
-    # release's OpenAPI document with slsa-verifier.
+    # release's OpenAPI document with cosign.
     assert _spec()["static_sites"][2] == PARTNER_DOCS
 
 

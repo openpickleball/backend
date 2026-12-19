@@ -1,5 +1,5 @@
 # DigitalOcean App Platform spec for OPEN's static sites (issue #304).
-# README.md, "Sites app", explains how to deploy it. An app with only
+# README.md, "Sites app", describes it. An app with only
 # static sites is free (up to 3 per team, 1 GiB outbound a month each),
 # so this app must never hold a service, worker, job, or database. The
 # PWA is not here: it shares its host with the API, so it is in
@@ -88,7 +88,7 @@ static_sites:
     error_document: 404.html
   # The partner docs (openpickleball/partner-docs, #184), built with uv
   # by the repository's own builder. Its build verifies each listed
-  # release's OpenAPI document with slsa-verifier, so it needs outbound
+  # release's OpenAPI document with cosign, so it needs outbound
   # access to github.com and Sigstore once a release is listed.
   - name: partner
     git:
