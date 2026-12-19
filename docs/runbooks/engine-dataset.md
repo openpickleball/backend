@@ -21,15 +21,15 @@ A copy is personal data. Someone who knows a match can recognize it and follow i
    uv run python manage.py export_engine_dataset --recipient 123 --approved-by 45 --output /tmp/engine-dataset.json
    ```
 
-   It prints counts only. It refuses to replace a file, to write inside the repository, or to make a copy with fewer than 50 players who still have an Account. If a run fails or is stopped, delete whatever is at the output path and run it again: the file may be empty or cut short. That run's Audit Event may stay, for a copy nobody got.
+   It prints counts only. It refuses to replace a file, to write inside the repository, or to make a copy with fewer than 50 players who still have an Account. If a run is stopped or fails partway, delete the file it started, which may be empty or cut short, and run it again. That run's Audit Event may stay, for a copy nobody got. If it refuses because the path already exists, that file is something else: leave it and choose another path.
 6. **Write the copy's id on the signed agreement.** It is the `export_id` at the start of the file (`head -c 90 /tmp/engine-dataset.json`). If the volunteer later deletes their Account, the agreement is the only record of who holds the copy.
 7. **Encrypt it to the volunteer, then delete the plain file** at once:
 
    ```bash
-   age -r age1examplekey -o engine-dataset.json.age /tmp/engine-dataset.json && rm /tmp/engine-dataset.json
+   age -r age1examplekey -o /tmp/engine-dataset.json.age /tmp/engine-dataset.json && rm /tmp/engine-dataset.json
    ```
 
-8. **Send the encrypted file** through a link that expires within a few days, never through GitHub.
+8. **Send the encrypted file** through a link that expires within a few days, never through GitHub. Once they have it, delete the upload and your own `/tmp/engine-dataset.json.age`.
 9. **Tell them the date** it must be deleted by. It is `delete_by` in the export's Audit Event (90 days after the export, in UTC). Never write a real date inside the file.
 
 ## When the 90 days end
