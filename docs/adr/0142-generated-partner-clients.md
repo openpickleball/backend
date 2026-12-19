@@ -1,7 +1,8 @@
 # 0142. Generated Python and TypeScript clients for partners
 
-- Status: Proposed (waiting for the owner's approval; nothing below is built)
+- Status: Accepted
 - Date: 2026-12-19
+- Updated: 2026-12-19 (accepted by the owner; nothing below is built yet)
 
 This answers the decision part of issue #523. It builds on [ADR 0005](0005-api-versioning-and-error-format.md) (one error shape, stable operation IDs), [ADR 0121](0121-partner-api-versioning-and-deprecation.md) (the partner contract), [ADR 0120](0120-github-attestations-for-release-assets.md) (the signed release document), and [ADR 0095](0095-install-the-engine-from-pypi.md) (how the engine is published).
 
