@@ -8,7 +8,7 @@ No step costs money. No step creates a token or a secret: if a page offers one, 
 
 ### 1. Settle the backend's version scheme
 
-A decision, not an account. The [contributing guide](https://github.com/openpickleball/.github/blob/main/CONTRIBUTING.md#releases-and-versioning) says calendar versions, and the releases are `v0.1.x`. Keep one and correct the other. It cannot be changed back after the first client release.
+A decision, not an account. The [contributing guide](https://github.com/openpickleball/.github/blob/main/CONTRIBUTING.md#releases-and-versioning) says calendar versions, and the releases are `v0.1.x`. Keep one and correct the other, and add a row for `clients` to the same table. It cannot be changed back after the first client release.
 
 ### 2. Create the GitHub repository
 
@@ -21,6 +21,7 @@ Needs: an owner of the `openpickleball` organization.
 5. Under Settings, Environments, create `pypi` and `npm`. In each one:
    - Required reviewers: the same people as the engine's `pypi` environment.
    - Prevent self-review: off, while one person may both start and approve a release.
+   - Allow administrators to bypass: off, so no release skips the approval.
    - Deployment branches and tags: selected, with `main` only.
    - No secrets and no variables.
 
@@ -38,7 +39,7 @@ This protects every `@openpickleball/` name. The package itself comes in part 2.
 
 ### 4. Check the PyPI account
 
-Needs: the PyPI account that owns `openpickleball-engine`, with two-factor authentication.
+Needs: the PyPI account that owns `openpickleball-engine`, with two-factor authentication. You already accepted PyPI's terms with that account.
 
 Nothing to create yet. PyPI does not hold a name until something is published to it, so `openpickleball-client` can still be taken until part 2.
 
@@ -52,7 +53,7 @@ Then comment on #523 that part 1 is done. The release workflow can be built.
 
 ## Part 2: when the release workflow is merged
 
-Do this only when `.github/workflows/release.yml` is on `main` in `openpickleball/clients`, its dry run passes, and you can approve a release the same day. An npm trusted publisher stops working if it has not published within **2 days**.
+Do this only when `.github/workflows/release.yml` is on `main` in `openpickleball/clients`, its dry run passes, and you can approve a release the same day. An npm trusted publisher stops working if it has not published within **2 days**. If that happens, delete it on npm, add it again (step 8), and release.
 
 ### 6. Add the PyPI publisher
 
@@ -104,7 +105,7 @@ npm cannot add a trusted publisher to a package that does not exist, so you publ
 
 ### 9. Make the first release
 
-1. In `openpickleball/clients`, run the Release workflow by hand from `main`, with the backend release's tag.
+1. In `openpickleball/clients`, run the Release workflow by hand from `main`. It takes the newest backend release, so you do not wait for a new one.
 2. Read the run's summary, then approve the `pypi` and `npm` environments.
 3. Check that both pages show the version and its provenance:
    - `https://pypi.org/project/openpickleball-client/`
@@ -115,4 +116,4 @@ npm cannot add a trusted publisher to a package that does not exist, so you publ
 
 ## Every release after that
 
-The workflow looks for a new backend release each day and waits for approval in both environments. Read the summary and approve. To skip the wait, run it by hand with the tag. If no run has started for a new release after a day, check that GitHub has not turned the schedule off: it does that after 60 days with no activity in the repository.
+The workflow looks for a new backend release each day and waits for approval in both environments. Read the summary and approve. To skip the wait, run it by hand. If no run has started for a new release after a day, check that GitHub has not turned the schedule off: it does that after 60 days with no activity in the repository.

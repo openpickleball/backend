@@ -24,15 +24,17 @@ On 2026-12-18 and 2026-12-19 each generator ran on this repository's `openapi/op
 | Generator | Result |
 | --- | --- |
 | openapi-python-client 0.30.0 (Python) | 93 files, one module per operation, named by its operation ID, with sync and async calls. No `mypy --strict` errors. Needs `httpx2` and `attrs`. Returns an error as a value, so a rating call returns `ErrorResponse`, `PlayerRatingsOut`, or `None`. Raises `ValueError` on an enum value it does not know. |
-| OpenAPI Generator 7.28.0, `python` | 118 files. Calls are named by operation ID and errors are raised. Needs `urllib3`, `pydantic`, `python-dateutil`, and `typing-extensions`, and Java to run. Warns that its OpenAPI 3.1 support is in beta. **Its rating model refuses a valid rating**: it reads `demonstration: true` as the text `'true'`. 200 `mypy --strict` errors. |
+| OpenAPI Generator 7.28.0, `python` | 62 files, without its tests. Calls are named by operation ID and errors are raised. Needs `urllib3`, `pydantic`, `python-dateutil`, and `typing-extensions`, and Java to run. Warns that its OpenAPI 3.1 support is in beta. **Its rating model refuses a valid rating**: it reads `demonstration: true` as the text `'true'`. Over 200 `mypy --strict` errors. |
 | openapi-typescript 7.13.0 with openapi-fetch 0.17.0 (TypeScript) | One file of types and no generated code that runs. Every path, parameter, response, and the `Retry-After` header is typed. Calls are by path, not by operation ID. openapi-fetch is the one runtime package (a 17 kB module, plus a package of types). |
 | @hey-api/openapi-ts 0.99.0 (TypeScript) | One function per operation ID, and no runtime package to install. It ships about 1,900 lines of its own runtime code inside our package. |
 | OpenAPI Generator 7.28.0, `typescript-fetch` | 58 files, one class per tag, with its own runtime. The same 3.1 warning. |
 
-Two results shaped the decision:
+Two problems in the Python output shaped the decision:
 
-- **A new enum value must not break a client.** ADR 0121 allows a new response enum value at any time and tells partners to tolerate it. Plain openapi-python-client output fails on one.
-- **Both are fixed by preparing the document first.** With the error responses removed and each response enum also allowed to be any string, the Python calls returned an unknown value as text and kept an unknown field. With a small change to two of the generator's templates, each call returns only its success type, still with no strict typing errors. The same prepared document gave TypeScript types that allow an unknown value.
+- **A new enum value breaks it.** ADR 0121 allows a new response enum value at any time and tells partners to tolerate it. The plain output raises an error on one.
+- **An error comes back as a value.** Every call would need a check before its result can be used.
+
+Both can be fixed without editing the output by hand. We prepared the document first: the error responses removed, and each response enum also allowed to be any value of its own type (text or a number). Python then returned an unknown value as it is and kept an unknown field, and the TypeScript types allowed one too. A small change to two of the Python generator's templates then made each call return only its success type, still with no strict typing errors.
 
 With a thin layer on top, both languages got a token, asked for a new one after a 401 and sent again once, waited for `Retry-After` once, and raised an error with the stable `code`.
 
@@ -42,7 +44,7 @@ With a thin layer on top, both languages got a token, asked for a new one after 
 
 - **Python: openapi-python-client**, with a changed copy of two of its templates kept in the client repository.
 - **TypeScript: openapi-typescript for the types and openapi-fetch for the calls.** The player app already uses this pair, at these versions.
-- **One preparation step for both.** It reads the released document, keeps only the operations whose `security` names `PartnerAuth`, removes the error responses (the thin layer handles every error), and lets a response enum be any string. It fails if an operation has no operation ID, or if an error response uses another shape than `ErrorResponse`. Account operations never reach a generator.
+- **One preparation step for both.** It reads the released document, keeps only the operations whose `security` names `PartnerAuth`, removes the error responses (the thin layer handles every error), and lets a response enum or fixed value be any value of its own type. (The document fixes `demonstration` to `true` today, which would be wrong in an installed client the day ratings become official.) It fails if an operation has no operation ID, or if an error response uses another shape than `ErrorResponse`. Account operations never reach a generator.
 - Generators are pinned to one exact version, and an upgrade is a reviewed pull request that shows the difference in the output.
 - Generated code is not committed. CI and the release build it from the released document, and the release keeps the built packages as files.
 
@@ -76,25 +78,27 @@ The Python name follows `openpickleball-engine`. On 2026-12-18 a read-only looku
 
 ### How a backend release starts a client release
 
-**The client repository looks for new backend releases once a day.** The same workflow can be started by hand with a release tag, for a release that should not wait.
+**The client repository looks for a new backend release once a day.** The same workflow can be started by hand, for a release that should not wait, or as a dry run that stops before publishing.
 
-1. It takes the oldest backend release that has no client release yet, starting from the first one after setup.
-2. It downloads `openapi.json` and `openapi.sigstore.json`, and checks the attestation against this repository's `release.yml` at that tag, as ADR 0120 describes. A failed check stops the run.
+1. It takes the newest backend release, and stops if that version already has a client release. It never goes back to an older one.
+2. It downloads `openapi.json` and `openapi.sigstore.json`, and checks the attestation against this repository's `release.yml` at that tag, as ADR 0120 describes. A missing file or a failed check stops the run, and nothing is published.
 3. It prepares the document, generates, and builds both packages.
 4. It tests the built packages against the sandbox at that release: the token, one read, one submit, and the error statuses.
 5. After approval it publishes to PyPI and npm. A rerun skips a registry that already has the version.
 6. When both have it, it creates the tag and GitHub release in the client repository. That release marks the version as done.
 
-Approving is the only manual step. Nothing in this repository changes: its release job gets no access to the client repository.
+A backend release is passed over if its document was never signed (as happened to `v0.1.1`), if its run fails or is not approved, or if a newer one comes out first. The next release then goes out as usual. So one bad release never blocks the ones after it, and npm never gets an older version after a newer one, which it refuses to mark as the latest.
+
+Approving is the only manual step in a normal release. Nothing in this repository changes: its release job gets no access to the client repository.
 
 ### Versions
 
 - **A client has the same version as the backend release it was built from.** Backend `v0.2.0` gives `0.2.0` on PyPI and npm. The number comes from the tag, because the document's own `info.version` does not move (ADR 0121).
-- Every backend release gets a client release, even when the partner contract did not change, so a platform can always match the numbers.
+- A backend release gets a client release even when the partner contract did not change. The numbers may skip a release that was passed over. That is narrower than the issue's "each backend release publishes matching client versions".
 - **A fix to the client alone goes out with the next backend release.** An urgent one needs a backend patch release, which also starts a production deploy. A bad version is yanked on PyPI and deprecated on npm. A published version is never replaced.
 - The version says which API release a client matches. What may break is ADR 0121's promise, not the number. The thin layer's own public names follow the same rule: six months' notice once a partner is in production.
 
-**One conflict to settle before the first client release.** The organization's [contributing guide](https://github.com/openpickleball/.github/blob/main/CONTRIBUTING.md#releases-and-versioning) says the backend uses calendar versions such as `2026.12.0`, but its releases are `v0.1.0` to `v0.1.3`. The rule above works with either. But once a client is published as `2026.12.0`, a later `0.2.0` or `1.0.0` would look older to both registries, so the scheme has to be final first. This record assumes `vX.Y.Z` as released today, and recommends correcting the guide.
+**One conflict to settle before the first client release.** The organization's [contributing guide](https://github.com/openpickleball/.github/blob/main/CONTRIBUTING.md#releases-and-versioning) says the backend uses calendar versions such as `2026.12.0`, but its releases are `v0.1.0` to `v0.1.3`. The rule above works with either, as long as a month has no leading zero (npm refuses `2027.01.0`). But once a client is published as `2026.12.0`, a later `0.2.0` or `1.0.0` would look older to both registries, so the scheme has to be final first. This record assumes `vX.Y.Z` as released today, and recommends correcting the guide.
 
 ## Consequences
 
@@ -138,7 +142,7 @@ The steps are in [Set up publishing for the partner clients](../runbooks/partner
 
 **Starting a release**
 
-- **The backend's release job calls the client repository.** Immediate, but it needs a token or a GitHub App with write access to the client repository, stored in this one. ADR 0120 keeps this release workflow free of stored secrets.
+- **The backend's release job calls the client repository.** Immediate, but it needs a token or a GitHub App with write access to the client repository, stored in this one. This release workflow uses no stored secret today.
 - **Only by hand.** Someone forgets, and the versions drift.
 - **Publish the clients from this repository.** The maintainer already chose a separate one.
 
