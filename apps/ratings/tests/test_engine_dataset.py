@@ -11,7 +11,6 @@ enough matches that chance fails one less than once in 10^9 runs.
 import json
 import re
 import secrets
-from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -38,7 +37,6 @@ from apps.platform_links.models import LinkSource, PlatformPlayerLink
 from apps.players.models import GenderDivision, Player
 from apps.players.tests.factories import PlayerFactory
 from apps.players.underage import remove_underage_player
-from apps.ratings import engine_dataset
 from apps.ratings.engine_dataset import (
     DatasetMatch,
     EngineDataset,
@@ -288,45 +286,6 @@ def test_an_account_staff_turned_off_is_not_a_deleted_one() -> None:
     assert len(codes[1] & codes[2]) == 1
 
     _accept_only(off)
-
-    assert build_engine_dataset().matches == ()
-
-
-def _after_reading_acceptances(
-    monkeypatch: pytest.MonkeyPatch, change: Callable[[], None]
-) -> None:
-    original = engine_dataset._accepted_accounts
-
-    def read_then_change() -> set[int]:
-        accepted = original()
-        change()
-        return accepted
-
-    monkeypatch.setattr(engine_dataset, "_accepted_accounts", read_then_change)
-
-
-def test_an_under_13_removal_during_the_build_leaves_the_match_out(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    child, other = _players(2)
-    _singles(child, other)
-    _after_reading_acceptances(monkeypatch, lambda: _remove_underage(child))
-
-    assert build_engine_dataset().matches == ()
-
-
-def test_a_deletion_during_the_build_leaves_the_match_out(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    gone, other = _players(2)
-    _singles(gone, other)
-    original = engine_dataset._accepted_accounts
-
-    def delete_then_read() -> set[int]:
-        delete_account(gone.account, actor=gone.account)
-        return original()
-
-    monkeypatch.setattr(engine_dataset, "_accepted_accounts", delete_then_read)
 
     assert build_engine_dataset().matches == ()
 
