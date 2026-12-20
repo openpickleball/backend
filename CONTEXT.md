@@ -173,6 +173,10 @@ _Avoid_: message, alert, feed item.
 The one email an Account gets each hour for its waiting match notices (#37, ADR 0127). Each notice is stored as a digest entry (one per Account, kind, and match) and checked again when the digest is sent; a notice that no longer holds is dropped. It is the notice's own email when only one kind waits and that email can list them. Digests wait for the next day once the day's share of the email budget is used. Backend: `matches.NoticeDigestEntry`, `apps.matches.digest`.
 _Avoid_: newsletter, summary, batch email.
 
+**Rating Notice**:
+What a player has not been told yet about their ratings (#58, ADR 0145): for each official rating (singles, doubles), the first change from their own matches that no email has covered. Once a day it becomes one email, with the rating before the first change and after the last. Only a change in the number of matches behind a rating, or a first rating, makes one. A doubles category never does. Off until the Privacy Policy lists the email. Backend: `ratings.RatingNotice`, `apps.ratings.notices`.
+_Avoid_: rating alert, rating notification (a **Notification** is in-app).
+
 **Push Subscription**:
 One browser's permission to receive web push for an Account, registered after the player allowed notifications on that device (ADR 0075). A push carries only a notice kind and an app link. Signing out of that device deletes it. Backend: `notifications.PushSubscription`.
 _Avoid_: device token, device registration.

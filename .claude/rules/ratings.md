@@ -84,6 +84,17 @@ ADR 0058 records these decisions.
 - Only a dry run takes `--format`, an `--as-of` before the latest counted `played_on` or after `replay_as_of()`, or a `--spec-version` other than `OPEN_RATING_SPEC_VERSION`. A write refuses them (`RecomputeRefused`, fixed text) before writing.
 - The output and the log hold counts and dates only (at verbosity 2, counts per rating format), never a player: a player's code next to a category format would reveal their gender division. An error is logged by class only, and the command prints only its class.
 
+### Rating Notices
+
+ADR 0145 (#58) records these decisions.
+
+- `note_rating_change()` (`apps/ratings/notices.py`) runs from the `rating_changed` receiver, inside every rating change and so for every player in a replay. Keep its order: the flag, the format, and the match count come before any query. A replay that changes no player's matches must add no query (a test counts them).
+- Only `singles` and `doubles` make a notice, and only a first rating or one whose `matches_played` changed. A replay under another engine version, spec version, or parameter set makes none for a player who has a rating; a live update is not held to that.
+- It works in a savepoint and never raises, except the task's `SoftTimeLimitExceeded`. It always locks the notice row, also when the marker is set: that lock is what keeps a change that commits during a send from being lost.
+- Lock order: a rating change takes the Player, then the notice; the sender takes the Account, then the notice, and never a Player or rating row lock after it; Account deletion takes the Account, the Player, then the notice.
+- `send_rating_notices()` checks the setting, the Account, and the login address again under the lock. At most one email per player per UTC day (`sent_on`). With the flag off it clears what waits. A send reserved and not committed is given back.
+- The notice holds no rating. The email formats stored values with `apps/ratings/display.py` (`two_decimals`, `LEVEL_WORDS`), which the rating card uses too: change them there, for both.
+
 ### Engine Dataset
 
 ADR 0144 (#485) records these decisions. A mistake here discloses players' match histories and can't be undone.

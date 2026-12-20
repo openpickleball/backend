@@ -4,6 +4,7 @@
 - Date: 2026-12-10
 - Amends: [ADR 0016](0016-email-outbox.md) (every email is counted against a daily budget), [ADR 0041](0041-recorded-match-notices.md) (recorded match notices wait for the digest), [ADR 0075](0075-in-app-notifications-and-web-push.md) (a notification is made when the notice is stored, not when its email is queued), [ADR 0126](0126-organizer-match-management.md) (the void notice waits for the digest)
 - Amended by: issue #303, 2026-12-19 (a player who turned off recorded match emails gets no recorded match entry; see "Amendment: recorded match emails turned off")
+- Amended by: [ADR 0145](0145-rating-change-emails.md) (#58: the daily rating change email also reserves its sends from the digest share, and waits when the share is used)
 
 This answers issue #37.
 
