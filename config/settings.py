@@ -816,7 +816,7 @@ if not DEBUG:
 # With DEBUG on and no key, a fixed development-only key is used. With
 # DEBUG off, a missing or blank key stops startup. A non-blank key is used
 # exactly as given.
-DEVELOPMENT_SECRET_KEY = "django-insecure-local-development-only-not-for-production"  # noqa: S105 - used only with DEBUG on, startup stops below
+DEVELOPMENT_SECRET_KEY = "django-insecure-local-development-only-not-for-production"  # noqa: S105 - made up, the default only with DEBUG on
 SECRET_KEY = _raw("DJANGO_SECRET_KEY")
 if not SECRET_KEY.strip():
     if not DEBUG:
