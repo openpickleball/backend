@@ -42,8 +42,8 @@ from django.core.exceptions import ValidationError
 from django.db.models import QuerySet
 from django.utils.crypto import salted_hmac
 from fido2 import cbor
-from fido2.cose import CoseKey
-from fido2.utils import websafe_encode
+from fido2.cose import PS256, RS256, CoseKey
+from fido2.utils import bytes2int, websafe_encode
 from fido2.webauthn import AuthenticationResponse, RegistrationResponse
 
 from apps.accounts.mfa import MFA_METHOD_TYPES, record_mfa_change
@@ -412,6 +412,21 @@ def _public_key_usable(public_key: CoseKey) -> bool:
     return False
 
 
+# NIST's minimum for RSA (SP 800-57). fido2 verifies with any size.
+_MIN_RSA_BITS = 2048
+_COSE_RSA_MODULUS = -1
+
+
+def _rsa_key_too_small(public_key: CoseKey) -> bool:
+    """Whether a usable ``public_key`` is RSA with a modulus under the
+    minimum. The class says whether it is RSA, as it does for fido2, which
+    picks it by the algorithm and never reads the key type. The size is the
+    integer's, so leading zero bytes do not count."""
+    if not isinstance(public_key, (RS256, PS256)):
+        return False
+    return bytes2int(public_key[_COSE_RSA_MODULUS]).bit_length() < _MIN_RSA_BITS
+
+
 def _complete_authentication(account: "_User", credential: Any) -> Authenticator:
     """allauth's assertion check, with a stored malformed public key
     refused as ``incorrect_code`` instead of a 500."""
@@ -492,9 +507,10 @@ class AddPasskeyInput(AddWebAuthnInput):  # type: ignore[misc]
     an allowed origin and no cross-origin frame (``check_origin``), a
     registration within the size caps that decodes, attested credential
     data whose id is the credential's ``id`` and ``rawId``, a public key
-    fido2 can verify with, well formed extension results, and a
-    credential id no Account holds yet (WebAuthn's registration step that
-    allauth leaves out), so passkey login finds one passkey by its id.
+    fido2 can verify with (an RSA one of at least 2048 bits), well formed
+    extension results, and a credential id no Account holds yet
+    (WebAuthn's registration step that allauth leaves out), so passkey
+    login finds one passkey by its id.
     The name, when sent, is text of at most 100 characters, as a rename
     takes."""
 
@@ -516,7 +532,11 @@ class AddPasskeyInput(AddWebAuthnInput):  # type: ignore[misc]
         if not _extension_results_ok(credential):
             raise _incorrect()
         attested = response.response.attestation_object.auth_data.credential_data
-        if attested is None or not _public_key_usable(attested.public_key):
+        if (
+            attested is None
+            or not _public_key_usable(attested.public_key)
+            or _rsa_key_too_small(attested.public_key)
+        ):
             raise _incorrect()
         # The stored JSON id must be the attested credential id, in
         # canonical base64url, since the uniqueness check and the login
