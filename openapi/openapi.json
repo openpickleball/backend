@@ -25647,7 +25647,7 @@
       "name": "organizers"
     },
     {
-      "description": "An Organizer's Events. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "An Organizer's Events, and the Events at a Club. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "events"
     },
     {

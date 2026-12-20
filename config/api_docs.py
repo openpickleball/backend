@@ -175,7 +175,7 @@ API_TAGS: list[dict[str, str]] = [
     },
     {
         "name": "events",
-        "description": _app_only("An Organizer's Events."),
+        "description": _app_only("An Organizer's Events, and the Events at a Club."),
     },
     {
         "name": "clubs",
