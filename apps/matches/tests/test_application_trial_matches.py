@@ -35,6 +35,7 @@ from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON, Sign
 from apps.matches.tests.factories import (
     direct_application,
     end_direct_trial_for_test,
+    mark_confirmed,
 )
 from apps.matches.workflow import (
     MatchStateError,
@@ -259,12 +260,14 @@ def test_a_match_out_of_the_trial_still_gets_the_unusual_flags(
     assert MatchFlag.objects.filter(match=match, rule="first_matches").exists()
 
 
-def test_a_near_duplicate_out_of_the_trial_is_confirmed_and_held(
+def test_a_near_duplicate_out_of_the_trial_is_held_by_a_confirmed_report(
     trusted: PartnerApplication, pending: Match, players: list[Player]
 ) -> None:
     match = _record(trusted, players, games=OTHER_GAMES)
 
     assert match.status == MatchStatus.CONFIRMED
+    assert match.is_counted()
+    mark_confirmed(pending)
     assert not match.is_counted()
 
 

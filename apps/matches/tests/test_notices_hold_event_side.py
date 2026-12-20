@@ -22,6 +22,7 @@ from apps.matches.emails import HOLD_NOTICE
 from apps.matches.models import Match, MatchFlag, MatchFormat, MatchStatus
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_PLAYED_ON
+from apps.matches.tests.factories import mark_confirmed
 from apps.matches.workflow import vouch_for_match
 from apps.players.models import Player
 
@@ -60,7 +61,7 @@ def _held_event_match(
     players: list[Player], event: Event, capture: Capture
 ) -> tuple[User, Match, Match]:
     """A confirmed Event match, a free member, and a self-reported near
-    duplicate whose older open flag holds the Event match."""
+    duplicate, confirmed, whose older open flag holds the Event match."""
     free: User = UserFactory.create()
     OrganizerMemberFactory.create(
         organizer=event.organizer, account=free, role=MemberRole.MATCH_MANAGER
@@ -68,7 +69,7 @@ def _held_event_match(
     earlier = _submit(players, ((11, 7), (11, 9)), event=event, submitter=free)
     assert earlier.status == MatchStatus.CONFIRMED
     with capture(execute=True):
-        other = _submit(players, ((11, 2), (11, 3)))
+        other = mark_confirmed(_submit(players, ((11, 2), (11, 3))))
     assert _told(earlier, free) == 1
     return free, earlier, other
 
@@ -81,7 +82,7 @@ def test_a_member_is_not_told_again_while_the_organizer_owes_a_vouch(
     )
 
     with django_capture_on_commit_callbacks(execute=True):
-        _submit(players, ((11, 4), (11, 5)))
+        mark_confirmed(_submit(players, ((11, 4), (11, 5))))
 
     assert _told(earlier, free) == 1
 
@@ -96,6 +97,6 @@ def test_a_member_is_told_again_once_the_organizer_vouched_on_the_older_hold(
     assert MatchFlag.objects.get(match=other, duplicate_of=earlier).resolved_at is None
 
     with django_capture_on_commit_callbacks(execute=True):
-        _submit(players, ((11, 4), (11, 5)))
+        mark_confirmed(_submit(players, ((11, 4), (11, 5))))
 
     assert _told(earlier, free) == 2

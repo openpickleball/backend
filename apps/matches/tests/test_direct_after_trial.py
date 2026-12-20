@@ -1179,12 +1179,12 @@ def test_a_hold_behind_a_confirmed_match_ends_at_the_period(
 
 
 @override_settings(MATCH_CONFIRMATION_EXPIRY_DAYS=10)
-def test_a_hold_behind_a_pending_match_ends_once_that_expires(
+def test_a_pending_report_never_holds_its_match_and_still_expires(
     trusted: PartnerApplication, players: list[Player]
 ) -> None:
     report = _report(players, games=OTHER_GAMES)
     match = _send(trusted, players)
-    assert not match.is_counted()
+    assert match.is_counted()
 
     assert expire_unconfirmed_matches(now=_days_on(11)) == 1
 

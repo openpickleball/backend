@@ -649,12 +649,12 @@ def _send_hold_target(
     target_pk: int, new_match_pk: int, flag_pks: list[int], made: list[int]
 ) -> int:
     """The hold notices for one match a flag of this submission holds."""
-    from apps.matches.workflow import _open_holds_of
+    from apps.matches.workflow import flags_holding
 
     match = Match.objects.filter(pk=target_pk).first()
     if match is None or match.status == MatchStatus.VOIDED:
         return 0
-    holds = _open_holds_of(match)
+    holds = flags_holding(match)
     holding = list(holds.filter(pk__in=flag_pks).values_list("created_at", flat=True))
     if not holding:
         return 0

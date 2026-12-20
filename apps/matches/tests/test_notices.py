@@ -39,7 +39,7 @@ from apps.matches.models import (
 )
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON
-from apps.matches.tests.factories import MatchFactory, raw_update
+from apps.matches.tests.factories import MatchFactory, mark_confirmed, raw_update
 from apps.matches.workflow import (
     confirm_match,
     dispute_match,
@@ -314,7 +314,7 @@ def test_an_event_match_hold_emails_free_organizer_members(
     earlier = _event_match(players, event, free)
 
     with django_capture_on_commit_callbacks(execute=True):
-        newer = _self_reported(players, OTHER_GAMES)
+        newer = mark_confirmed(_self_reported(players, OTHER_GAMES))
 
     sent = _sent()
     assert sent[free.email] == [

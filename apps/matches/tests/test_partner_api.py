@@ -41,7 +41,7 @@ from apps.matches.submission_format import (
     record_submission,
     resolve_submission,
 )
-from apps.matches.tests.factories import MatchFactory, void_for_test
+from apps.matches.tests.factories import MatchFactory, mark_confirmed, void_for_test
 from apps.partners.models import OrganizerApplicationGrant, PartnerApplication
 from apps.partners.scopes import Scope, ScopeSet
 from apps.partners.tests.factories import (
@@ -661,7 +661,7 @@ def test_a_correction_another_submitter_made_is_not_named(scene: Scene) -> None:
 def test_a_held_match_shows_held_without_its_other_match(scene: Scene) -> None:
     held = _submitted(scene)
     _submitted(scene, team_a=_ref(scene, 2), team_b=_ref(scene, 3))
-    other = MatchFactory.create()
+    other = mark_confirmed(MatchFactory.create())
     MatchFlag.objects.create(
         match=other,
         reason=FlagReason.POSSIBLE_DUPLICATE,

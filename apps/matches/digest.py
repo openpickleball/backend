@@ -505,7 +505,7 @@ def _still_true(entry: NoticeDigestEntry, account: "_User") -> bool:
     """True while the notice still holds, by the rule that made it. Whether
     the player still wants it is ``_told_otherwise``'s."""
     # workflow imports notices, which this module's callers import.
-    from apps.matches.workflow import _open_holds_of, awaiting_confirmation
+    from apps.matches.workflow import awaiting_confirmation, flags_holding
 
     match = entry.match
     match entry.kind:
@@ -542,7 +542,7 @@ def _still_true(entry: NoticeDigestEntry, account: "_User") -> bool:
         case NoticeKind.MATCH_HELD:
             # As the hold notice: the recipient's side still has an open
             # hold on the match to vouch on.
-            holds = list(_open_holds_of(match))
+            holds = list(flags_holding(match))
             return (
                 match.status != MatchStatus.VOIDED
                 and bool(holds)

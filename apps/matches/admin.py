@@ -70,6 +70,7 @@ from apps.matches.models import (
     MatchStatus,
     SubmissionBatch,
     Team,
+    holding_flag_q,
 )
 from apps.matches.permissions import MatchActionDenied, is_moderator
 from apps.matches.tasks import queue_bulk_void
@@ -106,13 +107,13 @@ _OPEN_FLAGS = MatchFlag.objects.filter(resolved_at__isnull=True).exclude(
 
 
 def _open_flags_on() -> QuerySet[MatchFlag]:
-    """Open flags whose other match (``duplicate_of``) is not voided."""
-    return _OPEN_FLAGS.exclude(duplicate_of__status=MatchStatus.VOIDED)
+    """Open flags that hold their ``match`` (``holding_flag_q``)."""
+    return _OPEN_FLAGS.filter(holding_flag_q("match", "duplicate_of"))
 
 
 def _open_flags_naming() -> QuerySet[MatchFlag]:
-    """Open flags whose other match (``match``) is not voided."""
-    return _OPEN_FLAGS.exclude(match__status=MatchStatus.VOIDED)
+    """Open flags that hold their ``duplicate_of`` (``holding_flag_q``)."""
+    return _OPEN_FLAGS.filter(holding_flag_q("duplicate_of", "match"))
 
 
 def disputed_or_held(queryset: QuerySet[Match]) -> QuerySet[Match]:

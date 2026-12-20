@@ -209,6 +209,8 @@ from apps.matches.models import (
     VoidDispute,
     VoidDisputeOutcome,
     direct_match_q,
+    holding_flag_q,
+    holding_flags,
 )
 from apps.matches.notices import (
     schedule_batch_notices,
@@ -2023,8 +2025,13 @@ def _resolve_flag_rows(
 
 
 def _open_holds_of(match: Match) -> QuerySet[MatchFlag]:
-    """The open possible duplicate flags that hold ``match`` and whose
-    other match is not voided: the flags a vouch for ``match`` covers."""
+    """The open possible duplicate flags that link ``match`` to a match
+    that is not voided: the flags a vouch for ``match`` covers.
+
+    Wider than the flags that hold it now (``flags_holding``): a trusted
+    match's side may vouch while the other match is a player's report that
+    does not hold it yet (ADR 0148).
+    """
     return (
         MatchFlag.objects.filter(
             Q(match=match) | Q(duplicate_of=match),
@@ -2034,6 +2041,19 @@ def _open_holds_of(match: Match) -> QuerySet[MatchFlag]:
         .exclude(
             Q(match=match, duplicate_of__status=MatchStatus.VOIDED)
             | Q(duplicate_of=match, match__status=MatchStatus.VOIDED)
+        )
+        .order_by("pk")
+    )
+
+
+def flags_holding(match: Match) -> QuerySet[MatchFlag]:
+    """The open possible duplicate flags that keep ``match`` from counting
+    now (``models.holding_flag_q``). Read only."""
+    return (
+        _open_flags()
+        .filter(
+            Q(holding_flag_q("match", "duplicate_of"), match=match)
+            | Q(holding_flag_q("duplicate_of", "match"), duplicate_of=match)
         )
         .order_by("pk")
     )
@@ -2199,19 +2219,25 @@ def matches_vouched_at_own_level(
     pks = {match.pk for match in matches}
     if not pks:
         return set()
-    # The flags ``_open_holds_of`` gives for each match. A flag can hold
-    # two of the matches, and each needs its own vouch on it.
+    # The flags ``flags_holding`` gives for each match. A flag can hold two
+    # of the matches, and each needs its own vouch on it.
     holds: dict[int, set[int]] = {}
-    for flag_pk, match_pk, match_status, other_pk, other_status in (
+    for flag_pk, match_pk, other_pk, holds_match, holds_other in (
         _open_flags()
         .filter(Q(match__in=pks) | Q(duplicate_of__in=pks))
-        .values_list(
-            "pk", "match_id", "match__status", "duplicate_of_id", "duplicate_of__status"
+        .annotate(
+            holds_match=ExpressionWrapper(
+                holding_flag_q("match", "duplicate_of"), output_field=BooleanField()
+            ),
+            holds_other=ExpressionWrapper(
+                holding_flag_q("duplicate_of", "match"), output_field=BooleanField()
+            ),
         )
+        .values_list("pk", "match_id", "duplicate_of_id", "holds_match", "holds_other")
     ):
-        if match_pk in pks and other_status != MatchStatus.VOIDED:
+        if match_pk in pks and holds_match:
             holds.setdefault(match_pk, set()).add(flag_pk)
-        if other_pk in pks and match_status != MatchStatus.VOIDED:
+        if other_pk in pks and holds_other:
             holds.setdefault(other_pk, set()).add(flag_pk)
     if not holds:
         return set()
@@ -2254,25 +2280,6 @@ def matches_vouched_at_own_level(
     }
 
 
-def _holding_flags(flags: QuerySet[MatchFlag]) -> Q:
-    """True for a Match (``OuterRef("pk")``) that one of ``flags`` links
-    while the flag's other match is not voided.
-
-    ``flags`` are open possible duplicate flags, maybe narrowed further.
-    The SQL form of ``_open_holds_of``: one ``Exists`` for each side of a
-    flag, so a list filtered by it gets no extra join.
-    """
-    return Exists(
-        flags.filter(match=OuterRef("pk")).exclude(
-            duplicate_of__status=MatchStatus.VOIDED
-        )
-    ) | Exists(
-        flags.filter(duplicate_of=OuterRef("pk")).exclude(
-            match__status=MatchStatus.VOIDED
-        )
-    )
-
-
 def _open_flags() -> QuerySet[MatchFlag]:
     return MatchFlag.objects.filter(
         reason=FlagReason.POSSIBLE_DUPLICATE, resolved_at__isnull=True
@@ -2281,15 +2288,15 @@ def _open_flags() -> QuerySet[MatchFlag]:
 
 def _held() -> Q:
     """True for a Match (``OuterRef("pk")``) that an open possible
-    duplicate flag holds, its other match not voided. Signal-only flags
+    duplicate flag holds (``models.holding_flag_q``). Signal-only flags
     never hold one."""
-    return _holding_flags(_open_flags())
+    return holding_flags(_open_flags())
 
 
 def held_condition() -> Q:
     """The hold rule in SQL, for a Match (``OuterRef("pk")``): it is not
-    voided, and an open possible duplicate flag holds it, its other match
-    not voided.
+    voided, and an open possible duplicate flag holds it
+    (``models.holding_flag_q``).
 
     The same condition ``vouchable_holds`` and ``my_matches`` use (a
     voided match is never held). The partner match reads (#32) annotate
@@ -2303,7 +2310,7 @@ def vouchable_holds(account: "_User") -> QuerySet[Match]:
     """The held matches ``account`` may vouch for. Read only.
 
     Matches that are not voided and that an open possible duplicate flag
-    holds (its other match not voided), that ``account`` may vouch for
+    holds (``models.holding_flag_q``), that ``account`` may vouch for
     (``vouch_level``). An inactive Account may vouch for none. The rule is
     applied in SQL, so the cost does not grow with the held matches:
     self-reported, trial, and direct matches its Player plays in (the
@@ -2545,7 +2552,7 @@ def _unvouched_by_team(player: Player | int) -> QuerySet[Match]:
             | direct_match_q()
         )
         .annotate(viewer_team=Subquery(viewer_team))
-        .filter(_holding_flags(unvouched))
+        .filter(holding_flags(unvouched))
     )
 
 

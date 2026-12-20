@@ -7,7 +7,7 @@ was wrong (review round 1, T7).
 from apps.matches import services
 from apps.matches.models import Match
 
-NAME = "matches_match_fingerprint_unique_unless_voided"
+NAME = "matches_match_fingerprint_repeat_unique_unless_voided"
 
 
 def test_constraint_is_named_unless_voided() -> None:

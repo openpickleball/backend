@@ -315,6 +315,17 @@ def raw_update(match: Match, **values: Any) -> None:
     QuerySet(model=Match).filter(pk=match.pk).update(**values)
 
 
+def mark_confirmed(match: Match) -> Match:
+    """Confirm a stored match as a raw write would, and return it.
+
+    Test setup only: for a hold by a player's report, which holds a trusted
+    match only once it is confirmed (ADR 0148), when the test is not about
+    how it was confirmed. No signal, notice, or Audit Event.
+    """
+    raw_update(match, status=MatchStatus.CONFIRMED)
+    return match
+
+
 def void_for_test(match: Match, *, actor: Actor | None = None) -> Match:
     """Void ``match`` as the workflow services do, without a permission check.
 

@@ -23,7 +23,7 @@ from apps.matches import notices
 from apps.matches.models import Match, MatchFormat, MatchType
 from apps.matches.services import record_match
 from apps.matches.tests.digest import run_digests
-from apps.matches.tests.factories import direct_application
+from apps.matches.tests.factories import direct_application, mark_confirmed
 from apps.matches.workflow import dispute_match
 from apps.partners.models import PartnerApplication
 from apps.players.models import Player
@@ -103,7 +103,7 @@ def test_a_dispute_notice_names_no_app_and_offers_no_report(
 def test_a_hold_notice_names_no_app_and_offers_no_report(
     app: PartnerApplication, players: list[Player]
 ) -> None:
-    _record(players, submitted_by_user=players[0].account)
+    mark_confirmed(_record(players, submitted_by_user=players[0].account))
     match = _direct(app, players, games=OTHER_GAMES)
 
     notices.send_hold_notices(match.pk)
@@ -118,7 +118,7 @@ def test_a_hold_notice_names_no_app_and_offers_no_report(
 def test_a_digest_of_both_names_no_app_and_offers_no_report(
     app: PartnerApplication, players: list[Player]
 ) -> None:
-    _record(players, submitted_by_user=players[0].account)
+    mark_confirmed(_record(players, submitted_by_user=players[0].account))
     held = _direct(app, players, games=OTHER_GAMES)
     disputed = _direct(app, players, played_on=date(2026, 6, 2))
     dispute_match(disputed, actor=players[0].account)

@@ -85,7 +85,6 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef
 from django.utils import timezone
 from kombu.exceptions import OperationalError
 
@@ -107,7 +106,6 @@ from apps.matches.models import (
     FlagReason,
     GameTarget,
     Match,
-    MatchFlag,
     MatchParticipant,
     MatchStatus,
     ResultsFile,
@@ -130,6 +128,7 @@ from apps.matches.services import (
 from apps.matches.services import (
     record_match as record_match,  # Patched by tests.
 )
+from apps.matches.workflow import held_condition
 from apps.players.models import Player
 
 if TYPE_CHECKING:
@@ -372,8 +371,7 @@ def _mark_held(report: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Warn on every recorded row whose match is confirmed but held.
 
     Takes and returns stored row results (``RowResult.as_json()``). Read
-    when processing ends, from the open possible duplicate flags (as
-    ``counted()`` reads them, for a row in any status but voided), so both
+    when processing ends, by the hold rule ``counted()`` applies, so both
     matches of a held pair are warned about and a match whose hold was
     lifted (the other match voided, or the flag resolved) is not. Any
     earlier ``possible_duplicate`` warning is replaced, so it applies once.
@@ -384,27 +382,12 @@ def _mark_held(report: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for stored in report
         if stored.get("result") == ResultRow.RECORDED and stored.get("match")
     ]
-    # Held whatever its status: an open possible duplicate flag whose other
-    # match is not voided, on a match that is not voided. A pending trial
-    # row (#371) is held too, though it does not count yet either way.
-    open_flags = MatchFlag.objects.filter(
-        reason=FlagReason.POSSIBLE_DUPLICATE, resolved_at__isnull=True
-    )
+    # Held whatever its status, as the API's ``held`` (``held_condition``). A
+    # pending trial row (#371) is held too, though it does not count yet
+    # either way.
     held = set(
         Match.objects.filter(public_code__in=codes)
-        .exclude(status=MatchStatus.VOIDED)
-        .filter(
-            Exists(
-                open_flags.filter(match=OuterRef("pk")).exclude(
-                    duplicate_of__status=MatchStatus.VOIDED
-                )
-            )
-            | Exists(
-                open_flags.filter(duplicate_of=OuterRef("pk")).exclude(
-                    match__status=MatchStatus.VOIDED
-                )
-            )
-        )
+        .filter(held_condition())
         .values_list("public_code", flat=True)
     )
     warning = asdict(ReportIssue([], code, POSSIBLE_DUPLICATE_MESSAGE))

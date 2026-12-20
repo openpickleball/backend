@@ -798,7 +798,7 @@ def submitter_lock_key(submitter: "Actor") -> int:
     return _lock_key({"lock": "unusual_submission", kind: submitter.pk})
 
 
-_FINGERPRINT_CONSTRAINT = "matches_match_fingerprint_unique_unless_voided"
+_FINGERPRINT_CONSTRAINT = "matches_match_fingerprint_repeat_unique_unless_voided"
 _EXTERNAL_ID_CONSTRAINT = "matches_match_external_id_unique_per_application"
 
 
