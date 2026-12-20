@@ -1,4 +1,5 @@
-"""Signal receivers that queue rating work (#46, #47, ADR 0027).
+"""Signal receivers that queue rating work (#46, #47, ADR 0027) and store
+Rating Notices (#58, ADR 0145).
 
 ``RatingsConfig.ready()`` imports this module, which connects them.
 """
@@ -17,8 +18,10 @@ from apps.matches.signals import (
     match_confirmed,
     match_teams_confirmed,
 )
-from apps.ratings.models import ReplayReason
+from apps.ratings.models import RatingHistory, RatingState, ReplayReason
+from apps.ratings.notices import note_rating_change
 from apps.ratings.services import _BROKER_ERRORS, request_replay
+from apps.ratings.signals import rating_changed
 
 logger = logging.getLogger(__name__)
 
@@ -106,3 +109,15 @@ def request_rating_replay(
     before a Match, so locking the snapshot row here could deadlock.
     """
     request_replay(earliest_date, ReplayReason(change))
+
+
+@receiver(rating_changed, sender=RatingHistory, dispatch_uid="ratings.rating_notice")
+def store_rating_notice(
+    sender: type[RatingHistory],
+    history: RatingHistory,
+    previous: RatingState | None,
+    state: RatingState | None,
+    **kwargs: Any,
+) -> None:
+    """Mark the player's Rating Notice, in the rating change's transaction."""
+    note_rating_change(history, previous, state)

@@ -80,6 +80,7 @@ CLEARED_FIELDS = [
     "gender_division",
     "home_club",
     "last_name",
+    "rating_change_emails",
     "recorded_match_emails",
     "region",
 ]

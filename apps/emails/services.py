@@ -8,8 +8,8 @@ worker log (ADR 0009). Nothing here logs an address.
 
 Each email counts toward the daily send budget once it commits
 (``apps.emails.budget``, #37, ADR 0127). Counting never holds an email
-back: only the match notice digest waits for the budget, and it reserves
-its send itself.
+back: only the match notice digest and the rating change email (#58) wait
+for the budget, and each reserves its send itself.
 """
 
 import logging
@@ -58,7 +58,8 @@ def queue_email(
 
     The email counts toward the day's send budget when the transaction
     commits, so a rolled back one counts nothing. ``counted`` is False
-    only for a digest, which reserved its send before queuing.
+    only for an email that reserved its send before queuing: a digest or a
+    rating change email.
     """
     html = _check_queueable(message)
     with transaction.atomic():

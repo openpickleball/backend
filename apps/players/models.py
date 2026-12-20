@@ -295,6 +295,13 @@ class Player(_LinkMessagesModel, PublicCodeModel):
         db_default=True,
         error_messages={"invalid": _ON_OR_OFF, "null": _ON_OR_OFF},
     )
+    # The same choice for the daily rating change email (issue #58, ADR
+    # 0145).
+    rating_change_emails = models.BooleanField(
+        default=True,
+        db_default=True,
+        error_messages={"invalid": _ON_OR_OFF, "null": _ON_OR_OFF},
+    )
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

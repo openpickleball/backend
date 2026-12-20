@@ -261,3 +261,32 @@ def test_queue_email_sends_on_a_cache_error(
         queue_email(_message(), template="account/email/password_reset_key")
 
     assert len(mail.outbox) == 1
+
+
+@override_settings(EMAIL_DAILY_BUDGET=10)
+def test_rating_change_emails_have_their_own_deferral_note(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="apps.emails.budget"):
+        budget.note_deferred(4)
+        budget.note_deferred(3, kind="rating_changes")
+        budget.note_deferred(2, kind="rating_changes")
+
+    assert caplog.messages == [
+        "Email digests deferred: 4 accounts waiting, None of 10 daily sends used.",
+        "Rating change emails deferred: 3 accounts waiting, None of 10 daily sends "
+        "used.",
+    ]
+
+
+def test_a_failed_deferral_note_names_the_kind(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with _broken_cache(), caplog.at_level(logging.WARNING, logger="apps.emails.budget"):
+        budget.note_deferred(1)
+        budget.note_deferred(1, kind="rating_changes")
+
+    assert caplog.messages == [
+        "Could not note deferred email digests (ConnectionError).",
+        "Could not note deferred rating change emails (ConnectionError).",
+    ]

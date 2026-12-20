@@ -1392,6 +1392,9 @@ CELERY_TASK_QUEUES = tuple(
 # creating a queue that no worker consumes.
 CELERY_TASK_CREATE_MISSING_QUEUES = False
 CELERY_TASK_ROUTES = {
+    # The rating change email (#58, ADR 0145). Celery tries an exact name
+    # before any pattern.
+    "apps.ratings.tasks.send_rating_notices": {"queue": "email"},
     "apps.ratings.tasks.*": {"queue": "ratings"},
     "apps.emails.tasks.*": {"queue": "email"},
     "apps.webhooks.tasks.*": {"queue": "webhooks"},
@@ -1491,6 +1494,16 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.matches.tasks.send_notice_digests",
         "schedule": crontab(minute=5),
         "options": {"expire_seconds": 3600},
+    },
+    # Sends each player with a waiting rating change one email, at most one
+    # a day (#58, ADR 0145). Late in the UTC day, so the match notice
+    # digests, which can have deadlines, take the day's share of the email
+    # budget first. A run missed for 30 minutes is dropped, so none starts
+    # on the next day; what waits goes out with the next run.
+    "send-rating-notices": {
+        "task": "apps.ratings.tasks.send_rating_notices",
+        "schedule": crontab(hour=23, minute=20),
+        "options": {"expire_seconds": 1800},
     },
     # Deletes queued emails older than three days and queues stuck ones
     # again (ADR 0016). A run missed for 15 minutes is dropped.
@@ -2616,18 +2629,24 @@ EMAIL_TIMEOUT = 10
 
 # The daily send budget (#37, ADR 0127). Every email counts toward
 # EMAIL_DAILY_BUDGET, one cache key per UTC day (apps/emails/budget.py).
-# Match notice digests send only while the day's count is below the budget
-# less EMAIL_DIGEST_RESERVE, and wait for the next day after that; every
-# other email always sends. The default is the provider's free daily cap
-# (decision Q13 in #1). A warning is logged once a day when the count
-# reaches EMAIL_BUDGET_WARNING_PERCENT of the budget.
+# Match notice digests and rating change emails (#58) send only while the
+# day's count is below the budget less EMAIL_DIGEST_RESERVE, and wait for
+# the next day after that; every other email always sends. The default is
+# the provider's free daily cap (decision Q13 in #1). A warning is logged
+# once a day when the count reaches EMAIL_BUDGET_WARNING_PERCENT of the
+# budget.
 EMAIL_DAILY_BUDGET = _version("EMAIL_DAILY_BUDGET", 100)
-# The reserve is below the budget, so digests always have a share. Its
+# The reserve is below the budget, so those two always have a share. Its
 # default is 20, or one less than a budget below 21.
 EMAIL_DIGEST_RESERVE = _whole_number(
     "EMAIL_DIGEST_RESERVE", min(20, EMAIL_DAILY_BUDGET - 1), 0, EMAIL_DAILY_BUDGET - 1
 )
 EMAIL_BUDGET_WARNING_PERCENT = _whole_number("EMAIL_BUDGET_WARNING_PERCENT", 80, 1, 100)
+
+# The daily rating change email (#58, ADR 0145). Off unless set, in every
+# environment, and while off nothing is stored or sent. Turn it on only
+# once the published Privacy Policy lists this email.
+RATING_CHANGE_EMAILS_ENABLED = _flag("RATING_CHANGE_EMAILS_ENABLED", False)
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

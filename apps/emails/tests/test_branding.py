@@ -74,6 +74,17 @@ CONTEXT: dict[str, Any] = {
     "upload_blocked": False,
     "dispute_until": date(2026, 12, 2),
     "upheld": True,
+    # The rating change email (#58): both ratings, each with every line.
+    "demonstration": True,
+    "lines": [
+        {
+            "name": name,
+            "change": "3.42 to 3.51",
+            "reliability": "Building",
+            "provisional": True,
+        }
+        for name in ("Doubles", "Singles")
+    ],
     # The notice digest (#37): one section of each kind.
     "any_player": True,
     "any_organizer": True,
@@ -159,7 +170,8 @@ def test_every_email_is_found() -> None:
     assert "matches/email/void_notice" in prefixes
     assert "matches/email/notice_digest" in prefixes
     assert "matches/email/void_dispute_notice" in prefixes
-    assert len(prefixes) == 21, prefixes
+    assert "ratings/email/rating_change" in prefixes
+    assert len(prefixes) == 22, prefixes
 
 
 @pytest.mark.parametrize("prefix", _email_prefixes())

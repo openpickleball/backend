@@ -211,6 +211,7 @@ def test_the_openapi_document_lists_no_set_once_field_for_patch() -> None:
         "region",
         "home_club",
         "recorded_match_emails",
+        "rating_change_emails",
         "privacy",
     }
 

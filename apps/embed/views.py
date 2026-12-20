@@ -27,7 +27,6 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from functools import wraps
 from pathlib import Path
@@ -48,6 +47,7 @@ from apps.players.models import Player
 from apps.players.public_card import public_card_shown
 from apps.public_ids.codes import CodeType, normalize
 from apps.ratings.cache import RESPONSE_SECONDS
+from apps.ratings.display import LEVEL_WORDS, two_decimals
 from apps.ratings.models import RatingState
 from apps.ratings.reliability import ReliabilityLevel
 from apps.ratings.schemas import rating_out
@@ -104,11 +104,6 @@ card_throttle = CardThrottle("embed_card")
 # it names the gender division (ADR 0024).
 _TILES: Final = (RatingFormat.DOUBLES, RatingFormat.SINGLES)
 
-_LEVEL_WORDS: Final = {
-    ReliabilityLevel.NEW: "New",
-    ReliabilityLevel.BUILDING: "Building",
-    ReliabilityLevel.RELIABLE: "Reliable",
-}
 # How many of the ring's parts a level fills, as in the app.
 _LEVEL_PARTS: Final = {
     ReliabilityLevel.NEW: 1,
@@ -143,22 +138,13 @@ class Tile:
     rating: CardRating | None
 
 
-def _two_decimals(value: float) -> str:
-    """``value`` as the app's ``toFixed(2)`` shows it: an exact tie goes up.
-
-    Decimal takes the float's exact value, as ``toFixed`` does. Never pass it
-    ``str(value)``: 4.005 is stored as slightly less, and shows as 4.00.
-    """
-    return str(Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-
-
 def _card_rating(state: RatingState) -> CardRating:
     out = rating_out(state, own=False)
     filled = _LEVEL_PARTS[out.reliability_level]
     return CardRating(
-        rating=_two_decimals(out.rating),
+        rating=two_decimals(out.rating),
         # The stored level only, as in the app: no reliability number.
-        level=_LEVEL_WORDS[out.reliability_level],
+        level=LEVEL_WORDS[out.reliability_level],
         ring=tuple((path, part < filled) for part, path in enumerate(_RING)),
         provisional=out.provisional or not out.established,
         demonstration=out.demonstration,

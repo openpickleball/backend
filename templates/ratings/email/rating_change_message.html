@@ -1,0 +1,12 @@
+{% extends "emails/base_message.html" %}
+{% block title %}Your OPEN{% if demonstration %} demonstration{% endif %} rating{{ lines|pluralize }} changed{% endblock title %}
+{% block content %}
+<p style="margin: 0 0 16px;">Your OPEN rating{{ lines|pluralize }} changed.</p>
+{% for line in lines %}
+{% include "emails/rating_card.html" with name=line.name change=line.change reliability=line.reliability provisional=line.provisional %}
+{% endfor %}
+{% if demonstration %}<p style="margin: 0;">{% if lines|length == 1 %}This is a demonstration rating, not an official OPEN rating.{% else %}These are demonstration ratings, not official OPEN ratings.{% endif %}</p>
+{% endif %}
+{% include "emails/action_link.html" with url=url label="See your ratings" %}
+{% endblock content %}
+{% block reason %}You received this email because your OPEN rating{{ lines|pluralize }} changed. You can turn off rating change emails in your settings: {% include "emails/text_link.html" with url=settings_url %}{% endblock reason %}

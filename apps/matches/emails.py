@@ -85,7 +85,7 @@ def match_url(match: Match) -> str:
 
 def settings_url() -> str:
     """The web app's settings page, where a player turns the recorded match
-    emails off or on (#303)."""
+    emails (#303) and the rating change emails (#58) off or on."""
     return f"{settings.FRONTEND_URL}/settings"
 
 
