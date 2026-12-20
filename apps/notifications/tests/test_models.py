@@ -118,7 +118,7 @@ def test_str_shows_only_the_row_id_and_kind() -> None:
 def _raw(column: str, row: PushSubscription) -> str:
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT {column} FROM notifications_pushsubscription WHERE id = %s",
+            f"SELECT {column} FROM notifications_pushsubscription WHERE id = %s",  # noqa: S608 - callers pass fixed column names
             [row.pk],
         )
         value: str = cursor.fetchone()[0]

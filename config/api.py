@@ -288,7 +288,7 @@ class OpenNinjaAPI(NinjaAPI):
         urls = super()._get_urls()
         for index, pattern in enumerate(urls):
             if isinstance(pattern, URLPattern) and pattern.name == "openapi-json":
-                assert self.openapi_url
+                assert self.openapi_url  # noqa: S101 - for mypy: the route exists only when it is set
                 view = bind_openapi_json(self)
                 if self.docs_decorator:
                     # As ninja's get_openapi_urls does.

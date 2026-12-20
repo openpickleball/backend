@@ -234,7 +234,7 @@ def test_pg_dump_gets_the_connection_through_the_environment() -> None:
 def test_the_command_lines_hold_no_secret() -> None:
     commands = [
         backup.dump_command(),
-        backup.encrypt_command(RECIPIENT, Path("/tmp/x/out.dump.age")),
+        backup.encrypt_command(RECIPIENT, Path("/tmp/x/out.dump.age")),  # noqa: S108 - a path in a command that never runs
     ]
 
     assert commands[0] == [
@@ -244,7 +244,7 @@ def test_the_command_lines_hold_no_secret() -> None:
         "--no-privileges",
         "--no-password",
     ]
-    assert commands[1] == ["age", "-r", RECIPIENT, "-o", "/tmp/x/out.dump.age"]
+    assert commands[1] == ["age", "-r", RECIPIENT, "-o", "/tmp/x/out.dump.age"]  # noqa: S108 - a path in a command that never runs
     for command in commands:
         for secret in SECRETS:
             assert all(secret not in part for part in command)

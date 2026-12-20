@@ -48,7 +48,7 @@ def test_the_match_row_is_locked_while_the_update_runs(
         try:
             with other.cursor() as cursor:
                 cursor.execute(
-                    f"SELECT 1 FROM {Match._meta.db_table} "
+                    f"SELECT 1 FROM {Match._meta.db_table} "  # noqa: S608 - table name from the model, id is a parameter
                     "WHERE id = %s FOR UPDATE NOWAIT",
                     [match.pk],
                 )

@@ -334,7 +334,7 @@ def _hold_application(application_id: Any) -> datetime | None:
     table = connection.ops.quote_name(PartnerApplication._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT linking_approved_at FROM {table} WHERE id = %s FOR SHARE",
+            f"SELECT linking_approved_at FROM {table} WHERE id = %s FOR SHARE",  # noqa: S608 - table name from the model, value is a parameter
             [application_id],
         )
         row = cursor.fetchone()

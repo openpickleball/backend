@@ -380,7 +380,7 @@ class ApplicationGrantIn(Schema):
         # Refused before any query, with the text an unknown one gets.
         if not is_client_id(value):
             raise PydanticCustomError("invalid", UNKNOWN_APPLICATION_MESSAGE)
-        assert isinstance(value, str)
+        assert isinstance(value, str)  # noqa: S101 - for mypy: is_client_id accepts only text
         return value
 
 

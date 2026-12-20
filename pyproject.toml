@@ -59,13 +59,19 @@ target-version = "py313"
 extend-exclude = ["**/migrations/**", "*.md"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "UP", "DJ", "SIM", "PT", "RUF"]
+# S: the security rules (#492). A finding that is not a problem is marked on
+# its line with the reason, "# noqa: S608 - why"
+# (config/tests/test_noqa_reasons.py).
+select = ["E", "W", "F", "I", "B", "UP", "DJ", "S", "SIM", "PT", "RUF"]
 # The formatter owns line length; the remaining hits are long strings.
 ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 # The email normalization tests use look-alike characters on purpose.
-"**/tests/**" = ["RUF001"]
+# Security rules off in tests only: pytest asserts (S101), made-up passwords
+# and tokens (S105, S106), and fixed commands such as git, which ruff
+# reports whatever their arguments are (S603, S607).
+"**/tests/**" = ["RUF001", "S101", "S105", "S106", "S603", "S607"]
 # These tests predate the pytest-style rules and still use unittest
 # assertions. Remove each entry as its file is converted (issue #146).
 "apps/accounts/tests/test_admin.py" = ["PT"]

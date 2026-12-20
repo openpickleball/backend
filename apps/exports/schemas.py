@@ -307,9 +307,9 @@ class ExportPlatformPlayerLinkOut(Schema):
 class OAuthRecordKind(StrEnum):
     """Which kind of OAuth record an entry describes."""
 
-    ACCESS_TOKEN = "access_token"
-    REFRESH_TOKEN = "refresh_token"
-    ID_TOKEN = "id_token"
+    ACCESS_TOKEN = "access_token"  # noqa: S105 - a record kind, not a token
+    REFRESH_TOKEN = "refresh_token"  # noqa: S105 - a record kind, not a token
+    ID_TOKEN = "id_token"  # noqa: S105 - a record kind, not a token
     GRANT = "grant"
     DEVICE_GRANT = "device_grant"
 

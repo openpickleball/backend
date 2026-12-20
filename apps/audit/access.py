@@ -88,7 +88,7 @@ def save_access_row(row: AuditedAccessModel, *, actor: Actor, reason: str = "") 
     with transaction.atomic():
         for name in row.AUDIT_LOCK_FIRST:
             field = row._meta.get_field(name)
-            assert isinstance(field, models.ForeignKey)
+            assert isinstance(field, models.ForeignKey)  # noqa: S101 - for mypy: AUDIT_LOCK_FIRST names foreign keys
             parent_pk = getattr(row, field.attname)
             if parent_pk is not None:
                 list(

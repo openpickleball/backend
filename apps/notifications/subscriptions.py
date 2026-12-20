@@ -229,7 +229,7 @@ def _exists_for_share(table: str, column: str, value: int | str) -> bool:
     quote = connection.ops.quote_name
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT 1 FROM {quote(table)} WHERE {quote(column)} = %s FOR SHARE",
+            f"SELECT 1 FROM {quote(table)} WHERE {quote(column)} = %s FOR SHARE",  # noqa: S608 - callers pass a model's table and a fixed column
             [value],
         )
         return cursor.fetchone() is not None

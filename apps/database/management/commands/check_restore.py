@@ -103,7 +103,7 @@ class Command(BaseCommand):
         with connection.cursor() as cursor:
             for table in present:
                 cursor.execute(
-                    f"SELECT count(*) FROM {connection.ops.quote_name(table)}"
+                    f"SELECT count(*) FROM {connection.ops.quote_name(table)}"  # noqa: S608 - table names from the models, quoted
                 )
                 row = cursor.fetchone()
                 counts[table] = int(row[0]) if row else 0

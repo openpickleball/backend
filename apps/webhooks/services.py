@@ -258,12 +258,12 @@ def update_endpoint(
     wanted = None if events is None else _in_order(events)
     endpoint = _write_update(application, code, url, wanted, active, url_checked=False)
     if endpoint is None:
-        assert url is not None
+        assert url is not None  # noqa: S101 - for mypy: None only when a url needs its check
         _check_url(url, before_lookup)
         endpoint = _write_update(
             application, code, url, wanted, active, url_checked=True
         )
-        assert endpoint is not None
+        assert endpoint is not None  # noqa: S101 - for mypy: never None once url_checked
     return endpoint
 
 

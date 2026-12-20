@@ -59,8 +59,8 @@ jobs:
         id: commit
         run: |
           commit=$(git rev-parse 'HEAD^{commit}')
-          git rev-parse --verify --quiet origin/main > /dev/null
-          if ! git merge-base --is-ancestor "$commit" origin/main; then
+          git rev-parse --verify --quiet refs/remotes/origin/main > /dev/null
+          if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
             echo "::error::The tagged commit $commit is not on main."
             exit 1
           fi

@@ -205,7 +205,8 @@ def _hold_application(client_id: str) -> PartnerApplication | None:
     table = connection.ops.quote_name(PartnerApplication._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT id FROM {table} WHERE client_id = %s FOR SHARE", [client_id]
+            f"SELECT id FROM {table} WHERE client_id = %s FOR SHARE",  # noqa: S608 - table name from the model, value is a parameter
+            [client_id],
         )
         row = cursor.fetchone()
     if row is None:

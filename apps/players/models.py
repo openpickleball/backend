@@ -389,7 +389,7 @@ class Player(_LinkMessagesModel, PublicCodeModel):
                     errors[name] = [ValidationError(_CHOICE_MESSAGES["invalid_choice"])]
                 continue
             field = self._meta.get_field(name)
-            assert isinstance(field, models.Field)
+            assert isinstance(field, models.Field)  # noqa: S101 - for mypy: the names are the model's own fields
             try:
                 field.run_validators(value)
             except ValidationError as error:

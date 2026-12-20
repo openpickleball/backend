@@ -22,7 +22,7 @@ from django.urls import reverse
 from apps.players.models import EARLIEST_BIRTH_YEAR
 
 AGE_CHECK_PATH = "{client}/v1/auth/signup/age-check"
-PASSWORD_CHECK_PATH = "{client}/v1/auth/signup/password-check"
+PASSWORD_CHECK_PATH = "{client}/v1/auth/signup/password-check"  # noqa: S105 - a URL path
 
 # Back to the rest of OPEN's API from the account API reference (#578).
 _LINKS_BACK = (
@@ -77,7 +77,7 @@ non-string password gets a field error on `password`.
 Nothing is written to the session and no email is sent. A session whose
 signup was refused gets signup's fixed refusal (`signup_refused`). The
 check counts against signup's rate limit.
-"""
+"""  # noqa: S105 - API document text
 
 _PASSWORD_ERRORS_EXAMPLE = {
     "status": 400,
@@ -219,17 +219,17 @@ def _age_check_operation(pinned: bool) -> dict[str, Any]:
     return operation
 
 
-_DEVICE_TOKEN = "X-Device-Token"
+_DEVICE_TOKEN = "X-Device-Token"  # noqa: S105 - a header name
 _DEVICE_TOKEN_DESCRIPTION = """\
 App client only. The device token the last completed login on this
 install returned, if any. Send it on every request of a login (this one
 and the MFA step), so a sign-in from a known install sends no new
 sign-in email. The browser client uses a cookie instead.
-"""
+"""  # noqa: S105 - API document text
 _DEVICE_TOKEN_RETURNED = """\
 App client only, on a completed login: the device token to keep and send
 with the next login. It replaces any earlier one.
-"""
+"""  # noqa: S105 - API document text
 _SESSION_ID = {
     "type": "string",
     "description": (

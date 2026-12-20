@@ -133,7 +133,7 @@ def event_still_allowed(event: WebhookEvent) -> bool:
         )
     if event.player_id is not None:
         return bool(rating_recipients(event.player_id, endpoint_ids=endpoint_ids))
-    assert event.match is not None
+    assert event.match is not None  # noqa: S101 - for mypy: webhooks_event_type_fits_links
     return bool(
         match_recipients(
             WebhookEventType(event.event_type), event.match, endpoint_ids=endpoint_ids

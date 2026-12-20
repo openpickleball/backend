@@ -620,8 +620,8 @@ class OrganizerMember(_LinkMessagesModel, AuditedAccessModel):
             return False
         organizer_field = self._meta.get_field("organizer")
         account_field = self._meta.get_field("account")
-        assert isinstance(organizer_field, models.ForeignKey)
-        assert isinstance(account_field, models.ForeignKey)
+        assert isinstance(organizer_field, models.ForeignKey)  # noqa: S101 - for mypy: the model's own foreign key
+        assert isinstance(account_field, models.ForeignKey)  # noqa: S101 - for mypy: the model's own foreign key
         try:
             organizer_id = organizer_field.to_python(self.organizer_id)
             account_id = account_field.to_python(self.account_id)

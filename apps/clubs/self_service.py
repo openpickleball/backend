@@ -744,7 +744,7 @@ def _hold_clubs(codes: tuple[str, ...]) -> list[int]:
     table = connection.ops.quote_name(Club._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT id FROM {table} WHERE public_code = ANY(%s) "
+            f"SELECT id FROM {table} WHERE public_code = ANY(%s) "  # noqa: S608 - table name from the model, the list is a parameter
             "ORDER BY id FOR KEY SHARE",
             [list(codes)],
         )

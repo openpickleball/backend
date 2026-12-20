@@ -101,7 +101,7 @@ if TYPE_CHECKING:
 
 # The published sandbox credentials. Not secrets: see the module docstring.
 SANDBOX_CLIENT_ID = "open-sandbox-client"
-SANDBOX_CLIENT_SECRET = "open-sandbox-client-secret-published-for-local-testing"
+SANDBOX_CLIENT_SECRET = "open-sandbox-client-secret-published-for-local-testing"  # noqa: S105 - published, require_sandbox() refuses elsewhere
 # Where the sandbox's web service listens (sandbox/compose.yaml).
 SANDBOX_BASE_URL = "http://localhost:8000"
 # Where the OPEN app runs locally (`pnpm dev`, the compose file's
@@ -111,7 +111,7 @@ SANDBOX_APP_URL = "http://localhost:5173"
 # production (ADR 0115).
 SANDBOX_REDIRECT_URI = "https://localhost:8443/callback"
 # Every seeded player signs in with this published, sandbox-only password.
-SANDBOX_PLAYER_PASSWORD = "open-sandbox-player-password"
+SANDBOX_PLAYER_PASSWORD = "open-sandbox-player-password"  # noqa: S105 - published, require_sandbox() refuses elsewhere
 
 # The seeded adult, rated in singles and doubles, whose public rating card
 # is on (#96). Every other seeded player's card is the neutral one.

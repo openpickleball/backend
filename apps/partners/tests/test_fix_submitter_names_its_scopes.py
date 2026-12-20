@@ -22,7 +22,7 @@ def _with_a_new_scope() -> ModuleType:
     source = Path(scopes.__file__).read_text(encoding="utf-8")
     assert source.count(_LAST_SCOPE) == 1
     module = ModuleType("scopes_with_a_new_scope")
-    exec(source.replace(_LAST_SCOPE, _LAST_SCOPE + _NEW_SCOPE), module.__dict__)
+    exec(source.replace(_LAST_SCOPE, _LAST_SCOPE + _NEW_SCOPE), module.__dict__)  # noqa: S102 - runs this repository's own module
     return module
 
 

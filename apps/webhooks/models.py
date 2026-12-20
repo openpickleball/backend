@@ -40,7 +40,7 @@ from apps.encryption.fields import EncryptedTextField
 from apps.public_ids.codes import CodeType
 from apps.public_ids.models import PublicCodeModel
 
-SECRET_PREFIX: Final = "whsec_"
+SECRET_PREFIX: Final = "whsec_"  # noqa: S105 - the prefix only, the secret is random
 _SECRET_BYTES: Final = 32
 
 

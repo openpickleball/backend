@@ -514,12 +514,12 @@ def confirm_match(match: Match, *, actor: Actor) -> Match:
                 raise MatchStateError
             _confirm(locked, actor)
             return locked
-        assert player is not None
+        assert player is not None  # noqa: S101 - for mypy: no organizer and no player was refused
         if locked.status not in (MatchStatus.PENDING, MatchStatus.CONFIRMED):
             raise MatchStateError
         if locked.status == MatchStatus.PENDING and locked.application_trial:
             application = locked.submitted_by_application
-            assert application is not None  # A check constraint.
+            assert application is not None  # noqa: S101 - for mypy: a check constraint
             if hold_revocation(application):
                 raise MatchStateError
         # A confirmed self-reported match rates only once a player on
@@ -996,7 +996,7 @@ def _hold_direct_change(locked: Match, *, under_club: bool) -> None:
     (#558).
     """
     application = locked.submitted_by_application
-    assert application is not None
+    assert application is not None  # noqa: S101 - for mypy: callers pass a direct match
     if hold_direct_authority(
         application, club_id=locked.club_id if under_club else None
     ):
@@ -2041,7 +2041,7 @@ def _open_holds_of(match: Match) -> QuerySet[MatchFlag]:
 
 def _other_side(flag: MatchFlag, match_pk: int) -> int:
     other = flag.duplicate_of_id if flag.match_id == match_pk else flag.match_id
-    assert other is not None
+    assert other is not None  # noqa: S101 - for mypy: a possible duplicate flag names both
     return other
 
 
@@ -2391,8 +2391,8 @@ def _conflicted_chain_ids(account_pk: int) -> RawSQL:
               OR m.corrects_id = chain.id
         )
         SELECT id FROM chain
-    """
-    return RawSQL(sql, (account_pk,))
+    """  # noqa: S608 - table names from the models, id is a parameter
+    return RawSQL(sql, (account_pk,))  # noqa: S611 - table names from the models, id is a parameter
 
 
 def organizer_disputes(account: "_User") -> QuerySet[Match]:
@@ -3182,7 +3182,7 @@ def void_submission_batch(
     """
     run = start_submission_batch_void(batch, actor=actor, reason=reason)
     result = run_bulk_void(run.pk)
-    assert result is not None  # no deadline, so the run finished
+    assert result is not None  # noqa: S101 - for mypy: no deadline, so the run finished
     return result
 
 
@@ -3202,7 +3202,7 @@ def void_submitter_matches(
         submitter, recorded_since=recorded_since, actor=actor, reason=reason
     )
     result = run_bulk_void(run.pk)
-    assert result is not None  # no deadline, so the run finished
+    assert result is not None  # noqa: S101 - for mypy: no deadline, so the run finished
     return result
 
 
@@ -3353,7 +3353,7 @@ def _create_run(
     match row id in scope now (0 when there is none)."""
     last = matches.order_by("-pk").values_list("pk", flat=True).first()
     requested_by = getattr(actor, "pk", None)
-    assert requested_by is not None  # The caller checked it: a saved Account
+    assert requested_by is not None  # noqa: S101 - for mypy: the caller checked it: a saved Account
     return BulkVoidRun.objects.create(
         requested_by_id=requested_by,
         reason=reason,
@@ -3381,7 +3381,7 @@ def bulk_void_run_matches(run: BulkVoidRun) -> QuerySet[Match]:
             application_trial=True,
         )
     else:
-        assert run.recorded_since is not None
+        assert run.recorded_since is not None  # noqa: S101 - for mypy: matches_bulkvoidrun_scope_fits_target
         start = datetime.combine(run.recorded_since, time.min, tzinfo=UTC)
         matches = Match.objects.filter(created_at__gte=start)
         if run.submitted_by_user_id is not None:
@@ -3531,7 +3531,7 @@ def _finish_run(run_id: int) -> BulkVoidResult:
             or run.submitted_by_user
             or run.submitted_by_application
         )
-        assert target is not None  # the scope constraint
+        assert target is not None  # noqa: S101 - for mypy: the scope constraint
         record_event(
             action=AuditAction.MATCH_BULK_VOID,
             target=target,
@@ -3864,7 +3864,7 @@ def _hold_release(match: Match) -> Match:
             hold_organizer_trial(stored.event_id)
             return _lock_row(match)
         locked = _lock_row(match)
-        assert stored.submitted_by_application is not None  # A check constraint.
+        assert stored.submitted_by_application is not None  # noqa: S101 - for mypy: a check constraint
         hold_direct_authority(stored.submitted_by_application, club_id=stored.club_id)
     except MatchPermissionDenied:
         raise MatchActionDenied from None

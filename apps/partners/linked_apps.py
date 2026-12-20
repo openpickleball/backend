@@ -251,7 +251,8 @@ def _hold_application(application_id: Any) -> bool:
     table = connection.ops.quote_name(PartnerApplication._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE", [application_id]
+            f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE",  # noqa: S608 - table name from the model, value is a parameter
+            [application_id],
         )
         return cursor.fetchone() is not None
 
