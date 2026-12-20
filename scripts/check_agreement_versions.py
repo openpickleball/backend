@@ -9,8 +9,12 @@ to main, and on pull requests that change the settings or this check
     python3 scripts/check_agreement_versions.py
 
 It uses the standard library only and needs no settings variables: it
-reads the defaults from the text of `config/settings.py`, so a value in
-the environment cannot hide a difference. It exits with:
+reads the defaults from the text of `config/settings.py`, never by
+importing it. It ignores the environment on purpose, so a value set there
+cannot hide a difference. It refuses a default that the file also assigns
+in another plain form (annotated, augmented, unpacked, a walrus, a loop,
+or `del`). It cannot see a value set at run time any other way, such as
+by an import, a definition, or `globals()`. It exits with:
 
 - 0 when both defaults are the published versions,
 - 1 when a default is higher or lower than the published version,
@@ -89,9 +93,11 @@ class _TextParser(HTMLParser):
 def _default(tree: ast.Module, name: str) -> int:
     """The default in the one line ``NAME = _version("NAME", <number>)``.
 
-    It must be the only place the file binds the name: any other
-    assignment (annotated, augmented, unpacked, a walrus, a loop) could
-    change the value settings end up with.
+    Read from the source text, so the environment is ignored. Any other
+    plain assignment to the name that the parser shows as a store or a
+    delete (annotated, augmented, unpacked, a walrus, a loop, ``del``)
+    makes the default unreadable. A value set any other way at run time,
+    such as by an import, a definition, or ``globals()``, is not seen.
     """
     bindings = [
         node
