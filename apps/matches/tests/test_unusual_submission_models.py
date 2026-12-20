@@ -57,6 +57,7 @@ def test_rules() -> None:
         "large_batch",
         "daily_volume",
         "player_daily_matches",
+        "same_scores",
     }
 
 

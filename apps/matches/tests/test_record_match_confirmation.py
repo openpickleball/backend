@@ -230,18 +230,32 @@ def test_a_self_submitted_duplicate_of_a_pending_match_is_refused(
     assert signals.confirmed == []
 
 
-@pytest.mark.parametrize("status", [MatchStatus.CONFIRMED, MatchStatus.DISPUTED])
-def test_a_permitted_duplicate_of_another_status_is_refused(
-    players: list[Player], event: Event, signals: SignalLog, status: MatchStatus
+def test_a_permitted_duplicate_of_a_disputed_report_is_recorded_beside_it(
+    players: list[Player], event: Event
+) -> None:
+    """#712: an unconfirmed report never stops the Organizer's match, and
+    the dispute stays with its players."""
+    earlier = _self_submit(players).match
+    raw_update(earlier, status=MatchStatus.DISPUTED)
+
+    recorded = _record(players, submitted_by_user=_event_member(event), event=event)
+
+    assert recorded.created
+    assert set(Match.objects.counted()) == {recorded.match}
+    assert Match.objects.get(pk=earlier.pk).status == MatchStatus.DISPUTED
+
+
+def test_a_permitted_duplicate_of_a_confirmed_match_is_refused(
+    players: list[Player], event: Event, signals: SignalLog
 ) -> None:
     earlier = _self_submit(players).match
-    raw_update(earlier, status=status)
+    raw_update(earlier, status=MatchStatus.CONFIRMED)
     events = AuditEvent.objects.count()
 
     with pytest.raises(DuplicateMatchError):
         _record(players, submitted_by_user=_event_member(event), event=event)
 
-    assert Match.objects.get(pk=earlier.pk).status == status
+    assert Match.objects.get(pk=earlier.pk).status == MatchStatus.CONFIRMED
     assert AuditEvent.objects.count() == events
     assert signals.confirmed == []
 

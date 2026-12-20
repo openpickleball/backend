@@ -206,13 +206,20 @@ def test_a_confirmed_correction_of_an_older_match_stays_and_the_other_is_voided(
     assert _status(correction) == MatchStatus.CONFIRMED
 
 
-def test_a_pending_match_held_by_a_confirmed_correction_of_an_older_match_is_voided(
+def test_a_pending_report_beside_a_confirmed_correction_waits_for_its_players(
     organizer_confirmed: Match, players: list[Player], member: User
 ) -> None:
+    """It holds nothing, and its players are told of no hold, so the hold
+    period does not run until it is confirmed (ADR 0148)."""
     pending_dup = _near_duplicate(players)
     correction = _correct(organizer_confirmed, players, member)
     assert MatchFlag.objects.filter(match=correction, duplicate_of=pending_dup).exists()
 
+    assert expire_disputes_and_holds(now=_days_from_now(15)) == 0
+    assert _status(pending_dup) == MatchStatus.PENDING
+    assert correction.pk in _counted()
+
+    _confirm(pending_dup, players)
     assert expire_disputes_and_holds(now=_days_from_now(15)) == 1
 
     assert _status(pending_dup) == MatchStatus.VOIDED

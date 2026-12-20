@@ -23,6 +23,7 @@ from apps.matches.models import (
     MatchParticipant,
     MatchStatus,
 )
+from apps.matches.repeats import RepeatPlan
 from apps.matches.services import DuplicateKind, DuplicateMatchError, record_match
 from apps.matches.tests.factories import MatchFactory, raw_update
 from apps.partners.models import PartnerApplication
@@ -54,7 +55,7 @@ def test_two_matches_not_voided_cannot_share_a_fingerprint() -> None:
     with pytest.raises(IntegrityError) as error, transaction.atomic():
         _set_fingerprint(second, FINGERPRINT)
 
-    assert "matches_match_fingerprint_unique_unless_voided" in str(error.value)
+    assert "matches_match_fingerprint_repeat_unique_unless_voided" in str(error.value)
 
 
 def test_a_voided_match_may_share_a_fingerprint() -> None:
@@ -82,12 +83,13 @@ GAMES = ((11, 7),)
 def _miss_first_lookup(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     """The pre-insert lookup misses, as if a concurrent insert committed
     after it ran. Later lookups see the row."""
-    real: Callable[..., Match | None] = getattr(services, name)
+    real: Callable[..., Any] = getattr(services, name)
     calls = {"count": 0}
+    missed = RepeatPlan() if name == "plan_repeat" else None
 
-    def lookup(*args: Any, **kwargs: Any) -> Match | None:
+    def lookup(*args: Any, **kwargs: Any) -> Any:
         calls["count"] += 1
-        return None if calls["count"] == 1 else real(*args, **kwargs)
+        return missed if calls["count"] == 1 else real(*args, **kwargs)
 
     monkeypatch.setattr(services, name, lookup)
 
@@ -147,7 +149,7 @@ def test_fingerprint_constraint_becomes_duplicate_match_error(
     team_a, team_b = players
     user = _event_account(event)
     first = _record(team_a, team_b, submitted_by_user=user, event=event)
-    _miss_first_lookup(monkeypatch, "_exact_match")
+    _miss_first_lookup(monkeypatch, "plan_repeat")
     before = _counts()
 
     with pytest.raises(DuplicateMatchError) as error:
@@ -165,7 +167,7 @@ def test_fingerprint_constraint_hides_the_code_from_an_unrelated_account(
 ) -> None:
     team_a, team_b = players
     _record(team_a, team_b, submitted_by_user=_event_account(event), event=event)
-    _miss_first_lookup(monkeypatch, "_exact_match")
+    _miss_first_lookup(monkeypatch, "plan_repeat")
 
     with pytest.raises(DuplicateMatchError) as error:
         _record(team_a, team_b, submitted_by_user=_event_account(event), event=event)
@@ -214,6 +216,7 @@ def test_a_conflict_that_cannot_be_named_stays_an_integrity_error(
     user = _event_account(event)
     _record(team_a, team_b, submitted_by_user=user, event=event)
     # Every lookup misses, so the conflicting Match cannot be named.
+    monkeypatch.setattr(services, "plan_repeat", lambda claim: RepeatPlan())
     monkeypatch.setattr(services, "_exact_match", lambda fingerprint: None)
 
     with pytest.raises(IntegrityError), transaction.atomic():

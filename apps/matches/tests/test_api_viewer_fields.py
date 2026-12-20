@@ -38,6 +38,7 @@ MATCH_KEYS = {
     "game_target",
     "win_by",
     "score_cap",
+    "another_match",
     "team_a",
     "team_b",
     "games",

@@ -16,6 +16,7 @@ from apps.accounts.tests.factories import UserFactory
 from apps.clubs.models import MemberRole
 from apps.clubs.tests.factories import OrganizerMemberFactory
 from apps.events.models import Event
+from apps.matches.counting import linked
 from apps.matches.models import (
     FlagReason,
     FlagResolution,
@@ -28,7 +29,7 @@ from apps.matches.services import record_match
 from apps.matches.signals import MatchChange
 from apps.matches.tests.conftest import WORKFLOW_PLAYED_ON, SignalLog
 from apps.matches.tests.factories import raw_update, void_for_test
-from apps.matches.workflow import _linked, confirm_match, vouch_for_match
+from apps.matches.workflow import confirm_match, vouch_for_match
 from apps.players.models import Player
 
 pytestmark = pytest.mark.django_db
@@ -109,18 +110,18 @@ def test_counted_ignores_a_resolved_flag(pair: tuple[Match, Match]) -> None:
     assert _counted() == {earlier.pk, later.pk}
 
 
-def test_linked_ignores_resolved_flags(
+def testlinked_ignores_resolved_flags(
     pair: tuple[Match, Match], players: list[Player]
 ) -> None:
     earlier, later = pair
-    assert [m.pk for m in _linked(later)] == [earlier.pk]
+    assert [m.pk for m in linked(later)] == [earlier.pk]
 
     _vouch_both_teams(earlier, players)
     _vouch_both_teams(later, players)
 
     assert MatchFlag.objects.get().resolution == FlagResolution.APPROVED
-    assert _linked(later) == []
-    assert _linked(earlier) == []
+    assert linked(later) == []
+    assert linked(earlier) == []
 
 
 def _member(event: Event) -> User:

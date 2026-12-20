@@ -7,6 +7,7 @@
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: partner sharing no longer leaves out players aged 13 to 17)
 - Date: 2026-11-15
 - Amended by: [ADR 0133](0133-matches-older-than-30-days-are-refused.md) (issue #594: a resend more than 30 days after the match was played gets `too_old`, not the 409)
+- Amended by: [ADR 0148](0148-repeat-matches-on-one-day.md) (issue #712: two matches of the same teams on one day both count when one sender says they are two, a player's unconfirmed report no longer holds or refuses a trusted match, and a hold also ends when one sender sent both matches)
 
 ## Context
 

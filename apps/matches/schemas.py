@@ -173,6 +173,38 @@ class MatchCreateIn(Schema):
     )
 
 
+MAX_SEPARATE_FROM = 10
+
+SeparateFrom = Annotated[
+    list[Annotated[str, Field(max_length=64)]],
+    BeforeValidator(
+        _at_most(MAX_SEPARATE_FROM, f"Enter at most {MAX_SEPARATE_FROM} matches.")
+    ),
+    Field(json_schema_extra={"maxItems": MAX_SEPARATE_FROM}),
+]
+
+
+class MatchSubmitIn(MatchCreateIn):
+    """A player's own new match, as ``create_match`` takes it: the match,
+    and which reported matches it is not (#712)."""
+
+    separate_from: SeparateFrom = Field(
+        default=[],
+        description=(
+            "The codes of the matches players already reported that this is "
+            "another match than, when the same two teams played more than "
+            "once on one day. Name every one with the same scores: the 409 "
+            "`duplicate_match` gives the code of the one it repeats as "
+            "`existing_code`. Ask the player first. A retry sends the same "
+            "codes as the first try: never add one without asking the "
+            "player. While a named report is disputed, the new match is "
+            "held with it. A code that is not a player's report of these teams on "
+            "this date has no effect. A match an organizer or an app "
+            "recorded cannot be named."
+        ),
+    )
+
+
 class MatchCorrectionIn(MatchCreateIn):
     """A player's correction of a self-reported match (#267).
 
@@ -436,6 +468,7 @@ class MatchOut(Schema):
     ``viewer_state`` is the match's one state from the viewer's
     side, null when the viewer's Player did not play in it.
     ``void_dispute`` is the players' dispute of the organizer's void.
+    ``another_match`` is what the reporting player said about it.
     """
 
     code: str
@@ -457,6 +490,14 @@ class MatchOut(Schema):
     club: MatchClubOut | None
     sent_by_app: MatchAppOut | None
     created_at: datetime
+    another_match: bool = Field(
+        description=(
+            "The player who reported this match said it is another match "
+            "than one already reported for the same teams and date "
+            "(separate_from). Show it to the other team before they "
+            "confirm. Always false for a match an organizer or an app sent."
+        )
+    )
     viewer_state: MyMatchState | None = Field(
         description=(
             "The match's one state from your side, null when you did not "
@@ -767,6 +808,7 @@ def match_out(match: Match, viewer: "_User | None") -> MatchOut:
         club=_club_out(match),
         sent_by_app=_app_out(match),
         created_at=match.created_at,
+        another_match=match.another_match,
         viewer_state=None if state is None else MyMatchState(state),
         void_dispute=_void_dispute_out(match, own),
         can_dispute=disputable,

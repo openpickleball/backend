@@ -32,8 +32,9 @@ Player's Account is active, players aged 13 to 17 included.
 The single endpoint (#32) is ``submit_partner_match`` in
 ``apps/matches/api.py``: it locates issues under ``body`` and answers
 with ``submitted_match_out()`` through ``apps.matches.partner_reads``. A
-``RecordedMatch`` with ``created=False`` (the submission confirmed an
-existing pending match, as stored: its own ``external_id``, possibly
+``RecordedMatch`` with ``created=False`` (the application confirmed the
+players' own report before #712 and sends the match again: that match, as
+stored: its own ``external_id``, possibly
 empty, its own Event, possibly none, and its own team order) answers 200
 instead of 201.
 
@@ -43,7 +44,7 @@ parsed on its own as ``MatchSubmissionIn``), records each match in its
 own transaction with one ``SubmissionBatch`` for the request, and
 answers ``PartnerBulkSubmissionOut``: ``BulkSucceededOut`` for each match
 recorded, and ``SubmissionFailureOut`` for each that was not, with issues
-under ``body.matches.<index>``. A batch never confirms a pending match.
+under ``body.matches.<index>``.
 
 The bulk check (#296, ADR 0092) is ``check_partner_matches_bulk``: the
 same body, each item run through ``check_submission`` (the arguments
@@ -704,11 +705,11 @@ def record_submission(
     Raises what ``record_match()`` raises: ``MatchPermissionDenied`` first,
     then ``MatchValidationError`` or ``DuplicateMatchError``.
 
-    ``created`` is False when the submission confirmed an existing pending
-    match instead (``record_match()``'s duplicate path, never with a
-    batch). That match is returned as stored, with its own
-    ``external_id`` (possibly empty), its own Event (possibly none), and
-    its own team order; nothing from the submission is stored. The caller
+    ``created`` is False only when this application confirmed the players'
+    own report of the match before #712: a submission with an
+    ``external_id`` confirms no report any more (ADR 0148). That match is
+    returned as stored, with an empty ``external_id``, no Event, and its
+    own team order; nothing from the submission is stored. The caller
     must tell the partner: the single endpoint answers 200 (#32). The bulk
     endpoint (#72) passes a batch, so it never sees this. Call it in its
     own transaction, never several times inside one outer
@@ -766,16 +767,14 @@ class SubmittedMatchOut(Schema):
 
     ``code`` is the match's OPEN Code. ``held`` is true while an open
     possible duplicate flag holds it from counting. ``event`` is the
-    Event's OPEN Code, null when the stored match has none: a submission
-    that confirmed an existing pending match returns that match as
-    stored, with its own ``external_id``, Event, and team order. ``scoring_type``,
+    Event's OPEN Code, null when the stored match has none. ``scoring_type``,
     ``best_of``, ``game_target``, ``win_by``, and ``score_cap`` (null for
     no cap) are the values OPEN stored, with the
     defaults and inference applied. ``match_type`` is the stored kind of
     play: your own label for a match with no Event, the Event's kind when
     the match was recorded for a match with one, and ``self_reported``
-    only when your submission confirmed a match the players reported
-    themselves. ``correction`` is the OPEN Code of the match that
+    only for a match the players reported themselves that an earlier
+    submission of yours confirmed. ``correction`` is the OPEN Code of the match that
     corrected this one (#32), only when the same application submitted
     that correction, else null. It is always null in the submission
     response.

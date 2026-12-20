@@ -233,7 +233,7 @@ def comparison(scene: Scene) -> tuple[list[Any], dict[str, str]]:
     no_consent = _singles(scene, p[12], p[13]) | {
         "club": ClubFactory.create().public_code
     }
-    lineup_again = _singles(scene, p[6], p[7])
+    second_match = _singles(scene, p[6], p[7])
     id_again = _singles(scene, p[14], p[15]) | {"external_id": valid_2["external_id"]}
     items: list[Any] = [
         valid_1,
@@ -244,12 +244,13 @@ def comparison(scene: Scene) -> tuple[list[Any], dict[str, str]]:
         forbidden,
         no_consent,
         scene.payload(team_b=[{"platform_player_id": "made-up-platform-9"}]),
-        lineup_again,
+        # The same teams and scores under another external ID: another match.
+        second_match,
         id_again,
         # Repeats of earlier items that failed: these pass.
         _singles(scene, p[18], p[19]) | {"external_id": forbidden["external_id"]},
         _singles(scene, p[12], p[13]),
-        # Duplicates of stored matches.
+        # Repeats and other matches of stored ones.
         _singles(scene, p[0], p[1]),
         _singles(scene, p[21], p[22]) | {"external_id": own["external_id"]},
         _singles(scene, p[2], p[3]),
@@ -267,7 +268,6 @@ def comparison(scene: Scene) -> tuple[list[Any], dict[str, str]]:
         ),
     ]
     return items, {
-        lineup_again["external_id"]: valid_1["external_id"],
         id_again["external_id"]: valid_2["external_id"],
     }
 
@@ -329,8 +329,8 @@ def test_the_check_answers_what_the_bulk_endpoint_then_does(
 
     check, _real = _compare(scene, items, repeats)
 
-    assert len(check["passed"]) == 8
-    assert len(check["failed"]) == len(items) - 8
+    assert len(check["passed"]) == 11
+    assert len(check["failed"]) == len(items) - 11
 
 
 def test_the_check_agrees_while_the_organizer_is_in_its_trial() -> None:
@@ -341,6 +341,7 @@ def test_the_check_agrees_while_the_organizer_is_in_its_trial() -> None:
     items = [
         first,
         _singles(trial, p[2], p[3]),
+        # Another match with the same scores: its external ID is another one.
         again,
         # Fails score validation (not won by 2).
         _singles(trial, p[2], p[3], [(11, 10)]),
@@ -348,9 +349,9 @@ def test_the_check_agrees_while_the_organizer_is_in_its_trial() -> None:
         _singles(trial, p[2], p[3], [(11, 9)]),
     ]
 
-    check, _real = _compare(trial, items, {again["external_id"]: first["external_id"]})
+    check, _real = _compare(trial, items, {})
 
-    assert len(check["passed"]) == 3
+    assert len(check["passed"]) == 4
     assert set(
         Match.objects.filter(submitted_by_application=trial.application).values_list(
             "status", flat=True
@@ -382,7 +383,7 @@ def test_an_external_id_of_the_applications_voided_match_fails_with_its_code(
     ]
 
 
-def test_a_doubles_repeat_with_the_teams_swapped_agrees(scene: Scene) -> None:
+def test_a_second_doubles_match_with_the_teams_swapped_agrees(scene: Scene) -> None:
     p = [PlayerFactory.create() for _ in range(4)]
     codes = [{"code": player.public_code} for player in p]
     first = scene.payload(
@@ -398,14 +399,13 @@ def test_a_doubles_repeat_with_the_teams_swapped_agrees(scene: Scene) -> None:
         games=[{"team_a": 7, "team_b": 11}],
     )
 
-    check, _real = _compare(
-        scene, [first, swapped], {swapped["external_id"]: first["external_id"]}
-    )
+    check, _real = _compare(scene, [first, swapped], {})
 
-    assert check["passed"] == [{"external_id": first["external_id"]}]
+    assert len(check["passed"]) == 2
+    assert Match.objects.counted().count() == 2
 
 
-def test_a_repeat_naming_a_player_by_platform_id_agrees(scene: Scene) -> None:
+def test_a_second_match_naming_a_player_by_platform_id_agrees(scene: Scene) -> None:
     p = [PlayerFactory.create() for _ in range(2)]
     scene.link(p[1], "made-up-platform-same")
     by_code = _singles(scene, p[0], p[1])
@@ -417,10 +417,10 @@ def test_a_repeat_naming_a_player_by_platform_id_agrees(scene: Scene) -> None:
     check, _real = _compare(
         scene,
         [by_code, by_platform_id],
-        {by_platform_id["external_id"]: by_code["external_id"]},
+        {},
     )
 
-    assert check["passed"] == [{"external_id": by_code["external_id"]}]
+    assert len(check["passed"]) == 2
 
 
 def test_duplicates_of_stored_matches_name_a_code_only_by_the_submission_rule(
@@ -431,21 +431,20 @@ def test_duplicates_of_stored_matches_name_a_code_only_by_the_submission_rule(
     response = _check(scene, items)
 
     by_id = {item["external_id"]: item for item in response.json()["failed"]}
-    own_lineup, own_id, others, pending = (
-        by_id[items[index]["external_id"]] for index in (12, 13, 14, 15)
-    )
+    own_id, others = (by_id[items[index]["external_id"]] for index in (13, 14))
+    passed = {item["external_id"] for item in response.json()["passed"]}
+    # Another match of the application's own, and one a player reported.
+    assert {items[12]["external_id"], items[15]["external_id"]} <= passed
     own_code = Match.objects.get(external_id=items[13]["external_id"]).public_code
-    assert own_lineup["errors"][0]["existing_code"] == own_code
     assert own_id["errors"][0] == {
         "field": "external_id",
         "code": "duplicate_external_id",
         "message": own_id["message"],
         "existing_code": own_code,
     }
-    for unnamed in (others, pending):
-        (error,) = unnamed["errors"]
-        assert error["code"] == "duplicate_match"
-        assert "existing_code" not in error
+    (error,) = others["errors"]
+    assert error["code"] == "duplicate_match"
+    assert "existing_code" not in error
     for match in Match.objects.exclude(external_id=items[13]["external_id"]):
         assert match.public_code not in response.content.decode()
     pending_match = Match.objects.get(submitted_by_user__isnull=False)
@@ -457,13 +456,16 @@ def test_a_repeat_of_an_item_that_passed_has_no_code(scene: Scene) -> None:
     same_id = scene.payload(
         external_id="made-up-twice", games=[{"team_a": 11, "team_b": 2}]
     )
-    same_lineup = scene.payload()
+    second_match = scene.payload()
 
-    response = _check(scene, [first, same_id, same_lineup])
+    response = _check(scene, [first, same_id, second_match])
 
     data = response.json()
-    assert data["passed"] == [{"external_id": "made-up-twice"}]
-    id_failure, lineup_failure = data["failed"]
+    assert data["passed"] == [
+        {"external_id": "made-up-twice"},
+        {"external_id": second_match["external_id"]},
+    ]
+    (id_failure,) = data["failed"]
     assert id_failure == {
         "external_id": "made-up-twice",
         "code": "duplicate_match",
@@ -473,18 +475,6 @@ def test_a_repeat_of_an_item_that_passed_has_no_code(scene: Scene) -> None:
                 "field": "external_id",
                 "code": "duplicate_external_id",
                 "message": _no_code(DuplicateKind.DUPLICATE_EXTERNAL_ID),
-            }
-        ],
-    }
-    assert lineup_failure == {
-        "external_id": same_lineup["external_id"],
-        "code": "duplicate_match",
-        "message": _no_code(DuplicateKind.DUPLICATE_MATCH),
-        "errors": [
-            {
-                "field": "match",
-                "code": "duplicate_match",
-                "message": _no_code(DuplicateKind.DUPLICATE_MATCH),
             }
         ],
     }
@@ -739,17 +729,14 @@ def test_the_check_and_record_match_share_one_duplicate_lookup(
 ) -> None:
     from apps.matches import services
 
-    imported = vars(partner_submissions)["check_duplicates"]
-    assert imported is services.check_duplicates
     shared = services.check_duplicates
     calls: list[bool] = []
 
-    def spy(*args: Any, **kwargs: Any) -> Any:
-        calls.append(kwargs["may_confirm"])
-        return shared(*args, **kwargs)
+    def spy(draft: Any, claim: Any) -> Any:
+        calls.append(claim.counts_at_once)
+        return shared(draft, claim)
 
     monkeypatch.setattr(services, "check_duplicates", spy)
-    monkeypatch.setattr(partner_submissions, "check_duplicates", spy)
     p = [PlayerFactory.create() for _ in range(4)]
     items = [_singles(scene, p[0], p[1]), _singles(scene, p[2], p[3])]
     raw = scene.token()
@@ -758,6 +745,6 @@ def test_the_check_and_record_match_share_one_duplicate_lookup(
     checked = list(calls)
     assert _bulk(scene, items, raw).status_code == 200
 
-    # Two items each way; a batch never confirms, so neither may.
-    assert checked == [False, False]
-    assert calls == [False, False, False, False]
+    # Two items each way, asked about in the same way.
+    assert checked == [True, True]
+    assert calls == [True, True, True, True]

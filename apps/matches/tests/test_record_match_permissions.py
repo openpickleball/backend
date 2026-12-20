@@ -334,7 +334,7 @@ def test_refusal_comes_before_any_lookup_or_lock(
     def fail(*args: object, **kwargs: object) -> None:
         raise AssertionError("reached past the permission check")
 
-    for name in ("validate_match", "_advisory_lock", "_exact_match", "_clean_all"):
+    for name in ("validate_match", "_advisory_lock", "plan_repeat", "_clean_all"):
         monkeypatch.setattr(services, name, fail)
 
     with pytest.raises(MatchPermissionDenied):

@@ -352,9 +352,9 @@ def test_duplicate_names_the_code_to_the_same_application(
     first = _record(team_a, team_b, submitter=application, external_id="ext-1")
 
     with pytest.raises(DuplicateMatchError) as error:
-        _record(team_a, team_b, submitter=application, external_id="ext-2")
+        _record(team_a, team_b, submitter=application, external_id="ext-1")
 
-    assert error.value.kind == DuplicateKind.DUPLICATE_MATCH
+    assert error.value.kind == DuplicateKind.DUPLICATE_EXTERNAL_ID
     assert error.value.existing_code == first.public_code
 
 
@@ -409,7 +409,6 @@ def test_exact_duplicate_with_teams_swapped_and_players_reordered_is_refused(
             team_a[::-1],
             submitter=application,
             games=_swapped(GAMES),
-            external_id="ext-made-up-2",
         )
 
     assert error.value.kind == DuplicateKind.DUPLICATE_MATCH

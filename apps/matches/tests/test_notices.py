@@ -40,6 +40,7 @@ from apps.matches.models import (
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON
 from apps.matches.tests.factories import MatchFactory, raw_update
+from apps.matches.tests.repeat_builders import confirm_by_both
 from apps.matches.workflow import (
     confirm_match,
     dispute_match,
@@ -314,7 +315,7 @@ def test_an_event_match_hold_emails_free_organizer_members(
     earlier = _event_match(players, event, free)
 
     with django_capture_on_commit_callbacks(execute=True):
-        newer = _self_reported(players, OTHER_GAMES)
+        newer = confirm_by_both(_self_reported(players, OTHER_GAMES), players)
 
     sent = _sent()
     assert sent[free.email] == [
@@ -346,7 +347,7 @@ def test_a_club_only_match_hold_emails_nobody_for_it(
     Game.objects.create(match=legacy, game_number=1, team_a_score=11, team_b_score=1)
 
     with django_capture_on_commit_callbacks(execute=True):
-        newer = _self_reported(players, OTHER_GAMES)
+        newer = confirm_by_both(_self_reported(players, OTHER_GAMES), players)
 
     assert MatchFlag.objects.filter(
         match=newer, duplicate_of=legacy, reason=FlagReason.POSSIBLE_DUPLICATE

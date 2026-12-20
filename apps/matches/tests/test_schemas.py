@@ -55,6 +55,7 @@ def test_match_out_lists_teams_games_and_settings(
         "game_target": 11,
         "win_by": 2,
         "score_cap": None,
+        "another_match": False,
         "team_a": [
             {"code": p.public_code, "display_name": p.display_name} for p in players[:2]
         ],
@@ -295,6 +296,7 @@ def test_match_out_has_only_the_documented_fields() -> None:
         "game_target",
         "win_by",
         "score_cap",
+        "another_match",
         "team_a",
         "team_b",
         "games",

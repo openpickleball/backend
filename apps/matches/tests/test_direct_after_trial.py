@@ -736,7 +736,7 @@ def test_the_apps_duplicate_confirms_a_players_report(
     report = _report(players)
     values = _swapped_teams(players) if swapped else {}
 
-    recorded = _record(trusted, players, external_id="made-up-first", **values)
+    recorded = _record(trusted, players, **values)
 
     assert (recorded.match.pk, recorded.created) == (report.pk, False)
     report.refresh_from_db()
@@ -807,9 +807,10 @@ def test_a_batch_confirms_no_report(
     report = _report(players)
     batch = SubmissionBatch.objects.create(submitted_by_application=trusted)
 
-    with pytest.raises(DuplicateMatchError):
-        _record(trusted, players, submission_batch=batch)
+    recorded = _record(trusted, players, submission_batch=batch)
 
+    assert recorded.created
+    assert recorded.match.is_counted()
     assert _status(report) == MatchStatus.PENDING
 
 
@@ -1179,12 +1180,12 @@ def test_a_hold_behind_a_confirmed_match_ends_at_the_period(
 
 
 @override_settings(MATCH_CONFIRMATION_EXPIRY_DAYS=10)
-def test_a_hold_behind_a_pending_match_ends_once_that_expires(
+def test_a_pending_report_never_holds_its_match_and_still_expires(
     trusted: PartnerApplication, players: list[Player]
 ) -> None:
     report = _report(players, games=OTHER_GAMES)
     match = _send(trusted, players)
-    assert not match.is_counted()
+    assert match.is_counted()
 
     assert expire_unconfirmed_matches(now=_days_on(11)) == 1
 

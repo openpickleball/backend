@@ -7,7 +7,7 @@ confirmation.
 that became confirmed: a pending match confirmed by both teams or by an
 organizer, a trial match a moderator released (#371), a match created
 confirmed by ``record_match()``, an existing
-pending match confirmed by a permitted duplicate submission, a disputed
+pending match confirmed by an Organizer member's same single submission, a disputed
 match the Event's verified Organizer resolved as confirmed, and a
 confirmed correction of a match that was not counting (such as a
 disputed match corrected by the Organizer), and a disputed
@@ -22,11 +22,17 @@ affect), and ``change``, a ``MatchChange``:
 - ``void``, ``edit``, ``dispute``: a match that was counting was voided,
   corrected (``match`` is the old one; ``earliest_date`` is the earlier of
   the old and new dates), or disputed;
-- ``hold``: a match that was counting is now held by a new possible
-  duplicate flag;
+- ``hold``: a match that was counting is now held by a possible
+  duplicate flag: a new one, or one to a player's report that was
+  confirmed since, or that wakes because its last twin (a trusted match
+  with the same scores) was voided or corrected (#712);
 - ``release``: a match held by a possible duplicate flag counts again,
-  because the match that held it was voided, or because both its
-  matches were vouched for (``vouch_for_match``).
+  because the match that held it was voided, because both its matches
+  were vouched for (``vouch_for_match``), because the sender of one sent
+  the other one too (``settle_restated``, #712), because the player's
+  report that held it is disputed, or because a trusted match with that
+  report's scores arrived, by a submission or a correction: the report is
+  told again, so it holds nothing (#712).
 
 The workflow sends at most one ``match_changed`` per match per call.
 

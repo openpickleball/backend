@@ -7,6 +7,7 @@
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: only `singles` and overall `doubles` are official OPEN ratings; the values in `mixed_doubles`, `doubles_men`, and `doubles_women` are category stats, still computed by the engine and stored)
 - Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: a direct match's type is the app's label, `tournament`, `league`, or `rec_verified`, with or without a Club; an app with direct authority, out of its trial, also confirms a player's pending match through the duplicate path, and that match stays `self_reported`; an app also corrects its own direct match with no Event and no Club, which is not a moderator action, and the match is not `self_reported`)
 - Amended by: #647 (a trusted submitter's confirmation still does not stand in for the players; OPEN lists such a match as waiting on the team that has not confirmed it, and rates it live when that team confirms)
+- Amended by: [ADR 0148](0148-repeat-matches-on-one-day.md) (#712: an application's match no longer confirms a player's pending report, which is recorded beside it instead; only a trusted submission with no external ID and no batch still does)
 
 ## Context
 

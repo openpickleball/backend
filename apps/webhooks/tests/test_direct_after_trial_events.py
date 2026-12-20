@@ -25,6 +25,7 @@ from apps.matches.workflow import (
     dispute_match,
     edit_match,
     resolve_dispute,
+    settle_restated,
     void_match,
     vouch_for_match,
     withdraw_dispute,
@@ -128,7 +129,8 @@ def _updated(match: Match, correction: Match, status: str) -> Any:
     )
 
 
-# A player's report the application confirmed is never its match.
+# A player's report the application confirmed is never its match. Only a
+# match with no external ID confirms one since #712.
 
 
 def _withdrawn_dispute(match: Match, players: list[Player]) -> None:
@@ -167,7 +169,7 @@ def test_a_report_the_application_confirmed_gives_it_no_event(
         link_player(trusted, player)
     report = _report(players)
 
-    confirmed = _send(trusted, players, **values)
+    confirmed = _send(trusted, players, external_id="", **values)
 
     assert confirmed == report
     assert confirmed.status == MatchStatus.CONFIRMED
@@ -276,17 +278,42 @@ def test_a_dispute_on_a_report_it_never_touched_changes_no_event(
 
 
 @pytest.mark.parametrize("disputed", [False, True])
-def test_an_exact_copy_of_a_report_gives_no_event_either_way(
+def test_the_same_scores_as_a_report_change_no_event(
     disputed: bool, trusted: PartnerApplication, players: list[Player]
 ) -> None:
+    """Its own match is recorded beside a pending report (#712), and a
+    disputed one refuses it."""
     report = _report(players)
     if disputed:
         dispute_match(report, actor=players[3].account)
         with pytest.raises(DuplicateMatchError):
             _send(trusted, players)
-    else:
-        assert _send(trusted, players) == report
+        assert _sent(trusted) == []
+        return
 
+    match = _send(trusted, players)
+
+    assert _sent(trusted) == [_event("match.confirmed", match, "confirmed")]
+    confirm_match(report, actor=players[2].account)
+    dispute_match(report, actor=players[3].account)
+    assert _sent(trusted) == []
+
+
+def test_a_hold_that_two_senders_end_sends_no_event(
+    trusted: PartnerApplication, players: list[Player]
+) -> None:
+    """A match that counts again was confirmed before (ADR 0135)."""
+    other = direct_application(trial=False)
+    _send(other, players)
+    _send(trusted, players, games=OTHER_GAMES)
+    assert Match.objects.counted().count() == 0
+    _sent(trusted)
+
+    with pytest.raises(DuplicateMatchError) as refused:
+        _send(trusted, players, external_id="made-up-match-2")
+    settle_restated(refused.value)
+
+    assert Match.objects.counted().count() == 2
     assert _sent(trusted) == []
 
 
@@ -314,7 +341,7 @@ def test_a_rating_that_follows_a_dispute_names_no_match(
     with django_capture_on_commit_callbacks(execute=True):
         report = _report(players)
         if touched:
-            _send(trusted, players)
+            _send(trusted, players, external_id="")
         # It is rated only once a player on each team confirmed it.
         confirm_match(report, actor=players[2].account)
     [rated] = _rating_data(_sent(trusted))

@@ -51,7 +51,7 @@ is not a ledger row and has no ledger guard: only
 """
 
 import datetime
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, timedelta
 from typing import Any, ClassVar, NoReturn
 
@@ -80,6 +80,8 @@ from apps.public_ids.codes import CodeType
 
 # Shared limits, defined once. Score validation (services.py) imports them.
 MAX_GAMES = 5
+# The largest number an Organizer gives a match in its results file (#712).
+MAX_MATCH_NUMBER = 999_999
 MIN_UTC_OFFSET_MINUTES = -720
 MAX_UTC_OFFSET_MINUTES = 840
 
@@ -134,6 +136,8 @@ _ONE_VOUCHER = "A vouch has exactly one voucher: an account or an application."
 _EXTERNAL_ID_NEEDS_APPLICATION = (
     "Only a match submitted by a partner application can have an external ID."
 )
+_MATCH_NUMBER_NEEDS_ORGANIZER = "Only an organizer's match has a match number."
+_MATCH_NUMBER_RANGE = f"A match number is from 1 to {MAX_MATCH_NUMBER}."
 _EXTERNAL_ID_TAKEN = "This application already submitted a match with this external ID."
 _PLAYED_AT_NEEDS_OFFSET = (
     "Give the UTC offset where the match was played with the time played."
@@ -255,6 +259,135 @@ class _InsertOnlyModel(models.Model):
         raise MatchImmutable
 
 
+def player_report_q(prefix: str = "") -> Q:
+    """The player reports: no Event, no Club, ``self_reported``, from an
+    Account (#712). Any other match is a trusted match: a verified
+    Organizer's or an application's. ``prefix`` is a lookup path to the
+    Match, such as ``"duplicate_of__"``, or empty for a Match queryset.
+    """
+    return Q(
+        **{
+            f"{prefix}event__isnull": True,
+            f"{prefix}club__isnull": True,
+            f"{prefix}match_type": MatchType.SELF_REPORTED,
+            f"{prefix}submitted_by_user__isnull": False,
+        }
+    )
+
+
+def open_duplicate_flags() -> "models.QuerySet[MatchFlag]":
+    """The open ``possible_duplicate`` flags."""
+    return MatchFlag.objects.filter(
+        reason=FlagReason.POSSIBLE_DUPLICATE, resolved_at__isnull=True
+    )
+
+
+def twin_flag_q(report: str, trusted: str) -> Q:
+    """For a queryset of open ``possible_duplicate`` flags: the flag links a
+    player report (its ``report`` side) and its twin, a trusted match that
+    is not voided and has the same scores (``"match"`` and
+    ``"duplicate_of"``, either way round).
+
+    The two are one match, told twice (#712, ADR 0148). Blank fingerprints
+    are never the same scores. ``MatchFlag.twins`` is the same rule for one
+    flag in Python.
+    """
+    return (
+        player_report_q(f"{report}__")
+        & ~player_report_q(f"{trusted}__")
+        & ~Q(**{f"{trusted}__status": MatchStatus.VOIDED})
+        & Q(**{f"{report}__fingerprint": F(f"{trusted}__fingerprint")})
+        & ~Q(**{f"{report}__fingerprint": ""})
+    )
+
+
+def told_again_q(ref: str = "pk") -> Q:
+    """True when the Match that ``ref`` names is a player report told again:
+    an open flag links it to its twin (``twin_flag_q``). ``ref`` is a field
+    of the filtered queryset, such as ``"duplicate_of_id"``.
+
+    The twin stands for both, so a report told again never counts, holds no
+    other match, refuses no trusted sender's match, and is voided by the
+    hold period only while a twin counts. It is worked out each time, never
+    stored: once no twin is left, the report is an ordinary one again, and
+    its other flags, which stayed open, hold again.
+    """
+    flags = open_duplicate_flags()
+    return Q(
+        Exists(flags.filter(twin_flag_q("match", "duplicate_of"), match=OuterRef(ref)))
+    ) | Q(
+        Exists(
+            flags.filter(
+                twin_flag_q("duplicate_of", "match"), duplicate_of=OuterRef(ref)
+            )
+        )
+    )
+
+
+def holding_flag_q(held: str, other: str) -> Q:
+    """The hold rule, for a queryset of open ``possible_duplicate`` flags:
+    the flag holds its match on the ``held`` side because of the one on the
+    ``other`` side (``"match"`` and ``"duplicate_of"``, either way round).
+
+    It does unless the other match is voided (ADR 0013), or is a player
+    report that lets the held one off (#712, ADR 0148): a report told again
+    (``told_again_q``) holds nothing, and one that is not confirmed holds no
+    trusted match. So a player's report never stops a trusted match from
+    counting until a player on each team confirmed it with other scores,
+    and a match told by both counts once, as the trusted one.
+
+    This is the only copy of the rule. Every query that asks what a flag
+    holds uses it, ``counted()`` first.
+    """
+    let_off = told_again_q(f"{other}_id") | (
+        player_report_q(f"{other}__")
+        & ~player_report_q(f"{held}__")
+        & ~Q(**{f"{other}__status": MatchStatus.CONFIRMED})
+    )
+    return ~Q(**{f"{other}__status": MatchStatus.VOIDED}) & ~let_off
+
+
+def asking_flag_q(held: str, other: str) -> Q:
+    """``holding_flag_q``, for the flags that ask the ``held`` side's players
+    to vouch: none for a player report told again, and none between a
+    trusted match and a report that is not confirmed.
+
+    The flag is not what stops such a report from counting: its twin counts
+    in its place, or it waits for its players, and the trusted match is not
+    held. So nobody is told of a hold, or asked to end it, until the report
+    is confirmed and has no twin. Two reports hold each other whatever
+    their status, so each is told at once.
+    """
+    waits = player_report_q(f"{held}__") & (
+        told_again_q(f"{held}_id")
+        | (
+            ~Q(**{f"{held}__status": MatchStatus.CONFIRMED})
+            & ~player_report_q(f"{other}__")
+        )
+    )
+    return holding_flag_q(held, other) & ~waits
+
+
+def flagged_by(
+    flags: "models.QuerySet[MatchFlag]", rule: "Callable[[str, str], Q]"
+) -> Q:
+    """True for a Match (``OuterRef("pk")``) that one of ``flags`` holds by
+    ``rule``, ``holding_flag_q`` or ``asking_flag_q``.
+
+    ``flags`` are open ``possible_duplicate`` flags, maybe narrowed
+    further. One ``Exists`` for each side of a flag, so a list filtered by
+    it gets no extra join.
+    """
+    return Exists(
+        flags.filter(rule("match", "duplicate_of"), match=OuterRef("pk"))
+    ) | Exists(flags.filter(rule("duplicate_of", "match"), duplicate_of=OuterRef("pk")))
+
+
+def holding_flags(flags: "models.QuerySet[MatchFlag]") -> Q:
+    """``flagged_by`` for the hold rule: what keeps a Match from counting."""
+    return flagged_by(flags, holding_flag_q)
+
+
 class MatchQuerySet(LedgerQuerySet["Match"]):
     """Matches, with the ledger guard."""
 
@@ -262,23 +395,15 @@ class MatchQuerySet(LedgerQuerySet["Match"]):
         """The matches that count toward ratings.
 
         A match counts when it is confirmed and no open (unresolved)
-        ``possible_duplicate`` flag links it, as ``match`` or as
-        ``duplicate_of``, to a match that is not voided. This is ADR 0011's
-        hold, refined so that a voided match (expired or corrected) stops
-        holding the other one, and a resolved flag holds nothing (resolved
-        by vouches through ``apps.matches.workflow.vouch_for_match``).
+        ``possible_duplicate`` flag holds it, as ``match`` or as
+        ``duplicate_of`` (``holding_flag_q``). This is ADR 0011's hold,
+        refined so that a voided match (expired or corrected) stops holding
+        the other one, a player's report holds a trusted match only once it
+        is confirmed with other scores (ADR 0148), a report told again
+        holds nothing, and neither does a resolved flag.
         """
-        flags = MatchFlag.objects.filter(
-            reason=FlagReason.POSSIBLE_DUPLICATE, resolved_at__isnull=True
-        )
-        held_as_match = flags.filter(match=OuterRef("pk")).exclude(
-            duplicate_of__status=MatchStatus.VOIDED
-        )
-        held_as_duplicate = flags.filter(duplicate_of=OuterRef("pk")).exclude(
-            match__status=MatchStatus.VOIDED
-        )
         return self.filter(status=MatchStatus.CONFIRMED).exclude(
-            Exists(held_as_match) | Exists(held_as_duplicate)
+            holding_flags(open_duplicate_flags())
         )
 
 
@@ -820,6 +945,37 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
             "set by record_match()"
         ),
     )
+    # Set once at creation, under the lineup lock (#712, ADR 0148): 0 for
+    # the first match with this fingerprint, else one more than the highest
+    # number among the live (not voided) matches that share it. Two
+    # submissions that both skipped the lock compute the same number, so
+    # the unique constraint still refuses one. db_default keeps inserts
+    # from code that predates the column working, as for the next two.
+    repeat = models.PositiveSmallIntegerField(
+        default=0,
+        db_default=0,
+        editable=False,
+        help_text=(
+            "Which of the live matches with the same teams, date, and scores "
+            "this is, from 0, set only at creation"
+        ),
+    )
+    # The Organizer's own number for the match in its results file (#712).
+    match_number = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text="The organizer's number for the match, set only at creation",
+    )
+    another_match = models.BooleanField(
+        default=False,
+        db_default=False,
+        editable=False,
+        help_text=(
+            "The reporting player said this is another match than one already "
+            "reported, set only at creation"
+        ),
+    )
     corrects = models.OneToOneField(
         "self",
         null=True,
@@ -982,10 +1138,27 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
                 name="matches_match_external_id_unique_per_application",
                 violation_error_message=_EXTERNAL_ID_TAKEN,
             ),
+            # Only an Organizer's results file numbers its matches (#712).
+            models.CheckConstraint(
+                condition=Q(match_number__isnull=True)
+                | Q(event__isnull=False, submitted_by_user__isnull=False),
+                name="matches_match_match_number_needs_organizer",
+            ),
+            models.CheckConstraint(
+                condition=Q(match_number__isnull=True)
+                | Q(match_number__gte=1, match_number__lte=MAX_MATCH_NUMBER),
+                name="matches_match_match_number_range",
+            ),
+            # Only a player says their report is another match (#712).
+            models.CheckConstraint(
+                condition=Q(another_match=False)
+                | Q(event__isnull=True, submitted_by_user__isnull=False),
+                name="matches_match_another_match_needs_player",
+            ),
             models.UniqueConstraint(
-                fields=("fingerprint",),
+                fields=("fingerprint", "repeat"),
                 condition=~Q(fingerprint="") & ~Q(status=MatchStatus.VOIDED),
-                name="matches_match_fingerprint_unique_unless_voided",
+                name="matches_match_fingerprint_repeat_unique_unless_voided",
                 violation_error_message="This match was already submitted.",
             ),
         ]
@@ -1012,6 +1185,16 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
     def delete(self, *args: Any, **kwargs: Any) -> NoReturn:
         raise MatchImmutable
 
+    @property
+    def is_player_report(self) -> bool:
+        """``player_report_q`` for one match, from its own fields."""
+        return (
+            self.event_id is None
+            and self.club_id is None
+            and self.match_type == MatchType.SELF_REPORTED
+            and self.submitted_by_user_id is not None
+        )
+
     def is_counted(self) -> bool:
         """True when this match counts, read from the database.
 
@@ -1020,6 +1203,11 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
         if self.pk is None:
             return False
         return Match.objects.counted().filter(pk=self.pk).exists()
+
+    def is_told_again(self) -> bool:
+        """``told_again_q`` for one match, read from the database: a player
+        report beside a trusted match with the same scores."""
+        return Match.objects.filter(told_again_q(), pk=self.pk).exists()
 
     def _match_type_fits(self) -> bool:
         """True when the match type fits the Event, Club, and submitter
@@ -1051,6 +1239,11 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
             errors["submitted_by_application"] = _ONE_SUBMITTER
         if self.external_id and not has_application:
             errors["external_id"] = _EXTERNAL_ID_NEEDS_APPLICATION
+        if self.match_number is not None:
+            if self.event_id is None or not has_user:
+                errors["match_number"] = _MATCH_NUMBER_NEEDS_ORGANIZER
+            elif not 1 <= self.match_number <= MAX_MATCH_NUMBER:
+                errors["match_number"] = _MATCH_NUMBER_RANGE
         allowed = (
             RATING_FORMATS_BY_FORMAT.get(self.format)
             if isinstance(self.format, str)
@@ -1237,13 +1430,15 @@ class FlagRule(models.TextChoices):
 
     Only an ``unusual_submission`` flag has a rule, and a Match carries at
     most one flag per rule. ``player_daily_matches`` is the per-player
-    daily rule (#207, ADR 0052).
+    daily rule (#207, ADR 0052). ``same_scores`` is a second match with the
+    same teams, date, and scores from the same submitter (#712, ADR 0148).
     """
 
     FIRST_MATCHES = "first_matches", "First matches"
     LARGE_BATCH = "large_batch", "Large batch"
     DAILY_VOLUME = "daily_volume", "Daily volume"
     PLAYER_DAILY_MATCHES = "player_daily_matches", "Player daily matches"
+    SAME_SCORES = "same_scores", "Same scores"
 
 
 # Flag reasons that are signals only: they never hold a Match from
@@ -1280,17 +1475,21 @@ class MatchFlag(_LinkMessagesModel):
     and holds nothing.
 
     See CONTEXT.md, Flagged Match. ``record_match()`` creates a
-    ``possible_duplicate`` flag for each earlier Match that is not voided,
-    with the same teams and date but other scores, with ``duplicate_of``
-    set to it. A flag is a row of its own, so reviewing one never edits the
-    Match in the ledger.
+    ``possible_duplicate`` flag for each earlier Match that may be the same
+    match (``apps.matches.repeats``): not voided, with the same teams and
+    date, and mostly with other scores. ``duplicate_of`` is set to it. A flag
+    is a row of its own, so reviewing one never edits the Match in the ledger.
 
     An open ``possible_duplicate`` flag holds both its ``match`` and its
     ``duplicate_of`` from counting until it is resolved, whatever
-    the new Match's status or submitter (ADR 0011). The one refinement
-    (``MatchQuerySet.counted``): a voided match, expired or corrected, no
-    longer holds the other one. The engine adapter counts only
-    ``counted()`` matches (``counted_engine_matches``).
+    the new Match's status or submitter (ADR 0011), with two refinements
+    (``holding_flag_q``): a voided match, expired or corrected, no longer
+    holds the other one, and a player's report holds a trusted match only
+    once it is confirmed with other scores (ADR 0148). A flag between a
+    report and a trusted match with the same scores (``twins``) links one
+    match told twice: the trusted one counts, the report never does, and
+    nobody can vouch on it. The engine adapter counts only ``counted()``
+    matches (``counted_engine_matches``).
 
     The hold period (ADR 0034): a flag still open after
     ``MATCH_DUPLICATE_HOLD_DAYS`` whose earlier match is confirmed makes
@@ -1299,8 +1498,9 @@ class MatchFlag(_LinkMessagesModel):
     original's place while its chain keeps the same teams and date: each
     side ranks by the first match of its own same-teams-and-date chain
     (through ``corrects``), and the one recorded first is the earlier one.
-    That ends the hold on the earlier one, which counts again unless
-    another open flag still holds it. A hold against a pending or disputed
+    A trusted match told again by a confirmed report takes that report's
+    place (ADR 0148). That ends the hold on the earlier one, which counts
+    again unless another open flag still holds it. A hold against a pending or disputed
     earlier match never ends this way. The flag itself stays open.
 
     The parties end a hold by vouching (ADR 0034,
@@ -1424,6 +1624,26 @@ class MatchFlag(_LinkMessagesModel):
     def __str__(self) -> str:
         # The match code and reason, never a name.
         return f"{self.match.public_code} flag {self.reason}"
+
+    @property
+    def twins(self) -> tuple[Match, Match] | None:
+        """(report, trusted match) when this open flag links a player report
+        and its twin, one match told twice; else None.
+
+        ``twin_flag_q`` for one flag, from its own fields and its matches'.
+        """
+        one, other = self.match, self.duplicate_of
+        if (
+            other is None
+            or self.reason != FlagReason.POSSIBLE_DUPLICATE
+            or self.resolved_at is not None
+            or one.is_player_report == other.is_player_report
+            or not one.fingerprint
+            or one.fingerprint != other.fingerprint
+        ):
+            return None
+        report, trusted = (one, other) if one.is_player_report else (other, one)
+        return None if trusted.status == MatchStatus.VOIDED else (report, trusted)
 
 
 class MatchVouch(_LinkMessagesModel, _InsertOnlyModel):

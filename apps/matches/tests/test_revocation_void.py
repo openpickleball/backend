@@ -44,7 +44,12 @@ from apps.matches.services import DuplicateMatchError, record_match
 from apps.matches.signals import MatchChange
 from apps.matches.tests.conftest import WORKFLOW_GAMES, SignalLog
 from apps.matches.tests.digest import run_digests
-from apps.matches.tests.factories import direct_application, raw_update, void_for_test
+from apps.matches.tests.factories import (
+    direct_application,
+    mark_confirmed,
+    raw_update,
+    void_for_test,
+)
 from apps.matches.tests.test_bulk_void_task import _clock_after
 from apps.matches.workflow import (
     BulkReleaseResult,
@@ -289,7 +294,7 @@ def test_a_confirmed_match_on_hold_is_left_alone(
 ) -> None:
     held = _record(application, players)
     _confirm(held, players)
-    # A player's own near duplicate holds it.
+    # A player's own near duplicate, confirmed, holds it.
     other = _record(
         application,
         players,
@@ -298,6 +303,7 @@ def test_a_confirmed_match_on_hold_is_left_alone(
         submitted_by_user=players[0].account,
         match_type=None,
     )
+    mark_confirmed(other)
     assert not held.is_counted()
     _record(application, players, 4)
     run = _revoke(application, revoker)
@@ -306,7 +312,7 @@ def test_a_confirmed_match_on_hold_is_left_alone(
     assert workflow.run_bulk_void(run.pk) == BulkVoidResult(1, 1, 0)
 
     assert _status(held) == MatchStatus.CONFIRMED
-    assert _status(other) == MatchStatus.PENDING
+    assert _status(other) == MatchStatus.CONFIRMED
 
 
 def test_voiding_a_trial_match_ends_its_hold_on_another_match(

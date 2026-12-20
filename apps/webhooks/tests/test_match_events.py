@@ -450,7 +450,8 @@ def test_a_self_report_the_application_confirmed_is_not_its_match(
         submitted_by_user=scene.players[0].account,
     )
 
-    confirmed = scene.submit()
+    # Only a match with no external ID confirms a report (#712).
+    confirmed = scene.submit(external_id="")
 
     assert confirmed == own
     assert confirmed.status == MatchStatus.CONFIRMED

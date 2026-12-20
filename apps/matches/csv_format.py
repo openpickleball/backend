@@ -2,7 +2,8 @@
 
 ``parse_results_csv`` reads a CSV file in the 22 column results layout
 that ``docs/csv-format.md`` describes, the layout a standard external
-rating system's export uses. Each data row becomes a ``CsvMatch`` (the
+rating system's export uses, with an optional 23rd column of OPEN's own,
+``matchNumber`` (#712, ADR 0148). Each data row becomes a ``CsvMatch`` (the
 row passed) or a ``CsvRowError`` (the row's issues). A failed row
 reports every cell issue and the ``validate_match`` issues that remain
 checkable. Only the games before the first bad game reach
@@ -39,6 +40,7 @@ from typing import Final, cast
 
 from apps.matches.models import (
     MAX_GAMES,
+    MAX_MATCH_NUMBER,
     BestOf,
     GameTarget,
     Match,
@@ -93,6 +95,11 @@ assert len(COLUMNS) == 12 + 2 * MAX_GAMES  # noqa: S101 - constants only, and a 
 
 GAME_COLUMNS: Final[tuple[str, ...]] = COLUMNS[12:]
 
+# The Organizer's own number for a match, which tells two matches with the
+# same teams, date, and scores apart. A header may leave the column out.
+MATCH_NUMBER_COLUMN: Final = "matchNumber"
+ALL_COLUMNS: Final[tuple[str, ...]] = (*COLUMNS, MATCH_NUMBER_COLUMN)
+
 EVENT_LABEL_MAX: Final = cast(int, Match._meta.get_field("event_label").max_length)
 
 # An ID column's header: the team and slot, any letters, digits, or
@@ -109,6 +116,9 @@ _ID_HEADERS: Final[dict[int, re.Pattern[str]]] = {
 # underscores. A minus sign only before a number other than zero, so -0
 # is not read as 0.
 _SCORE: Final = re.compile(r"[0-9]{1,9}|-(?=[0-9]*[1-9])[0-9]{1,9}")
+# At most six digits after the leading zeros, so int() never reads a long one.
+_MATCH_NUMBER: Final = re.compile(r"0*([1-9][0-9]{0,5})")
+assert MAX_MATCH_NUMBER == 999_999  # noqa: S101 - constants only, keeps the pattern and the limit alike
 _DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 # validate_match's fields and the columns their issues point to.
@@ -187,6 +197,7 @@ class CsvMatch:
     game_target: GameTarget
     win_by: WinBy = WinBy.TWO
     score_cap: int | None = None
+    match_number: int | None = None
 
 
 @dataclass(frozen=True)
@@ -220,19 +231,23 @@ def _is_blank(record: Sequence[str]) -> bool:
     return all(not cell.strip() for cell in record)
 
 
-def _check_header(record: list[str]) -> None:
+def _check_header(record: list[str]) -> tuple[str, ...]:
+    """The file's columns: ``COLUMNS``, or ``ALL_COLUMNS`` with the match
+    number."""
     # Every header cell is ASCII: changing the case of some other letters
     # (a long s, a Kelvin sign, a dotless i) gives an ASCII letter.
     cells = [cell.strip() for cell in record]
     while cells and not cells[-1]:
         cells.pop()
-    if len(cells) != len(COLUMNS):
+    columns = ALL_COLUMNS if len(cells) == len(ALL_COLUMNS) else COLUMNS
+    if len(cells) != len(columns):
         raise CsvFileError(
             "bad_header",
             f"The first row that is not blank must be the header, with "
-            f"{len(COLUMNS)} columns.",
+            f"{len(COLUMNS)} columns, or {len(ALL_COLUMNS)} with "
+            f"{MATCH_NUMBER_COLUMN}.",
         )
-    for index, (cell, label) in enumerate(zip(cells, COLUMNS, strict=True)):
+    for index, (cell, label) in enumerate(zip(cells, columns, strict=True)):
         pattern = _ID_HEADERS.get(index)
         if not cell.isascii():
             ok = False
@@ -244,6 +259,7 @@ def _check_header(record: list[str]) -> None:
             raise CsvFileError(
                 "bad_header", f"Column {index + 1} must be the {label} column."
             )
+    return columns
 
 
 def _records(data: bytes) -> list[list[str]]:
@@ -295,6 +311,24 @@ def _parse_date(value: str, row: _Row) -> date | None:
         CsvIssue(("date",), "invalid_date", "Enter the date as YYYY-MM-DD.")
     )
     return None
+
+
+def _parse_match_number(value: str, row: _Row) -> int | None:
+    text = value.strip()
+    if not text:
+        return None
+    number = _MATCH_NUMBER.fullmatch(text)
+    if number is None:
+        row.issues.append(
+            CsvIssue(
+                (MATCH_NUMBER_COLUMN,),
+                "invalid_match_number",
+                f"Enter a whole number from 1 to {MAX_MATCH_NUMBER}, or leave "
+                f"the cell empty.",
+            )
+        )
+        return None
+    return int(number[1])
 
 
 def _parse_team(
@@ -433,15 +467,17 @@ def _parse_row(
     game_target: GameTarget,
     win_by: WinBy = WinBy.TWO,
     score_cap: int | None = None,
+    *,
+    columns: tuple[str, ...] = COLUMNS,
 ) -> CsvMatch | CsvRowError:
     row = _Row(issues=[])
-    extra = record[len(COLUMNS) :]
+    extra = record[len(columns) :]
     if any(cell.strip() for cell in extra):
         row.issues.append(
             CsvIssue((), "extra_columns", "The row has more cells than the header.")
         )
-    padded = record[: len(COLUMNS)] + [""] * (len(COLUMNS) - len(record))
-    cells = dict(zip(COLUMNS, padded, strict=True))
+    padded = record[: len(columns)] + [""] * (len(columns) - len(record))
+    cells = dict(zip(columns, padded, strict=True))
 
     match_format = _parse_choice(
         cells["matchType"],
@@ -466,6 +502,7 @@ def _parse_row(
     team_a, references_a, columns_a = _parse_team("A", cells, row)
     team_b, references_b, columns_b = _parse_team("B", cells, row)
     games = _parse_games(cells, row)
+    match_number = _parse_match_number(cells.get(MATCH_NUMBER_COLUMN, ""), row)
 
     # Fields whose cells already have an issue: validate_match's issue on
     # the substitute value would only repeat it.
@@ -508,7 +545,7 @@ def _parse_row(
                 )
             )
 
-    order = {label: index for index, label in enumerate(COLUMNS)}
+    order = {label: index for index, label in enumerate(ALL_COLUMNS)}
 
     def position(issue: CsvIssue) -> int:
         return min((order[column] for column in issue.columns), default=-1)
@@ -531,6 +568,7 @@ def _parse_row(
         game_target=validated.game_target,
         win_by=validated.win_by,
         score_cap=validated.score_cap,
+        match_number=match_number,
     )
 
 
@@ -560,17 +598,26 @@ def parse_results_csv(
         raise ValueError("score_cap must be None or an int above game_target.")
 
     rows: list[CsvMatch | CsvRowError] = []
-    header_seen = False
+    columns: tuple[str, ...] | None = None
     sequence = 0
     for row_number, record in enumerate(_records(data), start=1):
         if _is_blank(record):
             continue
-        if not header_seen:
-            _check_header(record)
-            header_seen = True
+        if columns is None:
+            columns = _check_header(record)
             continue
         sequence += 1
-        rows.append(_parse_row(record, row_number, sequence, target, margin, score_cap))
+        rows.append(
+            _parse_row(
+                record,
+                row_number,
+                sequence,
+                target,
+                margin,
+                score_cap,
+                columns=columns,
+            )
+        )
     if not rows:
         raise CsvFileError("no_rows", "The file has no match rows.")
     return ParsedResults(rows=tuple(rows))

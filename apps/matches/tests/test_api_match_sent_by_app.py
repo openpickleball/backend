@@ -38,6 +38,7 @@ from apps.matches.tests.factories import (
     DoublesMatchFactory,
     direct_application,
     end_direct_trial_for_test,
+    mark_confirmed,
 )
 from apps.matches.workflow import (
     confirm_match,
@@ -303,7 +304,7 @@ def test_my_disputes_shows_the_app(
 def test_the_holds_list_shows_the_app_under_match(
     app: PartnerApplication, players: list[Player]
 ) -> None:
-    own = _record(players, submitted_by_user=players[0].account)
+    own = mark_confirmed(_record(players, submitted_by_user=players[0].account))
     direct = _direct(app, players, games=OTHER_GAMES)
 
     items = _items(players[0].account, "/api/v1/me/matches/holds")

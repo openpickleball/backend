@@ -1675,6 +1675,8 @@ MATCH_CONFIRMATION_EXPIRY_DAYS = _days("MATCH_CONFIRMATION_EXPIRY_DAYS", 30)
 # Days a dispute stays unsettled before the daily task voids the match, and
 # days a possible duplicate flag stays open before it voids the flagged
 # (newer) match, only when the earlier match is confirmed (#268, ADR 0034).
+# A hold by a player's report counts from when the report began to hold:
+# its confirmation, or the void of its last twin (#712, ADR 0148).
 # The first also closes players' unsettled dispute of an Organizer's void,
 # which then stands (#586, ADR 0131).
 # Unset or empty gives 30 and 14; there is no value that turns either off.

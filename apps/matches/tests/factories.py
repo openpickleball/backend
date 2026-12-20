@@ -16,6 +16,7 @@ from faker import Faker
 
 from apps.accounts.tests.factories import UserFactory
 from apps.audit.models import AuditAction
+from apps.audit.services import record_event
 from apps.matches import workflow
 from apps.matches.models import (
     BestOf,
@@ -313,6 +314,39 @@ def raw_update(match: Match, **values: Any) -> None:
     services (raw SQL, a fixture), which the ORM guard does not cover.
     """
     QuerySet(model=Match).filter(pk=match.pk).update(**values)
+
+
+def mark_confirmed(match: Match) -> Match:
+    """Confirm a stored match as a raw write would, and return it.
+
+    Test setup only: for a hold by a player's report, which holds a trusted
+    match only once it is confirmed (ADR 0148), when the test is not about
+    how it was confirmed. No signal, notice, or Audit Event.
+    """
+    raw_update(match, status=MatchStatus.CONFIRMED)
+    return match
+
+
+def confirmed_by_duplicate(
+    match: Match, application: PartnerApplication, *, rule: str | None = None
+) -> Match:
+    """Confirm a pending report as ``application``'s duplicate did before
+    #712, and return it.
+
+    Test setup only. A match with an external ID no longer confirms a
+    report (ADR 0148), but one confirmed that way stays the answer to the
+    application's retry. ``rule`` is ``direct_duplicate`` for a direct match.
+    """
+    raw_update(match, status=MatchStatus.CONFIRMED)
+    record_event(
+        action=AuditAction.MATCH_CONFIRM,
+        target=match,
+        before={"status": "pending"},
+        after={"status": "confirmed"} | ({} if rule is None else {"rule": rule}),
+        actor_application=application,
+    )
+    match.refresh_from_db()
+    return match
 
 
 def void_for_test(match: Match, *, actor: Actor | None = None) -> Match:

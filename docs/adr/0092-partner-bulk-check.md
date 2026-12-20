@@ -12,6 +12,7 @@ This answers issue #296. It builds on ADR 0091 (the partner bulk request) and ke
 Platforms show organizers a review screen before a batch is sent: which matches can be submitted, and why the others cannot. Some answers only OPEN has: whether each platform player ID has a confirmed link (#82), whether the application may submit for the Event's Organizer, and whether a match is already in the Ledger. Today a platform learns them only by submitting. Several rules constrain a check:
 
 - It must give the bulk request's answers, reasons included, so the two cannot drift apart. The issue asks for one shared function, not a copy of the checks.
+- Amended by: [ADR 0148](0148-repeat-matches-on-one-day.md) (issue #712: two items with different external IDs and the same teams, date, and scores both pass)
 - It must not be built by running `record_match()` and rolling back: that takes the advisory locks, issues OPEN Codes, and runs signal receivers, which may queue work.
 - It must write nothing and take no advisory lock.
 - A refused application must learn nothing a refused submission would not (ADR 0085), and a duplicate names a code only under ADR 0011's rule.

@@ -52,6 +52,7 @@ from apps.matches.submission_format import (
     resolve_submission,
     submitted_match_out,
 )
+from apps.matches.tests.factories import confirmed_by_duplicate
 from apps.partners.models import PartnerApplication
 from apps.partners.tests.factories import (
     PartnerApplicationFactory,
@@ -708,7 +709,7 @@ def test_the_document_publishes_the_submission_schemas() -> None:
     assert schemas["MatchSubmissionIn"]["properties"]["external_id"]["maxLength"] == 128
 
 
-def test_confirming_a_pending_self_report_returns_it_as_stored(
+def test_a_self_report_confirmed_before_is_returned_as_stored(
     event: Event, application: PartnerApplication
 ) -> None:
     players = _players(2)
@@ -720,6 +721,7 @@ def test_confirming_a_pending_self_report_returns_it_as_stored(
         played_on=PLAYED_ON,
         submitted_by_user=players[0].account,
     ).match
+    confirmed_by_duplicate(pending, application)
     submission, resolved = _resolved_payload(event, players)
 
     recorded = record_submission(
@@ -772,7 +774,7 @@ def test_a_retry_after_confirming_a_self_report(
         submitted_by_user=players[0].account,
     ).match
     submission, resolved = _resolved_payload(event, players)
-    record_submission(submission, resolved, submitted_by_application=application)
+    confirmed_by_duplicate(pending, application)
 
     single = record_submission(
         submission, resolved, submitted_by_application=application

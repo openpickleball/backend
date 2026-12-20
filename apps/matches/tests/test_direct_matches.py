@@ -79,6 +79,7 @@ from apps.matches.tests.factories import (
     direct_application,
     end_direct_trial_for_test,
     grant_direct_authority,
+    mark_confirmed,
 )
 from apps.matches.workflow import (
     MatchStateError,
@@ -958,8 +959,8 @@ def test_a_near_duplicate_direct_match_is_held(
 def _held_direct_with_club(
     application: PartnerApplication,
 ) -> tuple[Match, Match, MatchFlag, dict[str, list[Player]]]:
-    """A direct match with a Club, held by a later self-report with the
-    same teams and date and other scores."""
+    """A direct match with a Club, held by a later, confirmed self-report
+    with the same teams and date and other scores."""
     direct_made: Match = DoublesMatchFactory.create(
         direct=True,
         submitted_by_application=application,
@@ -977,6 +978,7 @@ def _held_direct_with_club(
         played_on=WORKFLOW_PLAYED_ON,
         submitted_by_user=teams["A"][0].account,
     ).match
+    mark_confirmed(held_by)
     flag = MatchFlag.objects.get(match=held_by, duplicate_of=direct_made)
     return direct_made, held_by, flag, teams
 
@@ -1009,6 +1011,7 @@ def test_a_direct_match_with_a_club_is_vouched_for_by_each_team(
 def test_a_direct_match_with_no_club_is_listed_for_vouching(
     direct: PartnerApplication, pending: Match, players: list[Player]
 ) -> None:
+    mark_confirmed(pending)
     match = _record(direct, players, games=((11, 1), (11, 2)))
     account = players[2].account
     assert account is not None

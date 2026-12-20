@@ -24,7 +24,10 @@ before the UTC day the file was uploaded (``too_old``, #594, ADR 0133),
 not the day it is processed, so a retry never refuses a row that was in
 time.
 A batch row never confirms a pending match: an exact duplicate of one is
-reported as a duplicate (ADR 0036).
+reported as a duplicate (ADR 0036), except that a player's unconfirmed
+report steps aside for the row (#712, ADR 0148). Each row is recorded with
+its match number and every row of the file with its teams and date, which
+tell two matches from one sent twice (``apps.matches.repeats``).
 
 The report (``ResultsFile.report``) holds one result per match row: the
 row number, the sequence, the result (``recorded``, ``duplicate``, or
@@ -78,6 +81,7 @@ logged but row ids and error classes: the file holds names and IDs.
 
 import logging
 import unicodedata
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, timedelta
 from enum import StrEnum
@@ -85,7 +89,6 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef
 from django.utils import timezone
 from kombu.exceptions import OperationalError
 
@@ -93,6 +96,7 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.events.models import Event
 from apps.matches.csv_format import (
+    MATCH_NUMBER_COLUMN,
     UNKNOWN_PLAYER_MESSAGE,
     CsvFileError,
     CsvIssue,
@@ -107,7 +111,6 @@ from apps.matches.models import (
     FlagReason,
     GameTarget,
     Match,
-    MatchFlag,
     MatchParticipant,
     MatchStatus,
     ResultsFile,
@@ -121,15 +124,18 @@ from apps.matches.permissions import (
     can_manage_events,
     change_window_closed,
 )
+from apps.matches.repeats import FileRow, RepeatHint
 from apps.matches.services import (
     BATCH_REFUSED,
     DuplicateMatchError,
     MatchValidationError,
+    match_fingerprint,
     share_lock_event,
 )
 from apps.matches.services import (
     record_match as record_match,  # Patched by tests.
 )
+from apps.matches.workflow import held_condition, settle_restated
 from apps.players.models import Player
 
 if TYPE_CHECKING:
@@ -160,6 +166,22 @@ EXPIRED: Final = "expired"
 VOIDED: Final = "voided"
 
 VOIDED_MESSAGE: Final = "This row's match was voided."
+MATCH_NUMBER_USED: Final = "match_number_used"
+MATCH_NUMBER_USED_MESSAGE: Final = (
+    "This matchNumber belongs to another match of these teams on this date. "
+    "To change that match, correct it on OPEN. If this is another match, "
+    "give it a new number."
+)
+_DUPLICATE_HINTS: Final[dict[RepeatHint, str]] = {
+    RepeatHint.ADD_NUMBERS: (
+        "If these teams played more than one match with these scores, give "
+        "each its own matchNumber and upload the file again."
+    ),
+    RepeatHint.LIST_ALL: (
+        "If this is another match, upload a file that lists every match of "
+        "these teams with these scores, each with its own matchNumber."
+    ),
+}
 
 NAME_MISMATCH_MESSAGE: Final = "This name does not match the player's display name."
 POSSIBLE_DUPLICATE_MESSAGE: Final = (
@@ -372,8 +394,7 @@ def _mark_held(report: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Warn on every recorded row whose match is confirmed but held.
 
     Takes and returns stored row results (``RowResult.as_json()``). Read
-    when processing ends, from the open possible duplicate flags (as
-    ``counted()`` reads them, for a row in any status but voided), so both
+    when processing ends, by the hold rule ``counted()`` applies, so both
     matches of a held pair are warned about and a match whose hold was
     lifted (the other match voided, or the flag resolved) is not. Any
     earlier ``possible_duplicate`` warning is replaced, so it applies once.
@@ -384,27 +405,12 @@ def _mark_held(report: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for stored in report
         if stored.get("result") == ResultRow.RECORDED and stored.get("match")
     ]
-    # Held whatever its status: an open possible duplicate flag whose other
-    # match is not voided, on a match that is not voided. A pending trial
-    # row (#371) is held too, though it does not count yet either way.
-    open_flags = MatchFlag.objects.filter(
-        reason=FlagReason.POSSIBLE_DUPLICATE, resolved_at__isnull=True
-    )
+    # Held whatever its status, as the API's ``held`` (``held_condition``). A
+    # pending trial row (#371) is held too, though it does not count yet
+    # either way.
     held = set(
         Match.objects.filter(public_code__in=codes)
-        .exclude(status=MatchStatus.VOIDED)
-        .filter(
-            Exists(
-                open_flags.filter(match=OuterRef("pk")).exclude(
-                    duplicate_of__status=MatchStatus.VOIDED
-                )
-            )
-            | Exists(
-                open_flags.filter(duplicate_of=OuterRef("pk")).exclude(
-                    match__status=MatchStatus.VOIDED
-                )
-            )
-        )
+        .filter(held_condition())
         .values_list("public_code", flat=True)
     )
     warning = asdict(ReportIssue([], code, POSSIBLE_DUPLICATE_MESSAGE))
@@ -429,6 +435,57 @@ def _name_warnings(row: CsvMatch, display_names: dict[str, str]) -> list[ReportI
     ]
 
 
+def _duplicate_issue(error: DuplicateMatchError) -> ReportIssue:
+    """Why a row is a duplicate, and what to change when it is not one
+    (#712)."""
+    if error.hint == RepeatHint.NUMBER_USED:
+        return ReportIssue(
+            [MATCH_NUMBER_COLUMN], MATCH_NUMBER_USED, MATCH_NUMBER_USED_MESSAGE
+        )
+    message = error.message
+    if error.hint is not None:
+        message = f"{message} {_DUPLICATE_HINTS[error.hint]}"
+    return ReportIssue([], error.kind.value, message)
+
+
+_DayKey = tuple[frozenset[frozenset[int]], date]
+
+
+def _day_key(row: CsvMatch, players: dict[str, Player]) -> _DayKey:
+    """The row's two teams, in either order, and its date."""
+    teams = (row.team_a, row.team_b)
+    return (
+        frozenset(
+            frozenset(players[member.code].pk for member in team) for team in teams
+        ),
+        row.played_on,
+    )
+
+
+def _file_rows(
+    rows: Sequence[CsvMatch | CsvRowError], players: dict[str, Player]
+) -> dict[_DayKey, list[FileRow]]:
+    """The file's matches by their teams and date, which say how often it
+    lists two teams on one day (#712). A row that failed to parse, or that
+    names an unknown player, lists nothing: no match comes of it."""
+    listed: dict[_DayKey, list[FileRow]] = {}
+    for row in rows:
+        if not isinstance(row, CsvMatch) or any(
+            member.code not in players for member in (*row.team_a, *row.team_b)
+        ):
+            continue
+        fingerprint = match_fingerprint(
+            [players[member.code].pk for member in row.team_a],
+            [players[member.code].pk for member in row.team_b],
+            row.played_on,
+            row.games,
+        )
+        listed.setdefault(_day_key(row, players), []).append(
+            FileRow(row.match_number, fingerprint)
+        )
+    return listed
+
+
 def _record_row(
     row: CsvMatch,
     players: dict[str, Player],
@@ -438,10 +495,17 @@ def _record_row(
     uploader: "_User | None",
     event: Event | None,
     received_on: date,
+    file_rows: Mapping[_DayKey, Sequence[FileRow]],
 ) -> RowResult:
     """Record one parsed row, or say why not. Call it under the file lock,
     with no match of this batch at the row's sequence. ``received_on`` is
-    the UTC day the file was uploaded (#594)."""
+    the UTC day the file was uploaded (#594). ``file_rows`` are the file's
+    matches by their teams and date, this row's included (#712).
+
+    A duplicate that answers a hold ends it here, in the transaction that
+    stores the row's result (``settle_restated``): ``record_match`` rolled
+    back its own savepoint, with the locks it took, and the file lock comes
+    before the lineup lock either way."""
     unknown = [
         player for player in (*row.team_a, *row.team_b) if player.code not in players
     ]
@@ -486,14 +550,17 @@ def _record_row(
             sequence=row.sequence,
             submission_batch=batch,
             received_on=received_on,
+            match_number=row.match_number,
+            file_rows=file_rows.get(_day_key(row, players), ()),
         )
     except DuplicateMatchError as error:
+        settle_restated(error)
         return RowResult(
             row.row,
             row.sequence,
             ResultRow.DUPLICATE,
             match=error.existing_code,
-            issues=[ReportIssue([], error.kind.value, error.message)],
+            issues=[_duplicate_issue(error)],
             warnings=warnings,
         )
     except MatchValidationError as error:
@@ -662,6 +729,7 @@ def _process_row(
     *,
     batch: SubmissionBatch,
     location: str,
+    file_rows: Mapping[_DayKey, Sequence[FileRow]],
 ) -> RowResult | None:
     """Process one row under the file's lock and store its result.
 
@@ -703,6 +771,7 @@ def _process_row(
                     uploader=batch.submitted_by_user,
                     event=batch.event,
                     received_on=results_file.created_at.astimezone(UTC).date(),
+                    file_rows=file_rows,
                 )
         _store(results_file, result)
     return result
@@ -777,6 +846,7 @@ def process_results_file(results_file_id: int) -> None:
     if parsed.rows and not _expect(results_file_id, batch, len(parsed.rows)):
         return
     players = _players(parsed.rows)
+    file_rows = _file_rows(parsed.rows, players)
     report: list[RowResult] = []
     for row in parsed.rows:
         result = _process_row(
@@ -785,6 +855,7 @@ def process_results_file(results_file_id: int) -> None:
             players,
             batch=batch,
             location=results_file.location,
+            file_rows=file_rows,
         )
         if result is None:
             return
