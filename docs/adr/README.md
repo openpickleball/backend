@@ -191,3 +191,4 @@ Add each record here when it merges.
 - [0143. Public network stats show rounded counts, and none under 10](0143-public-network-stats.md) (issue #580)
 - [0144. Volunteers tune the engine on a de-identified copy of the counted matches](0144-de-identified-engine-dataset.md) (issue #485)
 - [0145. One daily email about a player's rating changes, off until the Privacy Policy lists it](0145-rating-change-emails.md) (issue #58)
+- [0146. Match predictions use only ratings the player can already see](0146-match-prediction.md) (issue #261, proposed, not built)
