@@ -29,7 +29,7 @@ their own:
   hold is what keeps it from counting (``models.asking_flag_q``, ADR
   0148). Two reports hold each other at once, so both are told. The rest
   is per side (the players of one team, or the Organizer): a side that has
-  vouched on every flag that asks it now is not told, and neither is one
+  vouched on every flag this change began is not told, and neither is one
   that still owes a vouch on an older hold of that match. Older means that
   the flag began to ask before this change was made (``_asked_at``), not
   when its hold period began, which can move later. That side was told
@@ -706,9 +706,11 @@ def _send_hold_target(
     # Only a flag that asked before this change can have told a side that
     # owes a vouch. One that began to ask later has its own callback, which
     # skips this match because of ours. The changes to one lineup and date
-    # wait for each other, so their times have one order, and ``change_at``
-    # is fixed with the change: of the callbacks that run late, the first
-    # change's always tells.
+    # wait for each other, so on one host their times have one order, and
+    # ``change_at`` is fixed with the change: of the callbacks that run
+    # late, the first change's tells. The times come from the clock of each
+    # host (web or worker), so clocks that differ by more than the time
+    # between two changes can leave a hold untold.
     older = [
         flag
         for flag in asking
@@ -723,19 +725,19 @@ def _send_hold_target(
         ),
         _ends_on(timezone.now(), 0),
     )
-    return _send_holds_for(match, ends_on, asking, older, made)
+    return _send_holds_for(match, ends_on, ours, older, made)
 
 
 def _send_holds_for(
     match: Match,
     ends_on: date,
-    asking: list[MatchFlag],
+    ours: list[MatchFlag],
     older: list[MatchFlag],
     made: list[int],
 ) -> int:
     """One hold notice to each Account that may vouch for ``match`` and
-    whose side owes a vouch on one of the ``asking`` flags, but on none of
-    the ``older`` ones."""
+    whose side owes a vouch on one of ``ours``, the flags of this change, but
+    on none of the ``older`` ones."""
     teams: dict[int, str] = {}
     candidates: list[_User] = []
     for participant in _participants(match):
@@ -757,7 +759,7 @@ def _send_holds_for(
                 match,
                 teams.get(account.pk),
                 ends_on,
-                asking,
+                ours,
                 older,
             ),
             made,
@@ -770,14 +772,15 @@ def _hold_notice(
     match: Match,
     team: str | None,
     ends_on: date,
-    asking: list[MatchFlag],
+    ours: list[MatchFlag],
     older: list[MatchFlag],
 ) -> _Notice | None:
     if vouch_level(account, match) is None:
         return None
-    if not _side_owes_vouch(asking, match, team):
+    if not _side_owes_vouch(ours, match, team):
         # It vouched before the flag began to ask, as for a trusted match
-        # beside a report that was not confirmed yet.
+        # beside a report that was not confirmed yet. A flag of a later
+        # change has its own callback, which tells this side.
         return None
     if _side_owes_vouch(older, match, team):
         # The recipient's side still owes a vouch on an older open hold of
@@ -795,7 +798,8 @@ def _side_owes_vouch(
     flags: Iterable[MatchFlag], match: Match, team: str | None
 ) -> bool:
     """True when the recipient's side has not vouched for ``match`` on every
-    one of ``flags``. The digest asks this again before it sends."""
+    one of ``flags``. The digest asks it of every flag that asks the match
+    when it sends."""
     return any(not _side_vouched(flag, match, team) for flag in flags)
 
 
