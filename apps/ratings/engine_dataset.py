@@ -3,10 +3,10 @@
 A copy of the matches that count, for a person the project lets improve
 the rating engine. The Privacy Policy ("Improving the rating engine") says
 what it holds, and nothing else may be added here without changing that
-first: each match's date, singles or doubles, its match type, who played
-whom as random codes, and the score of each game. The file is built from
-the explicit fields of ``DatasetMatch``, never from a model's fields, so a
-new Match field never reaches it.
+first: each match's date, singles or doubles, side-out or rally scoring,
+its match type, who played whom as random codes, and the score of each
+game. The file is built from the explicit fields of ``DatasetMatch``, never
+from a model's fields, so a new Match field never reaches it.
 
 What makes it de-identified, all random and kept nowhere:
 
@@ -24,8 +24,9 @@ the number of days, and two copies can be lined up by their scores. Treat
 every copy as personal data.
 
 Left out: a match of a player whose Account is not deleted and who has not
-accepted the Terms and Privacy Policy versions that first stated this
-purpose, and a match of a player a moderator removed for being under 13.
+accepted the first Terms version that states this purpose and the first
+Privacy Policy version that lists everything a copy holds, or later ones,
+and a match of a player a moderator removed for being under 13.
 
 ``export_engine_dataset`` records one Audit Event, then writes the copy to
 a new file. Nothing here logs.
@@ -52,12 +53,21 @@ from apps.accounts.locks import hold_active_account
 from apps.accounts.models import Agreement, AgreementAcceptance
 from apps.audit.models import AuditAction, AuditEvent
 from apps.audit.services import record_event
-from apps.matches.models import Game, Match, MatchFormat, MatchParticipant, Team
+from apps.matches.models import (
+    Game,
+    Match,
+    MatchFormat,
+    MatchParticipant,
+    ScoringType,
+    Team,
+)
 
-FORMAT_VERSION = 1
-# The first versions that state this purpose.
+FORMAT_VERSION = 2
+# The first Terms version that states this purpose, and the first Privacy
+# Policy version that lists everything a copy holds: 22 added the scoring
+# type. A new field raises the second one.
 MIN_TERMS_VERSION = 5
-MIN_PRIVACY_VERSION = 15
+MIN_PRIVACY_VERSION = 22
 # A smaller group is too easy to recognize.
 MIN_LIVE_PLAYERS = 50
 # How long a recipient may keep a copy.
@@ -76,6 +86,7 @@ class DatasetMatch:
 
     date: datetime.date
     format: str
+    scoring_type: str
     match_type: str
     teams: tuple[tuple[str, ...], tuple[str, ...]]
     # (the first team's score, the second team's score), in game order.
@@ -114,6 +125,7 @@ class _SourcePlayer:
 class _SourceMatch:
     played_on: datetime.date
     format: str
+    scoring_type: str
     match_type: str
     teams: tuple[tuple[_SourcePlayer, ...], tuple[_SourcePlayer, ...]]
     games: tuple[tuple[int, int], ...]
@@ -208,6 +220,7 @@ def _dataset_match(
     return DatasetMatch(
         date=match.played_on - offset,
         format=match.format,
+        scoring_type=match.scoring_type,
         match_type=match.match_type,
         teams=(first, second),
         games=games,
@@ -219,7 +232,7 @@ def _counted_matches() -> list[_SourceMatch]:
     dataset needs. The Account's email only tells a deleted Account."""
     matches = (
         Match.objects.counted()
-        .only("format", "match_type", "played_on")
+        .only("format", "scoring_type", "match_type", "played_on")
         .prefetch_related(
             Prefetch(
                 "participants",
@@ -256,6 +269,7 @@ def _source_match(match: Match) -> _SourceMatch:
         # Singles or doubles, never the rating format: a category would
         # tell the players' gender divisions.
         format=MatchFormat(match.format).value,
+        scoring_type=ScoringType(match.scoring_type).value,
         match_type=match.match_type,
         teams=(tuple(teams[Team.A]), tuple(teams[Team.B])),
         games=tuple(
@@ -265,8 +279,8 @@ def _source_match(match: Match) -> _SourceMatch:
 
 
 def _accepted_accounts() -> set[int]:
-    """The Accounts that accepted both agreements at a version that states
-    this purpose."""
+    """The Accounts that accepted both agreements at a version that covers
+    what a copy holds."""
     accepted: dict[str, set[int]] = {agreement: set() for agreement in Agreement.values}
     rows = AgreementAcceptance.objects.filter(
         Q(agreement=Agreement.TERMS_OF_SERVICE, version__gte=MIN_TERMS_VERSION)
@@ -297,6 +311,7 @@ def dataset_json(dataset: EngineDataset) -> str:
                     {
                         "date": match.date.isoformat(),
                         "format": match.format,
+                        "scoring_type": match.scoring_type,
                         "match_type": match.match_type,
                         "teams": match.teams,
                         "games": match.games,
@@ -325,7 +340,7 @@ class EngineDatasetNotWritten(Exception):
 
 
 _AGREEMENTS = (
-    "The Terms and the Privacy Policy in use do not state this purpose "
+    "The Terms and the Privacy Policy in use do not cover what a copy holds "
     f"(Terms version {MIN_TERMS_VERSION} and Privacy Policy version "
     f"{MIN_PRIVACY_VERSION} are the first that do)."
 )

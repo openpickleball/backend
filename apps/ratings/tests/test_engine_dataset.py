@@ -31,6 +31,7 @@ from apps.matches.models import (
     MatchFormat,
     MatchStatus,
     MatchType,
+    ScoringType,
     Team,
 )
 from apps.platform_links.models import LinkSource, PlatformPlayerLink
@@ -122,16 +123,29 @@ def _numbers(value: object) -> list[int]:
 def test_the_file_holds_exactly_the_listed_fields() -> None:
     a, b, c, d = _players(4)
     _singles(a, b, games=((11, 4), (7, 11), (11, 9)))
-    _doubles([a, b], [c, d], games=((11, 2),), event=None)
+    _doubles(
+        [a, b],
+        [c, d],
+        games=((11, 2),),
+        event=None,
+        scoring_type=ScoringType.RALLY,
+    )
 
     data = json.loads(dataset_json(build_engine_dataset()))
 
     assert list(data) == ["format_version", "export_id", "matches"]
-    assert data["format_version"] == 1
+    assert data["format_version"] == 2
     assert re.fullmatch(r"[0-9a-f]{32}", data["export_id"])
     assert len(data["matches"]) == 2
     for match in data["matches"]:
-        assert list(match) == ["date", "format", "match_type", "teams", "games"]
+        assert list(match) == [
+            "date",
+            "format",
+            "scoring_type",
+            "match_type",
+            "teams",
+            "games",
+        ]
         assert date.fromisoformat(match["date"])
         assert len(match["teams"]) == 2
         for team in match["teams"]:
@@ -140,6 +154,8 @@ def test_the_file_holds_exactly_the_listed_fields() -> None:
             assert [type(score) for score in game] == [int, int]
     by_format = {match["format"]: match for match in data["matches"]}
     assert set(by_format) == {"singles", "doubles"}
+    assert by_format["singles"]["scoring_type"] == "side_out"
+    assert by_format["doubles"]["scoring_type"] == "rally"
     assert by_format["singles"]["match_type"] == "tournament"
     assert by_format["doubles"]["match_type"] == "self_reported"
     assert [len(team) for team in by_format["singles"]["teams"]] == [1, 1]
@@ -253,15 +269,17 @@ def test_matches_of_players_aged_13_to_17_are_included() -> None:
 @pytest.mark.parametrize(
     ("versions", "included"),
     [
-        ([(5, 15)], True),
-        ([(6, 20)], True),
-        ([(5, 14), (6, 15)], True),
-        ([(4, 20)], False),
-        ([(6, 14)], False),
+        ([(5, 22)], True),
+        ([(6, 23)], True),
+        ([(5, 21), (6, 22)], True),
+        ([(4, 22)], False),
+        ([(6, 21)], False),
+        # Privacy 15 to 21 stated the purpose without the scoring type.
+        ([(terms, terms + 10) for terms in range(5, 12)], False),
         ([], False),
     ],
 )
-def test_every_player_must_have_accepted_the_versions_that_state_the_purpose(
+def test_every_player_must_have_accepted_the_versions_that_list_what_a_copy_holds(
     versions: list[tuple[int, int]], included: bool
 ) -> None:
     first, *others = _players(4)
@@ -442,9 +460,15 @@ def test_nothing_from_the_source_rows_is_in_the_text() -> None:
     assert [value for value in secret if not value or value in text] == []
     assert str(match.played_on) not in text
     assert str(timezone.now().date()) not in text
-    # Every value left is a code, a moved date, or a score.
+    # Every value left is a code, a moved date, a kind of match, or a score.
     [only] = dataset.matches
-    expected = {dataset.export_id, only.date.isoformat(), "doubles", "league"}
+    expected = {
+        dataset.export_id,
+        only.date.isoformat(),
+        "doubles",
+        "side_out",
+        "league",
+    }
     data = json.loads(text)
     strings = _strings(data)
     assert set(strings) == expected | _codes(only)
@@ -452,7 +476,7 @@ def test_nothing_from_the_source_rows_is_in_the_text() -> None:
     # year, sequence, or offset.
     scores = [score for game in only.games for score in game]
     assert sorted(scores) == [5, 8, 9, 11, 11, 11]
-    assert _numbers(data) == [1, *scores]
+    assert _numbers(data) == [2, *scores]
     for player in people:
         assert player.birth_year not in _numbers(data)
         assert str(player.birth_year) not in strings

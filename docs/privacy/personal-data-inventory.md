@@ -8,10 +8,10 @@ A pull request that adds, changes, or removes a personal data field updates this
 
 ## Testing and improving the rating engine
 
-A second purpose covers these fields only (#485, [ADR 0144](../adr/0144-de-identified-engine-dataset.md)): `matches.Match.played_on`, `matches.Match.format`, and `matches.Match.match_type`, `matches.MatchParticipant.player` and `matches.MatchParticipant.team`, and `matches.Game.game_number`, `matches.Game.team_a_score`, and `matches.Game.team_b_score`.
+A second purpose covers these fields only (#485, [ADR 0144](../adr/0144-de-identified-engine-dataset.md)): `matches.Match.played_on`, `matches.Match.format`, `matches.Match.scoring_type`, and `matches.Match.match_type`, `matches.MatchParticipant.player` and `matches.MatchParticipant.team`, and `matches.Game.game_number`, `matches.Game.team_a_score`, and `matches.Game.team_b_score`.
 
 - **What leaves OPEN:** an Engine Dataset, written by `manage.py export_engine_dataset`. Each player is a random code made for that copy, a deleted player has a new code in every match, and every date is moved by one secret number of days. It is still personal data: someone who knows a match can recognize it.
-- **Read to decide, never written to the copy:** `matches.Match.status` and the possible duplicate flags (which matches count), `accounts.User.email` and `accounts.User.is_active` (whether an Account was deleted), `accounts.AgreementAcceptance` (whether the player accepted a version that states this purpose), and the `player.underage_remove` events in `audit.AuditEvent`.
+- **Read to decide, never written to the copy:** `matches.Match.status` and the possible duplicate flags (which matches count), `accounts.User.email` and `accounts.User.is_active` (whether an Account was deleted), `accounts.AgreementAcceptance` (whether the player accepted the versions that cover what a copy holds: Privacy Policy 22 and Terms 5, or later), and the `player.underage_remove` events in `audit.AuditEvent`.
 - **Who can see a copy:** the approved volunteer it was made for, under a signed agreement, and the maintainer who makes it.
 - **Retention:** each copy is deleted within 90 days. Account deletion does not reach a copy already handed over.
 
