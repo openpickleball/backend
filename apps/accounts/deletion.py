@@ -31,6 +31,8 @@
   with no event of their own;
 - its Player's stored rating percentiles (#57, ADR 0109,
   ``delete_percentiles_for_player``), with no event of their own;
+- its Player's Rating Notice (#58, ADR 0145), which marks the rating
+  changes the daily email has not told them about, with no event;
 - its Player's webhook rating events, sent or not, with the record of
   each try (#85, #86, ADR 0135, ADR 0136, ``delete_events_for_player``),
   with no Audit Event of their own;
@@ -86,6 +88,9 @@ write, so it never writes this Player's rows while deletion holds the
 Player. Its deletes take no Player lock and may hold this Player's rows
 while deletion waits on them; that is safe because both lock percentile
 rows in row id order and neither then needs the other's Player lock.
+The Player's Rating Notice (#58) is deleted under the Player lock: a
+rating change takes the Player before the notice, and the daily sender
+takes the Account before the notice and no Player lock after it.
 The Player's webhook events (#85) are deleted under the Player lock too,
 locked by row id first: a rating change takes the Player before it writes
 one. The record of each try to send one (#86) goes with it, and is only
@@ -168,6 +173,7 @@ from apps.players.picture_reports import (
 from apps.players.pictures import clear_for_removal as clear_picture_for_removal
 from apps.players.pictures import close_open_reports as close_open_picture_reports
 from apps.ratings.cache import invalidate_on_commit, player_scope
+from apps.ratings.models import RatingNotice
 from apps.ratings.percentiles import delete_percentiles_for_player
 from apps.webhooks.outbox import delete_events_for_player
 
@@ -314,6 +320,9 @@ def delete_account(
             # its own Player lock, before any write, and its final delete
             # then drops what it wrote.
             delete_percentiles_for_player(player.pk)
+            # What the daily rating change email has not said yet (#58, ADR
+            # 0145), under the Player lock a rating change takes first.
+            RatingNotice.objects.filter(player_id=player.pk).delete()
             # Rating events, sent or not, and their tries (#85, #86, ADR
             # 0135, ADR 0136), under the Player lock a rating change takes
             # first, so none is written after this.
