@@ -91,7 +91,7 @@ Everyone else gets the neutral card of ADR 0140, "Rating not available". This re
 
 - These all give the neutral card to every new request for that app's card of that player, at once, whatever the token's expiry: removing the Linked App (ADR 0117); a moderator's suspension, revocation, or withdrawal of linking approval; a moderator moving the app to a Scope Set without `ratings:read`; Account deletion; an inactive Account; and a moderator's removal of the birth year and month. The operation still returns addresses for that player, and they show the neutral card.
 - Suspension, revocation, and withdrawal of linking approval also delete every Link Consent to the app and end its player tokens (`apps/partners/approval.py`). So after a reinstatement, the app's cards stay neutral until each player links it again.
-- A card already on a visitor's screen stays until the page is reloaded or left. The card has no script and makes no request after it loads (ADR 0141). A reload within five minutes of loading it may show the browser's own copy (`Cache-Control: private, max-age=300`, unchanged from ADR 0140). After that, the neutral card. It is never `public`, so no shared cache may keep it.
+- A card already on a visitor's screen stays until the page is reloaded or left. The card has no script and makes no request after it loads (ADR 0141). `Cache-Control: private, max-age=300` (unchanged from ADR 0140) tells the browser a saved card is fresh for five minutes, so a reload in that time may show it; after that, a reload gets the neutral card. That is how long a copy is fresh, not how long the browser keeps it: the Back and Forward buttons may still show a saved card later. It is never `public`, so no shared cache may keep it.
 - The app must not keep a card's address longer than the token lasts. A page that keeps the address in its own cache (a CDN in front of the app) shows the neutral card after the token expires. The partner guide says so.
 
 ### The current addresses
@@ -139,11 +139,11 @@ In "Partner apps", "Apps you allow", at the end:
 
 In "Partner apps", "Removing an app", at the end:
 
-> Removing the app will also stop OPEN's rating card on its websites. Copies that others already made of what it showed are not removed. A page that is already open may keep showing the card until it is reloaded. A reload within 5 minutes of the card loading may show a visitor's browser's saved copy. The app can still look up your ratings, as any partner app can, but it can't show OPEN's card of them.
+> Removing the app will also stop OPEN's rating card on its websites. Copies that others already made of what it showed are not removed. A page that is already open may keep showing the card until it is reloaded. For up to 5 minutes after the card loaded, a reload may show a visitor's saved copy, and the Back button may show one later. The app can still look up your ratings, as any partner app can, but it can't show OPEN's card of them.
 
 In "Cookies and browser storage", under a new heading "On partner websites":
 
-> When a partner website shows a rating card, your browser loads the card from OPEN's server, api.openpb.org. OPEN sets no cookies with the card and reads none. Your browser may keep its own copy of the card for up to 5 minutes, so it can show it again without asking OPEN. The copy holds the card as shown, and nothing about who loaded it. OPEN doesn't learn who you are from the card, even if you are signed in to OPEN. Cloudflare may set its __cf_bm cookie for api.openpb.org, as described in "In the OPEN app" above. OPEN's server sees your IP address, as with any visit, to limit how many cards one address can load.
+> When a partner website shows a rating card, your browser loads the card from OPEN's server, api.openpb.org. OPEN sets no cookies with the card and reads none. Your browser keeps copies of the card and of OPEN's script, style and font files in its own cache, as it does for any website. OPEN tells it to use a saved card again for at most 5 minutes, but the Back button may still show a saved card later. None of these copies holds anything about who loaded the card. OPEN doesn't learn who you are from the card, even if you are signed in to OPEN. Cloudflare may set its __cf_bm cookie for api.openpb.org, as described in "In the OPEN app" above. OPEN's server sees your IP address, as with any visit, to limit how many cards one address can load.
 
 ## Consequences
 
