@@ -368,7 +368,10 @@ def _change(
         .first()
     )
     now = two_decimals(state.rating)
-    if before is None or before.kind == RatingChangeKind.REMOVED:
+    if before is None:
         return f"First rating: {now}"
+    if before.kind == RatingChangeKind.REMOVED:
+        # A replay took the rating away and it is back: not a first one.
+        return f"Now {now}"
     was = two_decimals(before.rating)
     return None if was == now else f"{was} to {now}"
