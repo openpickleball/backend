@@ -69,13 +69,14 @@ def delete_current_account(request: HttpRequest) -> Status[None]:
     password) or `auth/2fa/reauthenticate` (a two-factor code); without a
     recent one you get 403 with code `reauthentication_required`. Your
     email address, name, birth year and month, gender division, city and
-    region, privacy settings, sessions, two-factor methods, and
-    organizer memberships go. Matches you played stay in the ledger, with
-    your player shown as "Deleted player" with no code, so other players'
-    ratings do not change. Every session of the Account ends, this one included.
-    The same email address can sign up again afterwards. A staff or
-    superuser Account gets 409. An Account that must use two-factor
-    authentication sets up a method first (403 `mfa_required`).
+    region, home club, privacy settings, sessions, two-factor methods,
+    organizer memberships, and club roles go. Matches you played stay in
+    the ledger, with your player shown as "Deleted player" with no code, so
+    other players' ratings do not change. Every session of the Account
+    ends, this one included. The same email address can sign up again
+    afterwards. A staff or superuser Account gets 409. An Account that
+    must use two-factor authentication sets up a method first (403
+    `mfa_required`).
     """
     account = request.auth  # type: ignore[attr-defined]
     require_recent_reauthentication(request)
