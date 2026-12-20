@@ -1,0 +1,39 @@
+name: Agreement versions
+
+# Compares the default Terms of Service and Privacy Policy versions in
+# config/settings.py with the ones openpb.org shows
+# (scripts/check_agreement_versions.py, ADR 0026). The daily run catches a
+# version published after the last change here.
+# Never make this a required check: it depends on a website, and the paths
+# filter skips it on most pull requests.
+on:
+  pull_request:
+    paths:
+      - config/settings.py
+      - scripts/check_agreement_versions.py
+      - config/tests/test_agreement_versions_check.py
+      - .github/workflows/agreement-versions.yml
+  push:
+    branches: [main]
+  schedule:
+    - cron: "43 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agreement-versions-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  agreement-versions:
+    name: agreement-versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Standard library only, so the runner's own Python is enough.
+      - run: python3 scripts/check_agreement_versions.py
