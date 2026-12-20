@@ -2631,9 +2631,10 @@ EMAIL_TIMEOUT = 10
 # EMAIL_DAILY_BUDGET, one cache key per UTC day (apps/emails/budget.py).
 # Match notice digests and rating change emails (#58) send only while the
 # day's count is below the budget less EMAIL_DIGEST_RESERVE, and wait for
-# the next day after that; every other email always sends. The default is the provider's free daily cap
-# (decision Q13 in #1). A warning is logged once a day when the count
-# reaches EMAIL_BUDGET_WARNING_PERCENT of the budget.
+# the next day after that; every other email always sends. The default is
+# the provider's free daily cap (decision Q13 in #1). A warning is logged
+# once a day when the count reaches EMAIL_BUDGET_WARNING_PERCENT of the
+# budget.
 EMAIL_DAILY_BUDGET = _version("EMAIL_DAILY_BUDGET", 100)
 # The reserve is below the budget, so those two always have a share. Its
 # default is 20, or one less than a budget below 21.

@@ -12,7 +12,7 @@ Match notices wait in a per-Account digest (``apps.matches.digest``).
 Before it sends a digest, the digest task reserves a send
 (``reserve_digest_send``), which it gets only while the day's count stays
 at or below ``EMAIL_DAILY_BUDGET`` less ``EMAIL_DIGEST_RESERVE``. Once the
-count reaches that, digests wait for the next UTC day, and the reserve is
+count reaches that, they wait for the next UTC day, and the reserve is
 left for the emails that never wait. The daily rating change email
 (``apps.ratings.notices``, #58, ADR 0145) reserves its sends the same way,
 late in the UTC day, so it uses what the digests left.

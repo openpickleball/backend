@@ -2,8 +2,8 @@
 and rating change emails (#58).
 
 Tasks here route to the ``ratings`` queue (``CELERY_TASK_ROUTES``), except
-``send_rating_notices``, routed to ``email`` by name. Each is safe to run twice: tasks are acknowledged late, so a crash redelivers
-them.
+``send_rating_notices``, routed to ``email`` by name. Each is safe to run
+twice: tasks are acknowledged late, so a crash redelivers them.
 """
 
 import logging
