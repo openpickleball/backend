@@ -14,6 +14,11 @@ Two sets of matches can change:
   ``send_day_changes`` after.
 
 Both under the lineup lock. ``workflow`` and ``services`` use them.
+
+``send_day_changes`` also tells people of the holds. It is the only place
+that schedules hold notices, once for the whole change: it compares which
+open flags asked which match before and after. A confirmation adds a hold
+too, so it uses the second pair as well.
 """
 
 from collections.abc import Iterable
@@ -21,8 +26,13 @@ from dataclasses import dataclass
 
 from django.db.models import Q
 
-from apps.matches.models import FlagReason, Match, MatchStatus, told_again_q
-from apps.matches.notices import schedule_wake_notices
+from apps.matches.models import (
+    FlagReason,
+    Match,
+    asking_flag_q,
+    open_duplicate_flags,
+)
+from apps.matches.notices import HoldAsk, schedule_hold_notices
 from apps.matches.signals import MatchChange, match_changed
 
 
@@ -72,33 +82,42 @@ def send_count_changes(before: dict[int, tuple[Match, bool]]) -> None:
 @dataclass(frozen=True)
 class DayBefore:
     """The live matches of one or two lineups and dates before a change:
-    which count, and which are player reports told again."""
+    which count, and what the open flags ask of them."""
 
     counts: dict[int, tuple[Match, bool]]
-    told_again: frozenset[int]
+    asks: frozenset[HoldAsk]
 
 
-def day_before(matches: Iterable[Match]) -> DayBefore:
-    counts = counting(matches)
-    return DayBefore(
-        counts,
-        frozenset(
-            Match.objects.filter(told_again_q(), pk__in=counts).values_list(
-                "pk", flat=True
-            )
-        ),
+def _asks(match_pks: Iterable[int]) -> frozenset[HoldAsk]:
+    """Each of the matches with each open flag that asks its side to vouch
+    (``models.asking_flag_q``)."""
+    pks = list(match_pks)
+    return frozenset(
+        HoldAsk(match_pk, flag_pk)
+        for side, other in (("match", "duplicate_of"), ("duplicate_of", "match"))
+        for match_pk, flag_pk in open_duplicate_flags()
+        .filter(asking_flag_q(side, other), **{f"{side}__in": pks})
+        .values_list(f"{side}_id", "pk")
     )
 
 
-def send_day_changes(before: DayBefore) -> None:
-    """``send_count_changes``, then the hold notices of each report whose
-    last twin went away: its own flags hold again from now on."""
+def day_before(matches: Iterable[Match], *, changing: Match | None = None) -> DayBefore:
+    """Read before the change. ``changing`` is the match whose own status
+    changes, when a flag may ask its side to vouch afterward: the caller
+    sends that match's own signal, so it is not among the counts."""
+    counts = counting(matches)
+    return DayBefore(
+        counts, _asks(counts if changing is None else (*counts, changing.pk))
+    )
+
+
+def send_day_changes(before: DayBefore, *, changed: Match | None = None) -> None:
+    """``send_count_changes``, then the hold notices of the change: one for
+    each match that a flag asks to vouch now and did not before.
+
+    ``changed`` is the new match, or the one ``day_before`` got as
+    ``changing``.
+    """
     send_count_changes(before.counts)
-    if not before.told_again:
-        return
-    for report in (
-        Match.objects.filter(~told_again_q(), pk__in=before.told_again)
-        .exclude(status=MatchStatus.VOIDED)
-        .order_by("pk")
-    ):
-        schedule_wake_notices(report)
+    now = _asks(before.counts if changed is None else (*before.counts, changed.pk))
+    schedule_hold_notices(now - before.asks)

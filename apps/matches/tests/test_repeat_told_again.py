@@ -6,6 +6,7 @@ The report waits while a twin is live, and wakes once the last one is gone:
 its other flags hold from then on, and their period begins then.
 """
 
+from collections import Counter
 from collections.abc import Callable, Sequence
 from datetime import date, timedelta
 from itertools import product
@@ -48,6 +49,7 @@ from apps.matches.tests.repeat_builders import (
     direct_sender,
     event_sender,
     four_players,
+    hold_notices,
     member_of,
     open_holds,
     report,
@@ -62,7 +64,6 @@ from apps.matches.workflow import (
     vouchable_holds,
     withdraw_dispute,
 )
-from apps.notifications.models import Notification
 from apps.players.models import Player
 
 pytestmark = pytest.mark.django_db
@@ -287,13 +288,9 @@ def test_a_report_that_wakes_holds_from_then_on(
 
     assert second not in _counted()
     assert signals.changes(second) == [MatchChange.HOLD]
-    told = Notification.objects.filter(kind="match_held")
-    assert set(told.filter(match=reported).values_list("account_id", flat=True)) == {
-        player.account_id for player in players
-    }
-    assert set(told.filter(match=second).values_list("account_id", flat=True)) == {
-        member.pk
-    }
+    # One notice for each recipient and match, whatever woke the report.
+    assert hold_notices(reported) == Counter(player.account_id for player in players)
+    assert hold_notices(second) == Counter([member.pk])
 
     # Nothing is voided until a full period after it woke.
     assert expire_disputes_and_holds() == 0

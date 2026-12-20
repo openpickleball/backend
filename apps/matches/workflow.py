@@ -232,7 +232,6 @@ from apps.matches.notices import (
     schedule_dispute_notices,
     schedule_recorded_notice,
     schedule_release_notices,
-    schedule_report_hold_notices,
     schedule_void_dispute_notices,
     schedule_void_notice,
 )
@@ -446,7 +445,7 @@ def _record_decision(
 
 
 def _confirm(locked: Match, actor: Actor) -> None:
-    before_counts = counting(linked(locked))
+    day = day_before(linked(locked), changing=locked)
     before = _set_status(locked, MatchStatus.CONFIRMED)
     record_event(
         action=AuditAction.MATCH_CONFIRM,
@@ -458,8 +457,7 @@ def _confirm(locked: Match, actor: Actor) -> None:
     match_confirmed.send(sender=Match, match=locked)
     # A player report holds another sender's match once it is confirmed
     # (``holding_flag_q``, #712).
-    send_count_changes(before_counts)
-    schedule_report_hold_notices(locked)
+    send_day_changes(day, changed=locked)
 
 
 def confirm_match(match: Match, *, actor: Actor) -> Match:
@@ -779,7 +777,7 @@ def withdraw_dispute(match: Match, *, actor: Actor) -> Match:
             return locked
         was_confirmed = (event.before or {}).get("status") == MatchStatus.CONFIRMED
         status = MatchStatus.CONFIRMED if was_confirmed else MatchStatus.PENDING
-        before_counts = counting(linked(locked))
+        day = day_before(linked(locked), changing=locked)
         before = _set_status(locked, status)
         record_event(
             action=AuditAction.MATCH_DISPUTE_WITHDRAW,
@@ -790,8 +788,7 @@ def withdraw_dispute(match: Match, *, actor: Actor) -> Match:
         )
         if status == MatchStatus.CONFIRMED:
             match_confirmed.send(sender=Match, match=locked)
-            send_count_changes(before_counts)
-            schedule_report_hold_notices(locked)
+            send_day_changes(day, changed=locked)
         return locked
 
 
@@ -886,7 +883,7 @@ def resolve_dispute(
             raise MatchActionDenied
         if locked.status != MatchStatus.DISPUTED:
             raise MatchStateError
-        day = day_before([*linked(locked), *same_day_matches(locked)])
+        day = day_before([*linked(locked), *same_day_matches(locked)], changing=locked)
         before = _set_status(locked, MatchStatus(outcome))
         record_event(
             action=AuditAction.DISPUTE_OUTCOME,
@@ -904,7 +901,7 @@ def resolve_dispute(
                 # A member voided it: each active player is told after
                 # commit (#566). A partner application's void is unchanged.
                 schedule_void_notice(locked)
-        send_day_changes(day)
+        send_day_changes(day, changed=locked)
         return locked
 
 
@@ -1731,7 +1728,7 @@ def edit_match(
             )
         elif corrected.status == MatchStatus.CONFIRMED:
             match_confirmed.send(sender=Match, match=corrected, correction=True)
-        send_day_changes(day)
+        send_day_changes(day, changed=corrected)
         if settles and not isinstance(actor, get_application_model()):
             # A member's correction as the Event's Organizer, its own or
             # one settling a dispute: the correction's own players get the
@@ -2030,7 +2027,7 @@ def _settle_void_with_match(
             reason=reason,
         )
         match_confirmed.send(sender=Match, match=made)
-        send_day_changes(day)
+        send_day_changes(day, changed=made)
         dropped = set(
             MatchParticipant.objects.filter(match_id=locked.pk)
             .exclude(player_id__in=new_player_ids)

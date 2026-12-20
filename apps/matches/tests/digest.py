@@ -25,7 +25,6 @@ from apps.matches import digest, notices
 NOTICE_FUNCTIONS = (
     "send_dispute_notices",
     "send_hold_notices",
-    "send_report_hold_notices",
     "send_void_notice",
     "send_void_dispute_notices",
     "send_recorded_notice",

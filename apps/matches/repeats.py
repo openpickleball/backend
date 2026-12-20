@@ -488,9 +488,11 @@ def plan_restore(claim: Claim, *, same_day: bool) -> RepeatPlan:
 
     With the same teams and date, a match of the voided one's Submission
     Batch is another match, since the Organizer's file listed both, and so
-    is one that the voided match's sender says is (``two_by_word``). An
-    equal match of the sender's own that is disputed still refuses. Any
-    other is judged as a possible copy.
+    is one that the voided match's sender says is (``two_by_word``). The
+    file alone does not cover a match whose scores the new one gets and the
+    voided one did not have: the two rows differed only by their scores, as
+    in ``plan_correction``. An equal match of the sender's own that is
+    disputed still refuses. Any other is judged as a possible copy.
     """
     old = claim.replaces
     assert old is not None
@@ -498,9 +500,15 @@ def plan_restore(claim: Claim, *, same_day: bool) -> RepeatPlan:
     batch = old.submission_batch_id
 
     def other_match(earlier: Match) -> bool:
-        return same_day and (
-            (batch is not None and earlier.submission_batch_id == batch)
-            or day.two_by_word(earlier)
+        if not same_day:
+            return False
+        if day.two_by_word(earlier):
+            return True
+        became_equal = earlier.fingerprint == claim.match.fingerprint != old.fingerprint
+        return (
+            batch is not None
+            and earlier.submission_batch_id == batch
+            and not became_equal
         )
 
     return _plan_replacement(day, other_match)

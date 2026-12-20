@@ -6,6 +6,7 @@ results file.
 """
 
 import itertools
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -35,6 +36,7 @@ from apps.matches.services import (
 from apps.matches.tests.conftest import WORKFLOW_PLAYED_ON
 from apps.matches.tests.factories import direct_application
 from apps.matches.workflow import confirm_match, settle_restated
+from apps.notifications.models import Notification
 from apps.partners.models import PartnerApplication
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
@@ -108,6 +110,13 @@ def confirm_report(match: Match, players: Sequence[Player], by: int = 2) -> Matc
     confirmed = confirm_match(match, actor=players[by].account)
     assert confirmed.status == MatchStatus.CONFIRMED
     return confirmed
+
+
+def confirm_by_both(match: Match, players: Sequence[Player]) -> Match:
+    """A player of each team confirms ``match``, a report that nobody
+    confirmed for the sender's own team yet."""
+    confirm_match(match, actor=players[0].account)
+    return confirm_report(match, players)
 
 
 @dataclass
@@ -228,4 +237,13 @@ def open_holds(players: Sequence[Player] | None = None) -> int:
         .exclude(match__status=MatchStatus.VOIDED)
         .exclude(duplicate_of__status=MatchStatus.VOIDED)
         .count()
+    )
+
+
+def hold_notices(match: Match) -> Counter[int]:
+    """How many hold notices each account got for ``match``."""
+    return Counter(
+        Notification.objects.filter(kind="match_held", match=match).values_list(
+            "account_id", flat=True
+        )
     )

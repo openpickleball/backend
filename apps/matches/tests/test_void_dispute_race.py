@@ -27,7 +27,7 @@ from apps.clubs.models import Organizer
 from apps.clubs.tests.factories import OrganizerFactory, OrganizerMemberFactory
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
-from apps.matches import services, workflow
+from apps.matches import counting, services, workflow
 from apps.matches.models import Match, MatchFormat, MatchStatus, VoidDispute
 from apps.matches.services import DuplicateMatchError, record_match
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON
@@ -127,8 +127,11 @@ class Case:
 def case(monkeypatch: pytest.MonkeyPatch) -> Case:
     for module in (services, workflow):
         monkeypatch.setattr(module, "record_event", lambda **kwargs: None)
-    for name in ("schedule_recorded_notice", "schedule_hold_notices"):
-        monkeypatch.setattr(services, name, lambda *args, **kwargs: None)
+    for module, name in (
+        (services, "schedule_recorded_notice"),
+        (counting, "schedule_hold_notices"),
+    ):
+        monkeypatch.setattr(module, name, lambda *args, **kwargs: None)
     monkeypatch.setattr(
         rating_tasks.update_ratings_for_match, "delay", lambda *args: None
     )

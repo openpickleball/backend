@@ -116,10 +116,8 @@ from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Club, Organizer
 from apps.events.models import Event
 from apps.matches.counting import (
-    counting,
     day_before,
     linked,
-    send_count_changes,
     send_day_changes,
 )
 from apps.matches.models import (
@@ -146,9 +144,7 @@ from apps.matches.models import (
     source_match_type,
 )
 from apps.matches.notices import (
-    schedule_hold_notices,
     schedule_recorded_notice,
-    schedule_report_hold_notices,
     schedule_trial_notice,
 )
 from apps.matches.permissions import (
@@ -1880,9 +1876,8 @@ def insert_draft(
     stored. Returns the new Match. The caller reads ``day_before`` first
     and calls ``send_day_changes`` after, since a new match may hold an
     earlier one, and may let one go that a report told again held.
-    When it writes flags, it schedules the hold notices for the new Match
-    and the matches its flags hold (``schedule_hold_notices``), queued
-    after commit (#272). When it writes a confirmed Match with an Event or
+    That call also schedules the hold notices for the new Match and the
+    matches its flags hold (#272). When this writes a confirmed Match with an Event or
     a Partner Application submitter (a direct match, #557) and no
     Submission Batch (a trusted submitter's match or correction), it
     schedules the recorded match notice for
@@ -1919,8 +1914,6 @@ def insert_draft(
             for earlier in plan.holds
         ]
     )
-    if plan.holds:
-        schedule_hold_notices(match)
     if (
         status == MatchStatus.CONFIRMED
         and (
@@ -2038,7 +2031,7 @@ def _confirm_pending_duplicate(
         # none whose players disputed it before a correction: that one
         # waits for a player on each team (#558).
         raise duplicate_error(locked, actor)
-    before_counts = counting(linked(locked))
+    day = day_before(linked(locked), changing=locked)
     before = snapshot(locked, ["status"])
     locked.status = MatchStatus.CONFIRMED
     locked.save(update_fields=["status"])
@@ -2054,8 +2047,7 @@ def _confirm_pending_duplicate(
     )
     match_confirmed.send(sender=Match, match=locked)
     # The confirmed report may hold another sender's match now (#712).
-    send_count_changes(before_counts)
-    schedule_report_hold_notices(locked)
+    send_day_changes(day, changed=locked)
     # The other team never confirmed it: its players are told, as for a
     # match the Organizer recorded (#208, ADR 0041).
     schedule_recorded_notice(locked)
@@ -2563,7 +2555,7 @@ def record_match(
                 after={**snapshot(match, ["status"]), "rule": trial_rule},
                 **audit_actor(submitter),
             )
-        send_day_changes(before)
+        send_day_changes(before, changed=match)
         if (trusted or direct) and submitter is not None:
             # Last: the submitter's lock, then the signal-only flags
             # (#206). No new lock after this one. Everything locked before
