@@ -210,7 +210,7 @@ def test_private_ipv4_addresses_are_a_sandbox_receivers(address: str) -> None:
 
 
 REFUSED_ADDRESSES = [
-    "0.0.0.0",  # an address to refuse, not to listen on
+    "0.0.0.0",  # noqa: S104 - an address to refuse, not to listen on
     "127.0.0.1",
     "127.0.0.11",
     "169.254.169.254",

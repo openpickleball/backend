@@ -26,7 +26,7 @@ from apps.sandbox import activity
 from apps.sandbox.checks import require_sandbox
 from apps.sandbox.seed import EXTERNAL_ID_PREFIX
 
-PASS = "[pass]"
+PASS = "[pass]"  # noqa: S105 - a label in the report
 NOT_YET = "[not yet]"
 ADVISORY = (
     "This report is advisory. The sandbox runs on your machine, so it proves "

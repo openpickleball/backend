@@ -84,7 +84,7 @@ def _public_relations(kinds: str) -> list[str]:
     return [
         str(row[0])
         for row in _rows(
-            "SELECT c.relname FROM pg_class c "
+            "SELECT c.relname FROM pg_class c "  # noqa: S608 - callers pass fixed relation kinds
             "JOIN pg_namespace n ON n.oid = c.relnamespace "
             f"WHERE n.nspname = 'public' AND c.relkind IN ({kinds}) "
             "ORDER BY c.relname"
@@ -116,10 +116,10 @@ def test_the_role_reads_every_table_and_sequence(role: str) -> None:
     _act_as(role)
 
     for table in tables:
-        _execute(f'SELECT * FROM public."{table}" LIMIT 1')
+        _execute(f'SELECT * FROM public."{table}" LIMIT 1')  # noqa: S608 - table names from the test database
     for sequence in sequences:
         # What pg_dump reads to restore a sequence's position.
-        _execute(f'SELECT last_value, is_called FROM public."{sequence}"')
+        _execute(f'SELECT last_value, is_called FROM public."{sequence}"')  # noqa: S608 - sequence names from the test database
     assert AuditEvent.objects.count() == 1
 
 
@@ -143,9 +143,9 @@ def test_tables_the_owner_creates_later_are_readable(role: str) -> None:
         "UPDATE django_content_type SET model = 'changed'",
         "DELETE FROM django_content_type",
         "TRUNCATE django_content_type",
-        f"INSERT INTO {AUDIT} (action) VALUES ('made_up')",
-        f"UPDATE {AUDIT} SET reason = 'changed'",
-        f"DELETE FROM {AUDIT}",
+        f"INSERT INTO {AUDIT} (action) VALUES ('made_up')",  # noqa: S608 - the table name is a constant
+        f"UPDATE {AUDIT} SET reason = 'changed'",  # noqa: S608 - the table name is a constant
+        f"DELETE FROM {AUDIT}",  # noqa: S608 - the table name is a constant
         f"TRUNCATE {AUDIT}",
         f"ALTER TABLE {AUDIT} DISABLE TRIGGER ALL",
         "DROP TABLE django_content_type",
@@ -170,7 +170,7 @@ def test_the_role_cannot_move_a_sequence(role: str) -> None:
 
 def test_the_role_holds_only_select(role: str) -> None:
     table_privileges = _rows(
-        "SELECT DISTINCT privilege_type FROM information_schema.role_table_grants "
+        "SELECT DISTINCT privilege_type FROM information_schema.role_table_grants "  # noqa: S608 - the role is this test's own
         f"WHERE grantee = '{role}' AND table_schema = 'public'"
     )
     assert table_privileges == [("SELECT",)]

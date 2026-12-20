@@ -563,7 +563,7 @@ def _share_lock_match(match_id: int) -> None:
     table = connection.ops.quote_name(Match._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT 1 FROM {table} WHERE id = %s FOR SHARE",
+            f"SELECT 1 FROM {table} WHERE id = %s FOR SHARE",  # noqa: S608 - table name from the model, value is a parameter
             [match_id],
         )
 

@@ -57,7 +57,7 @@ class ConflictCode(StrEnum):
     SCOPE_SET_HELD = "scope_set_held"
     NOT_ORGANIZER_ADMIN = "not_organizer_admin"
     ORGANIZER_CHANGED = "organizer_changed"
-    NO_PREVIOUS_SECRET = "no_previous_secret"
+    NO_PREVIOUS_SECRET = "no_previous_secret"  # noqa: S105 - an error code
     LISTING_UNVERIFIED = "listing_unverified"
     LISTING_AGE = "listing_age"
     ORGANIZER_TRIAL = "organizer_trial"

@@ -89,7 +89,7 @@ COLUMNS: Final[tuple[str, ...]] = (
     ),
     *(label for number in GAME_NUMBERS for label in _game_labels(number)),
 )
-assert len(COLUMNS) == 12 + 2 * MAX_GAMES
+assert len(COLUMNS) == 12 + 2 * MAX_GAMES  # noqa: S101 - constants only, and a test pins the layout
 
 GAME_COLUMNS: Final[tuple[str, ...]] = COLUMNS[12:]
 

@@ -112,7 +112,7 @@ def _audit_json_encoder() -> type[json.JSONEncoder] | None:
     Read from the model, so this check and the stored row cannot drift.
     """
     field = AuditEvent._meta.get_field("before")
-    assert isinstance(field, models.JSONField)
+    assert isinstance(field, models.JSONField)  # noqa: S101 - for mypy: the model's own JSONField
     return field.encoder
 
 

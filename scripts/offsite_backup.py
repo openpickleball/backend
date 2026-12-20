@@ -184,7 +184,7 @@ def _endpoint(value: str) -> tuple[str, int]:
         raise BackupError(f"{name} must not hold a user or password")
     if parts.path not in ("", "/") or parts.query or parts.fragment:
         raise BackupError(f"{name} must be https://host[:port] only")
-    assert parts.hostname is not None
+    assert parts.hostname is not None  # noqa: S101 - for mypy: _https_url requires a host
     return parts.hostname, parts.port or 443
 
 
@@ -473,7 +473,7 @@ def upload(
 def heartbeat(url: str, connect: Connect) -> bool:
     """GET a check-in URL. Never logs it. Returns whether it answered 2xx."""
     parts = urllib.parse.urlsplit(url)
-    assert parts.hostname is not None
+    assert parts.hostname is not None  # noqa: S101 - for mypy: _https_url checked it at load
     target = parts.path or "/"
     if parts.query:
         target += "?" + parts.query

@@ -130,9 +130,9 @@ _ALWAYS_INSERTED = (
     "with force_update or update_fields."
 )
 # Messages never include the submitted value (CLAUDE.md, API).
-_BLANK_SECRET = "Enter a client secret."
+_BLANK_SECRET = "Enter a client secret."  # noqa: S105 - an error message
 _HASH_SHAPED_SECRET = (
-    "Choose a client secret that does not look like a stored password hash."
+    "Choose a client secret that does not look like a stored password hash."  # noqa: S105 - an error message
 )
 # An unknown id, or an id of the wrong type, on a link (_LinkMessagesModel).
 _CLUB_MESSAGES = {"invalid": "Choose an existing club."}
@@ -829,8 +829,8 @@ class OrganizerApplicationGrant(_LinkMessagesModel, AuditedAccessModel):
             return False
         organizer_field = self._meta.get_field("organizer")
         application_field = self._meta.get_field("application")
-        assert isinstance(organizer_field, models.ForeignKey)
-        assert isinstance(application_field, models.ForeignKey)
+        assert isinstance(organizer_field, models.ForeignKey)  # noqa: S101 - for mypy: the model's own foreign key
+        assert isinstance(application_field, models.ForeignKey)  # noqa: S101 - for mypy: the model's own foreign key
         try:
             organizer_id = organizer_field.to_python(self.organizer_id)
             application_id = application_field.to_python(self.application_id)

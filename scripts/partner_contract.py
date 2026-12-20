@@ -120,8 +120,11 @@ def newest_tag(tags: list[str], before: str | None = None) -> str | None:
 
 def _git(*args: str) -> str:
     try:
-        result = subprocess.run(
-            ["git", *args], check=True, capture_output=True, text=True
+        result = subprocess.run(  # noqa: S603 - fixed git commands, no shell
+            ["git", *args],  # noqa: S607 - git from the PATH, as CI and a developer run it
+            check=True,
+            capture_output=True,
+            text=True,
         )
     except (OSError, subprocess.CalledProcessError) as error:
         raise ContractError(f"git {args[0]} failed.") from error
@@ -167,7 +170,7 @@ def _oasdiff(oasdiff: str, *args: str) -> subprocess.CompletedProcess[str]:
         str(LEVELS),
     ]
     try:
-        return subprocess.run(command, capture_output=True, text=True, check=False)
+        return subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603 - an argument list, no shell
     except OSError as error:
         raise ContractError("oasdiff could not be run.") from error
 

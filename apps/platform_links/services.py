@@ -265,11 +265,11 @@ def _share_lock(model: type[models.Model], pk: int, columns: str = "1") -> Any:
     when the row is gone. Django has no share modes, so this is raw SQL."""
     quote = connection.ops.quote_name
     pk_column = model._meta.pk.column
-    assert pk_column is not None
+    assert pk_column is not None  # noqa: S101 - for mypy: a saved model's key has a column
     table, column = quote(model._meta.db_table), quote(pk_column)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT {columns} FROM {table} WHERE {column} = %s FOR KEY SHARE",
+            f"SELECT {columns} FROM {table} WHERE {column} = %s FOR KEY SHARE",  # noqa: S608 - names from the model, columns is never passed
             [pk],
         )
         row = cursor.fetchone()

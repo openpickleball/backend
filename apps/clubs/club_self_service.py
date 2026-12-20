@@ -488,7 +488,8 @@ def _hold_organizer(raw: str) -> int | None:
     table = connection.ops.quote_name(Organizer._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT id FROM {table} WHERE public_code = %s FOR KEY SHARE", [code]
+            f"SELECT id FROM {table} WHERE public_code = %s FOR KEY SHARE",  # noqa: S608 - table name from the model, value is a parameter
+            [code],
         )
         row = cursor.fetchone()
     return int(row[0]) if row else None

@@ -69,7 +69,7 @@ def retry_countdown(retries: int) -> float:
     Never more than 600 seconds.
     """
     base = BASE_COUNTDOWN * (1 << min(retries, 10))
-    return min(MAX_COUNTDOWN, base + random.uniform(0, JITTER))
+    return min(MAX_COUNTDOWN, base + random.uniform(0, JITTER))  # noqa: S311 - retry jitter, not a secret
 
 
 def _status(exc: BaseException) -> int | None:

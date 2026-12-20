@@ -140,7 +140,7 @@ def _hold_players(player_ids: list[int]) -> set[int]:
     table = connection.ops.quote_name(Player._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
-            f'SELECT "id" FROM {table} WHERE "id" = ANY(%s) '
+            f'SELECT "id" FROM {table} WHERE "id" = ANY(%s) '  # noqa: S608 - table name from the model, the list is a parameter
             'ORDER BY "id" FOR KEY SHARE',
             [sorted(player_ids)],
         )

@@ -329,6 +329,6 @@ def _hold_endpoints(endpoint_ids: Iterable[int]) -> None:
     table = connection.ops.quote_name(WebhookEndpoint._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT 1 FROM {table} WHERE id = ANY(%s) ORDER BY id FOR KEY SHARE",
+            f"SELECT 1 FROM {table} WHERE id = ANY(%s) ORDER BY id FOR KEY SHARE",  # noqa: S608 - table name from the model, the list is a parameter
             [list(endpoint_ids)],
         )

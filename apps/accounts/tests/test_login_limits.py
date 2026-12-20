@@ -79,8 +79,8 @@ def test_the_failed_login_limit_counts_per_ip_and_per_account() -> None:
         (" 203.0.113.7 ", "203.0.113.7"),
         ("::ffff:203.0.113.7", "203.0.113.7"),
         ("2001:db8:1:2:3:4:5:6", "2001:db8:1:2::"),
-        ("not an address", "0.0.0.0"),
-        ("203.0.113.7, 198.51.100.1", "0.0.0.0"),
+        ("not an address", "0.0.0.0"),  # noqa: S104 - a stored placeholder, nothing binds it
+        ("203.0.113.7, 198.51.100.1", "0.0.0.0"),  # noqa: S104 - a stored placeholder, nothing binds it
     ],
 )
 def test_the_client_ip_comes_from_the_proxy_header(value: str, expected: str) -> None:
@@ -94,7 +94,7 @@ def test_forgeable_headers_and_the_peer_address_are_never_read() -> None:
             HTTP_FORWARDED="for=203.0.113.9",
             REMOTE_ADDR="203.0.113.9",
         )
-        == "0.0.0.0"
+        == "0.0.0.0"  # noqa: S104 - a stored placeholder, nothing binds it
     )
 
 

@@ -66,7 +66,7 @@ if TYPE_CHECKING:
     from django.contrib.auth.models import _User
 
 NO_PREVIOUS_SECRET_MESSAGE: Final = (
-    "This application has no previous client secret that still works."
+    "This application has no previous client secret that still works."  # noqa: S105 - an error message
 )
 # The Audit Event keys. Never "secret" or "token": record_event redacts both.
 _OVERLAP_KEY: Final = "overlap_ends_at"

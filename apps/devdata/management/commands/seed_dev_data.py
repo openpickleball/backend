@@ -20,7 +20,7 @@ from django.core.management.base import BaseCommand, CommandError
 MIN_PLAYERS = 4
 DEFAULT_PLAYERS = 20
 # The password of every seeded Player's Account, printed with the logins.
-DEV_PASSWORD = "open-dev-password"
+DEV_PASSWORD = "open-dev-password"  # noqa: S105 - a published value, handle() refuses with DEBUG off
 # How many logins the command prints.
 DEV_LOGINS = 5
 _DEV_DEPENDENCIES = ("factory", "faker")

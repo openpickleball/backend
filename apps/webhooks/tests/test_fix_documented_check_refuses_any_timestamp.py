@@ -23,7 +23,7 @@ def _verify() -> Any:
         if "def verify(" in block
     ]
     namespace: dict[str, Any] = {}
-    exec(code, namespace)
+    exec(code, namespace)  # noqa: S102 - runs this repository's own document
     return namespace["verify"]
 
 

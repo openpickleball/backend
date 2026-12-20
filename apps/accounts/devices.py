@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 Client = Literal["browser", "app"]
 
 NEW_SIGN_IN = "accounts/email/new_sign_in"
-DEVICE_TOKEN_HEADER = "X-Device-Token"
+DEVICE_TOKEN_HEADER = "X-Device-Token"  # noqa: S105 - a header name
 _TAG_LENGTH = 32
 _TAG_SALT = "apps.accounts.devices.account_tag"
 _MARKER_SALT = "apps.accounts.devices.marker"

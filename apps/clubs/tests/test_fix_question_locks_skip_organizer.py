@@ -52,7 +52,7 @@ def _probe(organizer_id: int, probes: list[str]) -> Any:
         try:
             with other.cursor() as cursor:
                 cursor.execute(
-                    f"SELECT 1 FROM {Organizer._meta.db_table} "
+                    f"SELECT 1 FROM {Organizer._meta.db_table} "  # noqa: S608 - table name from the model, id is a parameter
                     "WHERE id = %s FOR UPDATE NOWAIT",
                     [organizer_id],
                 )

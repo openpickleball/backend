@@ -8,7 +8,7 @@ from apps.public_ids import codes
 from apps.public_ids.codes import ALPHABET, CodeType
 
 # A fixed seed, so a failure is reproducible. These are made-up codes.
-_RNG = random.Random(92)
+_RNG = random.Random(92)  # noqa: S311 - made-up test codes
 
 
 def _reference_valid(text: str) -> bool:

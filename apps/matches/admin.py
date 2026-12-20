@@ -366,7 +366,7 @@ class MatchAdmin(admin.ModelAdmin[Match]):
             matches = submission_batch_matches(batch)
         else:
             submitter = match.submitted_by_user or match.submitted_by_application
-            assert submitter is not None  # one submitter, a database rule
+            assert submitter is not None  # noqa: S101 - for mypy: one submitter, a database rule
             matches = submitter_matches(submitter, recorded_since)
         if request.POST.get("post") != "yes":
             context = {
@@ -408,12 +408,12 @@ class MatchAdmin(admin.ModelAdmin[Match]):
         """Check the bulk void and store its run, which a task then runs
         (#542, ADR 0125)."""
         if scope == "batch":
-            assert match.submission_batch is not None
+            assert match.submission_batch is not None  # noqa: S101 - for mypy: _bulk refused a match with no batch
             return start_submission_batch_void(
                 match.submission_batch, actor=request.user, reason=reason
             )
         submitter = match.submitted_by_user or match.submitted_by_application
-        assert submitter is not None
+        assert submitter is not None  # noqa: S101 - for mypy: matches_match_one_submitter
         return start_submitter_void(
             submitter,
             recorded_since=match.created_at.astimezone(UTC).date(),
@@ -447,7 +447,7 @@ class MatchAdmin(admin.ModelAdmin[Match]):
                 what = "application revoked"
                 skipped = "left alone"
             else:
-                assert run.recorded_since is not None
+                assert run.recorded_since is not None  # noqa: S101 - for mypy: matches_bulkvoidrun_scope_fits_target
                 what = f"submitter since {run.recorded_since.isoformat()} (UTC)"
             state = (
                 f"finished {run.finished_at:%Y-%m-%d %H:%M} UTC"
@@ -529,13 +529,13 @@ class MatchAdmin(admin.ModelAdmin[Match]):
         application = match.submitted_by_application
         recorded_since = match.created_at.astimezone(UTC).date()
         if scope == "batch":
-            assert batch is not None
+            assert batch is not None  # noqa: S101 - for mypy: _release_problem refused none
             matches = trial_batch_matches(batch)
         elif scope == "organizer":
-            assert organizer is not None
+            assert organizer is not None  # noqa: S101 - for mypy: matches_match_organizer_trial_needs_event
             matches = trial_organizer_matches(organizer, recorded_since)
         else:
-            assert application is not None
+            assert application is not None  # noqa: S101 - for mypy: matches_match_application_trial_is_direct
             matches = trial_application_matches(application, recorded_since)
         if request.POST.get("post") != "yes":
             context = {
@@ -588,20 +588,20 @@ class MatchAdmin(admin.ModelAdmin[Match]):
         request: HttpRequest, match: Match, scope: str, reason: str
     ) -> BulkReleaseResult:
         if scope == "batch":
-            assert match.submission_batch is not None
+            assert match.submission_batch is not None  # noqa: S101 - for mypy: _release_problem refused none
             return release_submission_batch(
                 match.submission_batch, actor=request.user, reason=reason
             )
         recorded_since = match.created_at.astimezone(UTC).date()
         if scope == "organizer":
-            assert match.event is not None
+            assert match.event is not None  # noqa: S101 - for mypy: matches_match_organizer_trial_needs_event
             return release_organizer_matches(
                 match.event.organizer,
                 recorded_since=recorded_since,
                 actor=request.user,
                 reason=reason,
             )
-        assert match.submitted_by_application is not None
+        assert match.submitted_by_application is not None  # noqa: S101 - for mypy: matches_match_application_trial_is_direct
         return release_application_matches(
             match.submitted_by_application,
             recorded_since=recorded_since,
