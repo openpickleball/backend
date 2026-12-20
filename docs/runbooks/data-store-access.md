@@ -131,11 +131,13 @@ The scan uses only gitleaks' default rules. Inline `gitleaks:allow` comments and
 
 The `main` ruleset requires the `gitleaks` check, so a pull request with a finding cannot merge.
 
-To scan locally the way the workflow does, with gitleaks installed from its release page and checked against the release's checksums file:
+To scan locally the way the workflow does, from the repository root, with gitleaks installed from its release page and checked against the release's checksums file:
 
 ```bash
-cfg=$(mktemp) && printf '[extend]\nuseDefault = true\n' > "$cfg" && gitleaks git -v --redact --no-banner --ignore-gitleaks-allow --config "$cfg" --log-opts=HEAD .; rm -f "$cfg"
+bash scripts/scan_secrets.sh "$(command -v gitleaks)"
 ```
+
+The script runs gitleaks with `-v --redact` and the default rules only, scans merge commits with `--remerge-diff`, and fails when the history was not fully scanned (see `CONTRIBUTING.md`, "Secrets"). `bash scripts/check_scan_secrets.sh "$(command -v gitleaks)"` checks the script itself on throwaway repositories.
 
 ## 7. Valkey idle timeout
 
