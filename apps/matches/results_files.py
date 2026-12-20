@@ -93,6 +93,7 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.events.models import Event
 from apps.matches.csv_format import (
+    MATCH_NUMBER_COLUMN,
     UNKNOWN_PLAYER_MESSAGE,
     CsvFileError,
     CsvIssue,
@@ -120,7 +121,7 @@ from apps.matches.permissions import (
     can_manage_events,
     change_window_closed,
 )
-from apps.matches.repeats import FileRow
+from apps.matches.repeats import FileRow, RepeatHint
 from apps.matches.services import (
     BATCH_REFUSED,
     DuplicateMatchError,
@@ -162,6 +163,22 @@ EXPIRED: Final = "expired"
 VOIDED: Final = "voided"
 
 VOIDED_MESSAGE: Final = "This row's match was voided."
+MATCH_NUMBER_USED: Final = "match_number_used"
+MATCH_NUMBER_USED_MESSAGE: Final = (
+    "This matchNumber belongs to another match of these teams on this date. "
+    "To change that match, correct it on OPEN. If this is another match, "
+    "give it a new number."
+)
+_DUPLICATE_HINTS: Final[dict[RepeatHint, str]] = {
+    RepeatHint.ADD_NUMBERS: (
+        "If these teams played more than one match with these scores, give "
+        "each its own matchNumber and upload the file again."
+    ),
+    RepeatHint.LIST_ALL: (
+        "If this is another match, upload a file that lists every match of "
+        "these teams with these scores, each with its own matchNumber."
+    ),
+}
 
 NAME_MISMATCH_MESSAGE: Final = "This name does not match the player's display name."
 POSSIBLE_DUPLICATE_MESSAGE: Final = (
@@ -415,6 +432,19 @@ def _name_warnings(row: CsvMatch, display_names: dict[str, str]) -> list[ReportI
     ]
 
 
+def _duplicate_issue(error: DuplicateMatchError) -> ReportIssue:
+    """Why a row is a duplicate, and what to change when it is not one
+    (#712)."""
+    if error.hint == RepeatHint.NUMBER_USED:
+        return ReportIssue(
+            [MATCH_NUMBER_COLUMN], MATCH_NUMBER_USED, MATCH_NUMBER_USED_MESSAGE
+        )
+    message = error.message
+    if error.hint is not None:
+        message = f"{message} {_DUPLICATE_HINTS[error.hint]}"
+    return ReportIssue([], error.kind.value, message)
+
+
 _DayKey = tuple[frozenset[frozenset[int]], date]
 
 
@@ -447,7 +477,9 @@ def _file_rows(
             row.played_on,
             row.games,
         )
-        listed.setdefault(_day_key(row, players), []).append(FileRow(None, fingerprint))
+        listed.setdefault(_day_key(row, players), []).append(
+            FileRow(row.match_number, fingerprint)
+        )
     return listed
 
 
@@ -515,6 +547,7 @@ def _record_row(
             sequence=row.sequence,
             submission_batch=batch,
             received_on=received_on,
+            match_number=row.match_number,
             file_rows=file_rows.get(_day_key(row, players), ()),
         )
     except DuplicateMatchError as error:
@@ -524,7 +557,7 @@ def _record_row(
             row.sequence,
             ResultRow.DUPLICATE,
             match=error.existing_code,
-            issues=[ReportIssue([], error.kind.value, error.message)],
+            issues=[_duplicate_issue(error)],
             warnings=warnings,
         )
     except MatchValidationError as error:

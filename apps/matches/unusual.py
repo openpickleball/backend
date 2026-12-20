@@ -30,8 +30,13 @@ that fires (ADR 0049):
   has more than ``UNUSUAL_SUBMISSION_PLAYER_DAILY_MATCHES`` matches on the
   match's ``played_on``, the new match included. One flag, however many
   players are past the number.
+- ``same_scores`` (#712, ADR 0148): the same sender already has a match
+  with the same teams, date, and scores that is not voided: the same
+  application, or a member who sent one for the same Event. It may be a
+  real second match, or one match sent twice under two external ids or
+  two match numbers.
 
-Except for ``player_daily_matches``, every count includes only new
+Except for ``player_daily_matches`` and ``same_scores``, every count includes only new
 trusted submissions that correct nothing (``_new_submissions``). For a
 match with an Event they are matches with an Event, as before #555, so
 an application's direct matches never flag its Event matches (the
@@ -215,6 +220,25 @@ def _player_daily_matches(match: Match) -> bool:
     return False
 
 
+def _same_scores(match: Match) -> bool:
+    if not match.fingerprint:
+        return False
+    same = (
+        Match.objects.filter(fingerprint=match.fingerprint)
+        .exclude(pk=match.pk)
+        .exclude(status=MatchStatus.VOIDED)
+    )
+    if match.submitted_by_application_id is not None:
+        return same.filter(
+            submitted_by_application_id=match.submitted_by_application_id
+        ).exists()
+    if match.event_id is None:
+        return False
+    return same.filter(
+        event_id=match.event_id, submitted_by_user__isnull=False
+    ).exists()
+
+
 def unusual_rules(match: Match) -> list[FlagRule]:
     """The rules that fire for ``match``, a new stored match with an Event
     or a new direct match."""
@@ -227,6 +251,8 @@ def unusual_rules(match: Match) -> list[FlagRule]:
         rules.append(FlagRule.DAILY_VOLUME)
     if _player_daily_matches(match):
         rules.append(FlagRule.PLAYER_DAILY_MATCHES)
+    if _same_scores(match):
+        rules.append(FlagRule.SAME_SCORES)
     return rules
 
 

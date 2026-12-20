@@ -281,6 +281,7 @@ from apps.matches.schemas import (
     MatchCorrectionIn,
     MatchCreateIn,
     MatchOut,
+    MatchSubmitIn,
     MatchVoidIn,
     ResultsFileOut,
     VoidDisputeResolutionIn,
@@ -467,7 +468,7 @@ _SUBMIT_RESPONSES = {201: MatchOut, 403: ErrorResponse, 409: ErrorResponse}
         ConflictCode.DUPLICATE_MATCH, ConflictCode.CONFLICT
     ),
 )
-def create_match(request: HttpRequest, payload: MatchCreateIn) -> Status[MatchOut]:
+def create_match(request: HttpRequest, payload: MatchSubmitIn) -> Status[MatchOut]:
     """Submit a match you played in. It counts as your team's confirmation.
 
     The match stays pending until a player on the other team confirms it.
@@ -475,10 +476,21 @@ def create_match(request: HttpRequest, payload: MatchCreateIn) -> Status[MatchOu
     missing scoring type means side-out, a missing win-by means 2, a
     missing score cap means none, and a missing best-of is inferred from
     the games.
+
+    A match with the same two teams, date, and scores as an earlier one is
+    a 409 `duplicate_match`. If the teams played twice that day, send it
+    again with the earlier codes in `separate_from`. Both count once the
+    other team confirms each.
     """
     account = request_account(request)
     _check_submitter_plays(account, payload)
     teams = _resolve_teams(payload)
+    # A code that names no match has no effect, and no error says so.
+    separate_from = {
+        code
+        for typed in payload.separate_from
+        if (code := normalize(typed, CodeType.MATCH)) is not None
+    }
     try:
         with transaction.atomic():
             recorded = record_match(
@@ -493,6 +505,7 @@ def create_match(request: HttpRequest, payload: MatchCreateIn) -> Status[MatchOu
                 win_by=payload.win_by,
                 score_cap=payload.score_cap,
                 submitted_by_user=account,
+                separate_from=separate_from,
             )
             # The submission is the submitter's own confirmation (#197). A
             # self-submission is always created pending, and the submitter

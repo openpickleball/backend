@@ -1003,6 +1003,11 @@
       "EventMatchOut": {
         "description": "A match of the Organizer's Event, as ``list_event_matches`` shows it\n(#566): ``MatchOut`` and ``results_file``, the OPEN Code of the CSV\nresults file that recorded it, null for any other match.",
         "properties": {
+          "another_match": {
+            "description": "The player who reported this match said it is another match than one already reported for the same teams and date (separate_from). Show it to the other team before they confirm. Always false for a match an organizer or an app sent.",
+            "title": "Another Match",
+            "type": "boolean"
+          },
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
           },
@@ -1184,6 +1189,7 @@
           "club",
           "sent_by_app",
           "created_at",
+          "another_match",
           "viewer_state",
           "void_dispute",
           "can_dispute",
@@ -1627,6 +1633,11 @@
       "ExportMatchOut": {
         "description": "A match the player played: ``MatchOut`` as match responses show it\nto the player, plus the match's own details. Never its rating format,\nwhich reveals the players' gender divisions.",
         "properties": {
+          "another_match": {
+            "description": "The player who reported this match said it is another match than one already reported for the same teams and date (separate_from). Show it to the other team before they confirm. Always false for a match an organizer or an app sent.",
+            "title": "Another Match",
+            "type": "boolean"
+          },
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
           },
@@ -1848,6 +1859,7 @@
           "club",
           "sent_by_app",
           "created_at",
+          "another_match",
           "viewer_state",
           "void_dispute",
           "can_dispute",
@@ -4079,8 +4091,13 @@
         "type": "string"
       },
       "MatchOut": {
-        "description": "A match, its teams, and its games, as the signed-in Account sees it.\n\n``my_team`` is the viewer's own team, null when the viewer's Player did\nnot play in the match. ``my_decision`` is the latest confirm, dispute,\nor withdraw this player recorded on the match, ``none`` when they\nrecorded none or did not play. A repeated decision is not recorded\nagain, so confirming again after a dispute that the Event's verified\norganizer resolved still shows ``dispute``. An organizer's confirmation is not a player\ndecision: a player who confirms as a member of the match's Event\nOrganizer still shows ``none``. For a participant, ``confirmed_by_team``\nsays whether a player on each team recorded a confirmation (a dispute is\nnot a confirmation); it is null for anyone else. A confirmation still\nshows in ``confirmed_by_team`` after the same player disputes, and\nafter they withdraw that dispute, since a recorded decision is never\nremoved: a player who confirmed, disputed, then withdrew shows\n``withdraw`` while their confirmation stays in ``confirmed_by_team``.\nIt counts player confirmations only: a match confirmed by an organizer,\na match an app sent with no Event, one a moderator released, or a\ncorrection, can be confirmed with both false, so read ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.\n``event`` is the Event the match was recorded under, null for a match\nwith none, and ``club`` the match's own Club, null for a match with\nnone. ``sent_by_app`` is the app that sent a match with no Event\n(\"Sent by [name]\"), whatever the app's approval is now. It is null for\nevery other match: one with an Event, even when an app sent it, and one\nthe players reported themselves, which is the only match whose\n``event``, ``club``, and ``sent_by_app`` are all null.\n``viewer_state`` is the match's one state from the viewer's\nside, null when the viewer's Player did not play in it.\n``void_dispute`` is the players' dispute of the organizer's void.",
+        "description": "A match, its teams, and its games, as the signed-in Account sees it.\n\n``my_team`` is the viewer's own team, null when the viewer's Player did\nnot play in the match. ``my_decision`` is the latest confirm, dispute,\nor withdraw this player recorded on the match, ``none`` when they\nrecorded none or did not play. A repeated decision is not recorded\nagain, so confirming again after a dispute that the Event's verified\norganizer resolved still shows ``dispute``. An organizer's confirmation is not a player\ndecision: a player who confirms as a member of the match's Event\nOrganizer still shows ``none``. For a participant, ``confirmed_by_team``\nsays whether a player on each team recorded a confirmation (a dispute is\nnot a confirmation); it is null for anyone else. A confirmation still\nshows in ``confirmed_by_team`` after the same player disputes, and\nafter they withdraw that dispute, since a recorded decision is never\nremoved: a player who confirmed, disputed, then withdrew shows\n``withdraw`` while their confirmation stays in ``confirmed_by_team``.\nIt counts player confirmations only: a match confirmed by an organizer,\na match an app sent with no Event, one a moderator released, or a\ncorrection, can be confirmed with both false, so read ``status`` for whether the match is confirmed. ``created_at`` is when the match was submitted.\n``event`` is the Event the match was recorded under, null for a match\nwith none, and ``club`` the match's own Club, null for a match with\nnone. ``sent_by_app`` is the app that sent a match with no Event\n(\"Sent by [name]\"), whatever the app's approval is now. It is null for\nevery other match: one with an Event, even when an app sent it, and one\nthe players reported themselves, which is the only match whose\n``event``, ``club``, and ``sent_by_app`` are all null.\n``viewer_state`` is the match's one state from the viewer's\nside, null when the viewer's Player did not play in it.\n``void_dispute`` is the players' dispute of the organizer's void.\n``another_match`` is what the reporting player said about it.",
         "properties": {
+          "another_match": {
+            "description": "The player who reported this match said it is another match than one already reported for the same teams and date (separate_from). Show it to the other team before they confirm. Always false for a match an organizer or an app sent.",
+            "title": "Another Match",
+            "type": "boolean"
+          },
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
           },
@@ -4251,6 +4268,7 @@
           "club",
           "sent_by_app",
           "created_at",
+          "another_match",
           "viewer_state",
           "void_dispute",
           "can_dispute",
@@ -4462,6 +4480,117 @@
         "title": "MatchSubmissionIn",
         "type": "object"
       },
+      "MatchSubmitIn": {
+        "description": "A player's own new match, as ``create_match`` takes it: the match,\nand which reported matches it is not (#712).",
+        "properties": {
+          "best_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BestOf"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat"
+          },
+          "game_target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GameTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/GameScoreIn"
+            },
+            "maxItems": 20,
+            "title": "Games",
+            "type": "array"
+          },
+          "played_on": {
+            "description": "The date played. A match played more than 30 days before today is refused (`too_old`), with or without an Event, and so is one in the future (`future_date`). The 30 days are counted in UTC days.",
+            "format": "date",
+            "title": "Played On",
+            "type": "string"
+          },
+          "score_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The score a game ends at whatever the margin, above the game target. Left out or null, no cap.",
+            "title": "Score Cap"
+          },
+          "scoring_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScoringType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "separate_from": {
+            "default": [],
+            "description": "The codes of the matches players already reported that this is another match than, when the same two teams played more than once on one day. Name every one with the same scores: the 409 `duplicate_match` gives the code of the one it repeats as `existing_code`. Ask the player first, and never send it on a retry. A code that is not a player's report of these teams on this date has no effect. A match an organizer or an app recorded cannot be named.",
+            "items": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Separate From",
+            "type": "array"
+          },
+          "team_a": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Team A",
+            "type": "array"
+          },
+          "team_b": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Team B",
+            "type": "array"
+          },
+          "win_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinBy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The margin a game is won by, 1 or 2. Left out, 2."
+          }
+        },
+        "required": [
+          "format",
+          "played_on",
+          "team_a",
+          "team_b",
+          "games"
+        ],
+        "title": "MatchSubmitIn",
+        "type": "object"
+      },
       "MatchType": {
         "description": "The match type a Match counts as (ADR 0024, ADR 0035).\n\nThe values are ``open_engine.MatchType``'s. ``record_match`` stores one\nper Match when it is recorded (``apps.matches.services.draft_match``):\nthe Event's kind, ``rec_verified`` for a Club with no Event, and\n``self_reported`` for neither. A direct match stores the app's label\n(``DirectMatchType``, ADR 0128). It never changes afterward, so a later\nchange of an Event's kind moves only matches recorded after it. A\ncorrection (``edit_match``) copies the type of the match it corrects.",
         "enum": [
@@ -4512,6 +4641,11 @@
       "MyMatchOut": {
         "description": "A match you played in, with the change it made to your rating.\n\n``rating_change`` is the change your rating history shows for this\nmatch, in singles or in overall doubles, with the rating's provisional\nlabel and the demonstration label. It is null when the match did not\nchange your rating.",
         "properties": {
+          "another_match": {
+            "description": "The player who reported this match said it is another match than one already reported for the same teams and date (separate_from). Show it to the other team before they confirm. Always false for a match an organizer or an app sent.",
+            "title": "Another Match",
+            "type": "boolean"
+          },
           "best_of": {
             "$ref": "#/components/schemas/BestOf"
           },
@@ -4693,6 +4827,7 @@
           "club",
           "sent_by_app",
           "created_at",
+          "another_match",
           "viewer_state",
           "void_dispute",
           "can_dispute",
@@ -11931,14 +12066,14 @@
     },
     "/api/v1/matches/": {
       "post": {
-        "description": "Submit a match you played in. It counts as your team's confirmation.\n\nThe match stays pending until a player on the other team confirms it.\nPlayers are given by OPEN Code. A missing game target means 11, a\nmissing scoring type means side-out, a missing win-by means 2, a\nmissing score cap means none, and a missing best-of is inferred from\nthe games.",
+        "description": "Submit a match you played in. It counts as your team's confirmation.\n\nThe match stays pending until a player on the other team confirms it.\nPlayers are given by OPEN Code. A missing game target means 11, a\nmissing scoring type means side-out, a missing win-by means 2, a\nmissing score cap means none, and a missing best-of is inferred from\nthe games.\n\nA match with the same two teams, date, and scores as an earlier one is\na 409 `duplicate_match`. If the teams played twice that day, send it\nagain with the earlier codes in `separate_from`. Both count once the\nother team confirms each.",
         "operationId": "create_match",
         "parameters": [],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MatchCreateIn"
+                "$ref": "#/components/schemas/MatchSubmitIn"
               }
             }
           },
