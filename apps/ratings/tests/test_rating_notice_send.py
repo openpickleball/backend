@@ -523,11 +523,13 @@ def test_the_soft_time_limit_stops_the_run_and_gives_the_send_back(
     assert RatingNotice.objects.filter(waiting_since__isnull=False).count() == 2
 
 
-# A rating change that commits while the email is being sent.
+# A rating change that arrives while the email is being sent.
 
 
 def _lock_waiters() -> int:
     with connection.cursor() as cursor:
+        # Inside a transaction Postgres keeps the first answer until this.
+        cursor.execute("SELECT pg_stat_clear_snapshot()")
         cursor.execute(
             "SELECT count(*) FROM pg_stat_activity "
             "WHERE wait_event_type = 'Lock' AND datname = current_database()"
@@ -536,55 +538,53 @@ def _lock_waiters() -> int:
 
 
 @pytest.mark.django_db(transaction=True)
-def test_a_change_that_commits_during_the_send_is_in_the_email() -> None:
+def test_a_change_that_arrives_during_the_send_waits_for_the_next_email(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The change finds its marker already set and the sender is about to
-    clear it: it must hold the notice, or nobody would hear of it."""
+    clear it: it must wait for the notice, or nobody would hear of it."""
     player = verified_player()
     make_history(player, rating=3.42, matches_played=1)
     second = make_history(player, rating=3.51, matches_played=2)
     state = make_state(player, rating=3.51, matches_played=2)
     before = RatingState(player=player, **state_values(rating=3.42, matches_played=1))
     notices.note_rating_change(second, before, state)
-    stored, go = threading.Event(), threading.Event()
     errors: list[BaseException] = []
 
-    def run(work: Callable[[], object]) -> None:
+    def change() -> None:
         try:
-            work()
+            with transaction.atomic():
+                previous = RatingState(
+                    player=player, **state_values(rating=3.51, matches_played=2)
+                )
+                third = make_history(player, rating=3.6, matches_played=3)
+                state.rating, state.matches_played = 3.6, 3
+                state.save()
+                notices.note_rating_change(third, previous, state)
         except BaseException as error:
             errors.append(error)
         finally:
             connection.close()
 
-    def change() -> None:
-        with transaction.atomic():
-            previous = RatingState(
-                player=player, **state_values(rating=3.51, matches_played=2)
-            )
-            third = make_history(player, rating=3.6, matches_played=3)
-            state.rating, state.matches_played = 3.6, 3
-            state.save()
-            notices.note_rating_change(third, previous, state)
-            stored.set()
-            assert go.wait(timeout=WAIT_SECONDS)
+    changing = threading.Thread(target=change)
 
-    changing = threading.Thread(target=run, args=(change,))
-    sending = threading.Thread(target=run, args=(notices.send_rating_notices,))
-    changing.start()
-    try:
-        assert stored.wait(timeout=WAIT_SECONDS)
-        sending.start()
+    def queue_once_the_change_waits(message: Any, **kwargs: Any) -> QueuedEmail:
+        changing.start()
         deadline = time.monotonic() + WAIT_SECONDS
         while _lock_waiters() == 0 and time.monotonic() < deadline:
             time.sleep(0.05)
         assert _lock_waiters() == 1
-    finally:
-        go.set()
-        changing.join(timeout=WAIT_SECONDS * 2)
-        if sending.ident is not None:
-            sending.join(timeout=WAIT_SECONDS * 2)
+        return queue_email(message, **kwargs)
+
+    monkeypatch.setattr(notices, "queue_email", queue_once_the_change_waits)
+    result = notices.send_rating_notices()
+    changing.join(timeout=WAIT_SECONDS * 2)
 
     assert errors == []
+    assert (result.sent, result.failed) == (1, 0)
     [message] = mail.outbox
-    assert "3.42 to 3.60" in message.body
-    assert RatingNotice.objects.get(player=player).waiting_since is None
+    assert "3.42 to 3.51" in message.body
+    notice = RatingNotice.objects.select_related("doubles_since").get(player=player)
+    assert notice.sent_on == DAY
+    assert notice.doubles_since is not None
+    assert notice.doubles_since.matches_played == 3

@@ -68,6 +68,7 @@ def test_the_task_returns_counts_only() -> None:
         "sent": 0,
         "dropped": 0,
         "deferred": 0,
+        "busy": 0,
         "failed": 0,
     }
 
