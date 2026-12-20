@@ -22,6 +22,7 @@ from apps.clubs.tests.factories import (
     ClubFactory,
     ClubOrganizerGrantFactory,
     OrganizerFactory,
+    OrganizerMemberFactory,
     verified_organizer,
 )
 from apps.events.models import Event
@@ -51,7 +52,13 @@ def club() -> Club:
 @pytest.fixture
 def organizer(club: Club) -> Organizer:
     """A verified Organizer, out of its trial, that ``club`` granted."""
-    made = verified_organizer()
+    return _organizer_of(club)
+
+
+def _organizer_of(club: Club, *, trial: bool = False) -> Organizer:
+    """A verified Organizer with one member, that ``club`` granted."""
+    made = verified_organizer(trial=trial)
+    OrganizerMemberFactory.create(organizer=made)
     ClubOrganizerGrantFactory.create(club=club, organizer=made)
     return made
 
@@ -130,8 +137,7 @@ def test_shows_events_of_every_granted_organizer_once(
     club: Club, organizer: Organizer
 ) -> None:
     """Grants from other Clubs never repeat an Event."""
-    other = verified_organizer()
-    ClubOrganizerGrantFactory.create(club=club, organizer=other)
+    other = _organizer_of(club)
     for _ in range(2):
         ClubOrganizerGrantFactory.create(organizer=organizer)
     events = [
@@ -145,8 +151,7 @@ def test_shows_events_of_every_granted_organizer_once(
 
 
 def test_shows_an_event_of_an_organizer_in_its_trial(club: Club) -> None:
-    organizer = verified_organizer(trial=True)
-    ClubOrganizerGrantFactory.create(club=club, organizer=organizer)
+    organizer = _organizer_of(club, trial=True)
     event = EventFactory.create(club=club, organizer=organizer)
 
     assert _codes(_get(club)) == [event.public_code]
@@ -154,6 +159,7 @@ def test_shows_an_event_of_an_organizer_in_its_trial(club: Club) -> None:
 
 def test_leaves_out_an_unverified_organizers_event(club: Club) -> None:
     organizer = OrganizerFactory.create()
+    OrganizerMemberFactory.create(organizer=organizer)
     ClubOrganizerGrantFactory.create(club=club, organizer=organizer)
     EventFactory.create(club=club, organizer=organizer)
 
@@ -254,8 +260,7 @@ def test_query_count_does_not_grow_with_the_page(
     EventFactory.create(club=club, organizer=organizer)
     one = queries()
     for _ in range(4):
-        other = verified_organizer()
-        ClubOrganizerGrantFactory.create(club=club, organizer=other)
+        other = _organizer_of(club)
         EventFactory.create(club=club, organizer=other)
 
     assert queries() == one
