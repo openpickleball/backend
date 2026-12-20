@@ -7,35 +7,61 @@ the change is one to tell them about: an official rating (singles or
 doubles) whose number of matches changed, or a first rating. A doubles
 category never is, since it can reveal a gender division (ADR 0024).
 
+``send_rating_notices()`` runs once a day (``apps.ratings.tasks``, ``email``
+queue) and sends each waiting player one email, with the rating before the
+first change and after the last. It reads the stored history and the
+current rating, and checks the player's setting and login address again.
+Each email reserves a send as a match notice digest does
+(``budget.reserve_digest_send``), so account emails never wait for it.
+
 Nothing is stored or sent while ``RATING_CHANGE_EMAILS_ENABLED`` is off:
 the Privacy Policy must list the email first. Nothing here computes a
 rating (hard rule 2). Log lines hold row ids, counts, and error classes
 only.
 
 Lock order: a rating change holds the Player, then takes the notice row.
+The sender takes the Account, then the notice row, and no Player or rating
+row after it. Account deletion takes the Account, the Player, then the
+notice row.
 """
 
 import logging
 from dataclasses import dataclass
+from datetime import UTC, date
+from enum import StrEnum
 from typing import Final
 
 from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
+from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
+from apps.accounts.addresses import has_verified_login_address
+from apps.accounts.deleted import is_deleted_email
+from apps.accounts.locks import hold_active_account
+from apps.emails import budget
+from apps.emails.rendering import render_email
+from apps.emails.services import queue_email
+from apps.matches.emails import settings_url
 from apps.matches.models import OFFICIAL_RATING_FORMATS, OfficialRatingFormat
 from apps.players.models import Player
+from apps.ratings.display import LEVEL_WORDS, two_decimals
 from apps.ratings.models import (
     RatingChangeKind,
     RatingHistory,
     RatingNotice,
     RatingState,
 )
+from apps.ratings.schemas import DEMONSTRATION_RATINGS, rating_out
 
 logger = logging.getLogger(__name__)
 
-# Each official rating's marker on RatingNotice.
+TEMPLATE_PREFIX: Final = "ratings/email/rating_change"
+
+# Each official rating's marker on RatingNotice, in the order the email
+# lists them.
 _MARKERS: Final = {
     OfficialRatingFormat.DOUBLES.value: "doubles_since",
     OfficialRatingFormat.SINGLES.value: "singles_since",
@@ -122,8 +148,227 @@ def _mark(history: RatingHistory) -> None:
 
 @dataclass(frozen=True)
 class RatingNoticeRun:
+    """What one run did, in counts of players only: emailed (``sent``),
+    cleared with no email (``dropped``), left for another day by the budget
+    (``deferred``), and left because of an error (``failed``)."""
+
     sent: int = 0
+    dropped: int = 0
+    deferred: int = 0
+    failed: int = 0
+
+
+class _Outcome(StrEnum):
+    SENT = "sent"
+    DROPPED = "dropped"
+    DEFERRED = "deferred"
+    SKIPPED = "skipped"
+
+
+@dataclass(frozen=True)
+class RatingLine:
+    """One rating as the email shows it: text, ready to print."""
+
+    name: str
+    change: str
+    reliability: str
+    provisional: bool
+
+
+def _today() -> date:
+    """Today's date in UTC: the day an email counts for."""
+    return timezone.now().astimezone(UTC).date()
 
 
 def send_rating_notices() -> RatingNoticeRun:
-    return RatingNoticeRun()
+    """Send each waiting player one email, within the budget's digest share.
+
+    Players go in the order they began to wait. Safe to run twice and from
+    two workers at once: each player is checked again under the notice
+    row's lock. Once the share is used up, or the budget cannot be read,
+    the run stops and the rest wait for another day. With the flag off it
+    sends nothing and forgets what waits, so old news does not go out when
+    the flag comes back on.
+    """
+    if not settings.RATING_CHANGE_EMAILS_ENABLED:
+        forgotten = RatingNotice.objects.filter(waiting_since__isnull=False).update(
+            singles_since=None, doubles_since=None, waiting_since=None
+        )
+        return RatingNoticeRun(dropped=forgotten)
+    waiting = _waiting()
+    counts = dict.fromkeys(_Outcome, 0)
+    failed = deferred = 0
+    for index, (player_id, account_id) in enumerate(waiting):
+        try:
+            outcome = _send_one(player_id, account_id)
+        except SoftTimeLimitExceeded:
+            raise
+        except budget.BudgetUnavailable:
+            # The budget logged the cache error. This is not a deferral for
+            # the budget, so the once-a-day note stays unused.
+            deferred = len(waiting) - index
+            break
+        # The broad catch is safe: the player's transaction rolled back, so
+        # the notice waits for the next run. Only the class is logged, since
+        # an error's text can quote an address.
+        except Exception as exc:
+            logger.warning(
+                "Could not send the rating notice for player %s (%s).",
+                player_id,
+                type(exc).__name__,
+            )
+            failed += 1
+            continue
+        if outcome == _Outcome.DEFERRED:
+            deferred = len(waiting) - index
+            budget.note_deferred(deferred, kind="rating_changes")
+            break
+        counts[outcome] += 1
+    return RatingNoticeRun(
+        sent=counts[_Outcome.SENT],
+        dropped=counts[_Outcome.DROPPED],
+        deferred=deferred,
+        failed=failed,
+    )
+
+
+def _waiting() -> list[tuple[int, int]]:
+    """The player and Account row ids to go through, oldest wait first."""
+    return list(
+        RatingNotice.objects.filter(waiting_since__isnull=False)
+        .filter(Q(sent_on__isnull=True) | Q(sent_on__lt=_today()))
+        .order_by("waiting_since", "pk")
+        .values_list("player_id", "player__account_id")
+    )
+
+
+def _send_one(player_id: int, account_id: int) -> _Outcome:
+    """Send one player's email, or clear or leave the notice.
+
+    Takes the Account, then the notice row, and no Player or rating row
+    lock after it: a rating change holds the Player while it waits for the
+    notice. The send is reserved last and given back when the transaction
+    does not commit.
+    """
+    committed = False
+    reserved: date | None = None
+    try:
+        with transaction.atomic():
+            active = hold_active_account(account_id)
+            notice = (
+                RatingNotice.objects.select_for_update()
+                .filter(player_id=player_id)
+                .first()
+            )
+            today = _today()
+            if (
+                notice is None
+                or notice.waiting_since is None
+                or (notice.sent_on is not None and notice.sent_on >= today)
+            ):
+                # Another run was here first, or the Account was deleted.
+                return _Outcome.SKIPPED
+            message = _message(notice) if active else None
+            if message is None:
+                _clear(notice)
+                return _Outcome.DROPPED
+            reserved = budget.reserve_digest_send()
+            if reserved is None:
+                return _Outcome.DEFERRED
+            queue_email(message, template=TEMPLATE_PREFIX, counted=False)
+            notice.sent_on = today
+            _clear(notice)
+            committed = True
+        return _Outcome.SENT
+    finally:
+        if reserved is not None and not committed:
+            budget.release_digest_send(reserved)
+
+
+def _clear(notice: RatingNotice) -> None:
+    notice.singles_since = None
+    notice.doubles_since = None
+    notice.waiting_since = None
+    notice.save(
+        update_fields=["singles_since", "doubles_since", "waiting_since", "sent_on"]
+    )
+
+
+def _message(notice: RatingNotice) -> EmailMultiAlternatives | None:
+    """The player's email, or None when they should get none now: they
+    turned it off, their login address is a deletion's placeholder or not
+    verified, or no change shows at two decimals."""
+    player = (
+        Player.objects.select_related("account")
+        .only("public_code", "rating_change_emails", "account__email")
+        .get(pk=notice.player_id)
+    )
+    account = player.account
+    if (
+        not player.rating_change_emails
+        or is_deleted_email(account.email)
+        or not has_verified_login_address(account)
+    ):
+        return None
+    lines = _lines(notice)
+    if not lines:
+        return None
+    return render_email(
+        TEMPLATE_PREFIX,
+        account.email,
+        {
+            "lines": lines,
+            "demonstration": DEMONSTRATION_RATINGS,
+            "url": f"{settings.FRONTEND_URL}/players/{player.public_code}",
+            "settings_url": settings_url(),
+        },
+    )
+
+
+def _lines(notice: RatingNotice) -> list[RatingLine]:
+    """Each waiting rating whose change shows, doubles first as on the card."""
+    states = {
+        state.rating_format: state
+        for state in RatingState.objects.filter(
+            player_id=notice.player_id, rating_format__in=_MARKERS
+        )
+    }
+    lines = []
+    for rating_format, marker in _MARKERS.items():
+        since: int | None = getattr(notice, f"{marker}_id")
+        state = states.get(rating_format)
+        if since is None or state is None:
+            continue
+        change = _change(notice.player_id, rating_format, since, state)
+        if change is None:
+            continue
+        shown = rating_out(state, own=True)
+        lines.append(
+            RatingLine(
+                name=str(OfficialRatingFormat(rating_format).label),
+                change=change,
+                reliability=LEVEL_WORDS[shown.reliability_level],
+                # As on the rating card.
+                provisional=shown.provisional or not shown.established,
+            )
+        )
+    return lines
+
+
+def _change(
+    player_id: int, rating_format: str, since: int, state: RatingState
+) -> str | None:
+    """The rating before history row ``since`` and the rating now, as text;
+    None when the two look the same."""
+    before = (
+        RatingHistory.objects.filter(
+            player_id=player_id, rating_format=rating_format, pk__lt=since
+        )
+        .order_by("-pk")
+        .first()
+    )
+    now = two_decimals(state.rating)
+    if before is None or before.kind == RatingChangeKind.REMOVED:
+        return f"First rating: {now}"
+    was = two_decimals(before.rating)
+    return None if was == now else f"{was} to {now}"

@@ -5,15 +5,17 @@ Q13 in #1). OPEN counts every email it queues in one cache key per UTC
 day, with ``cache.incr`` (an atomic INCR on Valkey, so every worker and
 web process shares the count). ``queue_email`` counts each email once its
 transaction commits (``count_send``), and never waits: account,
-security, and every other email that is not a match notice digest always
-goes out.
+security, and every other email that is not a match notice digest or a
+rating change email always goes out.
 
 Match notices wait in a per-Account digest (``apps.matches.digest``).
 Before it sends a digest, the digest task reserves a send
 (``reserve_digest_send``), which it gets only while the day's count stays
 at or below ``EMAIL_DAILY_BUDGET`` less ``EMAIL_DIGEST_RESERVE``. Once the
 count reaches that, digests wait for the next UTC day, and the reserve is
-left for the emails that never wait.
+left for the emails that never wait. The daily rating change email
+(``apps.ratings.notices``, #58, ADR 0145) reserves its sends the same way,
+late in the UTC day, so it uses what the digests left.
 
 A warning is logged once a day when the count first reaches
 ``EMAIL_BUDGET_WARNING_PERCENT`` of the budget, and once when it reaches
@@ -28,6 +30,7 @@ digest task logs that apart from a budget deferral.
 import logging
 import math
 from datetime import UTC, date
+from typing import Final, Literal
 
 from django.conf import settings
 from django.core.cache import cache
@@ -43,6 +46,12 @@ COUNTER_TTL_SECONDS = 2 * 24 * 60 * 60
 # ValueError Django raises when incr finds the key gone (it expired
 # between the add and the incr).
 _CACHE_ERRORS = (RedisError, OSError, ValueError)
+
+# What can wait for another day: the once-a-day flag and the name in the log.
+_DEFERRED: Final = {
+    "digests": ("deferred", "Email digests"),
+    "rating_changes": ("deferred-rating-changes", "Rating change emails"),
+}
 
 
 def _today() -> date:
@@ -144,18 +153,22 @@ def used_today() -> int | None:
     return None if value is None else int(value)
 
 
-def note_deferred(waiting_accounts: int) -> None:
-    """Log, once a UTC day, that digests wait for the next day. Counts
-    only. Never raises."""
+def note_deferred(
+    waiting_accounts: int, *, kind: Literal["digests", "rating_changes"] = "digests"
+) -> None:
+    """Log, once a UTC day for each ``kind``, that these emails wait for
+    another day. Counts only. Never raises."""
+    flag, label = _DEFERRED[kind]
     day = _today()
     try:
-        if not cache.add(_flag_key("deferred", day), 1, COUNTER_TTL_SECONDS):
+        if not cache.add(_flag_key(flag, day), 1, COUNTER_TTL_SECONDS):
             return
     except _CACHE_ERRORS as exc:
         logger.warning("Could not note deferred digests (%s).", type(exc).__name__)
         return
     logger.warning(
-        "Email digests deferred: %s accounts waiting, %s of %s daily sends used.",
+        "%s deferred: %s accounts waiting, %s of %s daily sends used.",
+        label,
         waiting_accounts,
         used_today(),
         settings.EMAIL_DAILY_BUDGET,

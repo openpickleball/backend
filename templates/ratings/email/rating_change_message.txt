@@ -1,0 +1,12 @@
+{% extends "emails/base_message.txt" %}
+{% block content %}Your OPEN rating{{ lines|pluralize }} changed.
+{% for line in lines %}
+{{ line.name }}
+{{ line.change }}
+Reliability: {{ line.reliability }}{% if line.provisional %}
+Provisional: this rating can still change when OPEN recalculates ratings and as you play more matches.{% endif %}
+{% endfor %}{% if demonstration %}
+{% if lines|length == 1 %}This is a demonstration rating, not an official OPEN rating.{% else %}These are demonstration ratings, not official OPEN ratings.{% endif %}
+{% endif %}
+See your ratings: {{ url }}{% endblock content %}
+{% block reason %}You received this email because your OPEN rating{{ lines|pluralize }} changed. You can turn off rating change emails in your settings: {{ settings_url }}{% endblock reason %}
