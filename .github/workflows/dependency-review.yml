@@ -2,8 +2,11 @@ name: Dependency review
 
 # Checks the license of each dependency a pull request adds or updates
 # (#492), against the licenses whose code may be part of a work under
-# AGPL-3.0-or-later. A dependency whose license GitHub does not know is
-# listed in the run's summary and does not fail the check, so read it.
+# AGPL-3.0-or-later. It covers the Python packages and actions in GitHub's
+# dependency graph, not base images, pre-commit hooks, or downloaded
+# binaries. A dependency with no license in the graph is listed in the
+# run's summary and does not fail the check, so read it. One whose license
+# is not a valid SPDX expression fails.
 # No paths filter: a required check that is skipped blocks the pull request.
 on:
   pull_request:
@@ -26,6 +29,9 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           license-check: true
+          # The default is runtime only, which skips the license check for
+          # dev packages and for those whose scope GitHub does not know.
+          fail-on-scopes: runtime, development, unknown
           # The audit job owns known vulnerabilities, with reviewed
           # exceptions that expire (.github/pip-audit-exceptions.toml).
           vulnerability-check: false

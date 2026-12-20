@@ -139,6 +139,13 @@ def test_dependency_review_checks_licenses_and_leaves_advisories_to_pip_audit() 
     assert "warn-only" not in inputs
 
 
+def test_dependency_review_covers_every_scope() -> None:
+    # The default, runtime, would skip dev packages and unknown scopes
+    # before the license check.
+    scopes = _dependency_review_inputs()["fail-on-scopes"].split(",")
+    assert {scope.strip() for scope in scopes} == {"runtime", "development", "unknown"}
+
+
 def test_dependency_review_allows_only_licenses_agpl_3_can_include() -> None:
     allowed = [
         name.strip()
