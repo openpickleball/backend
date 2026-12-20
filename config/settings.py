@@ -1822,6 +1822,13 @@ API_CLUB_INVITE_THROTTLE_PER_DAY = _rate("API_CLUB_INVITE_THROTTLE_PER_DAY", 20)
 API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR = _rate(
     "API_ORGANIZER_VERIFICATION_CHECK_THROTTLE_PER_HOUR", 5
 )
+# New verification requests per Organizer per day (#687), counted after the
+# admin check and the 409s, apart from the Account throttle:
+# an admin can withdraw a request and send another, and each one reaches
+# moderators.
+API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY = _rate(
+    "API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY", 5
+)
 # Webhook URL checks per Partner Application per minute and per day (#84):
 # a create or a URL change that is about to resolve a name, counted after
 # the ownership check and apart from the partner throttle, since a slow

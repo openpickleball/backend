@@ -69,7 +69,7 @@ A Club admin's invite of an email address to become an admin of the Club (ADR 00
 _Avoid_: invitation code, join request.
 
 **Verification Request**:
-An admin member's request that OPEN Moderators verify an Organizer (ADR 0054), on a structured form: a website, public event listings, expected volume, how it will submit, the Clubs it runs events for, a note, and attestations (ADR 0064, #372). It changes nothing by itself: a moderator verifies the Organizer on the Evidence Level the request meets, which closes the request, or closes it without verifying. It also closes when a Moderator Question about it goes unanswered for a set number of days (#394). An Organizer has at most one open request, and a verify needs one. Backend: `clubs.OrganizerVerificationRequest`.
+An admin member's request that OPEN Moderators verify an Organizer (ADR 0054), on a structured form: a website, public event listings, expected volume, how it will submit, the Clubs it runs events for, a note, and attestations (ADR 0064, #372). It changes nothing by itself: a moderator verifies the Organizer on the Evidence Level the request meets, which closes the request, or closes it without verifying. It also closes when a Moderator Question about it goes unanswered for a set number of days (#394), or when an admin member withdraws it (#687). An Organizer has at most one open request, and a verify needs one. Backend: `clubs.OrganizerVerificationRequest`.
 _Avoid_: application, verification ticket.
 
 **Moderator Question**:

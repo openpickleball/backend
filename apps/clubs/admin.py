@@ -9,7 +9,10 @@ reason (``ReasonActionForm``), which goes into the Audit Event. So does
 an optional "trial days" input for a longer trial (#371, ADR 0064) and
 a required evidence level (#372): the Organizer's open Verification
 Request must meet it, and an Organizer whose request does not is warned
-by OPEN Code while the rest of the selection goes through. The list
+by OPEN Code while the rest of the selection goes through. It takes an
+optional request number too (#687): the row id of the request the
+moderator read, shown on that request's page. It must be the open
+request's, and it is needed once the Organizer withdrew one. The list
 shows whether each Organizer is in its trial, and its page the trial
 fields and progress (counts and a date only) and the accepted level.
 
@@ -35,7 +38,9 @@ statement, the automated check fields (#373), and a read-only moderator
 checklist from ``evidence_level_met``, the rule ``verify_organizer``
 uses, with the automated checks' results (#373): each event listing's
 result by position, whether the submitting admin's verified address is
-on the website host, and repeat applicants by OPEN Code. These are
+on the website host, repeat applicants by OPEN Code, and how many
+earlier requests the Organizer withdrew (#687; after one, an open
+request's page also says the verify action needs its number). These are
 information only and change no evidence level, and the repeat applicants
 leave out every Organizer the viewer is a member of. Outside the admin,
 the Organizer's admin members with MFA read the open request's creation
@@ -123,6 +128,7 @@ from apps.clubs.verification_requests import (
     evidence_level_met,
     granted_club_codes,
     shared_admin_codes,
+    withdrawn_before,
 )
 from apps.players.models import Player
 
@@ -131,16 +137,23 @@ TRIAL_DAYS_PROBLEM = (
     "Give trial days as a whole number of at least the shortest trial for "
     "the evidence level, or leave it empty."
 )
+REQUEST_NUMBER_PROBLEM = (
+    "Give the request number as a whole number, as the request's page shows "
+    "it, or leave it empty."
+)
+# The digits of the largest row id.
+_REQUEST_NUMBER_DIGITS = 19
 EVIDENCE_LEVEL_PROBLEM = "Choose the evidence level you accept: strong or basic."
 _TRIAL_DAYS_DIGITS = 5
 
 
 class OrganizerActionForm(ReasonActionForm):
-    """The reason, plus the evidence level (#372) and the optional longer
-    trial (#371) for a verify.
+    """The reason, plus the evidence level (#372), the optional longer
+    trial (#371), and the number of the request the moderator read (#687)
+    for a verify.
 
     Not required or checked here (an invalid action form makes Django say
-    only "No action selected."): the verify action checks both.
+    only "No action selected."): the verify action checks them.
     """
 
     # A select, but a plain text field, so a posted value outside the
@@ -154,6 +167,14 @@ class OrganizerActionForm(ReasonActionForm):
     trial_days = forms.CharField(
         required=False,
         label="Trial days:",
+        widget=forms.TextInput(attrs={"size": 6}),
+    )
+
+    # Never filled in for the moderator: they copy it from the page of the
+    # request they read (#687).
+    request_number = forms.CharField(
+        required=False,
+        label="Request number:",
         widget=forms.TextInput(attrs={"size": 6}),
     )
 
@@ -181,6 +202,23 @@ def _trial_days(request: HttpRequest, evidence_level: str) -> tuple[int | None, 
     if not minimum_trial_days(evidence_level) <= days <= MAX_TRIAL_DAYS:
         return None, False
     return days, True
+
+
+def _request_number(request: HttpRequest) -> tuple[int | None, bool]:
+    """The posted request number and whether it is usable (#687). Empty
+    gives (None, True). Anything but ASCII digits, or more digits than a row
+    id can have, gives (None, False)."""
+    raw = request.POST.get("request_number", "")
+    value = raw.strip() if isinstance(raw, str) else ""
+    if not value:
+        return None, True
+    if (
+        not value.isascii()
+        or not value.isdigit()
+        or len(value) > _REQUEST_NUMBER_DIGITS
+    ):
+        return None, False
+    return int(value), True
 
 
 BLANK_CLOSE_REASON = "Give a reason to close reports."
@@ -488,7 +526,8 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
         self, request: HttpRequest, queryset: QuerySet[Organizer]
     ) -> None:
         """Verify the selection on the chosen evidence level (#372), with
-        the optional longer trial (#371)."""
+        the optional longer trial (#371), on the request whose number the
+        moderator gave (#687; needed only after a withdrawal)."""
         evidence_level = _evidence_level(request)
         if evidence_level is None:
             self.message_user(request, EVIDENCE_LEVEL_PROBLEM, level=messages.WARNING)
@@ -497,6 +536,10 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
         if not acceptable:
             self.message_user(request, TRIAL_DAYS_PROBLEM, level=messages.WARNING)
             return
+        reviewed_request, usable = _request_number(request)
+        if not usable:
+            self.message_user(request, REQUEST_NUMBER_PROBLEM, level=messages.WARNING)
+            return
         self._apply(
             request,
             queryset,
@@ -504,6 +547,7 @@ class OrganizerAdmin(AccessAuditAdminMixin, admin.ModelAdmin[Organizer]):
                 verify_organizer,
                 evidence_level=evidence_level,
                 trial_days=trial_days,
+                reviewed_request=reviewed_request,
             ),
             "verified",
         )
@@ -691,6 +735,22 @@ def _repeat_applicants(request: OrganizerVerificationRequest) -> SafeString:
                 for applicant in applicants
             ),
         ),
+    )
+
+
+def _withdrawals(request: OrganizerVerificationRequest) -> SafeString:
+    """How many earlier requests the Organizer withdrew (#687). A withdrawal
+    is no refusal, but after one the verify action needs the number of the
+    request the moderator read, so an open request says so."""
+    count = withdrawn_before(request)
+    line = format_html("<li>Earlier requests this organizer withdrew: {}</li>", count)
+    if not count or not request.is_open:
+        return line
+    return format_html(
+        "{}<li>To verify, select only this organizer and give this request "
+        "number: {}</li>",
+        line,
+        request.pk,
     )
 
 
@@ -924,6 +984,7 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
             None,
             {
                 "fields": (
+                    "request_number",
                     "organizer_code",
                     "website_display",
                     "event_links_display",
@@ -997,6 +1058,11 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
         """
         return request.user.has_perm(VERIFY_PERMISSION)
 
+    @admin.display(description="Request number")
+    def request_number(self, request: OrganizerVerificationRequest) -> int:
+        """The row id, which the Organizer verify action takes (#687)."""
+        return request.pk
+
     @admin.display(description="Organizer", ordering="organizer__public_code")
     def organizer_code(self, request: OrganizerVerificationRequest) -> str:
         return request.organizer.public_code
@@ -1066,7 +1132,7 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
             "<li>Domain check: {}{}</li>"
             "<li>Listing check: {}{}</li>{}"
             "<li>Submitting admin's verified address is on the website host: {}</li>"
-            "{}{}{}</ul>",
+            "{}{}{}{}</ul>",
             len(links),
             clubs or format_html("<li>{}</li>", "None"),
             "all given" if attested else "missing",
@@ -1079,6 +1145,7 @@ class OrganizerVerificationRequestAdmin(admin.ModelAdmin[OrganizerVerificationRe
             # domain check, and never the address itself.
             address_on_website(request),
             _repeat_applicants(request),
+            _withdrawals(request),
             _questions(request),
             status,
         )

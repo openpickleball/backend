@@ -32,11 +32,11 @@ through ``apps.clubs.self_service``:
   ``mfa_required`` before any database lookup, the same for every
   well-formed code (ADR 0043); a malformed code is already a 404 when
   ``PublicCodePath`` reads the path. Then the invite, a member's role
-  and removal, and the verification request (made or updated) need a recent two-factor
-  step (``require_step_up``, #232, ADR 0057): an older one gets 403
-  ``reauthentication_required``, still before any lookup. A non-member, a match manager, and
-  an unknown or malformed code (or member Player code) all get the same
-  404.
+  and removal, and the verification request (made, updated, or withdrawn)
+  need a recent two-factor step (``require_step_up``, #232, ADR 0057):
+  an older one gets 403 ``reauthentication_required``, still before any
+  lookup. A non-member, a match manager, and an unknown or malformed code
+  (or member Player code) all get the same 404.
 - ``POST /organizer/invites/accept`` (``accept_organizer_invite``): the
   invited Account joins; every refusal is one 404.
 
@@ -70,6 +70,15 @@ unknown Club's 422, then the admin check (one 404), then
 ``OrganizerVerificationCheckThrottle`` (shared with the checks
 operation), and 409 when no question is open. A new website or new event
 links reset the check states, and the checks run again after commit.
+
+``DELETE /organizer/organizers/{code}/verification-request``
+(``withdraw_organizer_verification_request``, #687) closes the open
+request for any admin member, by the same order (MFA, the step-up, then
+the lookup), and 404 when none is open. Since a new request can follow at
+once, ``request_organizer_verification`` counts
+``OrganizerVerificationRequestThrottle``, per Organizer per day, itself,
+after the unknown Club's 422, the admin check, and the 409s, so a request
+refused there spends nothing.
 
 The public listing on openpb.org (#539, ADR 0124):
 ``PUT /organizer/organizers/{code}/listing`` (``set_organizer_listing``)
@@ -654,6 +663,7 @@ def remove_organizer_member(
         403: ErrorResponse,
         404: ErrorResponse,
         409: ErrorResponse,
+        429: ErrorResponse,
     },
     operation_id="request_organizer_verification",
     openapi_extra=conflict_responses(
@@ -675,7 +685,8 @@ def request_organizer_verification(
     on ``clubs``. A moderator decides; nothing is verified automatically.
     To be verified, the Organizer needs a grant from at least one Club it
     names. 409 when the Organizer is already verified or already has an
-    open request.
+    open request. Limited per Organizer to a few requests a day, shared by
+    its admins; past that the answer is 429 with a Retry-After header.
 
     A two-factor step older than a few minutes gets 403
     `reauthentication_required`: confirm your two-factor method again
@@ -688,6 +699,19 @@ def request_organizer_verification(
     if Club.objects.filter(public_code__in=payload.clubs).count() != len(payload.clubs):
         _unknown_club()
     organizer_id = _organizer_id(code)
+    try:
+        self_service.check_can_request(organizer_id, actor=account)
+    except self_service.NotFound:
+        raise Http404 from None
+    except self_service.Conflict as error:
+        raise Conflict(error.code, str(error)) from None
+    # Counted only now, so a request refused above spends nothing. One that
+    # loses a race after this (a request sent at the same moment, a Club
+    # deleted since) has counted.
+    throttle = OrganizerVerificationRequestThrottle(organizer_id)
+    if not throttle.allow_request(request):
+        wait = throttle.wait()
+        raise Throttled(wait=None if wait is None else math.ceil(wait))
     form = self_service.VerificationRequestForm(
         website=payload.website or "",
         event_links=tuple(payload.event_links),
@@ -724,6 +748,35 @@ def request_organizer_verification(
         201,
         OrganizerVerificationRequestOut(organizer=code, created_at=made.created_at),
     )
+
+
+class OrganizerVerificationRequestThrottle(FixedWindowThrottle):
+    """New verification requests per Organizer per day (#687), from
+    ``API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY``.
+
+    Not an operation throttle, for the same reasons as
+    ``OrganizerVerificationCheckThrottle``:
+    ``request_organizer_verification`` keeps the router's Account throttle
+    and counts this one itself, after ``check_can_request``. An admin can
+    withdraw a request and send another, so this bounds how often
+    moderators get a new one.
+    """
+
+    def __init__(self, organizer_id: int) -> None:
+        super().__init__("organizer_verification_request")
+        self._organizer_id = organizer_id
+
+    def bucket(self, request: HttpRequest) -> str | None:
+        return str(self._organizer_id)
+
+    def limits(self) -> Windows:
+        return (
+            (
+                "day",
+                settings.API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY,
+                DAY,
+            ),
+        )
 
 
 class OrganizerVerificationCheckThrottle(FixedWindowThrottle):
@@ -990,6 +1043,39 @@ def update_organizer_verification_request(
     except self_service.Conflict as error:
         raise Conflict(error.code, str(error)) from None
     return _checks_out(code, updated)
+
+
+@organizer_router.delete(
+    "/organizers/{code}/verification-request",
+    response={204: None, 403: ErrorResponse, 404: ErrorResponse},
+    operation_id="withdraw_organizer_verification_request",
+)
+def withdraw_organizer_verification_request(
+    request: HttpRequest, code: OrganizerCode
+) -> Status[None]:
+    """Withdraw the open verification request. For any admin member with
+    MFA, not only the one who sent it.
+
+    The request is closed and kept; moderators no longer act on it, and a
+    question they asked needs no answer. Nothing about the Organizer's
+    verification changes. A new request can then be sent with
+    `request_organizer_verification`, within its daily limit; it has a new
+    `expected_value` to publish for the domain check. 404 when no request
+    is open.
+
+    A two-factor step older than a few minutes gets 403
+    `reauthentication_required`: confirm your two-factor method again
+    (`auth/2fa/reauthenticate` with a code, or
+    `auth/webauthn/reauthenticate` with a passkey), then retry.
+    """
+    account = _mfa_admin(request)
+    require_step_up(request)
+    organizer_id = _organizer_id(code)
+    try:
+        self_service.withdraw_verification_request(organizer_id, actor=account)
+    except self_service.NotFound:
+        raise Http404 from None
+    return Status(204, None)
 
 
 def _unknown_club() -> NoReturn:

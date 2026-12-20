@@ -3,7 +3,7 @@
 An admin member asks moderators to verify an Organizer through
 ``apps.clubs.self_service.request_verification``. A request changes
 nothing about verification: only ``verify_organizer`` verifies. A request
-is closed in one of four ways, each with one
+is closed in one of five ways, each with one
 ``organizer_verification_request.close`` Audit Event in the same
 transaction:
 
@@ -14,6 +14,9 @@ transaction:
   ``clubs.verify_organizer``, not a member of the Organizer), with a
   required reason, and rule ``moderator``. It locks only the request
   row, never the Organizer, like ``close_report``.
+- ``apps.clubs.self_service.withdraw_verification_request`` (#687), by an
+  admin member of the Organizer: a fixed reason and rule ``withdrawn``,
+  under its Organizer lock, through ``close_locked_request``.
 - Once, by migration ``0012_close_statement_only_requests`` (#372):
   every open request on the old statement-only form, with no actor and
   rule ``form_changed``.
@@ -21,6 +24,11 @@ transaction:
   daily task, when the request's moderator question went unanswered for
   ``ORGANIZER_VERIFICATION_REQUEST_DAYS``: no actor, rule ``unanswered``,
   through ``close_locked_request``.
+
+``withdrawn_before()`` counts an Organizer's earlier withdrawals for the
+moderator checklist and ``verify_organizer``, which after one needs the
+number of the request the moderator read (#687). It changes no evidence
+level.
 
 ``evidence_level_met()`` says which evidence level a request meets now
 (#372, ADR 0064). ``verify_organizer`` and the request admin's moderator
@@ -37,12 +45,13 @@ import unicodedata
 from typing import TYPE_CHECKING, Final
 from urllib.parse import urlsplit
 
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.db import transaction
 from django.utils import timezone
 
-from apps.audit.models import AuditAction
+from apps.audit.models import AuditAction, AuditEvent
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import (
     CheckState,
@@ -63,6 +72,8 @@ RULE_VERIFIED = "verified"
 RULE_MODERATOR = "moderator"
 # A moderator's question went unanswered (#394).
 RULE_UNANSWERED = "unanswered"
+# An admin member of the Organizer withdrew it (#687).
+RULE_WITHDRAWN = "withdrawn"
 
 # Fixed texts, never a submitted value.
 _NOT_ALLOWED = "Only a moderator who is not a member of the organizer may close it."
@@ -279,6 +290,26 @@ def evidence_level_met(request: OrganizerVerificationRequest) -> EvidenceLevel |
     return None
 
 
+def withdrawn_before(request: OrganizerVerificationRequest) -> int:
+    """How many earlier requests of ``request``'s Organizer an admin member
+    withdrew (#687), from their close events. Above 0,
+    ``verify_organizer`` needs the number of the request the moderator
+    read. It changes no evidence level."""
+    earlier = OrganizerVerificationRequest.objects.filter(
+        organizer_id=request.organizer_id,
+        pk__lt=request.pk,
+        closed_at__isnull=False,
+    ).values_list("pk", flat=True)
+    return AuditEvent.objects.filter(
+        action=AuditAction.ORGANIZER_VERIFICATION_REQUEST_CLOSE,
+        target_content_type=ContentType.objects.get_for_model(
+            OrganizerVerificationRequest
+        ),
+        target_object_id__in=[str(pk) for pk in earlier],
+        after__rule=RULE_WITHDRAWN,
+    ).count()
+
+
 def blank_free_text(organizer_id: int) -> None:
     """Clear the free text of every request on the Organizer (Account
     deletion, under its Organizer lock): the old statement, the website,
@@ -306,7 +337,8 @@ def close_locked_request(
 ) -> None:
     """Close ``locked``, an open request the caller holds ``FOR UPDATE``,
     with one ``organizer_verification_request.close`` Audit Event naming
-    ``rule``. For ``apps.clubs.verification_questions`` (#394)."""
+    ``rule``. For ``apps.clubs.verification_questions`` (#394) and
+    ``apps.clubs.self_service`` (#687)."""
     _close(locked, actor=actor, reason=reason, rule=rule)
 
 

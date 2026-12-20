@@ -1,6 +1,6 @@
 """Step-up for Organizer and Club admin changes and results uploads (#232).
 
-The ten operations need a second factor step within
+The eleven operations need a second factor step within
 ``ORGANIZER_STEP_UP_SECONDS`` in the session behind the request. A
 session whose latest step is older gets 403 ``reauthentication_required``
 with fixed text, before any lookup of the path's records, so an unknown
@@ -234,6 +234,14 @@ CASES = [
         200,
     ),
     Case(
+        "withdraw_organizer_verification_request",
+        "delete",
+        lambda s: f"{ORG}/{s['organizer'].public_code}/verification-request",
+        lambda s: f"{ORG}/{_unknown(CodeType.ORGANIZER)}/verification-request",
+        lambda s: None,
+        204,
+    ),
+    Case(
         "invite_club_admin",
         "post",
         lambda s: f"/clubs/{s['club'].public_code}/invites",
@@ -289,6 +297,7 @@ SETUPS: dict[str, Callable[[], dict[str, Any]]] = {
     "remove_organizer_member": _organizer_setup,
     "request_organizer_verification": _organizer_setup,
     "update_organizer_verification_request": _question_setup,
+    "withdraw_organizer_verification_request": _question_setup,
     "invite_club_admin": _club_setup,
     "remove_club_admin": _club_setup,
     "grant_club_organizer": _club_setup,

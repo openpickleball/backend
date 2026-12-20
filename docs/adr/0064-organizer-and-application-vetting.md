@@ -8,6 +8,7 @@
 - Amended: 2026-11-30, by the owner's decisions on #29 (see Partner Application approval)
 - Amended: 2026-12-01, by the owner's decisions on #430 (see Partner Application approval)
 - Amended: 2026-12-18, by the owner's decision on #674 (the form asks for two attestations, no longer for one about players under 13; see Organizer verification)
+- Amended: 2026-12-19, by issue #687 (an Organizer admin can withdraw an open request, and a verify after that names the request the moderator read; see Withdrawing a request)
 - Amended by: [ADR 0068](0068-client-credentials-scopes-and-token-lifetime.md), amendment for issue #678 (a third Scope Set, `results_only`, and how an application moves between two sets that do not hold each other)
 - Amended by: [ADR 0114](0114-where-the-partner-sandbox-runs.md) (#74: the sandbox check gate is deferred until the sandbox is hosted; until then a local check's report is advisory)
 - Amended by: [ADR 0102](0102-stable-409-codes-and-the-verification-request-form.md) (#470: the Organizer's admin members with MFA read the open request's form, whether it names a website, and the website host)
@@ -73,6 +74,19 @@ The maintainer's decisions on #394, and the details the implementation set:
 - This amends [ADR 0049](0049-flag-unusual-submissions.md): the signal flag count also opens a Re-review. It also adds the update operation to the step-up list of [ADR 0057](0057-organizer-and-club-admin-security.md).
 - Known limit: the data export shows each request the Account submitted, as it stands now. Edits another admin made to answer a question appear there, and that admin's own export does not list the request.
 - The count leaves out `first_matches` flags (the maintainer's decision). The decision counts unusual submission flags, and a `first_matches` flag marks each of a new Organizer's first matches since verification, which the trial already holds. It is a trial marker, not an unusual submission. Counting it would open a Re-review for every new Organizer after its third match.
+
+### Withdrawing a request (#687)
+
+Before this, an admin who sent a request by mistake, or with a mistake in it, had to wait for a moderator to close it.
+
+- Any admin member with MFA can withdraw the open request, not only the one who sent it, with the same step-up as sending one (ADR 0057). It works with or without an open question. A question left open needs no answer and sends no email.
+- The request is closed, never deleted. Its close event names the admin, the rule `withdrawn`, and a fixed reason. Nothing about verification changes, and the Organizer can send a new request, which gets a new token.
+- A request still never closes on its own unless its question goes unanswered. A withdrawal is an admin's own act.
+- New requests are limited per Organizer per day (`API_ORGANIZER_VERIFICATION_REQUEST_THROTTLE_PER_DAY`, default 5), because withdrawing and sending again would otherwise give moderators new requests without end. A request refused before the count spends nothing: for the form, the actor, the step-up, a verified Organizer, or a request already open. One that passes those checks and then loses a race does count: of two sent at the same moment both can count and one gets the 409, and so does one whose named Club is deleted in between. Accepted: the race is rare and costs the Organizer one request of that day.
+- The moderator checklist shows how many earlier requests the Organizer withdrew, so withdrawing to avoid a question is visible. It changes no evidence level. A withdrawal is not a refusal, so it does not make the Organizer a repeat applicant.
+- A verify names the request the moderator read. Without this, an admin could withdraw the request a moderator had just read and send another with other links and Clubs, and the verify would land on evidence nobody read (hard rule 8). So `verify_organizer` takes `reviewed_request`, the request's row id, which the request's admin page shows as its request number and the verify action takes as an optional input. Under the Organizer lock, a number that is not the open request's is refused, and so is no number when the Organizer withdrew an earlier request. Nothing is filled in for the moderator, since a number the page supplied would prove nothing about what they read. An Organizer that never withdrew a request needs no number, so the usual verify has no extra step.
+- Known limits, from before this change. An admin can answer a Moderator Question by updating the same request, and can rename the Organizer while it is unverified. A moderator is not told of either when it happens between reading and verifying, and the request number does not change. And when no request was withdrawn, but the one a moderator read closed another way (another moderator closed it, or its question went unanswered) and an admin sent a new one, a verify with no number lands on the new request. A moderator can always give the number to rule that out.
+- The Organizer's other admins get no email about a withdrawal. They see that no request is open.
 
 ### A trial for every new Organizer (#371)
 

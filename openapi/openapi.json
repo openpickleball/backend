@@ -20066,6 +20066,107 @@
       }
     },
     "/api/v1/organizer/organizers/{code}/verification-request": {
+      "delete": {
+        "description": "Withdraw the open verification request. For any admin member with\nMFA, not only the one who sent it.\n\nThe request is closed and kept; moderators no longer act on it, and a\nquestion they asked needs no answer. Nothing about the Organizer's\nverification changes. A new request can then be sent with\n`request_organizer_verification`, within its daily limit; it has a new\n`expected_value` to publish for the domain check. 404 when no request\nis open.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "operationId": "withdraw_organizer_verification_request",
+        "parameters": [
+          {
+            "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+            "examples": {
+              "example0": {
+                "value": "G-7K3M-QX9Q"
+              }
+            },
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "An OPEN Code for a organizer. Any case, with or without hyphens and the prefix.",
+              "examples": [
+                "G-7K3M-QX9Q"
+              ],
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden. Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Withdraw Organizer Verification Request",
+        "tags": [
+          "organizers"
+        ]
+      },
       "get": {
         "description": "The open verification request's form, domain token, and automated\ncheck states. For an admin member with MFA.\n\n`form` is the form as it stands now, with the field names\n`update_organizer_verification_request` takes, so it can be sent back\nwith changes. `has_website` says whether it names a website; without\none the domain check never runs. `website_host` is the stored\nwebsite's host (lowercased, without a trailing dot), null without a\nwebsite, for a scheme other than https, or for an IP address. It is\nnot a promise that the domain check accepts the host.\n\nTo show OPEN moderators that the Organizer controls its website's\ndomain, publish `expected_value` as a DNS TXT record named\n`dns_record_name` in front of the website's host, or as a line of the\nfile at `well_known_path` on that host, then ask for the checks again\nwith `check_organizer_verification_request`. A passed domain check\nlets a moderator accept strong evidence; nothing is verified\nautomatically. 404 when no request is open.",
         "operationId": "get_organizer_verification_request",
@@ -20307,7 +20408,7 @@
         ]
       },
       "post": {
-        "description": "Ask OPEN moderators to verify the Organizer. For an admin member\nwith MFA.\n\nThe structured form (#372) is shown to moderators, to the\nOrganizer's admins while the request is open\n(`get_organizer_verification_request`), and to the submitting admin\nin their own data export; nothing of it is repeated in this answer.\nIt needs at least one public event listing\nand both attestations. A named Club that does not exist gets 422\non ``clubs``. A moderator decides; nothing is verified automatically.\nTo be verified, the Organizer needs a grant from at least one Club it\nnames. 409 when the Organizer is already verified or already has an\nopen request.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
+        "description": "Ask OPEN moderators to verify the Organizer. For an admin member\nwith MFA.\n\nThe structured form (#372) is shown to moderators, to the\nOrganizer's admins while the request is open\n(`get_organizer_verification_request`), and to the submitting admin\nin their own data export; nothing of it is repeated in this answer.\nIt needs at least one public event listing\nand both attestations. A named Club that does not exist gets 422\non ``clubs``. A moderator decides; nothing is verified automatically.\nTo be verified, the Organizer needs a grant from at least one Club it\nnames. 409 when the Organizer is already verified or already has an\nopen request. Limited per Organizer to a few requests a day, shared by\nits admins; past that the answer is 429 with a Retry-After header.\n\nA two-factor step older than a few minutes gets 403\n`reauthentication_required`: confirm your two-factor method again\n(`auth/2fa/reauthenticate` with a code, or\n`auth/webauthn/reauthenticate` with a passkey), then retry.",
         "operationId": "request_organizer_verification",
         "parameters": [
           {
