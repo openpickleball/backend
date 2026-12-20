@@ -32,10 +32,10 @@ from config.throttling import client_ip
 
 # The client IP allauth stores and counts when the request carries none:
 # every such request shares it, as the API throttles share one bucket.
-FALLBACK_CLIENT_IP = "0.0.0.0"
+FALLBACK_CLIENT_IP = "0.0.0.0"  # noqa: S104 - a stored placeholder, nothing binds it
 # Hashed in place of a password that is not UTF-8 text, so the refusal
 # takes as long as a wrong password.
-_TIMING_PASSWORD = "not-a-password-timing-stand-in"
+_TIMING_PASSWORD = "not-a-password-timing-stand-in"  # noqa: S105 - hashed only to take time, opens no account
 
 if TYPE_CHECKING:
     from allauth.account.models import EmailAddress

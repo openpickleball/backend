@@ -8,7 +8,7 @@ from apps.outbound_http.addresses import is_allowed_address
 
 REFUSED = [
     # IPv4
-    "0.0.0.0",
+    "0.0.0.0",  # noqa: S104 - an address to refuse, nothing binds it
     "0.1.2.3",
     "10.0.0.1",
     "100.64.0.1",

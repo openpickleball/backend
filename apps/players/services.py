@@ -143,7 +143,7 @@ def _hold_club(club: Club) -> None:
     """
     table = connection.ops.quote_name(Club._meta.db_table)
     with connection.cursor() as cursor:
-        cursor.execute(f"SELECT id FROM {table} WHERE id = %s FOR KEY SHARE", [club.pk])
+        cursor.execute(f"SELECT id FROM {table} WHERE id = %s FOR KEY SHARE", [club.pk])  # noqa: S608 - table name from the model, value is a parameter
         found = cursor.fetchone() is not None
     if not found:
         raise ValidationError({"home_club": [ValidationError(UNKNOWN_CLUB_MESSAGE)]})

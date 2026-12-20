@@ -91,7 +91,7 @@ COLUMNS: Final[tuple[str, ...]] = (
     ),
     *(label for number in GAME_NUMBERS for label in _game_labels(number)),
 )
-assert len(COLUMNS) == 12 + 2 * MAX_GAMES
+assert len(COLUMNS) == 12 + 2 * MAX_GAMES  # noqa: S101 - constants only, and a test pins the layout
 
 GAME_COLUMNS: Final[tuple[str, ...]] = COLUMNS[12:]
 
@@ -118,7 +118,7 @@ _ID_HEADERS: Final[dict[int, re.Pattern[str]]] = {
 _SCORE: Final = re.compile(r"[0-9]{1,9}|-(?=[0-9]*[1-9])[0-9]{1,9}")
 # At most six digits after the leading zeros, so int() never reads a long one.
 _MATCH_NUMBER: Final = re.compile(r"0*([1-9][0-9]{0,5})")
-assert MAX_MATCH_NUMBER == 999_999
+assert MAX_MATCH_NUMBER == 999_999  # noqa: S101 - constants only, keeps the pattern and the limit alike
 _DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 # validate_match's fields and the columns their issues point to.

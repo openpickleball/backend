@@ -239,7 +239,7 @@ def _stored(application: "PartnerApplication") -> "PartnerApplication | None":
     columns = ", ".join(connection.ops.quote_name(c) for c in _REREAD_COLUMNS)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT {columns} FROM {table} WHERE id = %s FOR KEY SHARE",
+            f"SELECT {columns} FROM {table} WHERE id = %s FOR KEY SHARE",  # noqa: S608 - table from the model, columns from a constant
             [application.pk],
         )
         row = cursor.fetchone()

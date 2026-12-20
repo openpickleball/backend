@@ -50,7 +50,7 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> list[AuditAction]:
             table = connection.ops.quote_name(PartnerApplication._meta.db_table)
             with connection.cursor() as cursor:
                 cursor.execute(
-                    f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE",
+                    f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE",  # noqa: S608 - table name from the model, id is a parameter
                     [application.pk],
                 )
 

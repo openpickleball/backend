@@ -10,7 +10,10 @@ name: Publish image
 #
 # workflow_run runs this file as it is on main, with main's permissions,
 # whatever started CI. The job's guard lets only a green CI run of a push
-# to main in this repository through, never a pull request's run.
+# to main in this repository through, never a pull request's run. The
+# guard compares names, and a tag push reports the tag's name as its
+# branch, so the step right after the checkout fails unless the commit is
+# on the branch main, before the job logs in to GHCR (#492).
 on:
   workflow_run:
     workflows: [CI]
@@ -52,11 +55,22 @@ jobs:
       IMAGE: ghcr.io/openpickleball/backend
       COMMIT: ${{ github.event.workflow_run.head_sha }}
     steps:
-      # This job holds a write token, so it restores no cache.
+      # This job holds a write token, so it restores no cache. The full
+      # history, so the commit can be found on main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
           persist-credentials: false
+      # The full ref name: a tag or branch named origin/main would be found
+      # before the remote branch if the name were shorter.
+      - name: The commit is on main
+        run: |
+          git rev-parse --verify --quiet refs/remotes/origin/main > /dev/null
+          if ! git merge-base --is-ancestor "$COMMIT" refs/remotes/origin/main; then
+            echo "::error::The commit $COMMIT is not on main."
+            exit 1
+          fi
       # Values come in through env, never ${{ }} inside run (script injection).
       - name: Log in to GHCR
         run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin

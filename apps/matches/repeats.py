@@ -741,7 +741,7 @@ def plan_correction(claim: Claim, *, same_day: bool) -> RepeatPlan:
     disputed always refuses.
     """
     old = claim.replaces
-    assert old is not None
+    assert old is not None  # noqa: S101 - for mypy: every caller sets replaces
     day = _Day(claim)
 
     def other_match(earlier: Match) -> bool:
@@ -778,7 +778,7 @@ def plan_restore(claim: Claim, *, same_day: bool) -> RepeatPlan:
     possible copy.
     """
     old = claim.replaces
-    assert old is not None
+    assert old is not None  # noqa: S101 - for mypy: every caller sets replaces
     day = _Day(claim)
     batch = old.submission_batch_id
 

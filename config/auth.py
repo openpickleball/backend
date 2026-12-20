@@ -83,7 +83,7 @@ from apps.accounts.mfa import (
 )
 
 # Where SessionTokenAuth keeps the token's session on the request.
-_TOKEN_SESSION_ATTRIBUTE = "open_token_session"
+_TOKEN_SESSION_ATTRIBUTE = "open_token_session"  # noqa: S105 - an attribute name
 
 MFA_REQUIRED_STATUS = 403
 MFA_REQUIRED_MESSAGE = (

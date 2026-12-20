@@ -103,8 +103,8 @@ def validate_normalized_email(value: str) -> None:
 
 # A password Python cannot encode as UTF-8 (JSON allows a lone surrogate)
 # cannot be hashed. Fixed text: never the submitted value.
-PASSWORD_NOT_TEXT_MESSAGE = "Use only letters, numbers, spaces, and symbols."
-PASSWORD_NOT_TEXT_CODE = "password_invalid_characters"
+PASSWORD_NOT_TEXT_MESSAGE = "Use only letters, numbers, spaces, and symbols."  # noqa: S105 - an error message
+PASSWORD_NOT_TEXT_CODE = "password_invalid_characters"  # noqa: S105 - an error code
 
 
 def is_encodable_password(password: object) -> bool:

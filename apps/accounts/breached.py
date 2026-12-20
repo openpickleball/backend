@@ -102,7 +102,7 @@ def fetch_range(prefix: str) -> str:
     """
     timeout = settings.PASSWORD_BREACH_TIMEOUT_SECONDS
     deadline = time.monotonic() + timeout
-    request = Request(
+    request = Request(  # noqa: S310 - a constant https URL in settings
         f"{settings.PASSWORD_BREACH_API_URL}{prefix}",
         headers={"Add-Padding": "true", "User-Agent": USER_AGENT},
     )

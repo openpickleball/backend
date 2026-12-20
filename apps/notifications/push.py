@@ -202,7 +202,7 @@ def retry_countdown(retries: int, retry_after: str | None) -> int:
     jitter, at least the push service's Retry-After, at most
     ``MAX_RETRY_COUNTDOWN``."""
     base = RETRY_BASE_SECONDS << retries
-    wait = base + random.randint(0, RETRY_BASE_SECONDS)
+    wait = base + random.randint(0, RETRY_BASE_SECONDS)  # noqa: S311 - retry jitter, not a secret
     asked = _retry_after_seconds(retry_after)
     if asked is not None:
         wait = max(wait, asked)

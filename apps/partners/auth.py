@@ -136,7 +136,7 @@ class InsufficientScope(HttpError):
 
 
 PLAYER_TOKEN_REQUIRED_MESSAGE = (
-    "This operation needs an access token a player issued to your"
+    "This operation needs an access token a player issued to your"  # noqa: S105 - an error message
     " application through Log in with OPEN."
 )
 
@@ -224,7 +224,7 @@ class PartnerAuth(HttpOAuth2):
         if scopes is not None:
             alternatives: tuple[tuple[Scope, ...], ...] = (_declared_scopes(scopes),)
         else:
-            assert any_of is not None
+            assert any_of is not None  # noqa: S101 - for mypy: both None was refused above
             alternatives = tuple(_declared_scopes(each) for each in any_of)
             if not alternatives:
                 raise ImproperlyConfigured("PartnerAuth needs at least one scope.")

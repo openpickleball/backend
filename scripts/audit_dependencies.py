@@ -252,8 +252,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as directory:
         requirements = Path(directory) / "requirements.txt"
         report_file = Path(directory) / "report.json"
-        exported = subprocess.run(
-            [
+        exported = subprocess.run(  # noqa: S603 - a fixed command, no shell
+            [  # noqa: S607 - uv from the PATH that ran this script
                 "uv",
                 "export",
                 "--locked",
@@ -274,7 +274,7 @@ def main() -> int:
             # pyproject.toml.
             print("audit_dependencies: uv export failed", file=sys.stderr)
             return exported.returncode
-        audited = subprocess.run(
+        audited = subprocess.run(  # noqa: S603 - a fixed command, no shell
             pip_audit_command(requirements, report_file), check=False
         )
         try:

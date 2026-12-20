@@ -123,7 +123,7 @@ def trial_progress(organizer: Organizer) -> TrialProgress:
             matches_required=required,
             earliest_end=None,
         )
-    assert organizer.verified_at is not None
+    assert organizer.verified_at is not None  # noqa: S101 - for mypy: in_trial requires it
     return TrialProgress(
         in_trial=True,
         confirmed_matches=_confirmed_count(organizer),
@@ -164,7 +164,7 @@ def trial_complete(organizer: Organizer, *, now: datetime | None = None) -> bool
 
     if not organizer.in_trial:
         return False
-    assert organizer.verified_at is not None
+    assert organizer.verified_at is not None  # noqa: S101 - for mypy: in_trial requires it
     now = now or timezone.now()
     if now < organizer.verified_at + timedelta(days=trial_length_days(organizer)):
         return False

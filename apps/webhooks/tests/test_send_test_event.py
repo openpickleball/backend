@@ -93,7 +93,7 @@ def _documented_verify() -> Callable[[str, Mapping[str, str], bytes], Any]:
         if "def verify(" in block
     ]
     namespace: dict[str, Any] = {}
-    exec(code, namespace)
+    exec(code, namespace)  # noqa: S102 - runs this repository's own document
     verify: Callable[[str, Mapping[str, str], bytes], Any] = namespace["verify"]
     return verify
 

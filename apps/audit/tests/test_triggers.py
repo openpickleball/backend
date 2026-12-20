@@ -46,14 +46,14 @@ def _assert_unchanged(event: AuditEvent) -> None:
 
 
 def test_trigger_refuses_raw_update(event: AuditEvent) -> None:
-    error = _execute_refused(f"UPDATE {TABLE} SET reason = 'changed'")
+    error = _execute_refused(f"UPDATE {TABLE} SET reason = 'changed'")  # noqa: S608 - the table name is a constant
 
     assert "UPDATE" in str(error)
     _assert_unchanged(event)
 
 
 def test_trigger_refuses_raw_delete(event: AuditEvent) -> None:
-    error = _execute_refused(f"DELETE FROM {TABLE}")
+    error = _execute_refused(f"DELETE FROM {TABLE}")  # noqa: S608 - the table name is a constant
 
     assert "DELETE" in str(error)
     _assert_unchanged(event)

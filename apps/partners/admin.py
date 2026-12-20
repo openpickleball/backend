@@ -271,7 +271,8 @@ def _hold_organizer(organizer_id: int) -> bool:
     table = connection.ops.quote_name(Organizer._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE", [organizer_id]
+            f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE",  # noqa: S608 - table name from the model, value is a parameter
+            [organizer_id],
         )
         return cursor.fetchone() is not None
 

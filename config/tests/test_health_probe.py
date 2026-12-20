@@ -77,7 +77,7 @@ def test_ready_with_an_empty_host_gets_200(deployed: None) -> None:
 
 def test_live_with_no_host_header_gets_200(deployed: None) -> None:
     # The client falls back to SERVER_NAME, which no allowed host matches.
-    response = Client(SERVER_NAME="0.0.0.0").get(LIVE_URL)
+    response = Client(SERVER_NAME="0.0.0.0").get(LIVE_URL)  # noqa: S104 - a host name, nothing binds it
 
     assert response.status_code == 200
 

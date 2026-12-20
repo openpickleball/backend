@@ -218,7 +218,7 @@ class Event(_LinkMessagesModel, _CleanedTextModel):
         changed = []
         for name, column in _LOCKED_COLUMNS.items():
             field = self._meta.get_field(name)
-            assert isinstance(field, models.ForeignKey)
+            assert isinstance(field, models.ForeignKey)  # noqa: S101 - for mypy: _LOCKED_COLUMNS names foreign keys
             try:
                 value = field.to_python(getattr(self, column))
             except ValidationError:

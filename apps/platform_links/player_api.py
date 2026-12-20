@@ -65,13 +65,13 @@ _PROFILE_AUTH = PartnerAuth(scopes=[Scope.PROFILE_READ])
 _ELIGIBILITY_AUTH = PartnerAuth(scopes=[Scope.ELIGIBILITY_READ])
 
 _PLAYER_TOKEN_REQUIRED = (
-    "Code `player_token_required`: the access token was not issued for a"
+    "Code `player_token_required`: the access token was not issued for a"  # noqa: S105 - API document text
     " player through Log in with OPEN (a client credentials token), or"
     " OPEN does not share that player with partners. It never says which."
 )
 _FORBIDDEN_OPENAPI = {"responses": {403: {"description": _PLAYER_TOKEN_REQUIRED}}}
 _LINK_TOKEN_REQUIRED = (
-    "Code `player_token_required`: the access token was not issued for a"
+    "Code `player_token_required`: the access token was not issued for a"  # noqa: S105 - API document text
     " player through Log in with OPEN (a client credentials token), OPEN"
     " does not share that player with partners, or the player removed your"
     " application while the request ran. It never says which."

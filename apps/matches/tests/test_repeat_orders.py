@@ -443,7 +443,7 @@ def test_no_order_counts_one_match_twice(
             direct_sender() if sender_kind == "direct" else event_sender(an_event()),
             event_sender(event),
         ],
-        random.Random(seed),
+        random.Random(seed),  # noqa: S311 - a fixed seed for the order of a test, not a secret
     )
     for _ in range(STEPS):
         before, flagged = _states(day), _flagged_pairs()

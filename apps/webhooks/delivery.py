@@ -340,7 +340,7 @@ def _hold_endpoint(endpoint_id: int) -> bool:
     table = connection.ops.quote_name(WebhookEndpoint._meta.db_table)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE SKIP LOCKED",
+            f"SELECT 1 FROM {table} WHERE id = %s FOR KEY SHARE SKIP LOCKED",  # noqa: S608 - table name from the model, value is a parameter
             [endpoint_id],
         )
         return cursor.fetchone() is not None
@@ -555,7 +555,7 @@ def _finish(event: WebhookEvent, status: WebhookEventStatus) -> None:
 def _jitter() -> float:
     """The random part of a wait, so a receiver that was down does not get
     everything at once when it is back."""
-    return random.uniform(0, _JITTER)
+    return random.uniform(0, _JITTER)  # noqa: S311 - retry jitter, not a secret
 
 
 def _retry_wait(number: int) -> timedelta:

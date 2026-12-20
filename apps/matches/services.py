@@ -269,7 +269,7 @@ def _stored_match_type(event: "Event | None", club: "Club | None") -> str:
         has_event=event is not None, has_club=club is not None
     )
     if event is None:
-        assert from_source is not None
+        assert from_source is not None  # noqa: S101 - for mypy: source_match_type has one for no Event
         return str(from_source)
     stored = None
     if event.pk is not None:
@@ -999,7 +999,7 @@ def refuse_inactive_players(
         table = connection.ops.quote_name(Player._meta.db_table)
         with connection.cursor() as cursor:
             cursor.execute(
-                f"SELECT id FROM {table} WHERE id = ANY(%s) ORDER BY id FOR KEY SHARE",
+                f"SELECT id FROM {table} WHERE id = ANY(%s) ORDER BY id FOR KEY SHARE",  # noqa: S608 - table name from the model, ids are a parameter
                 [sorted(set(keys))],
             )
             present = {row[0] for row in cursor.fetchall()}
@@ -1354,12 +1354,12 @@ def share_lock_event(event_id: int) -> None:
     lock: nothing takes the Event row lock after a Match lock.
     """
     pk_column = Event._meta.pk.column
-    assert pk_column is not None
+    assert pk_column is not None  # noqa: S101 - for mypy: a saved model's key has a column
     quote = connection.ops.quote_name
     table, column = quote(Event._meta.db_table), quote(pk_column)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT 1 FROM {table} WHERE {column} = %s FOR KEY SHARE",
+            f"SELECT 1 FROM {table} WHERE {column} = %s FOR KEY SHARE",  # noqa: S608 - names from the model, id is a parameter
             [event_id],
         )
 
@@ -1437,12 +1437,12 @@ def hold_organizer_trial(event_id: int | None) -> bool:
     if organizer_id is None:
         raise MatchPermissionDenied
     pk_column = Organizer._meta.pk.column
-    assert pk_column is not None
+    assert pk_column is not None  # noqa: S101 - for mypy: a saved model's key has a column
     quote = connection.ops.quote_name
     table, column = quote(Organizer._meta.db_table), quote(pk_column)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT verified_at IS NOT NULL, trial_ended_at IS NULL "
+            f"SELECT verified_at IS NOT NULL, trial_ended_at IS NULL "  # noqa: S608 - names from the model, id is a parameter
             f"FROM {table} WHERE {column} = %s FOR KEY SHARE",
             [organizer_id],
         )
@@ -1460,7 +1460,7 @@ def _key_share_row(model: type[Model], **columns: int) -> bool:
     where = " AND ".join(f"{quote(column)} = %s" for column in columns)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT 1 FROM {quote(model._meta.db_table)} WHERE {where} FOR KEY SHARE",
+            f"SELECT 1 FROM {quote(model._meta.db_table)} WHERE {where} FOR KEY SHARE",  # noqa: S608 - names from the model and this module's keywords
             list(columns.values()),
         )
         return cursor.fetchone() is not None
@@ -1527,12 +1527,12 @@ def hold_direct_authority(
     if club_id is not None and not _key_share_row(Club, id=club_id):
         raise MatchPermissionDenied
     pk_column = application._meta.pk.column
-    assert pk_column is not None
+    assert pk_column is not None  # noqa: S101 - for mypy: a saved model's key has a column
     quote = connection.ops.quote_name
     table, column = quote(application._meta.db_table), quote(pk_column)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT direct_trial_ended_at IS NULL FROM {table} "
+            f"SELECT direct_trial_ended_at IS NULL FROM {table} "  # noqa: S608 - names from the model, id is a parameter
             f"WHERE {column} = %s FOR KEY SHARE",
             [application.pk],
         )
@@ -1560,12 +1560,12 @@ def hold_revocation(application: "PartnerApplication") -> bool:
     not revoked. A row that is gone counts as revoked.
     """
     pk_column = application._meta.pk.column
-    assert pk_column is not None
+    assert pk_column is not None  # noqa: S101 - for mypy: a saved model's key has a column
     quote = connection.ops.quote_name
     table, column = quote(application._meta.db_table), quote(pk_column)
     with connection.cursor() as cursor:
         cursor.execute(
-            f"SELECT revoked_at IS NOT NULL FROM {table} "
+            f"SELECT revoked_at IS NOT NULL FROM {table} "  # noqa: S608 - names from the model, id is a parameter
             f"WHERE {column} = %s FOR KEY SHARE",
             [application.pk],
         )
@@ -2476,7 +2476,7 @@ def record_match(
             # grant (#556), again under share locks, in the trial's slot:
             # after the Players' locks, before the submitter lock (ADR
             # 0128, #555).
-            assert submitted_by_application is not None
+            assert submitted_by_application is not None  # noqa: S101 - for mypy: direct means it is set
             application_trial = hold_direct_authority(
                 submitted_by_application, club_id=club.pk if club is not None else None
             )

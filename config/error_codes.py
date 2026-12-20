@@ -44,7 +44,7 @@ class Retry(StrEnum):
     AFTER_FIX = "after_fix"
     AFTER_CHANGE = "after_change"
     AFTER_WAIT = "after_wait"
-    NEW_TOKEN = "new_token"
+    NEW_TOKEN = "new_token"  # noqa: S105 - a retry rule's name
 
 
 RETRY_TEXT: Final[dict[Retry, str]] = {

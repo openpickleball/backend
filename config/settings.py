@@ -816,7 +816,7 @@ if not DEBUG:
 # With DEBUG on and no key, a fixed development-only key is used. With
 # DEBUG off, a missing or blank key stops startup. A non-blank key is used
 # exactly as given.
-DEVELOPMENT_SECRET_KEY = "django-insecure-local-development-only-not-for-production"
+DEVELOPMENT_SECRET_KEY = "django-insecure-local-development-only-not-for-production"  # noqa: S105 - made up, the default only with DEBUG on
 SECRET_KEY = _raw("DJANGO_SECRET_KEY")
 if not SECRET_KEY.strip():
     if not DEBUG:
@@ -2205,7 +2205,7 @@ SIGN_IN_DEVICE_COOKIE_SECURE = not DEBUG
 # sends an alert. It keeps the cookie small.
 SIGN_IN_DEVICE_MAX_TAGS = 10
 # allauth's session token strategy, with the lifetimes above.
-HEADLESS_TOKEN_STRATEGY = "apps.accounts.token_strategy.SessionTokenStrategy"
+HEADLESS_TOKEN_STRATEGY = "apps.accounts.token_strategy.SessionTokenStrategy"  # noqa: S105 - a class path
 
 # JSON only, at /_allauth/browser/v1/ (session cookie and CSRF) and
 # /_allauth/app/v1/ (X-Session-Token header). No server-rendered allauth
@@ -2346,7 +2346,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # here, never read from the environment, so no deployment setting can send
 # hash prefixes to another host; changing it is a reviewed code change.
 # The test settings point it at a local port nothing listens on.
-PASSWORD_BREACH_API_URL = "https://api.pwnedpasswords.com/range/"
+PASSWORD_BREACH_API_URL = "https://api.pwnedpasswords.com/range/"  # noqa: S105 - a URL
 # Seconds the check waits for the range API before it accepts the
 # password (it fails open, ADR 0047). Unset or empty gives 3.
 PASSWORD_BREACH_TIMEOUT_SECONDS = _seconds("PASSWORD_BREACH_TIMEOUT_SECONDS", 3)

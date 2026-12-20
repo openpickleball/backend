@@ -101,7 +101,7 @@ def trial_progress(application: PartnerApplication) -> TrialProgress:
             matches_required=required,
             earliest_end=None,
         )
-    assert application.direct_approved_at is not None
+    assert application.direct_approved_at is not None  # noqa: S101 - for mypy: in_direct_trial requires it
     return TrialProgress(
         in_trial=True,
         confirmed_matches=_confirmed_count(application),
@@ -124,7 +124,7 @@ def trial_complete(
 
     if not application.in_direct_trial:
         return False
-    assert application.direct_approved_at is not None
+    assert application.direct_approved_at is not None  # noqa: S101 - for mypy: in_direct_trial requires it
     now = now or timezone.now()
     days = timedelta(days=settings.PARTNER_TRIAL_DAYS)
     if now < application.direct_approved_at + days:

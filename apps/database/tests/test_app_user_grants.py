@@ -91,8 +91,8 @@ def test_the_role_inserts_and_reads_audit_events(role: str) -> None:
 @pytest.mark.parametrize(
     "sql",
     [
-        f"UPDATE {AUDIT} SET reason = 'changed'",
-        f"DELETE FROM {AUDIT}",
+        f"UPDATE {AUDIT} SET reason = 'changed'",  # noqa: S608 - the table name is a constant
+        f"DELETE FROM {AUDIT}",  # noqa: S608 - the table name is a constant
         f"TRUNCATE {AUDIT}",
         f"ALTER TABLE {AUDIT} DISABLE TRIGGER ALL",
         f"ALTER TABLE {AUDIT} ADD COLUMN made_up integer",
@@ -124,7 +124,7 @@ def test_running_the_file_twice_changes_nothing(role: str) -> None:
     _execute(_grants_sql(role))
     _act_as(role)
 
-    _assert_refused(f"UPDATE {AUDIT} SET reason = 'changed'")
+    _assert_refused(f"UPDATE {AUDIT} SET reason = 'changed'")  # noqa: S608 - the table name is a constant
     record_event(action=AuditAction.ADMIN_ADD, target=UserFactory.create())
     assert AuditEvent.objects.count() == 1
 

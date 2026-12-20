@@ -109,7 +109,7 @@ def _row_counts() -> dict[str, int]:
     counts: dict[str, int] = {}
     with connection.cursor() as cursor:
         for table in connection.introspection.table_names():
-            cursor.execute(f"SELECT count(*) FROM {connection.ops.quote_name(table)}")
+            cursor.execute(f"SELECT count(*) FROM {connection.ops.quote_name(table)}")  # noqa: S608 - table names from the test database, quoted
             row = cursor.fetchone()
             assert row is not None
             counts[table] = row[0]
