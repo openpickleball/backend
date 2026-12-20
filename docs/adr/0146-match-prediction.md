@@ -1,9 +1,9 @@
 # 0146. Match predictions use only ratings the player can already see
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 
-This answers the questions in issue #261. Nothing here is built yet. The project owner's approval of this record accepts it.
+This answers the questions in issue #261. The operation is not built yet.
 
 ## Context
 
@@ -74,5 +74,5 @@ Version 22 (effective December 19, 2026) covers the facts a prediction shows: it
 
 - A signed-in player learns nothing about a rating that they could not already look up.
 - An organizer, a spectator, or an Account with no Player cannot ask.
-- Once this record is accepted, the operation can be built, and after it the assistant tool (#264), which also waits on #250 and #251.
+- The operation can now be built, and after it the assistant tool (#264), which also waits on #250 and #251.
 - This record must be reviewed if an official rating can ever be hidden again, or if the engine starts to use more than ratings in a prediction.
