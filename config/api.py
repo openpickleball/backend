@@ -23,8 +23,9 @@ Organizer memberships (/api/v1/organizer/organizers), and at
 (/api/v1/organizers/{code}/reports), and at /api/v1/clubs Club
 self-service (`apps.clubs.club_api.club_router`, #230): creating and
 reading a Club, its profile, admins, invites, and Club Organizer Grants,
-and the Club's application grants
-(`apps.partners.club_api.club_router`, #556). The
+the Club's application grants
+(`apps.partners.club_api.club_router`, #556), and the Club's Events
+(`apps.events.club_api.club_events_router`, #260). The
 public rating status (`apps.ratings.api.status_router`, #140) is at
 /api/v1/status/ratings, and the public email and webhook status
 (`config.status.status_router`, #605) at /api/v1/status/email and
@@ -168,6 +169,7 @@ from apps.clubs.api import organizer_router as clubs_organizer_router
 from apps.clubs.api import router as organizers_router
 from apps.clubs.club_api import club_router
 from apps.events.api import router as events_router
+from apps.events.club_api import club_events_router
 from apps.exports.api import me_router as exports_me_router
 from apps.matches.api import me_router
 from apps.matches.api import organizer_router as matches_organizer_router
@@ -752,6 +754,7 @@ api.add_router("partner/", webhooks_partner_router)
 # prefix would make it /api/v1/clubs/ (the bare path then redirects).
 api.add_router("clubs", club_router)
 api.add_router("clubs", partners_club_router)
+api.add_router("clubs", club_events_router)
 # No trailing slash either: the ranking is GET /api/v1/rankings.
 api.add_router("rankings", rankings_router)
 # No trailing slash: the linked player is GET /api/v1/me (#75), their age
