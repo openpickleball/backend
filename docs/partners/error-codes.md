@@ -80,7 +80,7 @@ The top-level `code` of an error from a partner operation, by status.
 | Code | Meaning | Retry? | What to do |
 | --- | --- | --- | --- |
 | `conflict` | The match does not allow this change now. Its status can be the cause. So can a trial period: an application in one changes no match it sent with no Event. An application's vouch also gets it for a match its players decide. It never says which cause applied. | No. | Read the match to see its current status before you change it. If your application is in its trial period, or the match waits for its players, leave it to them: they confirm, dispute, or vouch for it. |
-| `duplicate_match` | The match repeats one already recorded, or its external ID does. | No. | The match is already recorded: do not send it again. When the error item has `existing_code`, that is the earlier match's OPEN Code. A repeated `external_id` after a timeout means your first request was recorded. |
+| `duplicate_match` | The match repeats one already recorded, or its external ID does. | No. | The match is already recorded, by you or by another sender: do not send it again. When the error item has `existing_code`, that is the earlier match's OPEN Code. A repeated `external_id` after a timeout means your first request was recorded. |
 | `platform_link_taken` | The player already links another platform player ID for your application, or another player links this one. | No. | Check which player this platform player ID belongs to on your platform. Do not retry. |
 | `webhook_endpoint_limit` | Your application already has as many webhook endpoints as it may keep. | Only after something changes in OPEN. | Delete an endpoint you no longer use, or change one instead of creating another. One that is turned off counts too. |
 | `webhook_endpoint_off` | The webhook endpoint is off, so it gets no event. | Only after something changes in OPEN. | Turn the endpoint on with `active` true, then ask for the test event again. |
@@ -110,8 +110,8 @@ The `code` of an item in `errors`. A 422 `validation_error` carries one item per
 
 | Code | Status | Meaning | Retry? | What to do |
 | --- | --- | --- | --- | --- |
-| `duplicate_match` | 409 | On field `match`: the same teams, date, and scores were already recorded. | No. | Do not send the match again. Use `existing_code` when the item has it. |
-| `duplicate_external_id` | 409 | On field `external_id`: your application already used this `external_id`. | No. | The earlier match is recorded. Use a new `external_id` only for a different match. |
+| `duplicate_match` | 409 | On field `match`: the same teams, date, and scores were already recorded, and not by you under another `external_id`. | No. | Do not send the match again. Use `existing_code` when the item has it. |
+| `duplicate_external_id` | 409 | On field `external_id`: your application already used this `external_id`. | No. | The earlier match is recorded. Use a new `external_id` only for a different match: a retry with a new one counts the match twice. |
 | `missing` | 422 | A required value is missing. | Only after you fix the request. | Send the value. |
 | `invalid` | 422 | The value is not valid: the wrong type or shape, a webhook event named twice, a character not allowed (such as a control character), or an Organizer that does not act for your application. | Only after you fix the request. | Fix the value the item's `field` names. |
 | `blank` | 422 | The value is empty or only spaces. | Only after you fix the request. | Send a value, or leave the field out where it is optional. |

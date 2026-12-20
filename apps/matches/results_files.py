@@ -24,7 +24,10 @@ before the UTC day the file was uploaded (``too_old``, #594, ADR 0133),
 not the day it is processed, so a retry never refuses a row that was in
 time.
 A batch row never confirms a pending match: an exact duplicate of one is
-reported as a duplicate (ADR 0036).
+reported as a duplicate (ADR 0036), except that a player's unconfirmed
+report steps aside for the row (#712, ADR 0148). Each row is recorded with
+its match number and every row of the file with its teams and date, which
+tell two matches from one sent twice (``apps.matches.repeats``).
 
 The report (``ResultsFile.report``) holds one result per match row: the
 row number, the sequence, the result (``recorded``, ``duplicate``, or

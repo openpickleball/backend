@@ -12,6 +12,7 @@ Issue #71 lets a verified Organizer upload a CSV results file for one Event (for
 - ADR 0011 left #71 to decide how an all-or-nothing upload mode gets its result, since each match must be recorded in its own transaction and a concurrent submission can make a later row a duplicate after earlier rows have committed.
 - ADR 0032 left #71 and #72 to decide whether a batch submission may confirm a pending match it exactly duplicates (ADR 0013). Such a confirmation is not linked to the batch, so a moderator's bulk void does not undo it.
 - The file holds player names and IDs, which must not travel through the broker or the worker log, and the organizer needs a report of every row.
+- Amended by: [ADR 0148](0148-repeat-matches-on-one-day.md) (issue #712: the optional last column `matchNumber`; matches listed in one file do not hold each other; a player's unconfirmed report no longer makes a row a duplicate)
 
 The project owner decided all three on 2026-11-25 (comment on issue #71).
 

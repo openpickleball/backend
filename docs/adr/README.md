@@ -193,3 +193,4 @@ Add each record here when it merges.
 - [0145. One daily email about a player's rating changes, off until the Privacy Policy lists it](0145-rating-change-emails.md) (issue #58)
 - [0146. Match predictions use only ratings the player can already see](0146-match-prediction.md) (issue #261, not built yet)
 - [0147. Signed-in players see a Club's Events, not who runs them](0147-club-events-list.md) (issue #260)
+- [0148. Two matches of the same teams on one day both count](0148-repeat-matches-on-one-day.md) (issue #712)

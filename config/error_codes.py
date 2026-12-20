@@ -149,7 +149,8 @@ API_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
     _conflict(
         ConflictCode.DUPLICATE_MATCH,
         Retry.NO,
-        "The match is already recorded: do not send it again. When the error "
+        "The match is already recorded, by you or by another sender: do not "
+        "send it again. When the error "
         "item has `existing_code`, that is the earlier match's OPEN Code. A "
         "repeated `external_id` after a timeout means your first request "
         "was recorded.",
@@ -210,7 +211,8 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
     ErrorCode(
         DuplicateKind.DUPLICATE_MATCH.value,
         409,
-        "On field `match`: the same teams, date, and scores were already recorded.",
+        "On field `match`: the same teams, date, and scores were already "
+        "recorded, and not by you under another `external_id`.",
         Retry.NO,
         "Do not send the match again. Use `existing_code` when the item has it.",
     ),
@@ -220,7 +222,7 @@ FIELD_ERROR_CODES: Final[tuple[ErrorCode, ...]] = (
         "On field `external_id`: your application already used this `external_id`.",
         Retry.NO,
         "The earlier match is recorded. Use a new `external_id` only for a "
-        "different match.",
+        "different match: a retry with a new one counts the match twice.",
     ),
     ErrorCode(
         "missing",

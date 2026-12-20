@@ -99,8 +99,9 @@ transaction, and ``confirm_match`` takes the lineup lock ``record_match``
 already holds, then the row lock of a match no other transaction can see
 yet, so the lock order stays the same and nothing can wait on it.
 
-A possible duplicate flag holds both its matches from counting until
-each is vouched for at its own level (ADR 0034, #270):
+A possible duplicate flag holds both its matches from counting (a
+player's unconfirmed report never holds another sender's match, #712)
+until each is vouched for at its own level (ADR 0034, #270):
 ``vouch_for_match`` (``workflow.vouch_for_match``) lets the Event's
 verified Organizer vouch for an Event match (``permissions.settles_dispute``),
 and one player of each team vouch for a self-reported match, a trial
@@ -1398,6 +1399,9 @@ def create_results_file(
     recorded. A row played more than 30 days before the upload (UTC)
     fails with `too_old`. A row that repeats a match already recorded, a pending one
     included, is reported as a duplicate, unless it is too old by then.
+    Two rows with the same teams, date, and scores are two matches when
+    each has its own `matchNumber`. A player's unconfirmed report of a
+    row's match does not stop the row.
     A row may name your own player: a member may upload matches they played in.
     """
     account = request_account(request)
@@ -1800,16 +1804,22 @@ def submit_partner_match(
     a player on each team can confirm such a match: a moderator releases
     only matches recorded during your trial period.
 
-    When your match is
-    already in OPEN as a pending match the players reported themselves,
-    with the same players, date, and scores, your submission
-    confirms that match instead and answers 200 with it as stored: its own
-    `external_id` (empty), no Event, and its players' team order. That
-    match is not your application's submission, so the reads do not list
-    it. A submission with no Event confirms no match, and gets the 409 of
-    an exact duplicate, while your application is in its trial period,
-    when it repeats a match as above, or when the reported match is
-    disputed now, or replaced a disputed one.
+    The same two teams can play more than once on one day. Two matches
+    you send with different `external_id` values are two matches, also
+    with the same scores. So give each match one `external_id`, store it
+    before you send, and retry with the same one: a retry with a new one
+    counts the match twice. A match another organizer or application
+    already sent with the same teams, date, and scores is a 409.
+
+    When the players reported the same match themselves and it is still
+    unconfirmed, your match is recorded beside their report and counts;
+    the report never counts as well. With no Event, it is the 409
+    instead while your application is in its trial period, when your
+    match repeats a match as above, or when the report is disputed now or
+    replaced a disputed one. A 200 answers only a match the players
+    reported that an earlier submission of yours confirmed, under an
+    older rule: it is returned as stored, with an empty `external_id`,
+    no Event, and its players' team order, and the reads do not list it.
 
     The checks run in this order: the body, then the Event (an unknown
     Event is a 422 on `body.event`, and nothing else is checked), then
@@ -1895,8 +1905,8 @@ def submit_partner_matches_bulk(
     sending the same request again records nothing new and lists every
     match as a duplicate. The exception is a match played more than 30
     days ago (UTC) by then: it fails with `too_old`, recorded or not, so
-    list it by external ID. A bulk request never confirms a pending match
-    the players reported themselves: that match fails as a duplicate. A
+    list it by external ID. A match the players also reported themselves
+    is recorded or refused as the single endpoint would. A
     match with no Event gets the status the single endpoint gives it.
     The matches one request records form one batch, and each player gets
     one notice for the whole batch. The request counts once against your
@@ -1955,11 +1965,13 @@ def check_partner_matches_bulk(
     error body for that match. An empty list or more than 100 matches is
     a 422 on `body.matches`.
 
-    A match that repeats the `external_id`, or the teams, date, and
-    scores, of an earlier match in this request that passed fails as it
-    would in the bulk request, but without `existing_code`: that match is
-    not recorded yet, so it has no code. A near duplicate passes, as the
-    bulk request records it with a flag for review.
+    A match that repeats the `external_id` of an earlier match in this
+    request that passed fails as it would in the bulk request, but
+    without `existing_code`: that match is not recorded yet, so it has no
+    code. Two matches with different `external_id` values both pass, also
+    with the same teams, date, and scores. A match that another sender's
+    match with other scores would hold passes, as the bulk request
+    records it.
 
     A pass is advisory. The Ledger, the Organizer's verification and
     grants, your approval to submit directly, a Club's grant to your
@@ -2326,8 +2338,8 @@ def list_partner_matches(
     one given. Only your application's own submissions are listed, and
     only while the Event's Organizer owns or grants your application,
     or, for a match with no Event, also after your approval to submit
-    directly ends: a match your submission confirmed as a pending match
-    the players reported themselves is not one.
+    directly ends: a match the players reported themselves that your
+    submission once confirmed is not one.
     """
     check_external_id_count(external_id)
     application = partner_application(request)

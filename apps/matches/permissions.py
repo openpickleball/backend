@@ -114,16 +114,15 @@ The confirmation workflow (#26, ``apps.matches.workflow``) adds:
   (``Match.organizer_trial``) or while the Organizer is in its trial
   (#371, ADR 0064), which also refuses ``settles_dispute`` and the
   Organizer level of ``vouch_level`` for those matches. ``record_match``'s
-  duplicate path confirms one too, except for an Organizer in its trial,
+  duplicate path confirms one too, for a submission with no external id
+  (so a member's single match, #712), except for an Organizer in its trial,
   a pending trial match, a pending direct match (ADR 0128, #555), or an
   Account that plays in a match whose chain had a settled dispute
   (``settled_own_dispute``, #596, ADR 0130): a permitted submitter of a match with
   an Event, so one with event authority and the Clubs' consent, whose
   exact duplicate matches a pending match confirms it (ADR 0013, ADR
-  0021), and an application with direct authority out of its trial, whose
-  direct submission confirms only a player's self-report (#558), except
-  in a Submission Batch: a batch submission never confirms
-  a pending match and is refused as a duplicate (ADR 0036).
+  0021), except in a Submission Batch (ADR 0036). Any other trusted match
+  is recorded beside a player's unconfirmed report (ADR 0148).
 - ``settles_dispute``: the Event's verified Organizer settling a dispute
   (ADR 0034): an actor ``can_change_match`` allows that also passes
   ``can_confirm_as_organizer``, and, for an Account, has no Player in the

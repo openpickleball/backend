@@ -2,7 +2,7 @@
 
 This page describes the CSV file an organizer uploads to send match results to OPEN. It is for organizers and for the people who maintain the upload (#71).
 
-OPEN reads the 22 column layout that a standard external rating system's export uses. An organizer can upload the same file to both systems, with no edits, as long as the player ID columns hold OPEN player IDs.
+OPEN reads the 22 column layout that a standard external rating system's export uses. An organizer can upload the same file to both systems, with no edits, as long as the player ID columns hold OPEN player IDs. OPEN adds one optional column at the end, `matchNumber`. Leave it out of a file for another system.
 
 A template with made-up players is in [`csv-results-template.csv`](csv-results-template.csv).
 
@@ -39,6 +39,7 @@ Every file has a header row and then one row per match. The columns come in this
 | 17, 18 | `teamAGame3`, `teamBGame3` | `games[2]` | No | Game 3. |
 | 19, 20 | `teamAGame4`, `teamBGame4` | `games[3]` | No | Game 4. |
 | 21, 22 | `teamAGame5`, `teamBGame5` | `games[4]` | No | Game 5. |
+| 23 | `matchNumber` | `match_number` | No | Your own number for the match, from 1 to 999999. The whole column may be left out (see "Two matches on one day"). |
 
 `matchType` and `scoreType` are compared without regard to case or spaces around them, and must use only ASCII characters.
 
@@ -46,7 +47,7 @@ Every file has a header row and then one row per match. The columns come in this
 
 ## The header
 
-- The header must be the first row that is not blank, with the 22 columns in the order above. Blank rows before it are skipped.
+- The header must be the first row that is not blank, with the 22 columns in the order above, and `matchNumber` after them if you use it. Blank rows before it are skipped.
 - Header names are compared without regard to case or spaces around them. They must use only ASCII characters.
 - Each player ID column header may have any letters, digits, or underscores between the slot and `Id`. For example `playerA1Id`, `playerA1ExternalId`, and `playerA1RatingId` are all accepted in column 6. So the header from another system's export works unchanged.
 - Empty cells after the last header column are ignored.
@@ -75,6 +76,20 @@ Every file has a header row and then one row per match. The columns come in this
 - Both teams' cells of a played game must be filled.
 - A game is won at the game target by the win-by margin or more, or past the target by exactly the margin (for example 11-9, 11-4, or 13-11 with a target of 11 and win by 2). With a score cap, a game that reaches the cap ends there, won by 1 up to the margin (for example 15-14 or 15-13 with a target of 11 and a cap of 15). A score above the cap fails with `above_score_cap`, and a capped game the loser could not have reached (such as 15-12) fails with `capped_score_unreachable`.
 - With win by 1, a game past the target ends when one team leads by 1 (for example 11-10 or 12-11 with a target of 11). 13-11 fails with `played_past_target`.
+
+## Two matches on one day
+
+The same two teams may play more than once on one day, such as a pool match and a medal match.
+
+- **Different scores.** List both in one file. Both count, with or without numbers.
+- **The same scores.** Give each match its own `matchNumber`. Without numbers, OPEN reads the second row as the first one sent twice, and reports it as `duplicate`.
+- **A number belongs to one match.** It must be different for each match of the same two teams on the same day. It is simplest to number every row of the Event once, 1, 2, 3, and to keep those numbers.
+- **Uploading again is safe.** The same file adds nothing. If you first upload without numbers and then with them, or number the rows in another order, OPEN pairs the rows with the matches it has and adds only what is missing.
+- **List every match.** A row with a new number for scores that are already recorded is a `duplicate` when the file does not list the other match too. Upload a file that lists both.
+- **A wrong score.** Correct the match on OPEN. A row with a used number and other scores is a `duplicate` with the code `match_number_used`. A row with no number and other scores, in a later file that does not list the first match, is recorded and held as a possible duplicate. A row with a new number and the right score is another match, and both can count: never do that to fix a score.
+- **The form of the number.** Digits 0 to 9 only. Leading zeros are dropped. Anything else, such as `1.0`, fails with `invalid_match_number`.
+
+A player's own report of one of your matches does not stop yours from counting while the other team has not confirmed the report.
 
 ## Values set once per upload
 
@@ -126,8 +141,8 @@ Messages are fixed text. They name columns, game numbers, and allowed values, an
 
 The upload's report gives each row one result:
 
-- `recorded`, with the new match's OPEN Code. A `name_mismatch` warning on a name column means the name differs from the player's display name. A `possible_duplicate` warning means the match is held from counting until review, because another match has the same two teams and date with other scores.
-- `duplicate`, when the same match is already recorded, or waits for confirmation. The report gives its OPEN Code when you may know it. The upload never confirms a waiting match. A row that is too old by the day of the upload is `failed` with `too_old` instead, even when the match is already recorded.
+- `recorded`, with the new match's OPEN Code. A `name_mismatch` warning on a name column means the name differs from the player's display name. A `possible_duplicate` warning means the match is held from counting until it is vouched for, because another match has the same two teams and date with other scores, and the file does not list that match too.
+- `duplicate`, when the same match is already recorded, or waits for confirmation. The report gives its OPEN Code when you may know it. The upload never confirms a waiting match. A match that only a player reported, and that is not confirmed, does not make a row a duplicate, except during the Organizer's trial, or when you play in it. When the row may be a second match with the same scores, the message says how to use `matchNumber`. The code is `match_number_used` when the number belongs to a match with other scores. A row that is too old by the day of the upload is `failed` with `too_old` instead, even when the match is already recorded.
 - `failed`, with each reason. Besides the codes below, `forbidden` means you may not submit for this Event, and `voided` means the row's match was voided.
 
 During an Organizer's trial (ADR 0064), the matches an upload records wait for a player on each team to confirm them, or for a moderator's release, before they count. Each player gets one email asking them to confirm.
@@ -164,14 +179,16 @@ Each example starts from a valid doubles row and changes one thing.
 | Wrong date form | `2026/04/11` or `2026-02-30` | `invalid_date` | `date` |
 | Wrong team size for `matchType` | `D` with one player a side, or `S` with two | `team_size` | the ID columns of that team that hold a player (both of the team's ID columns when it has none) |
 | Event label too long | More than 200 characters | `too_long` | `event` |
-| Cells past the last column | A note in column 23 | `extra_columns` | none (the whole row) |
+| Bad match number | `matchNumber` is `1.0`, `0`, or `A` | `invalid_match_number` | `matchNumber` |
+| Match number used twice | The same `matchNumber` for two matches of the same teams and date, with different scores | `match_number_used` (the row is a `duplicate`) | `matchNumber` |
+| Cells past the last column | A note in a column with no header | `extra_columns` | none (the whole row) |
 
 ## How the upload works (#71)
 
-The upload is `apps/matches/results_files.py` (ADR 0036). It does what this section asks, records each row as one match of the upload's Submission Batch, and reports an exact duplicate of an existing match as `duplicate`, a pending one included: an upload never confirms a pending match.
+The upload is `apps/matches/results_files.py` (ADR 0036). It does what this section asks, records each row as one match of the upload's Submission Batch, and reports an exact duplicate of an existing match as `duplicate`, except beside a player's unconfirmed report: an upload never confirms a pending match. `apps/matches/repeats.py` decides it (ADR 0148).
 
 - Read files only through `apps.matches.csv_format.parse_results_csv(data, game_target=...)`. It raises `CsvFileError` (with `code` and `message`) for a file it cannot read, and `ValueError` for a game target outside 11, 15, and 21.
-- Each `CsvMatch` holds the row number, `sequence`, format, scoring type, event label, date, both teams as `CsvPlayer` (ID column, name, normalized OPEN Code), games, inferred best of, and game target. Look up each code, report an unknown one as `unknown_player` on its column, and compare each name with the player's display name as a warning.
+- Each `CsvMatch` holds the row number, `sequence`, format, scoring type, event label, date, both teams as `CsvPlayer` (ID column, name, normalized OPEN Code), games, inferred best of, game target, and match number. Look up each code, report an unknown one as `unknown_player` on its column, and compare each name with the player's display name as a warning.
 - Record each row with `record_match()` in its own transaction, passing `sequence`, `event_label`, and the upload's Event and location.
 - A parsed `CsvMatch` can still be refused by `record_match()`: the model's limits (such as the largest score a Game stores), the submitter's permission, or a duplicate. Handle `MatchValidationError`, `DuplicateMatchError`, and `MatchPermissionDenied` (and `record_match()`'s batch refusal, a `ValueError`, as `forbidden`) for each row and report them on that row.
 - The parser does not check players' ages, file size, or row count. The upload checks the size and row count. It asks for no age confirmation: a player ID it finds names a player 13 or older (#565).
