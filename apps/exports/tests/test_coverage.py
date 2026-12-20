@@ -112,6 +112,11 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "A stat derived from other players' ratings and recomputed every "
         "refresh (#57, ADR 0109); the export holds the player's own ratings."
     ),
+    ("ratings.RatingNotice", "player"): (
+        "Which rating changes the daily email has not told the player about "
+        "(#58, ADR 0145); working state. The export holds the rating history "
+        "it points at."
+    ),
     ("players.PictureReport", "player"): (
         "Other Accounts' reports of the player's picture: the player is never "
         "told who reported them (ADR 0107)."

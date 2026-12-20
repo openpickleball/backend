@@ -11,6 +11,8 @@ deletes the requests it took. ADR 0025 records these decisions.
 ``RatingPercentile`` is a stat, not a rating (#57, ADR 0109): a Player's
 percentile in singles or doubles, written only by
 ``apps.ratings.percentiles`` (the refresh, and Account deletion's step).
+``RatingNotice`` (#58, ADR 0145) marks the rating changes a Player's daily
+email has not told them about yet, written only by ``apps.ratings.notices``.
 
 The values are what the engine returned (``engine_adapter.RatingSummary``,
 hard rule 2): the backend stores them and never computes or rounds a
@@ -824,3 +826,44 @@ class RatingPercentile(models.Model):
     def __str__(self) -> str:
         # The row id and format, never the Player.
         return f"Percentile {self.pk} {self.rating_format}"
+
+
+class RatingNotice(models.Model):
+    """What a Player has not been told yet about their ratings (#58, ADR 0145).
+
+    One row per Player, made at their first rating change that calls for an
+    email (``apps.ratings.notices``). ``singles_since`` and
+    ``doubles_since`` are the first ``RatingHistory`` row of that official
+    rating the Player has not been told about, null when nothing waits, and
+    ``waiting_since`` is when the oldest of them was stored. The daily
+    sender clears all three. ``sent_on`` is the UTC day of the last email,
+    so there is at most one a day. It holds no rating. Account deletion
+    deletes it.
+    """
+
+    player = models.OneToOneField(
+        "players.Player",
+        on_delete=models.CASCADE,
+        related_name="rating_notice",
+        error_messages=_PLAYER_MESSAGES,
+    )
+    singles_since = models.ForeignKey(
+        RatingHistory,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
+    doubles_since = models.ForeignKey(
+        RatingHistory,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
+    waiting_since = models.DateTimeField(null=True, blank=True)
+    sent_on = models.DateField(null=True, blank=True, error_messages=_DATE_MESSAGES)
+
+    def __str__(self) -> str:
+        # The row id, never the Player.
+        return f"Rating notice {self.pk}"
