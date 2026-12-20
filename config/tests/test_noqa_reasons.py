@@ -1,10 +1,12 @@
 """Every suppressed ruff security finding says why it is safe (#492).
 
-Ruff's ``S`` rules run on all first-party code. A finding that is not a
-problem is marked on its own line, as in
+Ruff's ``S`` rules run on all first-party code except migrations. A
+finding that is not a problem is marked on its own line, as in
 ``# noqa: S608 - the table name comes from the model``, so a reader can
-check the claim. These tests refuse a mark without a reason, and every
-wider way to turn the rules off.
+check the claim. These tests refuse a mark without a reason, a bare or
+whole-file ``noqa``, joined codes, and ruff's own ``ignore``,
+``file-ignore``, and ``disable`` comments for an ``S`` rule. They also pin
+the ruff settings that choose the rules and the files.
 """
 
 import io
@@ -31,6 +33,7 @@ _WORD = re.compile(r"[a-z]{2,}", re.I)
 BARE = "names no rule, so it hides every finding"
 WHOLE_FILE = "turns a security rule off for the whole file"
 NO_REASON = "names a security rule without a reason"
+JOINED = "joins rule codes with no space or comma"
 NOT_NOQA = "hides a security rule: use noqa with a reason"
 
 
@@ -45,6 +48,8 @@ def _problem(comment: str) -> str | None:
             continue
         if (found := _CODES.match(noqa["rest"])) is None:
             return BARE
+        if found["reason"][:1].isalnum():
+            return JOINED
         codes = re.split(r"[\s,]+", found["codes"])
         if not any(map(_SECURITY_CODE.fullmatch, codes)):
             continue
@@ -67,9 +72,9 @@ def _problems(source: str) -> list[tuple[int, str]]:
 
 
 def _first_party_files() -> list[Path]:
-    """Every tracked Python file ruff checks: all but the migrations."""
+    """Every tracked Python and stub file ruff checks: all but migrations."""
     listed = subprocess.run(
-        ["git", "ls-files", "-z", "--", "*.py"],
+        ["git", "ls-files", "-z", "--", "*.py", "*.pyi"],
         cwd=BASE_DIR,
         capture_output=True,
         text=True,
@@ -139,6 +144,7 @@ def test_only_comments_count() -> None:
 def test_every_suppressed_security_finding_has_a_reason() -> None:
     files = _first_party_files()
     assert Path(__file__) in files
+    assert any(path.suffix == ".pyi" for path in files)
     found = []
     for path in files:
         source = path.read_text(encoding="utf-8")
@@ -152,9 +158,13 @@ def test_every_suppressed_security_finding_has_a_reason() -> None:
     assert found == []
 
 
-def test_ruff_runs_every_security_rule_on_all_but_the_tests() -> None:
+def test_ruff_leaves_out_only_migrations_and_five_rules_in_tests() -> None:
     config = tomllib.loads((BASE_DIR / "pyproject.toml").read_text(encoding="utf-8"))
-    lint = config["tool"]["ruff"]["lint"]
+    ruff = config["tool"]["ruff"]
+    assert ruff["extend-exclude"] == ["**/migrations/**", "*.md"]
+    assert not {"exclude", "extend", "include"} & set(ruff)
+    lint = ruff["lint"]
+    assert not {"exclude", "extend-ignore", "extend-per-file-ignores"} & set(lint)
     assert "S" in lint["select"]
     assert [rule for rule in lint["ignore"] if _SECURITY_CODE.fullmatch(rule)] == []
     per_file = {
@@ -164,3 +174,31 @@ def test_ruff_runs_every_security_rule_on_all_but_the_tests() -> None:
     assert {pattern: rules for pattern, rules in per_file.items() if rules} == {
         "**/tests/**": ["S101", "S105", "S106", "S603", "S607"]
     }
+
+
+def test_no_other_file_configures_ruff() -> None:
+    # Ruff reads the nearest of these files, which would replace the settings
+    # in the root pyproject.toml for its directory.
+    names = ("ruff.toml", ".ruff.toml", "pyproject.toml")
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--", *(f":(glob)**/{name}" for name in names)],
+        cwd=BASE_DIR,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    found = [name for name in listed.split("\0") if name]
+    assert "pyproject.toml" in found
+    others = [
+        name
+        for name in found
+        if name != "pyproject.toml"
+        and (
+            Path(name).name != "pyproject.toml"
+            or "ruff"
+            in tomllib.loads((BASE_DIR / name).read_text(encoding="utf-8")).get(
+                "tool", {}
+            )
+        )
+    ]
+    assert others == []
