@@ -44,6 +44,8 @@ A pull request merges only when these checks pass:
 
 `dependency-review` runs on every pull request too. It fails when a dependency the pull request adds or updates has a license that is not on its list (see "Supply chain checks" below). It is meant to be a required check, but the `main` ruleset does not require it yet.
 
+`agreement-versions` runs when a pull request changes `config/settings.py` or the check itself, on every push to `main`, and every day. It fails when the default Terms of Service or Privacy Policy version in the settings is not the one openpb.org shows, or when it cannot read a page. It is not a required check, because it depends on a website. Run it yourself with `python3 scripts/check_agreement_versions.py`.
+
 A maintainer reviews and merges every pull request.
 
 ## Sign off every commit

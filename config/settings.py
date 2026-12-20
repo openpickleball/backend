@@ -2082,7 +2082,9 @@ ACCOUNT_SIGNUP_FORM_CLASS = "apps.accounts.forms.SignupAgeForm"
 # Empty means the version in code, the one published when it was set.
 # Raising a version holds every Account that has not accepted it on the
 # API (403 agreements_required, ADR 0082) until it accepts, so move it in
-# the same release as the published page.
+# the same release as the published page. The "Agreement versions" workflow
+# compares both defaults with openpb.org
+# (scripts/check_agreement_versions.py), which reads these two lines.
 TERMS_OF_SERVICE_VERSION = _version("TERMS_OF_SERVICE_VERSION", 8)
 PRIVACY_POLICY_VERSION = _version("PRIVACY_POLICY_VERSION", 25)
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
