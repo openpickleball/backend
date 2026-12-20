@@ -107,11 +107,12 @@ What can still go wrong. *New* means new with these rules. *As before* means it 
 - **An organizer's file lists another sender's wrong score beside the right one.** *New.* Both count.
 - **A player names the earlier report although it is the same match**, and the other team confirms it. *New.* Both count.
 - **An application sends its corrected score under a new ID, and another sender already sent the right score.** *New.* The new one is refused as a copy, and that refusal ends the hold on the wrong one. Both count.
-- **Two senders give different dates for one match.** *As before.* Both count.
+- **One match is sent under two match numbers with the same scores**, in one file or a later one. *New.* Both count. The `same_scores` signal shows it. Software that numbers each copy of a row can cause it.
+- **Two senders give different dates, or different players, for one match.** *As before.* Both count.
 - **Both sides vouch by mistake.** *As before.* Both count.
 - **An unchanged file is uploaded again after a change on OPEN.**
   - The score was corrected. Without numbers the old score is recorded again, and both are held. *As before.* With a number the row is refused. *New.* If a dispute led to the correction, the same holds.
-  - The date was corrected. The row is recorded again on the old date, with or without a number, and both count. *As before.*
+  - The date or a player was corrected. The row is recorded again as it was, with or without a number, and both count. *As before.*
   - The row was voided. It is recorded again and counts. *As before.*
 
 The rating engine counts both matches. Its own setting to drop equal matches is off, and a test pins it. Its limit on repeated self-reported matches still applies.
