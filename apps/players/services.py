@@ -57,6 +57,7 @@ PROFILE_FIELDS: tuple[str, ...] = (
     "region",
     "home_club",
     "recorded_match_emails",
+    "rating_change_emails",
 )
 # Fixed text, never the submitted value (CLAUDE.md, API).
 UNKNOWN_CLUB_MESSAGE = "Choose an existing club."
@@ -343,7 +344,8 @@ def update_profile(
     changed. ``home_club`` takes a Club or None, which removes it (issue
     #157); a Club that is gone is a ``ValidationError`` with fixed text.
     ``recorded_match_emails`` turns the recorded match email on or off
-    (issue #303), at any age.
+    (issue #303), and ``rating_change_emails`` the rating change email
+    (issue #58), each at any age.
     The audit records ``home_club`` by name only, like every profile field.
     """
     _refuse_unless_owner(player, actor)

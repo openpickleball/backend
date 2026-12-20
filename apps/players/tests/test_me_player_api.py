@@ -701,6 +701,7 @@ def test_get_returns_the_own_profile(mine: Player) -> None:
         "region": "Ohio",
         "home_club": None,
         "recorded_match_emails": True,
+        "rating_change_emails": True,
         "privacy": {
             "city_region_visibility": "signed_in",
             "stats_visibility": "signed_in",

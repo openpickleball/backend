@@ -60,6 +60,14 @@ _RECORDED_MATCH_EMAILS = (
     "Only true or false is accepted. No other player and no partner "
     "application sees it."
 )
+_RATING_CHANGE_EMAILS = (
+    "Whether OPEN emails the player when their singles or doubles rating "
+    "changes after a match. The email is a summary, sent at most once a day. "
+    "On for every player until they turn it off, at any age. It covers this "
+    "one email. OPEN starts sending it only after its Privacy Policy lists "
+    "it. Only true or false is accepted. No other player and no partner "
+    "application sees it."
+)
 
 
 class PlayerCreateIn(Schema):
@@ -287,6 +295,9 @@ class PlayerUpdateIn(Schema):
     recorded_match_emails: StrictBool | None = Field(
         None, description=_RECORDED_MATCH_EMAILS
     )
+    rating_change_emails: StrictBool | None = Field(
+        None, description=_RATING_CHANGE_EMAILS
+    )
     privacy: PrivacyIn | None = None
 
 
@@ -407,6 +418,7 @@ class MyPlayerOut(Schema):
     region: str
     home_club: HomeClubOut | None
     recorded_match_emails: bool = Field(description=_RECORDED_MATCH_EMAILS)
+    rating_change_emails: bool = Field(description=_RATING_CHANGE_EMAILS)
     privacy: PrivacyOut
     name_format_locked: bool = Field(description=_NAME_FORMAT_LOCKED)
     picture: PlayerPictureOut | None = Field(
@@ -432,6 +444,7 @@ def my_player_out(player: Player, privacy: PlayerPrivacy) -> MyPlayerOut:
         region=player.region,
         home_club=home_club_out(player),
         recorded_match_emails=player.recorded_match_emails,
+        rating_change_emails=player.rating_change_emails,
         privacy=PrivacyOut(
             **{name: getattr(privacy, name) for name in PlayerPrivacy.FIELDS}
         ),

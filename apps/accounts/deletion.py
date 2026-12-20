@@ -193,6 +193,8 @@ _CLEARED_PLAYER_FIELDS: dict[str, Any] = {
     "home_club": None,
     # Back to the default (issue #303), so the kept row holds no choice.
     "recorded_match_emails": True,
+    # The same, for the rating change email (issue #58).
+    "rating_change_emails": True,
 }
 _CLEARED_ACCOUNT_FIELDS = (
     "email",

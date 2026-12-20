@@ -4785,6 +4785,11 @@
           "privacy": {
             "$ref": "#/components/schemas/PrivacyOut"
           },
+          "rating_change_emails": {
+            "description": "Whether OPEN emails the player when their singles or doubles rating changes after a match. The email is a summary, sent at most once a day. On for every player until they turn it off, at any age. It covers this one email. OPEN starts sending it only after its Privacy Policy lists it. Only true or false is accepted. No other player and no partner application sees it.",
+            "title": "Rating Change Emails",
+            "type": "boolean"
+          },
           "recorded_match_emails": {
             "description": "Whether OPEN emails the player about a match recorded for them that counts without their confirmation. On for every player until they turn it off, at any age. It covers this one email: the in-app notification is always made, and every other email about a match is always sent. Only true or false is accepted. No other player and no partner application sees it.",
             "title": "Recorded Match Emails",
@@ -4807,6 +4812,7 @@
           "region",
           "home_club",
           "recorded_match_emails",
+          "rating_change_emails",
           "privacy",
           "name_format_locked",
           "picture",
@@ -7793,6 +7799,18 @@
                 "type": "null"
               }
             ]
+          },
+          "rating_change_emails": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether OPEN emails the player when their singles or doubles rating changes after a match. The email is a summary, sent at most once a day. On for every player until they turn it off, at any age. It covers this one email. OPEN starts sending it only after its Privacy Policy lists it. Only true or false is accepted. No other player and no partner application sees it.",
+            "title": "Rating Change Emails"
           },
           "recorded_match_emails": {
             "anyOf": [
@@ -16094,7 +16112,7 @@
         ]
       },
       "patch": {
-        "description": "Change the signed-in Account's own profile fields and privacy settings.\n\nOnly the fields sent change. The birth year and month and the gender\ndivision are set once, when the Player is created: sending any of\nthem gets a 422, whatever the value (ADR 0023). So does the display name,\nwhich is built from the first and last name given\nat signup: ``privacy.name_format`` chooses \"First Last\" or \"First L.\"\nand rebuilds the display name, and ``full`` is refused while the\nplayer is 13 to 17 (``name_format_locked``, ADR 0062). ``home_club``\ntakes a Club OPEN Code, or null to remove it; an unknown or malformed\ncode gets a 422. ``recorded_match_emails`` takes only true or false, at\nany age, and turns off one email, never an in-app notification (issue\n#303). Both kinds of change\napply together or not at all: a 422 on either changes nothing. Each kind\nthat changes records one Audit Event (profile changes by field name\nonly). 404 when the Account has no Player.",
+        "description": "Change the signed-in Account's own profile fields and privacy settings.\n\nOnly the fields sent change. The birth year and month and the gender\ndivision are set once, when the Player is created: sending any of\nthem gets a 422, whatever the value (ADR 0023). So does the display name,\nwhich is built from the first and last name given\nat signup: ``privacy.name_format`` chooses \"First Last\" or \"First L.\"\nand rebuilds the display name, and ``full`` is refused while the\nplayer is 13 to 17 (``name_format_locked``, ADR 0062). ``home_club``\ntakes a Club OPEN Code, or null to remove it; an unknown or malformed\ncode gets a 422. ``recorded_match_emails`` takes only true or false, at\nany age, and turns off one email, never an in-app notification (issue\n#303). ``rating_change_emails`` works the same way for the daily rating\nchange email (issue #58). Both kinds of change\napply together or not at all: a 422 on either changes nothing. Each kind\nthat changes records one Audit Event (profile changes by field name\nonly). 404 when the Account has no Player.",
         "operationId": "update_my_player",
         "parameters": [],
         "requestBody": {
