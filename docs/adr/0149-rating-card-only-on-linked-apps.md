@@ -143,7 +143,7 @@ In "Partner apps", "Removing an app", at the end:
 
 In "Cookies and browser storage", under a new heading "On partner websites":
 
-> When a partner website shows a rating card, your browser loads the card from OPEN's server, api.openpb.org. OPEN sets no cookies with the card, reads none, and saves nothing in your browser. OPEN doesn't learn who you are from it, even if you are signed in to OPEN. Cloudflare may set its __cf_bm cookie for api.openpb.org, as described in "In the OPEN app" above. OPEN's server sees your IP address, as with any visit, to limit how many cards one address can load.
+> When a partner website shows a rating card, your browser loads the card from OPEN's server, api.openpb.org. OPEN sets no cookies with the card and reads none. Your browser may keep its own copy of the card for up to 5 minutes, so it can show it again without asking OPEN. The copy holds the card as shown, and nothing about you. OPEN doesn't learn who you are from the card, even if you are signed in to OPEN. Cloudflare may set its __cf_bm cookie for api.openpb.org, as described in "In the OPEN app" above. OPEN's server sees your IP address, as with any visit, to limit how many cards one address can load.
 
 ## Consequences
 
