@@ -23,6 +23,7 @@ Match, in any status, names the Event (409 otherwise). An Event that a
 Match or Submission Batch names cannot be deleted (409).
 """
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Annotated, Any
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -79,8 +80,11 @@ _FIXED_ONCE_MATCHED = ("name", "start_date", "end_date")
 class EventPagination(LimitOffsetPagination):
     """Limit and offset paging of Events, with bounded limit and offset.
 
-    Each page's Events become ``EventOut``.
+    Each page's Events become ``EventOut``. A subclass that shows an
+    Event another way sets ``to_out``.
     """
+
+    to_out: Callable[[Event], Schema] = staticmethod(event_out)
 
     class Input(Schema):
         limit: int = Field(PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE)
@@ -98,7 +102,7 @@ class EventPagination(LimitOffsetPagination):
     ) -> Any:
         page = super().paginate_queryset(queryset, pagination, request, **params)
         page[self.items_attribute] = [
-            event_out(event) for event in page[self.items_attribute]
+            self.to_out(event) for event in page[self.items_attribute]
         ]
         return page
 

@@ -82,3 +82,26 @@ def event_out(event: Event) -> EventOut:
         start_date=event.start_date,
         end_date=event.end_date,
     )
+
+
+class ClubEventOut(Schema):
+    """An Event at a Club, for any signed-in Account."""
+
+    # The Organizer stays out, by name and by OPEN Code (ADR 0147). A
+    # comment, so the API document does not carry it.
+    code: str
+    name: str
+    kind: EventKind
+    start_date: date
+    end_date: date
+
+
+def club_event_out(event: Event) -> ClubEventOut:
+    """``event`` as a Club's event list shows it, without its Organizer."""
+    return ClubEventOut(
+        code=event.public_code,
+        name=event.name,
+        kind=EventKind(event.kind),
+        start_date=event.start_date,
+        end_date=event.end_date,
+    )
