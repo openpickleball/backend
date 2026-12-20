@@ -37,7 +37,7 @@ if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ -z "$1" ]; then
 fi
 gitleaks="$1"
 revision="${2:-HEAD}"
-if [ ! -x "$gitleaks" ]; then
+if [ ! -f "$gitleaks" ] || [ ! -x "$gitleaks" ]; then
   echo "gitleaks binary not found or not executable: $gitleaks" >&2
   exit 3
 fi

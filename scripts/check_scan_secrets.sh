@@ -16,11 +16,12 @@ if [ "$#" -ne 1 ] || [ -z "$1" ]; then
   echo "Usage: bash scripts/check_scan_secrets.sh <gitleaks-binary>" >&2
   exit 3
 fi
-gitleaks="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
-if [ ! -x "$gitleaks" ]; then
+if [ ! -f "$1" ] || [ ! -x "$1" ]; then
   echo "gitleaks binary not found or not executable: $1" >&2
   exit 3
 fi
+# An absolute path, since each scan runs inside a throwaway repository.
+gitleaks="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 scan="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scan_secrets.sh"
 
 work="$(mktemp -d)"
