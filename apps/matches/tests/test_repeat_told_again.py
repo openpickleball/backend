@@ -174,9 +174,11 @@ def test_a_newer_report_named_apart_is_not_lost_with_the_trusted_match(
     event: Event, players: list[Player]
 ) -> None:
     reported = confirm_report(report(players, S1), players)
-    dispute_match(reported, actor=players[2].account)
+    # Named before the dispute: a report named apart from a disputed one is
+    # held with it.
     other = report(players, S2, separate_from=[reported.public_code or ""])
     confirm_report(other, players)
+    dispute_match(reported, actor=players[2].account)
     trusted = event_sender(event).send(players, S1)
     withdraw_dispute(reported, actor=players[2].account)
     assert _counted() == set()

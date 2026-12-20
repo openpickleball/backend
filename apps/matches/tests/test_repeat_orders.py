@@ -1,12 +1,17 @@
 """No order of reports, submissions, confirmations, voids, and corrections
 makes one match count twice (#712, ADR 0148). Made-up data only.
 
-Each case plays a fixed random sequence (its seed) on one lineup and date,
-and checks after every step:
+The senders are an application, an Organizer's results files for two of its
+Events, and an application that acts for that Organizer. Each case plays a
+fixed random sequence (its seed) on one lineup and date, and checks after
+every step:
 
 - the trusted matches that count are no more than one sender reports;
 - with one score, all matches that count, reports included, are no more
   than one sender reports with it, once a trusted one of them counts;
+- a submission makes no match count beside a live, disputed match of a
+  trusted sender, unless an open flag links the two or they stood side by
+  side before it;
 - each match whose counting another match's change changed got its signal;
 - ``counted()``, ``is_counted()``, and both forms of "told again" agree.
 
@@ -14,7 +19,7 @@ Vouches are left out: they say that two matches are two.
 """
 
 import random
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,10 +27,12 @@ import pytest
 
 from apps.accounts.models import User
 from apps.events.models import Event
+from apps.events.tests.factories import EventFactory
 from apps.matches.models import (
     Match,
     MatchFormat,
     MatchStatus,
+    open_duplicate_flags,
     told_again_q,
 )
 from apps.matches.permissions import MatchActionDenied
@@ -55,32 +62,39 @@ from apps.matches.workflow import (
     dispute_match,
     edit_match,
     void_match,
+    withdraw_dispute,
 )
+from apps.partners.models import PartnerApplication
 from apps.players.models import Player
 
 pytestmark = pytest.mark.django_db
 
 SCORES = (S1, S2, S3)
-STEPS = 10
+STEPS = 14
+# The later seeds each reach a copy sent beside a disputed match.
+SEEDS = (*range(12), 158, 166, 243, 245, 256, 298)
 KINDS = (
     *("report", "app", "app", "file", "file", "confirm", "confirm"),
-    *("void", "fix", "player_fix", "dispute"),
+    *("second_app", "second_file", "void", "fix", "player_fix"),
+    *("dispute", "dispute", "withdraw"),
 )
+SUBMISSIONS = {"report", "app", "second_app", "file", "second_file"}
 
 
 @dataclass
 class Day:
-    """One lineup's day. ``app`` and ``file`` are what each sender says it
-    played: the scores of each external ID, and of each file row."""
+    """One lineup's day. ``claims`` is what each sender says it played: the
+    scores of each external ID of an application, and of each row number of
+    an Event's file."""
 
     players: list[Player]
-    event: Event
+    events: list[Event]
     member: User
-    sender: AppSender
+    senders: list[AppSender]
     rng: random.Random
-    app: dict[str, Games] = field(default_factory=dict)
-    file: dict[int, Games] = field(default_factory=dict)
-    made: dict[str, Match] = field(default_factory=dict)
+    claims: dict[object, dict[Any, Games]] = field(
+        default_factory=lambda: defaultdict(dict)
+    )
     log: list[str] = field(default_factory=list)
 
     def content(self, games: Games) -> dict[str, Any]:
@@ -113,24 +127,33 @@ class Day:
         games = self.rng.choice(SCORES)
         attempt(lambda: report(self.players, games, separate_from=named))
 
-    def do_app(self) -> None:
+    def _app(self, sender: AppSender) -> None:
         number = f"ext-{self.rng.randint(1, 2)}"
-        games = self.app.setdefault(number, self.rng.choice(SCORES))
-        made = attempt(
-            lambda: self.sender.send(
-                self.players, games, f"{number}-{self.players[0].pk}"
-            )
+        claims = self.claims[sender.application]
+        games = claims.setdefault(number, self.rng.choice(SCORES))
+        attempt(
+            lambda: sender.send(self.players, games, f"{number}-{self.players[0].pk}")
         )
-        if made is not None:
-            self.made[number] = made
+
+    def do_app(self) -> None:
+        self._app(self.senders[0])
+
+    def do_second_app(self) -> None:
+        self._app(self.senders[1])
+
+    def _file(self, event: Event) -> None:
+        claims = self.claims[event]
+        for number in (1, 2):
+            claims.setdefault(number, self.rng.choice(SCORES))
+        rows = [(games, number) for number, games in claims.items()]
+        self.rng.shuffle(rows)
+        ResultsSheet(event, self.member, rows).send_all(self.players)
 
     def do_file(self) -> None:
-        for number in (1, 2):
-            self.file.setdefault(number, self.rng.choice(SCORES))
-        rows = [(games, number) for number, games in self.file.items()]
-        self.rng.shuffle(rows)
-        sheet = ResultsSheet(self.event, self.member, rows)
-        sheet.send_all(self.players)
+        self._file(self.events[0])
+
+    def do_second_file(self) -> None:
+        self._file(self.events[1])
 
     def do_confirm(self) -> None:
         for match in self.reports(MatchStatus.PENDING)[:1]:
@@ -143,13 +166,25 @@ class Day:
             if match.status != MatchStatus.DISPUTED:
                 dispute_match(match, actor=self.players[2].account)
 
+    def do_withdraw(self) -> None:
+        for match in self.live():
+            if match.status == MatchStatus.DISPUTED:
+                withdraw_dispute(match, actor=self.players[2].account)
+                return
+
     def _trusted(self) -> list[Match]:
         return [m for m in self.live() if not m.is_player_report]
 
+    def _application(self, match: Match) -> PartnerApplication:
+        assert match.submitted_by_application is not None
+        return match.submitted_by_application
+
     def _claim_of(self, match: Match) -> tuple[dict[Any, Games], Any]:
         if match.match_number is not None:
-            return self.file, match.match_number
-        return self.app, match.external_id.rsplit("-", 1)[0]
+            return self.claims[match.event], match.match_number
+        return self.claims[self._application(match)], match.external_id.rsplit("-", 1)[
+            0
+        ]
 
     def do_void(self) -> None:
         trusted = self._trusted()
@@ -159,7 +194,7 @@ class Day:
         if match.match_number is not None:
             organizer_void(match, self.member)
         elif match.status != MatchStatus.DISPUTED:
-            void_match(match, actor=self.sender.application)
+            void_match(match, actor=self._application(match))
         else:
             return
         claims, key = self._claim_of(match)
@@ -181,7 +216,11 @@ class Day:
                     **self.content(games),
                 )
             elif match.status != MatchStatus.DISPUTED:
-                edit_match(match, actor=self.sender.application, **self.content(games))
+                edit_match(
+                    match,
+                    actor=self._application(match),
+                    **self.content(games),
+                )
             else:
                 return
         except DuplicateMatchError:
@@ -211,7 +250,7 @@ class Day:
             Match.objects.counted().filter(participants__player=self.players[0])
         ), self.log
         trusted = [m for m in counted if not m.is_player_report]
-        most = max(len(self.app), len(self.file))
+        most = max((len(said) for said in self.claims.values()), default=0)
         assert len(trusted) <= most, self.log
         reports = len([m for m in live if m.is_player_report])
         assert len(counted) <= max(most, reports), self.log
@@ -222,7 +261,7 @@ class Day:
             shape[match.fingerprint] = tuple(
                 (game.team_a_score, game.team_b_score) for game in games
             )
-        said = [Counter(self.app.values()), Counter(self.file.values())]
+        said = [Counter(claims.values()) for claims in self.claims.values()]
         for fingerprint, count in Counter(m.fingerprint for m in counted).items():
             if any(m.fingerprint == fingerprint for m in trusted):
                 games_ = shape[fingerprint]
@@ -243,29 +282,64 @@ class Day:
             assert not counted & set(told), self.log
 
 
+def _flagged_pairs() -> set[frozenset[int | None]]:
+    return {
+        frozenset(pair)
+        for pair in open_duplicate_flags().values_list("match_id", "duplicate_of_id")
+    }
+
+
+def _beside_a_dispute(
+    day: Day,
+    before: dict[int, tuple[Match, str, bool]],
+    flagged: set[frozenset[int | None]],
+) -> list[tuple[Match, Match]]:
+    """The matches that the last step made count beside a live, disputed
+    match of a trusted sender, with no open flag between the two. Two that
+    stood side by side before the step, unflagged, are none of its doing."""
+    now = _flagged_pairs()
+    return [
+        (match, disputed)
+        for match, _status, counts in _states(day).values()
+        if counts and not (match.pk in before and before[match.pk][2])
+        for disputed in day.live()
+        if disputed.status == MatchStatus.DISPUTED
+        and not disputed.is_player_report
+        and frozenset({match.pk, disputed.pk}) not in now
+        and not (
+            match.pk in before and frozenset({match.pk, disputed.pk}) not in flagged
+        )
+    ]
+
+
 def _states(day: Day) -> dict[int, tuple[Match, str, bool]]:
     return {m.pk: (m, m.status, m.is_counted()) for m in day.live()}
 
 
 @pytest.mark.parametrize("sender_kind", ["direct", "event"])
-@pytest.mark.parametrize("seed", range(12))
+@pytest.mark.parametrize("seed", SEEDS)
 def test_no_order_counts_one_match_twice(
     seed: int, sender_kind: str, signals: SignalLog
 ) -> None:
     event = an_event()
     day = Day(
         four_players(),
-        event,
+        [event, EventFactory.create(organizer=event.organizer)],
         member_of(event),
-        direct_sender() if sender_kind == "direct" else event_sender(an_event()),
+        [
+            direct_sender() if sender_kind == "direct" else event_sender(an_event()),
+            event_sender(event),
+        ],
         random.Random(seed),
     )
     for _ in range(STEPS):
-        before = _states(day)
+        before, flagged = _states(day), _flagged_pairs()
         signals.changed.clear()
         day.step()
         after = _states(day)
         day.check()
+        if day.log[-1] in SUBMISSIONS:
+            assert not _beside_a_dispute(day, before, flagged), day.log
         for pk, (match, status, counts) in after.items():
             if pk not in before or before[pk][1] != status:
                 continue

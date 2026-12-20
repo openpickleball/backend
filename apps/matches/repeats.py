@@ -3,9 +3,9 @@
 Two teams may play each other twice in one day. This module is the one
 place that decides whether a new match repeats an earlier one, for every
 path that writes a match: ``record_match`` (``plan_repeat``), ``edit_match``
-(``plan_correction``), and a restored or corrected void (``plan_restore``). No caller decides it itself. It is a
-security-sensitive area (hard rule 8): a way to count one match twice is a
-security bug.
+(``plan_correction``), and a restored or corrected void
+(``plan_restore``). No caller decides it itself. It is a security-sensitive
+area (hard rule 8): a way to count one match twice is a security bug.
 
 It only reads. A caller that writes holds the lineup's advisory lock
 (``services.lock_draft``), so what it reads cannot change before its
@@ -37,8 +37,14 @@ twin, or a dispute may change after that. So a correction asks again when
 it makes two matches equal that were not, unless a vouch said that they
 are two (``plan_correction``).
 
-A sender's word is not taken about its own disputed match: sending the
-result again must not go around the dispute.
+A dispute comes before every word. No rule here clears a flag against a
+disputed match, or keeps one from being made, whoever sent either match:
+only a vouch, the end of the dispute, or the hold period does. A score that
+a dispute took away comes back no easier: whoever sends it again, no word
+clears it against another match of that day. The two are held, or the equal
+one is refused. Both are one check, ``_Day.word_applies``, and every rule
+that clears or skips a flag goes through it. A report that yields to a
+trusted match is no exception: the two are flagged.
 """
 
 from collections import Counter
@@ -48,7 +54,7 @@ from datetime import date
 from enum import StrEnum
 from functools import cached_property
 
-from django.db.models import Q, QuerySet
+from django.db.models import F, Q, QuerySet
 
 from apps.audit.models import AuditAction, AuditEvent
 from apps.matches.models import (
@@ -202,22 +208,71 @@ def live_matches(
 ) -> list[Match]:
     """Matches that are not voided, with the same two teams (in either
     order) and date, oldest first."""
+    return _of_lineup(
+        Match.objects.exclude(status=MatchStatus.VOIDED), team_a, team_b, played_on
+    )
+
+
+def _of_lineup(
+    matches: QuerySet[Match],
+    team_a: Sequence[int],
+    team_b: Sequence[int],
+    played_on: date,
+) -> list[Match]:
+    """Those of ``matches`` with the two teams, in either order, and date,
+    oldest first."""
     lineup = {frozenset(team_a), frozenset(team_b)}
     candidates = (
-        Match.objects.filter(played_on=played_on, participants__player_id=team_a[0])
-        .exclude(status=MatchStatus.VOIDED)
+        matches.filter(played_on=played_on, participants__player_id=team_a[0])
         .distinct()
         .order_by("created_at", "pk")
         .prefetch_related("participants")
     )
-    live: list[Match] = []
+    found: list[Match] = []
     for candidate in candidates:
         teams: dict[str, set[int]] = {Team.A: set(), Team.B: set()}
         for participant in candidate.participants.all():
             teams.setdefault(participant.team, set()).add(participant.player_id)
         if {frozenset(members) for members in teams.values()} == lineup:
-            live.append(candidate)
-    return live
+            found.append(candidate)
+    return found
+
+
+def disputed_away(
+    team_a: Sequence[int], team_b: Sequence[int], played_on: date
+) -> list[Match]:
+    """The voided matches of one lineup and date whose score a dispute took
+    away, oldest first.
+
+    Each was disputed when it was voided: the dispute was settled as voided
+    or expired, a correction replaced the match, or its own side voided it.
+    Read from the audit log, as ``dispute_settled`` does, since a voided
+    match's status no longer says so. One whose correction has the same
+    scores is left out: its score stood.
+    """
+    voided = _of_lineup(
+        Match.objects.filter(status=MatchStatus.VOIDED), team_a, team_b, played_on
+    )
+    if not voided:
+        return []
+    disputed = {
+        int(pk)
+        for pk in AuditEvent.objects.filter(
+            target_content_type__app_label=Match._meta.app_label,
+            target_content_type__model=Match._meta.model_name,
+            target_object_id__in=[str(match.pk) for match in voided],
+            before__status=MatchStatus.DISPUTED.value,
+            after__status=MatchStatus.VOIDED.value,
+        ).values_list("target_object_id", flat=True)
+    }
+    if not disputed:
+        return []
+    stood = set(
+        Match.objects.filter(
+            corrects__in=disputed, fingerprint=F("corrects__fingerprint")
+        ).values_list("corrects_id", flat=True)
+    )
+    return [match for match in voided if match.pk in disputed and match.pk not in stood]
 
 
 def exact_matches(fingerprint: str) -> list[Match]:
@@ -325,6 +380,75 @@ class _Day:
         """The match whose sender's word counts."""
         return self.claim.replaces or self.claim.match
 
+    @cached_property
+    def _disputed_away(self) -> list[Match]:
+        replaces = self.claim.replaces
+        return [
+            match
+            for match in disputed_away(
+                self.claim.keys_a, self.claim.keys_b, self.claim.match.played_on
+            )
+            # Restoring the match is how its void is undone.
+            if replaces is None
+            or match.pk != replaces.pk
+            or match.fingerprint != self.claim.match.fingerprint
+        ]
+
+    def _versions(self, match: Match) -> list[int]:
+        """The row ids of ``match`` and the matches it corrects, newest
+        first: for the claim, those of the one it replaces."""
+        if match.pk is not None:
+            return same_day_chain(match.pk)
+        replaces = self.claim.replaces
+        return [] if replaces is None else same_day_chain(replaces.pk)
+
+    def _had_scores_before(self, match: Match, taken: Match) -> bool:
+        """True when ``match`` was recorded with its scores before ``taken``
+        was: it is a match of its own, not that score sent again."""
+        scores = dict(
+            Match.objects.filter(pk__in=self._versions(match)).values_list(
+                "pk", "fingerprint"
+            )
+        )
+        since = match.pk
+        for pk in self._versions(match):
+            if scores[pk] != match.fingerprint:
+                break
+            since = pk
+        return since is not None and since < taken.pk
+
+    def _brings_back(self, one: Match, beside: Match) -> bool:
+        """True when ``one`` has a score that a dispute took away, whoever
+        sent either. A dispute of a player's report says so of a trusted
+        match only when ``beside`` is what corrected the report: else one
+        player who disputes a report could hold an Organizer's results."""
+        return any(
+            taken.fingerprint == one.fingerprint
+            and (
+                one.is_player_report
+                or not taken.is_player_report
+                or taken.pk in self._versions(beside)
+            )
+            and not self._had_scores_before(one, taken)
+            for taken in self._disputed_away
+        )
+
+    def word_applies(self, earlier: Match, match: Match | None = None) -> bool:
+        """Whether anything but a vouch may say that ``earlier`` and
+        ``match`` (by default the claim's) are two matches.
+
+        Not while one of them is disputed, and not when one brings back a
+        score that a dispute took away. Every rule that clears a flag, or
+        keeps one from being made, asks this first. When it is False the two
+        are flagged, or the equal one is refused.
+        """
+        match = match or self.claim.match
+        return (
+            MatchStatus.DISPUTED not in (earlier.status, match.status)
+            and not self._brings_back(match, earlier)
+            and not self._brings_back(earlier, match)
+        )
+
     def own(self, earlier: Match) -> bool:
         key = sender_key(self._word)
         return key is not None and key == sender_key(earlier)
@@ -336,7 +460,7 @@ class _Day:
         """True when the claim's sender said that the claim and its own
         ``earlier`` match are two matches, whatever their scores."""
         match = self._word
-        if not self.own(earlier) or self.own_disputed(earlier):
+        if not self.own(earlier) or not self.word_applies(earlier):
             return False
         if match.submitted_by_application_id is not None:
             return bool(
@@ -354,13 +478,13 @@ class _Day:
         """``two_by_word`` for an earlier match with other scores, which an
         Organizer also says by sending both in one file."""
         match = self.claim.match
+        if not self.word_applies(earlier):
+            return False
         if self.two_by_word(earlier):
             return True
         if match.submitted_by_application_id is not None or match.event_id is None:
             return False
         if self.own(earlier):
-            if self.own_disputed(earlier):
-                return False
             return (
                 match.submission_batch_id is not None
                 and match.submission_batch_id == earlier.submission_batch_id
@@ -431,11 +555,18 @@ def plan_repeat(claim: Claim) -> RepeatPlan:
         for earlier in day.live
         if earlier.is_player_report and _names(claim, earlier)
     ]
-    holds = [earlier for earlier in exact if day.steps_aside(earlier)]
+    holds = [
+        earlier
+        for earlier in exact
+        if day.steps_aside(earlier)
+        # A report that the player named, which its dispute still holds.
+        or (earlier in named and not day.word_applies(earlier))
+    ]
     holds += [
         earlier
         for earlier in day.near
-        if not (earlier in named or day.near_by_word(earlier))
+        if not day.word_applies(earlier)
+        or not (earlier in named or day.near_by_word(earlier))
     ]
     return RepeatPlan(
         holds=_oldest_first(holds),
@@ -461,7 +592,10 @@ def plan_correction(claim: Claim, *, same_day: bool) -> RepeatPlan:
       two whatever their scores (``two_by_word``);
     - a player's correction is judged again beside a trusted match.
 
-    An equal match of the sender's own that is disputed always refuses.
+    A disputed match, and a score that a dispute took away, are judged again
+    in any case, unless vouches resolved the pair's flag
+    (``_Day.word_applies``). An equal match of the sender's own that is
+    disputed always refuses.
     """
     old = claim.replaces
     assert old is not None
@@ -479,7 +613,12 @@ def plan_correction(claim: Claim, *, same_day: bool) -> RepeatPlan:
             day.two_by_word(earlier) if claim.trusted else earlier.is_player_report
         ) or _vouched_apart(old, earlier)
 
-    return _plan_replacement(day, other_match)
+    def vouched_apart(earlier: Match) -> bool:
+        return (
+            same_day and not day.flagged(old, earlier) and _vouched_apart(old, earlier)
+        )
+
+    return _plan_replacement(day, other_match, vouched_apart)
 
 
 def plan_restore(claim: Claim, *, same_day: bool) -> RepeatPlan:
@@ -491,8 +630,9 @@ def plan_restore(claim: Claim, *, same_day: bool) -> RepeatPlan:
     is one that the voided match's sender says is (``two_by_word``). The
     file alone does not cover a match whose scores the new one gets and the
     voided one did not have: the two rows differed only by their scores, as
-    in ``plan_correction``. An equal match of the sender's own that is
-    disputed still refuses. Any other is judged as a possible copy.
+    in ``plan_correction``. Neither covers a disputed match, or a score that
+    a dispute took away (``_Day.word_applies``). Any other is judged as a
+    possible copy.
     """
     old = claim.replaces
     assert old is not None
@@ -511,26 +651,42 @@ def plan_restore(claim: Claim, *, same_day: bool) -> RepeatPlan:
             and not became_equal
         )
 
-    return _plan_replacement(day, other_match)
+    return _plan_replacement(day, other_match, lambda earlier: False)
 
 
-def _plan_replacement(day: _Day, other_match: Callable[[Match], bool]) -> RepeatPlan:
+def _plan_replacement(
+    day: _Day,
+    other_match: Callable[[Match], bool],
+    vouched_apart: Callable[[Match], bool],
+) -> RepeatPlan:
     """The plan for a match that replaces another one. ``other_match`` says
     which earlier matches are already known to be other matches: they get
-    no flag, and one with these scores refuses nothing. Any other exact one
-    refuses, unless it steps aside, and any other near one is held with it.
+    no flag, and one with these scores refuses nothing. Where no word
+    applies (``_Day.word_applies``), only ``vouched_apart`` says so. Any
+    other exact one refuses, unless it steps aside, and any other near one
+    is held with it.
     """
+
+    def stands_apart(earlier: Match) -> bool:
+        return other_match(earlier) and (
+            day.word_applies(earlier) or vouched_apart(earlier)
+        )
+
     exact = tuple(day.exact)
     holds: list[Match] = []
     for earlier in exact:
         if not day.own_disputed(earlier):
-            if other_match(earlier):
+            if stands_apart(earlier):
                 continue
-            if day.steps_aside(earlier):
+            # A report that was already another match: held, as when it was
+            # named (``plan_repeat``).
+            if day.steps_aside(earlier) or (
+                earlier.is_player_report and other_match(earlier)
+            ):
                 holds.append(earlier)
                 continue
         return RepeatPlan(refused_by=earlier, exact=exact)
-    holds += [earlier for earlier in day.near if not other_match(earlier)]
+    holds += [earlier for earlier in day.near if not stands_apart(earlier)]
     return RepeatPlan(
         holds=_oldest_first(holds), repeat=next_repeat(exact), exact=exact
     )
@@ -573,8 +729,9 @@ def restated_flags(claim: Claim) -> list[tuple[MatchFlag, Match]]:
     matches: its claim is E, sent too. So two senders that both sent the
     same matches leave none held, whatever order they came in.
 
-    Only for a claim that counts at once, and never for a trial match or a
-    disputed one of the sender's. Two more limits keep senders together
+    Only for a claim that counts at once, and never for a trial match of the
+    sender's, nor while X or E is disputed or brings back a score that a
+    dispute took away (``_Day.word_applies``). Two more limits keep senders together
     from making more matches count than one of them reported:
 
     - Exactly one earlier match with the claim's scores can count. With
@@ -602,7 +759,11 @@ def restated_flags(claim: Claim) -> list[tuple[MatchFlag, Match]]:
             continue
         for earlier in day.exact:
             flag = day.open_flags.get(frozenset({mine.pk, earlier.pk}))
-            if flag is None or not reported.covers(mine, earlier):
+            if (
+                flag is None
+                or not day.word_applies(earlier, mine)
+                or not reported.covers(mine, earlier)
+            ):
                 continue
             settled.append((flag, mine))
             # The next pairs are judged with this one cleared.
@@ -706,7 +867,9 @@ def _organizer_refusal(day: _Day) -> _Refusal:
     has not sent yet, the first ones are the matches already there, oldest
     first. Only what is left over is new. So a file that lists a match
     twice adds only what is missing, a file sent first without numbers and
-    then with them adds nothing, and so does a renumbered one.
+    then with them adds nothing, and so does a renumbered one. The pairs
+    say nothing while one of those earlier matches is disputed, whoever sent
+    it, or when the row brings back a score that a dispute took away.
     """
     claim = day.claim
     number = claim.match.match_number
@@ -724,9 +887,9 @@ def _organizer_refusal(day: _Day) -> _Refusal:
         used = sent[number]
         same = used.fingerprint == claim.match.fingerprint
         return used, None if same else RepeatHint.NUMBER_USED
-    disputed = [earlier for earlier in standing if day.own_disputed(earlier)]
-    if disputed:
-        return disputed[0], None
+    for earlier in standing:
+        if not day.word_applies(earlier):
+            return earlier, None
     listed = {number} | {
         row.match_number
         for row in claim.file_rows
