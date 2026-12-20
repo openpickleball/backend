@@ -10,6 +10,7 @@
 - Amended by: [ADR 0103](0103-singles-and-doubles-are-the-only-official-ratings.md) (#499: each rating and history item carries `official`, true only for `singles` and `doubles`; the category values are category stats, not official OPEN ratings)
 - Amended by: [ADR 0108](0108-rating-lookup-cache.md) (#54: the lookup's answer is cached per player and viewer class, cleared after commit)
 - Amended by: [ADR 0140](0140-public-rating-card.md) (#96: one rating read needs no sign-in, the public rating card of an adult who turned it on)
+- Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: the one rating read without sign-in is now the card of a player who linked an app, aged 13 to 17 as well as an adult, on that app's registered sites; no setting; not built yet)
 
 ## Context
 
