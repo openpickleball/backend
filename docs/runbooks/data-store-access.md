@@ -125,17 +125,19 @@ Anyone who can change a cluster can undo all of the above. In the DigitalOcean c
 The `Secrets` workflow (`.github/workflows/secrets.yml`) runs gitleaks over the whole git history on every pull request and push to `main`. A finding fails the check.
 
 - A real secret: rotate it first (a new password, key, or token, set in the App Platform console), then remove it from the code. It stays in the history, so rotating is what makes it safe.
-- Not a secret (a made-up test value or a published test vector): check it by hand, then add its fingerprint (`commit:path:rule:line`, from the scan's report) to `.gitleaksignore` with a comment saying why. A fingerprint names a commit, so one for a pull request's own commit goes stale if that commit is rebased or squashed: add it once the history is final.
+- Not a secret (a made-up test value or a published test vector): check it by hand, then add its fingerprint (`commit:path:rule:line`, from the scan's report) to `.gitleaksignore` with a comment saying why. A file with a merge conflict prints its path with a `b/` prefix: copy the fingerprint as printed. A fingerprint names a commit, so one for a pull request's own commit goes stale if that commit is rebased or squashed: add it once the history is final.
 
 The scan uses only gitleaks' default rules. Inline `gitleaks:allow` comments and a repository `.gitleaks.toml` are ignored. Besides `.gitleaksignore` entries, gitleaks does not scan its default allowlisted paths (such as `node_modules/`, `venv/lib/`, lock files, and `.svg` or `.pdf` files) or files git treats as binary (a `.gitattributes` `-diff` line or a NUL byte makes one). So reviewers check changes to `.gitleaksignore` and `.gitattributes`, and any secret-looking content in an allowlisted path or a binary file. It scans the checked-out commit's whole history, not other branches.
 
 The `main` ruleset requires the `gitleaks` check, so a pull request with a finding cannot merge.
 
-To scan locally the way the workflow does, with gitleaks installed from its release page and checked against the release's checksums file:
+To scan locally the way the workflow does, from the repository root, with gitleaks installed from its release page and checked against the release's checksums file:
 
 ```bash
-cfg=$(mktemp) && printf '[extend]\nuseDefault = true\n' > "$cfg" && gitleaks git -v --redact --no-banner --ignore-gitleaks-allow --config "$cfg" --log-opts=HEAD .; rm -f "$cfg"
+bash scripts/scan_secrets.sh "$(command -v gitleaks)"
 ```
+
+The script runs gitleaks with `-v --redact` and the default rules only, scans merge commits with `--remerge-diff`, and fails when the history was not fully scanned (see `CONTRIBUTING.md`, "Secrets"). `bash scripts/check_scan_secrets.sh "$(command -v gitleaks)"` checks the script itself on throwaway repositories.
 
 ## 7. Valkey idle timeout
 
