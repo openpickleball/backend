@@ -22,7 +22,15 @@ def pinned_gitleaks_version() -> str:
     data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     steps = data["jobs"]["gitleaks"]["steps"]
     [install] = [step for step in steps if step.get("name") == "Install gitleaks"]
-    return str(install["env"]["GITLEAKS_VERSION"])
+    version = install["env"]["GITLEAKS_VERSION"]
+    if not isinstance(version, str):
+        # An unquoted 8.40 reads as the number 8.4.
+        msg = (
+            f"GITLEAKS_VERSION in {WORKFLOW.name} reads as {version!r}, not a "
+            'string: quote the version, such as "8.40.0"'
+        )
+        raise ValueError(msg)
+    return version
 
 
 def candidate_gitleaks() -> str | None:
