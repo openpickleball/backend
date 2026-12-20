@@ -99,9 +99,10 @@ ADR 0145 (#58) records these decisions.
 
 ADR 0144 (#485) records these decisions. A mistake here discloses players' match histories and can't be undone.
 
-- `manage.py export_engine_dataset` calls `export_engine_dataset()` in `apps/ratings/engine_dataset.py`. The Privacy Policy section "Improving the rating engine" says what a copy holds and who is in it. Never add a field, or a player the policy leaves out, before a published policy version says so. A new field also raises `MIN_PRIVACY_VERSION` to that version.
-- The file is built from the named fields of `DatasetMatch`, never from a model's fields. `format` is `singles` or `doubles`, never `rating_format`, which shows gender divisions.
+- `manage.py export_engine_dataset` calls `export_engine_dataset()` in `apps/ratings/engine_dataset.py`. The Privacy Policy section "Improving the rating engine" says what a copy holds and who is in it. Never add a field, or a player the policy leaves out, before a published policy version says so. A new field also raises `MIN_PRIVACY_VERSION` to that version (22 added the scoring type) and `FORMAT_VERSION` by one.
+- The file is built from the named fields of `DatasetMatch`, never from a model's fields. `format` is `singles` or `doubles`, never `rating_format`, which shows gender divisions. `scoring_type` is the only scoring rule in it.
 - Keep the read order in `build_engine_dataset()`: matches and their Accounts, then under-13 removals, then acceptances, which every deletion removes. A removal or deletion that commits after the Accounts are read and before the last read then takes that player's matches out. The removals are read after the Accounts, so a child a moderator removed is always seen as removed, also when read as deleted.
 - A deleted player is one whose Account is inactive with a deletion's placeholder email (`is_deleted_email`), never read from the display name. An opt-out, once it exists, is checked beside the under-13 removals.
 - Random values come from `secrets` only. Never store, print, or log the date offset, or which player has which code.
+- The policy says "No copy has been made yet". That line must change, in a published version, before the first copy is made.
 - Never run it against production data except by `docs/runbooks/engine-dataset.md`, and never commit, upload, or paste a file it made.

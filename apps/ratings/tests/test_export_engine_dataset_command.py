@@ -147,9 +147,9 @@ def _turn_off(account: "_User") -> None:
 
 @pytest.mark.parametrize(
     ("setting", "version"),
-    [("TERMS_OF_SERVICE_VERSION", 4), ("PRIVACY_POLICY_VERSION", 14)],
+    [("TERMS_OF_SERVICE_VERSION", 4), ("PRIVACY_POLICY_VERSION", 21)],
 )
-def test_it_refuses_while_the_agreements_do_not_state_the_purpose(
+def test_it_refuses_while_the_agreements_do_not_list_what_a_copy_holds(
     setting: str,
     version: int,
     ledger: list[Player],
