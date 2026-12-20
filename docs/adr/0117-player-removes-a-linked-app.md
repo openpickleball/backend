@@ -1,6 +1,7 @@
 # 0117. A player lists and removes the apps they linked
 
 - Status: Accepted
+- Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: removing a Linked App also stops its rating cards of that player, not built yet)
 - Date: 2026-12-07
 
 This answers issue #77. It records the points the issue settled and the details this change derived from them. It amends [ADR 0115](0115-log-in-with-open.md) (a player's own platform link now also ends when the player removes the app, and a refresh and a player's link check their token again under the Account hold) and [ADR 0116](0116-remembered-link-consent.md) (the player removing the app deletes its Link Consent), and adds a key to the export of [ADR 0051](0051-player-data-export.md).

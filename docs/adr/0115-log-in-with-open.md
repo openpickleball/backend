@@ -5,6 +5,7 @@
 - Amended by: [ADR 0116](0116-remembered-link-consent.md) (#76: a remembered consent issues the code at the authorize step, and `oauth_link.authorize` records `after.consent`), [ADR 0117](0117-player-removes-a-linked-app.md) (#77: the player lists and removes linked apps, which ends the app's tokens for them and removes their own link; a refresh and a player's link check their token again under the Account hold)
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: a player aged 13 to 17 links like an adult; `link_not_allowed` now names no age)
 - Amended by: [ADR 0132](0132-a-players-age-and-what-partners-see.md) (#563: a third linking scope, `eligibility:read`, and `GET /api/v1/me/eligibility`, which returns the linked player's age and gender division)
+- Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: the consent text for `ratings:read` says the app can also show the player's rating card on its website, not built yet)
 - Updated: 2026-12-17 (#676: two refreshes of one refresh token that overlap no longer get a 500)
 
 This answers issue #75. It records the project owner's decisions of 2026-12-07 on that issue (the comment that answers five open questions), the points the issue itself settled, and the details this change derived from them.

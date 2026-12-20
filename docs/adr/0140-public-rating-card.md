@@ -8,6 +8,7 @@
 - Amends: [ADR 0074](0074-player-rankings.md) (a player's ratings may show without sign-in; rankings may not)
 - Amends: [ADR 0097](0097-match-and-rating-history-visible-to-signed-in-players.md) (current ratings may show without sign-in; everything else it lists still needs it)
 - Amended by: [ADR 0141](0141-rating-card-script.md) (#121: a script that puts the card on a page)
+- Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: the card shows only on apps the player linked, through a signed v2 address; `public_card` goes and the v1 card turns neutral, not built yet)
 - Date: 2026-12-18
 - Updated: 2026-12-19 (#96: a shorter compact card)
 
