@@ -72,7 +72,9 @@ States and transitions:
   of a possible duplicate flag open for longer than
   ``MATCH_DUPLICATE_HOLD_DAYS`` whose earlier match is confirmed. A
   correction keeps its original's place in that order while its chain
-  keeps the same teams and date. That ends the flag's hold on the
+  keeps the same teams and date, and a trusted match takes the place of a
+  confirmed player's report it repeats. Such a report is voided itself
+  once the trusted match counts (#712, ADR 0148). That ends the flag's hold on the
   earlier match, which counts again unless another open flag still holds
   it (ADR 0034). It also closes a dispute of an Organizer's void that
   nobody settled in ``MATCH_DISPUTE_EXPIRY_DAYS``; that void stands
@@ -84,7 +86,9 @@ States and transitions:
   one player of each team or its own application (#558). Each vouch is a
   ``MatchVouch`` row with a ``match.vouch`` Audit Event. A flag whose two
   matches are both vouched for is resolved as approved. It changes no
-  Match: a resolved flag stops holding its matches from counting.
+  Match: a resolved flag stops holding its matches from counting. Nobody
+  vouches on the flag between a player's report and a trusted match with
+  the same scores: the two are one match (ADR 0148).
 - ``void_submission_batch``: a moderator voids every match of one
   Submission Batch (an upload), found by the batch link, each in its own
   transaction with its own ``match.void`` Audit Event, and one
@@ -190,7 +194,13 @@ from apps.accounts.mfa import accounts_with_mfa
 from apps.audit.models import AuditAction, AuditEvent
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import OrganizerMember, not_held
-from apps.matches.counting import counting, linked, send_count_changes
+from apps.matches.counting import (
+    counting,
+    day_before,
+    linked,
+    send_count_changes,
+    send_day_changes,
+)
 from apps.matches.models import (
     BulkVoidRun,
     BulkVoidScope,
@@ -209,9 +219,13 @@ from apps.matches.models import (
     Team,
     VoidDispute,
     VoidDisputeOutcome,
+    asking_flag_q,
     direct_match_q,
+    flagged_by,
     holding_flag_q,
     holding_flags,
+    open_duplicate_flags,
+    twin_flag_q,
 )
 from apps.matches.notices import (
     schedule_batch_notices,
@@ -252,9 +266,14 @@ from apps.matches.permissions import (
 )
 from apps.matches.repeats import (
     SENT_SEPARATELY_RULE,
+    VOUCHED_RULE,
     Claim,
     plan_correction,
+    plan_restore,
     restated_flags,
+    same_day_chain,
+    same_day_matches,
+    stored_lineup,
 )
 from apps.matches.services import (
     REPEAT_RULE,
@@ -867,7 +886,7 @@ def resolve_dispute(
             raise MatchActionDenied
         if locked.status != MatchStatus.DISPUTED:
             raise MatchStateError
-        before_counts = counting(linked(locked))
+        day = day_before([*linked(locked), *same_day_matches(locked)])
         before = _set_status(locked, MatchStatus(outcome))
         record_event(
             action=AuditAction.DISPUTE_OUTCOME,
@@ -885,7 +904,7 @@ def resolve_dispute(
                 # A member voided it: each active player is told after
                 # commit (#566). A partner application's void is unchanged.
                 schedule_void_notice(locked)
-        send_count_changes(before_counts)
+        send_day_changes(day)
         return locked
 
 
@@ -924,14 +943,15 @@ def _void(
 ) -> None:
     """Void a locked match, audit it, and send its signals:
     ``match_voided`` always, and ``match_changed`` for what stops or starts
-    counting.
+    counting. A player's report it was the last twin of wakes, and its
+    players and those of what it holds now are told (``send_day_changes``).
 
     ``rule``, when given, names the expiry rule, the Organizer's own
     void (``ORGANIZER_VOID_RULE``), or the application's revocation
     (``REVOCATION_VOID_RULE``), in the Audit Event's ``after``.
     """
     was_counting = locked.is_counted()
-    before_counts = counting(linked(locked))
+    day = day_before([*linked(locked), *same_day_matches(locked)])
     before = _set_status(locked, MatchStatus.VOIDED)
     after = snapshot(locked, ["status"])
     if rule is not None:
@@ -952,7 +972,7 @@ def _void(
             change=MatchChange.VOID,
             earliest_date=locked.played_on,
         )
-    send_count_changes(before_counts)
+    send_day_changes(day)
 
 
 def _in_direct_trial(actor: Actor) -> bool:
@@ -1302,11 +1322,16 @@ def _earliest_correction_date(stored: Match, played_on: date) -> date | None:
     return earliest_played_on(recorded_at.astimezone(UTC).date())
 
 
+def _account_id(actor: Actor) -> int | None:
+    """The acting Account's row id, None for an application."""
+    return None if isinstance(actor, get_application_model()) else actor.pk
+
+
 def _same_day(draft: MatchDraft, stored: Match) -> bool:
     """True when ``draft`` has ``stored``'s two teams, in either order, and
     its date."""
     teams = frozenset({frozenset(draft.keys_a), frozenset(draft.keys_b)})
-    return (teams, draft.match.played_on) == _lineup(stored.pk)
+    return (teams, draft.match.played_on) == stored_lineup(stored.pk)
 
 
 def edit_match(
@@ -1419,10 +1444,11 @@ def edit_match(
     ``as_organizer`` with ``as_player`` is a ``ValueError``.
 
     A correction with the same teams and date keeps what was decided about
-    the other matches of that day (#712, ADR 0148): one that held the old
-    match holds the correction, and refuses one with its scores, and any
-    other is another match. After a change of either, every match there is
-    judged as a possible copy. The correction keeps the old match's
+    the other matches of that day (#712, ADR 0148, ``plan_correction``):
+    one that held the old match holds the correction, and refuses one with
+    its scores, and any other is another match, unless the correction has
+    its scores now and the old match had not. After a change of teams or
+    date, every match there is judged as a possible copy. The correction keeps the old match's
     ``match_number``, and, with the same teams and date, ``another_match``.
 
     Signals: ``match_corrected`` always (the old match and the correction);
@@ -1624,16 +1650,20 @@ def edit_match(
             raise MatchStateError
         old_status = MatchStatus(locked.status)
         was_counting = locked.is_counted()
-        # Only matches the held locks cover: those flagged with the old match
-        # (its lineup) and near duplicates of the new lineup and date.
-        holding = linked(locked)
-        others = holding + [
-            near for near in near_duplicates(draft) if near.pk != locked.pk
-        ]
-        before_counts = counting(others)
-        before = _set_status(locked, MatchStatus.VOIDED)
-
-        check_external_id(draft, replaces=locked)
+        # Every live match of the old day and the new one, which the held
+        # locks cover: the old match may have been a report's last twin, and
+        # the new one may be its twin.
+        day = day_before(
+            {
+                other.pk: other
+                for other in (
+                    *linked(locked),
+                    *same_day_matches(locked),
+                    *near_duplicates(draft),
+                )
+                if other.pk != locked.pk
+            }.values()
+        )
         new_status = (
             MatchStatus.PENDING
             if player_path
@@ -1642,25 +1672,27 @@ def edit_match(
             or old_status == MatchStatus.PENDING
             else MatchStatus.CONFIRMED
         )
+        check_external_id(draft, replaces=locked)
         # A correction with the same teams and date keeps what was decided
-        # for the match it replaces (#712): a match an open flag links to
-        # that one is held with it, and any other is another match. Else
-        # nothing was decided, so every match there is judged as a copy.
+        # for the match it replaces (#712). Planned while that one is live,
+        # so that a report it tells again still steps aside.
         same_day = _same_day(draft, locked)
-        linked_pks = {other.pk for other in holding}
         draft.match.another_match = same_day and stored.another_match
         plan = plan_correction(
             Claim(
                 match=draft.match,
                 keys_a=draft.keys_a,
                 keys_b=draft.keys_b,
+                acting=_account_id(actor),
                 counts_at_once=new_status == MatchStatus.CONFIRMED,
+                replaces=locked,
             ),
-            other_match=lambda earlier: same_day and earlier.pk not in linked_pks,
+            same_day=same_day,
         )
         if plan.refused_by is not None:
             raise duplicate_error(plan.refused_by, actor)
-        corrected, _held = insert_draft(
+        before = _set_status(locked, MatchStatus.VOIDED)
+        corrected = insert_draft(
             draft,
             plan,
             status=new_status,
@@ -1699,7 +1731,7 @@ def edit_match(
             )
         elif corrected.status == MatchStatus.CONFIRMED:
             match_confirmed.send(sender=Match, match=corrected, correction=True)
-        send_count_changes(before_counts)
+        send_day_changes(day)
         if settles and not isinstance(actor, get_application_model()):
             # A member's correction as the Event's Organizer, its own or
             # one settling a dispute: the correction's own players get the
@@ -1898,12 +1930,12 @@ def _settle_void_with_match(
     match's Event, Club, and match type, and, with the same teams, its
     rating format. Its date played follows ``edit_match``'s rule for a
     correction (``_earliest_correction_date``, #594), so a restore always
-    keeps the stored date. It keeps the voided match's ``match_number``. A
-    match of the same file is another match when the teams and the date are
-    unchanged (#712, ADR 0148). Any other with the same scores that is not
-    voided refuses it (``DuplicateMatchError``) and leaves the dispute
-    open, unless it is a player's unconfirmed report; any other with other
-    scores is flagged as ever.
+    keeps the stored date. It keeps the voided match's ``match_number``. With the same teams and date, a match of the
+    same file is another match, and so is one that the voided match's
+    sender says is (``plan_restore``, #712, ADR 0148). Any other with the
+    same scores that is not voided refuses it (``DuplicateMatchError``) and
+    leaves the dispute open, unless it is a player's report that steps
+    aside; any other with other scores is flagged as ever.
 
     Every open dispute closes with ``outcome``, with one
     ``match.void_dispute_outcome`` Audit Event that names the new match,
@@ -1973,27 +2005,21 @@ def _settle_void_with_match(
             raise MatchStateError
         # Same teams, same rating format, even after a division removal (#318).
         keep_rating_format(draft, locked)
-        before_counts = counting(near_duplicates(draft))
-        # The Organizer's file listed both, so a match of the voided one's
-        # Submission Batch is another match, with the same teams and date
-        # (#712).
-        batch = stored.submission_batch_id if _same_day(draft, locked) else None
-        plan = plan_correction(
+        day = day_before(near_duplicates(draft))
+        plan = plan_restore(
             Claim(
                 match=draft.match,
                 keys_a=draft.keys_a,
                 keys_b=draft.keys_b,
+                acting=_account_id(actor),
                 counts_at_once=True,
+                replaces=locked,
             ),
-            other_match=lambda earlier: (
-                batch is not None and earlier.submission_batch_id == batch
-            ),
+            same_day=_same_day(draft, locked),
         )
         if plan.refused_by is not None:
             raise duplicate_error(plan.refused_by, actor)
-        made, _held_now = insert_draft(
-            draft, plan, status=MatchStatus.CONFIRMED, corrects=locked
-        )
+        made = insert_draft(draft, plan, status=MatchStatus.CONFIRMED, corrects=locked)
         _close_void_disputes(rows, outcome)
         _record_void_dispute(
             locked,
@@ -2004,7 +2030,7 @@ def _settle_void_with_match(
             reason=reason,
         )
         match_confirmed.send(sender=Match, match=made)
-        send_count_changes(before_counts)
+        send_day_changes(day)
         dropped = set(
             MatchParticipant.objects.filter(match_id=locked.pk)
             .exclude(player_id__in=new_player_ids)
@@ -2108,7 +2134,9 @@ def _open_holds_of(match: Match) -> QuerySet[MatchFlag]:
 
     Wider than the flags that hold it now (``flags_holding``): a trusted
     match's side may vouch while the other match is a player's report that
-    does not hold it yet (ADR 0148).
+    does not hold it yet (ADR 0148). Never the flag between a report and
+    its twin (``twin_flag_q``): the two are one match told twice, so a
+    vouch that they are two would count it twice.
     """
     return (
         MatchFlag.objects.filter(
@@ -2120,6 +2148,8 @@ def _open_holds_of(match: Match) -> QuerySet[MatchFlag]:
             Q(match=match, duplicate_of__status=MatchStatus.VOIDED)
             | Q(duplicate_of=match, match__status=MatchStatus.VOIDED)
         )
+        .exclude(twin_flag_q("match", "duplicate_of"))
+        .exclude(twin_flag_q("duplicate_of", "match"))
         .order_by("pk")
     )
 
@@ -2127,11 +2157,21 @@ def _open_holds_of(match: Match) -> QuerySet[MatchFlag]:
 def flags_holding(match: Match) -> QuerySet[MatchFlag]:
     """The open possible duplicate flags that keep ``match`` from counting
     now (``models.holding_flag_q``). Read only."""
+    return _flags_on(match, holding_flag_q)
+
+
+def flags_asking(match: Match) -> QuerySet[MatchFlag]:
+    """Those of ``flags_holding`` whose hold ``match``'s side is told of and
+    asked to vouch on (``models.asking_flag_q``). Read only."""
+    return _flags_on(match, asking_flag_q)
+
+
+def _flags_on(match: Match, rule: Callable[[str, str], Q]) -> QuerySet[MatchFlag]:
     return (
-        _open_flags()
+        open_duplicate_flags()
         .filter(
-            Q(holding_flag_q("match", "duplicate_of"), match=match)
-            | Q(holding_flag_q("duplicate_of", "match"), duplicate_of=match)
+            Q(rule("match", "duplicate_of"), match=match)
+            | Q(rule("duplicate_of", "match"), duplicate_of=match)
         )
         .order_by("pk")
     )
@@ -2195,11 +2235,14 @@ def vouch_for_match(match: Match, *, actor: Actor) -> Match:
     Under the match's lineup and row locks, a direct match's application is
     checked again (``_hold_direct_change``: ``MatchActionDenied`` once its
     authority or the Club's grant ended, ``MatchStateError`` in a trial). A
-    voided match, and a match
-    that no open possible duplicate flag holds (one whose other match is
-    not voided), raise ``MatchStateError``.
+    voided match, and a match with no open flag a vouch covers
+    (``_open_holds_of``), raise ``MatchStateError``. So does one whose only
+    such flag links a player's report and a trusted match with its scores:
+    those are one match, and the report never counts (ADR 0148).
 
-    The vouch covers every open flag that holds the match: for each one the
+    The vouch covers every other open possible duplicate flag on the match
+    whose other match is not voided, also one that does not hold it yet (a
+    trusted match beside an unconfirmed report): for each one the
     actor has not vouched on yet, it writes one ``MatchVouch`` row and one
     ``match.vouch`` Audit Event. A flag opened later needs a new vouch. A
     flag is resolved as approved (``_resolve_flag_rows``, rule
@@ -2267,7 +2310,7 @@ def vouch_for_match(match: Match, *, actor: Actor) -> Match:
                 outcome=FlagResolution.APPROVED,
                 reason="",
                 actor=actor,
-                rule="vouched",
+                rule=VOUCHED_RULE,
             )
         send_count_changes(before_counts)
         return locked
@@ -2290,25 +2333,27 @@ def matches_vouched_at_own_level(
     actors write one). For a self-reported match, a trial match (#371), or
     a direct match (#555), a vouch from a player on ``account``'s own team,
     or the vouch of the app that submitted a direct match (#558).
-    A match that no open flag holds is never in the set. The number of
+    A match that no open flag holds is never in the set, and neither is a
+    player's report that nobody is asked to vouch for
+    (``models.asking_flag_q``). The number of
     queries does not depend on the number of matches (#621), and no match
     runs none.
     """
     pks = {match.pk for match in matches}
     if not pks:
         return set()
-    # The flags ``flags_holding`` gives for each match. A flag can hold two
+    # The flags ``flags_asking`` gives for each match. A flag can hold two
     # of the matches, and each needs its own vouch on it.
     holds: dict[int, set[int]] = {}
     for flag_pk, match_pk, other_pk, holds_match, holds_other in (
-        _open_flags()
+        open_duplicate_flags()
         .filter(Q(match__in=pks) | Q(duplicate_of__in=pks))
         .annotate(
             holds_match=ExpressionWrapper(
-                holding_flag_q("match", "duplicate_of"), output_field=BooleanField()
+                asking_flag_q("match", "duplicate_of"), output_field=BooleanField()
             ),
             holds_other=ExpressionWrapper(
-                holding_flag_q("duplicate_of", "match"), output_field=BooleanField()
+                asking_flag_q("duplicate_of", "match"), output_field=BooleanField()
             ),
         )
         .values_list("pk", "match_id", "duplicate_of_id", "holds_match", "holds_other")
@@ -2358,17 +2403,11 @@ def matches_vouched_at_own_level(
     }
 
 
-def _open_flags() -> QuerySet[MatchFlag]:
-    return MatchFlag.objects.filter(
-        reason=FlagReason.POSSIBLE_DUPLICATE, resolved_at__isnull=True
-    )
-
-
 def _held() -> Q:
     """True for a Match (``OuterRef("pk")``) that an open possible
     duplicate flag holds (``models.holding_flag_q``). Signal-only flags
     never hold one."""
-    return holding_flags(_open_flags())
+    return holding_flags(open_duplicate_flags())
 
 
 def held_condition() -> Q:
@@ -2376,8 +2415,8 @@ def held_condition() -> Q:
     voided, and an open possible duplicate flag holds it
     (``models.holding_flag_q``).
 
-    The same condition ``vouchable_holds`` and ``my_matches`` use (a
-    voided match is never held). The partner match reads (#32) annotate
+    The same condition ``my_matches`` uses (a voided match is never held).
+    ``vouchable_holds`` lists fewer: ``models.asking_flag_q``. The partner match reads (#32) annotate
     each match's ``held`` with it and filter on it, so a partner sees the
     rule ``counted()`` applies, never a copy of it.
     """
@@ -2388,8 +2427,9 @@ def vouchable_holds(account: "_User") -> QuerySet[Match]:
     """The held matches ``account`` may vouch for. Read only.
 
     Matches that are not voided and that an open possible duplicate flag
-    holds (``models.holding_flag_q``), that ``account`` may vouch for
-    (``vouch_level``). An inactive Account may vouch for none. The rule is
+    holds, that ``account`` may vouch for (``vouch_level``). A player's
+    report is not listed while it is told again, or for a flag with a
+    trusted match while it is not confirmed (``models.asking_flag_q``). An inactive Account may vouch for none. The rule is
     applied in SQL, so the cost does not grow with the held matches:
     self-reported, trial, and direct matches its Player plays in (the
     player level, #371, #555), and
@@ -2403,7 +2443,7 @@ def vouchable_holds(account: "_User") -> QuerySet[Match]:
     """
     if not get_user_model().objects.filter(pk=account.pk, is_active=True).exists():
         return Match.objects.none()
-    held = _held()
+    held = flagged_by(open_duplicate_flags(), asking_flag_q)
     plays = Exists(
         MatchParticipant.objects.filter(
             match=OuterRef("pk"), player__account_id=account.pk
@@ -2596,7 +2636,8 @@ def _unvouched_by_team(player: Player | int) -> QuerySet[Match]:
     The SQL form of ``not vouched_at_own_level(match, player.account)``
     for a match at the player level: a self-reported match (no Event, no
     Club), a trial match (#371), or a direct match (#555), not voided,
-    with at least one open possible duplicate flag holding it on which no
+    with at least one open possible duplicate flag that asks its players to
+    vouch (``models.asking_flag_q``) on which no
     Account whose Player is on ``player``'s team of that match, and no app
     for its own direct match (#558), has vouched for it. A legacy
     club-only match and any other Event match have no player level
@@ -2620,7 +2661,7 @@ def _unvouched_by_team(player: Player | int) -> QuerySet[Match]:
         flag=OuterRef("pk"),
         match=OuterRef(OuterRef("pk")),
     )
-    unvouched = _open_flags().filter(~Exists(team_vouch), ~Exists(app_vouch))
+    unvouched = open_duplicate_flags().filter(~Exists(team_vouch), ~Exists(app_vouch))
     return (
         Match.objects.filter(participants__player=player)
         .exclude(status=MatchStatus.VOIDED)
@@ -2630,7 +2671,7 @@ def _unvouched_by_team(player: Player | int) -> QuerySet[Match]:
             | direct_match_q()
         )
         .annotate(viewer_team=Subquery(viewer_team))
-        .filter(holding_flags(unvouched))
+        .filter(flagged_by(unvouched, asking_flag_q))
     )
 
 
@@ -2868,9 +2909,9 @@ def expire_disputes_and_holds(now: datetime | None = None) -> int:
     against a pending or disputed earlier match never voids the newer one
     under this rule. A player's report and a trusted match with the same
     scores are one match, so there the report is voided, whichever came
-    first, and a report with other scores starts the period only when it is
-    confirmed (``hold_started_at``, #712). The flag stays open: only ``vouch_for_match``
-    resolves flags, and a voided match holds nothing.
+    first, and only while the trusted one counts. When the period of a hold
+    by a report began is ``hold_started_at``'s (#712). The flag stays open:
+    no expiry resolves one, and a voided match holds nothing.
 
     Each match is voided in its own transaction, as
     ``expire_unconfirmed_matches`` does: lineup lock tried, never waited
@@ -2966,63 +3007,20 @@ def _open_holds(cutoff: datetime) -> QuerySet[MatchFlag]:
     )
 
 
-_Lineup = tuple[frozenset[frozenset[int]], date | None]
-
-
-def _lineup(pk: int) -> _Lineup:
-    """The stored teams (in either order) and date of match ``pk``.
-
-    A match with no participants has no teams, and ``_place`` never walks
-    back from one (fail closed). ``record_match()`` never makes one.
-    """
-    played_on: date | None = (
-        Match.objects.filter(pk=pk).values_list("played_on", flat=True).first()
-    )
-    teams: dict[str, set[int]] = {}
-    for player_id, team in MatchParticipant.objects.filter(match_id=pk).values_list(
-        "player_id", "team"
-    ):
-        teams.setdefault(team, set()).add(player_id)
-    return frozenset(frozenset(players) for players in teams.values()), played_on
-
-
 def _place(pk: int, places: dict[int, int]) -> int:
     """The hold rule's place of match ``pk``: the id it ranks by.
 
     A correction keeps its original's place only while its chain keeps
     the same teams (in either order) and date (maintainer's decisions on
-    #268). So this follows ``corrects`` back from ``pk`` and stops at the
-    first step whose lineup or ``played_on`` differs from ``pk``'s, or at
-    the match that corrects nothing, and returns that match's id. An edit
+    #268), so it is the oldest match of ``same_day_chain``. An edit
     that moves a match onto another lineup or date gets no old place, so
     it cannot take an earlier place than a result already recorded there.
     Ids are given in the order matches are recorded, so a lower place is
-    the earlier result. ``corrects``, teams, dates, and ids never change,
-    so no lock is needed to read them. ``places`` caches answers for one
-    run.
+    the earlier result. ``places`` caches answers for one run.
     """
-    if pk in places:
-        return places[pk]
-    lineup = _lineup(pk)
-    current = pk
-    seen = {pk}
-    while True:
-        previous: int | None = (
-            Match.objects.filter(pk=current)
-            .values_list("corrects_id", flat=True)
-            .first()
-        )
-        if (
-            previous is None
-            or previous in seen
-            or not lineup[0]
-            or _lineup(previous) != lineup
-        ):
-            break
-        seen.add(previous)
-        current = previous
-    places[pk] = current
-    return current
+    if pk not in places:
+        places[pk] = same_day_chain(pk)[-1]
+    return places[pk]
 
 
 def _sides(flag: MatchFlag) -> tuple[Match, Match]:
@@ -3031,46 +3029,78 @@ def _sides(flag: MatchFlag) -> tuple[Match, Match]:
     return flag.match, flag.duplicate_of
 
 
-def _same_report(flag: MatchFlag) -> tuple[Match, Match] | None:
-    """(report, trusted match) when the flag links a player report and a
-    trusted match with the same scores: one match, told twice (#712)."""
-    one, other = _sides(flag)
+def _place_against(
+    match: Match, other: Match, places: dict[int, int]
+) -> tuple[int, Match | None]:
+    """The place of ``match`` when the hold rule ranks it against ``other``,
+    and the player's report it took that place from, if any (#712).
+
+    A trusted match that a report told first is the report's match, so it
+    takes the place of the earliest confirmed report it tells again. Only
+    when an open flag links that report and ``other``: with none, a player
+    said that the two are two matches, and the report takes its own place
+    back once the trusted match is voided.
+    """
+    place = _place(match.pk, places)
+    if match.is_player_report:
+        return place, None
+    told = [
+        flag.twins[0]
+        for flag in open_duplicate_flags()
+        .filter(
+            Q(twin_flag_q("match", "duplicate_of"), duplicate_of=match)
+            | Q(twin_flag_q("duplicate_of", "match"), match=match)
+        )
+        .select_related("match", "duplicate_of")
+        if flag.twins is not None
+    ]
+    confirmed = [report for report in told if report.status == MatchStatus.CONFIRMED]
+    if not confirmed:
+        return place, None
+    report = min(confirmed, key=lambda report: _place(report.pk, places))
     if (
-        one.is_player_report == other.is_player_report
-        or not one.fingerprint
-        or one.fingerprint != other.fingerprint
+        _place(report.pk, places) > place
+        or not open_duplicate_flags()
+        .filter(
+            Q(match=report, duplicate_of=other) | Q(match=other, duplicate_of=report)
+        )
+        .exists()
     ):
-        return None
-    return (one, other) if one.is_player_report else (other, one)
+        return place, None
+    return _place(report.pk, places), report
 
 
-def _hold_sides(flag: MatchFlag, places: dict[int, int]) -> tuple[Match, Match]:
-    """The flag's (earlier, newer) matches for the hold rule.
+def _hold_sides(
+    flag: MatchFlag, places: dict[int, int]
+) -> tuple[Match, Match, list[Match]]:
+    """The flag's (earlier, newer) matches for the hold rule, and the
+    reports whose place one of them took.
 
-    Each side ranks by its place (``_place``): the first match of its own
-    correction chain with the same teams and date. The lower place is the
-    earlier match. The flag's ``duplicate_of`` was recorded before its
-    ``match``, so without a correction, and for equal places,
-    ``duplicate_of`` is the earlier one. A correction of a match with the
-    same teams and date recorded before ``duplicate_of``'s place is the
-    earlier one, so the hold rule never voids it for having been
-    corrected.
+    Each side ranks by its place (``_place_against``): the first match of
+    its own correction chain with the same teams and date, or that of a
+    report it tells again. The lower place is the earlier match. The flag's
+    ``duplicate_of`` was recorded before its ``match``, so without a
+    correction or a report, and for equal places, ``duplicate_of`` is the
+    earlier one. A correction of a match with the same teams and date
+    recorded before ``duplicate_of``'s place is the earlier one, so the hold
+    rule never voids it for having been corrected.
     """
     match, duplicate_of = _sides(flag)
-    if _place(match.pk, places) < _place(duplicate_of.pk, places):
-        return match, duplicate_of
-    return duplicate_of, match
+    place, report = _place_against(match, duplicate_of, places)
+    other_place, other_report = _place_against(duplicate_of, match, places)
+    taken = [found for found in (report, other_report) if found is not None]
+    if place < other_place:
+        return match, duplicate_of, taken
+    return duplicate_of, match, taken
 
 
-def _confirmed_at(match: Match) -> datetime | None:
-    """When a confirmed ``match`` last became confirmed, from its Audit
-    Events, chosen by row order as in ``dispute_started_at``. None when
-    none says so (a row written outside the services)."""
+def _became(match: Match, status: MatchStatus) -> datetime | None:
+    """When ``match`` last got ``status``, from its Audit Events, chosen by
+    row order as in ``dispute_started_at``. None when none says so (a row
+    written outside the services)."""
     at: datetime | None = (
         _match_events()
-        .filter(
-            target_object_id=str(match.pk), after__status=MatchStatus.CONFIRMED.value
-        )
+        .filter(target_object_id=str(match.pk), after__status=status.value)
         .order_by("-pk")
         .values_list("created_at", flat=True)
         .first()
@@ -3078,25 +3108,61 @@ def _confirmed_at(match: Match) -> datetime | None:
     return at
 
 
+def _voided_twins(report: Match) -> list[Match]:
+    """The voided trusted matches that ``report`` was told again by."""
+    if not report.fingerprint:
+        return []
+    return [
+        twin
+        for twin in linked(report)
+        if twin.status == MatchStatus.VOIDED
+        and not twin.is_player_report
+        and twin.fingerprint == report.fingerprint
+    ]
+
+
 def hold_started_at(
     flag: MatchFlag, places: dict[int, int] | None = None
 ) -> datetime | None:
     """When the hold period of an open flag began: when the flag was made.
 
-    The exception (#712, ADR 0148) is a trusted match that a player's
-    earlier report with other scores holds: the report held nothing until
-    it was confirmed, so nobody was told and nobody could vouch before. The
-    period begins at the later of the two. None when nothing says when the
-    report was confirmed, and then the period never ends.
+    Later for a player's report that held nothing at first, since nobody
+    was told of the hold then (#712, ADR 0148):
+
+    - when the report's last twin was voided, for a report told again
+      until then;
+    - when the report was confirmed, for a flag with a trusted match;
+    - when the report whose place a trusted match takes was confirmed
+      (``_place_against``).
+
+    None while that report is not confirmed, which expires on its own, and
+    when nothing says when one of these was. Then the period never ends. The
+    period of a flag between a report and its twin is the flag's.
     """
     made: datetime = flag.created_at
-    if _same_report(flag) is not None:
+    if flag.twins is not None:
         return made
-    earlier, newer = _hold_sides(flag, {} if places is None else places)
-    if not earlier.is_player_report or newer.is_player_report:
-        return made
-    confirmed = _confirmed_at(earlier)
-    return None if confirmed is None else max(made, confirmed)
+    woke = [
+        _became(twin, MatchStatus.VOIDED)
+        for side in _sides(flag)
+        if side.is_player_report
+        for twin in _voided_twins(side)
+    ]
+    earlier, newer, confirmed = _hold_sides(flag, {} if places is None else places)
+    if earlier.is_player_report != newer.is_player_report:
+        report = earlier if earlier.is_player_report else newer
+        if report.status != MatchStatus.CONFIRMED:
+            return None
+        confirmed.append(report)
+    started = made
+    for at in (
+        *woke,
+        *(_became(report, MatchStatus.CONFIRMED) for report in confirmed),
+    ):
+        if at is None:
+            return None
+        started = max(started, at)
+    return started
 
 
 def _hold_target(
@@ -3104,9 +3170,10 @@ def _hold_target(
 ) -> int | None:
     """The id of the match the hold rule voids for ``flag``, or None.
 
-    A player report with the same scores as a confirmed trusted match is
-    voided, whichever came first: the trusted match counts in its place
-    (#712). Otherwise:
+    A player's report is voided once its twin counts, whichever came first:
+    the twin counts in its place (#712). While the twin does not count, the
+    report waits, and so do its flags with other matches, which hold
+    nothing as long as it has a twin. Otherwise:
 
     The newer match (``_hold_sides``), and only when the earlier one is
     confirmed (the maintainer's decision on #268 and #265): a hold
@@ -3116,11 +3183,12 @@ def _hold_target(
     after ``cutoff``. ``flag`` comes from ``_open_holds``, so neither side
     is voided.
     """
-    same = _same_report(flag)
-    if same is not None:
-        report, trusted = same
-        return report.pk if trusted.status == MatchStatus.CONFIRMED else None
-    earlier, newer = _hold_sides(flag, places)
+    if flag.twins is not None:
+        report, twin = flag.twins
+        return report.pk if twin.is_counted() else None
+    if any(side.is_player_report and side.is_told_again() for side in _sides(flag)):
+        return None
+    earlier, newer, _taken = _hold_sides(flag, places)
     if earlier.status != MatchStatus.CONFIRMED:
         return None
     started = hold_started_at(flag, places)
@@ -3756,8 +3824,9 @@ def _void_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
     ``MatchActionDenied`` before anything is read. Under the match's
     lineup and row locks a voided match raises ``MatchStateError``. Then,
     under the same locks, voiding would end the holds the match's open
-    flags place on the matches they link to it (``linked``), so a
-    moderator who does not moderate one of those (#326) also gets
+    flags place on the matches they link to it (``linked``), and may wake
+    a report that holds another match of that day (#712). So a moderator
+    who does not moderate one of those (#326) also gets
     ``MatchActionDenied``, and nothing is written. That holds even when the
     linked match is voided or another flag still holds it: the rule
     refuses more than it must, never less. Any other match is
@@ -3770,7 +3839,8 @@ def _void_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
         locked = _lock(match)
         if locked.status == MatchStatus.VOIDED:
             raise MatchStateError
-        if not all(moderates(actor, other) for other in linked(locked)):
+        others = [*linked(locked), *same_day_matches(locked)]
+        if not all(moderates(actor, other) for other in others):
             raise MatchActionDenied
         _void(locked, action=AuditAction.MATCH_VOID, actor=actor, reason=reason)
 

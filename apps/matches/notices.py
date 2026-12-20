@@ -3,7 +3,10 @@ act on a match (#272, #208).
 
 ``dispute_match`` calls ``schedule_dispute_notices`` when a match becomes
 disputed, and ``insert_draft`` (so ``record_match`` and ``edit_match``)
-calls ``schedule_hold_notices`` when it writes possible duplicate flags.
+calls ``schedule_hold_notices`` when it writes possible duplicate flags. A
+player's report that starts to hold other matches later, once it is
+confirmed (``schedule_report_hold_notices``) or its last twin is voided
+(``schedule_wake_notices``), sends the hold notices then (#712).
 Each registers a ``transaction.on_commit`` callback in the change's
 transaction, so nothing is queued when the change rolls back. The
 callback reads the match again and stores one digest entry per match
@@ -20,7 +23,10 @@ their own:
   match's Organizer members, the players of a self-reported, trial, or
   direct match, nobody for a Club-only match with no Event that no app
   sent directly). A voided match, or one no open flag of this
-  submission still holds, gets nothing. The skip for an earlier match is
+  submission still holds, gets nothing, and neither does a player's
+  report that is not confirmed, or is told again by a trusted match: no
+  hold is what keeps it from counting (``models.asking_flag_q``, ADR
+  0148). Two reports hold each other at once, so both are told. The skip for an earlier match is
   per recipient: a recipient is not told again while their own side (the
   players of their team, or the Organizer) still has an older open hold
   on that match to vouch on (older means a lower flag id than this
@@ -177,20 +183,29 @@ def schedule_dispute_notices(match: Match, disputer_team: str) -> None:
 
 def schedule_hold_notices(match: Match) -> None:
     """Queue the hold notices for the new ``match`` and the matches its
-    possible duplicate flags hold, once the transaction commits."""
+    possible duplicate flags hold, once the transaction commits. A match
+    whose players no flag asks to vouch is told nothing
+    (``models.asking_flag_q``)."""
     transaction.on_commit(partial(send_hold_notices, match.pk))
 
 
 def schedule_report_hold_notices(report: Match) -> None:
-    """Queue the hold notices for the trusted matches the player report
-    ``report`` holds from now on, once the transaction commits (#712).
+    """Queue the hold notices for the confirmed player report ``report``
+    and the trusted matches it holds from now on, once the transaction
+    commits (#712).
 
-    A report holds one only while it is confirmed with other scores, so
-    when the flag was made those players were told nothing. Does nothing
-    for any other match.
+    Nobody was told of those holds when the flags were made: the report
+    held no trusted match, and waited for its own players. Two reports were
+    told of theirs then. Does nothing for any other match.
     """
     if report.is_player_report:
         transaction.on_commit(partial(send_report_hold_notices, report.pk))
+
+
+def schedule_wake_notices(report: Match) -> None:
+    """The same for a player report whose last twin was voided (#712):
+    every match it holds is told, since it held nothing until now."""
+    transaction.on_commit(partial(send_report_hold_notices, report.pk, woke=True))
 
 
 def schedule_recorded_notice(match: Match) -> None:
@@ -632,14 +647,14 @@ def _organizer_dispute_notice(member: "_User", match: Match) -> _Notice | None:
     return _one(NoticeKind.MATCH_DISPUTED, member, match, None)
 
 
-def send_report_hold_notices(report_pk: int) -> int:
-    """The hold notices of ``schedule_report_hold_notices``. Returns how
-    many."""
+def send_report_hold_notices(report_pk: int, *, woke: bool = False) -> int:
+    """The hold notices of ``schedule_report_hold_notices``, or with
+    ``woke`` of ``schedule_wake_notices``. Returns how many."""
     # The broad catch is safe for the same reasons as in
     # send_dispute_notices.
     made: list[int] = []
     try:
-        return _send_report_hold_notices(report_pk, made)
+        return _send_report_hold_notices(report_pk, made, woke=woke)
     except SoftTimeLimitExceeded:
         raise
     except Exception as exc:
@@ -648,33 +663,42 @@ def send_report_hold_notices(report_pk: int) -> int:
         notification_services.queue_push(made)
 
 
-def _send_report_hold_notices(report_pk: int, made: list[int]) -> int:
-    from apps.matches.workflow import flags_holding
+def _send_report_hold_notices(report_pk: int, made: list[int], *, woke: bool) -> int:
+    from apps.matches.workflow import flags_asking
 
-    flags = MatchFlag.objects.filter(
-        Q(match=report_pk) | Q(duplicate_of=report_pk),
-        reason=FlagReason.POSSIBLE_DUPLICATE,
-        resolved_at__isnull=True,
-    ).select_related("match", "duplicate_of")
-    count = 0
-    for flag in flags.order_by("pk"):
+    flags = list(
+        MatchFlag.objects.filter(
+            Q(match=report_pk) | Q(duplicate_of=report_pk),
+            reason=FlagReason.POSSIBLE_DUPLICATE,
+            resolved_at__isnull=True,
+        )
+        .select_related("match", "duplicate_of")
+        .order_by("pk")
+    )
+    others_held: list[tuple[int, list[int]]] = []
+    for flag in flags:
         held = flag.duplicate_of if flag.match_id == report_pk else flag.match
-        if held is None or held.is_player_report:
-            continue
+        if held is not None and (woke or not held.is_player_report):
+            others_held.append((held.pk, [flag.pk]))
+    # The report first, for every such flag at once, then each other side
+    # for its own flag.
+    targets = [(report_pk, [pk for _, [pk] in others_held]), *others_held]
+    count = 0
+    for held_pk, flag_pks in targets:
         try:
             # A recipient that owes a vouch on another hold of this match
             # was told when that one began (``_hold_notice``).
-            others = list(flags_holding(held).exclude(pk=flag.pk))
-            count += _send_hold_target(held.pk, [flag.pk], others, made)
+            others = list(flags_asking(Match(pk=held_pk)).exclude(pk__in=flag_pks))
+            count += _send_hold_target(held_pk, flag_pks, others, made)
         except SoftTimeLimitExceeded:
             raise
         except Exception as exc:
-            _failed(held.pk, exc)
+            _failed(held_pk, exc)
     return count
 
 
 def _send_hold_notices(new_match_pk: int, made: list[int]) -> int:
-    from apps.matches.workflow import flags_holding
+    from apps.matches.workflow import flags_asking
 
     flags = MatchFlag.objects.filter(
         match_id=new_match_pk,
@@ -702,7 +726,7 @@ def _send_hold_notices(new_match_pk: int, made: list[int]) -> int:
                 []
                 if target_pk == new_match_pk
                 else list(
-                    flags_holding(Match(pk=target_pk)).filter(pk__lt=min(flag_pks))
+                    flags_asking(Match(pk=target_pk)).filter(pk__lt=min(flag_pks))
                 )
             )
             count += _send_hold_target(target_pk, flag_pks, older, made)
@@ -718,14 +742,14 @@ def _send_hold_target(
 ) -> int:
     """The hold notices for one match that some of the flags ``flag_pks``
     hold. ``older`` are the holds its recipients were told of before."""
-    from apps.matches.workflow import flags_holding, hold_started_at
+    from apps.matches.workflow import flags_asking, hold_started_at
 
     match = Match.objects.filter(pk=target_pk).first()
     if match is None or match.status == MatchStatus.VOIDED:
         return 0
     holding = [
         hold_started_at(flag) or flag.created_at
-        for flag in flags_holding(match)
+        for flag in flags_asking(match)
         .filter(pk__in=flag_pks)
         .select_related("match", "duplicate_of")
     ]

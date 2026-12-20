@@ -99,9 +99,10 @@ transaction, and ``confirm_match`` takes the lineup lock ``record_match``
 already holds, then the row lock of a match no other transaction can see
 yet, so the lock order stays the same and nothing can wait on it.
 
-A possible duplicate flag holds both its matches from counting (a
-player's unconfirmed report never holds another sender's match, #712)
-until each is vouched for at its own level (ADR 0034, #270):
+A possible duplicate flag holds both its matches from counting until each
+is vouched for at its own level (ADR 0034, #270). A player's report holds
+no other sender's match while it is unconfirmed, and nobody vouches for
+one that only repeats a match with the same scores (#712, ADR 0148).
 ``vouch_for_match`` (``workflow.vouch_for_match``) lets the Event's
 verified Organizer vouch for an Event match (``permissions.settles_dispute``),
 and one player of each team vouch for a self-reported match, a trial
@@ -1097,7 +1098,13 @@ def vouch_for_match(request: HttpRequest, code: MatchCode) -> MatchOut:
     no other open hold keeps it. The response is this match only: the
     other match is never named. A vouch cannot be undone. Vouching again
     records nothing new unless another hold has opened on the match since.
-    A voided match, and a match nothing holds (a released one included),
+
+    You may also vouch while the other match is a player's report that the
+    other team has not confirmed: it does not hold this match yet, and your
+    vouch is ready if it does. A player's report and another sender's match
+    with the same scores are one match, told twice, so nobody can vouch
+    that they are two. A voided match, and one that no other match may
+    repeat (a released one included), or only such a report or match does,
     get 409. Anyone else gets 404, as for an unknown code.
     """
     # The service checks ``vouch_level`` before it reads anything, and
@@ -2263,7 +2270,11 @@ def vouch_for_partner_match(request: HttpRequest, code: MatchCode) -> SubmittedM
     Your players may vouch for the match too. Only they may while your
     application is in its trial period, and for a match that waited for
     its players when it was recorded: those get 409. So do a voided match
-    and one nothing holds. A match with an Event, another application's
+    and one that no other match may repeat. You may vouch before your match
+    is `held`, while the other one is a player's report that the other team
+    has not confirmed. When that report has the same scores, it is your
+    match told again: it never holds yours, and a vouch is a 409. A match
+    with an Event, another application's
     match, a match after your approval to submit directly ends, a match
     whose Club has since removed its grant to your application (its
     players still may), and an unknown code all get the same 404.

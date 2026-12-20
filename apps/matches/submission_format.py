@@ -32,8 +32,9 @@ Player's Account is active, players aged 13 to 17 included.
 The single endpoint (#32) is ``submit_partner_match`` in
 ``apps/matches/api.py``: it locates issues under ``body`` and answers
 with ``submitted_match_out()`` through ``apps.matches.partner_reads``. A
-``RecordedMatch`` with ``created=False`` (the submission confirmed an
-existing pending match, as stored: its own ``external_id``, possibly
+``RecordedMatch`` with ``created=False`` (the application confirmed the
+players' own report before #712 and sends the match again: that match, as
+stored: its own ``external_id``, possibly
 empty, its own Event, possibly none, and its own team order) answers 200
 instead of 201.
 
@@ -711,7 +712,7 @@ def record_submission(
     own team order; nothing from the submission is stored. The caller
     must tell the partner: the single endpoint answers 200 (#32). The bulk
     endpoint (#72) passes a batch, so it never sees this. Call it in its
-        own transaction, never several times inside one outer
+    own transaction, never several times inside one outer
     ``transaction.atomic()`` (CLAUDE.md, Matches).
     """
     return record_match(

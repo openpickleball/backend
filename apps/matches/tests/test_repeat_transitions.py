@@ -303,11 +303,13 @@ def test_a_report_with_no_known_confirmation_voids_no_trusted_match(
 
 
 def test_a_later_report_is_the_newer_match(event: Event, players: list[Player]) -> None:
+    """Its period starts at its confirmation too: its players are told then."""
     trusted = _trusted(event, players)
     reported = confirm_report(report(players, S2), players)
     _flags_began(HOLD + timedelta(hours=1))
 
-    assert expire_disputes_and_holds() == 1
+    assert expire_disputes_and_holds() == 0
+    assert _expire_in(HOLD.days + 1) == 1
 
     assert _status(reported) == MatchStatus.VOIDED
     assert _counted() == {trusted}

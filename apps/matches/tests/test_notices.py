@@ -346,7 +346,7 @@ def test_a_club_only_match_hold_emails_nobody_for_it(
     Game.objects.create(match=legacy, game_number=1, team_a_score=11, team_b_score=1)
 
     with django_capture_on_commit_callbacks(execute=True):
-        newer = _self_reported(players, OTHER_GAMES)
+        newer = mark_confirmed(_self_reported(players, OTHER_GAMES))
 
     assert MatchFlag.objects.filter(
         match=newer, duplicate_of=legacy, reason=FlagReason.POSSIBLE_DUPLICATE

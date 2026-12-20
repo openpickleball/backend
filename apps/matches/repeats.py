@@ -2,8 +2,8 @@
 
 Two teams may play each other twice in one day. This module is the one
 place that decides whether a new match repeats an earlier one, for every
-path that writes a match: ``record_match``, ``edit_match``, and a restored
-or corrected void (``workflow``). No caller decides it itself. It is a
+path that writes a match: ``record_match`` (``plan_repeat``), ``edit_match``
+(``plan_correction``), and a restored or corrected void (``plan_restore``). No caller decides it itself. It is a
 security-sensitive area (hard rule 8): a way to count one match twice is a
 security bug.
 
@@ -16,7 +16,11 @@ Words. The draft is the match being written. An earlier match is a live
 one (not voided) with the same two teams, in either order, and date. It is
 *exact* when the scores are equal too (equal fingerprints), else *near*. A
 *player report* has no Event and no Club, and comes from an Account
-(``Match.is_player_report``). Every other match is *trusted*.
+(``Match.is_player_report``). Every other match is *trusted*. A report is
+*told again* while an open flag links it to a trusted match with the same
+scores, its *twin* (``models.told_again_q``): the two are one match, told
+twice, and the twin stands for both. So such a report refuses no trusted
+sender's match, and each match with its scores becomes its twin too.
 
 The rule. One sender may say that two matches are two: an application by
 two external IDs, an Organizer by two match numbers or by listing both in
@@ -24,7 +28,14 @@ one results file, a player by naming the earlier report
 (``separate_from``). Nobody's word makes another sender's match a second
 one, because two senders may report one match. So, for one lineup and
 date, trusted senders together never make more matches count than one of
-them reported.
+them reported, and a report never adds a match whose scores a counting
+trusted match already has.
+
+A missing flag is not a lasting decision. It says only that the two
+matches were no copies when the later one was written, and the scores, a
+twin, or a dispute may change after that. So a correction asks again when
+it makes two matches equal that were not, unless a vouch said that they
+are two (``plan_correction``).
 
 A sender's word is not taken about its own disputed match: sending the
 result again must not go around the dispute.
@@ -37,11 +48,14 @@ from datetime import date
 from enum import StrEnum
 from functools import cached_property
 
+from django.db.models import Q, QuerySet
+
 from apps.audit.models import AuditAction, AuditEvent
 from apps.matches.models import (
     FlagReason,
     Match,
     MatchFlag,
+    MatchParticipant,
     MatchStatus,
     Team,
 )
@@ -51,6 +65,8 @@ from apps.matches.permissions import dispute_settled, plays_in_chain
 # because the sender of one match sent the other one too (``restated_flags``).
 # ``after.match`` is the sender's own match.
 SENT_SEPARATELY_RULE = "sent_separately"
+# The same for a hold that ended because both matches were vouched for.
+VOUCHED_RULE = "vouched"
 
 
 class RepeatHint(StrEnum):
@@ -81,6 +97,9 @@ class Claim:
     match: Match
     keys_a: tuple[int, ...]
     keys_b: tuple[int, ...]
+    # The Account that writes the match, by row id: the submitter, or who
+    # corrects or restores it. None for an application's own call.
+    acting: int | None
     # A trusted match that counts on its sender's word: not a trial match,
     # and not one that repeats a result resting on its players (#558).
     counts_at_once: bool = False
@@ -89,6 +108,13 @@ class Claim:
     # Every parsed row of the results file with this lineup and date, the
     # draft's own included.
     file_rows: tuple[FileRow, ...] = ()
+    # The match a correction or a restored match replaces. Its sender's word
+    # is the one that counts, whoever writes the draft.
+    replaces: Match | None = None
+
+    @property
+    def trusted(self) -> bool:
+        return not self.match.is_player_report
 
 
 @dataclass(frozen=True)
@@ -105,6 +131,8 @@ class RepeatPlan:
     another_match: bool = False
     # Every exact earlier match, oldest first.
     exact: tuple[Match, ...] = ()
+    # The row ids of those that are reports told again.
+    told_again: frozenset[int] = frozenset()
 
 
 def sender_key(match: Match) -> tuple[str, int] | None:
@@ -116,6 +144,57 @@ def sender_key(match: Match) -> tuple[str, int] | None:
     if match.event_id is not None:
         return ("event", match.event_id)
     return None
+
+
+def stored_lineup(pk: int) -> tuple[frozenset[frozenset[int]], date | None]:
+    """The stored teams (in either order) and date of match ``pk``. A match
+    with no participants has no teams. ``record_match()`` never makes one."""
+    played_on: date | None = (
+        Match.objects.filter(pk=pk).values_list("played_on", flat=True).first()
+    )
+    teams: dict[str, set[int]] = {}
+    for player_id, team in MatchParticipant.objects.filter(match_id=pk).values_list(
+        "player_id", "team"
+    ):
+        teams.setdefault(team, set()).add(player_id)
+    return frozenset(frozenset(players) for players in teams.values()), played_on
+
+
+def same_day_chain(pk: int) -> list[int]:
+    """``pk`` and the matches it corrects, newest first, back to the first
+    step whose teams (in either order) or date differ from ``pk``'s.
+
+    Those are one match, corrected, so what was decided for one was decided
+    for all. A match with no participants has no earlier step (fail
+    closed). ``corrects``, teams, and dates never change, so no lock is
+    needed to read them.
+    """
+    lineup = stored_lineup(pk)
+    chain = [pk]
+    while lineup[0]:
+        previous: int | None = (
+            Match.objects.filter(pk=chain[-1])
+            .values_list("corrects_id", flat=True)
+            .first()
+        )
+        if previous is None or previous in chain or stored_lineup(previous) != lineup:
+            break
+        chain.append(previous)
+    return chain
+
+
+def same_day_matches(match: Match) -> list[Match]:
+    """The other live matches with the stored teams and date of ``match``,
+    oldest first."""
+    teams, played_on = stored_lineup(match.pk)
+    if len(teams) != 2 or played_on is None:
+        return []
+    team_a, team_b = teams
+    return [
+        other
+        for other in live_matches(tuple(team_a), tuple(team_b), played_on)
+        if other.pk != match.pk
+    ]
 
 
 def live_matches(
@@ -158,20 +237,35 @@ def next_repeat(exact: Sequence[Match]) -> int:
 
 @dataclass
 class _Day:
-    """The live matches of one lineup and date, and their open flags."""
+    """The live matches of one lineup and date, and their open flags.
+
+    Without the match the claim replaces. That one is still live while its
+    correction is planned, so it is still read as a report's twin: a report
+    told again before a correction stays so when the scores do.
+    """
 
     claim: Claim
     live: list[Match] = field(init=False)
+    _all: list[Match] = field(init=False)
 
     def __post_init__(self) -> None:
-        self.live = live_matches(
+        self._all = live_matches(
             self.claim.keys_a, self.claim.keys_b, self.claim.match.played_on
         )
+        self.live = [match for match in self._all if not self._replaced(match)]
+
+    def _replaced(self, match: Match) -> bool:
+        replaces = self.claim.replaces
+        return replaces is not None and match.pk == replaces.pk
 
     @cached_property
     def exact(self) -> list[Match]:
         # By fingerprint alone: it already holds the lineup and the date.
-        return exact_matches(self.claim.match.fingerprint)
+        return [
+            match
+            for match in exact_matches(self.claim.match.fingerprint)
+            if not self._replaced(match)
+        ]
 
     @cached_property
     def near(self) -> list[Match]:
@@ -181,7 +275,7 @@ class _Day:
     @cached_property
     def open_flags(self) -> dict[frozenset[int], MatchFlag]:
         """The open possible duplicate flag of each pair of live matches."""
-        pks = [match.pk for match in self.live]
+        pks = [match.pk for match in self._all]
         return {
             frozenset({flag.match_id, flag.duplicate_of_id or 0}): flag
             for flag in MatchFlag.objects.filter(
@@ -189,25 +283,28 @@ class _Day:
                 resolved_at__isnull=True,
                 match__in=pks,
                 duplicate_of__in=pks,
-            )
+            ).select_related("match", "duplicate_of")
         }
 
     def flagged(self, one: Match, other: Match) -> bool:
         return frozenset({one.pk, other.pk}) in self.open_flags
 
-    def told(self, fingerprint: str) -> list[Match]:
-        """The live matches with these scores that can each count.
+    @cached_property
+    def told_again(self) -> frozenset[int]:
+        """The row ids of the reports told again (``models.told_again_q``)."""
+        return frozenset(
+            flag.twins[0].pk
+            for flag in self.open_flags.values()
+            if flag.twins is not None
+        )
 
-        A player report flagged with a trusted match of the same scores is
-        that match told again: the hold rule never counts both.
-        """
-        same = [match for match in self.live if match.fingerprint == fingerprint]
-        trusted = [match for match in same if not match.is_player_report]
+    def told(self, fingerprint: str) -> list[Match]:
+        """The live matches with these scores that can each count: all but
+        the reports told again."""
         return [
             match
-            for match in same
-            if not match.is_player_report
-            or not any(self.flagged(match, other) for other in trusted)
+            for match in self.live
+            if match.fingerprint == fingerprint and match.pk not in self.told_again
         ]
 
     @cached_property
@@ -223,15 +320,23 @@ class _Day:
         listed = self._file[earlier.fingerprint] if earlier.fingerprint else 0
         return 0 < len(self.told(earlier.fingerprint)) <= listed
 
+    @property
+    def _word(self) -> Match:
+        """The match whose sender's word counts."""
+        return self.claim.replaces or self.claim.match
+
     def own(self, earlier: Match) -> bool:
-        key = sender_key(self.claim.match)
+        key = sender_key(self._word)
         return key is not None and key == sender_key(earlier)
+
+    def own_disputed(self, earlier: Match) -> bool:
+        return self.own(earlier) and earlier.status == MatchStatus.DISPUTED
 
     def two_by_word(self, earlier: Match) -> bool:
         """True when the claim's sender said that the claim and its own
         ``earlier`` match are two matches, whatever their scores."""
-        match = self.claim.match
-        if not self.own(earlier) or earlier.status == MatchStatus.DISPUTED:
+        match = self._word
+        if not self.own(earlier) or self.own_disputed(earlier):
             return False
         if match.submitted_by_application_id is not None:
             return bool(
@@ -254,23 +359,38 @@ class _Day:
         if match.submitted_by_application_id is not None or match.event_id is None:
             return False
         if self.own(earlier):
-            if earlier.status == MatchStatus.DISPUTED:
+            if self.own_disputed(earlier):
                 return False
             return (
                 match.submission_batch_id is not None
                 and match.submission_batch_id == earlier.submission_batch_id
             ) or self.in_file(earlier)
         # Another sender's match: the file lists it as one of the
-        # Organizer's own, so it holds nothing.
-        return self.claim.counts_at_once and self.in_file(earlier)
+        # Organizer's own, so it holds nothing. A report only when it
+        # stands for the file's row with its scores, by refusing that row.
+        # Else the row is recorded as a match of its own, so the report is
+        # no match of the file's, whatever its scores become.
+        return (
+            self.claim.counts_at_once
+            and self.in_file(earlier)
+            and not self.steps_aside(earlier)
+        )
+
+    def steps_aside(self, earlier: Match) -> bool:
+        """True when ``earlier`` is a player report that does not refuse the
+        claim with its scores: the claim is recorded beside it, as its twin,
+        and the report never counts as well."""
+        return self.claim.trusted and (
+            earlier.pk in self.told_again or self.yields(earlier)
+        )
 
     def yields(self, earlier: Match) -> bool:
-        """True when ``earlier`` is a player report that steps aside for the
-        claim: the claim is recorded beside it, and it never counts as well.
+        """True when ``earlier`` is a player report with no twin yet that the
+        players have not settled, so the claim comes before it.
 
-        Not for a direct match whose players dispute the report or did
-        (#558), and not for a member who plays in it (#596): those rest on
-        the players.
+        Never for an Account that plays in it (#596), whoever sent the match
+        it writes, and not for a direct match whose players dispute the
+        report or did (#558): those rest on the players.
         """
         if not (
             self.claim.counts_at_once
@@ -278,13 +398,13 @@ class _Day:
             and earlier.status in (MatchStatus.PENDING, MatchStatus.DISPUTED)
         ):
             return False
+        if self.claim.acting is not None and plays_in_chain(
+            self.claim.acting, earlier.pk
+        ):
+            return False
         match = self.claim.match
-        if match.submitted_by_application_id is not None:
-            return match.event_id is not None or not (
-                earlier.status == MatchStatus.DISPUTED or dispute_settled(earlier.pk)
-            )
-        return match.submitted_by_user_id is not None and not plays_in_chain(
-            match.submitted_by_user_id, earlier.pk
+        return match.event_id is not None or not (
+            earlier.status == MatchStatus.DISPUTED or dispute_settled(earlier.pk)
         )
 
 
@@ -300,13 +420,18 @@ def plan_repeat(claim: Claim) -> RepeatPlan:
     else:
         refused = _player_refusal(day)
     if refused is not None:
-        return RepeatPlan(refused_by=refused[0], hint=refused[1], exact=exact)
+        return RepeatPlan(
+            refused_by=refused[0],
+            hint=refused[1],
+            exact=exact,
+            told_again=day.told_again,
+        )
     named = [
         earlier
         for earlier in day.live
         if earlier.is_player_report and _names(claim, earlier)
     ]
-    holds = [earlier for earlier in exact if day.yields(earlier)]
+    holds = [earlier for earlier in exact if day.steps_aside(earlier)]
     holds += [
         earlier
         for earlier in day.near
@@ -317,32 +442,116 @@ def plan_repeat(claim: Claim) -> RepeatPlan:
         repeat=next_repeat(exact),
         another_match=bool(named),
         exact=exact,
+        told_again=day.told_again,
     )
 
 
-def plan_correction(
-    claim: Claim, *, other_match: Callable[[Match], bool]
-) -> RepeatPlan:
-    """Decide for a match that replaces a voided one (``edit_match``, and a
-    void settled as wrong). Reads only.
+def plan_correction(claim: Claim, *, same_day: bool) -> RepeatPlan:
+    """Decide for the correction of a live match (``edit_match``). Reads only.
 
-    ``other_match`` says which earlier matches are already known to be
-    other matches than the one replaced: they get no flag, and one with
-    these scores refuses nothing. Any other exact one refuses the
-    correction, unless it yields, and any other near one is held with it.
+    Call it before the match it replaces (``claim.replaces``) is voided.
+    ``same_day`` says whether the correction keeps that one's teams and
+    date. Without it nothing was decided, so every match there is judged as
+    a possible copy. With it, a match that an open flag links to the old one
+    is judged again, and any other stays another match, except one that has
+    the correction's scores now and had not the old one's:
+
+    - a pair whose flag a vouch resolved stays two matches;
+    - a trusted match is judged again, unless its sender's word covers the
+      two whatever their scores (``two_by_word``);
+    - a player's correction is judged again beside a trusted match.
+
+    An equal match of the sender's own that is disputed always refuses.
     """
+    old = claim.replaces
+    assert old is not None
     day = _Day(claim)
+
+    def other_match(earlier: Match) -> bool:
+        if not same_day or day.flagged(old, earlier):
+            return False
+        if (
+            earlier.fingerprint != claim.match.fingerprint
+            or earlier.fingerprint == old.fingerprint
+        ):
+            return True
+        return (
+            day.two_by_word(earlier) if claim.trusted else earlier.is_player_report
+        ) or _vouched_apart(old, earlier)
+
+    return _plan_replacement(day, other_match)
+
+
+def plan_restore(claim: Claim, *, same_day: bool) -> RepeatPlan:
+    """Decide for the match that replaces a wrongly voided one
+    (``claim.replaces``, a void dispute). Reads only.
+
+    With the same teams and date, a match of the voided one's Submission
+    Batch is another match, since the Organizer's file listed both, and so
+    is one that the voided match's sender says is (``two_by_word``). An
+    equal match of the sender's own that is disputed still refuses. Any
+    other is judged as a possible copy.
+    """
+    old = claim.replaces
+    assert old is not None
+    day = _Day(claim)
+    batch = old.submission_batch_id
+
+    def other_match(earlier: Match) -> bool:
+        return same_day and (
+            (batch is not None and earlier.submission_batch_id == batch)
+            or day.two_by_word(earlier)
+        )
+
+    return _plan_replacement(day, other_match)
+
+
+def _plan_replacement(day: _Day, other_match: Callable[[Match], bool]) -> RepeatPlan:
+    """The plan for a match that replaces another one. ``other_match`` says
+    which earlier matches are already known to be other matches: they get
+    no flag, and one with these scores refuses nothing. Any other exact one
+    refuses, unless it steps aside, and any other near one is held with it.
+    """
     exact = tuple(day.exact)
     holds: list[Match] = []
     for earlier in exact:
-        if other_match(earlier):
-            continue
-        if not day.yields(earlier):
-            return RepeatPlan(refused_by=earlier, exact=exact)
-        holds.append(earlier)
+        if not day.own_disputed(earlier):
+            if other_match(earlier):
+                continue
+            if day.steps_aside(earlier):
+                holds.append(earlier)
+                continue
+        return RepeatPlan(refused_by=earlier, exact=exact)
     holds += [earlier for earlier in day.near if not other_match(earlier)]
     return RepeatPlan(
         holds=_oldest_first(holds), repeat=next_repeat(exact), exact=exact
+    )
+
+
+def _vouched_apart(one: Match, other: Match) -> bool:
+    """True when vouches resolved a flag between the two matches, or between
+    earlier versions of them with the same teams and date."""
+    ones, others = same_day_chain(one.pk), same_day_chain(other.pk)
+    flags = MatchFlag.objects.filter(
+        Q(match__in=ones, duplicate_of__in=others)
+        | Q(match__in=others, duplicate_of__in=ones),
+        reason=FlagReason.POSSIBLE_DUPLICATE,
+        resolved_at__isnull=False,
+    ).values_list("pk", flat=True)
+    return (
+        _resolutions([str(pk) for pk in flags])
+        .filter(after__rule=VOUCHED_RULE)
+        .exists()
+    )
+
+
+def _resolutions(flag_ids: list[str]) -> QuerySet[AuditEvent]:
+    """The ``match.flag_resolve`` events of the flags with these row ids."""
+    return AuditEvent.objects.filter(
+        target_content_type__app_label=MatchFlag._meta.app_label,
+        target_content_type__model=MatchFlag._meta.model_name,
+        target_object_id__in=flag_ids,
+        action=AuditAction.MATCH_FLAG_RESOLVE,
     )
 
 
@@ -425,13 +634,7 @@ class _Reported:
                 duplicate_of__in=pks,
             )
         }
-        events = AuditEvent.objects.filter(
-            target_content_type__app_label=MatchFlag._meta.app_label,
-            target_content_type__model=MatchFlag._meta.model_name,
-            target_object_id__in=list(flags),
-            action=AuditAction.MATCH_FLAG_RESOLVE,
-            after__rule=SENT_SEPARATELY_RULE,
-        )
+        events = _resolutions(list(flags)).filter(after__rule=SENT_SEPARATELY_RULE)
         for event in events:
             flag = flags[event.target_object_id]
             sender = by_code.get((event.after or {}).get("match", ""))
@@ -474,7 +677,7 @@ def _names(claim: Claim, earlier: Match) -> bool:
 
 def _application_refusal(day: _Day) -> _Refusal:
     for earlier in day.exact:
-        if not (day.two_by_word(earlier) or day.yields(earlier)):
+        if not (day.two_by_word(earlier) or day.steps_aside(earlier)):
             return earlier, None
     return None
 
@@ -499,7 +702,7 @@ def _organizer_refusal(day: _Day) -> _Refusal:
     """
     claim = day.claim
     number = claim.match.match_number
-    standing = [earlier for earlier in day.exact if not day.yields(earlier)]
+    standing = [earlier for earlier in day.exact if not day.steps_aside(earlier)]
     if number is None:
         if not standing:
             return None
@@ -513,11 +716,7 @@ def _organizer_refusal(day: _Day) -> _Refusal:
         used = sent[number]
         same = used.fingerprint == claim.match.fingerprint
         return used, None if same else RepeatHint.NUMBER_USED
-    disputed = [
-        earlier
-        for earlier in standing
-        if day.own(earlier) and earlier.status == MatchStatus.DISPUTED
-    ]
+    disputed = [earlier for earlier in standing if day.own_disputed(earlier)]
     if disputed:
         return disputed[0], None
     listed = {number} | {

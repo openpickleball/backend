@@ -115,7 +115,13 @@ from apps.audit.models import AuditAction, AuditEvent
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Club, Organizer
 from apps.events.models import Event
-from apps.matches.counting import counting, linked, send_count_changes
+from apps.matches.counting import (
+    counting,
+    day_before,
+    linked,
+    send_count_changes,
+    send_day_changes,
+)
 from apps.matches.models import (
     DIRECT_MATCH_TYPES,
     MAX_GAMES,
@@ -166,7 +172,7 @@ from apps.matches.repeats import (
     plan_repeat,
     restated_flags,
 )
-from apps.matches.signals import MatchChange, match_changed, match_confirmed
+from apps.matches.signals import match_confirmed
 from apps.matches.unusual import (
     flag_unusual_submission as flag_unusual_submission,  # Patched by tests.
 )
@@ -1843,6 +1849,7 @@ def check_would_record(
             match=match,
             keys_a=draft.keys_a,
             keys_b=draft.keys_b,
+            acting=None,
             counts_at_once=_counts_at_once(draft),
         ),
     )
@@ -1864,14 +1871,15 @@ def insert_draft(
     corrects: Match | None = None,
     organizer_trial: bool = False,
     application_trial: bool = False,
-) -> tuple[Match, list[Match]]:
+) -> Match:
     """Write the draft's Match, participants, games, and flags.
 
     Call after ``lock_draft`` and the duplicate checks, in the same
     transaction. ``plan`` is their answer (``repeats``), which must not
     refuse: each match in its ``holds`` gets a flag, and its ``repeat`` is
-    stored. Returns the new Match and the earlier matches that were
-    counting before it was written and are now held by its flag.
+    stored. Returns the new Match. The caller reads ``day_before`` first
+    and calls ``send_day_changes`` after, since a new match may hold an
+    earlier one, and may let one go that a report told again held.
     When it writes flags, it schedules the hold notices for the new Match
     and the matches its flags hold (``schedule_hold_notices``), queued
     after commit (#272). When it writes a confirmed Match with an Event or
@@ -1887,7 +1895,6 @@ def insert_draft(
     """
     match = draft.match
     assert plan.refused_by is None
-    was_counting = [earlier for earlier in plan.holds if earlier.is_counted()]
     match.repeat = plan.repeat
     match.another_match = match.another_match or plan.another_match
     match.status = status
@@ -1928,7 +1935,7 @@ def insert_draft(
         and match.submission_batch_id is None
     ):
         schedule_trial_notice(match)
-    return match, [earlier for earlier in was_counting if not earlier.is_counted()]
+    return match
 
 
 def audit_actor(actor: "Actor | None") -> dict[str, Any]:
@@ -1936,17 +1943,6 @@ def audit_actor(actor: "Actor | None") -> dict[str, Any]:
     if isinstance(actor, get_application_model()):
         return {"actor_application": actor}
     return {"actor": actor}
-
-
-def send_holds(held: Sequence[Match]) -> None:
-    """Send ``match_changed(change=hold)`` for each match now held."""
-    for earlier in held:
-        match_changed.send(
-            sender=Match,
-            match=earlier,
-            change=MatchChange.HOLD,
-            earliest_date=earlier.played_on,
-        )
 
 
 def _confirmed_by(match: Match, actor: "Actor") -> bool:
@@ -1967,7 +1963,7 @@ def _confirmable(
 
     That is the one its earlier duplicate confirmed (a retry), and, for a
     match with no external id, the one that refuses it or else the oldest
-    one still pending. A match with an external id confirms nothing (#712):
+    one still pending that no trusted match tells again. A match with an external id confirms nothing (#712):
     a second real match could not be told from a retry, so it is recorded
     beside the report instead. ``_confirm_pending_duplicate`` decides.
     """
@@ -1982,7 +1978,12 @@ def _confirmable(
     if plan.refused_by is not None:
         return plan.refused_by
     return next(
-        (match for match in plan.exact if match.status == MatchStatus.PENDING), None
+        (
+            match
+            for match in plan.exact
+            if match.status == MatchStatus.PENDING and match.pk not in plan.told_again
+        ),
+        None,
     )
 
 
@@ -2357,8 +2358,10 @@ def record_match(
     signal. An exact duplicate
     of a Match in any other status, or from a self-submitter, still
     raises. Each earlier
-    match that was counting and is now held by a new flag gets
-    ``match_changed`` with ``change=hold``. Signals are sent inside the
+    match that stops counting because of the new one gets
+    ``match_changed`` with ``change=hold``, and each that starts to, with
+    ``release``: a player's report that held it is now told again (ADR
+    0148). Signals are sent inside the
     transaction (``apps.matches.signals``).
 
     ``match_type`` is a direct match's label, checked after the inactive
@@ -2495,6 +2498,7 @@ def record_match(
             match=draft.match,
             keys_a=draft.keys_a,
             keys_b=draft.keys_b,
+            acting=None if submitted_by_user is None else submitted_by_user.pk,
             counts_at_once=confirms,
             separate_from=frozenset(separate_from),
             file_rows=tuple(file_rows),
@@ -2531,7 +2535,8 @@ def record_match(
             )
 
         status = MatchStatus.CONFIRMED if confirms else MatchStatus.PENDING
-        match, held = insert_draft(
+        before = day_before(near_duplicates(draft))
+        match = insert_draft(
             draft,
             plan,
             status=status,
@@ -2558,7 +2563,7 @@ def record_match(
                 after={**snapshot(match, ["status"]), "rule": trial_rule},
                 **audit_actor(submitter),
             )
-        send_holds(held)
+        send_day_changes(before)
         if (trusted or direct) and submitter is not None:
             # Last: the submitter's lock, then the signal-only flags
             # (#206). No new lock after this one. Everything locked before

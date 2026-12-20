@@ -51,7 +51,7 @@ is not a ledger row and has no ledger guard: only
 """
 
 import datetime
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, timedelta
 from typing import Any, ClassVar, NoReturn
 
@@ -275,47 +275,117 @@ def player_report_q(prefix: str = "") -> Q:
     )
 
 
+def open_duplicate_flags() -> "models.QuerySet[MatchFlag]":
+    """The open ``possible_duplicate`` flags."""
+    return MatchFlag.objects.filter(
+        reason=FlagReason.POSSIBLE_DUPLICATE, resolved_at__isnull=True
+    )
+
+
+def twin_flag_q(report: str, trusted: str) -> Q:
+    """For a queryset of open ``possible_duplicate`` flags: the flag links a
+    player report (its ``report`` side) and its twin, a trusted match that
+    is not voided and has the same scores (``"match"`` and
+    ``"duplicate_of"``, either way round).
+
+    The two are one match, told twice (#712, ADR 0148). Blank fingerprints
+    are never the same scores. ``MatchFlag.twins`` is the same rule for one
+    flag in Python.
+    """
+    return (
+        player_report_q(f"{report}__")
+        & ~player_report_q(f"{trusted}__")
+        & ~Q(**{f"{trusted}__status": MatchStatus.VOIDED})
+        & Q(**{f"{report}__fingerprint": F(f"{trusted}__fingerprint")})
+        & ~Q(**{f"{report}__fingerprint": ""})
+    )
+
+
+def told_again_q(ref: str = "pk") -> Q:
+    """True when the Match that ``ref`` names is a player report told again:
+    an open flag links it to its twin (``twin_flag_q``). ``ref`` is a field
+    of the filtered queryset, such as ``"duplicate_of_id"``.
+
+    The twin stands for both, so a report told again never counts, holds no
+    other match, refuses no trusted sender's match, and is voided by the
+    hold period only while a twin counts. It is worked out each time, never
+    stored: once no twin is left, the report is an ordinary one again, and
+    its other flags, which stayed open, hold again.
+    """
+    flags = open_duplicate_flags()
+    return Q(
+        Exists(flags.filter(twin_flag_q("match", "duplicate_of"), match=OuterRef(ref)))
+    ) | Q(
+        Exists(
+            flags.filter(
+                twin_flag_q("duplicate_of", "match"), duplicate_of=OuterRef(ref)
+            )
+        )
+    )
+
+
 def holding_flag_q(held: str, other: str) -> Q:
     """The hold rule, for a queryset of open ``possible_duplicate`` flags:
     the flag holds its match on the ``held`` side because of the one on the
     ``other`` side (``"match"`` and ``"duplicate_of"``, either way round).
 
-    It does unless the other match is voided (ADR 0013), or the other one
-    is a player report, the held one is a trusted match, and the report is
-    not confirmed or has the same scores (#712, ADR 0148). So a player's
-    report never stops a trusted match from counting until a player on each
-    team confirmed it with other scores, and a match told by both counts
-    once, as the trusted one. Blank fingerprints are never the same scores.
+    It does unless the other match is voided (ADR 0013), or is a player
+    report that lets the held one off (#712, ADR 0148): a report told again
+    (``told_again_q``) holds nothing, and one that is not confirmed holds no
+    trusted match. So a player's report never stops a trusted match from
+    counting until a player on each team confirmed it with other scores,
+    and a match told by both counts once, as the trusted one.
 
     This is the only copy of the rule. Every query that asks what a flag
     holds uses it, ``counted()`` first.
     """
-    same_scores = Q(**{f"{held}__fingerprint": F(f"{other}__fingerprint")}) & ~Q(
-        **{f"{held}__fingerprint": ""}
-    )
-    let_off = (
+    let_off = told_again_q(f"{other}_id") | (
         player_report_q(f"{other}__")
         & ~player_report_q(f"{held}__")
-        & (~Q(**{f"{other}__status": MatchStatus.CONFIRMED}) | same_scores)
+        & ~Q(**{f"{other}__status": MatchStatus.CONFIRMED})
     )
     return ~Q(**{f"{other}__status": MatchStatus.VOIDED}) & ~let_off
 
 
-def holding_flags(flags: "models.QuerySet[MatchFlag]") -> Q:
-    """True for a Match (``OuterRef("pk")``) that one of ``flags`` holds
-    (``holding_flag_q``).
+def asking_flag_q(held: str, other: str) -> Q:
+    """``holding_flag_q``, for the flags that ask the ``held`` side's players
+    to vouch: none for a player report told again, and none between a
+    trusted match and a report that is not confirmed.
+
+    The flag is not what stops such a report from counting: its twin counts
+    in its place, or it waits for its players, and the trusted match is not
+    held. So nobody is told of a hold, or asked to end it, until the report
+    is confirmed and has no twin. Two reports hold each other whatever
+    their status, so each is told at once.
+    """
+    waits = player_report_q(f"{held}__") & (
+        told_again_q(f"{held}_id")
+        | (
+            ~Q(**{f"{held}__status": MatchStatus.CONFIRMED})
+            & ~player_report_q(f"{other}__")
+        )
+    )
+    return holding_flag_q(held, other) & ~waits
+
+
+def flagged_by(
+    flags: "models.QuerySet[MatchFlag]", rule: "Callable[[str, str], Q]"
+) -> Q:
+    """True for a Match (``OuterRef("pk")``) that one of ``flags`` holds by
+    ``rule``, ``holding_flag_q`` or ``asking_flag_q``.
 
     ``flags`` are open ``possible_duplicate`` flags, maybe narrowed
     further. One ``Exists`` for each side of a flag, so a list filtered by
     it gets no extra join.
     """
     return Exists(
-        flags.filter(holding_flag_q("match", "duplicate_of"), match=OuterRef("pk"))
-    ) | Exists(
-        flags.filter(
-            holding_flag_q("duplicate_of", "match"), duplicate_of=OuterRef("pk")
-        )
-    )
+        flags.filter(rule("match", "duplicate_of"), match=OuterRef("pk"))
+    ) | Exists(flags.filter(rule("duplicate_of", "match"), duplicate_of=OuterRef("pk")))
+
+
+def holding_flags(flags: "models.QuerySet[MatchFlag]") -> Q:
+    """``flagged_by`` for the hold rule: what keeps a Match from counting."""
+    return flagged_by(flags, holding_flag_q)
 
 
 class MatchQuerySet(LedgerQuerySet["Match"]):
@@ -329,13 +399,12 @@ class MatchQuerySet(LedgerQuerySet["Match"]):
         ``duplicate_of`` (``holding_flag_q``). This is ADR 0011's hold,
         refined so that a voided match (expired or corrected) stops holding
         the other one, a player's report holds a trusted match only once it
-        is confirmed with other scores (ADR 0148), and a resolved flag
-        holds nothing.
+        is confirmed with other scores (ADR 0148), a report told again
+        holds nothing, and neither does a resolved flag.
         """
-        flags = MatchFlag.objects.filter(
-            reason=FlagReason.POSSIBLE_DUPLICATE, resolved_at__isnull=True
+        return self.filter(status=MatchStatus.CONFIRMED).exclude(
+            holding_flags(open_duplicate_flags())
         )
-        return self.filter(status=MatchStatus.CONFIRMED).exclude(holding_flags(flags))
 
 
 class MatchParticipantQuerySet(LedgerQuerySet["MatchParticipant"]):
@@ -1135,6 +1204,11 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
             return False
         return Match.objects.counted().filter(pk=self.pk).exists()
 
+    def is_told_again(self) -> bool:
+        """``told_again_q`` for one match, read from the database: a player
+        report beside a trusted match with the same scores."""
+        return Match.objects.filter(told_again_q(), pk=self.pk).exists()
+
     def _match_type_fits(self) -> bool:
         """True when the match type fits the Event, Club, and submitter
         links, as the check constraint ``matches_match_match_type_fits_source``
@@ -1403,16 +1477,19 @@ class MatchFlag(_LinkMessagesModel):
     See CONTEXT.md, Flagged Match. ``record_match()`` creates a
     ``possible_duplicate`` flag for each earlier Match that may be the same
     match (``apps.matches.repeats``): not voided, with the same teams and
-    date, and mostly with other scores. ``duplicate_of`` is set to it. A flag is a row of its own, so reviewing one never edits the
-    Match in the ledger.
+    date, and mostly with other scores. ``duplicate_of`` is set to it. A flag
+    is a row of its own, so reviewing one never edits the Match in the ledger.
 
     An open ``possible_duplicate`` flag holds both its ``match`` and its
     ``duplicate_of`` from counting until it is resolved, whatever
     the new Match's status or submitter (ADR 0011), with two refinements
     (``holding_flag_q``): a voided match, expired or corrected, no longer
     holds the other one, and a player's report holds a trusted match only
-    once it is confirmed with other scores (ADR 0148). The engine adapter counts only
-    ``counted()`` matches (``counted_engine_matches``).
+    once it is confirmed with other scores (ADR 0148). A flag between a
+    report and a trusted match with the same scores (``twins``) links one
+    match told twice: the trusted one counts, the report never does, and
+    nobody can vouch on it. The engine adapter counts only ``counted()``
+    matches (``counted_engine_matches``).
 
     The hold period (ADR 0034): a flag still open after
     ``MATCH_DUPLICATE_HOLD_DAYS`` whose earlier match is confirmed makes
@@ -1421,8 +1498,9 @@ class MatchFlag(_LinkMessagesModel):
     original's place while its chain keeps the same teams and date: each
     side ranks by the first match of its own same-teams-and-date chain
     (through ``corrects``), and the one recorded first is the earlier one.
-    That ends the hold on the earlier one, which counts again unless
-    another open flag still holds it. A hold against a pending or disputed
+    A trusted match told again by a confirmed report takes that report's
+    place (ADR 0148). That ends the hold on the earlier one, which counts
+    again unless another open flag still holds it. A hold against a pending or disputed
     earlier match never ends this way. The flag itself stays open.
 
     The parties end a hold by vouching (ADR 0034,
@@ -1546,6 +1624,26 @@ class MatchFlag(_LinkMessagesModel):
     def __str__(self) -> str:
         # The match code and reason, never a name.
         return f"{self.match.public_code} flag {self.reason}"
+
+    @property
+    def twins(self) -> tuple[Match, Match] | None:
+        """(report, trusted match) when this open flag links a player report
+        and its twin, one match told twice; else None.
+
+        ``twin_flag_q`` for one flag, from its own fields and its matches'.
+        """
+        one, other = self.match, self.duplicate_of
+        if (
+            other is None
+            or self.reason != FlagReason.POSSIBLE_DUPLICATE
+            or self.resolved_at is not None
+            or one.is_player_report == other.is_player_report
+            or not one.fingerprint
+            or one.fingerprint != other.fingerprint
+        ):
+            return None
+        report, trusted = (one, other) if one.is_player_report else (other, one)
+        return None if trusted.status == MatchStatus.VOIDED else (report, trusted)
 
 
 class MatchVouch(_LinkMessagesModel, _InsertOnlyModel):

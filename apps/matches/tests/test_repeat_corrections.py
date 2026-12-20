@@ -290,5 +290,5 @@ def test_a_restored_match_sets_a_report_aside(
     restored = restore_voided_match(first, actor=member, reason=REASON)
     confirm_report(reported, players)
 
-    assert set(Match.objects.counted()) == {restored}
-    assert Match.objects.get(pk=second.pk).status == MatchStatus.CONFIRMED
+    # The report is the restored match told again, so it holds no other.
+    assert set(Match.objects.counted()) == {restored, second}
