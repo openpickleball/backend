@@ -11243,7 +11243,7 @@
     },
     "/api/v1/clubs/{code}/events": {
       "get": {
-        "description": "The Events at a Club, past and future. Newest start date first.\n\nFor any signed-in Account. Lists the Events of verified organizers\nthat the Club allows to name it. An Event's organizer is not shown.\nAn unknown code gets 404.",
+        "description": "The Events at a Club, past and future. Newest start date first.\n\nFor any signed-in Account. Lists the Events of verified organizers\nthat the Club allows to name it and that still have a member. An\nEvent's organizer is not shown.\nAn unknown code gets 404.",
         "operationId": "list_club_events",
         "parameters": [
           {

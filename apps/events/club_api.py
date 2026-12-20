@@ -52,7 +52,8 @@ def list_club_events(request: HttpRequest, code: ClubCode) -> QuerySet[Event]:
     """The Events at a Club, past and future. Newest start date first.
 
     For any signed-in Account. Lists the Events of verified organizers
-    that the Club allows to name it. An Event's organizer is not shown.
+    that the Club allows to name it and that still have a member. An
+    Event's organizer is not shown.
     An unknown code gets 404.
     """
     club = get_by_public_code(Club.objects.only("pk"), code)
