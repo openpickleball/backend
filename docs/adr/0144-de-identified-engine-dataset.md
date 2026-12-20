@@ -24,7 +24,7 @@ The Privacy Policy states the purpose and its limits in "Improving the rating en
 | A Player whose Account was deleted | A new random code in every match. Nothing marks it. |
 | `played_on` | The date moved by one secret random number of days for the whole copy. The number is never stored, printed, or logged. |
 | `format` and `rating_format` | `singles` or `doubles` only. A men's, women's, or mixed doubles category would show gender divisions. |
-| `scoring_type` | Kept: `side_out` or `rally`. |
+| `scoring_type` | Kept: `side_out` or `rally`. A match sent in without one is stored as `side_out`, and the copy can't tell the difference. |
 | `match_type` | Kept: `tournament`, `league`, `rec_verified`, or `self_reported`. |
 | Teams | Kept, with the two sides and the players in each in random order. |
 | Game scores | Kept, in game order. The engine rates on the points of each game. |
@@ -55,7 +55,7 @@ A copy is not anonymous. The policy says so: "Someone who knows a match well mig
 - **One known match opens the rest.** Who played whom, the scores, and the gaps between dates can fit a published tournament result or somebody's memory. That shows which codes are which players, and a code leads to all of that player's matches in the copy. A rare combination, such as a rally match where most are side-out, an unusual score, or a small group that plays only itself, is easier to find.
 - **The real dates can be worked out.** One known match gives the number of days. Without one, the newest match is usually close to the export day, and busy weekends show through. Moving dates keeps them out of the file. It is not a lock.
 - **Two copies can be lined up.** Their codes and dates differ, but the pattern of matches and scores is the same.
-- **A deleted player can often be followed.** The policy promises only a new random code in every match, not that nobody can follow them. If they usually played with one partner, the partner keeps one code, and the unknown player next to it is probably the same person. Nothing marks a deleted player's codes, but each is in only one match, which is a hint when most players have several.
+- **A deleted player can often be followed.** The policy promises a new random code in every match, and nothing more. If they usually played with one partner, the partner keeps one code, and the unknown player next to it is probably the same person. Nothing marks a deleted player's codes, but each is in only one match, which is a hint when most players have several.
 - **An older copy undoes a deletion.** Whoever still holds a copy made before the deletion can line it up with a newer one, see who was deleted, and follow that player through every match in both. This is the main reason to delete a copy before handing the same person a new one.
 - **Two copies can show a removal for being under 13.** All of that player's matches are gone from the newer copy, while a deleted player's matches stay. Deleting the older copy first is what covers this too.
 
