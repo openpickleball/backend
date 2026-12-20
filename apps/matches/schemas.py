@@ -195,8 +195,10 @@ class MatchSubmitIn(MatchCreateIn):
             "another match than, when the same two teams played more than "
             "once on one day. Name every one with the same scores: the 409 "
             "`duplicate_match` gives the code of the one it repeats as "
-            "`existing_code`. Ask the player first, and never send it on a "
-            "retry. A code that is not a player's report of these teams on "
+            "`existing_code`. Ask the player first. A retry sends the same "
+            "codes as the first try: never add one without asking the "
+            "player. While a named report is disputed, the new match is "
+            "held with it. A code that is not a player's report of these teams on "
             "this date has no effect. A match an organizer or an app "
             "recorded cannot be named."
         ),

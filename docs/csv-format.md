@@ -8,7 +8,7 @@ A template with made-up players is in [`csv-results-template.csv`](csv-results-t
 
 ## One submission schema, one set of rules
 
-The CSV is an input layout for OPEN's one match submission schema (#80). It is not a second format. Each row becomes one match submission, and each row goes through the same validation as an API submission (`validate_match`). The column-to-field table below gives the field each column fills. The field names are `validate_match`'s and `record_match`'s argument names. `format`, `scoring_type`, `played_on`, `team_a`, `team_b`, and `games` are also the field names of the first-party `POST /api/v1/matches/` body (`MatchCreateIn`). `event_label` is a `record_match` argument only, like the upload's `event`, `location`, and the row's `sequence`.
+The CSV is an input layout for OPEN's one match submission schema (#80). It is not a second format. Each row becomes one match submission, and each row goes through the same validation as an API submission (`validate_match`). The column-to-field table below gives the field each column fills. The field names are `validate_match`'s and `record_match`'s argument names. `format`, `scoring_type`, `played_on`, `team_a`, `team_b`, and `games` are also the field names of the first-party `POST /api/v1/matches/` body (`MatchSubmitIn`). `event_label` is a `record_match` argument only, like the upload's `event`, `location`, and the row's `sequence`.
 
 A CSV file always belongs to an Event. A match with no Event goes through the partner API only.
 
@@ -84,12 +84,23 @@ The same two teams may play more than once on one day, such as a pool match and 
 - **Different scores.** List both in one file. Both count, with or without numbers.
 - **The same scores.** Give each match its own `matchNumber`. Without numbers, OPEN reads the second row as the first one sent twice, and reports it as `duplicate`.
 - **A number belongs to one match.** It must be different for each match of the same two teams on the same day. It is simplest to number every row of the Event once, 1, 2, 3, and to keep those numbers.
-- **Uploading again is safe.** The same file adds nothing. If you first upload without numbers and then with them, or number the rows in another order, OPEN pairs the rows with the matches it has and adds only what is missing.
+- **Uploading again is safe.** The same file adds nothing. If you first upload without numbers and then with them, OPEN pairs the rows with the matches it has and adds only what is missing. The same goes when numbers change places among rows with the same scores. A row that takes a number you already used for other scores is a `duplicate` with the code `match_number_used`, and it is not added. After you change a match on OPEN, change the file too (see below).
 - **List every match.** A row with a new number for scores that are already recorded is a `duplicate` when the file does not list the other match too. Upload a file that lists both.
 - **A wrong score.** Correct the match on OPEN. A row with a used number and other scores is a `duplicate` with the code `match_number_used`. A row with no number and other scores, in a later file that does not list the first match, is recorded and held as a possible duplicate. A row with a new number and the right score is another match, and both can count: never do that to fix a score.
 - **The form of the number.** Digits 0 to 9 only. Leading zeros are dropped. Anything else, such as `1.0`, fails with `invalid_match_number`.
 
-A player's own report of one of your matches does not stop yours from counting while the other team has not confirmed the report.
+- **Disputed matches.** While a match is disputed, listing it does not tell another row apart from it, whoever sent the disputed match and whatever the numbers. A row with other scores is recorded and held with it. A row with the same scores is a `duplicate`. The hold ends when each side vouches or after the hold period. The end of the dispute does not end it. A score that a dispute took away does not come back by uploading it again: the row is held with the other matches of that day, or is a `duplicate` when one has its scores.
+
+A player's own report of one of your matches does not stop yours from counting while the other team has not confirmed the report. Two exceptions: during the Organizer's trial, and when you play in the match yourself, a report with the same scores makes the row a `duplicate`.
+
+Check these before you upload. OPEN cannot see them:
+
+- **One match in two rows with different scores.** Two scorekeepers may each have written it down, or the old row was left beside the corrected one. Both rows count, and nothing warns you. Keep one row per match. A player can dispute the wrong one. This is new since rows of one file no longer hold each other.
+- **A wrong score that somebody else sent.** Do not list it beside the right one: then both count. This is new for the same reason.
+- **A file you upload again after a change on OPEN.** Change the file first:
+  - You corrected a score. Without numbers, the old score is recorded again, and both matches are held, as before. With its number, the row is a `duplicate`.
+  - You corrected a date. The row is recorded again on the old date, with or without a number, and both count, as before.
+  - You voided a match. The row is recorded again and counts, as before. Take it out of the file.
 
 ## Values set once per upload
 

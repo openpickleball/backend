@@ -1408,7 +1408,10 @@ def create_results_file(
     included, is reported as a duplicate, unless it is too old by then.
     Two rows with the same teams, date, and scores are two matches when
     each has its own `matchNumber`. A player's unconfirmed report of a
-    row's match does not stop the row.
+    row's match does not stop the row, except during the organizer's
+    trial, or when you play in the match. While a match is disputed, the
+    file does not tell a row apart from it: one with its scores is a
+    duplicate, and one with other scores is held.
     A row may name your own player: a member may upload matches they played in.
     """
     account = request_account(request)
@@ -1608,7 +1611,7 @@ def create_event_match(
     Event, with two-factor authentication, once the organizer's trial has
     ended, and until 30 days after the Event's end date (UTC). You may
     add a match you played in. The body
-    is create_match's; the date must be within the Event's dates, and at
+    is create_match's without `separate_from`; the date must be within the Event's dates, and at
     most 30 days before today (UTC). Its
     players get the recorded match notice and can dispute it. The answer
     is 201 with the new match, or 200 when it repeats a pending match
@@ -1816,12 +1819,16 @@ def submit_partner_match(
     with the same scores. So give each match one `external_id`, store it
     before you send, and retry with the same one: a retry with a new one
     counts the match twice. A match another organizer or application
-    already sent with the same teams, date, and scores is a 409.
+    already sent with the same teams, date, and scores is a 409. So is
+    one of your own while your earlier match with those scores is
+    disputed, and no `external_id` clears a match against a disputed one:
+    with other scores it is held.
 
     When the players reported the same match themselves and it is still
     unconfirmed, your match is recorded beside their report and counts;
-    the report never counts as well. With no Event, it is the 409
-    instead while your application is in its trial period, when your
+    the report never counts as well. With an Event, it is the 409 instead
+    while the Event's Organizer is in its trial period. With no Event, it
+    is the 409 instead while your application is in its trial period, when your
     match repeats a match as above, or when the report is disputed now or
     replaced a disputed one. A 200 answers only a match the players
     reported that an earlier submission of yours confirmed, under an

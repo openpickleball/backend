@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-19
-- Amends: [ADR 0011](0011-duplicate-match-detection.md) (who decides that two matches are two, and what a hold does), [ADR 0013](0013-match-confirmation-and-changes.md) (which submission confirms a pending report), [ADR 0034](0034-lowest-level-resolution.md) (how a hold ends), [ADR 0036](0036-csv-results-files.md) (the match number column), [ADR 0049](0049-flag-unusual-submissions.md) (a new signal), [ADR 0092](0092-partner-bulk-check.md) (repeats within one request), [ADR 0128](0128-approved-apps-submit-matches-directly.md) (an application no longer confirms a player's report)
+- Amends: [ADR 0011](0011-duplicate-match-detection.md) (who decides that two matches are two, and what a hold does), [ADR 0013](0013-match-confirmation-and-changes.md) (which submission confirms a pending report), [ADR 0024](0024-engine-match-type-confirmers-and-rating-format.md) (who confirms a pending report), [ADR 0034](0034-lowest-level-resolution.md) (how a hold ends), [ADR 0036](0036-csv-results-files.md) (the match number column), [ADR 0041](0041-recorded-match-notices.md) (which match the players' notice is about), [ADR 0049](0049-flag-unusual-submissions.md) (a new signal), [ADR 0085](0085-partner-match-submission-and-reads.md) (two IDs are two matches, and what a 200 answers), [ADR 0092](0092-partner-bulk-check.md) (repeats within one request), [ADR 0128](0128-approved-apps-submit-matches-directly.md) (an application no longer confirms a player's report)
 
 This answers issue #712.
 
@@ -33,15 +33,21 @@ One sender may say that two matches are two. Nobody's word makes another sender'
 - Rows with different scores in one file are two matches, with or without numbers.
 - Rows with the same scores need a `matchNumber` each. It is a new, optional, last column. Without numbers the second row is refused, and the report says to add them.
 - A number belongs to one match of those teams on that day. A row with a used number is refused.
-- The numbers pair up with the matches OPEN already has. So the same file again, a file sent first without numbers and then with them, and a renumbered file add only what is missing. Two members who upload the same file, also at the same moment, add each match once.
+- The numbers pair up with the matches OPEN already has. So the same file again, and a file sent first without numbers and then with them, add only what is missing. So does a file whose numbers changed places among rows with the same scores. A row that takes a number already used for other scores is refused and not added. Two members who upload the same file, also at the same moment, add each match once.
 
 **A player** says it with `separate_from` on their own report: the codes of the earlier reports it is another match than. Every report with the same scores must be named. An organizer's or an application's match cannot be named. A code that does not fit has no effect and no error, so it tells nothing. The other team sees `another_match` on the report before they confirm it, and each report still needs both teams.
 
-**Between different senders** nothing changes for two trusted matches: an exact one is refused, and a near one holds both. Two things do change:
+**Between different senders** nothing changes for two trusted matches: an exact one is refused, and a near one holds both. Three things do change:
 
-- *A player's report that is not confirmed no longer stops a trusted match.* The trusted match is recorded beside the report and counts. If the report is confirmed later with the same scores, the trusted match still counts and the report never does. If it is confirmed with other scores, both are held from then on. A trusted match that still waits for its players (a trial match, or a repeat under ADR 0128) is refused as before when a report has its scores.
+- *A player's report that is not confirmed no longer stops a trusted match.* The trusted match is recorded beside the report and counts. If the report is confirmed later with the same scores, the trusted match still counts and the report never does. If it is confirmed with other scores, both are held from then on. The report refuses a match with its scores, as before, in three cases: the match waits for its players (an Organizer's or an application's trial, or a repeat under ADR 0128); the Account that sends it plays in the report (ADR 0130); or it has no Event and the report is disputed, or had a dispute that was settled (ADR 0128).
 - *A report told again stands in nobody's way.* Its twin counts for both. The report never counts, holds no other match, and refuses no match of a trusted sender. Nobody can vouch that the two are two matches. OPEN works this out each time and stores nothing. When the last twin is voided, or corrected to other scores or another day, the report wakes: it counts again if it is confirmed, and its other links hold again.
 - *A hold ends when one sender sent both matches.* Two senders may both send the same two matches. The second sender's first match is held against the first sender's other one, and its second match is refused as a copy. That refused copy says the sender sent both. So OPEN resolves the flag, with the submitter as the actor and the rule `sent_separately` in the audit log.
+
+**Disputes.** A dispute comes before every word. No rule here clears a hold against a disputed match, or keeps one from being made, whoever sent either match. That covers IDs, numbers, a file that lists both, `separate_from`, a refused copy, a correction, and a restored match. The new match is held with the disputed one, and one with the same scores is refused. A report that a player names while it is disputed is not refused: the new report is held with it. Only a vouch, the end of the dispute, or the hold period ends such a hold. A disputed report that nobody confirmed still stops no trusted match: that match is recorded beside it, linked to it, and counts.
+
+The end of a dispute clears nothing by itself. When it is withdrawn or settled as confirmed, a link made meanwhile stays open and holds both matches. It ends by vouches, at the end of the hold period, or when a sender then sends both matches, as for any other hold.
+
+A score that a dispute took away does not come back by word either. A dispute takes a score away when the match is voided while it is disputed, or corrected to other scores. Whoever sends that score again, it is held with every other match of that day, or refused when one has the same scores. Alone, it counts, as before. A dispute of a player's report says this only of other reports, and of any match beside the report's own correction. Else one player who disputes a report could hold an organizer's results. A match that had the same scores before the disputed one was recorded keeps its place.
 
 **Confirming a report.** Only a submission with no external ID and no batch, so a member's single added match, still confirms a player's pending report. An application's match is recorded as its own, beside the report. Otherwise OPEN could not tell a second match from a retry. A match an application confirmed before this change still gives its old 200 answer.
 
@@ -65,13 +71,13 @@ The test of all this is one rule: for one pair of teams and one date, no combina
 - **A missing report of a second match is not assumed.** The plan did not say what happens when two senders both sent both matches. Without the rule above, the second sender's matches would be held for 14 days and then voided.
 - **A refused copy ends a hold only under two limits.** Exactly one match with those scores may be able to count, and one known sender must have reported every match that would then stand together. Without them, three senders who each reported two matches could make three count, and a sender who reported two matches with the same scores could clear a third that nobody reported. When a limit applies, the hold stays.
 - **A file speaks for another sender's match only when it lists at least as many rows with those scores as there are matches.** Otherwise one row would speak for two matches.
-- **A sender's word does not cover its own disputed match.** Else it could send the result again under a new ID and go around the dispute.
+- **Nobody's word covers a disputed match.** Else a sender could send the result again under a new ID, or through another Event or application, and go around the dispute.
 
 ## Matches that are held when this ships
 
 - The flags stay. They end by a vouch or the hold period, as before. Nothing is resolved by a migration.
 - The new hold rule applies at once. A trusted match that is held only by a player's unconfirmed report counts from then on, and the next full replay rates it. Nobody is told.
-- Two matches of one sender that are already held against each other stay held until somebody vouches. OPEN had no word from the sender that it may take back in time: an application's IDs were not a promise then.
+- Two matches of one sender that are already held against each other stay held until each side vouches or the hold period ends, which may void the newer one. OPEN had no word from the sender that it may take back in time: an application's IDs were not a promise then.
 - A match that was refused was never stored. The sender can send it again within 30 days of the date played.
 
 ## Consequences
@@ -80,23 +86,33 @@ The test of all this is one rule: for one pair of teams and one date, no combina
 - One player can no longer stop an organizer's result by reporting another score.
 - An application that only ever sent one ID per match needs no change. No field was removed or made required.
 
-What can still go wrong:
+What can still go wrong. *New* means new with these rules. *As before* means it was so already.
 
-- **One sender sends one match twice under different IDs.** Both count. OPEN trusts the sender here. The `same_scores` signal shows it, players can dispute a match, and the application or organizer can void it.
-- **An application makes a new `external_id` for a retry, or for a corrected score.** That is the same case. The partner docs say to store the ID before sending and to correct a wrong score with a correction. With a corrected score the signal does not show it.
-- **A corrected file gives the wrong match a new match number.** Both can count. `docs/csv-format.md` says never to do that.
-- **Two matches with the same scores, and the other sender sent one.** Both of yours are refused. OPEN cannot tell which one is the new one. The other sender has to send its second match, or the Organizer uploads a file that lists both.
-- **Two matches with the same scores and a third with other scores, sent by two senders.** In some orders one match stays held until a vouch or the end of the hold period, and then it may be voided. Nothing is counted twice.
-- **The players confirmed their report before the application sent anything.** The application's match with the same scores is refused, and its other match is held, until it sends the refused one again. The partner guide says to do that.
-- **A report voided after the hold period stays voided.** If its twin is voided later, nothing of that match counts. The players can report it again within 30 days of the date played.
-- **Two separate reports with the same scores, both unconfirmed, and one trusted match with those scores.** One match counts until the sender sends the second.
-- **A trusted sender can end the hold of a player's confirmed report** by sending that result too, or by listing both in one file. Both then count.
-- **A report with a wrong score that both teams confirm** holds the organizer's match, and voids it after the hold period when the report came first. This was so before. The period now starts when the report is confirmed, and both sides get a notice then.
-- **A late notice can be lost.** A hold's notice is made just after the change is stored. If a hold ends (a void, a settled hold, or a dispute) before its own late notice runs, and another hold on the same match skipped its notice because of it, nobody is told of the second hold. The match still shows as on hold.
-- **A correction waits for the sender's disputed match.** A sender may have two matches with the same scores, one of them disputed. The other cannot be corrected then, not even only its court. The dispute must end first.
-- **An application's match that a member restores loses the application's word.** The restored match is the member's and has no `external_id`. A later correction that gives it the scores of another of that application's matches is refused. Nothing is counted twice.
-- **An organizer's single added match** has no match number. It behaves as before: the same scores are refused, and other scores are held.
-- **A member who plays in the match** may now upload a result that counts beside a teammate's or opponent's unconfirmed report with other scores. Members of verified Organizers may already record matches they play in (ADR 0130), and the players can dispute it.
+- **One sender sends one match twice under different IDs.** *New.* Both count. OPEN trusts the sender here. The `same_scores` signal shows it, players can dispute a match, and the application or organizer can void it.
+- **An application makes a new `external_id` for a retry, or for a corrected score.** *New.* That is the same case. The partner docs say to store the ID before sending and to correct a wrong score with a correction. With a corrected score the signal does not show it.
+- **A corrected file gives the wrong match a new match number.** *New.* Both can count. `docs/csv-format.md` says never to do that.
+- **Two matches with the same scores, and the other sender sent one.** *As before.* Both of yours are refused. OPEN cannot tell which one is the new one. The other sender has to send its second match, or the Organizer uploads a file that lists both.
+- **Two matches with the same scores and a third with other scores, sent by two senders.** *As before.* In some orders one match stays held until a vouch or the end of the hold period, and then it may be voided. Nothing is counted twice.
+- **The players confirmed their report before the application sent anything.** *As before, but sending the refused one again now ends the hold.* The application's match with the same scores is refused, and its other match is held, until it sends the refused one again. The partner guide says to do that.
+- **A report voided after the hold period stays voided.** *New.* If its twin is voided later, nothing of that match counts. The players can report it again within 30 days of the date played.
+- **Two separate reports with the same scores, both unconfirmed, and one trusted match with those scores.** *New.* One match counts until the sender sends the second.
+- *New.* **A trusted sender can end the hold of a player's confirmed report** by sending that result too, or by listing both in one file. Both then count.
+- *As before.* **A report with a wrong score that both teams confirm** holds the organizer's match, and voids it after the hold period when the report came first. This was so before. The period now starts when the report is confirmed, and both sides get a notice then.
+- **A late notice can be lost.** *As before.* A hold's notice is made just after the change is stored. If a hold ends (a void, a settled hold, or a dispute) before its own late notice runs, and another hold on the same match skipped its notice because of it, nobody is told of the second hold. The match still shows as on hold.
+- **A correction waits for the sender's disputed match.** *New.* A sender may have two matches with the same scores, one of them disputed. The other cannot be corrected then, not even only its court. The dispute must end first.
+- **An application's match that a member restores loses the application's word.** *New.* The restored match is the member's and has no `external_id`. A later correction that gives it the scores of another of that application's matches is refused. Nothing is counted twice.
+- *As before.* **An organizer's single added match** has no match number. It behaves as before: the same scores are refused, and other scores are held.
+- *New.* **A member who plays in the match** may now upload a result that counts beside a teammate's or opponent's unconfirmed report with other scores. Members of verified Organizers may already record matches they play in (ADR 0130), and the players can dispute it.
+- **One file lists one match in two rows with different scores.** *New.* Two scorekeepers wrote it down, or the old row was left beside the corrected one. Both count, and no signal shows it. `docs/csv-format.md` says to check the file for this. A player can dispute the wrong one.
+- **An organizer's file lists another sender's wrong score beside the right one.** *New.* Both count.
+- **A player names the earlier report although it is the same match**, and the other team confirms it. *New.* Both count.
+- **An application sends its corrected score under a new ID, and another sender already sent the right score.** *New.* The new one is refused as a copy, and that refusal ends the hold on the wrong one. Both count.
+- **Two senders give different dates for one match.** *As before.* Both count.
+- **Both sides vouch by mistake.** *As before.* Both count.
+- **An unchanged file is uploaded again after a change on OPEN.**
+  - The score was corrected. Without numbers the old score is recorded again, and both are held. *As before.* With a number the row is refused. *New.* If a dispute led to the correction, the same holds.
+  - The date was corrected. The row is recorded again on the old date, with or without a number, and both count. *As before.*
+  - The row was voided. It is recorded again and counts. *As before.*
 
 The rating engine counts both matches. Its own setting to drop equal matches is off, and a test pins it. Its limit on repeated self-reported matches still applies.
 
