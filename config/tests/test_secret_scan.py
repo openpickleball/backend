@@ -5,15 +5,22 @@ The binary is downloaded at a pinned version and checked against a
 sha256 written in the workflow, since Dependabot cannot update it.
 """
 
+import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 WORKFLOW = BASE_DIR / ".github/workflows/secrets.yml"
+# The scan's logic lives in a script, so the job and a self-test run the
+# same code (#709).
+SCAN_SCRIPT = BASE_DIR / "scripts/scan_secrets.sh"
+CHECK_SCRIPT = BASE_DIR / "scripts/check_scan_secrets.sh"
 
 
 def _workflow() -> dict[Any, Any]:
@@ -63,11 +70,11 @@ def test_the_binary_is_pinned_and_checked() -> None:
 
 
 def test_the_scan_covers_history_and_redacts() -> None:
-    [scan] = [step for step in _steps() if step.get("name") == "Scan the history"]
+    run = _scan_run()
 
-    assert " git " in scan["run"]
-    assert "--redact" in scan["run"]
-    assert "--exit-code 1" in scan["run"]
+    assert '"$gitleaks" git ' in run
+    assert "--redact" in run
+    assert "--exit-code 1" in run
 
 
 # Review fixes (#103): a pull request must not be able to quiet its own
@@ -79,8 +86,12 @@ FINGERPRINT = re.compile(r"[0-9a-f]{40}:[^:\s]+:[a-z0-9-]+:\d+")
 
 
 def _scan_run() -> str:
-    [scan] = [step for step in _steps() if step.get("name") == "Scan the history"]
-    run: str = scan["run"]
+    return SCAN_SCRIPT.read_text(encoding="utf-8")
+
+
+def _step_run(name: str) -> str:
+    [step] = [step for step in _steps() if step.get("name") == name]
+    run: str = step["run"]
     return run
 
 
@@ -92,10 +103,11 @@ def test_the_scan_uses_only_the_default_rules() -> None:
     # An explicit --config wins over GITLEAKS_CONFIG and a .gitleaks.toml
     # in the repository, which a pull request could add.
     run = _scan_run()
-    match = re.search(r'--config "?(\$RUNNER_TEMP/[\w./-]+)"?', run)
+    assert "unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML" in run
+    match = re.search(r'--config "?(\$\{?\w+\}?/[\w./-]+)"?', run)
     assert match, run
     config_path = match.group(1)
-    # The step writes that file itself, then passes it.
+    # The script writes that file itself, then passes it.
     assert run.count(config_path) >= 2, run
     assert "[extend]" in run
     assert "useDefault = true" in run
@@ -110,7 +122,107 @@ def test_the_scan_uses_only_the_default_rules() -> None:
 
 
 def test_the_scan_covers_only_the_checked_out_history() -> None:
-    assert "--log-opts=HEAD" in _scan_run()
+    run = _scan_run()
+
+    # The revision defaults to HEAD, and the workflow passes HEAD.
+    assert 'revision="${2:-HEAD}"' in run
+    assert '--log-opts="--remerge-diff $revision"' in run
+    assert "--all" not in run
+    assert "--branches" not in run
+    assert (
+        _step_run("Scan the history").strip()
+        == 'bash scripts/scan_secrets.sh "$RUNNER_TEMP/gitleaks" HEAD'
+    )
+
+
+# The scan fails when it cannot scan everything (#709).
+
+
+def test_merge_commits_are_scanned_with_what_they_changed_by_hand() -> None:
+    # Without --remerge-diff, git log shows nothing for a merge commit, so
+    # a key added while resolving a conflict was never scanned.
+    assert "--remerge-diff" in _scan_run()
+
+
+def test_the_scan_refuses_a_merge_of_three_or_more_branches() -> None:
+    run = _scan_run()
+
+    assert 'git rev-list --min-parents=3 "$revision"' in run
+    assert "Merge one branch at a time instead, then push again." in run
+
+
+def test_the_scan_fails_on_a_gitleaks_error_or_no_commits() -> None:
+    run = _scan_run()
+
+    assert "'^[^ ]+ (ERR|FTL|PNC) |stderr is not empty'" in run
+    assert "gitleaks reported an error, so the history was not fully scanned." in run
+    assert "'(^| )[1-9][0-9]* commits scanned\\.'" in run
+    assert "gitleaks scanned no commits, so the history was not fully scanned." in run
+    # The log has colour codes, which are removed before the checks.
+    assert "sed $'s/\\x1b\\\\[[0-9;]*m//g'" in run
+
+
+def test_the_scripts_stop_on_the_first_error() -> None:
+    for script in (SCAN_SCRIPT, CHECK_SCRIPT):
+        assert "set -euo pipefail" in script.read_text(encoding="utf-8"), script
+
+
+def test_the_job_checks_the_scan_before_scanning() -> None:
+    names = [step.get("name") for step in _steps()]
+
+    assert names.index("Install gitleaks") < names.index("Check the scan")
+    assert names.index("Check the scan") < names.index("Scan the history")
+    assert (
+        _step_run("Check the scan").strip()
+        == 'bash scripts/check_scan_secrets.sh "$RUNNER_TEMP/gitleaks"'
+    )
+
+
+def test_the_upgrade_comment_says_to_check_the_scan() -> None:
+    text = WORKFLOW.read_text(encoding="utf-8")
+    comment = text[
+        text.index("Dependabot cannot update") : text.index("- name: Install")
+    ]
+
+    assert "Check the scan" in comment
+    assert "scripts/scan_secrets.sh" in comment
+
+
+def _gitleaks() -> str | None:
+    return os.environ.get("GITLEAKS") or shutil.which("gitleaks")
+
+
+def test_the_scan_catches_what_it_must_and_fails_when_incomplete() -> None:
+    # The same self-test runs in the gitleaks job on every pull request.
+    gitleaks = _gitleaks()
+    if gitleaks is None:
+        pytest.skip(
+            "no gitleaks binary (set GITLEAKS or put it on PATH); "
+            "the gitleaks job runs this check in CI"
+        )
+
+    result = subprocess.run(
+        ["bash", str(CHECK_SCRIPT), gitleaks],
+        cwd=BASE_DIR,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=300,
+    )
+
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    for case in (
+        "clean history",
+        "key in a commit",
+        "key added while resolving a merge conflict",
+        "inline allow comment",
+        "repository config",
+        "octopus merge",
+        "revision that does not exist",
+        "missing object",
+    ):
+        assert f"ok: {case}" in output, output
 
 
 def test_no_gitleaks_config_is_tracked() -> None:
