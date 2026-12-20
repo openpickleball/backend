@@ -5,6 +5,7 @@
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (a trial match's notice asks the players to confirm it), [ADR 0127](0127-notice-digest-and-daily-email-budget.md) (the notices wait for the hourly digest)
 - Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: a direct match created confirmed gets the recorded-match notice, and a trial direct match's notice asks the players to confirm it; notices name no app; #558: a report an app confirmed gets the notice too)
 - Amended by: issue #303, 2026-12-19 (a player may turn off the recorded match email, by the maintainer's decision; see "Amendment: turning off the email")
+- Amended by: [ADR 0148](0148-repeat-matches-on-one-day.md) (#712: an application's match is recorded beside a player's pending report, so the players get the recorded notice for that match, and the report is not confirmed)
 
 ## Context
 
