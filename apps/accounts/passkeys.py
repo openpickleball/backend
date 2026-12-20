@@ -42,7 +42,7 @@ from django.core.exceptions import ValidationError
 from django.db.models import QuerySet
 from django.utils.crypto import salted_hmac
 from fido2 import cbor
-from fido2.cose import PS256, RS256, CoseKey
+from fido2.cose import PS256, RS1, RS256, CoseKey
 from fido2.utils import bytes2int, websafe_encode
 from fido2.webauthn import AuthenticationResponse, RegistrationResponse
 
@@ -422,7 +422,7 @@ def _rsa_key_too_small(public_key: CoseKey) -> bool:
     minimum. The class says whether it is RSA, as it does for fido2, which
     picks it by the algorithm and never reads the key type. The size is the
     integer's, so leading zero bytes do not count."""
-    if not isinstance(public_key, (RS256, PS256)):
+    if not isinstance(public_key, (RS256, PS256, RS1)):
         return False
     return bytes2int(public_key[_COSE_RSA_MODULUS]).bit_length() < _MIN_RSA_BITS
 
