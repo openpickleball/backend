@@ -1,12 +1,14 @@
-"""Background tasks for ratings (#46, #47, ADR 0027) and percentiles (#57).
+"""Background tasks for ratings (#46, #47, ADR 0027), percentiles (#57),
+and rating change emails (#58).
 
-Tasks here route to the ``ratings`` queue (``CELERY_TASK_ROUTES``). Each
-is safe to run twice: tasks are acknowledged late, so a crash redelivers
+Tasks here route to the ``ratings`` queue (``CELERY_TASK_ROUTES``), except
+``send_rating_notices``, routed to ``email`` by name. Each is safe to run twice: tasks are acknowledged late, so a crash redelivers
 them.
 """
 
 import logging
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import asdict
 from typing import Any
 
 from celery import Task, shared_task
@@ -15,7 +17,7 @@ from django.utils import timezone
 from sentry_sdk.crons import monitor
 
 from apps.matches.models import Match
-from apps.ratings import percentiles, services
+from apps.ratings import notices, percentiles, services
 from apps.ratings.models import ReplayReason
 from config.sentry import REPLAY_MONITOR_CONFIG, REPLAY_MONITOR_SLUG
 
@@ -232,3 +234,48 @@ refresh_percentiles: "Task[..., dict[str, int]]" = shared_task(
     soft_time_limit=240,
     time_limit=300,
 )(_refresh_percentiles)
+
+
+class RatingNoticesFailed(Exception):
+    """A rating notice run failed in a worker, without the error's text.
+
+    Holds only the error's class, so Celery's worker log never prints the
+    original text, which can quote an address.
+    """
+
+    def __init__(self, error_class: str) -> None:
+        super().__init__(f"Rating notices failed ({error_class}).")
+        self.error_class = error_class
+
+
+def _send_rating_notices(self: "Task[..., dict[str, int]]") -> dict[str, int]:
+    """Send each waiting player their daily rating change email (#58, ADR 0145).
+
+    Takes no arguments and returns only counts, so no personal data passes
+    through the broker or the worker log. Safe to run twice: a player gets
+    at most one of these emails a UTC day.
+
+    In a worker, any error is logged once with the error class, and
+    replaced by a fixed-text ``RatingNoticesFailed`` with no context, as in
+    the replay task. In eager mode (tests, local development) the original
+    error propagates. The task is not retried: what waits goes out the next
+    day.
+    """
+    try:
+        return asdict(notices.send_rating_notices())
+    except Exception as exc:
+        if self.request.is_eager:
+            raise
+        error_class = type(exc).__name__
+        logger.error("Rating notice task failed (%s).", error_class)
+        raise RatingNoticesFailed(error_class) from None
+
+
+# Named explicitly, like the other rating tasks, and routed to the email
+# queue by that name. Both limits stay under the broker's visibility timeout.
+send_rating_notices: "Task[..., dict[str, int]]" = shared_task(
+    bind=True,
+    name="apps.ratings.tasks.send_rating_notices",
+    soft_time_limit=540,
+    time_limit=600,
+)(_send_rating_notices)

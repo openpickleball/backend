@@ -1392,6 +1392,9 @@ CELERY_TASK_QUEUES = tuple(
 # creating a queue that no worker consumes.
 CELERY_TASK_CREATE_MISSING_QUEUES = False
 CELERY_TASK_ROUTES = {
+    # The rating change email (#58, ADR 0145). Celery tries an exact name
+    # before any pattern.
+    "apps.ratings.tasks.send_rating_notices": {"queue": "email"},
     "apps.ratings.tasks.*": {"queue": "ratings"},
     "apps.emails.tasks.*": {"queue": "email"},
     "apps.webhooks.tasks.*": {"queue": "webhooks"},
@@ -1491,6 +1494,16 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.matches.tasks.send_notice_digests",
         "schedule": crontab(minute=5),
         "options": {"expire_seconds": 3600},
+    },
+    # Sends each player with a waiting rating change one email, at most one
+    # a day (#58, ADR 0145). Late in the UTC day, so the match notice
+    # digests, which can have deadlines, take the day's share of the email
+    # budget first. A run missed for 30 minutes is dropped, so none starts
+    # on the next day; what waits goes out with the next run.
+    "send-rating-notices": {
+        "task": "apps.ratings.tasks.send_rating_notices",
+        "schedule": crontab(hour=23, minute=20),
+        "options": {"expire_seconds": 1800},
     },
     # Deletes queued emails older than three days and queues stuck ones
     # again (ADR 0016). A run missed for 15 minutes is dropped.
