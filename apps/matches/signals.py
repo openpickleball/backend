@@ -24,12 +24,15 @@ affect), and ``change``, a ``MatchChange``:
   the old and new dates), or disputed;
 - ``hold``: a match that was counting is now held by a possible
   duplicate flag: a new one, or one to a player's report that was
-  confirmed since (#712);
+  confirmed since, or that wakes because its last twin (a trusted match
+  with the same scores) was voided or corrected (#712);
 - ``release``: a match held by a possible duplicate flag counts again,
   because the match that held it was voided, because both its matches
   were vouched for (``vouch_for_match``), because the sender of one sent
-  the other one too (``settle_restated``, #712), or because the player's
-  report that held it is disputed.
+  the other one too (``settle_restated``, #712), because the player's
+  report that held it is disputed, or because a trusted match with that
+  report's scores arrived, by a submission or a correction: the report is
+  told again, so it holds nothing (#712).
 
 The workflow sends at most one ``match_changed`` per match per call.
 
