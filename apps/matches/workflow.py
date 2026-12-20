@@ -1302,6 +1302,13 @@ def _earliest_correction_date(stored: Match, played_on: date) -> date | None:
     return earliest_played_on(recorded_at.astimezone(UTC).date())
 
 
+def _same_day(draft: MatchDraft, stored: Match) -> bool:
+    """True when ``draft`` has ``stored``'s two teams, in either order, and
+    its date."""
+    teams = frozenset({frozenset(draft.keys_a), frozenset(draft.keys_b)})
+    return (teams, draft.match.played_on) == _lineup(stored.pk)
+
+
 def edit_match(
     match: Match,
     *,
@@ -1410,6 +1417,13 @@ def edit_match(
     active; the correction's players get the recorded notice. A partner
     application's correction sends no void notice.
     ``as_organizer`` with ``as_player`` is a ``ValueError``.
+
+    A correction with the same teams and date keeps what was decided about
+    the other matches of that day (#712, ADR 0148): one that held the old
+    match holds the correction, and refuses one with its scores, and any
+    other is another match. After a change of either, every match there is
+    judged as a possible copy. The correction keeps the old match's
+    ``match_number``, and, with the same teams and date, ``another_match``.
 
     Signals: ``match_corrected`` always (the old match and the correction);
     ``match_changed`` with ``change=edit`` for an old match that
@@ -1542,6 +1556,7 @@ def edit_match(
         # A match with no Event keeps its stored type (a direct match's
         # label, #555); hold_event copies it again under the lock.
         match_type=stored.match_type if stored.event_id is None else None,
+        match_number=stored.match_number,
         earliest=_earliest_correction_date(stored, played_on),
     )
     with transaction.atomic():
@@ -1611,7 +1626,8 @@ def edit_match(
         was_counting = locked.is_counted()
         # Only matches the held locks cover: those flagged with the old match
         # (its lineup) and near duplicates of the new lineup and date.
-        others = linked(locked) + [
+        holding = linked(locked)
+        others = holding + [
             near for near in near_duplicates(draft) if near.pk != locked.pk
         ]
         before_counts = counting(others)
@@ -1626,6 +1642,13 @@ def edit_match(
             or old_status == MatchStatus.PENDING
             else MatchStatus.CONFIRMED
         )
+        # A correction with the same teams and date keeps what was decided
+        # for the match it replaces (#712): a match an open flag links to
+        # that one is held with it, and any other is another match. Else
+        # nothing was decided, so every match there is judged as a copy.
+        same_day = _same_day(draft, locked)
+        linked_pks = {other.pk for other in holding}
+        draft.match.another_match = same_day and stored.another_match
         plan = plan_correction(
             Claim(
                 match=draft.match,
@@ -1633,7 +1656,7 @@ def edit_match(
                 keys_b=draft.keys_b,
                 counts_at_once=new_status == MatchStatus.CONFIRMED,
             ),
-            other_match=lambda earlier: False,
+            other_match=lambda earlier: same_day and earlier.pk not in linked_pks,
         )
         if plan.refused_by is not None:
             raise duplicate_error(plan.refused_by, actor)
@@ -1875,9 +1898,12 @@ def _settle_void_with_match(
     match's Event, Club, and match type, and, with the same teams, its
     rating format. Its date played follows ``edit_match``'s rule for a
     correction (``_earliest_correction_date``, #594), so a restore always
-    keeps the stored date. An exact duplicate that is not voided refuses it
-    (``DuplicateMatchError``) and leaves the dispute open; a near
-    duplicate is flagged as ever.
+    keeps the stored date. It keeps the voided match's ``match_number``. A
+    match of the same file is another match when the teams and the date are
+    unchanged (#712, ADR 0148). Any other with the same scores that is not
+    voided refuses it (``DuplicateMatchError``) and leaves the dispute
+    open, unless it is a player's unconfirmed report; any other with other
+    scores is flagged as ever.
 
     Every open dispute closes with ``outcome``, with one
     ``match.void_dispute_outcome`` Audit Event that names the new match,
@@ -1921,6 +1947,7 @@ def _settle_void_with_match(
         submitted_by_user=cast("_User", actor),
         event=stored.event,
         club=stored.club,
+        match_number=stored.match_number,
         earliest=_earliest_correction_date(stored, content["played_on"]),
         **content,
     )
@@ -1947,6 +1974,10 @@ def _settle_void_with_match(
         # Same teams, same rating format, even after a division removal (#318).
         keep_rating_format(draft, locked)
         before_counts = counting(near_duplicates(draft))
+        # The Organizer's file listed both, so a match of the voided one's
+        # Submission Batch is another match, with the same teams and date
+        # (#712).
+        batch = stored.submission_batch_id if _same_day(draft, locked) else None
         plan = plan_correction(
             Claim(
                 match=draft.match,
@@ -1954,7 +1985,9 @@ def _settle_void_with_match(
                 keys_b=draft.keys_b,
                 counts_at_once=True,
             ),
-            other_match=lambda earlier: False,
+            other_match=lambda earlier: (
+                batch is not None and earlier.submission_batch_id == batch
+            ),
         )
         if plan.refused_by is not None:
             raise duplicate_error(plan.refused_by, actor)
