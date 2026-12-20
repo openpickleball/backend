@@ -152,6 +152,14 @@ uv run python scripts/audit_dependencies.py
 3. A vulnerability that does affect OPEN is a security problem: report it privately, as the [security policy](https://github.com/openpickleball/.github/blob/main/SECURITY.md) describes, not in a public issue or pull request.
 4. If push protection blocks a push, remove the secret from the commits before pushing again. If a real secret was ever pushed, treat it as leaked: revoke it and tell the maintainers privately.
 
+## OpenSSF Best Practices entry
+
+OPEN plans an entry for this repository at [bestpractices.dev](https://www.bestpractices.dev/), the OpenSSF Best Practices badge ([#400](https://github.com/openpickleball/backend/issues/400)). Its answers are public statements about the project, so each one must be true of `main` and link to its evidence.
+
+- **Owner:** the maintainer who creates the entry owns it and keeps its answers current.
+- **Review:** the owner reviews the answers when the way this project reports, fixes, scans for, or announces security problems changes, and when its release or test process changes. If your pull request changes one of these, say so in its description.
+- **When an answer stops being true,** the owner changes it on the entry, even if that loses the badge, and opens an issue for the gap.
+
 ## API schema
 
 - `openapi/openapi.json` is the API's OpenAPI document. A command generates it. Never edit it by hand. Its `servers` always names production, `https://api.openpb.org`, whatever `BACKEND_URL` you export with; the served document names `BACKEND_URL` (ADR 0129).
