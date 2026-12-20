@@ -135,6 +135,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import F, Q
+from django.utils import timezone
 from kombu.exceptions import OperationalError
 
 from apps.accounts.locks import hold_active_account
@@ -178,6 +179,18 @@ def schedule_hold_notices(match: Match) -> None:
     """Queue the hold notices for the new ``match`` and the matches its
     possible duplicate flags hold, once the transaction commits."""
     transaction.on_commit(partial(send_hold_notices, match.pk))
+
+
+def schedule_report_hold_notices(report: Match) -> None:
+    """Queue the hold notices for the trusted matches the player report
+    ``report`` holds from now on, once the transaction commits (#712).
+
+    A report holds one only while it is confirmed with other scores, so
+    when the flag was made those players were told nothing. Does nothing
+    for any other match.
+    """
+    if report.is_player_report:
+        transaction.on_commit(partial(send_report_hold_notices, report.pk))
 
 
 def schedule_recorded_notice(match: Match) -> None:
@@ -619,7 +632,50 @@ def _organizer_dispute_notice(member: "_User", match: Match) -> _Notice | None:
     return _one(NoticeKind.MATCH_DISPUTED, member, match, None)
 
 
+def send_report_hold_notices(report_pk: int) -> int:
+    """The hold notices of ``schedule_report_hold_notices``. Returns how
+    many."""
+    # The broad catch is safe for the same reasons as in
+    # send_dispute_notices.
+    made: list[int] = []
+    try:
+        return _send_report_hold_notices(report_pk, made)
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception as exc:
+        return _failed(report_pk, exc)
+    finally:
+        notification_services.queue_push(made)
+
+
+def _send_report_hold_notices(report_pk: int, made: list[int]) -> int:
+    from apps.matches.workflow import flags_holding
+
+    flags = MatchFlag.objects.filter(
+        Q(match=report_pk) | Q(duplicate_of=report_pk),
+        reason=FlagReason.POSSIBLE_DUPLICATE,
+        resolved_at__isnull=True,
+    ).select_related("match", "duplicate_of")
+    count = 0
+    for flag in flags.order_by("pk"):
+        held = flag.duplicate_of if flag.match_id == report_pk else flag.match
+        if held is None or held.is_player_report:
+            continue
+        try:
+            # A recipient that owes a vouch on another hold of this match
+            # was told when that one began (``_hold_notice``).
+            others = list(flags_holding(held).exclude(pk=flag.pk))
+            count += _send_hold_target(held.pk, [flag.pk], others, made)
+        except SoftTimeLimitExceeded:
+            raise
+        except Exception as exc:
+            _failed(held.pk, exc)
+    return count
+
+
 def _send_hold_notices(new_match_pk: int, made: list[int]) -> int:
+    from apps.matches.workflow import flags_holding
+
     flags = MatchFlag.objects.filter(
         match_id=new_match_pk,
         reason=FlagReason.POSSIBLE_DUPLICATE,
@@ -637,7 +693,19 @@ def _send_hold_notices(new_match_pk: int, made: list[int]) -> int:
         # The broad catch is safe for the same reasons as in _queue_one:
         # one held match's failure never drops the other held matches.
         try:
-            count += _send_hold_target(target_pk, new_match_pk, flag_pks, made)
+            # Only flags older than this submission's (flag ids are
+            # insertion order) can make an earlier match's recipient owe a
+            # vouch already: a newer flag's callback skips this match
+            # because of ours. The new match has no older flag of its own
+            # to wait on.
+            older = (
+                []
+                if target_pk == new_match_pk
+                else list(
+                    flags_holding(Match(pk=target_pk)).filter(pk__lt=min(flag_pks))
+                )
+            )
+            count += _send_hold_target(target_pk, flag_pks, older, made)
         except SoftTimeLimitExceeded:
             raise
         except Exception as exc:
@@ -646,26 +714,29 @@ def _send_hold_notices(new_match_pk: int, made: list[int]) -> int:
 
 
 def _send_hold_target(
-    target_pk: int, new_match_pk: int, flag_pks: list[int], made: list[int]
+    target_pk: int, flag_pks: list[int], older: list[MatchFlag], made: list[int]
 ) -> int:
-    """The hold notices for one match a flag of this submission holds."""
-    from apps.matches.workflow import flags_holding
+    """The hold notices for one match that some of the flags ``flag_pks``
+    hold. ``older`` are the holds its recipients were told of before."""
+    from apps.matches.workflow import flags_holding, hold_started_at
 
     match = Match.objects.filter(pk=target_pk).first()
     if match is None or match.status == MatchStatus.VOIDED:
         return 0
-    holds = flags_holding(match)
-    holding = list(holds.filter(pk__in=flag_pks).values_list("created_at", flat=True))
+    holding = [
+        hold_started_at(flag) or flag.created_at
+        for flag in flags_holding(match)
+        .filter(pk__in=flag_pks)
+        .select_related("match", "duplicate_of")
+    ]
     if not holding:
         return 0
-    # Only flags older than this submission's (flag ids are insertion
-    # order) can make an earlier match's recipient owe a vouch already: a
-    # newer flag's callback skips this match because of ours. The new
-    # match has no older flag of its own to wait on.
-    older = (
-        [] if target_pk == new_match_pk else list(holds.filter(pk__lt=min(flag_pks)))
+    # A report confirmed long after the flag was made may hold a match whose
+    # period is already over: never name a day in the past (#712).
+    ends_on = max(
+        _ends_on(max(holding), settings.MATCH_DUPLICATE_HOLD_DAYS),
+        _ends_on(timezone.now(), 0),
     )
-    ends_on = _ends_on(max(holding), settings.MATCH_DUPLICATE_HOLD_DAYS)
     return _send_holds_for(match, ends_on, older, made)
 
 

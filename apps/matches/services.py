@@ -115,6 +115,7 @@ from apps.audit.models import AuditAction, AuditEvent
 from apps.audit.services import record_event, snapshot
 from apps.clubs.models import Club, Organizer
 from apps.events.models import Event
+from apps.matches.counting import counting, linked, send_count_changes
 from apps.matches.models import (
     DIRECT_MATCH_TYPES,
     MAX_GAMES,
@@ -141,6 +142,7 @@ from apps.matches.models import (
 from apps.matches.notices import (
     schedule_hold_notices,
     schedule_recorded_notice,
+    schedule_report_hold_notices,
     schedule_trial_notice,
 )
 from apps.matches.permissions import (
@@ -2035,6 +2037,7 @@ def _confirm_pending_duplicate(
         # none whose players disputed it before a correction: that one
         # waits for a player on each team (#558).
         raise duplicate_error(locked, actor)
+    before_counts = counting(linked(locked))
     before = snapshot(locked, ["status"])
     locked.status = MatchStatus.CONFIRMED
     locked.save(update_fields=["status"])
@@ -2049,6 +2052,9 @@ def _confirm_pending_duplicate(
         **audit_actor(actor),
     )
     match_confirmed.send(sender=Match, match=locked)
+    # The confirmed report may hold another sender's match now (#712).
+    send_count_changes(before_counts)
+    schedule_report_hold_notices(locked)
     # The other team never confirmed it: its players are told, as for a
     # match the Organizer recorded (#208, ADR 0041).
     schedule_recorded_notice(locked)
