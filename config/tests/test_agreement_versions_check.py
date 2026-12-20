@@ -10,6 +10,7 @@ import http.client
 import re
 import urllib.error
 from collections.abc import Callable
+from email.message import Message
 from pathlib import Path
 from typing import Any, Self
 
@@ -135,6 +136,23 @@ def test_defaults_it_cannot_read_are_an_error(source: str) -> None:
         check.default_versions(source)
 
 
+@pytest.mark.parametrize(
+    "later",
+    [
+        f"{PRIVACY}: int = 30",
+        f"{PRIVACY} += 1",
+        f"{PRIVACY}, OTHER = 30, 1",
+        f"[OTHER, {PRIVACY}] = 1, 30",
+        f"OTHER, *{PRIVACY} = 1, 30",
+        f"if ({PRIVACY} := 30):\n    pass",
+    ],
+    ids=["annotated", "augmented", "tuple", "list", "starred", "walrus"],
+)
+def test_another_assignment_to_a_default_is_an_error(later: str) -> None:
+    with pytest.raises(check.UnreadableError, match=PRIVACY):
+        check.default_versions(SETTINGS + later + "\n")
+
+
 # The page -----------------------------------------------------------------
 
 
@@ -237,6 +255,20 @@ def test_it_refuses_a_page_that_is_too_large(monkeypatch: pytest.MonkeyPatch) ->
         check.fetch(TERMS_URL)
 
 
+def test_an_http_error_is_reported_as_the_sites_answer(
+    monkeypatch: pytest.MonkeyPatch, waits: list[float]
+) -> None:
+    def answer(url: str) -> Response:
+        raise urllib.error.HTTPError(url, 404, "Not Found", Message(), None)
+
+    monkeypatch.setattr(check, "_open", answer)
+
+    with pytest.raises(check.UnreadableError) as raised:
+        check.fetch(TERMS_URL)
+    assert str(raised.value) == "the site answered HTTP 404 on each of 3 tries"
+    assert len(waits) == 2
+
+
 # The result ---------------------------------------------------------------
 
 
@@ -336,3 +368,15 @@ def test_the_job_runs_the_check_and_can_fail() -> None:
     for part in (job, *job["steps"]):
         assert "if" not in part
         assert "continue-on-error" not in part
+
+
+def test_a_settings_file_that_is_not_utf8_fails_as_unreadable(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    settings = tmp_path / "settings.py"
+    settings.write_bytes(b"\xff")
+    monkeypatch.setattr(check, "SETTINGS_FILE", settings)
+    assert check.main() == 2
+    assert "Could not read the default versions" in capsys.readouterr().err
