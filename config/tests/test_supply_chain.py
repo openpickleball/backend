@@ -101,6 +101,75 @@ def test_audit_workflow_runs_on_pull_requests_main_and_weekly() -> None:
     assert "uv run python scripts/audit_dependencies.py" in steps
 
 
+DEPENDENCY_REVIEW = GITHUB_DIR / "workflows" / "dependency-review.yml"
+
+
+def _dependency_review_inputs() -> dict[str, Any]:
+    job = _load(DEPENDENCY_REVIEW)["jobs"]["dependency-review"]
+    (step,) = job["steps"]
+    assert step["uses"].startswith("actions/dependency-review-action@")
+    inputs = step["with"]
+    assert isinstance(inputs, dict)
+    return inputs
+
+
+def test_dependency_review_runs_on_every_pull_request() -> None:
+    workflow = _load(DEPENDENCY_REVIEW)
+    # PyYAML reads the bare key `on` as True. No paths filter: a required
+    # check that is skipped blocks the pull request.
+    assert workflow[True] == {"pull_request": None}
+    (job,) = workflow["jobs"].values()
+    # The check's name, which the `main` ruleset can require.
+    assert job["name"] == "dependency-review"
+    assert "if" not in job
+    assert "continue-on-error" not in job
+
+
+def test_dependency_review_only_reads() -> None:
+    workflow = _load(DEPENDENCY_REVIEW)
+    assert workflow["permissions"] == {"contents": "read"}
+    (job,) = workflow["jobs"].values()
+    assert "permissions" not in job
+
+
+def test_dependency_review_checks_licenses_and_leaves_advisories_to_pip_audit() -> None:
+    inputs = _dependency_review_inputs()
+    assert inputs["license-check"] is True
+    assert inputs["vulnerability-check"] is False
+    assert "warn-only" not in inputs
+
+
+def test_dependency_review_allows_only_licenses_agpl_3_can_include() -> None:
+    allowed = [
+        name.strip()
+        for name in _dependency_review_inputs()["allow-licenses"].split(",")
+    ]
+    assert len(allowed) == len(set(allowed))
+    assert {"MIT", "BSD-3-Clause", "Apache-2.0", "AGPL-3.0-or-later"} <= set(allowed)
+    for name in allowed:
+        # One license each: the action ignores an expression.
+        assert re.fullmatch(r"[A-Za-z0-9.-]+", name), name
+        # GPL-2.0-only cannot join an AGPL-3.0 work, and the action takes
+        # "-or-later" of an old version on this list to allow "-only" too.
+        assert not re.match(r"[AL]?GPL-[12]\.", name), name
+        # Compatible with GPL-3.0 only, and only one way.
+        assert not name.startswith("CC-BY-SA"), name
+
+
+def test_each_license_exception_says_why() -> None:
+    packages = _dependency_review_inputs()["allow-dependencies-licenses"].split(",")
+    comments = " ".join(
+        line.strip()
+        for line in DEPENDENCY_REVIEW.read_text(encoding="utf-8").splitlines()
+        if line.strip().startswith("#")
+    )
+    for package in packages:
+        name = package.strip().removeprefix("pkg:pypi/")
+        # A package from PyPI, by name.
+        assert re.fullmatch(r"[a-z0-9-]+", name), package
+        assert f"{name}:" in comments, f"{name} has no comment that says why"
+
+
 def test_dependabot_covers_each_ecosystem_weekly_and_grouped() -> None:
     config = _load(GITHUB_DIR / "dependabot.yml")
     updates = {update["package-ecosystem"]: update for update in config["updates"]}
