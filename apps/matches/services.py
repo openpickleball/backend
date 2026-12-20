@@ -191,6 +191,7 @@ _WOMENS = str(GenderDivision.WOMENS.value)
 _KNOWN_DIVISIONS = frozenset({_MENS, _WOMENS, ""})
 _UNKNOWN_DIVISION = "A player's gender division is not a known division."
 _UNKNOWN_FORMAT = "The match format is not singles or doubles."
+_REFUSED_PLAN = "A match that the plan refused is never written."
 
 BATCH_REFUSED = "This submission batch does not fit this match."
 MATCH_TYPE_REQUIRED = "A match with no Event needs a match type."
@@ -1872,8 +1873,8 @@ def insert_draft(
 
     Call after ``lock_draft`` and the duplicate checks, in the same
     transaction. ``plan`` is their answer (``repeats``), which must not
-    refuse: each match in its ``holds`` gets a flag, and its ``repeat`` is
-    stored. Returns the new Match. The caller reads ``day_before`` first
+    refuse (``ValueError``, and nothing is written): each match in its
+    ``holds`` gets a flag, and its ``repeat`` is stored. Returns the new Match. The caller reads ``day_before`` first
     and calls ``send_day_changes`` after, since a new match may hold an
     earlier one, and may let one go that a report told again held.
     That call also schedules the hold notices for the new Match and the
@@ -1888,8 +1889,9 @@ def insert_draft(
     schedules the confirmation request for its players instead
     (``schedule_trial_notice``).
     """
+    if plan.refused_by is not None:
+        raise ValueError(_REFUSED_PLAN)
     match = draft.match
-    assert plan.refused_by is None
     match.repeat = plan.repeat
     match.another_match = match.another_match or plan.another_match
     match.status = status

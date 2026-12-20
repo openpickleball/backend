@@ -2094,14 +2094,16 @@ def settle_restated(error: DuplicateMatchError) -> None:
     ``DuplicateMatchError`` it caught, after its own transaction rolled
     back, since a refusal writes nothing. It takes the lineup lock and reads
     everything again under it. An error with nothing to settle does
-    nothing.
+    nothing, and neither does a claim that names no sender: no hold ends on
+    the word of nobody.
     """
     claim = error.restated
     if claim is None:
         return
     match = claim.match
     actor = match.submitted_by_application or match.submitted_by_user
-    assert actor is not None
+    if actor is None:
+        return
     with transaction.atomic():
         advisory_lock(claim_lineup_lock_key(claim))
         settled = restated_flags(claim)
