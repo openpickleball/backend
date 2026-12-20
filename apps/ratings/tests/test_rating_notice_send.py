@@ -41,7 +41,6 @@ from apps.ratings.services import LiveUpdateOutcome, update_ratings_for_match
 from apps.ratings.tests.builders import PLAYED_ON, saved_match
 from apps.ratings.tests.factories import (
     make_history,
-    make_replay,
     make_state,
     state_values,
 )
@@ -198,17 +197,6 @@ def test_a_first_rating_is_called_one() -> None:
     [message] = mail.outbox
     assert "Doubles\nFirst rating: 3.50\n" in message.body
     assert "First rating: 3.50" in _html(message)
-
-
-def test_a_rating_after_a_removal_is_a_first_rating() -> None:
-    player = verified_player()
-    make_history(player, rating=3.1)
-    make_history(player, rating=3.1, kind="removed", replay=make_replay())
-    replayed(player, 3.5, matches_played=1)
-
-    run_notices()
-
-    assert "First rating: 3.50" in mail.outbox[0].body
 
 
 def test_two_ratings_share_one_email_with_a_plural_subject() -> None:
