@@ -21,8 +21,9 @@ only.
 
 Lock order: a rating change holds the Player, then takes the notice row.
 The sender takes the Account, then the notice row, and no Player or rating
-row after it. Account deletion takes the Account, the Player, then the
-notice row.
+row after it. It skips a notice that is held, so it never holds an Account
+while it waits for a replay. Account deletion takes the Account, the
+Player, then the notice row.
 """
 
 import logging
@@ -35,7 +36,7 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from apps.accounts.addresses import has_verified_login_address
@@ -113,6 +114,10 @@ def _from_own_matches(
     replay under other rules moves everyone's, so it never counts. A live
     update is not held to that: the first one after an engine release
     always names a new version.
+
+    An accepted limit: one replay that drops one of the player's matches
+    and counts another, as after a corrected score, leaves the number the
+    same, so it sends no email. The player sees the new rating in the app.
     """
     if previous.matches_played == state.matches_played:
         return False
@@ -125,9 +130,9 @@ def _mark(history: RatingHistory) -> None:
     """Set the rating's marker to ``history`` unless an earlier one waits.
 
     The notice row is locked even when its marker is set already. The
-    sender clears the markers under the same lock, so it either waits for
-    this change and reads the new rating, or this change waits for it and
-    marks the notice again.
+    sender clears the markers under the same lock: while this change holds
+    it the sender leaves the notice for its next run, and while the sender
+    holds it this change waits and marks the notice again.
     """
     wanted = Player.objects.filter(
         pk=history.player_id, rating_change_emails=True, account__is_active=True
@@ -150,11 +155,14 @@ def _mark(history: RatingHistory) -> None:
 class RatingNoticeRun:
     """What one run did, in counts of players only: emailed (``sent``),
     cleared with no email (``dropped``), left for another day by the budget
-    (``deferred``), and left because of an error (``failed``)."""
+    (``deferred``), left for the next run because a rating change or
+    another run held the notice (``busy``), and left because of an error
+    (``failed``)."""
 
     sent: int = 0
     dropped: int = 0
     deferred: int = 0
+    busy: int = 0
     failed: int = 0
 
 
@@ -162,6 +170,7 @@ class _Outcome(StrEnum):
     SENT = "sent"
     DROPPED = "dropped"
     DEFERRED = "deferred"
+    BUSY = "busy"
     SKIPPED = "skipped"
 
 
@@ -228,15 +237,22 @@ def send_rating_notices() -> RatingNoticeRun:
         sent=counts[_Outcome.SENT],
         dropped=counts[_Outcome.DROPPED],
         deferred=deferred,
+        busy=counts[_Outcome.BUSY],
         failed=failed,
+    )
+
+
+def _due() -> QuerySet[RatingNotice]:
+    """The notices that wait and had no email today."""
+    return RatingNotice.objects.filter(waiting_since__isnull=False).filter(
+        Q(sent_on__isnull=True) | Q(sent_on__lt=_today())
     )
 
 
 def _waiting() -> list[tuple[int, int]]:
     """The player and Account row ids to go through, oldest wait first."""
     return list(
-        RatingNotice.objects.filter(waiting_since__isnull=False)
-        .filter(Q(sent_on__isnull=True) | Q(sent_on__lt=_today()))
+        _due()
         .order_by("waiting_since", "pk")
         .values_list("player_id", "player__account_id")
     )
@@ -247,8 +263,10 @@ def _send_one(player_id: int, account_id: int) -> _Outcome:
 
     Takes the Account, then the notice row, and no Player or rating row
     lock after it: a rating change holds the Player while it waits for the
-    notice. The send is reserved last and given back when the transaction
-    does not commit.
+    notice. It never waits for the notice itself: a replay can hold one for
+    minutes, and the Account held meanwhile would hang the player's email,
+    MFA, and passkey requests. A held notice is left as it is. The send is
+    reserved last and given back when the transaction does not commit.
     """
     committed = False
     reserved: date | None = None
@@ -256,18 +274,17 @@ def _send_one(player_id: int, account_id: int) -> _Outcome:
         with transaction.atomic():
             active = hold_active_account(account_id)
             notice = (
-                RatingNotice.objects.select_for_update()
+                _due()
+                .select_for_update(skip_locked=True)
                 .filter(player_id=player_id)
                 .first()
             )
-            today = _today()
-            if (
-                notice is None
-                or notice.waiting_since is None
-                or (notice.sent_on is not None and notice.sent_on >= today)
-            ):
-                # Another run was here first, or the Account was deleted.
-                return _Outcome.SKIPPED
+            if notice is None:
+                # Held by another transaction if a plain read still finds
+                # it. If not, another run was here first, or the Account
+                # was deleted.
+                held = _due().filter(player_id=player_id).exists()
+                return _Outcome.BUSY if held else _Outcome.SKIPPED
             message = _message(notice) if active else None
             if message is None:
                 _clear(notice)
@@ -276,7 +293,7 @@ def _send_one(player_id: int, account_id: int) -> _Outcome:
             if reserved is None:
                 return _Outcome.DEFERRED
             queue_email(message, template=TEMPLATE_PREFIX, counted=False)
-            notice.sent_on = today
+            notice.sent_on = _today()
             _clear(notice)
             committed = True
         return _Outcome.SENT

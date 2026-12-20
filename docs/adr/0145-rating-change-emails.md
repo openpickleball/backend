@@ -27,7 +27,7 @@ The Privacy Policy lists every email OPEN sends. It does not list this one yet.
 
 ## Locks
 
-The sender takes the Account (`FOR KEY SHARE`), then the notice row, and no Player or rating row after it. A rating change takes the Player, then the notice row, even when its marker is already set: the sender then waits and reads the new rating, so a change that commits during a send is never lost. Account deletion takes the Account, the Player, then the notice row.
+The sender takes the Account (`FOR KEY SHARE`), then the notice row, and no Player or rating row after it. The sender never waits for the notice row (`SKIP LOCKED`): a replay can hold it for minutes, and the Account held meanwhile would hang the player's email confirmation, MFA, and passkey requests. A held notice keeps its markers, uses no send, and is counted as busy. A rating change takes the Player, then the notice row, even when its marker is already set: one that arrives during a send waits and marks the notice again, so it is never lost. Account deletion takes the Account, the Player, then the notice row.
 
 ## Consequences
 
@@ -35,7 +35,7 @@ The sender takes the Account (`FOR KEY SHARE`), then the notice row, and no Play
 - A rating that moved only because of other players' matches, or only in reliability, sends no email. The player sees it in the app.
 - The numbers in the email can include such a move, when it happened between the first and the last change.
 - On a day when the digests use the whole share, no rating email goes out. A long wait shows in the log once a day.
-- A sender that meets a long replay waits for it, up to its time limit. The rest go out the next day.
+- A player whose notice a rating change holds when the sender reaches it gets the email from the next run, a day later, with that change in it.
 
 ## Alternatives considered
 
