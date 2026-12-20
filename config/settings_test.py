@@ -46,8 +46,9 @@ STORAGES = {
     # Profile pictures in memory (#169): no Space, credential, or disk.
     "profile_pictures": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
 }
-# Off whatever .env says: tests turn it on where they need it.
+# Off whatever .env says: tests turn them on where they need them.
 PROFILE_PICTURES_ENABLED = False
+RATING_CHANGE_EMAILS_ENABLED = False
 
 # Settings hash passwords with Django's default, PBKDF2, at production
 # strength: about 80 ms per hash, which made hashing most of the run time.

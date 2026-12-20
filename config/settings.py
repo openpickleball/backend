@@ -2629,6 +2629,11 @@ EMAIL_DIGEST_RESERVE = _whole_number(
 )
 EMAIL_BUDGET_WARNING_PERCENT = _whole_number("EMAIL_BUDGET_WARNING_PERCENT", 80, 1, 100)
 
+# The daily rating change email (#58, ADR 0145). Off unless set, in every
+# environment, and while off nothing is stored or sent. Turn it on only
+# once the published Privacy Policy lists this email.
+RATING_CHANGE_EMAILS_ENABLED = _flag("RATING_CHANGE_EMAILS_ENABLED", False)
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
