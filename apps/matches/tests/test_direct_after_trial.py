@@ -736,7 +736,7 @@ def test_the_apps_duplicate_confirms_a_players_report(
     report = _report(players)
     values = _swapped_teams(players) if swapped else {}
 
-    recorded = _record(trusted, players, external_id="made-up-first", **values)
+    recorded = _record(trusted, players, **values)
 
     assert (recorded.match.pk, recorded.created) == (report.pk, False)
     report.refresh_from_db()
@@ -807,9 +807,10 @@ def test_a_batch_confirms_no_report(
     report = _report(players)
     batch = SubmissionBatch.objects.create(submitted_by_application=trusted)
 
-    with pytest.raises(DuplicateMatchError):
-        _record(trusted, players, submission_batch=batch)
+    recorded = _record(trusted, players, submission_batch=batch)
 
+    assert recorded.created
+    assert recorded.match.is_counted()
     assert _status(report) == MatchStatus.PENDING
 
 

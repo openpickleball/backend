@@ -23,7 +23,12 @@ from apps.matches.results_files import (
     process_results_file,
     sweep_results_files,
 )
-from apps.matches.tests.results_file_builders import organizer_member, row, upload
+from apps.matches.tests.results_file_builders import (
+    another_senders_match,
+    organizer_member,
+    row,
+    upload,
+)
 from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
@@ -36,9 +41,11 @@ def no_queue() -> Any:
 
 
 def _stopped_pair() -> ResultsFile:
-    """A held pair recorded by a run that stopped before it finished."""
+    """Two rows held by another sender's match, recorded by a run that
+    stopped before it finished."""
     event, member = organizer_member()
     a, b = PlayerFactory.create(), PlayerFactory.create()
+    another_senders_match(a, b)
     results_file = upload(member, event, [row(a, b, 7), row(a, b, 5)])
     with mock.patch.object(results_files, "_finish"):
         process_results_file(results_file.pk)

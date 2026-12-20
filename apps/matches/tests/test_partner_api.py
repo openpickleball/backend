@@ -41,7 +41,12 @@ from apps.matches.submission_format import (
     record_submission,
     resolve_submission,
 )
-from apps.matches.tests.factories import MatchFactory, mark_confirmed, void_for_test
+from apps.matches.tests.factories import (
+    MatchFactory,
+    confirmed_by_duplicate,
+    mark_confirmed,
+    void_for_test,
+)
 from apps.partners.models import OrganizerApplicationGrant, PartnerApplication
 from apps.partners.scopes import Scope, ScopeSet
 from apps.partners.tests.factories import (
@@ -207,7 +212,7 @@ def test_a_match_of_an_organizer_in_its_trial_is_pending() -> None:
     assert response.json()["status"] == "pending"
 
 
-def test_confirming_a_pending_self_report_answers_200(scene: Scene) -> None:
+def test_a_self_report_the_app_confirmed_before_answers_200(scene: Scene) -> None:
     players = scene.players
     pending = record_match(
         format=MatchFormat.SINGLES,
@@ -217,6 +222,8 @@ def test_confirming_a_pending_self_report_answers_200(scene: Scene) -> None:
         played_on=PLAYED_ON,
         submitted_by_user=players[0].account,
     ).match
+
+    confirmed_by_duplicate(pending, scene.application)
 
     response = scene.post(scene.payload())
 

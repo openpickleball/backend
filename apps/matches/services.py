@@ -13,7 +13,7 @@ detail and no duplicate error, so it cannot learn whether a match exists.
 Next it checks that a Submission Batch it was given fits the submission
 (``BATCH_REFUSED``), so a bulk void of that batch reaches only matches its
 submitter sent. A submission with a batch never confirms a pending exact
-duplicate (ADR 0036): it is refused like any other exact duplicate.
+duplicate (ADR 0036).
 
 After that check, ``record_match`` refuses a Player whose Account is
 inactive, reads the Event's stored start and end dates by id, and runs
@@ -30,22 +30,24 @@ CLAUDE.md hard rule 8). In one transaction, under advisory locks, it:
 
 - refuses an external id the same Partner Application already used, for a
   Match in any status (``DuplicateKind.DUPLICATE_EXTERNAL_ID``);
-- refuses an exact duplicate: a Match that is not voided, with the same
-  fingerprint, that is the same two teams in either order, the same date
-  played, and the same game scores (``DuplicateKind.DUPLICATE_MATCH``);
-- saves a near duplicate (a Match that is not voided, with the same two
-  teams and date but other scores) and flags it with one ``MatchFlag`` per
-  earlier Match.
+- asks ``apps.matches.repeats`` whether the match repeats an earlier one
+  (#712, ADR 0148): a Match that is not voided, with the same two teams in
+  either order and the same date played. With equal scores (equal
+  fingerprints) it is refused (``DuplicateKind.DUPLICATE_MATCH``), and with
+  other scores it is saved and flagged with one ``MatchFlag`` per earlier
+  Match, unless its sender said that they are two matches: two external
+  ids, two match numbers or one results file, or a player's
+  ``separate_from``.
 
 A refusal raises ``DuplicateMatchError``. It names the earlier Match's
 OPEN code only when the submitter may know it: the same Account or
 Partner Application submitted that Match, or the submitting Account's
 Player played in it. Anyone else learns only that such a match exists.
 The database backs the exact rule with a partial unique constraint
-on the fingerprint, and the external id rule with its own constraint. A
-concurrent insert that trips either still raises ``DuplicateMatchError``.
-The same teams playing the same scores twice on one day count as one
-match: ``sequence`` is not part of the fingerprint.
+on the fingerprint and ``repeat`` (how many such matches came before), and
+the external id rule with its own constraint. A concurrent insert that
+trips either still raises ``DuplicateMatchError``. ``sequence`` is not part
+of the fingerprint.
 
 Last, for a new match with an Event (a trusted submitter's, which counts
 at once, or, during its Organizer's trial, once its players confirm it,
@@ -149,7 +151,18 @@ from apps.matches.permissions import (
     check_can_create_match,
     dispute_settled,
     has_direct_authority,
+    in_direct_trial,
     settled_own_dispute,
+)
+from apps.matches.repeats import (
+    Claim,
+    FileRow,
+    RepeatHint,
+    RepeatPlan,
+    exact_matches,
+    live_matches,
+    plan_repeat,
+    restated_flags,
 )
 from apps.matches.signals import MatchChange, match_changed, match_confirmed
 from apps.matches.unusual import (
@@ -827,11 +840,26 @@ class DuplicateMatchError(Exception):
     ``existing_code`` is that Match's OPEN code when the submitter may know
     it (see ``_visible_code``), otherwise None. The message is fixed text
     and that code, never a submitted value.
+
+    ``hint`` is what an Organizer can change in its results file, for the
+    file's report only. ``restated`` is set when the refused submission
+    answers a hold (``repeats.restated_flags``): the path that catches the
+    error, or lets it through, calls ``workflow.settle_restated`` with it,
+    after its own transaction rolled back (#712, ADR 0148).
     """
 
-    def __init__(self, kind: DuplicateKind, existing_code: str | None) -> None:
+    def __init__(
+        self,
+        kind: DuplicateKind,
+        existing_code: str | None,
+        *,
+        hint: RepeatHint | None = None,
+        restated: Claim | None = None,
+    ) -> None:
         self.kind = kind
         self.existing_code = existing_code
+        self.hint = hint
+        self.restated = restated
         super().__init__(self.message)
 
     @property
@@ -919,39 +947,8 @@ def _external_id_match(
 
 
 def _exact_match(fingerprint: str) -> Match | None:
-    return (
-        Match.objects.filter(fingerprint=fingerprint)
-        .exclude(status=MatchStatus.VOIDED)
-        .order_by("created_at", "pk")
-        .first()
-    )
-
-
-def _near_matches(
-    team_a: Sequence[int], team_b: Sequence[int], played_on: date
-) -> list[Match]:
-    """Matches that are not voided, with the same two teams and date, in any order.
-
-    Step ``_exact_match`` already ruled out equal fingerprints, so these
-    differ in scores, or have no fingerprint (a row made outside
-    ``record_match``).
-    """
-    lineup = {frozenset(team_a), frozenset(team_b)}
-    candidates = (
-        Match.objects.filter(played_on=played_on, participants__player_id=team_a[0])
-        .exclude(status=MatchStatus.VOIDED)
-        .distinct()
-        .order_by("created_at", "pk")
-        .prefetch_related("participants")
-    )
-    near: list[Match] = []
-    for candidate in candidates:
-        teams: dict[str, set[int]] = {Team.A: set(), Team.B: set()}
-        for participant in candidate.participants.all():
-            teams.setdefault(participant.team, set()).add(participant.player_id)
-        if {frozenset(members) for members in teams.values()} == lineup:
-            near.append(candidate)
-    return near
+    """The oldest Match that is not voided with this fingerprint, if any."""
+    return next(iter(exact_matches(fingerprint)), None)
 
 
 INACTIVE_PLAYER_MESSAGE = "No player has this OPEN Code."
@@ -1201,6 +1198,7 @@ def draft_match(
     sequence: int = 0,
     submission_batch: SubmissionBatch | None = None,
     match_type: str | None = None,
+    match_number: int | None = None,
     earliest: date | None,
 ) -> MatchDraft:
     """Validate a match and run every model rule, with no lock or write.
@@ -1272,6 +1270,7 @@ def draft_match(
         sequence=sequence,
         fingerprint=fingerprint,
         submission_batch=submission_batch,
+        match_number=match_number,
     )
     participants = [
         MatchParticipant(match=match, player_id=key, team=team)
@@ -1333,6 +1332,11 @@ def stored_lineup_lock_key(match: Match) -> int:
     ).values_list("player_id", "team"):
         teams.setdefault(team, []).append(player_id)
     return _lineup_lock_key(teams[Team.A], teams[Team.B], played_on.get())
+
+
+def claim_lineup_lock_key(claim: Claim) -> int:
+    """The lineup lock key ``lock_draft`` took for ``claim``'s match."""
+    return _lineup_lock_key(claim.keys_a, claim.keys_b, claim.match.played_on)
 
 
 def share_lock_event(event_id: int) -> None:
@@ -1603,22 +1607,13 @@ def check_external_id(draft: MatchDraft, *, replaces: Match | None = None) -> No
         )
 
 
-def exact_duplicate(draft: MatchDraft) -> Match | None:
-    """The Match that is not voided with the draft's fingerprint, if any.
-
-    Call after ``lock_draft``. The bulk check (#296, ADR 0092) reaches
-    it through ``check_duplicates`` without the lock, so its answer may
-    be stale by the time the match is submitted.
-    """
-    return _exact_match(draft.match.fingerprint)
-
-
 def near_duplicates(draft: MatchDraft) -> list[Match]:
-    """Matches that are not voided with the draft's lineup and date.
+    """Matches that are not voided with the draft's lineup and date, whatever
+    their scores.
 
     Call after ``lock_draft``.
     """
-    return _near_matches(draft.keys_a, draft.keys_b, draft.match.played_on)
+    return live_matches(draft.keys_a, draft.keys_b, draft.match.played_on)
 
 
 # The rule in the ``match.trial_record`` event's ``after`` of a direct
@@ -1741,20 +1736,27 @@ def repeats_unsettled(draft: MatchDraft, application: "PartnerApplication") -> b
     return False
 
 
-def duplicate_error(existing: Match, viewer: "Actor | None") -> DuplicateMatchError:
+def duplicate_error(
+    existing: Match,
+    viewer: "Actor | None",
+    *,
+    hint: RepeatHint | None = None,
+    restated: Claim | None = None,
+) -> DuplicateMatchError:
     """The error for an exact duplicate of ``existing``.
 
     It names the code when ``viewer`` (the Account or application that
     acted: the submitter, or an edit's editor) may know it, by
-    ``_visible_code``'s rules. ``check_duplicates`` builds the errors for
-    stored matches here for both ``record_match`` and the bulk check
-    (#296, ADR 0092), so the check names a code only when a submission
-    would.
+    ``_visible_code``'s rules. ``record_match`` and the bulk check
+    (#296, ADR 0092) build the errors for stored matches here, so the
+    check names a code only when a submission would.
     """
     user = viewer if isinstance(viewer, get_user_model()) else None
     application = viewer if isinstance(viewer, get_application_model()) else None
     code = _visible_code(existing, user, application)
-    return DuplicateMatchError(DuplicateKind.DUPLICATE_MATCH, code)
+    return DuplicateMatchError(
+        DuplicateKind.DUPLICATE_MATCH, code, hint=hint, restated=restated
+    )
 
 
 @dataclass
@@ -1769,62 +1771,92 @@ class UnrecordedMatches:
 
     external_ids: set[str] = dataclasses.field(default_factory=set)
     fingerprints: set[str] = dataclasses.field(default_factory=set)
+    # The fingerprints of the items that have no external id.
+    without_id: set[str] = dataclasses.field(default_factory=set)
 
     def add(self, draft: MatchDraft) -> None:
         """Count ``draft`` as an earlier item that passed."""
         if draft.match.external_id:
             self.external_ids.add(draft.match.external_id)
+        else:
+            self.without_id.add(draft.match.fingerprint)
         self.fingerprints.add(draft.match.fingerprint)
 
 
-def check_duplicates(
-    draft: MatchDraft,
-    viewer: "Actor | None",
-    *,
-    may_confirm: bool,
-    unrecorded: UnrecordedMatches | None = None,
-) -> Match | None:
+def check_duplicates(draft: MatchDraft, claim: Claim) -> RepeatPlan:
     """``record_match()``'s duplicate lookups, in its order. ``record_match``
-    and the partner bulk check (#296, ADR 0092) both call it, so the two
-    cannot drift apart.
+    and the partner bulk check (``check_would_record``, #296, ADR 0092)
+    both call it, so the two cannot drift apart.
 
     First an external id the application already used, in any status
-    (``check_external_id``, which names the code), then one used by an
-    item in ``unrecorded``. Then the exact duplicate: with none, an
-    item in ``unrecorded`` with the same fingerprint, and None is
-    returned. The exact duplicate (any status but voided) is returned
-    when ``may_confirm``: ``record_match`` then confirms it if it is
-    still pending, returns it if this submitter already confirmed it,
-    and else raises ``duplicate_error``. Without ``may_confirm`` it
-    raises ``duplicate_error(existing, viewer)``, which names the code
-    only under ``_visible_code``'s rules. A repeat of an ``unrecorded``
-    item raises ``DuplicateMatchError`` with no code: that match has
-    none yet.
+    (``check_external_id``, which raises and names the code). Then
+    ``repeats.plan_repeat`` decides whether the match is the same as an
+    earlier one, and which earlier ones it may be: its plan is returned, a
+    refusal included, since ``record_match`` may still confirm the match
+    that refuses.
 
     ``record_match`` calls it after ``lock_draft``. The bulk check calls
     it without the locks, in a read-only transaction, so its answer may
     be stale by the time the match is submitted. Writes nothing.
     """
-    match = draft.match
     check_external_id(draft)
-    if (
-        unrecorded is not None
-        and match.external_id
-        and match.external_id in unrecorded.external_ids
-    ):
+    return plan_repeat(claim)
+
+
+def _counts_at_once(draft: MatchDraft) -> bool:
+    """Whether ``record_match`` would count an application's ``draft`` at
+    once, from plain reads: no trial of the Event's Organizer or of the
+    application, and no result it repeats that rests on its players."""
+    match = draft.match
+    application = match.submitted_by_application
+    if match.event_id is not None:
+        return Organizer.objects.filter(
+            events__pk=match.event_id,
+            verified_at__isnull=False,
+            trial_ended_at__isnull=False,
+        ).exists()
+    return (
+        application is not None
+        and not in_direct_trial(application)
+        and not repeats_unsettled(draft, application)
+    )
+
+
+def check_would_record(
+    draft: MatchDraft, application: "PartnerApplication", unrecorded: UnrecordedMatches
+) -> None:
+    """Raise ``DuplicateMatchError`` when ``record_match`` would refuse
+    ``draft`` in a batch as a duplicate: the partner bulk check's lookup
+    (#296, ADR 0092). Takes no lock and writes nothing, and settles no hold.
+
+    ``unrecorded`` are the request's earlier items that passed. A repeat of
+    one raises with no code, since that match has none yet: the same
+    external id, or the same scores when either of the two has no id (two
+    ids are two matches, as for stored ones).
+    """
+    match = draft.match
+    plan = check_duplicates(
+        draft,
+        Claim(
+            match=match,
+            keys_a=draft.keys_a,
+            keys_b=draft.keys_b,
+            counts_at_once=_counts_at_once(draft),
+        ),
+    )
+    if match.external_id and match.external_id in unrecorded.external_ids:
         raise DuplicateMatchError(DuplicateKind.DUPLICATE_EXTERNAL_ID, None)
-    existing = exact_duplicate(draft)
-    if existing is None:
-        if unrecorded is not None and match.fingerprint in unrecorded.fingerprints:
-            raise DuplicateMatchError(DuplicateKind.DUPLICATE_MATCH, None)
-        return None
-    if may_confirm:
-        return existing
-    raise duplicate_error(existing, viewer)
+    if plan.refused_by is not None:
+        raise duplicate_error(plan.refused_by, application)
+    if match.fingerprint in (
+        unrecorded.without_id if match.external_id else unrecorded.fingerprints
+    ):
+        raise DuplicateMatchError(DuplicateKind.DUPLICATE_MATCH, None)
 
 
 def insert_draft(
     draft: MatchDraft,
+    plan: RepeatPlan,
     *,
     status: MatchStatus,
     corrects: Match | None = None,
@@ -1834,8 +1866,10 @@ def insert_draft(
     """Write the draft's Match, participants, games, and flags.
 
     Call after ``lock_draft`` and the duplicate checks, in the same
-    transaction. Returns the new Match and the earlier near duplicates that
-    were counting before it was written: each is now held by its flag.
+    transaction. ``plan`` is their answer (``repeats``), which must not
+    refuse: each match in its ``holds`` gets a flag, and its ``repeat`` is
+    stored. Returns the new Match and the earlier matches that were
+    counting before it was written and are now held by its flag.
     When it writes flags, it schedules the hold notices for the new Match
     and the matches its flags hold (``schedule_hold_notices``), queued
     after commit (#272). When it writes a confirmed Match with an Event or
@@ -1850,8 +1884,10 @@ def insert_draft(
     (``schedule_trial_notice``).
     """
     match = draft.match
-    near = _near_matches(draft.keys_a, draft.keys_b, match.played_on)
-    was_counting = [earlier for earlier in near if earlier.is_counted()]
+    assert plan.refused_by is None
+    was_counting = [earlier for earlier in plan.holds if earlier.is_counted()]
+    match.repeat = plan.repeat
+    match.another_match = match.another_match or plan.another_match
     match.status = status
     match.corrects = corrects
     match.organizer_trial = organizer_trial
@@ -1871,10 +1907,10 @@ def insert_draft(
                 reason=FlagReason.POSSIBLE_DUPLICATE,
                 duplicate_of=earlier,
             )
-            for earlier in near
+            for earlier in plan.holds
         ]
     )
-    if near:
+    if plan.holds:
         schedule_hold_notices(match)
     if (
         status == MatchStatus.CONFIRMED
@@ -1890,7 +1926,7 @@ def insert_draft(
         and match.submission_batch_id is None
     ):
         schedule_trial_notice(match)
-    return match, was_counting
+    return match, [earlier for earlier in was_counting if not earlier.is_counted()]
 
 
 def audit_actor(actor: "Actor | None") -> dict[str, Any]:
@@ -1919,6 +1955,33 @@ def _confirmed_by(match: Match, actor: "Actor") -> bool:
     refused with its code (ADR 0011).
     """
     return _confirmations_by(actor).filter(target_object_id=str(match.pk)).exists()
+
+
+def _confirmable(
+    plan: RepeatPlan, draft: MatchDraft, submitter: "Actor"
+) -> Match | None:
+    """The exact earlier match a trusted submitter's single match may answer
+    for, or None.
+
+    That is the one its earlier duplicate confirmed (a retry), and, for a
+    match with no external id, the one that refuses it or else the oldest
+    one still pending. A match with an external id confirms nothing (#712):
+    a second real match could not be told from a retry, so it is recorded
+    beside the report instead. ``_confirm_pending_duplicate`` decides.
+    """
+    if plan.refused_by is not None:
+        for earlier in plan.exact:
+            if earlier.status == MatchStatus.CONFIRMED and _confirmed_by(
+                earlier, submitter
+            ):
+                return earlier
+    if draft.match.external_id:
+        return None
+    if plan.refused_by is not None:
+        return plan.refused_by
+    return next(
+        (match for match in plan.exact if match.status == MatchStatus.PENDING), None
+    )
 
 
 def _confirm_pending_duplicate(
@@ -2098,6 +2161,7 @@ def check_match_submission(
     submission_batch: SubmissionBatch | None = None,
     match_type: str | None = None,
     received_on: date | None = None,
+    match_number: int | None = None,
 ) -> MatchDraft:
     """Run ``record_match``'s checks that come before any lock or write.
 
@@ -2122,8 +2186,8 @@ def check_match_submission(
 
     ``record_match`` calls it, and the bulk check (#296, ADR 0092) calls
     it alone, through ``submission_format.check_submission``, then
-    ``check_duplicates``, the duplicate lookup ``record_match`` also
-    calls, without the locks, so its answer may be stale by the time the
+    ``check_would_record``, the duplicate lookups ``record_match`` also
+    makes, without the locks, so its answer may be stale by the time the
     match is submitted.
     """
     keys_a = _player_keys(team_a)
@@ -2178,6 +2242,7 @@ def check_match_submission(
         sequence=sequence,
         submission_batch=submission_batch,
         match_type=match_type,
+        match_number=match_number,
         earliest=earliest_played_on(received_on),
     )
 
@@ -2208,6 +2273,9 @@ def record_match(
     submission_batch: SubmissionBatch | None = None,
     match_type: str | None = None,
     received_on: date | None = None,
+    match_number: int | None = None,
+    separate_from: Collection[str] = (),
+    file_rows: Sequence[FileRow] = (),
 ) -> RecordedMatch:
     """Validate a submission, check it for duplicates, and add it to the ledger.
 
@@ -2218,8 +2286,15 @@ def record_match(
     a repeated external id, and writes nothing in any of these cases. Every
     submitter given is checked. With no submitter there is nothing to
     check, and with two permitted ones the model rules refuse the match as
-    a ``MatchValidationError``. A near duplicate is
-    saved with one ``possible_duplicate`` flag per earlier Match.
+    a ``MatchValidationError``. ``repeats.plan_repeat`` decides what
+    repeats an earlier match (#712, ADR 0148), from the external id,
+    ``match_number`` (an Organizer's own number for the match),
+    ``file_rows`` (the matches its results file lists with these teams and
+    this date), and ``separate_from`` (the OPEN Codes of the reports a
+    player says this is another match than). A match that may repeat one is
+    saved with a ``possible_duplicate`` flag per earlier Match. A caller
+    that catches the ``DuplicateMatchError``, or lets it through, calls
+    ``workflow.settle_restated`` with it after this transaction ended.
 
     ``submission_batch`` is the upload this match came in (a batch path,
     #71 or #72); a single submission leaves it empty. It is checked right
@@ -2252,9 +2327,11 @@ def record_match(
     repeats a result of the application's that rests on its players
     (``repeats_unsettled``, #558): then it is a trial match too
     (``after.rule`` is ``REPEAT_RULE``). Out of the trial its exact duplicate,
-    sent without a batch, confirms a player's pending self-report
-    (``_confirm_pending_duplicate``, #558), but not when it repeats such
-    a result. In the trial it confirms none, and no submitter's duplicate
+    sent without a batch and with no external id, confirms a player's
+    pending self-report (``_confirm_pending_duplicate``, #558), but not
+    when it repeats such a result. With an external id, which every
+    partner endpoint requires, it is recorded beside the report instead
+    (#712), and the report never counts as well. In the trial it confirms none, and no submitter's duplicate
     confirms a pending direct match: both raise ``DuplicateMatchError``.
     The app's
     direct authority and trial, and the grant of a Club the match names,
@@ -2264,15 +2341,14 @@ def record_match(
     grant that commits meanwhile refuses it with ``MatchPermissionDenied``. A
     self-submission
     (no Event, no Club, decision F1) is created pending. Such a submitter's
-    exact duplicate of a pending Match, sent without a batch, confirms
-    that Match the same way instead of raising,
+    exact duplicate of a pending Match, sent without a batch and without
+    an external id, confirms that Match the same way instead of raising,
     and returns it with ``created=False``, unless the submitter plays in
     it and a dispute on it, or on a match it corrects, was settled or
     corrected away (``settled_own_dispute``, #596), which raises. A retry
     of that submission by the
     same submitter returns the same result, with no new Audit Event or
-    signal. The submission's external id is not stored on that Match, so
-    the application may use it again later (accepted). An exact duplicate
+    signal. An exact duplicate
     of a Match in any other status, or from a self-submitter, still
     raises. Each earlier
     match that was counting and is now held by a new flag gets
@@ -2360,6 +2436,7 @@ def record_match(
         submission_batch=submission_batch,
         match_type=match_type,
         received_on=received_on,
+        match_number=match_number,
     )
     # A permitted submission with an Event comes from a submitter with event
     # authority. It is created confirmed unless the Organizer is in its trial (read
@@ -2408,19 +2485,21 @@ def record_match(
                 application_trial, trial_rule = True, REPEAT_RULE
         # A trusted submitter's match counts at once, outside its trial.
         confirms = (trusted or direct) and not (trial or application_trial)
+        claim = Claim(
+            match=draft.match,
+            keys_a=draft.keys_a,
+            keys_b=draft.keys_b,
+            counts_at_once=confirms,
+            separate_from=frozenset(separate_from),
+            file_rows=tuple(file_rows),
+        )
+        plan = check_duplicates(draft, claim)
         # A batch submission never confirms a pending match: it is reported
         # as a duplicate instead (ADR 0036). Nor does an Organizer in its
         # trial: its duplicate raises too (#371). Nor does an application
         # in its trial, or one repeating a result that rests on its
         # players (#558).
-        existing = check_duplicates(
-            draft,
-            submitter,
-            may_confirm=(
-                confirms and submitter is not None and submission_batch is None
-            ),
-        )
-        if existing is not None and submitter is not None:
+        if confirms and submitter is not None and submission_batch is None:
             # The match may change while this call waits for its row lock
             # (a void, a confirmation). The lineup lock stops any new
             # duplicate from appearing, so one more look is enough. For a
@@ -2428,20 +2507,27 @@ def record_match(
             # application row. No cycle forms: every path takes the lineup
             # lock, which this call holds, before that Match row.
             for _attempt in range(2):
+                existing = _confirmable(plan, draft, submitter)
+                if existing is None:
+                    break
                 confirmed = _confirm_pending_duplicate(
                     existing, submitter, direct=direct
                 )
                 if confirmed is not None:
                     return RecordedMatch(match=confirmed, created=False)
-                existing = exact_duplicate(draft)
-                if existing is None:
-                    break
-        if existing is not None:
-            raise duplicate_error(existing, submitter)
+                plan = check_duplicates(draft, claim)
+        if plan.refused_by is not None:
+            raise duplicate_error(
+                plan.refused_by,
+                submitter,
+                hint=plan.hint,
+                restated=claim if restated_flags(claim) else None,
+            )
 
         status = MatchStatus.CONFIRMED if confirms else MatchStatus.PENDING
         match, held = insert_draft(
             draft,
+            plan,
             status=status,
             organizer_trial=trial,
             application_trial=application_trial,

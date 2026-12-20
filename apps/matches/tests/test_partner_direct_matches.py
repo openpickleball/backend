@@ -46,7 +46,11 @@ from apps.matches.models import (
 from apps.matches.permissions import MatchPermissionDenied
 from apps.matches.services import record_match
 from apps.matches.submission_format import MatchSubmissionIn
-from apps.matches.tests.factories import direct_application, end_direct_trial_for_test
+from apps.matches.tests.factories import (
+    confirmed_by_duplicate,
+    direct_application,
+    end_direct_trial_for_test,
+)
 from apps.partners.approval import suspend_application
 from apps.partners.models import PartnerApplication
 from apps.partners.scopes import ScopeSet
@@ -246,14 +250,15 @@ def test_a_confirmed_self_report_answers_with_its_own_type(
     app: PartnerApplication, players: list[Player]
 ) -> None:
     event = _granted_event(app)
-    record_match(
+    report = record_match(
         format=MatchFormat.SINGLES,
         team_a=players[:1],
         team_b=players[1:2],
         games=((11, 7),),
         played_on=PLAYED_ON,
         submitted_by_user=players[0].account,
-    )
+    ).match
+    confirmed_by_duplicate(report, app)
     body = _payload(players, event=event.public_code)
     del body["match_type"]
 

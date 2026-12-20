@@ -288,9 +288,9 @@ def _repeated_external_id(scene: Scene) -> dict[str, Any]:
 
 
 def _own_exact_duplicate(scene: Scene) -> dict[str, Any]:
-    first = scene.post(scene.payload())
-    assert first.status_code == 201
-    return scene.payload()
+    item = scene.payload()
+    assert scene.post(item).status_code == 201
+    return item
 
 
 def _other_submitters_duplicate(scene: Scene) -> dict[str, Any]:
@@ -386,7 +386,7 @@ def test_resubmitting_a_batch_creates_nothing_and_lists_every_match(
     assert (Match.objects.count(), SubmissionBatch.objects.count()) == counts
 
 
-def test_a_batch_never_confirms_a_pending_self_report(scene: Scene) -> None:
+def test_a_batch_records_its_match_beside_a_pending_self_report(scene: Scene) -> None:
     players = scene.players
     pending = record_match(
         format=MatchFormat.SINGLES,
@@ -399,15 +399,11 @@ def test_a_batch_never_confirms_a_pending_self_report(scene: Scene) -> None:
 
     response = _bulk(scene, [scene.payload()])
 
-    (failure,) = response.json()["failed"]
-    assert failure["code"] == "duplicate_match"
-    (error,) = failure["errors"]
-    assert error["code"] == "duplicate_match"
-    assert "existing_code" not in error
+    assert response.json()["failed"] == []
     assert pending.public_code not in response.content.decode()
     pending.refresh_from_db()
     assert pending.status == MatchStatus.PENDING
-    assert not SubmissionBatch.objects.filter(matches__isnull=False).exists()
+    assert Match.objects.counted().get().submission_batch is not None
 
 
 # Authority before resolution, and per-item Organizers
@@ -615,22 +611,22 @@ def test_an_organizer_in_its_trial_records_pending_trial_matches(
     batch_notices.assert_called_once_with(batch.pk)
 
 
-def test_the_same_lineup_twice_in_one_request_is_a_duplicate(scene: Scene) -> None:
+def test_the_same_lineup_twice_in_one_request_is_two_matches(scene: Scene) -> None:
     first = scene.payload(external_id="made-up-lineup-1")
     second = scene.payload(external_id="made-up-lineup-2")
 
     response = _bulk(scene, [first, second])
 
     data = response.json()
-    (recorded,) = data["succeeded"]
-    assert recorded["external_id"] == "made-up-lineup-1"
-    (failure,) = data["failed"]
-    assert failure["external_id"] == "made-up-lineup-2"
-    assert failure["code"] == "duplicate_match"
-    (error,) = failure["errors"]
-    assert error["code"] == "duplicate_match"
-    assert error["existing_code"] == recorded["code"]
-    assert Match.objects.count() == 1
+    assert [item["external_id"] for item in data["succeeded"]] == [
+        "made-up-lineup-1",
+        "made-up-lineup-2",
+    ]
+    assert data["failed"] == []
+    assert Match.objects.counted().count() == 2
+    again = _bulk(scene, [first, second]).json()
+    assert again["succeeded"] == []
+    assert Match.objects.count() == 2
 
 
 def test_a_first_item_that_fails_in_record_match_leaves_no_batch_behind(

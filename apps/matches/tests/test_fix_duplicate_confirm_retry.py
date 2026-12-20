@@ -23,6 +23,7 @@ from apps.events.tests.factories import EventFactory
 from apps.matches.models import Match, MatchFormat, MatchStatus
 from apps.matches.services import DuplicateMatchError, RecordedMatch, record_match
 from apps.matches.tests.conftest import SignalLog
+from apps.matches.tests.factories import confirmed_by_duplicate
 from apps.partners.models import PartnerApplication
 from apps.partners.tests.factories import (
     OrganizerApplicationGrantFactory,
@@ -92,16 +93,16 @@ def test_an_application_retry_returns_the_confirmed_match(
         "event": event,
         "external_id": "made-up-1",
     }
-    first = _record(two_players, **values)
+    # Before #712 the application's duplicate confirmed the report.
+    confirmed_by_duplicate(pending, application)
 
     retry = _record(two_players, **values)
 
-    assert first.match.pk == pending.pk
     assert retry == RecordedMatch(match=retry.match, created=False)
     assert retry.match.pk == pending.pk
     assert Match.objects.get(pk=pending.pk).status == MatchStatus.CONFIRMED
     assert _confirms(pending) == 1
-    assert signals.confirmed == [pending.pk]
+    assert signals.confirmed == []
 
 
 def test_an_account_retry_returns_the_confirmed_match(

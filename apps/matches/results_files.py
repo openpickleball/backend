@@ -78,6 +78,7 @@ logged but row ids and error classes: the file holds names and IDs.
 
 import logging
 import unicodedata
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, timedelta
 from enum import StrEnum
@@ -119,16 +120,18 @@ from apps.matches.permissions import (
     can_manage_events,
     change_window_closed,
 )
+from apps.matches.repeats import FileRow
 from apps.matches.services import (
     BATCH_REFUSED,
     DuplicateMatchError,
     MatchValidationError,
+    match_fingerprint,
     share_lock_event,
 )
 from apps.matches.services import (
     record_match as record_match,  # Patched by tests.
 )
-from apps.matches.workflow import held_condition
+from apps.matches.workflow import held_condition, settle_restated
 from apps.players.models import Player
 
 if TYPE_CHECKING:
@@ -412,6 +415,42 @@ def _name_warnings(row: CsvMatch, display_names: dict[str, str]) -> list[ReportI
     ]
 
 
+_DayKey = tuple[frozenset[frozenset[int]], date]
+
+
+def _day_key(row: CsvMatch, players: dict[str, Player]) -> _DayKey:
+    """The row's two teams, in either order, and its date."""
+    teams = (row.team_a, row.team_b)
+    return (
+        frozenset(
+            frozenset(players[member.code].pk for member in team) for team in teams
+        ),
+        row.played_on,
+    )
+
+
+def _file_rows(
+    rows: Sequence[CsvMatch | CsvRowError], players: dict[str, Player]
+) -> dict[_DayKey, list[FileRow]]:
+    """The file's matches by their teams and date, which say how often it
+    lists two teams on one day (#712). A row that failed to parse, or that
+    names an unknown player, lists nothing: no match comes of it."""
+    listed: dict[_DayKey, list[FileRow]] = {}
+    for row in rows:
+        if not isinstance(row, CsvMatch) or any(
+            member.code not in players for member in (*row.team_a, *row.team_b)
+        ):
+            continue
+        fingerprint = match_fingerprint(
+            [players[member.code].pk for member in row.team_a],
+            [players[member.code].pk for member in row.team_b],
+            row.played_on,
+            row.games,
+        )
+        listed.setdefault(_day_key(row, players), []).append(FileRow(None, fingerprint))
+    return listed
+
+
 def _record_row(
     row: CsvMatch,
     players: dict[str, Player],
@@ -421,10 +460,17 @@ def _record_row(
     uploader: "_User | None",
     event: Event | None,
     received_on: date,
+    file_rows: Mapping[_DayKey, Sequence[FileRow]],
 ) -> RowResult:
     """Record one parsed row, or say why not. Call it under the file lock,
     with no match of this batch at the row's sequence. ``received_on`` is
-    the UTC day the file was uploaded (#594)."""
+    the UTC day the file was uploaded (#594). ``file_rows`` are the file's
+    matches by their teams and date, this row's included (#712).
+
+    A duplicate that answers a hold ends it here, in the transaction that
+    stores the row's result (``settle_restated``): ``record_match`` rolled
+    back its own savepoint, with the locks it took, and the file lock comes
+    before the lineup lock either way."""
     unknown = [
         player for player in (*row.team_a, *row.team_b) if player.code not in players
     ]
@@ -469,8 +515,10 @@ def _record_row(
             sequence=row.sequence,
             submission_batch=batch,
             received_on=received_on,
+            file_rows=file_rows.get(_day_key(row, players), ()),
         )
     except DuplicateMatchError as error:
+        settle_restated(error)
         return RowResult(
             row.row,
             row.sequence,
@@ -645,6 +693,7 @@ def _process_row(
     *,
     batch: SubmissionBatch,
     location: str,
+    file_rows: Mapping[_DayKey, Sequence[FileRow]],
 ) -> RowResult | None:
     """Process one row under the file's lock and store its result.
 
@@ -686,6 +735,7 @@ def _process_row(
                     uploader=batch.submitted_by_user,
                     event=batch.event,
                     received_on=results_file.created_at.astimezone(UTC).date(),
+                    file_rows=file_rows,
                 )
         _store(results_file, result)
     return result
@@ -760,6 +810,7 @@ def process_results_file(results_file_id: int) -> None:
     if parsed.rows and not _expect(results_file_id, batch, len(parsed.rows)):
         return
     players = _players(parsed.rows)
+    file_rows = _file_rows(parsed.rows, players)
     report: list[RowResult] = []
     for row in parsed.rows:
         result = _process_row(
@@ -768,6 +819,7 @@ def process_results_file(results_file_id: int) -> None:
             players,
             batch=batch,
             location=results_file.location,
+            file_rows=file_rows,
         )
         if result is None:
             return

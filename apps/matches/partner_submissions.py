@@ -40,10 +40,9 @@ scheduled once at the end.
 each item parsed, then steps 1 to 3, then ``record_match()``'s own
 checks in its order (``submission_format.check_submission``, built from
 the arguments ``record_submission`` passes, then
-``services.check_duplicates``, the one duplicate lookup ``record_match()``
-also calls), with no lock and no write. An item that repeats the stored
-external ID or fingerprint of an earlier item that passed
-(``UnrecordedMatches``) fails as the bulk request would fail it, but
+``services.check_would_record``, the duplicate lookups ``record_match()``
+makes), with no lock and no write. An item that repeats the external ID
+of an earlier item that passed (``UnrecordedMatches``) fails as the bulk request would fail it, but
 names no code: no match exists yet. Every check runs in one read-only
 transaction that is always rolled back (``_read_only``), so a check that
 tried to write or take a row lock would fail instead. Postgres still
@@ -78,7 +77,7 @@ from apps.matches.services import (
     MatchValidationError,
     RecordedMatch,
     UnrecordedMatches,
-    check_duplicates,
+    check_would_record,
 )
 from apps.matches.submission_format import (
     UNKNOWN_EVENT_MESSAGE,
@@ -96,6 +95,7 @@ from apps.matches.submission_format import (
     record_submission,
     resolve_submission,
 )
+from apps.matches.workflow import settle_restated
 from apps.public_ids.codes import CodeType, normalize
 from config.api_errors import error_body
 
@@ -220,17 +220,25 @@ def submit_partner_submission(
     submission_batch: SubmissionBatch | None = None,
 ) -> SubmittedPartnerMatch:
     """All four steps for one match: ``check_partner_submission``, then
-    ``record_partner_submission``."""
+    ``record_partner_submission``.
+
+    A duplicate that answers a hold ends it before the error goes on
+    (``settle_restated``, #712).
+    """
     resolved = check_partner_submission(
         application, submission, resolver=resolver, prefix=prefix
     )
-    recorded = record_partner_submission(
-        application,
-        submission,
-        resolved,
-        prefix=prefix,
-        submission_batch=submission_batch,
-    )
+    try:
+        recorded = record_partner_submission(
+            application,
+            submission,
+            resolved,
+            prefix=prefix,
+            submission_batch=submission_batch,
+        )
+    except DuplicateMatchError as error:
+        settle_restated(error)
+        raise
     return SubmittedPartnerMatch(resolved=resolved, recorded=recorded)
 
 
@@ -355,6 +363,10 @@ def submit_partner_bulk(
                     )
                 batch = item_batch
             except _ITEM_ERRORS as error:
+                # The item's own transaction rolled back, so the hold it
+                # answers is ended in one of its own (#712).
+                if isinstance(error, DuplicateMatchError):
+                    settle_restated(error)
                 failed.append(_failure(external_id, error))
                 continue
             succeeded.append(
@@ -406,10 +418,10 @@ def _check_item(
     order, with no lock or write. Returns its external ID, or raises one
     of ``_ITEM_ERRORS``.
 
-    An item that repeats the stored external ID, or the fingerprint, of
-    an earlier item that passed fails with the kind the bulk request
-    gives, without ``existing_code``: that match is not recorded, so
-    there is no code to name.
+    An item that repeats the stored external ID of an earlier item that
+    passed fails with the kind the bulk request gives, without
+    ``existing_code``: that match is not recorded, so there is no code to
+    name. One with another ID is another match, whatever its scores (#712).
     """
     prefix = _item_prefix(index)
     submission = _parsed(item, index)
@@ -422,10 +434,9 @@ def _check_item(
         )
     except MatchValidationError as error:
         raise located(error, prefix) from None
-    # ``record_match()``'s own lookups. A bulk request never confirms a
-    # pending match (ADR 0036), so an exact duplicate always fails, with a
-    # code only under ADR 0011.
-    check_duplicates(draft, application, may_confirm=False, unrecorded=unrecorded)
+    # ``record_match()``'s own lookups. A failure names a code only under
+    # ADR 0011.
+    check_would_record(draft, application, unrecorded)
     unrecorded.add(draft)
     return submission.external_id
 

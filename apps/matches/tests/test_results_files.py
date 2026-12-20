@@ -299,9 +299,8 @@ def test_a_pending_match_is_never_confirmed_by_an_upload(
     )
 
     (row,) = results_file.report
-    assert row["result"] == "duplicate"
-    # The organizer neither submitted it nor played in it.
-    assert row["match"] is None
+    assert row["result"] == "recorded"
+    assert row["match"] != pending.public_code
     assert Match.objects.get(pk=pending.pk).status == MatchStatus.PENDING
 
 

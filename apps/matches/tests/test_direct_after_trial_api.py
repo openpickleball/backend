@@ -19,6 +19,7 @@ from apps.matches import workflow
 from apps.matches.models import Match, MatchFormat, MatchStatus, MatchVouch
 from apps.matches.services import record_match
 from apps.matches.tests.factories import (
+    confirmed_by_duplicate,
     direct_application,
     end_direct_trial_for_test,
 )
@@ -239,9 +240,10 @@ def report(players: list[Player]) -> Match:
     ).match
 
 
-def test_the_apps_duplicate_confirms_a_players_report_with_a_200(
+def test_a_report_the_app_confirmed_before_answers_200(
     trusted: PartnerApplication, players: list[Player], report: Match
 ) -> None:
+    confirmed_by_duplicate(report, trusted, rule="direct_duplicate")
     swapped = _payload(
         players,
         team_a=[{"code": players[1].public_code}],
@@ -262,6 +264,20 @@ def test_the_apps_duplicate_confirms_a_players_report_with_a_200(
     assert Match.objects.count() == 1
 
 
+def test_the_apps_match_is_recorded_beside_a_players_report(
+    trusted: PartnerApplication, players: list[Player], report: Match
+) -> None:
+    """#712: an external ID says which match of the app's it is, so the
+    report is never confirmed in its place."""
+    response = _post(trusted, _payload(players))
+
+    assert response.status_code == 201
+    assert response.json()["held"] is False
+    assert _status(report) == MatchStatus.PENDING
+    own = Match.objects.get(submitted_by_application=trusted)
+    assert set(Match.objects.counted()) == {own}
+
+
 def test_in_its_trial_the_duplicate_of_a_report_is_a_409(
     in_trial: PartnerApplication, players: list[Player], report: Match
 ) -> None:
@@ -273,12 +289,13 @@ def test_in_its_trial_the_duplicate_of_a_report_is_a_409(
     assert _status(report) == MatchStatus.PENDING
 
 
-def test_a_bulk_duplicate_of_a_report_fails(
+def test_a_bulk_match_is_recorded_beside_a_report(
     trusted: PartnerApplication, players: list[Player], report: Match
 ) -> None:
     response = _post(trusted, {"matches": [_payload(players)]}, path=BULK)
 
-    assert [item["code"] for item in response.json()["failed"]] == ["duplicate_match"]
+    assert response.json()["failed"] == []
+    assert Match.objects.counted().get().submitted_by_application == trusted
     assert _status(report) == MatchStatus.PENDING
 
 

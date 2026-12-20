@@ -926,6 +926,12 @@ def _plays_in(account_pk: int, match_pk: int, new_player_ids: Collection[int]) -
     ).exists()
 
 
+def plays_in_chain(account_pk: int, match_pk: int) -> bool:
+    """True when the Account has a Player in any match of ``match_pk``'s
+    correction chain. Read from the database."""
+    return _plays_in(account_pk, match_pk, ())
+
+
 def dispute_settled(match_pk: int) -> bool:
     """True when a dispute on any match of ``match_pk``'s correction chain
     was settled (#596).

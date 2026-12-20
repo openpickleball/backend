@@ -248,16 +248,23 @@ from apps.matches.permissions import (
     void_disputable_until,
     vouch_level,
 )
+from apps.matches.repeats import (
+    SENT_SEPARATELY_RULE,
+    Claim,
+    plan_correction,
+    restated_flags,
+)
 from apps.matches.services import (
     REPEAT_RULE,
+    DuplicateMatchError,
     MatchDraft,
     advisory_lock,
     audit_actor,
     check_external_id,
+    claim_lineup_lock_key,
     draft_match,
     duplicate_error,
     earliest_played_on,
-    exact_duplicate,
     hold_direct_authority,
     hold_event,
     hold_organizer_trial,
@@ -1641,9 +1648,6 @@ def edit_match(
         before = _set_status(locked, MatchStatus.VOIDED)
 
         check_external_id(draft, replaces=locked)
-        existing = exact_duplicate(draft)
-        if existing is not None:
-            raise duplicate_error(existing, actor)
         new_status = (
             MatchStatus.PENDING
             if player_path
@@ -1652,8 +1656,20 @@ def edit_match(
             or old_status == MatchStatus.PENDING
             else MatchStatus.CONFIRMED
         )
+        plan = plan_correction(
+            Claim(
+                match=draft.match,
+                keys_a=draft.keys_a,
+                keys_b=draft.keys_b,
+                counts_at_once=new_status == MatchStatus.CONFIRMED,
+            ),
+            other_match=lambda earlier: False,
+        )
+        if plan.refused_by is not None:
+            raise duplicate_error(plan.refused_by, actor)
         corrected, _held = insert_draft(
             draft,
+            plan,
             status=new_status,
             corrects=locked,
             organizer_trial=trial,
@@ -1961,11 +1977,19 @@ def _settle_void_with_match(
         # Same teams, same rating format, even after a division removal (#318).
         keep_rating_format(draft, locked)
         counting = _counting(near_duplicates(draft))
-        existing = exact_duplicate(draft)
-        if existing is not None:
-            raise duplicate_error(existing, actor)
+        plan = plan_correction(
+            Claim(
+                match=draft.match,
+                keys_a=draft.keys_a,
+                keys_b=draft.keys_b,
+                counts_at_once=True,
+            ),
+            other_match=lambda earlier: False,
+        )
+        if plan.refused_by is not None:
+            raise duplicate_error(plan.refused_by, actor)
         made, _held_now = insert_draft(
-            draft, status=MatchStatus.CONFIRMED, corrects=locked
+            draft, plan, status=MatchStatus.CONFIRMED, corrects=locked
         )
         _close_void_disputes(rows, outcome)
         _record_void_dispute(
@@ -1996,13 +2020,16 @@ def _resolve_flag_rows(
     reason: str,
     actor: Actor,
     rule: str | None = None,
+    match: Match | None = None,
 ) -> None:
     """Resolve locked open flags as ``outcome``, one Audit Event each.
 
     Sets ``resolution`` and ``resolved_at`` (one time for all of them) and
     writes one ``match.flag_resolve`` Audit Event per flag, with
     ``reason``. ``rule``, when given, names why in the event's ``after``
-    (``vouched`` for ``vouch_for_match``). The caller holds the locks and
+    (``vouched`` for ``vouch_for_match``, ``sent_separately`` for
+    ``settle_restated``, which also names its sender's own ``match``). The
+    caller holds the locks and
     sends the count change signals.
     """
     now = timezone.now()
@@ -2014,6 +2041,8 @@ def _resolve_flag_rows(
         after = snapshot(flag, ["resolution", "resolved_at"])
         if rule is not None:
             after["rule"] = rule
+        if match is not None:
+            after["match"] = match.public_code
         record_event(
             action=AuditAction.MATCH_FLAG_RESOLVE,
             target=flag,
@@ -2022,6 +2051,52 @@ def _resolve_flag_rows(
             reason=reason,
             **audit_actor(actor),
         )
+
+
+def settle_restated(error: DuplicateMatchError) -> None:
+    """End the holds a refused submission answers (#712, ADR 0148).
+
+    Two trusted senders sent the same set of matches, and one is held
+    because OPEN could not tell whether the two senders meant one match.
+    The refused submission says so: its sender sent the other one too
+    (``repeats.restated_flags``, the rule and its limits). Each flag it
+    settles is resolved as approved, with ``after.rule`` ``sent_separately``
+    and ``after.match`` the sender's own match, and each match that counts
+    again sends ``release``. The refused submission stays refused.
+
+    Every path that submits a match calls it with the
+    ``DuplicateMatchError`` it caught, after its own transaction rolled
+    back, since a refusal writes nothing. It takes the lineup lock and reads
+    everything again under it. An error with nothing to settle does
+    nothing.
+    """
+    claim = error.restated
+    if claim is None:
+        return
+    match = claim.match
+    actor = match.submitted_by_application or match.submitted_by_user
+    assert actor is not None
+    with transaction.atomic():
+        advisory_lock(claim_lineup_lock_key(claim))
+        settled = restated_flags(claim)
+        counting = _counting(
+            Match.objects.filter(
+                Q(flags__in=[flag.pk for flag, _ in settled])
+                | Q(duplicate_flags__in=[flag.pk for flag, _ in settled])
+            )
+            .distinct()
+            .order_by("pk")
+        )
+        for flag, mine in settled:
+            _resolve_flag_rows(
+                [MatchFlag.objects.select_for_update().get(pk=flag.pk)],
+                outcome=FlagResolution.APPROVED,
+                reason="",
+                actor=actor,
+                rule=SENT_SEPARATELY_RULE,
+                match=mine,
+            )
+        _send_count_changes(counting)
 
 
 def _open_holds_of(match: Match) -> QuerySet[MatchFlag]:

@@ -136,6 +136,8 @@ _ONE_VOUCHER = "A vouch has exactly one voucher: an account or an application."
 _EXTERNAL_ID_NEEDS_APPLICATION = (
     "Only a match submitted by a partner application can have an external ID."
 )
+_MATCH_NUMBER_NEEDS_ORGANIZER = "Only an organizer's match has a match number."
+_MATCH_NUMBER_RANGE = f"A match number is from 1 to {MAX_MATCH_NUMBER}."
 _EXTERNAL_ID_TAKEN = "This application already submitted a match with this external ID."
 _PLAYED_AT_NEEDS_OFFSET = (
     "Give the UTC offset where the match was played with the time played."
@@ -1114,6 +1116,16 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
     def delete(self, *args: Any, **kwargs: Any) -> NoReturn:
         raise MatchImmutable
 
+    @property
+    def is_player_report(self) -> bool:
+        """``player_report_q`` for one match, from its own fields."""
+        return (
+            self.event_id is None
+            and self.club_id is None
+            and self.match_type == MatchType.SELF_REPORTED
+            and self.submitted_by_user_id is not None
+        )
+
     def is_counted(self) -> bool:
         """True when this match counts, read from the database.
 
@@ -1153,6 +1165,11 @@ class Match(_LinkMessagesModel, _CleanedTextModel):
             errors["submitted_by_application"] = _ONE_SUBMITTER
         if self.external_id and not has_application:
             errors["external_id"] = _EXTERNAL_ID_NEEDS_APPLICATION
+        if self.match_number is not None:
+            if self.event_id is None or not has_user:
+                errors["match_number"] = _MATCH_NUMBER_NEEDS_ORGANIZER
+            elif not 1 <= self.match_number <= MAX_MATCH_NUMBER:
+                errors["match_number"] = _MATCH_NUMBER_RANGE
         allowed = (
             RATING_FORMATS_BY_FORMAT.get(self.format)
             if isinstance(self.format, str)
