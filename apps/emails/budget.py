@@ -23,8 +23,8 @@ the budget. Log lines hold counts and error classes only.
 
 A cache error never stops an email: ``count_send`` logs it by class and
 returns None. ``reserve_digest_send`` raises ``BudgetUnavailable`` on a
-cache error, so a digest waits rather than goes out uncounted; the
-digest task logs that apart from a budget deferral.
+cache error, so a digest or a rating change email waits rather than goes
+out uncounted; neither task logs that as a budget deferral.
 """
 
 import logging
@@ -77,7 +77,7 @@ def _incr(day: date) -> int:
 
 class BudgetUnavailable(Exception):
     """The send budget could not be read or changed (a cache error). The
-    digest waits; this is not a budget deferral."""
+    digest or rating change email waits; this is not a budget deferral."""
 
 
 def count_send() -> int | None:
@@ -97,9 +97,10 @@ def count_send() -> int | None:
 
 
 def reserve_digest_send() -> date | None:
-    """Reserve one send for a digest and return the UTC day it counts on,
-    to give back with ``release_digest_send``. None when the day's digest
-    share is used; the digest then waits for the next day.
+    """Reserve one send for a digest or a rating change email and return
+    the UTC day it counts on, to give back with ``release_digest_send``.
+    None when the day's digest share is used; the email then waits for the
+    next day.
 
     The share is ``EMAIL_DAILY_BUDGET`` less ``EMAIL_DIGEST_RESERVE``. A
     refused reservation is given back at once, so the count holds only
@@ -164,7 +165,9 @@ def note_deferred(
         if not cache.add(_flag_key(flag, day), 1, COUNTER_TTL_SECONDS):
             return
     except _CACHE_ERRORS as exc:
-        logger.warning("Could not note deferred digests (%s).", type(exc).__name__)
+        logger.warning(
+            "Could not note deferred %s (%s).", label.lower(), type(exc).__name__
+        )
         return
     logger.warning(
         "%s deferred: %s accounts waiting, %s of %s daily sends used.",

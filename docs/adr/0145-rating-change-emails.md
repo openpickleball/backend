@@ -33,7 +33,8 @@ The sender takes the Account (`FOR KEY SHARE`), then the notice row, and no Play
 
 - A player hears about a change up to a day later. The app shows it at once.
 - A rating that moved only because of other players' matches, or only in reliability, sends no email. The player sees it in the app.
-- The numbers in the email can include such a move, when it happened between the first and the last change.
+- The numbers in the email can include such a move when it happened while the notice waited, a recalculation under a new engine included.
+- One replay that drops one of a player's matches and counts another, as after a corrected score, leaves the number of matches the same, so it sends no rating email. The player sees the new rating in the app.
 - On a day when the digests use the whole share, no rating email goes out. A long wait shows in the log once a day.
 - A player whose notice a rating change holds when the sender reaches it gets the email from the next run, a day later, with that change in it.
 
