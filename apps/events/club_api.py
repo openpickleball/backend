@@ -8,8 +8,10 @@
 The router is here because ``apps.events`` imports ``apps.clubs``, never
 the other way round.
 
-An Event shows only while its Organizer is verified and holds this Club's
-Club Organizer Grant, both read on each request. The answer never says
+An Event shows only while its Organizer is verified, holds this Club's
+Club Organizer Grant, and has a member in either role, all read on each
+request. Account deletion can leave a verified Organizer with no member,
+and then nobody can rename or delete its Events. The answer never says
 that an Event was left out, and never names an Organizer, by name or by
 OPEN Code.
 """
@@ -20,7 +22,7 @@ from ninja import Router
 from ninja.pagination import paginate
 
 from apps.clubs.club_api import ClubCode
-from apps.clubs.models import Club, ClubOrganizerGrant
+from apps.clubs.models import Club, ClubOrganizerGrant, OrganizerMember
 from apps.events.api import EventPagination
 from apps.events.models import Event
 from apps.events.schemas import ClubEventOut, club_event_out
@@ -54,10 +56,14 @@ def list_club_events(request: HttpRequest, code: ClubCode) -> QuerySet[Event]:
     An unknown code gets 404.
     """
     club = get_by_public_code(Club.objects.only("pk"), code)
-    # Exists, not a join: an Organizer holds grants from several Clubs.
+    # Exists, not joins: an Organizer has several grants and members.
     granted = ClubOrganizerGrant.objects.filter(
         club_id=OuterRef("club_id"), organizer_id=OuterRef("organizer_id")
     )
+    has_member = OrganizerMember.objects.filter(organizer_id=OuterRef("organizer_id"))
     return Event.objects.filter(
-        Exists(granted), club_id=club.pk, organizer__verified_at__isnull=False
+        Exists(granted),
+        Exists(has_member),
+        club_id=club.pk,
+        organizer__verified_at__isnull=False,
     ).order_by("-start_date", "-pk")
