@@ -6,10 +6,10 @@
 # Builds throwaway repositories in a temporary directory and scans each one:
 # a key in a commit, a key added only while resolving a merge conflict, keys
 # that try to hide behind an inline allow comment or a repository config, a
-# merge of three branches, and histories gitleaks cannot fully scan. Prints
-# one line per case and exits nonzero if any case did not behave as
-# expected. The Secrets workflow runs it before the real scan, so a gitleaks
-# upgrade that changes its error output fails here first.
+# merge of three branches, a shallow clone, and histories gitleaks cannot
+# fully scan. Prints one line per case and exits nonzero if any case did not
+# behave as expected. The Secrets workflow runs it before the real scan, so a
+# gitleaks upgrade that changes its error output fails here first.
 set -euo pipefail
 
 if [ "$#" -ne 1 ] || [ -z "$1" ]; then
@@ -33,6 +33,12 @@ key="$(printf '%s%s' 'q7Lp2Vn9Rt4Wm8' 'Kc3Hd6Jf1Bz5Gx')"
 key_line() {
   printf 'api_token = "%s"%s\n' "$key" "${1:-}"
 }
+
+# git sets GIT_DIR and similar variables for hooks and for rebase -x in a
+# linked worktree. Clear them, so every git command here uses a throwaway
+# repository and never the caller's.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 
 # Git settings for the throwaway repositories only, whatever the caller's
 # own git configuration says.
@@ -159,6 +165,16 @@ expect "missing object" "$repo" 3 "gitleaks reported an error, so the history wa
 repo="$(new_repo empty)"
 echo "nothing secret here" | commit_file "$repo" notes.txt "Add notes"
 expect "no commits" "$repo" 3 "gitleaks scanned no commits, so the history was not fully scanned." HEAD..HEAD || true
+
+# j. A shallow clone is refused, since it holds only part of the history.
+# The clone uses a file:// URL, because a plain local path ignores --depth.
+repo="$(new_repo full)"
+echo "first" | commit_file "$repo" notes.txt "Add notes"
+key_line | commit_file "$repo" settings.txt "Add settings"
+git -C "$repo" rm -q settings.txt
+git -C "$repo" commit -q -m "Remove settings"
+git clone -q --depth 1 "file://$repo" "$work/shallow"
+expect "shallow clone" "$work/shallow" 3 "This is a shallow clone, so the history was not fully scanned." || true
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures case(s) did not behave as expected." >&2

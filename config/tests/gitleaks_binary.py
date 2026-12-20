@@ -1,11 +1,14 @@
 """Find the gitleaks binary the secret scan tests run (#709).
 
-The tests run gitleaks from the GITLEAKS variable or PATH. CI runs the
-same self-test in the gitleaks job with the workflow's pinned binary.
+The tests run gitleaks from the GITLEAKS variable or PATH, and only when
+it is the version the Secrets workflow pins: another version can fail
+the self-test for reasons unrelated to the scan. CI runs the same
+self-test in the gitleaks job with the pinned binary.
 """
 
 import os
 import shutil
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -33,5 +36,22 @@ def pinned_gitleaks(candidate: str | None) -> tuple[str | None, str]:
         return None, (
             "no gitleaks binary (set GITLEAKS or put it on PATH); "
             "the gitleaks job runs this check in CI"
+        )
+    try:
+        result = subprocess.run(
+            [candidate, "version"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return None, f"gitleaks at {candidate} could not run ({error})"
+    found = result.stdout.strip()
+    pinned = pinned_gitleaks_version()
+    if found != pinned:
+        return None, (
+            f"gitleaks at {candidate} is version {found or 'unknown'}, "
+            f"not {pinned}, the version the Secrets workflow pins"
         )
     return candidate, ""

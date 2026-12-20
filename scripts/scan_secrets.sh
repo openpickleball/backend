@@ -25,7 +25,8 @@
 #   a resolved conflict, which git log leaves out otherwise. A finding in a
 #   file that had a conflict prints its path with a b/ prefix.
 # - --remerge-diff shows nothing for a merge of three or more commits, so the
-#   script refuses one.
+#   script refuses one. A shallow clone holds only part of the history, so
+#   the script refuses that too.
 # - gitleaks exits 0 when its own git log fails, so the script also fails on
 #   an error in the log and when no commit was scanned. The log has colour
 #   codes, which sed removes first.
@@ -43,6 +44,20 @@ if [ ! -f "$gitleaks" ] || [ ! -x "$gitleaks" ]; then
 fi
 
 unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
+# Scan the repository in the current directory, never one a GIT_DIR or
+# similar variable from the caller points at.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
+if ! shallow="$(git rev-parse --is-shallow-repository)"; then
+  echo "git could not read the repository, so the history was not fully scanned." >&2
+  exit 3
+fi
+if [ "$shallow" = "true" ]; then
+  echo "This is a shallow clone, so the history was not fully scanned." >&2
+  echo "Fetch the whole history (fetch-depth: 0, or git fetch --unshallow) and run the scan again." >&2
+  exit 3
+fi
 
 if ! octopus="$(git rev-list --min-parents=3 "$revision")"; then
   echo "git could not list the merge commits, so the history was not fully scanned." >&2
