@@ -25,6 +25,7 @@ import http.client
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -86,24 +87,41 @@ class _TextParser(HTMLParser):
 
 
 def _default(tree: ast.Module, name: str) -> int:
-    """The default in the one line ``NAME = _version("NAME", <number>)``."""
-    values = [
-        node.value
+    """The default in the one line ``NAME = _version("NAME", <number>)``.
+
+    It must be the only place the file binds the name: any other
+    assignment (annotated, augmented, unpacked, a walrus, a loop) could
+    change the value settings end up with.
+    """
+    bindings = [
+        node
         for node in ast.walk(tree)
-        if isinstance(node, ast.Assign)
-        and any(
-            isinstance(target, ast.Name) and target.id == name
-            for target in node.targets
-        )
+        if isinstance(node, ast.Name)
+        and node.id == name
+        and isinstance(node.ctx, ast.Store | ast.Del)
     ]
-    match values:
-        case [
-            ast.Call(
-                func=ast.Name(id="_version"),
-                args=[ast.Constant(value=str(setting)), ast.Constant(value=default)],
-                keywords=[],
-            )
-        ] if setting == name and type(default) is int:
+    assignments = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and node.targets[0] in bindings
+    ]
+    match bindings, assignments:
+        case (
+            [_],
+            [
+                ast.Assign(
+                    targets=[ast.Name()],
+                    value=ast.Call(
+                        func=ast.Name(id="_version"),
+                        args=[
+                            ast.Constant(value=str(setting)),
+                            ast.Constant(value=default),
+                        ],
+                        keywords=[],
+                    ),
+                )
+            ],
+        ) if setting == name and type(default) is int:
             return default
     raise UnreadableError(
         f'config/settings.py does not set {name} once, as _version("{name}", <number>)'
@@ -154,9 +172,13 @@ def _read(url: str) -> bytes:
                 return body
         except (OSError, http.client.HTTPException) as error:
             if attempt == TRIES:
-                raise UnreadableError(
-                    f"no answer after {TRIES} tries: {error}"
-                ) from None
+                if isinstance(error, urllib.error.HTTPError):
+                    message = (
+                        f"the site answered HTTP {error.code} on each of {TRIES} tries"
+                    )
+                else:
+                    message = f"no answer after {TRIES} tries: {error}"
+                raise UnreadableError(message) from None
             time.sleep(WAIT_SECONDS)
     raise AssertionError("unreachable")
 
@@ -189,7 +211,7 @@ def main() -> int:
     """Compare both agreements, report each, and return the exit code."""
     try:
         defaults = default_versions(SETTINGS_FILE.read_text(encoding="utf-8"))
-    except (OSError, UnreadableError) as error:
+    except (OSError, UnicodeDecodeError, UnreadableError) as error:
         print(f"Could not read the default versions: {error}", file=sys.stderr)
         return 2
 
