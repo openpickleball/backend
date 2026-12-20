@@ -42,9 +42,12 @@ disputed match, or keeps one from being made, whoever sent either match:
 only a vouch, the end of the dispute, or the hold period does. A score that
 a dispute took away comes back no easier: whoever sends it again, no word
 clears it against another match of that day. The two are held, or the equal
-one is refused. Both are one check, ``_Day.word_applies``, and every rule
-that clears or skips a flag goes through it. A report that yields to a
-trusted match is no exception: the two are flagged.
+one is refused. What a dispute took away is read from each match's whole
+correction chain (``disputed_away``): the disputed version may have had
+another date or player, or kept its scores at first. Both are one check,
+``_Day.word_applies``, and every rule that clears or skips a flag goes
+through it. A report that yields to a trusted match is no exception: the
+two are flagged.
 """
 
 from collections import Counter
@@ -54,7 +57,7 @@ from datetime import date
 from enum import StrEnum
 from functools import cached_property
 
-from django.db.models import F, Q, QuerySet
+from django.db.models import Q, QuerySet, prefetch_related_objects
 
 from apps.audit.models import AuditAction, AuditEvent
 from apps.matches.models import (
@@ -238,41 +241,168 @@ def _of_lineup(
     return found
 
 
-def disputed_away(
-    team_a: Sequence[int], team_b: Sequence[int], played_on: date
-) -> list[Match]:
-    """The voided matches of one lineup and date whose score a dispute took
-    away, oldest first.
+@dataclass(frozen=True)
+class DisputedScore:
+    """A score that a dispute took away from a match, as it would read in
+    the day's lineup."""
 
-    Each was disputed when it was voided: the dispute was settled as voided
-    or expired, a correction replaced the match, or its own side voided it.
-    Read from the audit log, as ``dispute_settled`` does, since a voided
-    match's status no longer says so. One whose correction has the same
-    scores is left out: its score stood.
-    """
-    voided = _of_lineup(
-        Match.objects.filter(status=MatchStatus.VOIDED), team_a, team_b, played_on
-    )
-    if not voided:
+    # The disputed version, and every version of that match.
+    version: Match
+    chain: frozenset[int]
+    fingerprint: str
+
+
+def _whole_chains(matches: Sequence[Match]) -> list[list[Match]]:
+    """The whole correction chain of each of ``matches``, oldest first,
+    whatever teams and date its versions have. A chain of one is left out
+    unless its match is voided: no dispute can have ended against it."""
+    if not any(
+        match.corrects_id is not None or match.status == MatchStatus.VOIDED
+        for match in matches
+    ):
         return []
-    disputed = {
+    found = {match.pk: match for match in matches}
+    frontier = set(found)
+    while frontier:
+        older = {found[pk].corrects_id for pk in frontier} - {None}
+        linked = Match.objects.filter(Q(pk__in=older) | Q(corrects__in=frontier))
+        new = {match.pk: match for match in linked if match.pk not in found}
+        found |= new
+        frontier = set(new)
+    newer = {match.corrects_id: match for match in found.values()}
+    chains: list[list[Match]] = []
+    for match in found.values():
+        if match.corrects_id is None:
+            chain = [match]
+            while (after := newer.get(chain[-1].pk)) is not None:
+                chain.append(after)
+            if len(chain) > 1 or match.status == MatchStatus.VOIDED:
+                chains.append(chain)
+    return chains
+
+
+def _ended_disputes(pks: Iterable[int]) -> set[int]:
+    """Those of the matches with these row ids that had a dispute which
+    ended, and not by being withdrawn.
+
+    Read from the audit log, as ``dispute_settled`` does, since a match's
+    status says nothing once its dispute ends: the status left disputed by a
+    settlement, a correction, a void, or the expiry, or a dispute of the
+    match's void ended.
+    """
+    return {
         int(pk)
         for pk in AuditEvent.objects.filter(
             target_content_type__app_label=Match._meta.app_label,
             target_content_type__model=Match._meta.model_name,
-            target_object_id__in=[str(match.pk) for match in voided],
-            before__status=MatchStatus.DISPUTED.value,
-            after__status=MatchStatus.VOIDED.value,
-        ).values_list("target_object_id", flat=True)
+            target_object_id__in=[str(pk) for pk in pks],
+        )
+        .filter(
+            Q(before__status=MatchStatus.DISPUTED.value)
+            & ~Q(after__status=MatchStatus.DISPUTED.value)
+            & ~Q(action=AuditAction.MATCH_DISPUTE_WITHDRAW)
+            | Q(
+                action__in=(
+                    AuditAction.MATCH_VOID_DISPUTE_OUTCOME,
+                    AuditAction.MATCH_VOID_DISPUTE_EXPIRE,
+                )
+            )
+        )
+        .values_list("target_object_id", flat=True)
     }
+
+
+def _in_lineup(
+    match: Match, team_a: Sequence[int], team_b: Sequence[int], played_on: date
+) -> set[str]:
+    """The fingerprints that ``match``'s scores would have for these teams
+    and this date.
+
+    Each of its teams is the one it shares more players with, so swapped
+    teams and a corrected player read right. Both ways when that does not
+    tell.
+    """
+    from apps.matches.services import match_fingerprint
+
+    teams: dict[str, set[int]] = {Team.A: set(), Team.B: set()}
+    for participant in match.participants.all():
+        teams[participant.team].add(participant.player_id)
+    first, second = set(team_a), set(team_b)
+    same = len(teams[Team.A] & first) + len(teams[Team.B] & second)
+    swapped = len(teams[Team.A] & second) + len(teams[Team.B] & first)
+    games = [
+        (game.team_a_score, game.team_b_score)
+        for game in sorted(match.games.all(), key=lambda game: game.game_number)
+    ]
+    readings = []
+    if same >= swapped:
+        readings.append(games)
+    if swapped >= same:
+        readings.append([(b, a) for a, b in games])
+    return {
+        match_fingerprint(tuple(team_a), tuple(team_b), played_on, reading)
+        for reading in readings
+    }
+
+
+def disputed_away(
+    matches: Sequence[Match],
+    team_a: Sequence[int],
+    team_b: Sequence[int],
+    played_on: date,
+) -> list[DisputedScore]:
+    """The scores that a dispute took away from ``matches``, the live and
+    the voided ones of one lineup and date.
+
+    Each match is read as its whole correction chain, since the disputed
+    version may have had another date or player. A version's score was taken
+    away when that version was disputed, its dispute was not withdrawn, and
+    the score does not stand now: the chain's last version is voided, has
+    other scores, or left this lineup and date. A day with no voided match
+    and no correction costs no query.
+    """
+    chains = _whole_chains(matches)
+    if not chains:
+        return []
+    disputed = _ended_disputes(match.pk for chain in chains for match in chain)
     if not disputed:
         return []
-    stood = set(
-        Match.objects.filter(
-            corrects__in=disputed, fingerprint=F("corrects__fingerprint")
-        ).values_list("corrects_id", flat=True)
+    here = {match.pk for match in matches}
+    chains = [chain for chain in chains if any(m.pk in disputed for m in chain)]
+    prefetch_related_objects(
+        [match for chain in chains for match in chain], "participants", "games"
     )
-    return [match for match in voided if match.pk in disputed and match.pk not in stood]
+    return [
+        DisputedScore(version, frozenset(m.pk for m in chain), fingerprint)
+        for chain in chains
+        for version in chain
+        if version.pk in disputed
+        for fingerprint in _in_lineup(version, team_a, team_b, played_on)
+        if not (
+            chain[-1].status != MatchStatus.VOIDED
+            and chain[-1].pk in here
+            and fingerprint in _in_lineup(chain[-1], team_a, team_b, played_on)
+        )
+    ]
+
+
+def _voided_before(pk: int, other: Match) -> bool:
+    """True when match ``pk`` was already voided when ``other`` was recorded,
+    and for a voided match with no Audit Event that says when."""
+    if not Match.objects.filter(pk=pk, status=MatchStatus.VOIDED).exists():
+        return False
+    voided_at = (
+        AuditEvent.objects.filter(
+            target_content_type__app_label=Match._meta.app_label,
+            target_content_type__model=Match._meta.model_name,
+            target_object_id=str(pk),
+            after__status=MatchStatus.VOIDED.value,
+        )
+        .order_by("pk")
+        .values_list("created_at", flat=True)
+        .first()
+    )
+    return voided_at is None or voided_at <= other.created_at
 
 
 def exact_matches(fingerprint: str) -> list[Match]:
@@ -302,11 +432,18 @@ class _Day:
     claim: Claim
     live: list[Match] = field(init=False)
     _all: list[Match] = field(init=False)
+    _voided: list[Match] = field(init=False)
 
     def __post_init__(self) -> None:
-        self._all = live_matches(
-            self.claim.keys_a, self.claim.keys_b, self.claim.match.played_on
-        )
+        self._all, self._voided = [], []
+        for match in _of_lineup(
+            Match.objects.all(),
+            self.claim.keys_a,
+            self.claim.keys_b,
+            self.claim.match.played_on,
+        ):
+            voided = match.status == MatchStatus.VOIDED
+            (self._voided if voided else self._all).append(match)
         self.live = [match for match in self._all if not self._replaced(match)]
 
     def _replaced(self, match: Match) -> bool:
@@ -381,55 +518,61 @@ class _Day:
         return self.claim.replaces or self.claim.match
 
     @cached_property
-    def _disputed_away(self) -> list[Match]:
-        replaces = self.claim.replaces
+    def _disputed_away(self) -> list[DisputedScore]:
         return [
-            match
-            for match in disputed_away(
-                self.claim.keys_a, self.claim.keys_b, self.claim.match.played_on
+            taken
+            for taken in disputed_away(
+                [*self._all, *self._voided],
+                self.claim.keys_a,
+                self.claim.keys_b,
+                self.claim.match.played_on,
             )
-            # Restoring the match is how its void is undone.
-            if replaces is None
-            or match.pk != replaces.pk
-            or match.fingerprint != self.claim.match.fingerprint
+            if not self._undoes_void(taken)
         ]
 
-    def _versions(self, match: Match) -> list[int]:
-        """The row ids of ``match`` and the matches it corrects, newest
-        first: for the claim, those of the one it replaces."""
-        if match.pk is not None:
-            return same_day_chain(match.pk)
+    def _undoes_void(self, taken: DisputedScore) -> bool:
+        """True when the claim restores the voided match ``taken`` is of, with
+        the scores it was voided with: that is how its void is undone."""
         replaces = self.claim.replaces
-        return [] if replaces is None else same_day_chain(replaces.pk)
+        return (
+            replaces is not None
+            and replaces.status == MatchStatus.VOIDED
+            and replaces.pk in taken.chain
+            and replaces.fingerprint == self.claim.match.fingerprint
+        )
 
     def _had_scores_before(self, match: Match, taken: Match) -> bool:
         """True when ``match`` was recorded with its scores before ``taken``
-        was: it is a match of its own, not that score sent again."""
-        scores = dict(
-            Match.objects.filter(pk__in=self._versions(match)).values_list(
-                "pk", "fingerprint"
-            )
-        )
-        since = match.pk
-        for pk in self._versions(match):
+        was, and stood then: it is a match of its own, not that score sent
+        again. A restored match that was voided already did not stand."""
+        replaces = self.claim.replaces
+        if match.pk is not None:
+            pks = same_day_chain(match.pk)
+        else:
+            pks = [] if replaces is None else same_day_chain(replaces.pk)
+        scores = dict(Match.objects.filter(pk__in=pks).values_list("pk", "fingerprint"))
+        for pk in pks:
             if scores[pk] != match.fingerprint:
-                break
-            since = pk
-        return since is not None and since < taken.pk
+                return False
+            if pk < taken.pk:
+                return not _voided_before(pk, taken)
+        return False
 
     def _brings_back(self, one: Match, beside: Match) -> bool:
         """True when ``one`` has a score that a dispute took away, whoever
         sent either. A dispute of a player's report says so of a trusted
         match only when ``beside`` is what corrected the report: else one
         player who disputes a report could hold an Organizer's results."""
+        replaces = self.claim.replaces
+        other = beside.pk if beside.pk or replaces is None else replaces.pk
         return any(
             taken.fingerprint == one.fingerprint
             and (
                 one.is_player_report
-                or not taken.is_player_report
-                or taken.pk in self._versions(beside)
+                or not taken.version.is_player_report
+                or other in taken.chain
             )
-            and not self._had_scores_before(one, taken)
+            and not self._had_scores_before(one, taken.version)
             for taken in self._disputed_away
         )
 
