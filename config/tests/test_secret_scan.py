@@ -5,15 +5,15 @@ The binary is downloaded at a pinned version and checked against a
 sha256 written in the workflow, since Dependabot cannot update it.
 """
 
-import os
 import re
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+
+from config.tests.gitleaks_binary import candidate_gitleaks, pinned_gitleaks
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 WORKFLOW = BASE_DIR / ".github/workflows/secrets.yml"
@@ -188,18 +188,12 @@ def test_the_upgrade_comment_says_to_check_the_scan() -> None:
     assert "scripts/scan_secrets.sh" in comment
 
 
-def _gitleaks() -> str | None:
-    return os.environ.get("GITLEAKS") or shutil.which("gitleaks")
-
-
 def test_the_scan_catches_what_it_must_and_fails_when_incomplete() -> None:
     # The same self-test runs in the gitleaks job on every pull request.
-    gitleaks = _gitleaks()
+    # Only the workflow's pinned gitleaks version is used (#709 review).
+    gitleaks, reason = pinned_gitleaks(candidate_gitleaks())
     if gitleaks is None:
-        pytest.skip(
-            "no gitleaks binary (set GITLEAKS or put it on PATH); "
-            "the gitleaks job runs this check in CI"
-        )
+        pytest.skip(reason)
 
     result = subprocess.run(
         ["bash", str(CHECK_SCRIPT), gitleaks],
@@ -221,6 +215,8 @@ def test_the_scan_catches_what_it_must_and_fails_when_incomplete() -> None:
         "octopus merge",
         "revision that does not exist",
         "missing object",
+        "no commits",
+        "shallow clone",
     ):
         assert f"ok: {case}" in output, output
 
