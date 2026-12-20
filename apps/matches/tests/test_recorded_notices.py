@@ -43,6 +43,7 @@ from apps.matches.results_files import (
 )
 from apps.matches.services import record_match
 from apps.matches.tests.conftest import WORKFLOW_GAMES, WORKFLOW_PLAYED_ON
+from apps.matches.tests.digest import run_hold_notices
 from apps.matches.tests.factories import MatchFactory, raw_update
 from apps.matches.tests.results_file_builders import moderator as results_file_moderator
 from apps.matches.tests.results_file_builders import row, upload
@@ -664,7 +665,10 @@ def test_a_disputed_match_is_still_listed(
 
 
 def test_the_soft_time_limit_stops_the_other_notices(
-    players: list[Player], confirmed: Match, monkeypatch: pytest.MonkeyPatch
+    players: list[Player],
+    confirmed: Match,
+    monkeypatch: pytest.MonkeyPatch,
+    django_capture_on_commit_callbacks: Callable[..., Any],
 ) -> None:
     def out_of_time(*args: object, **kwargs: object) -> None:
         raise SoftTimeLimitExceeded
@@ -672,16 +676,17 @@ def test_the_soft_time_limit_stops_the_other_notices(
     # Storing a notice for the digest runs out of time (#37).
     monkeypatch.setattr(notices, "_store", out_of_time)
     dispute_match(confirmed, actor=players[0].account)
-    newer = record_match(
-        format=MatchFormat.DOUBLES,
-        team_a=players[:2],
-        team_b=players[2:],
-        games=((11, 2), (11, 3)),
-        played_on=WORKFLOW_PLAYED_ON,
-        submitted_by_user=players[1].account,
-    ).match
+    with django_capture_on_commit_callbacks() as callbacks:
+        record_match(
+            format=MatchFormat.DOUBLES,
+            team_a=players[:2],
+            team_b=players[2:],
+            games=((11, 2), (11, 3)),
+            played_on=WORKFLOW_PLAYED_ON,
+            submitted_by_user=players[1].account,
+        )
 
     with pytest.raises(SoftTimeLimitExceeded):
         notices.send_dispute_notices(confirmed.pk, Team.A)
     with pytest.raises(SoftTimeLimitExceeded):
-        notices.send_hold_notices(newer.pk)
+        run_hold_notices(callbacks)

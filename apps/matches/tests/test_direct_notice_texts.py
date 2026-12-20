@@ -8,6 +8,7 @@ notice for an Event match is the control: the same search finds "report"
 in it. Made-up data only.
 """
 
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
@@ -22,7 +23,7 @@ from apps.events.tests.factories import EventFactory
 from apps.matches import notices
 from apps.matches.models import Match, MatchFormat, MatchType
 from apps.matches.services import record_match
-from apps.matches.tests.digest import run_digests
+from apps.matches.tests.digest import run_digests, run_hold_notices
 from apps.matches.tests.factories import direct_application, mark_confirmed
 from apps.matches.workflow import dispute_match
 from apps.partners.models import PartnerApplication
@@ -30,6 +31,8 @@ from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
 
 pytestmark = pytest.mark.django_db
+
+Capture = Callable[..., Any]
 
 PLAYED_ON = date(2026, 6, 1)
 GAMES = ((11, 7),)
@@ -101,12 +104,15 @@ def test_a_dispute_notice_names_no_app_and_offers_no_report(
 
 
 def test_a_hold_notice_names_no_app_and_offers_no_report(
-    app: PartnerApplication, players: list[Player]
+    app: PartnerApplication,
+    players: list[Player],
+    django_capture_on_commit_callbacks: Capture,
 ) -> None:
     mark_confirmed(_record(players, submitted_by_user=players[0].account))
-    match = _direct(app, players, games=OTHER_GAMES)
+    with django_capture_on_commit_callbacks() as callbacks:
+        match = _direct(app, players, games=OTHER_GAMES)
 
-    notices.send_hold_notices(match.pk)
+    run_hold_notices(callbacks)
 
     assert str(match.public_code).lower() in _sent()
     for text in (_sent(), _notifications(players[0].account)):
@@ -116,13 +122,16 @@ def test_a_hold_notice_names_no_app_and_offers_no_report(
 
 @pytest.mark.digest_waits
 def test_a_digest_of_both_names_no_app_and_offers_no_report(
-    app: PartnerApplication, players: list[Player]
+    app: PartnerApplication,
+    players: list[Player],
+    django_capture_on_commit_callbacks: Capture,
 ) -> None:
     mark_confirmed(_record(players, submitted_by_user=players[0].account))
-    held = _direct(app, players, games=OTHER_GAMES)
+    with django_capture_on_commit_callbacks() as callbacks:
+        held = _direct(app, players, games=OTHER_GAMES)
     disputed = _direct(app, players, played_on=date(2026, 6, 2))
     dispute_match(disputed, actor=players[0].account)
-    notices.send_hold_notices(held.pk)
+    run_hold_notices(callbacks)
     notices.send_dispute_notices(disputed.pk, "A")
     assert mail.outbox == []
 

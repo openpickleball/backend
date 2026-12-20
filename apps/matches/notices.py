@@ -18,22 +18,24 @@ their own:
 - A dispute: every active Account whose Player is on the other team from
   the disputing player, and, for an Event match, each member of the
   Event's Organizer that ``permissions.settles_dispute`` allows.
-- A hold: for each match the change began a hold on, every active Account that ``permissions.vouch_level`` allows (an Event
-  match's Organizer members, the players of a self-reported, trial, or
-  direct match, nobody for a Club-only match with no Event that no app
-  sent directly). They get one notice for the match, however many holds
+- A hold: for each match the change began a hold on, every active
+  Account that ``permissions.vouch_level`` allows (an Event match's
+  Organizer members, the players of a self-reported, trial, or direct
+  match, nobody for a Club-only match with no Event that no app sent
+  directly). They get one notice for the match, however many holds
   the change began on it. A voided match, or one that none of those flags
   still holds, gets nothing, and neither does a player's
   report that is not confirmed, or is told again by a trusted match: no
   hold is what keeps it from counting (``models.asking_flag_q``, ADR
-  0148). Two reports hold each other at once, so both are told. A
-  recipient is not told again while their own side (the players of their
-  team, or the Organizer) still owes a vouch on an older hold of that
-  match. Older means that it began before every hold this change began on
-  the match (``workflow.hold_started_at``), so holds that began together
-  are never older than each other. They were told when that hold began,
-  and the vouch they owe covers the new flag too. A side that has vouched
-  on every older hold is told, since the new flag needs its new vouch.
+  0148). Two reports hold each other at once, so both are told. The rest
+  is per side (the players of one team, or the Organizer): a side that has
+  vouched on every flag that asks it now is not told, and neither is one
+  that still owes a vouch on an older hold of that match. Older means that
+  the flag began to ask before this change was made (``_asked_at``), not
+  when its hold period began, which can move later. That side was told
+  when the older hold began, and the vouch it owes covers the new flag
+  too. A side that has vouched on every older hold is told, since the new
+  flag needs its new vouch.
 
 Recorded match notices (#208, ADR 0041) tell the players of a match a
 trusted submitter recorded, which counts without their confirmation, so
@@ -130,7 +132,7 @@ failed notice never drops the others.
 """
 
 import logging
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -149,7 +151,6 @@ from apps.accounts.mfa import accounts_with_mfa
 from apps.clubs.models import OrganizerMember, not_held
 from apps.events.models import Event
 from apps.matches.models import (
-    FlagReason,
     Match,
     MatchFlag,
     MatchParticipant,
@@ -201,7 +202,7 @@ def schedule_hold_notices(began: Collection[HoldAsk]) -> None:
     if began:
         # The newest match first: for a new match, its own notice.
         asks = tuple(sorted(began, key=lambda ask: (-ask.match_pk, ask.flag_pk)))
-        transaction.on_commit(partial(send_hold_notices, asks[0].match_pk, asks))
+        transaction.on_commit(partial(send_hold_notices, asks, timezone.now()))
 
 
 def schedule_recorded_notice(match: Match) -> None:
@@ -444,23 +445,19 @@ def send_dispute_notices(match_pk: int, disputer_team: str) -> int:
         notification_services.queue_push(made)
 
 
-def send_hold_notices(match_pk: int, began: Collection[HoldAsk] | None = None) -> int:
-    """Queue the hold notices of one change: for each match in ``began``,
-    one to each recipient whom no older hold of it asks already. Returns how
-    many.
-
-    Without ``began``, the change is the new match ``match_pk``, and its
-    flags ask both their sides.
-    """
+def send_hold_notices(began: Sequence[HoldAsk], at: datetime) -> int:
+    """Queue the hold notices of the change made ``at`` that time: for each
+    match in ``began``, one to each recipient whose side owes a vouch that no
+    older hold of it asks for already. Returns how many."""
     # The broad catch is safe for the same reasons as in
     # send_dispute_notices.
     made: list[int] = []
     try:
-        return _send_hold_notices(match_pk, began, made)
+        return _send_hold_notices(began, at, made)
     except SoftTimeLimitExceeded:
         raise
     except Exception as exc:
-        return _failed(match_pk, exc)
+        return _failed(began[0].match_pk, exc)
     finally:
         notification_services.queue_push(made)
 
@@ -647,35 +644,18 @@ def _organizer_dispute_notice(member: "_User", match: Match) -> _Notice | None:
     return _one(NoticeKind.MATCH_DISPUTED, member, match, None)
 
 
-def _asks_of(new_match_pk: int) -> list[HoldAsk]:
-    """Both sides of each open possible duplicate flag a match wrote."""
-    flags = list(
-        MatchFlag.objects.filter(
-            match_id=new_match_pk,
-            reason=FlagReason.POSSIBLE_DUPLICATE,
-            resolved_at__isnull=True,
-        )
-        .order_by("pk")
-        .values_list("pk", "duplicate_of_id")
-    )
-    return [
-        *(HoldAsk(new_match_pk, pk) for pk, _ in flags),
-        *(HoldAsk(earlier, pk) for pk, earlier in flags if earlier is not None),
-    ]
-
-
 def _send_hold_notices(
-    match_pk: int, began: Collection[HoldAsk] | None, made: list[int]
+    began: Sequence[HoldAsk], change_at: datetime, made: list[int]
 ) -> int:
     targets: dict[int, set[int]] = {}
-    for ask in _asks_of(match_pk) if began is None else began:
+    for ask in began:
         targets.setdefault(ask.match_pk, set()).add(ask.flag_pk)
     count = 0
     for target_pk, flag_pks in targets.items():
         # The broad catch is safe for the same reasons as in _queue_one:
         # one held match's failure never drops the other held matches.
         try:
-            count += _send_hold_target(target_pk, flag_pks, made)
+            count += _send_hold_target(target_pk, flag_pks, change_at, made)
         except SoftTimeLimitExceeded:
             raise
         except Exception as exc:
@@ -683,46 +663,79 @@ def _send_hold_notices(
     return count
 
 
-def _send_hold_target(target_pk: int, flag_pks: set[int], made: list[int]) -> int:
+def _asked_at(flag: MatchFlag) -> datetime:
+    """When ``flag``, which asks its sides to vouch now, last began to
+    (``models.asking_flag_q``).
+
+    That is when it was made. Later for a flag of a player's report: when
+    its last twin was voided, and, beside a trusted match, when the report
+    was confirmed. Each of those ended a time in which the flag asked
+    nobody, so the answer does not change while the flag asks. The hold
+    period can begin later still (``workflow.hold_started_at``): that says
+    when the hold ends, never who was told first.
+    """
+    from apps.matches.workflow import _became, _sides, _voided_twins
+
+    sides = _sides(flag)
+    reports = [side for side in sides if side.is_player_report]
+    began = [
+        _became(twin, MatchStatus.VOIDED)
+        for report in reports
+        for twin in _voided_twins(report)
+    ]
+    if len(reports) == 1:
+        began.append(_became(reports[0], MatchStatus.CONFIRMED))
+    return max([flag.created_at, *(at for at in began if at is not None)])
+
+
+def _send_hold_target(
+    target_pk: int, flag_pks: set[int], change_at: datetime, made: list[int]
+) -> int:
     """The hold notices for one match that the flags ``flag_pks``, and maybe
-    others, ask to vouch. The change that began the hold of ``flag_pks`` is
-    the one this call speaks for."""
+    others, ask to vouch. The change made at ``change_at`` began the asks of
+    ``flag_pks``, and this call speaks for it."""
     from apps.matches.workflow import flags_asking, hold_started_at
 
     match = Match.objects.filter(pk=target_pk).first()
     if match is None or match.status == MatchStatus.VOIDED:
         return 0
-    started = {
-        flag: hold_started_at(flag) or flag.created_at
-        for flag in flags_asking(match).select_related("match", "duplicate_of")
-    }
-    ours = [(at, flag.pk) for flag, at in started.items() if flag.pk in flag_pks]
+    asking = list(flags_asking(match).select_related("match", "duplicate_of"))
+    ours = [flag for flag in asking if flag.pk in flag_pks]
     if not ours:
         return 0
-    # Only a hold that began before all of this change's can make a
-    # recipient owe a vouch already. One that began later has its own
-    # callback, which skips this match because of ours. Two changes may both
-    # commit before either callback runs, so "every other hold" would tell
-    # nobody.
+    # Only a flag that asked before this change can have told a side that
+    # owes a vouch. One that began to ask later has its own callback, which
+    # skips this match because of ours. The changes to one lineup and date
+    # wait for each other, so their times have one order, and ``change_at``
+    # is fixed with the change: of the callbacks that run late, the first
+    # change's always tells.
     older = [
         flag
-        for flag, at in started.items()
-        if flag.pk not in flag_pks and (at, flag.pk) < min(ours)
+        for flag in asking
+        if flag.pk not in flag_pks and _asked_at(flag) < change_at
     ]
     # A report confirmed long after the flag was made may hold a match whose
     # period is already over: never name a day in the past (#712).
     ends_on = max(
-        _ends_on(max(ours)[0], settings.MATCH_DUPLICATE_HOLD_DAYS),
+        _ends_on(
+            max(hold_started_at(flag) or flag.created_at for flag in ours),
+            settings.MATCH_DUPLICATE_HOLD_DAYS,
+        ),
         _ends_on(timezone.now(), 0),
     )
-    return _send_holds_for(match, ends_on, older, made)
+    return _send_holds_for(match, ends_on, asking, older, made)
 
 
 def _send_holds_for(
-    match: Match, ends_on: date, older: list[MatchFlag], made: list[int]
+    match: Match,
+    ends_on: date,
+    asking: list[MatchFlag],
+    older: list[MatchFlag],
+    made: list[int],
 ) -> int:
     """One hold notice to each Account that may vouch for ``match`` and
-    whose side owes no vouch on an ``older`` flag."""
+    whose side owes a vouch on one of the ``asking`` flags, but on none of
+    the ``older`` ones."""
     teams: dict[int, str] = {}
     candidates: list[_User] = []
     for participant in _participants(match):
@@ -739,7 +752,13 @@ def _send_holds_for(
         count += _queue_one(
             match.pk,
             partial(
-                _hold_notice, account, match, teams.get(account.pk), ends_on, older
+                _hold_notice,
+                account,
+                match,
+                teams.get(account.pk),
+                ends_on,
+                asking,
+                older,
             ),
             made,
         )
@@ -751,11 +770,16 @@ def _hold_notice(
     match: Match,
     team: str | None,
     ends_on: date,
+    asking: list[MatchFlag],
     older: list[MatchFlag],
 ) -> _Notice | None:
     if vouch_level(account, match) is None:
         return None
-    if any(not _side_vouched(flag, match, team) for flag in older):
+    if not _side_owes_vouch(asking, match, team):
+        # It vouched before the flag began to ask, as for a trusted match
+        # beside a report that was not confirmed yet.
+        return None
+    if _side_owes_vouch(older, match, team):
         # The recipient's side still owes a vouch on an older open hold of
         # this match, so it was told when that hold began, and the vouch
         # it owes covers this flag too: vouch_for_match covers every open
@@ -765,6 +789,14 @@ def _hold_notice(
         # flag needs its new vouch.
         return None
     return _one(NoticeKind.MATCH_HELD, account, match, team, ends_on)
+
+
+def _side_owes_vouch(
+    flags: Iterable[MatchFlag], match: Match, team: str | None
+) -> bool:
+    """True when the recipient's side has not vouched for ``match`` on every
+    one of ``flags``. The digest asks this again before it sends."""
+    return any(not _side_vouched(flag, match, team) for flag in flags)
 
 
 def _side_vouched(flag: MatchFlag, match: Match, team: str | None) -> bool:

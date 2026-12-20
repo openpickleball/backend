@@ -12,7 +12,7 @@ reading them from ``mail.outbox``. Tests of the digest itself (marked
 ``digest_waits``) see the entries wait for the task.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from functools import wraps
 from typing import Any
 
@@ -38,6 +38,14 @@ def run_digests() -> digest.DigestRun:
     """Run the digest once, with its on_commit callbacks."""
     with TestCase.captureOnCommitCallbacks(execute=True):
         return digest.send_notice_digests()
+
+
+def run_hold_notices(callbacks: Iterable[Callable[[], Any]]) -> None:
+    """Run those of a change's on_commit callbacks that send hold notices,
+    and none of its other notices."""
+    for callback in callbacks:
+        if getattr(callback, "func", None) is notices.send_hold_notices:
+            callback()
 
 
 def _flushing(function: Callable[..., int]) -> Callable[..., int]:

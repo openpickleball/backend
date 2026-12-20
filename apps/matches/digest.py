@@ -88,7 +88,7 @@ from apps.matches.models import (
     NoticeKind,
     VoidDispute,
 )
-from apps.matches.notices import _side_vouched
+from apps.matches.notices import _side_owes_vouch
 from apps.matches.permissions import (
     participant_player,
     settles_dispute,
@@ -542,14 +542,10 @@ def _still_true(entry: NoticeDigestEntry, account: "_User") -> bool:
         case NoticeKind.MATCH_HELD:
             # As the hold notice: the recipient's side still has an open
             # hold on the match to vouch on.
-            holds = list(flags_asking(match))
             return (
                 match.status != MatchStatus.VOIDED
-                and bool(holds)
                 and vouch_level(account, match) is not None
-                and not all(
-                    _side_vouched(flag, match, entry.team or None) for flag in holds
-                )
+                and _side_owes_vouch(flags_asking(match), match, entry.team or None)
             )
         case NoticeKind.MATCH_VOIDED:
             return (
