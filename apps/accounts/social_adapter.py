@@ -16,9 +16,10 @@ from allauth.account.utils import user_email
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from allauth.socialaccount.providers.base.constants import AuthProcess
 from django.conf import settings
-from django.contrib.auth import get_user_model
+from django.contrib.auth import HASH_SESSION_KEY, get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.utils.crypto import constant_time_compare
 
 from apps.accounts.validators import normalize_email_address
 from apps.audit.models import AuditAction
@@ -86,6 +87,29 @@ def clear_extra_data(sender: object, instance: Any, **kwargs: Any) -> None:
     nothing of it (decision 4, ADR 0151).
     """
     instance.extra_data = {}
+
+
+def _session_still_signed_in(request: Any, pk: int) -> bool:
+    """Whether ``request``'s session still signs in the Account ``pk``,
+    read under its lock: the Account is active, the session row exists,
+    and the session's auth hash matches, as ``django.contrib.auth.get_user``
+    checks it (the fallback keys' hashes included)."""
+    account = get_user_model()._default_manager.filter(pk=pk, is_active=True).first()
+    session = getattr(request, "session", None)
+    if account is None or session is None:
+        return False
+    key = session.session_key
+    if not key or not session.exists(key):
+        return False
+    held = session.get(HASH_SESSION_KEY)
+    if not isinstance(held, str) or not held:
+        return False
+    if constant_time_compare(held, account.get_session_auth_hash()):
+        return True
+    return any(
+        constant_time_compare(held, fallback)
+        for fallback in account.get_session_auth_fallback_hash()
+    )
 
 
 def lock_before_update(sender: object, instance: Any, **kwargs: Any) -> None:
@@ -209,8 +233,10 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         held in the session for a pending signup (decision 4).
 
         A connect locks the signed-in Account's row first, as Account
-        deletion does, and refuses an Account no longer active, so no
-        provider account is added to an Account a deletion just cleared.
+        deletion does, and then refuses an Account no longer active, a
+        session no longer stored, or a session whose password hash no
+        longer matches: a deletion or a password reset that committed
+        after the request loaded its user still stops the connect.
         """
         sociallogin.account.extra_data = {}
         # Nor the provider's token: serialize() keeps it, so a pending
@@ -222,8 +248,7 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         if user is None or not user.is_authenticated:
             return
         lock_account(user.pk)
-        manager = get_user_model()._default_manager
-        if not manager.filter(pk=user.pk, is_active=True).exists():
+        if not _session_still_signed_in(request, user.pk):
             raise PermissionDenied
 
     def save_user(
