@@ -549,6 +549,18 @@ Dev logins (password: open-dev-password):
 
 The dev password is published here on purpose and is set only on records this command makes. Never use it anywhere else.
 
+To see the Insights screens in each state, run one level on an empty database (`docker compose down -v`, then `migrate`) in place of `--players` (#727):
+
+```bash
+DJANGO_DEBUG=true uv run python manage.py seed_dev_data --insights full --seed 1
+```
+
+- `empty`: Clubs, verified Organizers, Events, and a few Players, with no matches and no ratings.
+- `sparse`: about 24 Players, each in at most four counted matches, so no rating is established and most charts stay under their minimums.
+- `full`: 160 Players and about 1,700 counted tournament matches over the past year, so every Insights minimum is passed: established singles and doubles ratings for well over 50 players, stored percentiles, at least 30 players in each gender division, region, and age group, and dev logins with close games in both formats.
+
+Sparse and full also add players aged 13 to 17, adults who made their ranking and stats private, one player who deleted their Account, and pending, disputed, voided, and held matches, some with the first dev login. Ratings come from one full replay at the end, not from a worker. `--seed N` makes a run repeat: two runs with one seed on empty databases on the same day make the same players, matches, and ratings, apart from OPEN Codes and emails. It also works without `--insights`. `--players` does not go with `--insights`.
+
 The audit log is append-only, so `flush` cannot empty a seeded database. To start over, run `docker compose down -v`, then `docker compose up -d --wait` and `migrate`.
 
 ## Contributing

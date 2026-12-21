@@ -108,6 +108,7 @@ docker compose up -d --wait               # local Postgres and Valkey, healthy
 uv run python manage.py migrate
 uv run python manage.py runserver
 DJANGO_DEBUG=true uv run python manage.py seed_dev_data --players 20   # made-up dev data; DEBUG only; reset with down -v
+DJANGO_DEBUG=true uv run python manage.py seed_dev_data --insights full --seed 1   # Insights data on an empty database: empty, sparse, or full (#727)
 OPEN_SANDBOX=true DJANGO_DEBUG=true uv run python manage.py sandbox_setup   # partner sandbox data and credentials; sandbox only (docs/partners/sandbox.md)
 OPEN_SANDBOX=true DJANGO_DEBUG=true uv run python manage.py sandbox_check --client-id open-sandbox-client   # advisory sandbox report
 uv run celery -A config worker -Q ratings,email,webhooks,default -l info   # background tasks, every queue
