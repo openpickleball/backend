@@ -10,9 +10,11 @@ drive in the pull request ran it against real containers.
 import ast
 import datetime as dt
 import hashlib
+import io
 import logging
 import os
 import stat
+import subprocess
 import sys
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -583,6 +585,153 @@ def test_the_upload_uses_a_verifying_tls_context() -> None:
         assert connection.timeout == 10
     finally:
         connection.close()
+
+
+# The settings check (--check) ------------------------------------------------
+
+
+class FakePsql:
+    """Stands in for subprocess.Popen running psql: prints a made-up answer."""
+
+    def __init__(self, answer: bytes = b"on\n", code: int = 0) -> None:
+        self.answer = answer
+        self.code = code
+        self.calls: list[tuple[list[str], dict[str, Any]]] = []
+
+    def __call__(self, args: Sequence[str], **kwargs: Any) -> FakeProcess:
+        self.calls.append((list(args), kwargs))
+        return FakeProcess(self.code, io.BytesIO(self.answer))
+
+
+def _check(
+    popen: Any, connector: FakeConnector, root: Path, environ: dict[str, str]
+) -> int:
+    return backup.main(
+        environ=environ,
+        now=NOW,
+        popen=popen,
+        connect=connector,
+        temp_root=root,
+        check=True,
+    )
+
+
+def test_the_check_asks_psql_whether_the_session_is_read_only(
+    tmp_root: Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    caplog.set_level(logging.INFO)
+    cas: list[str] = []
+
+    class Recording(FakePsql):
+        def __call__(self, args: Sequence[str], **kwargs: Any) -> FakeProcess:
+            ca = Path(kwargs["env"]["PGSSLROOTCERT"])
+            assert stat.S_IMODE(ca.stat().st_mode) == 0o600
+            cas.append(ca.read_text())
+            return super().__call__(args, **kwargs)
+
+    popen = Recording()
+    connector = FakeConnector()
+
+    code = _check(popen, connector, tmp_root, ENVIRON)
+
+    assert code == 0
+    ((command, kwargs),) = popen.calls
+    assert command == backup.check_command()
+    assert command[0] == "psql"
+    assert "SHOW default_transaction_read_only" in command
+    assert kwargs["stdout"] is not None
+    env = kwargs["env"]
+    assert env["PGSSLMODE"] == "verify-full"
+    assert env["PGHOST"] == "db.example.org"
+    assert env["PGUSER"] == "open_backup"
+    assert env["PGPASSWORD"] == PASSWORD
+    assert cas == [CA_PEM]
+    assert all(PASSWORD not in part for part in command)
+    # No heartbeat, no upload: a check is not a backup.
+    assert connector.opened == []
+    assert connector.requests == []
+    output = caplog.text + "".join(capsys.readouterr())
+    assert "check ok" in output
+    for secret in SECRETS:
+        assert secret not in output
+    assert "db.example.org" not in output
+
+
+@pytest.mark.parametrize(
+    ("answer", "code"), [(b"off\n", 0), (b"", 0), (b"on\n", 2), (b"", 2)]
+)
+def test_the_check_fails_unless_psql_says_on(
+    tmp_root: Path, caplog: pytest.LogCaptureFixture, answer: bytes, code: int
+) -> None:
+    connector = FakeConnector()
+
+    result = _check(FakePsql(answer, code), connector, tmp_root, ENVIRON)
+
+    assert result == 1
+    assert "check failed" in caplog.text
+    assert connector.opened == []
+    for secret in SECRETS:
+        assert secret not in caplog.text
+
+
+def test_the_check_refuses_a_bad_setting_by_name_without_a_heartbeat(
+    tmp_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    environ = dict(ENVIRON)
+    del environ["BACKUP_S3_BUCKET"]
+    popen = FakePsql()
+    connector = FakeConnector()
+
+    code = _check(popen, connector, tmp_root, environ)
+
+    assert code == 1
+    assert "BACKUP_S3_BUCKET" in caplog.text
+    assert popen.calls == []
+    assert connector.opened == []
+
+
+def test_the_check_fails_when_psql_is_missing(
+    tmp_root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    def missing(args: Sequence[str], **kwargs: Any) -> FakeProcess:
+        raise FileNotFoundError(2, "No such file", args[0])
+
+    connector = FakeConnector()
+
+    assert _check(missing, connector, tmp_root, ENVIRON) == 1
+    assert "psql" in caplog.text
+    assert connector.opened == []
+
+
+def _script(*args: str, environ: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *args],
+        env={"PATH": os.environ.get("PATH", ""), **environ},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize("args", [["--bogus"], ["--check", "--check"], ["check"]])
+def test_the_script_refuses_any_other_argument(args: list[str]) -> None:
+    result = _script(*args, environ={})
+
+    assert result.returncode == 2
+    assert "--check" in result.stderr
+
+
+def test_the_script_check_refuses_a_missing_setting_by_name() -> None:
+    environ = dict(ENVIRON)
+    del environ["BACKUP_DATABASE_CA_CERT"]
+
+    result = _script("--check", environ=environ)
+
+    assert result.returncode == 1
+    assert "BACKUP_DATABASE_CA_CERT" in result.stderr
+    for secret in SECRETS:
+        assert secret not in result.stderr + result.stdout
 
 
 # Runs with Debian's python3 in the backup image --------------------------

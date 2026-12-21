@@ -156,14 +156,16 @@ def droplet(tmp_path: Path) -> dict[str, Path]:
     }
 
 
-def _run_wrapper(droplet: dict[str, Path]) -> subprocess.CompletedProcess[str]:
+def _run_wrapper(
+    droplet: dict[str, Path], *args: str
+) -> subprocess.CompletedProcess[str]:
     env = {
         "PATH": f"{droplet['bin']}:/usr/bin:/bin",
         "OPEN_BACKUP_CONFIG_DIR": str(droplet["config"]),
         "CAPTURE_DIR": str(droplet["capture"]),
     }
     return subprocess.run(
-        ["/bin/sh", str(WRAPPER)],
+        ["/bin/sh", str(WRAPPER), *args],
         env=env,
         capture_output=True,
         text=True,
@@ -207,6 +209,16 @@ def test_the_wrapper_runs_the_local_image_with_no_secret_on_the_command_line(
     joined = "\n".join(argv)
     for secret in (FAKE_PASSWORD, FAKE_SECRET_KEY, "BEGIN CERTIFICATE"):
         assert secret not in joined, secret
+
+
+def test_the_wrapper_passes_check_to_the_image(droplet: dict[str, Path]) -> None:
+    result = _run_wrapper(droplet, "--check")
+
+    assert result.returncode == 0, result.stderr
+    argv = (droplet["capture"] / "argv").read_text(encoding="utf-8").splitlines()
+    # After the image name, so the job gets it, not docker.
+    assert argv[-2:] == ["open-backup:current", "--check"]
+    assert argv.count("--check") == 1
 
 
 def test_the_wrapper_gives_the_whole_ca_certificate_to_docker_by_name(

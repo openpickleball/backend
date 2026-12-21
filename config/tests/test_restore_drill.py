@@ -49,12 +49,16 @@ class FakePopen:
         return FakeProcess(self.codes.get(name, 0), stdout)
 
 
-def _empty(target: drill.Target) -> int:
-    return 0
+def _empty(target: drill.Target) -> drill.Inspection:
+    return drill.Inspection(tables=0, app_sessions=0)
 
 
-def _not_empty(target: drill.Target) -> int:
-    return 3
+def _not_empty(target: drill.Target) -> drill.Inspection:
+    return drill.Inspection(tables=3, app_sessions=0)
+
+
+def _with_app_sessions(target: drill.Target) -> drill.Inspection:
+    return drill.Inspection(tables=0, app_sessions=2)
 
 
 def _main(
@@ -62,14 +66,17 @@ def _main(
     popen: FakePopen,
     tables: Any = _empty,
     environ: dict[str, str] | None = None,
+    production_spec: Path | None = None,
 ) -> tuple[int, str]:
     out = io.StringIO()
+    extra = {} if production_spec is None else {"production_spec": production_spec}
     with redirect_stdout(out), redirect_stderr(out):
         code = drill.main(
             argv,
             environ=ENVIRON if environ is None else environ,
             popen=popen,
-            count_tables=tables,
+            inspect=tables,
+            **extra,
         )
     return code, out.getvalue()
 
@@ -180,7 +187,7 @@ def test_restore_refuses_a_target_that_has_tables(dump: Path, identity: Path) ->
 
 
 @pytest.mark.django_db
-def test_the_table_count_reads_a_real_database() -> None:
+def test_the_inspection_reads_a_real_database() -> None:
     settings = connection.settings_dict
     target = drill.Target(
         host=settings["HOST"] or "localhost",
@@ -192,7 +199,11 @@ def test_the_table_count_reads_a_real_database() -> None:
         url="unused",
     )
 
-    assert drill.count_public_tables(target) > 0
+    inspection = drill.inspect_target(target)
+
+    assert inspection.tables > 0
+    # The test database has no session from the app's or the backup's user.
+    assert inspection.app_sessions == 0
 
 
 @pytest.mark.parametrize(("name", "code"), [("age", 1), ("pg_restore", 1)])
@@ -264,3 +275,195 @@ def test_a_local_target_may_skip_tls() -> None:
         "open_restore",
     )
     assert target.options == {}
+
+
+# Production guards (#67): the drill must never restore into or check
+# production. Checks a, b, and c run before any connection.
+
+PRODUCTION_SPEC = """\
+databases:
+  - engine: PG
+    name: db
+    production: true
+    cluster_name: open-main-db
+  - engine: VALKEY
+    cluster_name: "open-main-cache"
+"""
+
+
+@pytest.fixture
+def spec(tmp_path: Path) -> Path:
+    path = tmp_path / "production.yaml"
+    path.write_text(PRODUCTION_SPEC)
+    return path
+
+
+def _remote(host: str, port: int = 25060) -> dict[str, str]:
+    return {
+        "RESTORE_DATABASE_URL": (
+            f"postgresql://open:{PASSWORD}@{host}:{port}/open"
+            f"?sslmode=verify-full&sslrootcert={CA_FILE}"
+        ),
+        "PATH": "/usr/bin",
+    }
+
+
+def _refused_before_connecting(
+    argv: list[str], environ: dict[str, str], spec: Path
+) -> str:
+    inspected: list[str] = []
+
+    def inspect(target: drill.Target) -> drill.Inspection:
+        inspected.append(target.host)
+        return drill.Inspection(tables=0, app_sessions=0)
+
+    popen = FakePopen()
+    code, out = _main(
+        argv, popen, tables=inspect, environ=environ, production_spec=spec
+    )
+
+    assert code == 1
+    assert inspected == []
+    assert popen.calls == []
+    assert PASSWORD not in out
+    assert "postgresql://" not in out
+    return out
+
+
+def test_the_cluster_names_come_from_the_production_spec(spec: Path) -> None:
+    assert drill.production_cluster_names(spec) == ["open-main-db", "open-main-cache"]
+
+
+def test_a_missing_production_spec_has_no_cluster_names(tmp_path: Path) -> None:
+    assert drill.production_cluster_names(tmp_path / "missing.yaml") == []
+
+
+def test_the_repository_spec_names_production_clusters() -> None:
+    assert drill.production_cluster_names(drill.BASE_DIR / ".do" / "production.yaml")
+
+
+@pytest.mark.parametrize("command", ["restore", "check"])
+@pytest.mark.parametrize(
+    "host",
+    [
+        "open-main-db-do-user-1-0.b.db.ondigitalocean.com",
+        "private-open-main-db-do-user-1-0.b.db.ondigitalocean.com",
+        "OPEN-MAIN-DB-do-user-1-0.b.db.ondigitalocean.com",
+        "open-main-db.example.org",
+    ],
+)
+def test_a_production_cluster_host_is_refused_before_connecting(
+    command: str, host: str, spec: Path, dump: Path, identity: Path
+) -> None:
+    argv = ["restore", "--identity", str(identity), str(dump)]
+    out = _refused_before_connecting(
+        argv if command == "restore" else ["check"], _remote(host), spec
+    )
+
+    assert "production" in out
+    assert host.lower() not in out.lower()
+
+
+def test_a_cluster_whose_name_only_starts_alike_is_accepted(spec: Path) -> None:
+    # open-main-dbx is another cluster: only "open-main-db" or
+    # "open-main-db-..." is production's.
+    target = drill.target_from(_remote("open-main-dbx-do-user-1-0.b.example.org"))
+
+    drill.refuse_production_target(target, drill.production_cluster_names(spec))
+
+
+@pytest.mark.parametrize("command", ["restore", "check"])
+@pytest.mark.parametrize(
+    "host",
+    [
+        "db.production.example.org",
+        "open-prod-restore.example.org",
+        "open_prod.example.org",
+        "PRODUCTION.example.org",
+    ],
+)
+def test_a_host_that_says_production_is_refused_before_connecting(
+    command: str, host: str, spec: Path, dump: Path, identity: Path
+) -> None:
+    argv = ["restore", "--identity", str(identity), str(dump)]
+    out = _refused_before_connecting(
+        argv if command == "restore" else ["check"], _remote(host), spec
+    )
+
+    assert "production" in out
+    assert host.lower() not in out.lower()
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["products.example.org", "reproduction.example.org", "open-restore-20270120"],
+)
+def test_a_host_that_only_contains_prod_is_accepted(host: str) -> None:
+    target = drill.target_from(_remote(host))
+
+    drill.refuse_production_target(target, [])
+
+
+@pytest.mark.parametrize("command", ["restore", "check"])
+def test_the_connection_pool_port_is_refused_before_connecting(
+    command: str, spec: Path, dump: Path, identity: Path
+) -> None:
+    argv = ["restore", "--identity", str(identity), str(dump)]
+    out = _refused_before_connecting(
+        argv if command == "restore" else ["check"],
+        _remote("open-restore-20270120.example.org", port=25061),
+        spec,
+    )
+
+    assert "25061" in out
+    assert "directly" in out
+
+
+@pytest.mark.parametrize("command", ["restore", "check"])
+def test_a_target_with_app_sessions_is_refused(
+    command: str, spec: Path, dump: Path, identity: Path
+) -> None:
+    popen = FakePopen()
+    argv = ["restore", "--identity", str(identity), str(dump)]
+
+    code, out = _main(
+        argv if command == "restore" else ["check"],
+        popen,
+        tables=_with_app_sessions,
+        production_spec=spec,
+    )
+
+    assert code == 1
+    assert (
+        "the target has sessions from the app or the backup job: it looks like "
+        "production"
+    ) in out
+    assert popen.calls == []
+    assert PASSWORD not in out
+
+
+def test_check_inspects_the_target_before_the_checks(spec: Path) -> None:
+    inspected: list[str] = []
+
+    def inspect(target: drill.Target) -> drill.Inspection:
+        inspected.append(target.host)
+        return drill.Inspection(tables=40, app_sessions=0)
+
+    popen = FakePopen()
+    code, out = _main(["check"], popen, tables=inspect, production_spec=spec)
+
+    assert code == 0, out
+    assert inspected == ["restore.example.org"]
+    assert len(popen.calls) == 1
+
+
+def test_a_loopback_target_passes_the_production_guards(spec: Path) -> None:
+    popen = FakePopen()
+    environ = {
+        "RESTORE_DATABASE_URL": "postgresql://open:pw@127.0.0.1:5433/open_restore",
+        "PATH": "/usr/bin",
+    }
+
+    code, out = _main(["check"], popen, environ=environ, production_spec=spec)
+
+    assert code == 0, out

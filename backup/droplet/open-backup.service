@@ -1,6 +1,7 @@
 # The off-platform backup job (#67, ADR 0089). The timer starts it; to run
 # it by hand: systemctl start open-backup.service. Logs are in the journal:
-# journalctl -u open-backup.service.
+# journalctl -u open-backup.service. To check the settings and the database
+# connection without a backup: open-backup-run --check.
 #
 # It holds no values. The wrapper reads the settings from root-only files
 # in /etc/open-backup.

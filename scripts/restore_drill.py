@@ -15,8 +15,9 @@ custom-format dump), piping it straight into
 `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction`,
 then runs `manage.py check_restore` against the target. It refuses a target
 that already has a table in schema public, so it never restores over a
-live database. `check` runs only the checks, for a cluster restored by
-point-in-time recovery.
+live database. `check` restores nothing and runs only the checks, for a
+cluster restored by point-in-time recovery. Both commands first inspect
+the target, under the production guards below.
 
 The target's URL comes from RESTORE_DATABASE_URL, never the command line,
 and reaches pg_restore through PG* variables. The drill refuses to run
@@ -28,6 +29,15 @@ made absolute against the working directory, since check_restore runs in
 BASE_DIR, and one that names no file is refused. sslrootcert=system, the
 system CA store in libpq 16 and later, is passed through unchanged.
 It prints how long each step took and the total, never the URL.
+
+Both commands refuse a target that looks like production, before any
+restore or check runs. Before connecting: a host whose first label (less a
+leading private-) is, or starts with, a cluster_name from
+.do/production.yaml followed by -; a host with a label part production or
+prod; and port 25061, DigitalOcean's connection pool (connect directly, on
+25060, or locally). After connecting, in the read-only connection that
+counts the tables: any other session from open_app or open_backup, the
+app's and the backup job's users.
 """
 
 from __future__ import annotations
@@ -35,6 +45,7 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import os
+import re
 import subprocess
 import sys
 import time
@@ -53,6 +64,15 @@ URL_VARIABLE = "RESTORE_DATABASE_URL"
 TLS_MODES = frozenset({"require", "verify-ca", "verify-full"})
 ALLOWED_OPTIONS = {"sslmode": "PGSSLMODE", "sslrootcert": "PGSSLROOTCERT"}
 KEPT_VARIABLES = ("PATH", "HOME", "LANG", "LC_ALL", "TZ")
+PRODUCTION_SPEC = BASE_DIR / ".do" / "production.yaml"
+CLUSTER_NAME = re.compile(
+    r"^[ \t]*(?:-[ \t]+)?cluster_name:[ \t]*([^\s#]+)", re.MULTILINE
+)
+PRODUCTION_WORDS = frozenset({"production", "prod"})
+# DigitalOcean's connection pool port; the database itself listens on 25060.
+POOL_PORT = 25061
+# The app's and the backup job's database users (ADR 0087, ADR 0089).
+PRODUCTION_USERS = ("open_app", "open_backup")
 
 
 class DrillError(Exception):
@@ -94,6 +114,10 @@ def target_from(environ: Mapping[str, str]) -> Target:
         raise DrillError(f"{URL_VARIABLE} must start with postgres:// or postgresql://")
     if not parts.hostname or not parts.username:
         raise DrillError(f"{URL_VARIABLE} needs a host and a user")
+    if "," in parts.hostname:
+        # libpq reads a comma-separated list and tries each host: the
+        # production guards would check only the first.
+        raise DrillError(f"{URL_VARIABLE} must name one host")
     name = urllib.parse.unquote(parts.path.removeprefix("/"))
     if not name or "/" in name:
         raise DrillError(f"{URL_VARIABLE} must name exactly one database")
@@ -159,8 +183,65 @@ def pg_environment(target: Target, base: Mapping[str, str]) -> dict[str, str]:
     return env
 
 
-def count_public_tables(target: Target) -> int:
-    """How many tables the target has in schema public."""
+@dataclass(frozen=True)
+class Inspection:
+    tables: int
+    app_sessions: int
+
+
+def production_cluster_names(path: Path) -> list[str]:
+    """The cluster_name values in the production spec, or none without it.
+
+    Read with a regex: pyyaml is a dev dependency only. A spec that exists
+    but cannot be read or decoded, or names no cluster, fails closed.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeDecodeError) as error:
+        raise DrillError(
+            f".do/production.yaml could not be read ({type(error).__name__}): "
+            "the drill needs production's cluster names from it"
+        ) from None
+    names = [name.strip("'\"") for name in CLUSTER_NAME.findall(text)]
+    names = [name for name in names if name]
+    if not names:
+        raise DrillError(
+            ".do/production.yaml names no cluster_name: the drill needs "
+            "production's cluster names from it"
+        )
+    return names
+
+
+def refuse_production_target(target: Target, cluster_names: list[str]) -> None:
+    """Refuse a host or port that looks like production. Needs no connection.
+
+    The messages never hold the host or the URL.
+    """
+    host = target.host.lower()
+    label = host.split(".", 1)[0].removeprefix("private-")
+    for name in cluster_names:
+        name = name.lower()
+        if label == name or label.startswith(f"{name}-"):
+            raise DrillError(
+                f"the {URL_VARIABLE} host names a cluster in .do/production.yaml: "
+                "it looks like production"
+            )
+    if PRODUCTION_WORDS & set(re.split(r"[.\-_]", host)):
+        raise DrillError(
+            f"the {URL_VARIABLE} host says production or prod: it looks like production"
+        )
+    if target.port == POOL_PORT:
+        raise DrillError(
+            f"{URL_VARIABLE} uses port {POOL_PORT}, a connection pool: connect to "
+            "the database directly"
+        )
+
+
+def inspect_target(target: Target) -> Inspection:
+    """Count the target's tables in schema public and its sessions from
+    the app's or the backup job's user, other than this one, read-only."""
     conninfo = make_conninfo(
         "",
         host=target.host,
@@ -172,10 +253,19 @@ def count_public_tables(target: Target) -> int:
         **target.options,
     )
     with psycopg.connect(conninfo) as conn:
-        row = conn.execute(
+        conn.read_only = True
+        tables = conn.execute(
             "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'"
         ).fetchone()
-    return int(row[0]) if row else 0
+        sessions = conn.execute(
+            "SELECT count(*) FROM pg_stat_activity "
+            "WHERE usename = ANY(%s) AND pid <> pg_backend_pid()",
+            [list(PRODUCTION_USERS)],
+        ).fetchone()
+    return Inspection(
+        tables=int(tables[0]) if tables else 0,
+        app_sessions=int(sessions[0]) if sessions else 0,
+    )
 
 
 def decrypt_command(identity: Path, dump: Path) -> list[str]:
@@ -300,7 +390,8 @@ def main(
     argv: list[str] | None = None,
     environ: Mapping[str, str] | None = None,
     popen: Popen = subprocess.Popen,
-    count_tables: Callable[[Target], int] = count_public_tables,
+    inspect: Callable[[Target], Inspection] = inspect_target,
+    production_spec: Path = PRODUCTION_SPEC,
 ) -> int:
     args = _parser().parse_args(argv)
     env = os.environ if environ is None else environ
@@ -311,12 +402,20 @@ def main(
         root = target.options.get("sslrootcert")
         if root and root != "system" and not Path(root).is_file():
             raise DrillError(f"{URL_VARIABLE} sslrootcert names no file")
+        refuse_production_target(target, production_cluster_names(production_spec))
         if args.command == "restore":
             if not args.dump.is_file():
                 raise DrillError(f"no dump file at {args.dump}")
             if args.dump.suffix == ".age" and args.identity is None:
                 raise DrillError("an .age dump needs --identity")
-            if count_tables(target) > 0:
+        inspection = inspect(target)
+        if inspection.app_sessions > 0:
+            raise DrillError(
+                "the target has sessions from the app or the backup job: it looks "
+                "like production"
+            )
+        if args.command == "restore":
+            if inspection.tables > 0:
                 raise DrillError(
                     "the target database is not empty: it has a table in schema "
                     "public. Restore only into a new, empty database."

@@ -30,14 +30,14 @@ def _run(
 ) -> tuple[int, str, list[str]]:
     counted: list[str] = []
 
-    def tables(target: drill.Target) -> int:
+    def tables(target: drill.Target) -> drill.Inspection:
         counted.append(target.host)
-        return 0
+        return drill.Inspection(tables=0, app_sessions=0)
 
     out = io.StringIO()
     with redirect_stdout(out), redirect_stderr(out):
         code = drill.main(
-            argv, environ=environ, popen=popen or FakePopen(), count_tables=tables
+            argv, environ=environ, popen=popen or FakePopen(), inspect=tables
         )
     return code, out.getvalue(), counted
 
