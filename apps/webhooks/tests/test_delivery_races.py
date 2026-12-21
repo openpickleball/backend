@@ -32,6 +32,9 @@ from apps.webhooks.tests.resolver import uncounted
 pytestmark = pytest.mark.django_db(transaction=True)
 
 HOLD_SECONDS = 1.0
+# How long ``_held_until_released`` waits for the test. Under the 20 seconds
+# ``_Other.join`` allows.
+RELEASE_LIMIT_SECONDS = 10.0
 
 
 @pytest.fixture(autouse=True)
@@ -87,6 +90,39 @@ def _held(work: Callable[[], object]) -> _Other:
     other = _Other(hold)
     assert held.wait(timeout=10)
     return other
+
+
+def _held_until_released(work: Callable[[], object]) -> Callable[[], None]:
+    """Run ``work`` in a transaction on another connection that then holds
+    its locks until the test calls the returned ``release``.
+
+    ``release`` also checks that no call made meanwhile waited for those
+    locks: such a call returns only after the hold gives up, at
+    ``RELEASE_LIMIT_SECONDS``, so the release comes too late. No time is
+    measured, so a slow machine does not fail the test (#146).
+    """
+    held = threading.Event()
+    released = threading.Event()
+    in_time: list[bool] = []
+
+    def hold() -> None:
+        try:
+            with transaction.atomic():
+                work()
+                held.set()
+                in_time.append(released.wait(timeout=RELEASE_LIMIT_SECONDS))
+        finally:
+            held.set()
+
+    other = _Other(hold)
+    assert held.wait(timeout=10)
+
+    def release() -> None:
+        released.set()
+        other.join()
+        assert in_time == [True], "The call waited for a lock that was held."
+
+    return release
 
 
 def test_no_transaction_and_no_lock_is_held_while_the_receiver_answers(
@@ -152,12 +188,10 @@ def test_a_claim_never_waits_for_a_row_another_transaction_holds(
         WebhookEndpoint.objects.select_for_update().get()
 
     for hold in (hold_the_event, hold_the_endpoint):
-        other = _held(hold)
-        started = time.monotonic()
+        release = _held_until_released(hold)
         tasks.deliver_event(event.pk)
-        assert time.monotonic() - started < HOLD_SECONDS / 2
+        release()
         assert webhook_receiver.requests == []
-        other.join()
 
     event.refresh_from_db()
     assert (event.status, event.attempts) == (WebhookEventStatus.PENDING, 0)
@@ -280,15 +314,13 @@ def test_the_expiry_run_skips_an_event_a_deletion_holds(
         match_event(endpoint)
     WebhookEvent.objects.update(created_at=timezone.now() - timedelta(days=5))
     first = WebhookEvent.objects.earliest("pk")
-    other = _held(
+    release = _held_until_released(
         lambda: list(WebhookEvent.objects.select_for_update().filter(pk=first.pk))
     )
 
-    started = time.monotonic()
     tasks.send_due_events()
-    assert time.monotonic() - started < HOLD_SECONDS / 2
+    release()
 
-    other.join()
     expired = WebhookEvent.objects.filter(status=WebhookEventStatus.EXPIRED)
     assert expired.count() == 1
     tasks.send_due_events()

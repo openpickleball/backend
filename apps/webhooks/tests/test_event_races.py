@@ -20,6 +20,7 @@ from apps.webhooks.models import WebhookEndpoint, WebhookEvent, WebhookEventType
 from apps.webhooks.outbox import record_match_event
 from apps.webhooks.payloads import match_data
 from apps.webhooks.tests.builders import endpoint_for
+from apps.webhooks.tests.test_delivery_races import _held_until_released
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -112,17 +113,17 @@ def test_an_endpoint_turned_off_meanwhile_does_not_keep_its_event(
     event. The check before sending then drops it."""
     endpoint = endpoint_for(application)
 
-    waited = _waited(
+    release = _held_until_released(
         lambda: services.update_endpoint(
             application,
             endpoint.public_code,
             active=False,
             before_lookup=lambda: None,
-        ),
-        lambda: _emit(match),
+        )
     )
+    _emit(match)
+    release()
 
-    assert waited < HOLD_SECONDS / 2
     event = WebhookEvent.objects.get()
     assert outbox.recheck_event(event.pk) is False
     assert WebhookEvent.objects.count() == 0
@@ -152,9 +153,10 @@ def test_two_changes_never_wait_for_each_other(
         submitted_by_user=None, submitted_by_application=application
     )
 
-    waited = _waited(lambda: _emit(match), lambda: _emit(other))
+    release = _held_until_released(lambda: _emit(match))
+    _emit(other)
+    release()
 
-    assert waited < HOLD_SECONDS / 2
     assert WebhookEvent.objects.count() == 4
 
 
@@ -164,13 +166,12 @@ def test_the_sweep_skips_an_event_another_transaction_holds(
     endpoint_for(application)
     _emit(match)
     WebhookEvent.objects.update(created_at=timezone.now() - timedelta(days=400))
-    deleted: list[int] = []
 
-    waited = _waited(
-        lambda: list(WebhookEvent.objects.select_for_update()),
-        lambda: deleted.append(outbox.sweep_events()),
+    release = _held_until_released(
+        lambda: list(WebhookEvent.objects.select_for_update())
     )
+    deleted = outbox.sweep_events()
+    release()
 
-    assert waited < HOLD_SECONDS / 2
-    assert deleted == [0]
+    assert deleted == 0
     assert outbox.sweep_events() == 1
