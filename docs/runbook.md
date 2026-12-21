@@ -11,7 +11,7 @@ Start with what players see, then narrow down. Each step below says where to loo
 
 App Platform uses the same two checks on the `web` component (`.do/production.yaml`). A failing readiness check stops traffic to that container. A failing liveness check restarts it.
 
-The public status page, [status.openpb.org](https://status.openpb.org) (ADR 0112), shows each public component as up, degraded, or down from checks GitHub Actions runs about every 5 minutes, outside DigitalOcean, so it loads while OPEN is down. Its source, incident issues, and how to post an incident or a maintenance notice are in [openpickleball/status](https://github.com/openpickleball/status) (`docs/operations.md`). Post an incident there when players are affected, in plain words, with no hostnames, versions, or error details. The page does not show when it last checked. If it seems to miss an outage, look at the [Uptime CI runs](https://github.com/openpickleball/status/actions/workflows/uptime.yml) in the status repository. GitHub starts some runs late, so one gap can reach 50 minutes. If the newest run finished more than an hour ago, the check timer may have stopped: see [The status page checks stopped](#the-status-page-checks-stopped). Rating updates, Email, or Webhooks degraded (`/api/v1/status/ratings`, `/status/email`, `/status/webhooks` answer `delayed`) usually means the worker stopped or is held by a long task, or beat stopped: start at step 2 for the `worker` and `beat` components, then Sentry Crons. For Webhooks, also see "Webhook events arrive late" below.
+The public status page, [status.openpb.org](https://status.openpb.org) (ADR 0112), shows each public component as up, degraded, or down from checks GitHub Actions runs about every 5 minutes, outside DigitalOcean, so it loads while OPEN is down. Its source, incident issues, and how to post an incident or a maintenance notice are in [openpickleball/status](https://github.com/openpickleball/status) (`docs/operations.md`). Post an incident there when players are affected, in plain words, with no hostnames, versions, or error details. The page does not show when it last checked. If it seems to miss an outage, look at the [Uptime CI runs](https://github.com/openpickleball/status/actions/workflows/uptime.yml) in the status repository. GitHub starts some runs late, so one gap can reach 50 minutes. If no run has succeeded for more than an hour, the check timer may have stopped: see [The status page checks stopped](#the-status-page-checks-stopped). Rating updates, Email, or Webhooks degraded (`/api/v1/status/ratings`, `/status/email`, `/status/webhooks` answer `delayed`) usually means the worker stopped or is held by a long task, or beat stopped: start at step 2 for the `worker` and `beat` components, then Sentry Crons. For Webhooks, also see "Webhook events arrive late" below.
 
 ### 2. App Platform: insights and runtime logs
 
@@ -189,17 +189,17 @@ One worker sends every event, beside all other tasks. The endpoints of one appli
 
 ### The status page checks stopped
 
-The Sentry issue "The status page checks look stopped" comes from the `check-status-page-runs` task (#544, ADR 0112). It runs every 15 minutes, only while `STATUS_CHECKS_ALERT_ENABLED` is on. It means one of two things:
+The Sentry issue "The status page checks look stopped", or "may have stopped", comes from the `check-status-page-runs` task (#544, ADR 0112). It runs every 15 minutes, only while `STATUS_CHECKS_ALERT_ENABLED` is on. It means one of two things:
 
-- No check of the public status page has finished for over an hour, so the page may show old results.
+- There was no successful check of the public status page for over an hour, so the page may show old results.
 - OPEN could not read GitHub's public API for over an hour, so it does not know.
 
-The end of the message says how the last read went. `ok` means the first. `no successful run in the answer` usually means the newest runs all failed. Anything else, such as `status 403` (GitHub's request limit) or a timeout, means OPEN could not read it that time.
+The end of the message says how the last read went. `ok` means the first. `no successful run in the answer` usually means the newest runs all failed. Anything else, such as `status 403` (GitHub's request limit) or a timeout, means OPEN could not read it that time. "May have stopped" means OPEN has read no successful check at all since the time it names. That time is its own first failed read, not the time of a check.
 
-1. Open the [Uptime CI runs](https://github.com/openpickleball/status/actions/workflows/uptime.yml). If a run finished in the last few minutes, the page is fine. Look at [GitHub's own status](https://www.githubstatus.com), and wait for the next run of the task.
+1. Open the [Uptime CI runs](https://github.com/openpickleball/status/actions/workflows/uptime.yml). If a run succeeded in the last few minutes, the page is fine. Look at [GitHub's own status](https://www.githubstatus.com), and wait for the next run of the task.
 2. If the runs stopped, start the timer by hand: see ["The check timer"](https://github.com/openpickleball/status/blob/main/docs/operations.md#the-check-timer) in the status repository's `docs/operations.md`.
 3. If runs start but fail, read the newest run's log. Only a run that succeeds counts.
-4. Resolve the issue in Sentry once a new check has finished.
+4. Resolve the issue in Sentry once a new check has succeeded.
 
 Every run of the task during one incident adds an event to the same issue. The next incident opens its own issue. The task runs on OPEN's worker, so it cannot alert while OPEN's worker or beat is down. The App Platform alerts and Sentry Crons cover that.
 

@@ -49,7 +49,7 @@ What the numbers can still tell, accepted with the rule:
 
 Also:
 
-- A count can be up to about 20 minutes old: 15 minutes between refreshes, and five in a cache. If the task stops, the last stats stay, and `generated_at` shows their age. The beat entry has a Sentry cron monitor, like every other entry.
+- A count can be up to about 20 minutes old: 15 minutes between refreshes, and five in a cache. If the task stops, the last stats stay, and `generated_at` shows their age. The beat entry has a Sentry cron monitor, like most entries.
 - The counts read the whole ledger 96 times a day, in the worker and never in a request. If that gets slow, count less often before counting less.
 - After a fresh database's first deploy, the operation answers 503 for up to 15 minutes.
 

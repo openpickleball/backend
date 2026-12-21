@@ -3,6 +3,7 @@ paths:
   - "apps/outbound_http/**"
   - "apps/webhooks/**"
   - "apps/**/tasks.py"
+  - "config/status_page_alert.py"
 ---
 
 ## Outbound HTTP
