@@ -61,10 +61,13 @@ def install_frontend_callback_urls() -> None:
     ``FRONTEND_URL`` (``AccountsConfig.ready``).
 
     allauth builds the URL in each provider's OAuth 2 adapter, from the
-    request's host, with no adapter hook. Each provider allauth ships
-    inherits one of these two methods, so wrapping them here covers every
-    provider a later issue turns on. allauth's own method still reverses
-    the path, so only the origin changes.
+    request's host, with no adapter hook. This covers the providers whose
+    views use ``OAuth2Adapter.get_callback_url`` or
+    ``OpenIDConnectOAuth2Adapter.get_callback_url`` (Google and Facebook
+    do). Not every provider allauth ships does: some override the method
+    or build the URL elsewhere (OAuth 1 and OpenID providers among them),
+    so a provider issue must check its own provider. allauth's own method
+    still reverses the path, so only the origin changes.
     """
     from allauth.socialaccount.providers.oauth2.views import OAuth2Adapter
     from allauth.socialaccount.providers.openid_connect.views import (

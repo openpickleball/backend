@@ -5,7 +5,8 @@
 
 - the Account's sessions (each ``UserSession`` row and the Django session
   it names, the app client's token session included), allauth's
-  ``EmailAddress`` rows, MFA authenticators, accepted agreement rows,
+  ``EmailAddress`` rows, MFA authenticators, its provider accounts
+  (``SocialAccount``, #176), accepted agreement rows,
   its stored signup details (``SignupHold``, #476), OAuth tokens and
   grants issued to it, its pending Log in with OPEN requests
   (``LinkRequest``, #75) and remembered consents (``LinkConsent``, #76),

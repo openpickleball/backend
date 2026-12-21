@@ -25,7 +25,9 @@ any held details and sets a flag. All three honor the flag
 Signup also stores the details in a ``SignupHold`` row for the new
 Account (#476, ADR 0094), in the transaction that creates it. The row is
 the source of truth: verifying the login address creates the Player from
-it (``create_player_from_hold``), on any device, and the Player create
+it (``create_player_from_hold``), on any device, and so does a provider
+signup whose login address the provider verified, in the signup's own
+transaction (#176, ADR 0151). The Player create
 endpoint reads it before the session hold. The session hold stays for
 signups that started before the row existed, and because signup writes
 the session alike for a new and a taken address (enumeration).
@@ -309,7 +311,9 @@ def create_player_from_hold(email_address: "EmailAddress") -> Player | None:
     """Create the Account's Player from its stored signup details.
 
     Called when an address is verified, inside that transaction (#476,
-    ADR 0094). Only a verified address that is the Account's login
+    ADR 0094), and by a provider signup whose new login address the
+    provider verified, inside the signup's transaction (#176, ADR 0151).
+    Only a verified address that is the Account's login
     (``User.email``) counts. An Account that already has a Player gets no
     second one, and its row is deleted. Without a row, or when the
     password is no longer the one set at signup
