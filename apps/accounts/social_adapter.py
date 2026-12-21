@@ -1,8 +1,155 @@
 """OPEN's django-allauth social account adapter (``SOCIALACCOUNT_ADAPTER``,
-#176, ADR 0151)."""
+#176, ADR 0151).
 
+Social login is identity linking (hard rule 8). A provider login never
+creates an Account by itself and never signs in to an Account by its
+address: only a provider account already connected to an Account signs
+in to it. OPEN keeps nothing of the provider's profile.
+"""
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit, urlunsplit
+
+from allauth.account.models import EmailAddress
+from allauth.account.utils import user_email
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
+from django.conf import settings
+
+from apps.accounts.validators import normalize_email_address
+
+if TYPE_CHECKING:
+    from allauth.socialaccount.models import SocialLogin
+    from django.contrib.auth.base_user import AbstractBaseUser
+    from django.http import HttpRequest
+
+
+def on_frontend_origin(url: str) -> str:
+    """``url`` with its scheme and host replaced by ``FRONTEND_URL``'s.
+
+    The provider callbacks are served on the web app's origin, which routes
+    ``/_allauth/`` to the API (ADR 0063), so the browser keeps its session
+    cookie. The request's Host header never chooses the callback URL a
+    provider is sent.
+    """
+    frontend = urlsplit(settings.FRONTEND_URL)
+    parts = urlsplit(url)
+    return urlunsplit((frontend.scheme, frontend.netloc, parts.path, parts.query, ""))
+
+
+def frontend_callback_url(
+    original: "Callable[..., str]",
+) -> "Callable[..., str]":
+    """allauth's ``get_callback_url``, moved onto the web app's origin."""
+
+    def get_callback_url(self: Any, request: "HttpRequest", app: Any) -> str:
+        return on_frontend_origin(original(self, request, app))
+
+    get_callback_url.__wrapped__ = original  # type: ignore[attr-defined]
+    return get_callback_url
+
+
+def install_frontend_callback_urls() -> None:
+    """Build every OAuth 2 and OpenID Connect callback URL from
+    ``FRONTEND_URL`` (``AccountsConfig.ready``).
+
+    allauth builds the URL in each provider's OAuth 2 adapter, from the
+    request's host, with no adapter hook. Each provider allauth ships
+    inherits one of these two methods, so wrapping them here covers every
+    provider a later issue turns on. allauth's own method still reverses
+    the path, so only the origin changes.
+    """
+    from allauth.socialaccount.providers.oauth2.views import OAuth2Adapter
+    from allauth.socialaccount.providers.openid_connect.views import (
+        OpenIDConnectOAuth2Adapter,
+    )
+
+    for adapter_class in (OAuth2Adapter, OpenIDConnectOAuth2Adapter):
+        method = adapter_class.__dict__["get_callback_url"]
+        if not hasattr(method, "__wrapped__"):
+            adapter_class.get_callback_url = frontend_callback_url(method)
+
+
+def clear_extra_data(sender: object, instance: Any, **kwargs: Any) -> None:
+    """Store every provider account with empty ``extra_data``.
+
+    A ``pre_save`` receiver on ``SocialAccount``: allauth writes the
+    provider's profile into ``extra_data`` at signup and connect and again
+    on every later login (``SocialLogin.lookup`` saves it before any
+    adapter hook runs), so only a receiver catches every save. OPEN keeps
+    nothing of it (decision 4, ADR 0151).
+    """
+    instance.extra_data = {}
 
 
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
     """allauth's social account adapter, with OPEN's rules."""
+
+    def is_auto_signup_allowed(
+        self, request: "HttpRequest", sociallogin: "SocialLogin"
+    ) -> bool:
+        """Never: a new player always finishes OPEN's provider signup (the
+        age screen, the signup details, and the agreements)."""
+        return False
+
+    def populate_user(
+        self, request: "HttpRequest", sociallogin: "SocialLogin", data: Any
+    ) -> "AbstractBaseUser":
+        """Only the provider's address, as the signup form's suggestion.
+
+        allauth copies the provider's username and names onto the user; no
+        Player field, and no Account field but the address, ever comes from
+        the provider.
+        """
+        user: AbstractBaseUser = sociallogin.user
+        email = data.get("email")
+        user_email(user, email if isinstance(email, str) else "")
+        return user
+
+    def pre_social_login(
+        self, request: "HttpRequest", sociallogin: "SocialLogin"
+    ) -> None:
+        """Drop the provider's profile before the login is used or held in
+        the session for a pending signup (decision 4)."""
+        sociallogin.account.extra_data = {}
+
+    def save_user(
+        self,
+        request: "HttpRequest",
+        sociallogin: "SocialLogin",
+        form: Any = None,
+    ) -> "AbstractBaseUser":
+        """allauth's save of a new Account from provider signup, with one
+        address only: the login the form holds.
+
+        The address is verified only when it is, after normalization, an
+        address the provider marked verified. The provider's other
+        addresses are never stored, so allauth cannot make one of them the
+        login. Auto signup is off, so there is always a form.
+        """
+        if form is None:
+            raise ValueError("A provider signup always has a form.")
+        login = form.cleaned_data["email"]
+        verified = any(
+            address.verified and normalize_email_address(address.email) == login
+            for address in sociallogin.email_addresses
+        )
+        sociallogin.email_addresses = [
+            EmailAddress(email=login, primary=True, verified=verified)
+        ]
+        user: AbstractBaseUser = super().save_user(request, sociallogin, form=form)
+        if not EmailAddress.objects.filter(user=user).exists():
+            # allauth skips an address another Account's pending change
+            # still holds, as at email signup (SignupInput.save).
+            EmailAddress.objects.create(
+                user=user, email=login, primary=True, verified=verified
+            )
+        return user
+
+    def get_connect_redirect_url(
+        self, request: "HttpRequest", socialaccount: Any
+    ) -> str:
+        """allauth's fallback after a connect: the web app's provider page,
+        since allauth's own connections page is not served."""
+        url: str = settings.HEADLESS_FRONTEND_URLS["socialaccount_login_error"]
+        return url

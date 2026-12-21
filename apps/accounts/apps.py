@@ -8,16 +8,32 @@ class AccountsConfig(AppConfig):
     def ready(self) -> None:
         from allauth.account import signals as account_signals
         from allauth.mfa import signals as mfa_signals
+        from allauth.socialaccount.models import SocialAccount
         from django.contrib.auth.signals import user_logged_out
         from django.core import checks
+        from django.db.models.signals import pre_save
 
         from apps.accounts.checks import check_webauthn_origins
         from apps.accounts.receivers import (
             forget_session_on_logout,
             lift_add_email_block,
         )
+        from apps.accounts.social_adapter import (
+            clear_extra_data,
+            install_frontend_callback_urls,
+        )
 
         checks.register(check_webauthn_origins)
+
+        # Social login (#176, ADR 0151): every provider account is stored
+        # with empty extra_data, and every provider callback URL is on the
+        # web app's origin.
+        pre_save.connect(
+            clear_extra_data,
+            sender=SocialAccount,
+            dispatch_uid="apps.accounts.clear_extra_data",
+        )
+        install_frontend_callback_urls()
 
         user_logged_out.connect(
             forget_session_on_logout, dispatch_uid="apps.accounts.forget_session"

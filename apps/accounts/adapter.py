@@ -2,9 +2,11 @@
 
 import ipaddress
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urlsplit
 
 from allauth.account.adapter import DefaultAccountAdapter
 from allauth.core import context as allauth_context
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.sites.shortcuts import get_current_site
@@ -65,6 +67,29 @@ class AccountAdapter(DefaultAccountAdapter):
         super().login(request, user)
         start_lifetime(request.session)
         note_sign_in(request, cast("_User", user), signed_in_before)
+
+    def is_safe_url(self, url: object) -> bool:
+        """Whether allauth may send the browser to ``url`` (#176, ADR 0151).
+
+        allauth asks this for the ``callback_url`` of the social login
+        redirect form, where the browser lands after the provider. Only a
+        path on the same origin (starting with one ``/``) or a URL on
+        ``FRONTEND_URL``'s exact origin is safe; anything else, including
+        a URL with user info, a backslash, whitespace, or a control
+        character, is refused. The request's host is never consulted.
+        """
+        if not isinstance(url, str) or not url:
+            return False
+        if "\\" in url or any(char.isspace() or ord(char) < 32 for char in url):
+            return False
+        try:
+            parts = urlsplit(url)
+        except ValueError:
+            return False
+        if not parts.scheme and not parts.netloc:
+            return url.startswith("/") and not url.startswith("//")
+        frontend = urlsplit(settings.FRONTEND_URL)
+        return (parts.scheme, parts.netloc) == (frontend.scheme, frontend.netloc)
 
     def get_client_ip(self, request: HttpRequest) -> str:
         """OPEN's client IP, for allauth's rate limits and user sessions.
