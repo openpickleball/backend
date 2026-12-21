@@ -17,7 +17,7 @@ This module imports factory_boy and Faker, which are development
 dependencies. Only ``seed_dev_data`` imports it, after its DEBUG check.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from random import Random
@@ -87,7 +87,7 @@ class SeedSummary:
 
 
 @dataclass(frozen=True)
-class _Source:
+class Source:
     """Where a match comes from: an Event, maybe at a Club, and who submits it."""
 
     submitter: "_User"
@@ -97,7 +97,7 @@ class _Source:
     club: Club | None = None
 
 
-def _reset_account_sequence() -> None:
+def reset_account_sequence() -> None:
     """Start the email prefix past every existing Account.
 
     Each Account takes a primary key above the one before, so starting at
@@ -124,7 +124,7 @@ def _first_match_day(start: date, today: date) -> date:
     return max(start, earliest_played_on(today) + timedelta(days=1))
 
 
-def _game_winners(rng: Random, best_of: int) -> list[Team]:
+def game_winners(rng: Random, best_of: int) -> list[Team]:
     """Each game's winner, ending on the game that decides the match."""
     needed = best_of // 2 + 1
     winner = rng.choice([Team.A, Team.B])
@@ -137,7 +137,7 @@ def _game_winners(rng: Random, best_of: int) -> list[Team]:
 def _games(rng: Random, best_of: int) -> list[tuple[int, int]]:
     """Scores to 11, each loser 2 or more behind."""
     games = []
-    for winner in _game_winners(rng, best_of):
+    for winner in game_winners(rng, best_of):
         loser_score = rng.randint(0, GameTarget.ELEVEN - 2)
         if winner == Team.A:
             games.append((int(GameTarget.ELEVEN), loser_score))
@@ -179,7 +179,7 @@ def _draw(
             return team_a, team_b, played_on
 
 
-def _verify_login_address(account: "_User") -> None:
+def verify_login_address(account: "_User") -> None:
     """Mark ``account``'s login address verified and primary, as a
     confirmed signup leaves it, so the Account can sign in at once."""
     EmailAddress.objects.create(
@@ -187,22 +187,20 @@ def _verify_login_address(account: "_User") -> None:
     )
 
 
-def seed(*, players: int, password: str) -> SeedSummary:
-    """Add one set of made-up records and return what was added.
+def build_sources(
+    *,
+    event: Callable[[int], tuple[EventKind, date, date]],
+    first_day: Callable[[date], date],
+) -> list[Source]:
+    """Make the Clubs, verified Organizers, and Events, and return where
+    matches may come from: first each Organizer's Event, in order, then
+    each Club at a granted Organizer's Event.
 
-    Every seeded Player's Account gets ``password`` and a verified login
-    address.
-
-    Each Match is recorded in its own ``record_match()`` call with no outer
-    transaction, because its advisory locks last until the outermost
-    transaction ends.
+    ``event(index)`` gives Organizer ``index``'s Event kind and dates; it
+    is called once per Organizer, after its member is made. ``first_day``
+    gives the first day a match may be played at an Event from its start.
     """
-    rng = Faker().random
-    today = timezone.localdate()
-    _reset_account_sequence()
-
-    kinds = list(EventKind)
-    sources: list[_Source] = []
+    sources: list[Source] = []
     hosts: list[tuple[_User, Event]] = []
     # A match that names a Club needs an Event, and the Club's grant to the
     # Event's Organizer (ADR 0021). Each Club has an admin, who would make
@@ -225,37 +223,63 @@ def seed(*, players: int, password: str) -> SeedSummary:
         verification_request(organizer, clubs=named)
         verify(organizer)
         member = OrganizerMemberFactory.create(organizer=organizer)
-        start, end = _event_dates(rng, today)
-        event: Event = EventFactory.create(
-            organizer=organizer,
-            kind=kinds[index % len(kinds)],
-            start_date=start,
-            end_date=end,
+        kind, start, end = event(index)
+        hosted: Event = EventFactory.create(
+            organizer=organizer, kind=kind, start_date=start, end_date=end
         )
-        hosts.append((member.account, event))
+        hosts.append((member.account, hosted))
         sources.append(
-            _Source(
+            Source(
                 submitter=member.account,
-                event=event,
-                first_day=_first_match_day(start, today),
+                event=hosted,
+                first_day=first_day(start),
                 last_day=end,
             )
         )
     for index, club in enumerate(clubs):
         submitter, host = hosts[index % len(hosts)]
         sources.append(
-            _Source(
+            Source(
                 submitter=submitter,
                 event=host,
                 club=club,
-                first_day=_first_match_day(host.start_date, today),
+                first_day=first_day(host.start_date),
                 last_day=host.end_date,
             )
         )
+    return sources
+
+
+def seed(
+    *, players: int, password: str, first_sequence: int | None = None
+) -> SeedSummary:
+    """Add one set of made-up records and return what was added.
+
+    Every seeded Player's Account gets ``password`` and a verified login
+    address.
+
+    With ``first_sequence``, the matches get sequence numbers from it up,
+    one each, so the engine orders a day's matches the same way in every
+    run (it breaks a tie by OPEN Code otherwise, which is random). Without
+    it every match has sequence 0, as before.
+
+    Each Match is recorded in its own ``record_match()`` call with no outer
+    transaction, because its advisory locks last until the outermost
+    transaction ends.
+    """
+    rng = Faker().random
+    today = timezone.localdate()
+    reset_account_sequence()
+
+    kinds = list(EventKind)
+    sources = build_sources(
+        event=lambda index: (kinds[index % len(kinds)], *_event_dates(rng, today)),
+        first_day=lambda start: _first_match_day(start, today),
+    )
 
     pool: list[Player] = PlayerFactory.create_batch(players, account__password=password)
     for player in pool:
-        _verify_login_address(player.account)
+        verify_login_address(player.account)
 
     used: set[_LineupKey] = set()
     formats = [MatchFormat.SINGLES, MatchFormat.DOUBLES]
@@ -281,6 +305,7 @@ def seed(*, players: int, password: str) -> SeedSummary:
             submitted_by_user=source.submitter,
             event=source.event,
             club=source.club,
+            sequence=0 if first_sequence is None else first_sequence + index,
         )
         if not recorded.created or recorded.match.status != MatchStatus.CONFIRMED:
             raise RuntimeError("A seeded match was not created confirmed.")
