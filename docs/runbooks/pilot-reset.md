@@ -230,7 +230,7 @@ Check: as `doadmin`, `SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datn
 ### 15. Create the pool again
 
 ```bash
-doctl databases pool create <pg-cluster-id> open-pool --size 10 --mode transaction --db open --user open_app --format Name,Database,User,Mode,Size
+doctl databases pool create <pg-cluster-id> open-pool --size 10 --mode transaction --db open --user open_app -o json | jq 'if type == "array" then .[0] else . end | {name, db, user, mode, size}'
 ```
 
 Check: `doctl databases pool list <pg-cluster-id> --format Name,Database,User,Mode,Size` shows `open-pool` on database `open`, user `open_app`, mode `transaction`, size 10.
@@ -286,7 +286,7 @@ Check: the count is at least the one written down in step 11, and equals it on t
 For the off-platform backup (#67), after `migrate` and the second grants run:
 
 ```bash
-doctl databases user create <pg-cluster-id> open_backup --format Name,Role
+doctl databases user create <pg-cluster-id> open_backup -o json | jq 'if type == "array" then .[0] else . end | {name, role}'
 ```
 
 Do not keep its password now: the setup runbook's settings step reads it later from the cluster's Users page in the control panel. If the off-platform backup is on, `open_backup` already exists: skip the create. Then, in either case, as `doadmin`:
