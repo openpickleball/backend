@@ -1,0 +1,193 @@
+"""How the published predictions turned out, at
+/api/v1/insights/predictions (#724).
+
+The fixed table must equal the published report, so the report's own rows
+are kept here as they were published and parsed. Made-up Accounts only.
+"""
+
+import secrets
+from collections.abc import Iterator
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from django.core.cache import cache
+from django.test import Client
+from django.utils import timezone
+from oauth2_provider.models import get_access_token_model, set_token_value
+
+from apps.accounts.tests.factories import UserFactory
+from apps.partners.scopes import Scope
+from apps.partners.tests.factories import approved_application
+from apps.players.tests.factories import PlayerFactory
+
+pytestmark = pytest.mark.django_db
+
+PATH = "/api/v1/insights/predictions"
+COMMIT = "27c4916f2eaa916f274418b69de5faf6b94db70a"
+EVALUATION = f"https://github.com/openpickleball/evaluation/blob/{COMMIT}"
+
+# Copied from the report, section "2. Calibration", at COMMIT. Never edit a
+# value here by hand: copy the rows again when a new report is published.
+REPORT_ROWS = """\
+| 0.1 to 0.2 | 0.146 | 0.200 [0.000, 0.600] | 5 |
+| 0.2 to 0.3 | 0.265 | 0.231 [0.064, 0.407] | 26 |
+| 0.3 to 0.4 | 0.365 | 0.311 [0.163, 0.450] | 45 |
+| 0.4 to 0.5 | 0.450 | 0.450 [0.313, 0.575] | 80 |
+| 0.5 to 0.6 | 0.555 | 0.531 [0.435, 0.656] | 64 |
+| 0.6 to 0.7 | 0.638 | 0.644 [0.529, 0.783] | 45 |
+| 0.7 to 0.8 | 0.739 | 0.800 [0.600, 0.947] | 15 |
+| 0.8 to 0.9 | 0.857 | 1.000 [1.000, 1.000] | 3 |
+| 0.9 to 1.0 | 0.935 | 1.000 [1.000, 1.000] | 2 |
+"""
+
+
+@pytest.fixture(autouse=True)
+def _clear_cache() -> Iterator[None]:
+    # The throttles' counters live in the cache.
+    cache.clear()
+    yield
+    cache.clear()
+
+
+@pytest.fixture
+def account() -> Any:
+    return PlayerFactory.create().account
+
+
+@pytest.fixture
+def client(account: Any) -> Client:
+    return signed_in(account)
+
+
+def signed_in(account: Any) -> Client:
+    client = Client()
+    client.force_login(account)
+    return client
+
+
+def answer(client: Client) -> dict[str, Any]:
+    response = client.get(PATH)
+    assert response.status_code == 200, response.content
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def published_groups() -> list[dict[str, float]]:
+    """The report's rows, as the values of a group in the answer."""
+    groups = []
+    for row in REPORT_ROWS.splitlines():
+        edges, predicted, observed, matches = row.strip("| ").split(" | ")
+        chance_from, chance_to = edges.split(" to ")
+        win_rate, interval = observed.split(" ", maxsplit=1)
+        low, high = interval.strip("[]").split(", ")
+        groups.append(
+            {
+                "chance_from": float(chance_from),
+                "chance_to": float(chance_to),
+                "predicted_chance": float(predicted),
+                "win_rate": float(win_rate),
+                "win_rate_low": float(low),
+                "win_rate_high": float(high),
+                "matches_count": int(matches),
+            }
+        )
+    return groups
+
+
+# The published values
+
+
+def test_the_groups_equal_the_published_report(client: Client) -> None:
+    groups = [
+        {name: value for name, value in group.items() if name != "small"}
+        for group in answer(client)["groups"]
+    ]
+
+    assert groups == published_groups()
+
+
+def test_the_match_count_is_the_groups_total(client: Client) -> None:
+    body = answer(client)
+
+    assert body["matches_count"] == 285
+    assert sum(group["matches_count"] for group in published_groups()) == 285
+
+
+def test_groups_under_20_matches_are_marked_small(client: Client) -> None:
+    body = answer(client)
+
+    assert body["small_group_matches"] == 20
+    assert [g["matches_count"] for g in body["groups"] if g["small"]] == [5, 15, 3, 2]
+
+
+# What the results cover
+
+
+def test_the_answer_says_what_it_covers_and_its_limits(client: Client) -> None:
+    body = answer(client)
+    del body["groups"]
+
+    assert body == {
+        "demonstration": True,
+        "matches_count": 285,
+        "clubs_count": 1,
+        "format": "doubles",
+        "production_configuration": False,
+        "limits": [
+            "These results cover matches at one club. They may not hold at "
+            "other clubs.",
+            "They cover doubles only. Singles has not been tested.",
+            "The engine settings were tuned for this test. They are not the "
+            "settings OPEN uses now.",
+            "They cover only matches where all four players had at least 5 "
+            "earlier matches.",
+            "The test was not registered in advance, and the ranges are likely "
+            "too narrow.",
+        ],
+        "report_url": f"{EVALUATION}/reports/initial-2026-11/technical-report.md"
+        "#2-calibration",
+        "method_url": f"{EVALUATION}/writeup.md",
+        "small_group_matches": 20,
+    }
+
+
+# Who may ask
+
+
+def test_an_account_with_no_player_gets_the_answer() -> None:
+    assert len(answer(signed_in(UserFactory.create()))["groups"]) == 9
+
+
+def test_an_answer_is_not_stored(client: Client) -> None:
+    response = client.get(PATH)
+
+    assert response.status_code == 200
+    assert "no-store" in response["Cache-Control"]
+
+
+def test_a_signed_out_request_gets_401() -> None:
+    assert Client().get(PATH).status_code == 401
+
+
+def test_an_inactive_account_gets_401(client: Client, account: Any) -> None:
+    assert client.get(PATH).status_code == 200
+    account.is_active = False
+    account.save(update_fields=["is_active"])
+
+    assert client.get(PATH).status_code == 401
+
+
+def test_a_partner_token_gets_401() -> None:
+    raw = secrets.token_urlsafe(32)
+    token = get_access_token_model()(
+        application=approved_application(),
+        scope=" ".join(Scope),
+        expires=timezone.now() + timedelta(hours=1),
+    )
+    set_token_value(token, raw)
+    token.save()
+
+    response = Client().get(PATH, headers={"Authorization": f"Bearer {raw}"})
+
+    assert response.status_code == 401
