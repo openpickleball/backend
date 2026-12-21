@@ -121,7 +121,8 @@ class _Preset:
 
     ``adults`` are the Players who keep their default settings, the dev
     logins first. Each round of a format puts every Player in one match
-    of it, so the pool size must divide by four.
+    of it, so the pool size must divide by the players a match of each
+    format with rounds needs (``ValueError`` otherwise).
     """
 
     adults: int
@@ -132,6 +133,18 @@ class _Preset:
     singles_rounds: int
     days: int
     uncounted: bool
+
+    def __post_init__(self) -> None:
+        rounds = (
+            (MatchFormat.DOUBLES, self.doubles_rounds),
+            (MatchFormat.SINGLES, self.singles_rounds),
+        )
+        for match_format, number in rounds:
+            needed = 2 * PLAYERS_PER_TEAM[match_format]
+            if number and self.players % needed:
+                raise ValueError(
+                    f"The pool must divide by {needed} for {match_format} rounds."
+                )
 
     @property
     def players(self) -> int:
@@ -166,8 +179,8 @@ PRESETS = {
         deleted=1,
         doubles_rounds=14,
         singles_rounds=14,
-        # Inside the activity calendar's default year, which ends a day
-        # after today in UTC (``activity_range``).
+        # Inside the activity calendar's default year (``activity_range``)
+        # whether that year ends today or tomorrow.
         days=364,
         uncounted=True,
     ),
@@ -377,8 +390,11 @@ class _Builder:
                         source=source,
                         received_on=played_on,
                     )
-                    if match.status != MatchStatus.CONFIRMED:
-                        raise RuntimeError("A scheduled match was not confirmed.")
+                    if (
+                        match.status != MatchStatus.CONFIRMED
+                        or not Match.objects.counted().filter(pk=match.pk).exists()
+                    ):
+                        raise RuntimeError("A scheduled match does not count.")
 
     def uncounted(
         self, first: Player, others: list[Player], sources: list[Source]
