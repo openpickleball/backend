@@ -52,15 +52,15 @@ from sentry_sdk.types import Event, Hint, Log, MonitorConfig, SpanJSON
 
 FILTERED: Final = "[Filtered]"
 
-# Cron monitors (#65). Every Celery Beat entry but the two excluded below
-# becomes a monitor named after the entry, with the entry's schedule,
-# through the Celery integration: beat checks in when it sends the task
-# and the worker when the task ends, so a job that stops running, never reaches a worker, or
-# fails shows as a failed monitor. The replay entry is left out of the
-# automatic monitors and checks in from the task itself, so its monitor
-# can carry a maximum runtime. Only the runs beat sent check in: the task
-# is also queued after match changes, and those runs must not hide a beat
-# that stopped.
+# Cron monitors (#65). Every Celery Beat entry but the two excluded
+# below becomes a monitor named after the entry, with the entry's
+# schedule, through the Celery integration: beat checks in when it sends
+# the task and the worker when the task ends, so a job that stops
+# running, never reaches a worker, or fails shows as a failed monitor.
+# The replay entry is left out of the automatic monitors and checks in
+# from the task itself, so its monitor can carry a maximum runtime. Only
+# the runs beat sent check in: the task is also queued after match
+# changes, and those runs must not hide a beat that stopped.
 REPLAY_MONITOR_SLUG: Final = "replay-ratings"
 # The beat entry's schedule (CELERY_BEAT_SCHEDULE["replay-ratings"], a
 # test keeps them equal). A run missed for 15 minutes is dropped, so the

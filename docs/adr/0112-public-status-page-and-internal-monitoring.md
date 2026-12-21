@@ -17,7 +17,7 @@ Amended in place on 2026-12-19, by the owner's decision on #544 and openpickleba
 
 Amended in place on 2026-12-21, by #743 and openpickleball/status#18: the pilot hasn't opened. This record said it had, and gave that as the reason the "not yet launched" label is gone. The opening date will be posted on openpickleball/.github#63.
 
-Amended in place on 2026-12-21, by the owner's decision on #544: OPEN's worker can alert the maintainers when the checks stop, and the timer's first full day was measured.
+Amended in place on 2026-12-21, by #544: OPEN's worker can alert the maintainers when the checks stop, and the timer's first full day was measured.
 
 ## Context
 
@@ -64,7 +64,7 @@ OPEN already has detailed monitoring for maintainers: App Platform insights and 
 ## Consequences
 
 - The page keeps loading while the backend, both App Platform apps, or DigitalOcean are down, because it depends only on GitHub.
-- While the timer runs, a down component shows within about 5 minutes plus the time the run takes to start. If the chain breaks, it can take hours, until the timer's schedule or a maintainer starts it again. From 14:50 UTC on 2026-12-20 to 14:50 UTC on 2026-12-21, 256 checks started, 251 of them by the timer and 5 by GitHub's schedule. One every 5 minutes would be 288. The median gap was 5.2 minutes. Ten gaps were over 10 minutes, and five of those over 15: 17.1, 18.2, 21.6, 37.9, and 49.3 minutes. In those five GitHub created a job late, and the timer went on by itself. The owner accepted such gaps (#544). The page is not a pager: maintainers still rely on App Platform alerts and Sentry for speed.
+- While the timer runs, a down component shows within about 5 minutes plus the time the run takes to start. If the chain breaks, it can take hours, until the timer's schedule or a maintainer starts it again. From 14:50 UTC on 2026-12-20 to 14:50 UTC on 2026-12-21, 256 checks started, 251 of them by the timer and 5 by GitHub's schedule. One every 5 minutes would be 288. The median gap was 5.2 minutes. Ten gaps were over 10 minutes, and five of those over 15: 17.1, 18.2, 21.6, 37.9, and 49.3 minutes. In those five GitHub created a job late, and the timer went on by itself. On 2026-12-20 the owner accepted rare gaps of this kind (#544), after two of 17 and 18 minutes; the two longest came later. The page is not a pager: maintainers still rely on App Platform alerts and Sentry for speed.
 - The alert for stopped checks waits 60 minutes, which is longer than the longest gap measured, so a late job at GitHub does not set it off. A stopped timer is reported 60 to about 75 minutes after its last check.
 - That alert runs on OPEN's worker, so an outage of OPEN stops it too. App Platform alerts and Sentry Crons cover that case. It cannot tell a stopped timer from a GitHub API that does not answer: an outage or a rate limit of over an hour also alerts. If the cache is empty when reads start to fail, the hour counts from the first failed read.
 - The timer depends on GitHub's [terms for Actions](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features#actions), which let GitHub restrict heavy use. A restriction would stop the checks.

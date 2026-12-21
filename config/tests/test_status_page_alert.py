@@ -203,7 +203,7 @@ def test_a_bad_run_does_not_hide_a_good_one() -> None:
     [
         (timedelta(0), False),
         (5 * MINUTE, False),
-        # The longest gap of the measured day, which the owner accepted.
+        # The longest gap of the measured day (ADR 0112).
         (timedelta(minutes=49, seconds=18), False),
         (60 * MINUTE, False),
         (timedelta(minutes=60, seconds=1), True),
