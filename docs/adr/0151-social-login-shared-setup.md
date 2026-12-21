@@ -1,0 +1,56 @@
+# 0151. Social login: the shared setup
+
+- Status: Proposed
+- Date: 2026-12-20
+- Amends: [ADR 0014](0014-headless-account-authentication.md) (social login is installed, on the browser client only; login is still by email or by a provider account already connected, never by an address a provider sends)
+
+This answers issue #176. The maintainer's decisions are on the issue (1a, 2a, 3a, 4a).
+
+## Context
+
+Players want to sign in to the PWA with an account they already have at a large provider, such as Google. A provider login is identity linking, a security-sensitive area (hard rule 8): a mistake here lets one person sign in as another. It is also a new source of personal data.
+
+This record covers the setup every provider shares. Each provider gets its own issue, which turns it on in settings and adds its credentials. Until one does, no provider is installed and nothing changes for players.
+
+## Decision
+
+django-allauth's `allauth.socialaccount` is installed, with no provider app outside the tests. The tests install allauth's `dummy` provider, which stands in for a real one; a test checks that production settings install none.
+
+What a provider login may do:
+
+- A provider login signs in only to the Account its provider account is already connected to. It never signs in to an Account by its address, whether or not the provider verified it (`SOCIALACCOUNT_EMAIL_AUTHENTICATION` off, auto connect off).
+- It never creates an Account by itself (`SOCIALACCOUNT_AUTO_SIGNUP` off). A new player finishes OPEN's provider signup: the age screen, the signup details, and both agreements, as at email signup. The rate limit, the 409 and 403 answers, the under-13 refusal and its session flag, and the signup hold are the same. A taken address gets email signup's answer (the owner is mailed, nothing is written), never allauth's `email_taken`, which names the provider.
+- A new Account has one address, its login. It is verified only when it equals, after normalization, an address the provider marked verified. Then the Player is made from the signup hold in the signup's transaction, with no verification mail. Any other address is verified by email first, as at email signup.
+- No Player field comes from the provider's profile. allauth's copy of the provider's names onto the user is dropped.
+- An Account with MFA still passes the MFA stage after a provider login. Staff, moderators, and application owners may use a provider (decision 2); the admin still needs a TOTP step.
+
+Connecting and disconnecting:
+
+- Both need a recent reauthentication (`SOCIALACCOUNT_REAUTHENTICATION_REQUIRED`). A connect without one goes back to the web app with allauth's `reauthentication_required` error before the provider round trip; allauth checks again at the callback.
+- An Account with no usable password and no MFA has no way to reauthenticate (decision 1). It connects, disconnects, changes its address, sets a first password, and adds MFA only after it sets a password through an emailed reset. `has_usable_password` stays in the user payload, so the app can tell the player.
+- allauth refuses to disconnect the last way to sign in. A provider account another Account holds is refused with allauth's `connected_other`.
+- A connect locks the Account row first and refuses an Account no longer active, so it never lands on an Account a deletion just cleared.
+
+A password reset from a key disconnects every provider account, in the reset's transaction, one `social.disconnect` event each (decision 3). Someone who knew the password could connect their own provider account, which then signs in alone, as a planted passkey would (ADR 0056). A passwordless Account that sets its first password by reset loses its provider accounts too, so the player connects again after.
+
+What OPEN keeps:
+
+- `SocialAccount.extra_data` is always `{}`, at signup, at connect, and on every later login (decision 4). A `pre_save` receiver clears it on every save, since allauth writes it before any adapter hook. The pending signup in the session holds none either. Tokens are never stored (`SOCIALACCOUNT_STORE_TOKENS` off).
+- The provider's uid for the player is kept, with the provider id and the connect time. The data export lists them (`connected_providers`), and Account deletion deletes the rows on both paths.
+- Each signup, connect, and disconnect records one `social.signup`, `social.connect`, or `social.disconnect` event, with the provider id only, never the uid or an address.
+- `SocialAccount.__str__` returns the provider id only. allauth's SocialAccount, SocialApp, and SocialToken admins are unregistered.
+
+Where it is served:
+
+- Social login is on the browser client only. On the app client, `auth/provider/redirect`, `auth/provider/signup`, and `account/providers` answer 404. The provider token endpoint (`auth/provider/token`) answers 404 on both clients, and OPEN's allauth OpenAPI document leaves it out.
+- The provider callbacks are under `/_allauth/accounts/<provider>/login/callback/`, with no `login/` page. The ingress routes `/_allauth/` on the web app's origin to the API (ADR 0063), so the callback keeps the browser's session cookie.
+- The callback URL a provider is sent is built on `FRONTEND_URL`'s origin, never the request's Host header. The redirect form's `callback_url` must be a path on the same origin or a URL on `FRONTEND_URL`'s exact origin. A failed login goes to `{FRONTEND_URL}/account/provider/callback`.
+- Provider settings come from the environment through one helper (`_social_provider()` in `config/settings.py`): a provider is on only with its flag and both credentials, and settings refuse a half-set provider.
+- allauth calls each provider's fixed token and profile endpoints with its own HTTP session, not `apps/outbound_http`. Those hosts are fixed in allauth's provider code, never taken from input, so the SSRF rules of ADR 0065 do not apply.
+
+## Consequences
+
+- Each provider issue only turns its provider on, documents its variables, and adds a test of its own settings. The rules above apply to it unchanged.
+- A player who signs up with a provider has no password. They sign in only through that provider until they set one by reset, which disconnects the provider; they connect it again after.
+- allauth still lists `provider_token` among the flows it advertises for a provider that supports it. The endpoint answers 404, so an app that tries it gets nothing. A later change can remove it from the list.
+- Social login on the app client (a native app) needs its own record: the token endpoint, and how a native app's callback works.

@@ -238,3 +238,14 @@ def test_allauths_social_admins_are_unregistered() -> None:
 
     for model in (SocialAccount, SocialApp, SocialToken):
         assert not admin.site.is_registered(model), model
+
+
+def test_the_account_api_document_has_no_provider_token_path() -> None:
+    from apps.accounts.openapi import open_schema
+
+    paths = open_schema()["paths"]
+
+    assert not [path for path in paths if path.endswith("/auth/provider/token")]
+    for endpoint in ("auth/provider/signup", "account/providers"):
+        for operation in paths[f"/_allauth/{{client}}/v1/{endpoint}"].values():
+            assert "browser client only" in operation["description"]

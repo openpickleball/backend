@@ -7,7 +7,8 @@ signup age check (ADR 0020) and password check (ADR 0039) added, and
 with OPEN's account security changes (#100, ADR 0047): sessions by
 opaque string ids, the app client's ``X-Device-Token`` on login and the
 MFA login stage (passkey login and the passkey stage too), and login's
-429. Passkeys (#117, ADR 0056) are named by
+429, and social login on the browser client only, with no provider token
+login (#176, ADR 0151). Passkeys (#117, ADR 0056) are named by
 opaque string ids too, never a row id. This uses allauth's internal
 ``get_schema``: check it when upgrading allauth (a test pins the result).
 """
@@ -380,6 +381,28 @@ def _add_account_security(spec: dict[str, Any], root: str, pinned: bool) -> None
     codes["get"]["responses"]["401"] = unauthorized
 
 
+_BROWSER_ONLY = (
+    "Social login is served on the browser client only (#176, ADR 0151): "
+    "on the app client this path answers 404."
+)
+
+
+def _browser_only_social_login(
+    spec: dict[str, Any], root: str, pinned: bool, clients: list[str]
+) -> None:
+    """Social login as OPEN serves it: no provider token login on either
+    client, and the other provider paths on the browser client only."""
+    for path in [p for p in spec["paths"] if p.endswith("/auth/provider/token")]:
+        del spec["paths"][path]
+    client = clients[0] if pinned else "{client}"
+    for endpoint in ("auth/provider/signup", "account/providers"):
+        for operation in (
+            spec["paths"].get(f"{root}/{client}/v1/{endpoint}", {}).values()
+        ):
+            text = operation.get("description", "").rstrip()
+            operation["description"] = f"{text}\n\n{_BROWSER_ONLY}".lstrip()
+
+
 def open_schema() -> dict[str, Any]:
     """allauth's document, with the signup age and password checks for
     each client and OPEN's account security changes."""
@@ -396,6 +419,7 @@ def open_schema() -> dict[str, Any]:
         path = template.replace("{client}", clients[0]) if pinned else template
         spec["paths"][f"{root}/{path}"] = {"post": operation}
     _add_account_security(spec, root, pinned)
+    _browser_only_social_login(spec, root, pinned, clients)
     info = spec.setdefault("info", {})
     info["description"] = (
         f"{info.get('description', '').rstrip()}\n\n{_LINKS_BACK}"
