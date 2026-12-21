@@ -16,6 +16,94 @@
         "title": "AcceptAgreementsIn",
         "type": "object"
       },
+      "ActivityDayOut": {
+        "description": "One day you played, and how many matches.",
+        "properties": {
+          "matches_played": {
+            "description": "Your matches that day that count toward ratings.",
+            "minimum": 1,
+            "title": "Matches Played",
+            "type": "integer"
+          },
+          "played_on": {
+            "description": "The date played, as recorded with the matches.",
+            "format": "date",
+            "title": "Played On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "played_on",
+          "matches_played"
+        ],
+        "title": "ActivityDayOut",
+        "type": "object"
+      },
+      "ActivityOut": {
+        "description": "Your matches per day in a range of dates.",
+        "properties": {
+          "days": {
+            "description": "The days you played, oldest first. A day with no match that counts is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityDayOut"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "end_date": {
+            "description": "The last day counted.",
+            "format": "date",
+            "title": "End Date",
+            "type": "string"
+          },
+          "start_date": {
+            "description": "The first day counted.",
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date",
+          "days"
+        ],
+        "title": "ActivityOut",
+        "type": "object"
+      },
+      "ActivityQuery": {
+        "description": "The dates to count matches on, both included.",
+        "properties": {
+          "end_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last day to count. Left out, it is the latest date it is now anywhere on Earth, which can be a day ahead of yours.",
+            "title": "End Date"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first day to count. Left out, the range is the 366 days up to end_date.",
+            "title": "Start Date"
+          }
+        },
+        "title": "ActivityQuery",
+        "type": "object"
+      },
       "Agreement": {
         "description": "The legal agreements sign-up requires accepting (#222, ADR 0026).",
         "enum": [
@@ -14159,6 +14247,125 @@
         ]
       }
     },
+    "/api/v1/me/insights/activity": {
+      "get": {
+        "description": "How many matches you played on each day, for an activity calendar.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out. Singles and doubles count together.\nEach day is the date played as recorded with the match, with no time\nof day. Only days with a match are listed, oldest first, so the list\nis empty when you played none or have no player yet.\n\nLeave out both dates for the last year. A range is at most 366 days,\nboth ends included. A longer one, or an end before its start, gets\n422. It covers your own matches only. Not stored by clients: the\nanswer is sent with Cache-Control: no-store.",
+        "operationId": "get_my_activity",
+        "parameters": [
+          {
+            "description": "The first day to count. Left out, the range is the 366 days up to end_date.",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first day to count. Left out, the range is the 366 days up to end_date.",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "The last day to count. Left out, it is the latest date it is now anywhere on Earth, which can be a day ahead of yours.",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The last day to count. Left out, it is the latest date it is now anywhere on Earth, which can be a day ahead of yours.",
+              "title": "End Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Activity",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
     "/api/v1/me/link-requests/{handle}": {
       "get": {
         "description": "A pending Log in with OPEN request of yours, by its handle: the\napplication, its owner, and the scopes it asks for. Another Account's,\nan expired, or an unknown handle is a 404.",
@@ -26118,6 +26325,10 @@
     {
       "description": "A player's ratings, rating history, stats, and records, and the signed-in player's match prediction, for a signed-in Account (partners read ratings under partner). Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "ratings"
+    },
+    {
+      "description": "The signed-in player's own matches per day, for an activity calendar. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "name": "insights"
     },
     {
       "description": "Player rankings by official rating, for a signed-in Account. Used by the OPEN app. Not part of the partner contract; may change without notice.",
