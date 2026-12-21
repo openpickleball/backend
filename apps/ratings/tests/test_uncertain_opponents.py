@@ -1,11 +1,12 @@
-"""What an uncertain rating does to the other players in a match (#51).
+"""What a new player does to the other players in a match (#51).
 
 A new player's rating is uncertain. The engine moves each player by a step
 that reads their own uncertainty, never a partner's or an opponent's, so a
-result against a new player counts in full: it is neither reduced nor
-enlarged. ``docs/engine.md``, "New players and their opponents", says so,
-and an engine upgrade that changes it fails here. These tests observe the
-engine and compute no rating math. Made-up players and matches only.
+result against a new player counts the same as one against an established
+player with the same rating: it is neither discounted nor enlarged.
+``docs/engine.md``, "New players and their opponents", says so, and an
+engine upgrade that changes it fails here. These tests observe the engine
+and compute no rating math. Made-up players and matches only.
 """
 
 from dataclasses import dataclass
@@ -20,11 +21,12 @@ SINGLES = open_engine.RatingFormat.SINGLES
 DOUBLES = open_engine.RatingFormat.DOUBLES
 WIN = (11, 4)
 LOSS = (4, 11)
+PLAYED_ON = date(2026, 3, 1)
 
 CONFIG = load_config()
-NEW_RD = CONFIG.new_player_rd
 # Above the floor, so a match still lowers it and a change to that shows.
 ESTABLISHED_RD = CONFIG.rd_min + (CONFIG.rd_max - CONFIG.rd_min) / 10
+EARLIER_MATCHES = 20
 
 
 @dataclass(frozen=True)
@@ -36,39 +38,64 @@ class Outcome:
     rd: float
 
 
+def _make_established(
+    state: open_engine.RatingState, rating_format: open_engine.RatingFormat
+) -> None:
+    """Give a new player's stored state the record of an established one.
+
+    The engine takes no seed with a chosen record except an imported rating,
+    which OPEN never uses, so this sets the stored state. The dates are the
+    match's own, so no uncertainty grows from inactivity before it.
+    """
+    state.rd = ESTABLISHED_RD
+    state.rd_as_of = PLAYED_ON
+    state.last_played = PLAYED_ON
+    state.matches_played = EARLIER_MATCHES
+    state.verified_matches_played = EARLIER_MATCHES
+    state.opponents = {f"PO{n}": PLAYED_ON for n in range(EARLIER_MATCHES)}
+    if rating_format is DOUBLES:
+        state.partners = {f"PP{n}": PLAYED_ON for n in range(EARLIER_MATCHES)}
+
+
+def _engine(
+    rating_format: open_engine.RatingFormat,
+    *,
+    new: tuple[str, ...] = (),
+    opponent_rating: float = CONFIG.default_rating,
+) -> open_engine.RatingEngine:
+    """An engine holding PA and PB, and their opponents PC and PD.
+
+    Every player is established except those named in ``new``.
+    """
+    engine = open_engine.RatingEngine(CONFIG)
+    for code in ("PA", "PB", "PC", "PD"):
+        state = engine.seed_provisional_rating(code, rating_format)
+        if code in ("PC", "PD"):
+            state.rating = opponent_rating
+        if code not in new:
+            _make_established(state, rating_format)
+    return engine
+
+
 def _play(
     rating_format: open_engine.RatingFormat,
     game: tuple[int, int],
     *,
-    partner_rd: float = ESTABLISHED_RD,
-    opponent_rd: float = ESTABLISHED_RD,
+    new: tuple[str, ...] = (),
     opponent_rating: float = CONFIG.default_rating,
 ) -> dict[str, Outcome]:
-    """Record one match for the established player PA and return every outcome.
-
-    The engine takes no seed with a chosen uncertainty except an imported
-    rating, which OPEN never uses, so this sets it on the stored state.
-    """
-    engine = open_engine.RatingEngine(CONFIG)
+    """Record one match, PA's side first, and return each player's outcome."""
+    engine = _engine(rating_format, new=new, opponent_rating=opponent_rating)
     doubles = rating_format is DOUBLES
     team_a = ("PA", "PB") if doubles else ("PA",)
     team_b = ("PC", "PD") if doubles else ("PC",)
-    starts = {
-        "PA": (CONFIG.default_rating, ESTABLISHED_RD),
-        "PB": (CONFIG.default_rating, partner_rd),
-        "PC": (opponent_rating, opponent_rd),
-        "PD": (opponent_rating, opponent_rd),
-    }
-    for code in team_a + team_b:
-        state = engine.seed_provisional_rating(code, rating_format)
-        state.rating, state.rd = starts[code]
     result = engine.record(
         open_engine.Match(
             match_id="M1",
             team_a=team_a,
             team_b=team_b,
             games=(game,),
-            played_on=date(2026, 3, 1),
+            played_on=PLAYED_ON,
             rating_format=rating_format,
         )
     )
@@ -79,6 +106,18 @@ def _play(
     return outcomes
 
 
+@pytest.mark.parametrize(
+    "rating_format", [SINGLES, DOUBLES], ids=["singles", "doubles"]
+)
+def test_the_engine_calls_only_the_players_with_a_record_established(
+    rating_format: open_engine.RatingFormat,
+) -> None:
+    engine = _engine(rating_format, new=("PC",))
+
+    assert engine.player_summary("PA", rating_format, PLAYED_ON).established is True
+    assert engine.player_summary("PC", rating_format, PLAYED_ON).established is False
+
+
 @pytest.mark.parametrize("game", [WIN, LOSS], ids=["win", "loss"])
 @pytest.mark.parametrize(
     "rating_format", [SINGLES, DOUBLES], ids=["singles", "doubles"]
@@ -86,8 +125,8 @@ def _play(
 def test_a_new_opponent_does_not_change_an_established_players_step(
     rating_format: open_engine.RatingFormat, game: tuple[int, int]
 ) -> None:
-    against_new = _play(rating_format, game, opponent_rd=NEW_RD)
-    against_established = _play(rating_format, game, opponent_rd=ESTABLISHED_RD)
+    against_new = _play(rating_format, game, new=("PC", "PD"))
+    against_established = _play(rating_format, game)
 
     assert against_new["PA"] == against_established["PA"]
     assert against_new["PA"].delta != 0
@@ -100,8 +139,8 @@ def test_a_new_opponent_does_not_change_an_established_players_step(
 def test_a_new_partner_does_not_change_an_established_players_step(
     game: tuple[int, int],
 ) -> None:
-    with_new = _play(DOUBLES, game, partner_rd=NEW_RD)
-    with_established = _play(DOUBLES, game, partner_rd=ESTABLISHED_RD)
+    with_new = _play(DOUBLES, game, new=("PB",))
+    with_established = _play(DOUBLES, game)
 
     assert with_new["PA"] == with_established["PA"]
     assert with_new["PA"].delta != 0

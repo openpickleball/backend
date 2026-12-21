@@ -72,8 +72,9 @@ plain data. It does no rating math.
 A new player's rating is uncertain. This is what engine 1.0.0 does with a
 match between a new player and an established one (issue #51):
 
-- **The result counts in full.** It is not discounted because an opponent or
-  a partner is new. It is not enlarged either.
+- **The result counts the same.** It counts as much as one against an
+  established player with the same rating. It is neither discounted nor
+  enlarged because an opponent or a partner is new.
 - **Each player moves by their own uncertainty.** In the same match, a new
   player's rating moves far and an established player's moves little. The
   established player's change is exactly what it would be if the new player
@@ -86,9 +87,9 @@ match between a new player and an established one (issue #51):
   uses the ratings held at each match. It does not judge an early match again
   from what later matches show about the new player.
 
-This section says "new player", not "provisional". In this repository a
-provisional rating is one from a live update between replays (hard rule 3,
-ADR 0025).
+This section says "new player", not "provisional", because that word has two
+other meanings here: a rating from a live update between replays, and the
+label shown to players on a rating that is not established. See `CONTEXT.md`.
 
 In the engine's code, the step is in
 [`_apply_update`](https://github.com/openpickleball/engine/blob/v1.0.0/src/open_engine/_engine.py#L1358)
