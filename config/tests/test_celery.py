@@ -8,9 +8,12 @@ config/tests/test_settings.py.
 import json
 import re
 import ssl
+from collections.abc import Iterator
 from pathlib import Path
 from unittest import mock
 
+import pytest
+from celery import _state
 from django.conf import settings
 from kombu import Connection
 
@@ -74,6 +77,20 @@ def test_delay_runs_eagerly_without_a_broker() -> None:
     ):
         result = ping.delay()
     assert result.get() == "pong"
+
+
+@pytest.fixture(scope="module")
+def _join_flag_left_on() -> Iterator[None]:
+    """Celery's process flag as a task leaves it: waiting for a result is
+    refused. A module fixture is set up before every per-test fixture."""
+    _state._set_task_join_will_block(True)  # type: ignore[attr-defined]
+    yield
+    _state._set_task_join_will_block(False)  # type: ignore[attr-defined]
+
+
+@pytest.mark.usefixtures("_join_flag_left_on")
+def test_a_result_can_be_read_after_a_task_left_the_join_flag_on() -> None:
+    assert ping.delay().get() == "pong"
 
 
 def test_test_settings_run_tasks_eagerly() -> None:
