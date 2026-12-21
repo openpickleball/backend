@@ -2,9 +2,9 @@
 
 - Status: Proposed
 - Date: 2026-12-21
-- Amends: [ADR 0009](0009-personal-data.md) (a new purpose for the birth year, gender division, and region), [ADR 0074](0074-player-rankings.md) (decision 7 rejected a count of ranked players), [ADR 0077](0077-leaving-rankings.md) (the ranking settings also decide who community stats count), [ADR 0109](0109-rating-percentiles.md) (the percentile population is counted in more places, and a rounded count of it is shown), and [ADR 0132](0132-a-players-age-and-what-partners-see.md) (an age may be used in a list of groups, never in a list of players)
+- Amends: [ADR 0009](0009-personal-data.md) (a new purpose for the birth year, gender division, and region), [ADR 0074](0074-player-rankings.md) (decision 7 rejected a count of ranked players), [ADR 0077](0077-leaving-rankings.md) (the ranking settings also decide who community stats count), [ADR 0080](0080-profile-age-group-and-gender-division.md) (the age group and gender division settings also decide who a community chart by age or division counts), [ADR 0109](0109-rating-percentiles.md) (the percentile population is counted in more places, and a rounded count of it is shown), and [ADR 0132](0132-a-players-age-and-what-partners-see.md) (an age may be used in a list of groups, never in a list of players)
 
-This answers issue #720. It is part of the Insights epic (#719), and nothing here is built yet.
+This answers issue #720. It is part of the Insights epic (#719). No chart these rules cover is built yet.
 
 ## Context
 
@@ -22,6 +22,10 @@ Two kinds of chart:
 
 - A **player chart** counts players. A player chart that groups them by age, gender division, or state is a **detail chart**. The rating spread is a player chart but not a detail chart.
 - A **match chart** counts matches: matches by month, by weekday, and by format, the upset rate, live predictions, and time of day.
+
+The published predictions table (#724) is neither. It is copied from a public evaluation report and counts no OPEN player or match, so only CS23 and CS24 apply to it.
+
+The size rules run in this order: CS14 merges, CS10 and CS12 decide which groups are large enough, CS15 hides one more, then CS11 and CS16 decide whether the chart shows.
 
 A test for a rule names its number, for example `test_cs12_...`. A number is never reused. A rule changes only through a new record.
 
@@ -41,7 +45,7 @@ A hidden detail is never counted, not even without a name. The retired `division
 
 **CS3. Nobody under 18.** No player chart counts a player under 18. In the rating spread, the ranking setting does this: it starts off before 18 and cannot be turned on until 18 (ADR 0097). A detail chart also checks the age itself, by CS7's age, so a player first counts in one in the year after they turn 18. That check reads the age of a player who hides it, only to leave out someone under 18. It never changes what a chart shows about age.
 
-**CS4. Match charts count every counted match.** That is `Match.objects.counted()`: confirmed, and not held as a possible duplicate. It includes matches played by players under 18 and by players who left rankings, as the public network stats do (ADR 0143). A match chart says nothing about who played.
+**CS4. Match charts count every counted match.** That is `Match.objects.counted()`: confirmed, and not held as a possible duplicate. It includes matches played by players under 18 and by players who left rankings, as the public network stats do (ADR 0143). A match chart says nothing about who played. Charts by format use `Match.format`, singles or doubles, never a category format, which names a division.
 
 **CS5. Opting out.** A changed setting, a deleted Account, or a removed detail takes effect at the chart's next release (CS21), so within a week or a month. There is no separate setting for community stats. Opting out never hides a chart from the player.
 
@@ -51,9 +55,9 @@ A hidden detail is never counted, not even without a name. The retired `division
 
 **CS7. Age bands.** 18 to 29, 30 to 39, 40 to 49, 50 to 59, 60 to 69, and 70 and over. The age is the player's age on January 1 of the release's year, so a birthday never moves anyone between bands during the year. By the end-of-month rule (ADR 0009) that is the release year, minus the birth year, minus 1. The birth month is not needed. Five-year bands need a new record, and at least 100 players in every band.
 
-**CS8. Division and state.** The divisions are the men's division and the women's division, and the chart says that players who hide theirs are left out. The states are US states, matched from the stored region. A region that matches none is left out and never logged. A state shows how many players, never their ratings, because groups that have not played each other cannot be compared.
+**CS8. Division and state.** The divisions are the men's division and the women's division, and the chart says that players who hide theirs are left out. The states are the 50 US states and the District of Columbia, matched from the stored region. A region that matches none is left out and never logged. A state shows how many players, never their ratings, because groups that have not played each other cannot be compared.
 
-**CS9. Rating bands.** 0.5 wide, from 2.0 to 8.0. A band holds its lower end, and the last band also holds 8.0. A merged band is labeled with the ends of the bands in it, so the first and last bands always reach 2.0 and 8.0. The highest and lowest ratings are never shown.
+**CS9. Rating bands.** 0.5 wide, from 2.0 to 8.0. A band holds its lower end, and the last band also holds 8.0. A merged band is labeled with the ends of the bands in it, so the first and last bands always reach 2.0 and 8.0.
 
 ### Sizes and rounding
 
@@ -69,31 +73,33 @@ A hidden detail is never counted, not even without a name. The retired `division
 | Upset rate, live predictions | 200 predicted matches |
 | Time of day | 200 matches with a start time |
 
+The matches are counted over singles and doubles together, except predicted matches, which are counted for each engine and parameter version on its own. Results of two versions are never mixed (#735).
+
 A detail chart has no minimum of its own beyond CS10 and CS16.
 
-**CS12. Appear at 25, disappear under 20.** A group that needs 20 players appears once it has 25. It stays until it has fewer than 20. So one person cannot switch it on and off. It is the same group only if the last release showed one with exactly the same ends or name. Otherwise it needs 25.
+**CS12. Appear at 25, disappear under 20.** A group that needs 20 players appears once it has 25. It stays until it has fewer than 20. So one person cannot switch it on and off. It is the same group only if the chart's last release had one with exactly the same ends or name. Otherwise it needs 25. A group that CS15 hid counts as one the last release had, because it was large enough. Rating bands need only 10 players and have no such gap.
 
-**CS13. Rounding.** A count is rounded down to the nearest 10. A detail chart never gives a count, only one of these sizes: 20 to 49, 50 to 99, 100 to 249, 250 to 499, 500 to 999, or 1,000 or more. A rating statistic is a median and a middle half (the 25th and 75th percentiles), each rounded to 0.1.
+**CS13. Rounding.** A count is rounded down to the nearest 10. A detail chart never gives a count, only one of these sizes: 20 to 49, 50 to 99, 100 to 249, 250 to 499, 500 to 999, or 1,000 or more. A rating statistic is a median and a middle half (the 25th and 75th percentiles). Each is a stored rating, picked and never averaged: with the group's ratings in order, lowest first, it is the one at position 25, 50, or 75 percent of the group size, rounded up to a whole position. It is then rounded to 0.1. In a group of 25, those are the 7th, 13th, and 19th ratings.
 
 **CS14. Merge first.** Age bands and rating bands that are too small merge with a neighbor before anything is hidden. Start at the lowest band. A band that is too small joins the next one up, until the group is large enough. If the last one is still too small, it joins the group below it, until it is large enough. An empty band merges like any other. No other kind of group merges.
 
-**CS15. Hide a second group.** When a player chart hides a group, it also hides the smallest group that would have shown. If two are equally small, the chart's fixed order decides. An empty group is a hidden group: a state with no players looks the same as a state with 19.
+**CS15. Hide a second group.** When a player chart hides a group, it also hides the smallest group that would have shown. If two are equally small, the one that comes first in the chart's fixed order is hidden. States are in alphabetical order. An empty group is a hidden group: a state with no players looks the same as a state with 19.
 
-**CS16. At least three groups.** A player chart with fewer than three groups left is withheld. The division chart has only two, so it shows both or neither, and CS15 does not apply to it.
+**CS16. At least three groups.** A player chart with fewer than three groups left is withheld. The division chart is the exception, because it has only two: it shows when both are large enough and is withheld otherwise, and CS15 does not apply to it.
 
-**CS17. A withheld chart says only that it is sparse.** It never says which group was too small, or why. The rating spread and the match charts may also say how far along they are to CS11's minimum: the count so far, rounded down to the nearest 10. Under 10, zero included, they say only "fewer than 10". Once the minimum is met they give no number, even if the chart is still withheld. A detail chart never shows progress.
+**CS17. A withheld chart says only that it is sparse.** It never says which group was too small. The rating spread and the match charts may also say how far along they are to CS11's minimum: the count so far, rounded down to the nearest 10. Under 10, zero included, they say only "fewer than 10". Once the minimum is met they give no number, even if the chart is still withheld. That shows only that the minimum is met. A detail chart never shows progress.
 
-**CS18. No totals.** A player chart never gives its total or says that a group is missing. A division chart's note (CS8) is fixed text, shown whether or not anyone hides theirs.
+**CS18. No totals.** Apart from CS17's progress, a player chart never gives its total or says that a group is missing. A division chart's note (CS8) is fixed text, shown whether or not anyone hides theirs.
 
-**CS19. No extremes.** A percentage about people stops at "under 10%" and "over 90%" in a group of 20 to 40, and at "under 5%" and "over 95%" in a larger one. The rating spread shows rounded counts and no percentages.
+**CS19. No extremes.** A percentage about people stops at "under 10%" and "over 90%" in a group of 20 to 40, and at "under 5%" and "over 95%" in a larger one. The rating spread shows rounded counts and no percentages. The highest and lowest ratings are never shown.
 
 **CS20. Match charts hide less.** CS15 and CS16 protect people, so they do not apply to match charts. A month, weekday, format, or hour with fewer than 10 matches, zero included, shows as "fewer than 10". A group of fewer than 20 predicted matches shows as "fewer than 20", with no result.
 
 ### Releases
 
-**CS21. Weekly and monthly.** The rating spread and the match charts are released once a week, and detail charts once a month, never live. A run that failed may be repeated, but a period that already has a release never gets another. A changed setting never causes one. Only the latest release is served, and earlier ones are not kept.
+**CS21. Weekly and monthly.** The rating spread and the match charts are released once a week, and detail charts once a month, never live. A run that failed may be repeated, but a period that already has a release never gets another. A changed setting never causes one. A release found to be wrong or unsafe is withdrawn, and its chart is withheld until the next period.
 
-**CS22. One way out.** One module, `apps/insights/disclosure.py`, turns raw counts into published tables. No other code may. A raw count, a decrypted value, or a group too small to show is never stored, logged, returned, or put in a task's arguments or result. A release holds only published values, the version of these methods, and the date. CS12 reads which groups showed last time from there.
+**CS22. One way out.** One module, `apps/insights/disclosure.py`, turns raw counts into published tables. No other code may. A raw count, a decrypted value, or the count of a group too small to show is never stored, logged, returned, or put in a task's arguments or result. A release holds only published values, the version of these methods, the engine and parameter version, the date, and the names of the groups that were large enough, including one that CS15 hid. Those names are for CS12. They hold no count and are never returned. Each chart keeps only its latest release: a weekly run leaves the monthly charts' releases as they are.
 
 **CS23. Sign-in.** Every community stats operation needs a signed-in, active Account, and answers with `Cache-Control: no-store`. No partner can read one.
 
@@ -107,7 +113,9 @@ The plan did not settle these, or it and the issues disagree:
 - **The rating spread shows rounded counts, not percentages (CS13, CS19).** #723 lets a band show at 10 players, while the plan asks for 20 behind a percentage.
 - **The state chart needs four states (CS15).** #734 says three states with 20 players. But some state is always too small, so a second one is always hidden, and three must still be left.
 - **The January 1 age decides who is 18 in every detail chart (CS3).** The plan says that the division and state charts check the age, not on which date.
-- **25 and 20 apply to groups, not to whole charts (CS12).** A whole chart opens and closes at its minimum in CS11.
+- **25 and 20 apply to groups, not to whole charts (CS12).** A whole chart opens and closes at its minimum in CS11. Rating bands, which need only 10 players, have no gap between appearing and disappearing. A band shows only ratings, which signed-in players can already see.
+- **A rating statistic is a stored rating, never an average (CS13).** The plan names no method. This one only orders and counts stored values, as the percentile does.
+- **A group that CS15 hid keeps its place (CS12, CS22).** Otherwise it would need 25 again, and the chart could change when no player did. So the release remembers its name, not its count.
 - **The size ranges (CS13), the merge order (CS14), and when progress stops (CS17).** The plan gives one range as an example and no order.
 - **No chart combines two details yet (CS6).** The plan lists age by division for later (#739). It needs an amendment to this record first, because it can be compared with the age chart and the division chart.
 
@@ -127,9 +135,10 @@ Random noise would protect more, but at OPEN's size it would swamp the real numb
 Also:
 
 - A player who wants to stay in rankings but out of community charts has no way to do that. A separate setting can come later if players ask.
-- A provisional rating is not counted, and a match makes a rating provisional until the next replay. So a player who has just played may be missing from a release. The weekly release should run soon after the scheduled replay, which is due every 7 days (ADR 0060).
+- A provisional rating is not counted, and a match makes a rating provisional until the next replay. So a player who has just played may be missing from a release. The weekly release should run soon after the scheduled replay, which is due every 7 days with today's engine config (ADR 0060).
 - With few players the charts stay closed for a long time, and early ones are coarse. The rating spread needs 50 players and three merged bands.
-- The Privacy Policy and the settings screen must describe this before any player chart goes live (openpickleball/frontend#796, openpickleball/frontend#795).
+- The Privacy Policy must describe community stats before any chart goes live, match charts included (openpickleball/frontend#796). The settings screen must explain the way out before any player chart does (openpickleball/frontend#795).
+- Who may be counted stays in `ranking_candidates()` and `percentile_population()`. #733 and #734 add the detail settings and the age check there, or update `.claude/rules/ratings.md`, which today allows no other code to read the ranking settings and no age filter.
 - `apps/insights/disclosure.py` is security-sensitive. A way around it is a security bug.
 
 ## Alternatives considered
