@@ -161,7 +161,9 @@ PRESETS = {
         deleted=1,
         doubles_rounds=14,
         singles_rounds=14,
-        days=365,
+        # Inside the activity calendar's default year, which ends a day
+        # after today in UTC (``activity_range``).
+        days=364,
         uncounted=True,
     ),
 }
