@@ -212,6 +212,26 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         age screen, the signup details, and the agreements)."""
         return False
 
+    def can_authenticate_by_email(self, login: "SocialLogin", email: str) -> bool:
+        """Never, whatever a provider's ``EMAIL_AUTHENTICATION`` setting or
+        an app's ``email_authentication`` says.
+
+        A provider login signs in only to the Account its provider account
+        is connected to (ADR 0151). allauth's sign in by email matches any
+        EmailAddress row, not ``get_by_natural_key``, and wipes the
+        password. A provider issue that wants it must replace this and
+        ``authenticate_by_email`` with OPEN's own lookup and record why in
+        an ADR.
+        """
+        return False
+
+    def authenticate_by_email(
+        self, sociallogin: "SocialLogin"
+    ) -> "tuple[AbstractBaseUser, str] | None":
+        """Never an Account: see ``can_authenticate_by_email``. A provider
+        issue that wants sign in by email replaces both, with an ADR."""
+        return None
+
     def populate_user(
         self, request: "HttpRequest", sociallogin: "SocialLogin", data: Any
     ) -> "AbstractBaseUser":
