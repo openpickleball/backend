@@ -56,7 +56,7 @@ def _lock_waiters(own_pids: set[int]) -> int:
 
 
 def test_a_refresh_racing_account_deletion_does_not_deadlock() -> None:
-    players = [_rated(float(value)) for value in range(6)]
+    players = [_rated(float(value)) for value in range(21)]
     target = players[3]
     refresh_percentiles()
     # The next refresh changes the target's doubles value and inserts its
@@ -112,4 +112,4 @@ def test_a_refresh_racing_account_deletion_does_not_deadlock() -> None:
         RatingPercentile.objects.filter(player=target).values_list(
             "rating_format", "percentile"
         )
-    ) == {("singles", 60), ("doubles", 60)}
+    ) == {("singles", 15), ("doubles", 15)}

@@ -314,7 +314,7 @@ def get_player_ratings(
     every viewer. It is null on mixed, men's, and women's doubles, and
     whenever the player is not in the population: a rating that is not
     established or is provisional, a player not in rankings, or fewer
-    than 5 players in the rating format. A player aged 13 to 17 is not in
+    than 20 players in the rating format. A player aged 13 to 17 is not in
     rankings, because the ranking setting is private and locked before
     18.
     """

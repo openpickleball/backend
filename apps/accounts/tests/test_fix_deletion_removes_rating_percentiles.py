@@ -25,8 +25,8 @@ pytestmark = pytest.mark.django_db
 
 
 def _rated_players() -> list[Player]:
-    """Six adults with stored singles and doubles percentiles."""
-    players = [PlayerFactory.create() for _ in range(6)]
+    """Twenty-one adults with stored singles and doubles percentiles."""
+    players = [PlayerFactory.create() for _ in range(21)]
     for value, player in enumerate(players):
         for rating_format in (RatingFormat.SINGLES, RatingFormat.DOUBLES):
             make_state(
@@ -51,7 +51,7 @@ def test_account_deletion_removes_the_players_percentiles() -> None:
     assert Player.objects.filter(pk=gone.pk).exists()
     assert not RatingPercentile.objects.filter(player=gone).exists()
     # Other players' values stay until the next refresh.
-    assert RatingPercentile.objects.exclude(player=gone).count() == 10
+    assert RatingPercentile.objects.exclude(player=gone).count() == 40
 
 
 def test_an_under_13_removal_removes_the_players_percentiles() -> None:
