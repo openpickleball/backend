@@ -8268,7 +8268,7 @@
             "type": "integer"
           },
           "predicted_chance": {
-            "description": "The mean chance of winning the engine gave in this group.",
+            "description": "The mean chance of winning the engine gave, for one team in each match.",
             "maximum": 1,
             "minimum": 0,
             "title": "Predicted Chance",
@@ -8280,7 +8280,7 @@
             "type": "boolean"
           },
           "win_rate": {
-            "description": "The share of the group's matches that were won.",
+            "description": "How often that team won: the share of the group's matches, each counted once, from 0 to 1.",
             "maximum": 1,
             "minimum": 0,
             "title": "Win Rate",

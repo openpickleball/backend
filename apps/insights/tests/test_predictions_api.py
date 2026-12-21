@@ -138,6 +138,8 @@ def test_the_answer_says_what_it_covers_and_its_limits(client: Client) -> None:
             "These results cover matches at one club. They may not hold at "
             "other clubs.",
             "They cover doubles only. Singles has not been tested.",
+            "They cover side-out scoring to 11 only. Rally scoring has not been "
+            "tested.",
             "The engine settings were tuned for this test. They are not the "
             "settings OPEN uses now.",
             "They cover only matches where all four players had at least 5 "

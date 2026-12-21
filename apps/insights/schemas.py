@@ -63,10 +63,14 @@ class PredictionGroupOut(Schema):
     predicted_chance: float = Field(
         ge=0,
         le=1,
-        description="The mean chance of winning the engine gave in this group.",
+        description="The mean chance of winning the engine gave, for one team in "
+        "each match.",
     )
     win_rate: float = Field(
-        ge=0, le=1, description="The share of the group's matches that were won."
+        ge=0,
+        le=1,
+        description="How often that team won: the share of the group's matches, "
+        "each counted once, from 0 to 1.",
     )
     win_rate_low: float = Field(
         ge=0, le=1, description="The low end of the win rate's 95% range."
