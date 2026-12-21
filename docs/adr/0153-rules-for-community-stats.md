@@ -87,7 +87,7 @@ A detail chart has no minimum of its own beyond CS10 and CS16.
 
 **CS16. At least three groups.** A player chart with fewer than three groups left is withheld. The division chart is the exception, because it has only two: it shows when both are large enough and is withheld otherwise, and CS15 does not apply to it.
 
-**CS17. A withheld chart says only that it is sparse.** It never says which group was too small. The rating spread and the match charts may also say how far along they are to CS11's minimum: the count so far, rounded down to the nearest 10. Under 10, zero included, they say only "fewer than 10". Once the minimum is met they give no number, even if the chart is still withheld. That shows that the minimum is met, and for the rating spread that the ratings fall into fewer than three bands. A detail chart never shows progress.
+**CS17. A withheld chart says only that it is sparse.** It never says which group was too small. The rating spread and the match charts may also say how far along they are to CS11's minimum: the count so far, rounded down to the nearest 10. Under 10, zero included, they say only "fewer than 10". Once the minimum is met they give no number, even if the chart is still withheld. That shows that the minimum is met, and for the rating spread that fewer than three groups are left after CS14. A detail chart never shows progress.
 
 **CS18. No totals.** Apart from CS17's progress, a player chart never gives its total or says that a group is missing. A division chart's note (CS8) is fixed text, shown whether or not anyone hides theirs.
 
@@ -121,7 +121,7 @@ The plan did not settle these, or it and the issues disagree:
 - **25 and 20 apply to groups, not to whole charts (CS12).** A whole chart opens and closes at its minimum in CS11. Rating bands, which need only 10 players, have no gap between appearing and disappearing. A band shows only ratings, which signed-in players can already see.
 - **A wrong release can be withdrawn (CS21).** The plan does not mention it.
 - **A rating statistic is a stored rating, never an average (CS13).** The plan names no method. This one only orders and counts stored values, as the percentile does.
-- **A group that CS15 hid keeps its place (CS12, CS22).** Otherwise it would need 25 again, and the chart could change when no player did. So the release remembers its name, not its count.
+- **A large enough group that is not shown keeps its place (CS12, CS22).** This is a group that CS15 hid, or one in a withheld chart. Otherwise it would need 25 again, and the chart could change when no player did. So the release remembers its name, not its count.
 - **The size ranges (CS13), the merge order (CS14), and when progress stops (CS17).** The plan gives one range as an example and no order.
 - **Percentages are whole numbers (CS13).** The plan shows this only in its API sketch.
 - **No chart combines two details yet (CS6).** The plan lists age by division for later (#739). It needs an amendment to this record first, because it can be compared with the age chart and the division chart.
@@ -134,6 +134,7 @@ What the charts can still tell someone:
 - **Two releases compared.** A step in a rounded count says that the true count crossed a multiple of 10, not who joined or left. If only one known player changed, someone may guess that it was them. A group that appears or disappears says the same about its limit.
 - **The second hidden state can change.** CS15 hides the smallest state that is large enough. When two are about the same size, one player can change which of them is hidden. That shows which state is smaller, not who joined or left.
 - **Several sources compared.** The public network stats count every rated player (ADR 0143). Next to the rating spread, they show about how many rated players are not counted, for any reason. They never show who. An area ranking lists by name the players in a region who have both place settings on, once there are 5, so someone can count a state that the chart hides. A small ranking lists everyone's rating, so someone can rebuild a rating spread that is withheld. Neither shows a detail that a player hid.
+- **Two community charts compared.** Rounded counts give a lowest and a highest possible total. In a rare case, two charts of the same week leave only one possible total, and then a hidden count follows exactly. For matches that names nobody. For the state chart it can give the size of a state that was hidden, where every player counted already shows their state. Within one release of one chart, tests must find no hidden count that follows exactly (#721).
 - **A size and a percentage together.** The change at 40 players in CS19 falls inside the range 20 to 49, so a capped percentage can narrow the size. No chart planned today shows a percentage about people.
 - **January.** Each January the age bands move by one birth year. That says something about a band as a whole, not about one player.
 - **Fake Accounts** could fill a group so that one real player is the only unknown. Every player counted already shows that detail, so this gains nothing a profile does not show.
@@ -155,7 +156,7 @@ Also:
 - **A new setting for community stats.** Not now: it adds a choice most players would not understand. See Consequences.
 - **Count hidden details without a name.** Rejected: a player who hides an age did not agree to have it counted.
 - **Apply CS15 and CS16 to match charts.** Rejected: a match count names nobody, and the public network stats already give the total, rounded.
-- **Leave the state chart out of CS15.** Not chosen: no total is shown, so the hidden states could not be worked out by subtraction. But one rule for every player chart is easier to check.
+- **Leave the state chart out of CS15.** Not chosen: no total is shown, so the hidden states are hard to work out by subtraction. But one rule for every player chart is easier to check.
 - **Smaller minimums, such as 5.** Rejected: a common practice for public health and education tables is 10 or more, and US health statistics mark rates from fewer than 20 cases as unreliable ([research](../insights/02-research.md)).
 - **Random noise.** Rejected: see Consequences.
 - **Live charts.** Rejected: someone could watch a chart change when one player changes a setting.
