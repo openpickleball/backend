@@ -164,7 +164,7 @@ To stop the copy, or to roll it back:
 4. In the backup account: destroy the Droplet. Its address is released for good.
 5. Pause or delete the Sentry cron monitor, or it alerts on the next missed run.
 
-The bucket keeps the copies already written until the lifecycle rule deletes them, 29 days after each was written. Keep the bucket and the age identity until then, so those copies can still be restored. To delete them sooner, delete the objects by hand. Then delete the bucket once it is empty, or at once if no copy needs keeping. Deleting the last bucket may not end the Spaces subscription ($5.00 a month): cancel Spaces in the backup account's billing settings, and check the next invoice.
+The bucket keeps the copies already written until the lifecycle rule deletes them, 29 days after each was written. Keep the bucket and the age identity until then, so those copies can still be restored. To delete them sooner, delete the objects by hand. Then delete the bucket once it is empty, or at once if no copy needs keeping. Deleting the last bucket may not end the Spaces subscription ($5.00 a month): cancel the Spaces subscription in the backup account's control panel, and check the next invoice.
 
 ## When production's cluster changes
 
@@ -175,7 +175,7 @@ When production moves to a new cluster (a restore, a recreation, or a new cluste
 3. Step 9: `open-backup-run --check`.
 4. Watch the next scheduled run's check-in in Sentry.
 
-[Restore](restore.md), section 4, step 7, does the same after a restore. If the new cluster has a new `cluster_name`, update `.do/production.yaml` in the same change, since the drill reads production's cluster names from it.
+[Restore](restore.md), section 4, step 7, does the same after a restore. If the new cluster has a new `cluster_name`, change it in one pull request in `.do/production.yaml`, in `config/tests/test_app_spec.py`, which pins it, and in every doc that names the old one (`git grep open-production-pg`). The drill reads production's cluster names from `.do/production.yaml` in the checkout it runs in, a checkout of production's release tag ([Restore](restore.md), section 5). So until a release tag carries the change, only the drill's session check stops it at the new cluster.
 
 ## Rebuilding the image
 
