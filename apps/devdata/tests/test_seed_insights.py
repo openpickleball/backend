@@ -292,6 +292,9 @@ def test_a_seed_repeats_the_default_data() -> None:
 
     assert len(first["players"]) == 8
     assert len(first["matches"]) == 16
+    # With a seed the ratings come from one replay, not from live updates,
+    # which never run here (their on-commit callbacks never fire).
+    assert first["ratings"]
     assert first == again
     assert first != other
 
