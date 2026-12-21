@@ -530,14 +530,17 @@ def _game_issue(
     return None, (a, b)
 
 
+def latest_played_on() -> date:
+    """The latest date played OPEN accepts now: the latest local date
+    anywhere on Earth."""
+    latest = timezone.now().astimezone(UTC) + timedelta(minutes=MAX_UTC_OFFSET_MINUTES)
+    return latest.date()
+
+
 def _played_on_issue(played_on: object) -> MatchIssue | None:
     if not isinstance(played_on, date) or isinstance(played_on, datetime):
         return MatchIssue("played_on", "invalid", "Enter the date played as a date.")
-    # The latest local date anywhere on Earth right now.
-    latest = (
-        timezone.now().astimezone(UTC) + timedelta(minutes=MAX_UTC_OFFSET_MINUTES)
-    ).date()
-    if played_on > latest:
+    if played_on > latest_played_on():
         return MatchIssue(
             "played_on", "future_date", "The date played cannot be in the future."
         )
