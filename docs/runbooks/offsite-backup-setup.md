@@ -127,7 +127,7 @@ Check: the journal shows `uploaded open/...`, `s3cmd ls -r s3://<backup-bucket>/
 
 Follow [Restore](restore.md), section 2, with the copy from step 10, on a machine of yours, not the Droplet. Restore into a new, empty cluster named `open-restore-<yyyymmdd>`, with only your address in its trusted sources, using `scripts/restore_drill.py restore`. Then do section 5, steps 3 and 4, and delete the throwaway cluster and the downloaded file.
 
-The drill refuses a target that looks like production, before it restores or checks anything: a host named after a cluster in `.do/production.yaml`, a host with `production` or `prod` in its name, the connection pool's port 25061, and a database with sessions from `open_app` or `open_backup`. So never put `prod` in the throwaway's name.
+The drill refuses a target that looks like production, before it restores or checks anything: a host named after a cluster in `.do/production.yaml`, a host with `production` or `prod` in its name, the connection pool's port 25061, and a database with sessions from `open_app` or `open_backup`, among others (a URL with more than one host, and a production spec that cannot be read or names no cluster; [Restore](restore.md), "Production guards", lists them all). So never put `prod` in the throwaway's name.
 
 Check: the drill exits 0 and prints the restore, check, and total times, and the throwaway cluster no longer exists.
 
@@ -141,9 +141,15 @@ Check: the comment is on #67, and the cloud firewall has no inbound rule.
 
 To stop the copy, or to roll it back:
 
-1. On the Droplet: `systemctl disable --now open-backup.timer`.
+1. On the Droplet: `systemctl disable --now open-backup.timer`. If a run is in progress (`systemctl is-active open-backup.service` prints `active`), wait for it to end, or stop it with `systemctl stop open-backup.service`, before the revokes below.
 2. In production's team: remove the Droplet's `ip_addr` rule from Postgres's trusted sources (`doctl databases firewalls remove <pg-cluster-id> --uuid <rule-uuid>`).
-3. Remove the backup user's grants, or the user cannot be deleted while it holds them. As `open`, from a machine in the trusted sources:
+3. Remove the backup user's grants, or the user cannot be deleted while it holds them. Run the revokes in database `open` itself, not `defaultdb`, as `open`, from a machine in the trusted sources, the way [Data store access](data-store-access.md), section 3, runs the grants files:
+
+   ```bash
+   psql "<the database's own connection string, as open>" -v ON_ERROR_STOP=1
+   ```
+
+   Then, at the prompt:
 
    ```sql
    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM open_backup;

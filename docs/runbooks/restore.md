@@ -124,7 +124,7 @@ Run the point-in-time recovery drill before the first players (#68, after #62). 
 2. The off-platform copy: section 2, with the newest copy, then the check.
 3. On one of the two restored databases, run `reencrypt_fields` with the keys of the backup's time (section 3), and expect it to finish.
 4. Delete each throwaway cluster, remove your trusted source, and delete the downloaded file.
-5. Record on #67, as a comment: the date, which drill, the backup's date, the cluster size, the times the script printed, and whether every check passed. Record no data, no counts that could identify a player, and no connection string.
+5. Record on #67, as a comment: the date, which drill, the backup's date, the cluster size, the times the script printed, and whether every check passed. Record no data, no counts that could identify a player, and no connection string. Add a row to the matching recovery-times table below: point-in-time recovery or off-platform.
 
 Recovery times measured:
 
