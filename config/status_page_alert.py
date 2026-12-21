@@ -13,7 +13,10 @@ asks GitHub's public API when a check last finished.
   joins one issue and the next incident opens a new one.
 - A read that fails is a warning, not an alert. The newest check seen is
   remembered in the cache, so reads that fail for over an hour alert too.
-  With nothing remembered, the hour counts from the first failed read.
+- With no check known at all, the hour counts from the first failed read.
+  That time is kept apart from the checks' times and dropped once a real
+  check is known, so it never passes for one. An alert that rests on it
+  says so and has its own fingerprint.
 
 The request needs no token and sends nothing about OPEN's data. No log
 line holds any of GitHub's answer except the check's time and the HTTP
@@ -26,6 +29,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Final
 
 import sentry_sdk
+from celery.exceptions import SoftTimeLimitExceeded
 from django.core.cache import cache
 
 from apps.outbound_http import client
@@ -42,11 +46,19 @@ RUNS_URL: Final = (
 # longest gap of the day measured for #544 was 49.3 minutes.
 LATE_AFTER: Final = timedelta(minutes=60)
 
+# How far ahead of our clock a check's time may be. A later one is wrong
+# and does not count.
+CLOCK_SKEW: Final = timedelta(minutes=5)
+
 # The end of the newest successful check seen, as an aware UTC datetime.
 LAST_CHECK_CACHE_KEY: Final = "operations:status-page-last-check"
+# The first failed read of a spell in which no check is known. Never the
+# time of a check.
+UNREADABLE_SINCE_CACHE_KEY: Final = "operations:status-page-unreadable-since"
 LAST_CHECK_CACHE_SECONDS: Final = 7 * 24 * 60 * 60
 
 FINGERPRINT: Final = "status-page-checks-late"
+UNREADABLE_FINGERPRINT: Final = "status-page-checks-unreadable"
 
 _HEADERS: Final = {
     "Accept": "application/vnd.github+json",
@@ -107,54 +119,85 @@ def newest_check(body: bytes) -> datetime | None:
     return max((end for run in runs if (end := _end_of(run))), default=None)
 
 
-def _read() -> tuple[datetime | None, str]:
+def _read(now: datetime) -> tuple[datetime | None, str]:
     """The newest check GitHub shows, or None, and how the read went."""
     try:
         response = _get(RUNS_URL)
     except client.OutboundHTTPError as exc:
         # The client's errors are fixed text with a reason code.
         return None, str(exc).rstrip(".") or type(exc).__name__
+    except SoftTimeLimitExceeded:
+        # The client's total timeout does not cover the name lookup.
+        return None, "the task's time limit passed"
     if response.status != 200:
         return None, f"status {response.status}"
     found = newest_check(response.body)
-    return found, "ok" if found else "no successful run in the answer"
+    if found is None:
+        return None, "no successful run in the answer"
+    if found > now + CLOCK_SKEW:
+        return None, "a run's time is in the future"
+    return found, "ok"
 
 
-def _remembered() -> datetime | None:
+def _load(key: str, now: datetime) -> datetime | None:
+    """The time stored under ``key``, or None without a usable one."""
     try:
-        return _aware_utc(cache.get(LAST_CHECK_CACHE_KEY))
+        stored = _aware_utc(cache.get(key))
     except Exception as exc:  # A broken cache must not hide a late timer.
         logger.warning(
             "Status page alert: the cache read failed: %s", type(exc).__name__
         )
         return None
+    return stored if stored is not None and stored <= now + CLOCK_SKEW else None
 
 
-def _remember(last: datetime) -> None:
+def _store(key: str, time: datetime, *, forget: str | None = None) -> None:
+    """Store ``time`` under ``key``, and delete ``forget``."""
     try:
-        cache.set(LAST_CHECK_CACHE_KEY, last, LAST_CHECK_CACHE_SECONDS)
+        cache.set(key, time, LAST_CHECK_CACHE_SECONDS)
+        if forget is not None:
+            cache.delete(forget)
     except Exception as exc:  # A broken cache must not hide a late timer.
         logger.warning(
             "Status page alert: the cache write failed: %s", type(exc).__name__
         )
 
 
+def _alert(message: str, fingerprint: str, since: datetime, result: str) -> None:
+    """Log ``message`` as the error of the incident that began at ``since``."""
+    with sentry_sdk.new_scope() as scope:
+        scope.fingerprint = [fingerprint, since.isoformat()]
+        logger.error(message, since.strftime("%Y-%m-%d %H:%M"), result)
+
+
 def check_runs(now: datetime) -> None:
     """Log an error when no check has finished for more than ``LATE_AFTER``."""
-    found, result = _read()
+    found, result = _read(now)
     if found is None:
         logger.warning("Status page alert: the runs could not be read (%s).", result)
-    seen = [time for time in (found, _remembered()) if time is not None]
-    # Never later than now, so a wrong clock cannot silence later alerts.
-    last = min(max(seen, default=now), now)
-    _remember(last)
-    if now - last <= LATE_AFTER:
+    known = [
+        time for time in (found, _load(LAST_CHECK_CACHE_KEY, now)) if time is not None
+    ]
+    if known:
+        last = max(known)
+        # A later spell with no check known counts from its own start.
+        _store(LAST_CHECK_CACHE_KEY, last, forget=UNREADABLE_SINCE_CACHE_KEY)
+        if now - last > LATE_AFTER:
+            _alert(
+                "The status page checks look stopped: no finished check since "
+                "%s UTC (last read of GitHub: %s).",
+                FINGERPRINT,
+                last,
+                result,
+            )
         return
-    with sentry_sdk.new_scope() as scope:
-        scope.fingerprint = [FINGERPRINT, last.isoformat()]
-        logger.error(
-            "The status page checks look stopped: no finished check since "
-            "%s UTC (last read of GitHub: %s).",
-            last.strftime("%Y-%m-%d %H:%M"),
+    since = _load(UNREADABLE_SINCE_CACHE_KEY, now) or now
+    _store(UNREADABLE_SINCE_CACHE_KEY, since)
+    if now - since > LATE_AFTER:
+        _alert(
+            "The status page checks may have stopped: OPEN has not been able to "
+            "read a successful check since %s UTC (last read of GitHub: %s).",
+            UNREADABLE_FINGERPRINT,
+            since,
             result,
         )

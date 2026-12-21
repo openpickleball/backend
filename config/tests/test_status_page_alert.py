@@ -38,6 +38,7 @@ from config.status_page_alert import (
     LAST_CHECK_CACHE_SECONDS,
     LATE_AFTER,
     RUNS_URL,
+    UNREADABLE_SINCE_CACHE_KEY,
     check_runs,
     newest_check,
 )
@@ -101,9 +102,10 @@ def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
 
 @pytest.fixture(autouse=True)
 def nothing_remembered() -> Iterator[None]:
-    cache.delete(LAST_CHECK_CACHE_KEY)
+    keys = [LAST_CHECK_CACHE_KEY, UNREADABLE_SINCE_CACHE_KEY]
+    cache.delete_many(keys)
     yield
-    cache.delete(LAST_CHECK_CACHE_KEY)
+    cache.delete_many(keys)
 
 
 @pytest.fixture
@@ -300,8 +302,9 @@ def test_a_failed_read_warns_and_does_not_alert_by_itself(
     assert _levels(caplog) == [logging.WARNING]
     assert reason in caplog.text
     assert BODY_MARKER not in caplog.text
-    # The count starts here.
-    assert cache.get(LAST_CHECK_CACHE_KEY) == NOW
+    # The count starts here, and is not stored as a check.
+    assert cache.get(UNREADABLE_SINCE_CACHE_KEY) == NOW
+    assert cache.get(LAST_CHECK_CACHE_KEY) is None
 
 
 @pytest.mark.parametrize(("answer", "reason"), FAILED_READS)
@@ -370,7 +373,7 @@ def test_a_time_in_the_future_never_silences_a_later_alert(
 ) -> None:
     github.finished(NOW + timedelta(days=365))
     check_runs(NOW)
-    assert cache.get(LAST_CHECK_CACHE_KEY) == NOW
+    assert cache.get(LAST_CHECK_CACHE_KEY) is None
 
     github.answer = OutboundRequestFailed(FailureReason.TIMEOUT)
     check_runs(NOW + 61 * MINUTE)
@@ -426,13 +429,20 @@ def test_the_time_is_kept_for_seven_days(
         def set(self, key: str, value: Any, timeout: Any = None) -> None:
             calls.append((key, value, timeout))
 
+        def delete(self, key: str) -> None:
+            pass
+
     monkeypatch.setattr(status_page_alert, "cache", Spy())
     github.finished(NOW - 5 * MINUTE)
-
+    check_runs(NOW)
+    github.answer = OutboundRequestFailed(FailureReason.TIMEOUT)
     check_runs(NOW)
 
     assert LAST_CHECK_CACHE_SECONDS == 7 * 24 * 60 * 60
-    assert calls == [(LAST_CHECK_CACHE_KEY, NOW - 5 * MINUTE, LAST_CHECK_CACHE_SECONDS)]
+    # The stand-in remembers nothing, so the failed read starts a spell.
+    known = (LAST_CHECK_CACHE_KEY, NOW - 5 * MINUTE, LAST_CHECK_CACHE_SECONDS)
+    spell = (UNREADABLE_SINCE_CACHE_KEY, NOW, LAST_CHECK_CACHE_SECONDS)
+    assert calls == [known, spell]
 
 
 # The request ----------------------------------------------------------------
