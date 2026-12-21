@@ -10,6 +10,7 @@ paths:
   - "apps/openapi/**"
   - "openapi/**"
   - "apps/network/**"
+  - "apps/insights/**"
 ---
 
 ## API
