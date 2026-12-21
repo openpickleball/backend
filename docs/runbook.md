@@ -200,9 +200,9 @@ The end of the message says how the last read went. `ok` means the first of the 
 1. Open the [Uptime CI runs](https://github.com/openpickleball/status/actions/workflows/uptime.yml). If a run succeeded in the last few minutes, the page is fine. Look at [GitHub's own status](https://www.githubstatus.com), and wait for the next run of the task.
 2. If the runs stopped, start the timer by hand: see ["The check timer"](https://github.com/openpickleball/status/blob/main/docs/operations.md#the-check-timer) in the status repository's `docs/operations.md`.
 3. If runs start but fail, read the newest run's log. Only a run that succeeds counts.
-4. Resolve the issue in Sentry once a new check has succeeded. If both a "may have stopped" and a "look stopped" issue are open, resolve both.
+4. Resolve the issue in Sentry once a new check has succeeded. One stoppage can open two issues (see below): resolve both.
 
-Each run of the task that names the same last check adds an event to the same issue, and a later stoppage opens its own. One stoppage can open two issues: "may have stopped" while OPEN cannot read GitHub and knows of no check, then "look stopped" once a read works. The task runs on OPEN's worker, so it cannot alert while OPEN's worker or beat is down. The App Platform alerts and Sentry Crons cover that.
+Each run of the task that names the same last check adds an event to the same issue, and a later stoppage opens its own. One stoppage can open two issues when OPEN could not read GitHub for part of it: the first names the last check OPEN knew of (or says "may have stopped" when it knew of none), and the second, once a read works, names the real last check. The task runs on OPEN's worker, so it cannot alert while OPEN's worker or beat is down. The App Platform alerts and Sentry Crons cover that.
 
 ### Common causes
 
