@@ -98,12 +98,17 @@ def _check_request(viewer: "_User", query: MatchPredictionQuery) -> None:
         raise PredictionRefused("team", "invalid", NOT_ON_TEAM_MESSAGE)
 
 
+# The columns the visibility check and the answer read: never an
+# encrypted Player field, so nothing personal is decrypted.
+_CHECKED_COLUMNS = ("public_code", "account__is_active", "privacy__player")
+
+
 def _shown_players(viewer: "_User", codes: Sequence[str]) -> dict[str, Player]:
     players = {
         player.public_code: player
-        for player in Player.objects.select_related("account", "privacy").filter(
-            public_code__in=codes
-        )
+        for player in Player.objects.select_related("account", "privacy")
+        .only(*_CHECKED_COLUMNS)
+        .filter(public_code__in=codes)
     }
     if len(players) != len(codes) or not all(
         player.privacy.shown_to_signed_in(viewer) for player in players.values()
