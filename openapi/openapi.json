@@ -26207,7 +26207,7 @@
       "name": "health"
     },
     {
-      "description": "A player's ratings, rating history, stats, and records, for a signed-in Account (partners read ratings under partner). Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "A player's ratings, rating history, stats, and records, and the signed-in player's match prediction, for a signed-in Account (partners read ratings under partner). Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "ratings"
     },
     {
