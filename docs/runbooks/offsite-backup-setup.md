@@ -57,7 +57,7 @@ Check: both offline copies exist, and `age-keygen -y` on each prints the same pu
 
 In the backup account, create a Droplet: Basic, `s-1vcpu-512mb-10gb`, image `debian-13-x64`, with an SSH key and no password. Put a DigitalOcean cloud firewall in front of it with no inbound rule at all. Outbound stays open: the job reaches Postgres, Spaces, Sentry, and Debian's archive.
 
-For a task that needs a shell, add one inbound SSH rule from your own current address only. Add it now for steps 5 to 11, and remove it in step 12. The Droplet Console needs that rule too. The Recovery Console works without it, but needs a root password login, and the Droplet has none: using it means resetting the root password from the control panel first. Keep it for recovery.
+For a task that needs a shell, add one inbound SSH rule from your own current address only. Add it now for steps 5 to 11, and remove it in step 12. The Droplet Console connects from DigitalOcean's own addresses, not yours, so this rule may not let it in (unchecked): use SSH. The Recovery Console works without the rule, but needs a root password login, and the Droplet has none: using it means resetting the root password from the control panel first, which restarts the Droplet. Keep it for recovery, and lock the root password again after (`passwd -l root`).
 
 Check: the firewall lists the Droplet, and its only inbound rule is SSH from your address.
 
@@ -119,7 +119,7 @@ Check: it prints `check ok: settings` and `check ok: the backup user's session i
 systemctl start open-backup.service && journalctl -u open-backup.service -n 20 --no-pager
 ```
 
-This also shows what DigitalOcean's documentation leaves open: that the Droplet's traffic leaves from its public address, that the trusted source accepts it, and that the upload works. It is the first test of Spaces with the job's path-style requests and its single PUT (up to 5 GiB).
+This also shows what DigitalOcean's documentation leaves open: that the Droplet's traffic leaves from its public address, that the trusted source accepts it, and that the upload works. It is the first test of Spaces with the job's path-style requests, its `x-amz-acl: private` header, and its single PUT. The run uploads one small dump, so it does not show that Spaces takes a single PUT near the job's 5 GiB limit: that stays unchecked until a dump grows near it.
 
 Check: the journal shows `uploaded open/...`, `s3cmd ls -r s3://<backup-bucket>/open/` shows one `.dump.age` object, and the Sentry monitor shows an ok check-in.
 
@@ -127,7 +127,7 @@ Check: the journal shows `uploaded open/...`, `s3cmd ls -r s3://<backup-bucket>/
 
 Follow [Restore](restore.md), section 2, with the copy from step 10, on a machine of yours, not the Droplet. Restore into a new, empty cluster named `open-restore-<yyyymmdd>`, with only your address in its trusted sources, using `scripts/restore_drill.py restore`. Then do section 5, steps 3 and 4, and delete the throwaway cluster and the downloaded file.
 
-The drill refuses a target that looks like production, before it restores or checks anything: a host named after a cluster in `.do/production.yaml`, a host with `production` or `prod` in its name, the connection pool's port 25061, and a database with sessions from `open_app` or `open_backup`, among others (a URL with more than one host, and a production spec that cannot be read or names no cluster; [Restore](restore.md), "Production guards", lists them all). So never put `prod` in the throwaway's name.
+The drill refuses a target that looks like production, before it restores or checks anything: a host named after a cluster in `.do/production.yaml`, a host with a label part `production` or `prod` (split on `.`, `-`, and `_`), the connection pool's port 25061, and a database with sessions from `open_app` or `open_backup`, among others (a URL with more than one host, and a production spec that cannot be read or names no cluster; [Restore](restore.md), "Production guards", lists them all). So never put `prod` in the throwaway's name.
 
 Check: the drill exits 0 and prints the restore, check, and total times, and the throwaway cluster no longer exists.
 
@@ -164,7 +164,7 @@ To stop the copy, or to roll it back:
 4. In the backup account: destroy the Droplet. Its address is released for good.
 5. Pause or delete the Sentry cron monitor, or it alerts on the next missed run.
 
-The bucket keeps the copies already written until the lifecycle rule deletes them, 29 days after each was written. Keep the bucket and the age identity until then, so those copies can still be restored. To delete them sooner, delete the objects by hand. Then delete the bucket once it is empty, or at once if no copy needs keeping: the Spaces subscription ($5.00 a month) bills while any bucket exists.
+The bucket keeps the copies already written until the lifecycle rule deletes them, 29 days after each was written. Keep the bucket and the age identity until then, so those copies can still be restored. To delete them sooner, delete the objects by hand. Then delete the bucket once it is empty, or at once if no copy needs keeping. Deleting the last bucket may not end the Spaces subscription ($5.00 a month): cancel Spaces in the backup account's billing settings, and check the next invoice.
 
 ## When production's cluster changes
 
