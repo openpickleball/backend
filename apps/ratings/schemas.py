@@ -87,12 +87,17 @@ from pydantic_core import PydanticCustomError
 
 from apps.matches.models import (
     OFFICIAL_RATING_FORMATS,
+    BestOf,
+    GameTarget,
     OfficialRatingFormat,
     RatingFormat,
+    WinBy,
 )
 from apps.matches.schemas import ParticipantOut
 from apps.matches.submission_format import PlatformPlayerId
 from apps.players.models import has_refused_character
+from apps.public_ids.api import PublicCodePath
+from apps.public_ids.codes import CodeType
 from apps.ratings.models import RatingChangeKind, RatingHistory, RatingState
 from apps.ratings.rankings import Area, RankingPage
 from apps.ratings.records import HeadToHead, PartnerRecord, RecordCounts
@@ -1080,3 +1085,85 @@ def ranking_out(query: RankingQuery, page: RankingPage) -> RankingOut:
             for entry in page.entries
         ],
     )
+
+
+# Match predictions (#261, ADR 0146).
+
+PREDICTION_NOTE: Final = (
+    "An estimate from demonstration ratings, not a promise. Live ratings are "
+    "provisional between replays, so the estimate can change."
+)
+PREDICTION_SINGLES_NOTE: Final = (
+    "The odds have not been checked on singles matches yet: the parameters "
+    "were fitted on doubles matches."
+)
+PREDICTION_UNAVAILABLE_MESSAGE: Final = (
+    "Predictions are not available while ratings are being recalculated. "
+    "Try again later."
+)
+
+_PREDICTION_PLAYER_CODE = Annotated[str, PublicCodePath(CodeType.PLAYER)]
+
+
+class MatchPredictionQuery(Schema):
+    """The match to predict: the two teams, the format, and the game format."""
+
+    format: OfficialRatingFormat = Field(
+        description="singles or doubles. Doubles uses each player's overall "
+        "doubles rating. Mixed, men's, and women's doubles are category stats "
+        "and have no prediction."
+    )
+    team: list[_PREDICTION_PLAYER_CODE] = Field(
+        description="Your team's OPEN Codes, yours included. Repeat it for "
+        "your doubles partner. One code for singles, two for doubles."
+    )
+    opponents: list[_PREDICTION_PLAYER_CODE] = Field(
+        description="The other team's OPEN Codes. Repeat it for doubles. "
+        "One code for singles, two for doubles."
+    )
+    scoring_type: Literal["side_out"] = Field(
+        "side_out",
+        description="Side-out scoring only. Rally scoring has no published "
+        "parameters yet.",
+    )
+    game_target: GameTarget = Field(
+        GameTarget.ELEVEN, description="The points a game is played to."
+    )
+    win_by: WinBy = Field(WinBy.TWO, description="The margin a game is won by.")
+    best_of: BestOf = Field(BestOf.ONE, description="How many games a match is.")
+
+
+class PredictionPlayerOut(Schema):
+    """One player in a prediction, with the rating it used."""
+
+    code: str = Field(description="The player's OPEN Code.")
+    side: Literal["team", "opponents"] = Field(
+        description="team is your side; opponents is the other."
+    )
+    rating: RatingOut | None = Field(
+        description="The player's current rating in the format, with its "
+        "reliability. Null when the player has no rating in it."
+    )
+
+
+class MatchPredictionOut(Schema):
+    """The chance that your team wins the match, from the current ratings."""
+
+    format: OfficialRatingFormat
+    scoring_type: Literal["side_out"]
+    game_target: int
+    win_by: int
+    best_of: int
+    win_percent: int | None = Field(
+        description="Your team's chance to win the match, as a whole percent "
+        "from 1 to 99. Null when a player has no rating in the format."
+    )
+    players: list[PredictionPlayerOut] = Field(
+        description="Your team, then the opponents, in the order you sent them."
+    )
+    unrated: list[str] = Field(
+        description="The OPEN Codes of the players with no rating in the format."
+    )
+    provisional: bool = Field(description="True when any rating used is provisional.")
+    demonstration: Literal[True] = Field(description=_DEMONSTRATION)
+    note: str = Field(description="Plain words to show with the estimate.")

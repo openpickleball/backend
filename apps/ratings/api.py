@@ -109,13 +109,25 @@ Organizer that owns or granted the application; every refusal is
 decided from the request and that Organizer alone, before any Player or
 link is read (``apps.ratings.partner_reads``).
 
+A match prediction (``get_match_prediction``, on ``me_router``, mounted at
+/api/v1/me/, #261, ADR 0146) gives the signed-in player's team its chance
+to win a singles or doubles match, from the stored ratings through the
+engine (``apps.ratings.predictions``). Sign-in only, the Account throttle,
+no partner path, and ``Cache-Control: no-store``. While
+``MATCH_PREDICTIONS_ENABLED`` is off, every request gets the same 404
+before auth, input, or any query. A malformed code gets the 404 first,
+then a request wrong in itself its 422, then a player who is unknown or
+not shown to the caller the same 404, before any rating is read.
+
 The rating status (``status_ratings``, on ``status_router``) is public: no
 sign-in, only the per client IP throttle (``ClientIPThrottle``, ADR 0030),
 and ``Cache-Control: no-store``. It returns times, an age, and versions
 only (``apps.ratings.freshness``, ADR 0069).
 """
 
-from typing import TYPE_CHECKING, Annotated
+from collections.abc import Callable
+from functools import wraps
+from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from django.conf import settings
 from django.db.models import (
@@ -130,11 +142,12 @@ from django.db.models import (
     When,
 )
 from django.db.models.expressions import Combinable
-from django.http import Http404, HttpRequest
+from django.http import Http404, HttpRequest, HttpResponseBase
 from django.views.decorators.cache import never_cache
-from ninja import Query, Router
+from ninja import Query, Router, Status
 from ninja.decorators import decorate_view
 from ninja.errors import ValidationError as NinjaValidationError
+from ninja.operation import Operation
 from ninja.pagination import paginate
 from ninja.params.functions import Query as QueryParam
 
@@ -166,6 +179,12 @@ from apps.ratings.partner_reads import (
     partner_ratings,
 )
 from apps.ratings.percentiles import SHOWN_PERCENTILE, with_shown_percentile
+from apps.ratings.predictions import (
+    PredictionNotFound,
+    PredictionRefused,
+    PredictionUnavailable,
+    predict_match,
+)
 from apps.ratings.rankings import ranking_page
 from apps.ratings.records import head_to_head, partner_records
 from apps.ratings.schemas import (
@@ -173,7 +192,10 @@ from apps.ratings.schemas import (
     PARTNER_RATINGS_MAX,
     PARTNER_RATINGS_ORGANIZER_MESSAGE,
     PARTNER_RATINGS_ORGANIZER_MISSING_MESSAGE,
+    PREDICTION_UNAVAILABLE_MESSAGE,
     HeadToHeadOut,
+    MatchPredictionOut,
+    MatchPredictionQuery,
     PartnerRatingHistoryItemOut,
     PartnerRatingsLookupIn,
     PartnerRatingsOut,
@@ -220,6 +242,8 @@ rankings_router = Router(
 )
 # A Partner Application's rating reads at /api/v1/partner/ (issue #83).
 partner_router = Router(tags=["partner"])
+# The signed-in player's match prediction at /api/v1/me/ (issue #261).
+me_router = Router(tags=["ratings"], auth=account_auth, throttle=account_throttle)
 
 
 class RankingThrottle(FixedWindowThrottle):
@@ -670,6 +694,81 @@ def status_ratings(request: HttpRequest) -> RatingStatusOut:
         last_replay_as_of=freshness.last_replay_as_of,
         last_replay_config_version=freshness.last_replay_config_version,
     )
+
+
+# The match prediction (#261, ADR 0146), mounted at /api/v1/me/.
+
+
+def _only_when_predictions_enabled(
+    run: Callable[..., HttpResponseBase],
+) -> Callable[..., HttpResponseBase]:
+    """Answer every request with the unknown-code 404 while
+    ``MATCH_PREDICTIONS_ENABLED`` is off, before auth, input, or a query.
+
+    Wraps the operation's ``run``, so it runs before ninja's own checks.
+    """
+    operation = cast(Operation, run.__self__)  # type: ignore[attr-defined]
+
+    @wraps(run)
+    def checked(request: HttpRequest, **kwargs: Any) -> HttpResponseBase:
+        if not settings.MATCH_PREDICTIONS_ENABLED:
+            return operation.api.on_exception(request, Http404())
+        return run(request, **kwargs)
+
+    return checked
+
+
+@me_router.get(
+    "/match-prediction",
+    response={200: MatchPredictionOut, 404: ErrorResponse, 503: ErrorResponse},
+    operation_id="get_match_prediction",
+)
+@decorate_view(_only_when_predictions_enabled, never_cache)
+def get_match_prediction(
+    request: HttpRequest, query: Query[MatchPredictionQuery]
+) -> MatchPredictionOut | Status[ErrorResponse]:
+    """Your team's chance to win a match, from the players' current ratings.
+
+    Send your team in team (your own OPEN Code included) and the other
+    team in opponents: one code each for singles, two each for doubles.
+    Doubles uses each player's overall doubles rating; mixed, men's, and
+    women's doubles have no prediction. Side-out scoring only: no rally
+    parameters are published yet. Games to 11, 15, or 21, won by 1 or 2,
+    best of 1, 3, or 5.
+
+    The answer is an estimate from demonstration ratings, not a promise:
+    win_percent is a whole percent from 1 to 99. Each player comes with
+    their rating and its reliability, the same as the rating lookup shows.
+    Ratings are provisional between replays, and provisional is true when
+    any rating used is. Singles odds have not been checked on singles
+    matches yet.
+
+    A malformed or unknown code, and a player whose Account is inactive or
+    deleted, get the same 404, which names no code. A wrong team size, a
+    repeated player, or a team without your own player gets 422. A player
+    with no rating in the format gives no percent and is listed in
+    unrated. While ratings are being recalculated after an engine change,
+    the answer is 503: try again later. Nothing about the request is
+    stored. Not stored by clients: the answer is sent with Cache-Control:
+    no-store.
+    """
+    try:
+        return predict_match(request_account(request), query)
+    except PredictionRefused as refused:
+        raise _refused(
+            ("query", refused.field), refused.code, refused.message
+        ) from None
+    except PredictionNotFound:
+        raise Http404 from None
+    except PredictionUnavailable:
+        return Status(
+            503,
+            ErrorResponse(
+                code="prediction_unavailable",
+                message=PREDICTION_UNAVAILABLE_MESSAGE,
+                errors=[],
+            ),
+        )
 
 
 # Partner rating reads (#83), mounted at /api/v1/partner/.

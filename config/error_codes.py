@@ -616,6 +616,7 @@ NOT_PARTNER_CODES: Final[dict[str, str]] = {
     "mfa_required": "signed-in Account operations only",
     "agreements_required": "signed-in Account operations only",
     "reauthentication_required": "signed-in Account operations only",
+    "prediction_unavailable": "signed-in Account operations only",
     "link_not_allowed": "the player's Log in with OPEN consent page only",
     "organizer_trial": "an Organizer member's own match operations only",
     "change_window_closed": (

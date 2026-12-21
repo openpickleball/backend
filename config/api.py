@@ -80,7 +80,9 @@ removing one) are at /api/v1/me/linked-apps. The linked player for a
 platform's Log in with
 OPEN token (`apps.platform_links.player_api.linked_player_router`, #75)
 is at /api/v1/me, /api/v1/me/eligibility (#563), and
-/api/v1/me/platform-link, with `PartnerAuth`.
+/api/v1/me/platform-link, with `PartnerAuth`. The signed-in player's
+match prediction (`apps.ratings.api.me_router`, #261) is at
+/api/v1/me/match-prediction.
 
 An app may add a second router when some of its operations belong under a
 different prefix. `apps.matches.api.me_router` does this: it holds the
@@ -196,6 +198,7 @@ from apps.platform_links.api import organizer_router as platform_links_router
 from apps.platform_links.player_api import linked_player_router
 from apps.players.api import me_router as players_me_router
 from apps.players.api import router as players_router
+from apps.ratings.api import me_router as ratings_me_router
 from apps.ratings.api import partner_router as ratings_partner_router
 from apps.ratings.api import rankings_router
 from apps.ratings.api import router as ratings_router
@@ -739,6 +742,7 @@ api.add_router("me/", notifications_me_router)
 api.add_router("me/", partners_me_router)
 api.add_router("me/", partners_link_router)
 api.add_router("me/", partners_linked_apps_router)
+api.add_router("me/", ratings_me_router)
 api.add_router("push/", push_router)
 api.add_router("organizer/", events_router)
 api.add_router("organizer/", matches_organizer_router)
