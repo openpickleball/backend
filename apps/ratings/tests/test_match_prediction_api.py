@@ -41,7 +41,7 @@ pytestmark = pytest.mark.django_db
 PATH = "/api/v1/me/match-prediction"
 NOT_FOUND = {"code": "not_found", "message": "Not found.", "errors": []}
 UNAVAILABLE = {
-    "code": "prediction_unavailable",
+    "code": "error",
     "message": PREDICTION_UNAVAILABLE_MESSAGE,
     "errors": [],
 }

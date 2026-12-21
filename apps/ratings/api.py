@@ -144,8 +144,9 @@ from django.db.models import (
 from django.db.models.expressions import Combinable
 from django.http import Http404, HttpRequest, HttpResponseBase
 from django.views.decorators.cache import never_cache
-from ninja import Query, Router, Status
+from ninja import Query, Router
 from ninja.decorators import decorate_view
+from ninja.errors import HttpError
 from ninja.errors import ValidationError as NinjaValidationError
 from ninja.operation import Operation
 from ninja.pagination import paginate
@@ -726,7 +727,7 @@ def _only_when_predictions_enabled(
 @decorate_view(_only_when_predictions_enabled, never_cache)
 def get_match_prediction(
     request: HttpRequest, query: Query[MatchPredictionQuery]
-) -> MatchPredictionOut | Status[ErrorResponse]:
+) -> MatchPredictionOut:
     """Your team's chance to win a match, from the players' current ratings.
 
     Send your team in team (your own OPEN Code included) and the other
@@ -761,14 +762,7 @@ def get_match_prediction(
     except PredictionNotFound:
         raise Http404 from None
     except PredictionUnavailable:
-        return Status(
-            503,
-            ErrorResponse(
-                code="prediction_unavailable",
-                message=PREDICTION_UNAVAILABLE_MESSAGE,
-                errors=[],
-            ),
-        )
+        raise HttpError(503, PREDICTION_UNAVAILABLE_MESSAGE) from None
 
 
 # Partner rating reads (#83), mounted at /api/v1/partner/.

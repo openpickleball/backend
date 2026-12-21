@@ -83,5 +83,5 @@ Version 22 (effective December 19, 2026) covers the facts a prediction shows: it
 - The query parameters are `format` (`singles` or `doubles`), `team` and `opponents` (repeated OPEN Codes), `scoring_type` (`side_out` only, the default), `game_target` (11, 15, or 21, default 11), `win_by` (1 or 2, default 2), and `best_of` (1, 3, or 5, default 1). A value not offered, rally included, gets the usual 422 `invalid_choice`.
 - `team` and `opponents` use `PublicCodePath`, so a malformed code gets the 404 before any other input's 422.
 - The setting `MATCH_PREDICTIONS_ENABLED` is off by default, in every environment and in tests. While it is off, every request gets the same 404, before sign-in, input, or any query of the operation. Turn it on only once a published Privacy Policy describes predictions.
-- A rating from another engine version, config version, or parameter fingerprint gets 503 with the code `prediction_unavailable`.
+- A rating from another engine version, config version, or parameter fingerprint gets a 503 with fixed text that says to try later, raised as `HttpError` like every other 503, so its code is `error`.
 - The answer carries `win_percent`, `players` (each with `side` and `rating`), `unrated`, `provisional`, `demonstration`, and `note`.
