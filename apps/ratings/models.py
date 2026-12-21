@@ -16,8 +16,8 @@ email has not told them about yet, written only by ``apps.ratings.notices``.
 
 The values are what the engine returned (``engine_adapter.RatingSummary``,
 hard rule 2): the backend stores them and never computes or rounds a
-rating. ``reliability`` is OPEN-earned and ``imported_reliability`` is the
-carried external reliability, kept apart (hard rule 5). Every stored
+rating. ``reliability`` is earned in OPEN matches only: OPEN takes no
+external rating (hard rule 5, ADR 0150). Every stored
 rating is a demonstration rating while the engine is a demonstration
 package.
 
@@ -282,12 +282,6 @@ def _value_constraints(prefix: str) -> list[models.BaseConstraint]:
             violation_error_message=_RELIABILITY_RANGE,
         ),
         models.CheckConstraint(
-            condition=Q(imported_reliability__isnull=True)
-            | Q(imported_reliability__gte=0, imported_reliability__lte=100),
-            name=f"{prefix}_imported_reliability_range",
-            violation_error_message=_RELIABILITY_RANGE,
-        ),
-        models.CheckConstraint(
             condition=Q(rd__gte=0),
             name=f"{prefix}_rd_not_negative",
             violation_error_message=_RD_NOT_NEGATIVE,
@@ -336,13 +330,6 @@ class _RatingValues(_LinkMessagesModel):
         validators=_RELIABILITY_VALIDATORS,
         error_messages=_FLOAT_MESSAGES,
         help_text="OPEN-earned reliability, 0 to 100",
-    )
-    imported_reliability = models.FloatField(
-        null=True,
-        blank=True,
-        validators=_RELIABILITY_VALIDATORS,
-        error_messages=_FLOAT_MESSAGES,
-        help_text="Carried external reliability, 0 to 100, shown apart",
     )
     established = models.BooleanField(error_messages=_BOOLEAN_MESSAGES)
     matches_played = models.PositiveIntegerField(error_messages=_NUMBER_MESSAGES)

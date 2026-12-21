@@ -184,7 +184,7 @@ def test_a_confirmed_submission_is_one_event(scene: Scene) -> None:
     assert (event.match, event.player) == (match, None)
     assert event.payload["id"] == str(event.event_id)
     assert event.payload["type"] == event.event_type
-    assert event.payload["version"] == 1
+    assert event.payload["version"] == 2
     assert _sent(scene.application) == [_confirmed(match)]
 
 

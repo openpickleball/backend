@@ -131,7 +131,6 @@ def test_a_live_update_creates_the_state_and_one_history_row(
         "rating",
         "rd",
         "reliability",
-        "imported_reliability",
         "established",
         "matches_played",
         "last_played",
@@ -170,15 +169,6 @@ def test_the_spec_version_comes_from_the_setting(player: Player, match: Match) -
 
     assert history.spec_version == "spec-2027-test"
     assert RatingState.objects.get(player=player).spec_version == "spec-2027-test"
-
-
-def test_imported_reliability_is_stored_apart(player: Player, match: Match) -> None:
-    history = _live(
-        player, match, _singles(player, reliability=12.5, imported_reliability=70.0)
-    )
-
-    assert history.reliability == 12.5
-    assert history.imported_reliability == 70.0
 
 
 def test_a_category_match_may_update_overall_doubles() -> None:
@@ -257,7 +247,6 @@ def _expected_values(summary: RatingSummary, engine: str, spec: str) -> dict[str
         "rating": summary.rating,
         "rd": summary.rd,
         "reliability": summary.reliability,
-        "imported_reliability": summary.imported_reliability,
         "established": summary.established,
         "matches_played": summary.matches_played,
         "last_played": None

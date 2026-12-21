@@ -104,7 +104,9 @@ def test_reliability_is_required_and_never_null(
 ) -> None:
     schema = _schema(document, name)
 
-    assert {"rating", "reliability", "imported_reliability"} <= set(schema["required"])
+    assert {"rating", "reliability"} <= set(schema["required"])
+    # OPEN takes no external rating (hard rule 5, ADR 0150).
+    assert "imported_reliability" not in schema["properties"]
     assert schema["properties"]["reliability"]["type"] == "number"
     assert schema["properties"]["rating"]["type"] == "number"
     assert "anyOf" not in schema["properties"]["reliability"]

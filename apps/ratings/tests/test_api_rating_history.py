@@ -54,7 +54,6 @@ ITEM_KEYS = {
     "rating",
     "reliability",
     "reliability_level",
-    "imported_reliability",
     "provisional",
     "established",
     "spec_version",
@@ -99,7 +98,6 @@ def item_json(row: RatingHistory, *, match: str | None = None) -> dict[str, Any]
         "reliability_level": reliability_level(
             row.reliability, established=row.established
         ),
-        "imported_reliability": row.imported_reliability,
         "provisional": row.provisional,
         "established": row.established,
         "spec_version": row.spec_version,
@@ -150,7 +148,6 @@ def rows(player: Player) -> list[RatingHistory]:
         rating_format=RatingFormat.SINGLES,
         rating=4.123456789,
         reliability=72.25,
-        imported_reliability=55.5,
         established=True,
         calculated_as_of=date(2026, 3, 31),
         created_at=START + timedelta(days=1),
@@ -285,7 +282,6 @@ def test_values_are_returned_as_stored(
     assert singles["rating"] == 4.123456789
     assert singles["reliability"] == 72.25
     assert singles["reliability_level"] == "reliable"
-    assert singles["imported_reliability"] == 55.5
     assert singles["established"] is True
     assert singles["provisional"] is False
 

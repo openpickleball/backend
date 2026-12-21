@@ -5,6 +5,7 @@
 - Amended by: [ADR 0051](0051-player-data-export.md) (each `rating.change` event's `after` also records the player's OPEN Code, `player`)
 - Amended by: [ADR 0066](0066-staff-operations-page.md) (`RatingReplay` also stores `duration`, a measurement that is not provenance)
 - Date: 2026-11-24
+- Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: `imported_reliability` is no longer stored)
 
 ## Context
 

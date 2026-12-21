@@ -19,6 +19,7 @@
 - Amended by: [ADR 0140](0140-public-rating-card.md) (#96: an adult can turn on a public rating card, which shows anyone their OPEN Code and their singles and doubles ratings)
 - Amended by: [ADR 0144](0144-de-identified-engine-dataset.md) (#485: match results are also used to test and improve the rating engine and the rating spec, from de-identified copies that approved volunteers hold for at most 90 days)
 - Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: `public_card` goes; a Linked App with `ratings:read` can show the player's rating card, with their ratings, to whoever the app lets see it, with no OPEN sign-in, players aged 13 to 17 included, not built yet)
+- Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: no External ID or external rating is ever stored for a player)
 
 ## Context
 

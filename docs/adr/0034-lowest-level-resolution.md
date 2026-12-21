@@ -6,6 +6,7 @@
 - Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md) (#553: out of its trial, an app vouches at the Organizer's level on duplicate holds on its own direct matches, and never resolves a dispute as confirmed; a dispute on a direct match has no moderator level and ends by withdrawal, the app's correction or void, or expiry)
 - Amended by: [ADR 0131](0131-players-dispute-an-organizers-void.md) (issue #586: the Organizer also settles a dispute of its own void; an unsettled one ends and the void stands)
 - Amended by: [ADR 0148](0148-repeat-matches-on-one-day.md) (issue #712: a player's report holds a trusted match only once it is confirmed and has other scores; the hold period then starts at that confirmation, so a newer report with other scores that nobody confirmed is no longer voided at the end of the hold period, which changes part of the #268 decision below, and it has only its own 30 days until then; with the same scores the report is the one voided, confirmed or not, 14 days after the trusted match arrived, while that match counts; a hold also ends when one sender sent both matches)
+- Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: there are no seeds to check, and no seed or External ID flags)
 
 ## Context
 

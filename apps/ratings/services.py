@@ -98,7 +98,6 @@ SUMMARY_FIELDS: tuple[str, ...] = (
     "rating",
     "rd",
     "reliability",
-    "imported_reliability",
     "established",
     "matches_played",
     "last_played",

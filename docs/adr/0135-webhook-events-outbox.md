@@ -8,6 +8,7 @@
 - Amended by: [ADR 0136](0136-signed-webhook-delivery.md) (#86: OPEN sends the events, each has a state, and a lost queue message is found again)
 - Amended by: [ADR 0138](0138-webhook-test-events-in-the-sandbox.md) (#88: a test event names no player and no match)
 - Date: 2026-12-13
+- Amended by: [ADR 0150](0150-no-external-ratings.md) (#746: `rating.updated` loses `imported_reliability`, so the payload version is 2)
 
 This answers issue #85. Signing, delivery, and retries (#86), automatic disabling and the admin (#87), and test events (#88) are separate. OPEN sends nothing until #86 lands.
 

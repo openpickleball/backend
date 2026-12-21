@@ -2,8 +2,7 @@
 
 ``rating_summary`` turns an ``open_engine.PlayerSummary`` into a frozen
 ``RatingSummary`` of plain values, as the engine returned them (hard rule
-2), with imported reliability kept apart from OPEN-earned reliability
-(hard rule 5). Made-up data only.
+2). Made-up data only.
 """
 
 import dataclasses
@@ -59,7 +58,6 @@ def test_a_played_summary_converts_to_plain_data() -> None:
     assert summary.rating == engine_summary.rating
     assert summary.rd == engine_summary.rd
     assert summary.reliability == engine_summary.reliability
-    assert summary.imported_reliability is None
     assert summary.established is engine_summary.established
     assert summary.matches_played == engine_summary.matches_played == 1
     assert summary.last_played == engine_summary.last_played == match.played_on
@@ -70,29 +68,3 @@ def test_a_played_summary_converts_to_plain_data() -> None:
     assert summary.config_version == engine_summary.config_version
     assert summary.params_version == engine_summary.params_version == "v1"
     assert summary.parameter_fingerprint == engine_summary.parameter_fingerprint
-
-
-def test_imported_reliability_is_carried_apart() -> None:
-    engine = open_engine.RatingEngine(load_config())
-    engine.seed_external_rating(
-        "made-up-player",
-        open_engine.RatingFormat.SINGLES,
-        open_engine.ExternalRatingSnapshot(
-            source="external",
-            rating=3.5,
-            captured_on=date(2026, 1, 15),
-            reliability=72.0,
-        ),
-    )
-    engine_summary = engine.player_summary(
-        "made-up-player", open_engine.RatingFormat.SINGLES, as_of=date(2026, 2, 1)
-    )
-    assert engine_summary.imported_reliability is not None
-
-    summary = rating_summary(engine_summary)
-
-    _assert_plain(summary)
-    assert summary.imported_reliability == engine_summary.imported_reliability
-    assert summary.reliability == engine_summary.reliability
-    assert summary.matches_played == 0
-    assert summary.last_played is None

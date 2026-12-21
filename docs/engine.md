@@ -57,9 +57,9 @@ plain data. It does no rating math.
 - `rating_update()`, `replay_provenance()`, and `rating_summary()` turn an
   engine `MatchResult`, `ReplayInfo`, and `PlayerSummary` into plain
   dataclasses. `replay_provenance()` adds the installed engine version (hard
-  rule 4). `rating_summary()` keeps imported reliability apart from
-  OPEN-earned reliability (hard rule 5), and `apps.ratings.services` stores
-  its values (ADR 0025).
+  rule 4). `rating_summary()` leaves out the engine's imported reliability,
+  since OPEN takes no external rating (hard rule 5, ADR 0150), and
+  `apps.ratings.services` stores its values (ADR 0025).
 - `predict_match_win()` answers a match prediction (#261, ADR 0146). It
   builds an empty engine, adds only the players in the match, each a
   provisional seed of their stored rating, and returns the engine's own win

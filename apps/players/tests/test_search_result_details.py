@@ -120,7 +120,6 @@ def test_every_rating_carries_reliability_and_the_demonstration_label(
             "reliability_level",
             "provisional",
             "established",
-            "imported_reliability",
         } <= set(rating)
 
 

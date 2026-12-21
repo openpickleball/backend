@@ -1,10 +1,11 @@
-"""The JSON bodies of webhook events, version 1 (#85, ADR 0135).
+"""The JSON bodies of webhook events, version 2 (#85, ADR 0135).
 
 Every event is one envelope: ``id``, ``type``, ``version``,
 ``created_at``, and ``data``, whose shape depends on ``type``.
 ``docs/partners/webhooks.md`` documents them for partners: change the two
 together. Adding a field keeps ``PAYLOAD_VERSION``; removing one,
-renaming one, or changing what one means needs a new version. A Webhook
+renaming one, or changing what one means needs a new version. Version 2
+removed ``imported_reliability`` (#746, ADR 0150). A Webhook
 Test Event (#88, ADR 0138) also has ``test``, always true. No other event
 has it.
 
@@ -29,14 +30,13 @@ from apps.ratings.reliability import ReliabilityLevel
 from apps.ratings.schemas import DEMONSTRATION_RATINGS, rating_out
 from apps.webhooks.models import WebhookEventType
 
-PAYLOAD_VERSION: Final = 1
+PAYLOAD_VERSION: Final = 2
 
 # The stored values a rating event shows. ``reliability_level`` follows
 # from two of them.
 _SHOWN_VALUES: Final = (
     "rating",
     "reliability",
-    "imported_reliability",
     "provisional",
     "established",
     "spec_version",
@@ -48,7 +48,7 @@ class RatingUpdatedData(BaseModel):
 
     The field names are those of the partner rating reads. ``old_rating``
     and ``old_reliability`` are null for a first rating. When a replay
-    removes the rating, the six value fields from ``rating`` to
+    removes the rating, the five value fields from ``rating`` to
     ``established`` are null and the old pair is set. ``match`` is the
     match behind the change, only when the application may read it.
     """
@@ -60,7 +60,6 @@ class RatingUpdatedData(BaseModel):
     rating: float | None
     reliability: float | None
     reliability_level: ReliabilityLevel | None
-    imported_reliability: float | None
     provisional: bool | None
     established: bool | None
     official: bool
@@ -118,7 +117,6 @@ def rating_updated_data(
         rating=None if shown is None else shown.rating,
         reliability=None if shown is None else shown.reliability,
         reliability_level=None if shown is None else shown.reliability_level,
-        imported_reliability=None if shown is None else shown.imported_reliability,
         provisional=None if shown is None else shown.provisional,
         established=None if shown is None else shown.established,
         official=history.rating_format in OFFICIAL_RATING_FORMATS,

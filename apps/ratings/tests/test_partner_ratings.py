@@ -115,7 +115,6 @@ def _rating_json(state: RatingState, *, play_detail: bool) -> dict[str, Any]:
         "reliability_level": reliability_level(
             state.reliability, established=state.established
         ),
-        "imported_reliability": state.imported_reliability,
         "provisional": state.provisional,
         "established": state.established,
         "spec_version": state.spec_version,
@@ -204,7 +203,6 @@ def make_scene() -> Scene:
         rating_format=RatingFormat.SINGLES,
         rating=4.123456789,
         reliability=72.25,
-        imported_reliability=55.5,
         established=True,
     )
     make_state(player, rating_format=RatingFormat.MIXED_DOUBLES, rating=3.9)
@@ -351,7 +349,6 @@ def test_every_rating_carries_its_reliability_and_labels(scene: Scene) -> None:
         for key in (
             "reliability",
             "reliability_level",
-            "imported_reliability",
             "provisional",
             "established",
             "spec_version",
@@ -847,7 +844,6 @@ def _history_item(row: RatingHistory) -> dict[str, Any]:
         "reliability_level": reliability_level(
             row.reliability, established=row.established
         ),
-        "imported_reliability": row.imported_reliability,
         "provisional": row.provisional,
         "established": row.established,
         "spec_version": row.spec_version,

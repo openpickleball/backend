@@ -373,11 +373,10 @@ class RatingSummary:
     The fields are ``open_engine.PlayerSummary``'s that the backend stores,
     with the rating format as its ``str`` value and every date a plain
     ``date``. The values are the engine's own, never rounded or computed
-    here (hard rule 2). ``reliability`` is OPEN-earned and
-    ``imported_reliability`` the carried external reliability, kept apart
-    (hard rule 5). The seed provenance fields (``initial_*``, #122),
-    ``account_linked``, and ``connectivity`` are not stored, so they are
-    left out.
+    here (hard rule 2). ``imported_reliability`` and the seed provenance
+    fields (``initial_*``) are left out because OPEN takes no external
+    rating (hard rule 5, ADR 0150). ``account_linked`` and ``connectivity``
+    are not stored, so they are left out too.
     """
 
     player_id: str
@@ -385,7 +384,6 @@ class RatingSummary:
     rating: float
     rd: float
     reliability: float
-    imported_reliability: float | None
     established: bool
     matches_played: int
     last_played: date | None
@@ -436,11 +434,6 @@ def rating_summary(summary: open_engine.PlayerSummary) -> RatingSummary:
         rating=float(summary.rating),
         rd=float(summary.rd),
         reliability=float(summary.reliability),
-        imported_reliability=(
-            None
-            if summary.imported_reliability is None
-            else float(summary.imported_reliability)
-        ),
         established=bool(summary.established),
         matches_played=int(summary.matches_played),
         last_played=_plain_optional_date(summary.last_played),

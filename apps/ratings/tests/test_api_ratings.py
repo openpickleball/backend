@@ -77,7 +77,6 @@ def rating_json(state: RatingState) -> dict[str, Any]:
         "reliability_level": reliability_level(
             state.reliability, established=state.established
         ),
-        "imported_reliability": state.imported_reliability,
         "provisional": state.provisional,
         "established": state.established,
         "spec_version": state.spec_version,
@@ -110,13 +109,12 @@ def doubles(player: Player) -> RatingState:
 
 @pytest.fixture
 def singles(player: Player) -> RatingState:
-    # Replayed, established, with an imported reliability.
+    # Replayed and established.
     return make_state(
         player,
         rating_format=RatingFormat.SINGLES,
         rating=4.123456789,
         reliability=72.25,
-        imported_reliability=55.5,
         established=True,
         calculated_as_of=date(2026, 3, 31),
         live_updates_since_recalculation=0,
@@ -179,7 +177,6 @@ def test_values_are_returned_as_stored(
     assert entry["rating"] == 4.123456789
     assert entry["reliability"] == 72.25
     assert entry["reliability_level"] == "reliable"
-    assert entry["imported_reliability"] == 55.5
     assert entry["provisional"] is False
     assert entry["established"] is True
     assert entry["spec_version"] == MADE_UP_SPEC_VERSION
@@ -275,7 +272,6 @@ def test_the_answer_holds_no_personal_or_internal_field(
             "rating",
             "reliability",
             "reliability_level",
-            "imported_reliability",
             "provisional",
             "established",
             "spec_version",
