@@ -53,8 +53,9 @@ logger = logging.getLogger(__name__)
 # percentile rules that decide what a cached answer holds
 # (``percentile_population``, ``with_shown_percentile``), so old entries
 # are never read after the deploy. 2: the items carry ``reliability_level``
-# (#488). 3: the lookup's items carry ``percentile`` (#57).
-KEY_VERSION: Final = 3
+# (#488). 3: the lookup's items carry ``percentile`` (#57). 4: the items
+# no longer carry ``imported_reliability`` (#746).
+KEY_VERSION: Final = 4
 # How long a cached response lives. Clearing is the main way an entry
 # goes stale; this bounds an entry whose clear failed. The public rating
 # card's max-age is the same number (ADR 0140), though it is never cached

@@ -489,4 +489,11 @@ def test_the_key_version_moved_when_the_answer_gained_the_reliability_level() ->
 def test_the_key_version_moved_when_the_lookup_gained_the_percentile() -> None:
     # Issue #57 added percentile to the lookup's ratings, so entries cached
     # under version 2 lack it and must never be read after the deploy.
-    assert ratings_cache.KEY_VERSION == 3
+    assert ratings_cache.KEY_VERSION >= 3
+
+
+def test_the_key_version_moved_when_the_lookup_lost_the_imported_reliability() -> None:
+    # Issue #746 removed imported_reliability from the lookup's ratings, so
+    # entries cached under version 3 still hold it and must never be read
+    # after the deploy.
+    assert ratings_cache.KEY_VERSION == 4

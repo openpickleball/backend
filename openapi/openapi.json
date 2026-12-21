@@ -543,7 +543,7 @@
             "type": "array"
           },
           "format_version": {
-            "const": "5",
+            "const": "6",
             "title": "Format Version",
             "type": "string"
           },
@@ -2431,18 +2431,6 @@
             "title": "Established",
             "type": "boolean"
           },
-          "imported_reliability": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The reliability carried from an external rating, 0 to 100, shown apart from the OPEN-earned reliability. Null when there is none.",
-            "title": "Imported Reliability"
-          },
           "kind": {
             "$ref": "#/components/schemas/RatingChangeKind"
           },
@@ -2552,7 +2540,6 @@
           "rating",
           "reliability",
           "reliability_level",
-          "imported_reliability",
           "provisional",
           "established",
           "spec_version",
@@ -2598,18 +2585,6 @@
             "description": "True once the engine labels the rating established: its reliability has reached the engine's threshold and the player has enough matches from a tournament, a league, or verified rec play in this rating format. Confirmed self-reported matches count toward the rating, at a lower weight, but never make it established on their own. Show a rating that is not established labeled as provisional, next to its reliability.",
             "title": "Established",
             "type": "boolean"
-          },
-          "imported_reliability": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The reliability carried from an external rating, 0 to 100, shown apart from the OPEN-earned reliability. Null when there is none.",
-            "title": "Imported Reliability"
           },
           "last_played": {
             "anyOf": [
@@ -2700,7 +2675,6 @@
           "rating",
           "reliability",
           "reliability_level",
-          "imported_reliability",
           "provisional",
           "established",
           "spec_version",
@@ -3705,18 +3679,6 @@
             "title": "Established",
             "type": "boolean"
           },
-          "imported_reliability": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The reliability carried from an external rating, 0 to 100, shown apart from the OPEN-earned reliability. Null when there is none.",
-            "title": "Imported Reliability"
-          },
           "last_played": {
             "anyOf": [
               {
@@ -3796,7 +3758,6 @@
           "rating",
           "reliability",
           "reliability_level",
-          "imported_reliability",
           "provisional",
           "established",
           "spec_version",
@@ -7114,18 +7075,6 @@
             "title": "Established",
             "type": "boolean"
           },
-          "imported_reliability": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The reliability carried from an external rating, 0 to 100, shown apart from the OPEN-earned reliability. Null when there is none.",
-            "title": "Imported Reliability"
-          },
           "kind": {
             "$ref": "#/components/schemas/RatingChangeKind"
           },
@@ -7174,7 +7123,6 @@
           "rating",
           "reliability",
           "reliability_level",
-          "imported_reliability",
           "provisional",
           "established",
           "spec_version",
@@ -8573,18 +8521,6 @@
             "title": "Established",
             "type": "boolean"
           },
-          "imported_reliability": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The reliability carried from an external rating, 0 to 100, shown apart from the OPEN-earned reliability. Null when there is none.",
-            "title": "Imported Reliability"
-          },
           "provisional": {
             "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay. This is apart from established: a rating that is not established is shown as provisional too.",
             "title": "Provisional",
@@ -8617,7 +8553,6 @@
           "rating",
           "reliability",
           "reliability_level",
-          "imported_reliability",
           "established",
           "provisional",
           "demonstration"
@@ -8816,18 +8751,6 @@
             "title": "Established",
             "type": "boolean"
           },
-          "imported_reliability": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The reliability carried from an external rating, 0 to 100, shown apart from the OPEN-earned reliability. Null when there is none.",
-            "title": "Imported Reliability"
-          },
           "kind": {
             "$ref": "#/components/schemas/RatingChangeKind"
           },
@@ -8888,7 +8811,6 @@
           "rating",
           "reliability",
           "reliability_level",
-          "imported_reliability",
           "provisional",
           "established",
           "spec_version",
@@ -8914,18 +8836,6 @@
             "description": "True once the engine labels the rating established: its reliability has reached the engine's threshold and the player has enough matches from a tournament, a league, or verified rec play in this rating format. Confirmed self-reported matches count toward the rating, at a lower weight, but never make it established on their own. Show a rating that is not established labeled as provisional, next to its reliability.",
             "title": "Established",
             "type": "boolean"
-          },
-          "imported_reliability": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The reliability carried from an external rating, 0 to 100, shown apart from the OPEN-earned reliability. Null when there is none.",
-            "title": "Imported Reliability"
           },
           "last_played": {
             "anyOf": [
@@ -8992,7 +8902,6 @@
           "rating",
           "reliability",
           "reliability_level",
-          "imported_reliability",
           "provisional",
           "established",
           "spec_version",

@@ -260,7 +260,7 @@ How uncertain a Rating is. Grows with inactivity and shrinks with play. Engine: 
 A 0 to 100% score shown with every Rating, earned through OPEN matches, opponent and partner variety, and recent play. Confirmed self-reported Matches count toward it at a lower weight than the other Match Types (openpickleball/.github#14 as amended). On engine 1.0.0 that is a temporary launch choice: the Reliability rules for Players with only self-reported Matches will tighten later, so their Reliability may drop (ADR 0099). A Rating that is not Established is shown as provisional. It cannot be chosen or converted from another system. Engine: `reliability()`, `PlayerSummary.reliability`. Backend: `reliability` on `ratings.RatingState` and `ratings.RatingHistory`.
 
 **Reliability Level**:
-The level an app shows for a Rating's Reliability: `new` below 30, `building` from 30, and `reliable` at 60 or more once the Rating is Established, so a Rating that is not Established is never `reliable`. It labels the engine's stored Reliability and Established flag, comparing the stored value as is, and Imported Reliability never feeds it (ADR 0110). Backend: `reliability_level` on every rating and rating history item the API serves, from `apps.ratings.reliability.reliability_level`.
+The level an app shows for a Rating's Reliability: `new` below 30, `building` from 30, and `reliable` at 60 or more once the Rating is Established, so a Rating that is not Established is never `reliable`. It labels the engine's stored Reliability and Established flag, comparing the stored value as is (ADR 0110). Backend: `reliability_level` on every rating and rating history item the API serves, from `apps.ratings.reliability.reliability_level`.
 _Avoid_: provisional or established for a level (both mean something else).
 
 **Established**:
@@ -283,14 +283,7 @@ The chance that a signed-in player's team wins a match they would play in, singl
 _Avoid_: forecast.
 
 **Seed**:
-A Player's starting Rating before any OPEN matches, either provisional or imported from an External Rating Snapshot.
-
-**External Rating Snapshot**:
-A verified rating from a standard external rating system, with its source, date, and evidence. Used only as a Seed. Once OPEN matches exist, a new snapshot cannot overwrite the Rating. Engine: `ExternalRatingSnapshot`.
-_Avoid_: naming the external system.
-
-**Imported Reliability**:
-The external system's reliability, shown separately and clearly labeled until OPEN-earned Reliability exceeds it. Engine: `PlayerSummary.imported_reliability`. Backend: `imported_reliability`, stored apart from `reliability`.
+A Player's starting Rating before any OPEN matches: the engine's default in singles and doubles, never a rating from another system (ADR 0150). A Category Stat starts from the Player's doubles Rating when they have one.
 
 **Replay**:
 Rebuilding all Ratings from Seeds plus the full Ledger as of a date. Same Ledger, Seeds, config, and date always give the same result. Replays run on a published schedule and produce the authoritative Ratings. The backend replays the whole Ledger when what counts changes (a void, correction, dispute, hold, or release of a Match, or a Match a Live Update cannot apply), and quick successive changes share one Replay. A Player left with no counted Match in a Rating Format loses that Rating. Engine: `replay()`. Backend: `apps.ratings.services.replay_ratings`, asked for through `ratings.RatingReplayRequest` (ADR 0028). `manage.py recompute_ratings` runs the same Replay on demand, with a dry run (ADR 0058). The backend also runs the scheduled Replay on the engine's published schedule when it is due, so inactive Players' Reliability moves forward: `apps.ratings.services.decay_reliability` (ADR 0060).
@@ -318,7 +311,7 @@ A Player's record in each Rating Format, from the Matches that count: matches, w
 _Avoid_: rating breakdown (stats do not explain the engine's calculation).
 
 **Frozen**:
-A player in a Match dated on or before their imported baseline. Their rating is used for the prediction but does not move. Reported on every match result. Engine: `MatchResult.frozen`.
+The engine's label for a player in a Match dated on or before an external rating they started from. OPEN takes no external rating, so no player is Frozen (ADR 0150). Engine: `MatchResult.frozen`.
 
 **Clamped**:
 A player whose change was cut short by the rating floor or ceiling. Engine: `MatchResult.clamped`.

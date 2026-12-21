@@ -31,7 +31,6 @@ RATING_KEYS = {
     "rating",
     "reliability",
     "reliability_level",
-    "imported_reliability",
     "provisional",
     "established",
     "official",
@@ -60,7 +59,7 @@ def test_the_envelope_names_the_event_its_type_and_its_version() -> None:
     assert payload == {
         "id": str(event_id),
         "type": "match.confirmed",
-        "version": 1,
+        "version": 2,
         # The API's own format: milliseconds and Z.
         "created_at": "2026-06-01T12:00:00.123Z",
         "data": {
@@ -88,7 +87,6 @@ def test_a_changed_rating_carries_the_old_and_the_new_with_reliability() -> None
         "rating": 3.512,
         "reliability": 41.5,
         "reliability_level": "building",
-        "imported_reliability": None,
         "provisional": True,
         "established": False,
         "official": True,
@@ -122,7 +120,6 @@ def test_a_removed_rating_has_only_the_old_pair() -> None:
         "rating",
         "reliability",
         "reliability_level",
-        "imported_reliability",
         "provisional",
         "established",
     ):
@@ -137,7 +134,6 @@ def test_a_removed_rating_has_only_the_old_pair() -> None:
     [
         {"rating": 3.6},
         {"reliability": 42.0},
-        {"imported_reliability": 10.0},
         {"established": True},
         {"spec_version": "spec-next"},
         # provisional: replayed, with no live update since.

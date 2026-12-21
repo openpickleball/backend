@@ -32,7 +32,7 @@ from apps.players.models import PictureReportReason
 from apps.players.schemas import MyPlayerOut
 from apps.ratings.schemas import RatingHistoryItemOut, RatingOut
 
-FORMAT_VERSION: Final = "5"
+FORMAT_VERSION: Final = "6"
 EXPORT_FILENAME: Final = "open-data-export.json"
 
 
@@ -467,7 +467,7 @@ class DataExportOut(Schema):
     its reliability and ``demonstration: true``.
     """
 
-    format_version: Literal["5"]
+    format_version: Literal["6"]
     generated_at: datetime
     account: ExportAccountOut
     email_addresses: list[ExportEmailAddressOut]

@@ -98,7 +98,7 @@ def test_another_format_for_the_same_player_is_fine(player: Player) -> None:
 # Reliability from 0 to 100
 
 VALUE_MODELS = (RatingState, RatingHistory)
-RELIABILITY_FIELDS = ("reliability", "imported_reliability")
+RELIABILITY_FIELDS = ("reliability",)
 
 
 @pytest.mark.parametrize("model", VALUE_MODELS)

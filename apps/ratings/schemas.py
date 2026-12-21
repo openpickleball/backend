@@ -144,10 +144,6 @@ _RELIABILITY_LEVEL = (
     "reliability next to it. Apps should show this level rather than "
     "their own thresholds. " + _TIGHTEN_LATER
 )
-_IMPORTED_RELIABILITY = (
-    "The reliability carried from an external rating, 0 to 100, shown apart "
-    "from the OPEN-earned reliability. Null when there is none."
-)
 _PROVISIONAL = (
     "True when the rating holds live updates not yet confirmed by a replay of "
     "the ledger, or was never replayed. A provisional rating can change at "
@@ -210,7 +206,6 @@ class RatingOut(Schema):
     rating: float = Field(description="The rating, as the engine gave it.")
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
-    imported_reliability: float | None = Field(description=_IMPORTED_RELIABILITY)
     provisional: bool = Field(description=_PROVISIONAL)
     established: bool = Field(description=_ESTABLISHED)
     spec_version: str = Field(description=_SPEC_VERSION)
@@ -318,7 +313,6 @@ class RatingHistoryItemOut(Schema):
     rating: float = Field(description="The rating after the change.")
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
-    imported_reliability: float | None = Field(description=_IMPORTED_RELIABILITY)
     provisional: bool = Field(description=_PROVISIONAL)
     established: bool = Field(description=_ESTABLISHED)
     spec_version: str = Field(description=_SPEC_VERSION)
@@ -359,7 +353,6 @@ def rating_out(state: RatingState, *, own: bool) -> RatingOut:
         reliability_level=reliability_level(
             state.reliability, established=state.established
         ),
-        imported_reliability=state.imported_reliability,
         provisional=state.provisional,
         established=state.established,
         spec_version=state.spec_version,
@@ -556,7 +549,6 @@ class PartnerRatingHistoryItemOut(Schema):
     rating: float = Field(description="The rating after the change.")
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
-    imported_reliability: float | None = Field(description=_IMPORTED_RELIABILITY)
     provisional: bool = Field(description=_PROVISIONAL)
     established: bool = Field(description=_ESTABLISHED)
     spec_version: str = Field(description=_SPEC_VERSION)
@@ -581,7 +573,6 @@ def partner_rating_history_item_out(row: RatingHistory) -> PartnerRatingHistoryI
         reliability_level=reliability_level(
             row.reliability, established=row.established
         ),
-        imported_reliability=row.imported_reliability,
         provisional=row.provisional,
         established=row.established,
         spec_version=row.spec_version,
@@ -604,7 +595,6 @@ def rating_history_item_out(
         reliability_level=reliability_level(
             row.reliability, established=row.established
         ),
-        imported_reliability=row.imported_reliability,
         provisional=row.provisional,
         established=row.established,
         spec_version=row.spec_version,
@@ -1021,7 +1011,6 @@ class RankingEntryOut(Schema):
     rating: float = Field(description="The rating, as the engine gave it.")
     reliability: float = Field(description=_RELIABILITY)
     reliability_level: ReliabilityLevel = Field(description=_RELIABILITY_LEVEL)
-    imported_reliability: float | None = Field(description=_IMPORTED_RELIABILITY)
     established: bool = Field(description=_ESTABLISHED)
     provisional: bool = Field(description=_PROVISIONAL)
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
@@ -1077,7 +1066,6 @@ def ranking_out(query: RankingQuery, page: RankingPage) -> RankingOut:
                 reliability_level=reliability_level(
                     entry.state.reliability, established=entry.state.established
                 ),
-                imported_reliability=entry.state.imported_reliability,
                 established=entry.state.established,
                 provisional=entry.state.provisional,
                 demonstration=DEMONSTRATION_RATINGS,

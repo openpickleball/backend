@@ -159,7 +159,6 @@ def ranking_page(
         .only(
             "rating",
             "reliability",
-            "imported_reliability",
             "established",
             "calculated_as_of",
             "live_updates_since_recalculation",

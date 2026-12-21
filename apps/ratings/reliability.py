@@ -9,8 +9,7 @@ established is never reliable.
 The backend only labels the reliability and the established flag the
 engine gave and the backend stored. It never computes or rounds
 reliability itself (hard rule 2). The stored value is compared exactly,
-so 59.6 is building. The imported reliability from an external rating
-never feeds the level (hard rule 5).
+so 59.6 is building.
 """
 
 from enum import StrEnum

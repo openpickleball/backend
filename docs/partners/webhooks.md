@@ -122,7 +122,7 @@ Events can arrive late, twice, or out of order, since a failed one is sent again
 {
   "id": "0b8f1c52-6a53-4c0e-9d0a-3f6f1d1b7a11",
   "type": "rating.updated",
-  "version": 1,
+  "version": 2,
   "created_at": "2026-12-13T09:00:00.000Z",
   "data": {
     "player": "P-Z06Z-RMX0",
@@ -132,7 +132,6 @@ Events can arrive late, twice, or out of order, since a failed one is sent again
     "rating": 3.56,
     "reliability": 43.5,
     "reliability_level": "building",
-    "imported_reliability": null,
     "provisional": true,
     "established": false,
     "official": true,
@@ -151,7 +150,7 @@ The values here are made up. The names mean the same as in the partner rating re
 
 Always show the reliability next to the rating, the old one included. Every rating is a demonstration rating for now, so `demonstration` is always true.
 
-A recalculation can remove a rating, for example after a player's only match is voided. Then `rating`, `reliability`, `reliability_level`, `imported_reliability`, `provisional`, and `established` are null, and the old pair is set. Stop showing that rating.
+A recalculation can remove a rating, for example after a player's only match is voided. Then `rating`, `reliability`, `reliability_level`, `provisional`, and `established` are null, and the old pair is set. Stop showing that rating.
 
 You get an event only when one of the rating's values, its labels, or `spec_version` changed. Only `singles` and `doubles` are sent.
 
@@ -163,7 +162,7 @@ You get an event only when one of the rating's values, its labels, or `spec_vers
 {
   "id": "5d0a2c0e-2f0b-4f0c-8c8e-0c9a1b7e4d22",
   "type": "match.confirmed",
-  "version": 1,
+  "version": 2,
   "created_at": "2026-12-13T09:00:00.000Z",
   "data": {
     "match": "M-7XK2-M9D3-T6QZ",

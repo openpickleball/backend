@@ -16,7 +16,7 @@ One JSON object. Times are ISO 8601 in UTC. Dates are `YYYY-MM-DD`. Records go b
 
 | Key | What it holds |
 | --- | --- |
-| `format_version` | `"5"` (`"1"` before ADR 0097 removed three keys from `profile.privacy`, `"2"` before ADR 0103 removed `division_ranking_visibility` from it, `"3"` before ADR 0119 removed `profile.legal_name`, and `"4"` before #674 removed `attests_no_players_under_13` from each item of `organizer_verification_requests`). A change that is not backward compatible gets a new version. |
+| `format_version` | `"6"` (`"1"` before ADR 0097 removed three keys from `profile.privacy`, `"2"` before ADR 0103 removed `division_ranking_visibility` from it, `"3"` before ADR 0119 removed `profile.legal_name`, `"4"` before #674 removed `attests_no_players_under_13` from each item of `organizer_verification_requests`, and `"5"` before ADR 0150 removed `imported_reliability` from each item of `ratings` and `rating_history`). A change that is not backward compatible gets a new version. |
 | `generated_at` | When the file was built. |
 | `account` | `email`, `date_joined`, `last_login`, `is_active`, `is_staff`, `is_superuser`, `groups` (names), `permissions` (`app_label.codename`). |
 | `email_addresses` | Each address on the Account: `email`, `verified`, `primary`. |
