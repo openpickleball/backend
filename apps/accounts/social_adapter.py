@@ -119,6 +119,28 @@ def record_connect(
     )
 
 
+def disconnect_providers_after_reset(account: Any) -> None:
+    """Disconnect every provider account of ``account`` after a password
+    reset from a key (decision 3, ADR 0151), recording one
+    ``social.disconnect`` event per provider account before its delete.
+
+    Someone who knew the password could have connected their own provider
+    account, which signs in alone; the mailbox owner's reset locks them
+    out, as it does a planted passkey (ADR 0056). Call inside the reset's
+    transaction: the Account row is locked first.
+    """
+    from allauth.socialaccount.models import SocialAccount
+
+    lock_account(account.pk)
+    for social in (
+        SocialAccount.objects.select_for_update()
+        .filter(user_id=account.pk)
+        .order_by("pk")
+    ):
+        record_social_change(AuditAction.SOCIAL_DISCONNECT, account, social)
+        social.delete()
+
+
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
     """allauth's social account adapter, with OPEN's rules."""
 

@@ -46,6 +46,7 @@ from apps.accounts.sessions import (
     public_session_id,
     sessions_by_public_id,
 )
+from apps.accounts.social_adapter import disconnect_providers_after_reset
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.notifications.subscriptions import follow_session_key
@@ -177,6 +178,9 @@ class ResetPasswordView(BaseResetPasswordView):
             # A passkey someone added with the old password goes too
             # (#117, ADR 0056).
             remove_passkeys_after_reset(account)
+            # And so does a provider account connected with it (#176,
+            # decision 3, ADR 0151).
+            disconnect_providers_after_reset(account)
             end_all_sessions(request, account)
             if getattr(request.user, "pk", None) == account.pk:
                 # Signed in to this Account without a user session row:
