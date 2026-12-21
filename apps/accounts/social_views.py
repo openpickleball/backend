@@ -15,6 +15,7 @@ from allauth.account.models import EmailAddress
 from allauth.core.internal.httpkit import add_query_params
 from allauth.decorators import rate_limit
 from allauth.headless.base.response import ConflictResponse
+from allauth.headless.internal.restkit.response import ErrorResponse
 from allauth.headless.socialaccount.forms import RedirectToProviderForm
 from allauth.headless.socialaccount.inputs import SignupInput as BaseSignupInput
 from allauth.headless.socialaccount.views import (
@@ -26,9 +27,12 @@ from allauth.headless.socialaccount.views import (
 from allauth.headless.socialaccount.views import (
     RedirectToProviderView as BaseRedirectToProviderView,
 )
+from allauth.socialaccount.adapter import get_adapter as get_socialaccount_adapter
 from allauth.socialaccount.internal import flows
+from allauth.socialaccount.models import SocialAccount
 from allauth.socialaccount.providers.base.constants import AuthProcess
-from django.db import transaction
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.http import Http404, HttpResponseRedirect
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -57,6 +61,8 @@ from apps.players.signup import (
 if TYPE_CHECKING:
     from django.contrib.auth.base_user import AbstractBaseUser
     from django.http import HttpRequest, HttpResponse, HttpResponseBase
+
+    from apps.players.models import Player
 
 
 @csrf_exempt
@@ -106,22 +112,20 @@ class ProviderSignupInput(BaseSignupInput):
             region=cleaned["region"],
         )
         player = None
-        with transaction.atomic():
-            user, response = super().try_save(request)
-            if user is not None:
-                record_acceptance(user, versions, timezone.now())
-                store_signup_hold(user, details)
-                record_event(
-                    action=AuditAction.SOCIAL_SIGNUP,
-                    target=user,
-                    actor=user,
-                    after={"provider": self.sociallogin.account.provider},
-                )
-                login = EmailAddress.objects.filter(
-                    user=user, email=cleaned["email"], verified=True
-                ).first()
-                if login is not None:
-                    player = create_player_from_hold(login)
+        account = self.sociallogin.account
+        if SocialAccount.objects.filter(
+            provider=account.provider, uid=account.uid
+        ).exists():
+            raise ProviderAccountTaken
+        try:
+            with transaction.atomic():
+                user, response, player = self._save(request, versions, details)
+        except IntegrityError as error:
+            # Another signup or connect inserted the same provider account
+            # after the check: everything this signup wrote rolls back.
+            if _is_provider_uid_conflict(error):
+                raise ProviderAccountTaken from error
+            raise
         session = request.session
         held = session.get(SIGNUP_DETAILS_SESSION_KEY)
         if user is None and _is_held_for_login(held, cleaned.get("email")):
@@ -133,6 +137,44 @@ class ProviderSignupInput(BaseSignupInput):
             drop_signup_details(session, user)
         return user, response
 
+    def _save(
+        self, request: "HttpRequest", versions: dict[str, int], details: SignupDetails
+    ) -> "tuple[AbstractBaseUser | None, HttpResponseBase | None, Player | None]":
+        """allauth's save, then OPEN's records for a new Account (inside the
+        caller's transaction)."""
+        user, response = super().try_save(request)
+        player = None
+        if user is not None:
+            record_acceptance(user, versions, timezone.now())
+            store_signup_hold(user, details)
+            record_event(
+                action=AuditAction.SOCIAL_SIGNUP,
+                target=user,
+                actor=user,
+                after={"provider": self.sociallogin.account.provider},
+            )
+            login = EmailAddress.objects.filter(
+                user=user, email=self.cleaned_data["email"], verified=True
+            ).first()
+            if login is not None:
+                player = create_player_from_hold(login)
+        return user, response, player
+
+
+class ProviderAccountTaken(Exception):
+    """The provider account of a pending signup is another Account's."""
+
+
+# The unique constraint allauth's migration puts on (provider, uid).
+_PROVIDER_UID_CONSTRAINT = "socialaccount_socialaccount_provider_uid_"
+
+
+def _is_provider_uid_conflict(error: IntegrityError) -> bool:
+    """Whether ``error`` is the (provider, uid) unique constraint's."""
+    diag = getattr(error.__cause__, "diag", None)
+    name = getattr(diag, "constraint_name", None) or ""
+    return name.startswith(_PROVIDER_UID_CONSTRAINT)
+
 
 # allauth's own signup limit, on OPEN's handle, as at email signup: every
 # provider signup POST counts once, on the same counter.
@@ -143,7 +185,9 @@ class ProviderSignupView(BaseProviderSignupView):
     Order, as at email signup: the rate limit, the signed-in (409) and
     closed signup (403) answers, the pending provider login (409), then
     the age screen and the other signup details, then allauth's input.
-    Under 13 flags the session and ends the pending provider login.
+    Under 13 flags the session and ends the pending provider login. A
+    provider account another Account already holds gets one fixed 400
+    (``connected_other``) and ends the pending provider login too.
     """
 
     input_class: ClassVar[dict[str, type[ProviderSignupInput]]] = {
@@ -163,7 +207,16 @@ class ProviderSignupView(BaseProviderSignupView):
                     flows.signup.clear_pending_signup(request)
             if early is not None:
                 return early
-        response: HttpResponseBase = super().handle(request, *args, **kwargs)
+        try:
+            response: HttpResponseBase = super().handle(request, *args, **kwargs)
+        except ProviderAccountTaken:
+            # One fixed answer in allauth's shape, naming no address or uid.
+            # The pending signup ends: it can never complete.
+            flows.signup.clear_pending_signup(request)
+            message = get_socialaccount_adapter().error_messages["connected_other"]
+            error = ValidationError(message, code="connected_other")
+            taken: HttpResponseBase = ErrorResponse(request, exception=error)
+            return taken
         return response
 
 
