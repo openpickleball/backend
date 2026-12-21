@@ -4,6 +4,7 @@ in real transactions on two connections. Made-up data only."""
 import threading
 import time
 from collections.abc import Callable
+from contextlib import ExitStack
 from datetime import timedelta
 from functools import partial
 from typing import Any
@@ -251,16 +252,17 @@ def test_the_turn_off_waits_for_no_account_and_no_application(
         "account": get_user_model().objects.filter(email=OWNER),
         "application": PartnerApplication.objects.all(),
     }[held]
-    releases: list[Callable[[], None]] = []
+    with ExitStack() as holds:
 
-    def during() -> Answer:
-        releases.append(_held_until_released(lambda: list(rows.select_for_update())))
-        return 404
+        def during() -> Answer:
+            holds.enter_context(
+                _held_until_released(lambda: list(rows.select_for_update()))
+            )
+            return 404
 
-    webhook_receiver.answers = [during]
-    tasks.deliver_event(event.pk)
+        webhook_receiver.answers = [during]
+        tasks.deliver_event(event.pk)
 
-    releases[0]()
     assert _endpoint().is_off_by_open
     assert QueuedEmail.objects.count() == 1
 

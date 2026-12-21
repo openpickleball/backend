@@ -36,9 +36,10 @@ def _no_audit_rows(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _nothing_is_sent(monkeypatch: pytest.MonkeyPatch) -> None:
-    """These tests time the change itself. Tests run a task at once, in the
-    same thread, so without this the time to send the event would count
-    too (#86, ``test_delivery_races.py``)."""
+    """Some of these tests time the change itself, and the others check that
+    it never waits. Tests run a task at once, in the same thread, so
+    without this sending the event would count too (#86,
+    ``test_delivery_races.py``)."""
     monkeypatch.setattr(outbox, "_enqueue", lambda event_id: None)
 
 
@@ -113,16 +114,15 @@ def test_an_endpoint_turned_off_meanwhile_does_not_keep_its_event(
     event. The check before sending then drops it."""
     endpoint = endpoint_for(application)
 
-    release = _held_until_released(
+    with _held_until_released(
         lambda: services.update_endpoint(
             application,
             endpoint.public_code,
             active=False,
             before_lookup=lambda: None,
         )
-    )
-    _emit(match)
-    release()
+    ):
+        _emit(match)
 
     event = WebhookEvent.objects.get()
     assert outbox.recheck_event(event.pk) is False
@@ -153,9 +153,8 @@ def test_two_changes_never_wait_for_each_other(
         submitted_by_user=None, submitted_by_application=application
     )
 
-    release = _held_until_released(lambda: _emit(match))
-    _emit(other)
-    release()
+    with _held_until_released(lambda: _emit(match)):
+        _emit(other)
 
     assert WebhookEvent.objects.count() == 4
 
@@ -167,11 +166,8 @@ def test_the_sweep_skips_an_event_another_transaction_holds(
     _emit(match)
     WebhookEvent.objects.update(created_at=timezone.now() - timedelta(days=400))
 
-    release = _held_until_released(
-        lambda: list(WebhookEvent.objects.select_for_update())
-    )
-    deleted = outbox.sweep_events()
-    release()
+    with _held_until_released(lambda: list(WebhookEvent.objects.select_for_update())):
+        deleted = outbox.sweep_events()
 
     assert deleted == 0
     assert outbox.sweep_events() == 1
