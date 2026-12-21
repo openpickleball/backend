@@ -3,9 +3,9 @@
 How to get production's database back, and how to drill it (issue #67, ADR 0089). There are two kinds of backup:
 
 - **Managed backups and point-in-time recovery**, kept by DigitalOcean in production's own team. DigitalOcean's documentation says backups are taken daily and kept seven days, and that point-in-time recovery reaches any moment in that window. A restore always creates a new cluster. It never writes over the live one.
-- **The off-platform copy**, taken daily at 03:17 UTC by the backup job on a Droplet in the separate backup account (`backup/droplet/`). It is deferred until real player data exists (ADR 0089): until then only the managed backups exist, and the off-platform sections below apply once it is on. Each copy is a `pg_dump` custom-format dump, encrypted with age, at `open/YYYY/MM/DD/open-YYYYMMDDTHHMMSSZ.dump.age` in the backup bucket, and is deleted 29 days after it was written. Use it when the managed backups are gone or out of reach (a lost team, a deleted cluster), or for a point older than seven days.
+- **The off-platform copy**, taken daily at 03:17 UTC by the backup job on a Droplet in the separate backup account (`backup/droplet/`). It is deferred until real player data exists (ADR 0089): until then only the managed backups exist, and the off-platform sections below apply once it is on. It starts right after #711 recreates production's database; [Off-platform backup setup](offsite-backup-setup.md) turns it on. Each copy is a `pg_dump` custom-format dump, encrypted with age, at `open/YYYY/MM/DD/open-YYYYMMDDTHHMMSSZ.dump.age` in the backup bucket, and is deleted 29 days after it was written. Use it when the managed backups are gone or out of reach (a lost team, a deleted cluster), or for a point older than seven days.
 
-Never restore over the live database. Every restore below goes to a new cluster or a new, empty database, and the drill script refuses a database that already has tables.
+Never restore over the live database. Every restore below goes to a new cluster or a new, empty database, and the drill script refuses a database that already has tables. Both of its commands also refuse a target that looks like production (see Production guards, below), before they restore or check anything.
 
 Never paste a password, a connection string, the age identity, or any row of data into an issue, a pull request, or a chat. That includes `pg_restore`'s own errors: a failed `COPY` prints a `CONTEXT` line that can quote a row. Summarize an error in your own words instead. Restored data is production's personal data: keep it in the throwaway cluster, and delete that cluster when the drill or the recovery is done.
 
@@ -22,6 +22,16 @@ When that database is lost, which is the off-platform copy's main case, its audi
 - A checkout of this repository at the commit production runs, with `uv sync` done, for `check_restore`.
 - For the off-platform copy: the age identity (the private key), which the owner keeps offline, apart from both DigitalOcean accounts, and read access to the backup bucket.
 - The `FIELD_ENCRYPTION_KEYS` in use when the backup was taken (ADR 0046). Encrypted fields stay encrypted in every backup, and without those keys a restore cannot read them. So after a key rotation, keep each retired key offline, apart from both DigitalOcean accounts, until the last backup that needs it has expired, 30 days after the key left `FIELD_ENCRYPTION_KEYS`, then destroy it (ADR 0089).
+
+## Production guards
+
+`scripts/restore_drill.py` refuses, for both `restore` and `check`, a target that looks like production. Its message never holds the URL or the password. Before it connects, it refuses:
+
+- a host whose first label (less a leading `private-`) is, or starts with, a `cluster_name` in `.do/production.yaml` followed by `-`;
+- a host with a label part `production` or `prod` (the host split on `.`, `-`, and `_`);
+- port 25061, DigitalOcean's connection pool. Connect to the database directly, on port 25060, or locally.
+
+Then, in the read-only connection that counts the target's tables, it refuses a target with any other session from `open_app` or `open_backup`, the app's and the backup job's users: "the target has sessions from the app or the backup job: it looks like production". A throwaway cluster has no such session once its trusted sources hold only your address. So name a throwaway `open-restore-<yyyymmdd>`, never with `prod` in it, and connect on port 25060. Once the app connects to a restored cluster, the drill refuses it, so run the drill's check before section 4.
 
 ## 1. Point-in-time recovery or the latest managed backup
 
@@ -67,7 +77,7 @@ Create a new, empty cluster (a size that fits the dump), or a new database on a 
 RESTORE_DATABASE_URL='postgresql://<owner>:<password>@<throwaway host>:25060/<empty database>?sslmode=verify-full&sslrootcert=<path to ca.pem>' uv run python scripts/restore_drill.py restore --identity <age identity file> --nonempty accounts_user --nonempty audit_auditevent open-20261203T031700Z.dump.age
 ```
 
-The script refuses a database that already has a table in schema `public`. It pipes `age --decrypt` into `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction`, so the plain dump never touches disk, then runs `manage.py check_restore` against the database. It prints how long the restore, the check, and the whole run took. A loopback target (`localhost`, `127.0.0.1`) may leave out `sslmode`.
+The script refuses a database that already has a table in schema `public`, and a target that looks like production (Production guards, above). It pipes `age --decrypt` into `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction`, so the plain dump never touches disk, then runs `manage.py check_restore` against the database. It prints how long the restore, the check, and the whole run took. A loopback target (`localhost`, `127.0.0.1`) may leave out `sslmode`.
 
 `--no-owner` makes the restoring user own every table, and `--no-privileges` restores no grants. To serve from this database, make `open` the restoring user (or `ALTER DATABASE <name> OWNER TO open` and reassign the tables), then create `open_app` and run its grants file, and, only when the off-platform copy is on, create `open_backup` and run the backup grants file, as `docs/runbooks/data-store-access.md`, section 3, describes.
 
@@ -105,7 +115,7 @@ Only when production's own cluster is lost or wrong. This changes production: do
 
 ## 5. The drill
 
-Run the point-in-time recovery drill before the first players (#68, after #62). Run the off-platform drill once the copy is on: after its first run, with the first real player data, before #68's launch. Then run both every three months, after a Postgres major upgrade, and after any change to the backup job or its grants. There is no staging environment, so each drill restores production's backup into a throwaway cluster and deletes it after.
+Run the point-in-time recovery drill before the first players (#68, after #62). Run the off-platform drill once the copy is on: after its first run, right after #711's reset, before #68's launch ([Off-platform backup setup](offsite-backup-setup.md), step 11). The drill refuses a target that looks like production (Production guards, above): if it refuses a throwaway, check its name, its port, and its trusted sources, and never work around it. Then run both every three months, after a Postgres major upgrade, and after any change to the backup job or its grants. There is no staging environment, so each drill restores production's backup into a throwaway cluster and deletes it after.
 
 1. Point-in-time recovery: section 1, to a time an hour ago, then `restore_drill.py check`.
 2. The off-platform copy: section 2, with the newest copy, then the check.

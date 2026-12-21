@@ -13,8 +13,8 @@
 # kept 30 days at most. It installs the wrapper and the systemd units,
 # builds the backup image from the checkout as open-backup:current, and
 # turns on the timer. It writes no setting and no secret: put backup.env
-# and ca.pem in /etc/open-backup by hand afterwards (README, "Off-platform
-# backups").
+# and ca.pem in /etc/open-backup by hand afterwards
+# (docs/runbooks/offsite-backup-setup.md).
 #
 # It is safe to run again. After a git pull, run it again to rebuild the
 # image (unattended upgrades update the Droplet, never the image).
