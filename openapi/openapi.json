@@ -535,6 +535,13 @@
             "title": "Confirmations",
             "type": "array"
           },
+          "connected_providers": {
+            "items": {
+              "$ref": "#/components/schemas/ExportConnectedProviderOut"
+            },
+            "title": "Connected Providers",
+            "type": "array"
+          },
           "email_addresses": {
             "items": {
               "$ref": "#/components/schemas/ExportEmailAddressOut"
@@ -735,6 +742,7 @@
           "email_addresses",
           "sessions",
           "mfa_methods",
+          "connected_providers",
           "agreements",
           "profile",
           "profile_picture",
@@ -1476,6 +1484,31 @@
           "created_at"
         ],
         "title": "ExportConfirmationOut",
+        "type": "object"
+      },
+      "ExportConnectedProviderOut": {
+        "description": "One provider account connected to the Account (#176, ADR 0151).\n\n``uid`` is the provider's id for the player. OPEN keeps nothing else\nfrom the provider.",
+        "properties": {
+          "connected_at": {
+            "format": "date-time",
+            "title": "Connected At",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "uid": {
+            "title": "Uid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "uid",
+          "connected_at"
+        ],
+        "title": "ExportConnectedProviderOut",
         "type": "object"
       },
       "ExportEmailAddressOut": {
