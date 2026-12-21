@@ -87,8 +87,12 @@ def _check_request(viewer: "_User", query: MatchPredictionQuery) -> None:
     if len(query.opponents) != size:
         raise PredictionRefused("opponents", "team_size", TEAM_SIZE_MESSAGE)
     counts = Counter([*query.team, *query.opponents])
-    if any(count > 1 for count in counts.values()):
-        raise PredictionRefused("team", "duplicate_player", REPEATED_PLAYER_MESSAGE)
+    repeated = {code for code, count in counts.items() if count > 1}
+    if repeated:
+        # On team when the repeat touches it (a code on both sides
+        # included), else on opponents, where the only repeat is.
+        field = "team" if repeated & set(query.team) else "opponents"
+        raise PredictionRefused(field, "duplicate_player", REPEATED_PLAYER_MESSAGE)
     own = (
         Player.objects.filter(account_id=viewer.pk)
         .values_list("public_code", flat=True)
