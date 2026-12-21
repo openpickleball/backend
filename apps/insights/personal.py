@@ -94,6 +94,5 @@ def matches_per_day(account: "_User", start: date, end: date) -> "Iterable[DayCo
         .filter(participants__player__account=account, played_on__range=(start, end))
         .values("played_on")
         .annotate(matches_played=Count("pk"))
-        # Also replaces the model's ordering, which would split the groups.
         .order_by("played_on")
     )
