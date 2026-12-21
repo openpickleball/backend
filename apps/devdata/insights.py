@@ -93,6 +93,11 @@ if TYPE_CHECKING:
 # group, and the youngest is 19, an adult on every day of the year.
 REGIONS = 4
 AGE_GROUPS = ((19, 28), (31, 38), (41, 48), (51, 58))
+# The minors' ages today. The factory's own minor may be 13 today and 12
+# a year ago, and full dates matches up to a year back, so the seeded
+# minors are 15 or 16: at least 14 on every day a match may be dated, and
+# still under 18 today.
+MINOR_AGES = (15, 16)
 DIVISIONS = (GenderDivision.MENS, GenderDivision.WOMENS)
 # A close game is won by 2 (the Insights proposal).
 CLOSE_LOSER_SCORE = int(GameTarget.ELEVEN) - 2
@@ -190,11 +195,11 @@ class InsightsSummary:
     logins: tuple[DevLogin, ...]
 
 
-def _birth_for_age(rng: Random, age: int, january: date) -> tuple[int, int]:
-    """A birth year and month that make a Player ``age`` on ``january``."""
+def _birth_for_age(rng: Random, age: int, on: date) -> tuple[int, int]:
+    """A birth year and month that make a Player ``age`` on ``on``."""
     month = rng.randint(1, 12)
-    for year in range(january.year - age - 1, january.year - age + 1):
-        if age_on(year, month, january) == age:
+    for year in range(on.year - age - 1, on.year - age + 1):
+        if age_on(year, month, on) == age:
             return year, month
     raise RuntimeError("No birth year gives that age.")
 
@@ -240,7 +245,12 @@ class _Builder:
                     ],
                 )
             )
-        minors = [self._player(minor=True) for _ in range(self.preset.minors)]
+        minors = []
+        for _ in range(self.preset.minors):
+            year, month = _birth_for_age(
+                self.rng, self.rng.choice(MINOR_AGES), self.today
+            )
+            minors.append(self._player(minor=True, birth_year=year, birth_month=month))
         opted_out = [self._player() for _ in range(self.preset.opted_out)]
         for player in opted_out:
             update_privacy(
