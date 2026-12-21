@@ -6,14 +6,14 @@ How to recreate production's database once, just before the pilot opens (issue #
 
 The owner runs it once, in production's DigitalOcean team, with a second maintainer watching, as [Restore](restore.md), section 4, asks for its change to production. If no second maintainer is available, say so in the record on #711 (step 33).
 
-Do the steps in order. Each ends with a "Check:" line: do not go on until it passes. None of these steps has been run against production yet, so a step that does not match what DigitalOcean shows is a finding: stop, note it on #711, and fix this runbook. Steps 1 to 6 change nothing in production. Step 13 drops the old data. When you stop partway, see Rollback for the stage you are at, and always remove your address from the trusted sources (step 28) before you leave.
+Do the steps in order. Each ends with a "Check:" line: do not go on until it passes. None of these steps has been run against production yet, so a step that does not match what DigitalOcean shows is a finding: stop, note it on #711, and fix this runbook. Steps 1 to 6 change nothing in production. Step 13 drops the old data. Before every drop of database `open`, on any path, save the codes it holds (step 11), and every load of them merges (step 19). When you stop partway, see Rollback for the stage you are at, and always remove your address from the trusted sources (step 28) before you leave.
 
 Never paste a password, a key, a connection string, an address, an id, or a query result into an issue, a pull request, or a chat. This runbook holds none, and the commands below use placeholders in angle brackets.
 
 ## What you need
 
 - doctl, authenticated to production's team.
-- `psql` 18, `jq`, `s3cmd`, and `valkey-cli` (or `redis-cli` 7 or later) built with TLS.
+- `psql`, `pg_dump`, and `pg_restore` 18 (the last two only for Rollback, stage e), `jq`, `s3cmd`, and `valkey-cli` (or `redis-cli` 7 or later) built with TLS.
 - A checkout of this repository at production's release tag, not main, with `uv sync` done and a `.env` copied from `.env.example`, for the grants files, `migrate`, and `check_restore`. Main may hold migrations production has not applied. `migrate` writes no encrypted value on an empty database, so the `.env`'s local keys do not matter.
 - The app's id (`doctl apps list --format ID,Spec.Name`), and the digest from the last successful Deploy run's summary, never one read from the live spec (README, "Releases and deploys").
 - Production's CA certificate, for `sslmode=verify-full`: `doctl databases get-ca <pg-cluster-id> -o json | jq -r .certificate | base64 --decode > ca.pem`, in a directory only you can read (`umask 077`). Check that the file starts with `-----BEGIN CERTIFICATE-----`.
@@ -100,6 +100,8 @@ Rehearse the database steps against a throwaway container, never production. Use
 docker run --rm -d --name open-reset-rehearsal -e POSTGRES_PASSWORD=<made-up password> -p 127.0.0.1:55432:5432 postgres:18
 ```
 
+Use the same release tag that step 17 runs on the day. If a new release ships between the rehearsal and the reset, rehearse again: `check_restore` counts rows in tables such as `auth_permission` and `django_content_type`, which change with releases.
+
 Then, from the release tag checkout:
 
 1. As `postgres`, create the roles and the database: `CREATE ROLE open LOGIN PASSWORD '<made-up>';`, `CREATE ROLE open_app LOGIN PASSWORD '<made-up>';`, and `CREATE DATABASE open OWNER open;`.
@@ -107,7 +109,7 @@ Then, from the release tag checkout:
 3. Migrate as `open`: `DATABASE_URL='postgresql://open:<made-up>@127.0.0.1:55432/open' DIRECT_DATABASE_URL= DATABASE_POOLED= uv run python manage.py migrate`.
 4. As `open`, run the grants file again. It prints no notice.
 5. Run `check_restore` the same way as point 3, and keep its row counts: they are what the migrations alone leave, and step 22 compares production with them.
-6. As `open`, rehearse the issued codes copy (steps 11 and 19): insert one made-up row (`INSERT INTO public_ids_issuedcode (code, issued_at) VALUES ('<made-up code>', now());`), `\copy public_ids_issuedcode (code, issued_at) TO '<file>' WITH (FORMAT csv)`, `DELETE FROM public_ids_issuedcode;`, then `\copy public_ids_issuedcode (code, issued_at) FROM '<file>' WITH (FORMAT csv)`, and count the rows.
+6. As `open`, rehearse the issued codes copy (steps 11 and 19): insert one made-up row (`INSERT INTO public_ids_issuedcode (code, issued_at) VALUES ('<made-up code>', now());`), `\copy public_ids_issuedcode (code, issued_at) TO '<file>' WITH (FORMAT csv)`, `DELETE FROM public_ids_issuedcode;`, then load it back the way step 19 does (the temporary table and the merge), and count the rows.
 7. As `postgres`, `CREATE ROLE open_backup LOGIN PASSWORD '<made-up>';`, `ALTER ROLE open_backup SET default_transaction_read_only = on;`, and `ALTER ROLE open_backup CONNECTION LIMIT 2;`. Then, as `open`, run `docs/runbooks/backup-user-grants.sql`.
 8. As `open`, run the queries in [Data store access](data-store-access.md), section 4.
 9. `docker stop open-reset-rehearsal` (the container is removed on stop), and delete the file.
@@ -116,9 +118,9 @@ Check: every command ends without error, the copy loads back the one row, the se
 
 ### 6. The new wording
 
-Both policies, the home page, and the app's signup screen say that accounts will be erased. That is no longer true for someone who signs up after the reset. openpickleball/frontend#778 holds the new Privacy Policy and Terms wording. Get that release ready, to ship in step 31, and keep #778 unmerged until step 26's deployment is live, so no deployment during the reset builds it early. Get the backend side ready too: the new `TERMS_OF_SERVICE_VERSION` and `PRIVACY_POLICY_VERSION` (the code defaults in `config/settings.py` are 8 and 25).
+Both policies, the home page, and the app's signup screen say that accounts will be erased. That is no longer true for someone who signs up after the reset. openpickleball/frontend#778 holds the new Privacy Policy and Terms wording. Get that release ready, to ship in step 31, and keep #778 unmerged until step 26's deployment is live, so no deployment during the reset builds it early. Get the backend side ready too: a pull request that moves the code defaults of `TERMS_OF_SERVICE_VERSION` and `PRIVACY_POLICY_VERSION` in `config/settings.py` (now 8 and 25). Production leaves both at the default (README, "Environment variables"), and the defaults must match what openpb.org shows (the Agreement versions workflow checks them), so a backend release is the only route. Releases are at most one a week: plan it as that week's backend release, tagged after step 26, so the tag used for the reset does not carry the new versions.
 
-Check: the frontend release and the new backend versions are reviewed and ready, and #778 is not merged.
+Check: the frontend release and the backend pull request are reviewed and ready, and neither is merged.
 
 ## Part 2: The reset
 
@@ -135,7 +137,7 @@ Check: `doctl databases firewalls list <pg-cluster-id>` and the same for Valkey 
 
 ### 8. Real players, again
 
-Just before the archive, look again at the Accounts and Players lists, as in step 1. Write down only yes or no.
+Just before the archive, look again at the Accounts and Players lists, as in step 1. Write down only yes or no, and the UTC time you looked.
 
 Check: nobody real signed up after step 1. If someone did, stop: remove your address (step 28), email them as in step 1, and pick a new date.
 
@@ -149,7 +151,7 @@ Archiving stops every running component and serves an offline page at the app's 
 
 Do not use `maintenance.enabled` alone: DigitalOcean's documentation does not say it stops workers and jobs. While the app is archived, Sentry's cron monitors miss their check-ins and alert: expect that, and tell the other maintainers.
 
-Check: the deployment is ACTIVE, and write down the time it went live. `https://api.openpb.org/api/v1/health/live` and `https://app.openpb.org/` show the offline page, not the app. The app's Overview or Insights page in the control panel shows `web`, `worker`, and `beat` with no running instance. On Valkey, `CLIENT LIST` lists only your own connection. As `doadmin`:
+Check: the deployment is ACTIVE, and write down the time it went live. `https://api.openpb.org/api/v1/health/live` and `https://app.openpb.org/` show the offline page, not the app. The app's Overview or Insights page in the control panel shows `web`, `worker`, and `beat` with no running instance. On Valkey, `CLIENT LIST` lists only your own connection. Managed Valkey may refuse `CLIENT LIST`: then rely on the control panel's components view and the query below alone, and note it on #711. As `doadmin`:
 
 ```sql
 SELECT usename, state, state_change FROM pg_stat_activity WHERE datname = 'open' ORDER BY state_change;
@@ -161,7 +163,13 @@ shows no `open` session, and every `open_app` session is `idle` with a `state_ch
 
 Write down, in your own notes, the UTC time of step 9's check. This is T0: no write reached the database after it, and it is the point the rollback goes back to. Then list the backups again.
 
-Check: T0 is written down, and `doctl databases backups <pg-cluster-id>` shows a backup under 24 hours old.
+A sign-up can land between step 8's look and the archive. As `open`, on the old database, count the Accounts that are not staff and joined after step 8's look:
+
+```sql
+SELECT count(*) FROM accounts_user WHERE NOT is_staff AND date_joined > '<time of step 8, UTC>';
+```
+
+Check: T0 is written down, `doctl databases backups <pg-cluster-id>` shows a backup under 24 hours old, and the count is 0. If it is not 0, someone signed up in the window: stop before step 12, restore the app (Rollback, stage a), and email them first, as in step 1.
 
 ### 11. Save the issued codes
 
@@ -172,7 +180,7 @@ ADR 0008 promises that an OPEN Code is never issued twice. The table `public_ids
 SELECT count(*) FROM public_ids_issuedcode;
 ```
 
-The file holds codes and times only, no personal data. Keep it only until step 19.
+The file holds codes and times only, no personal data. Keep it until step 26 is done, then delete it. Every rollback path deletes its saved files at its end.
 
 Check: the file's line count (`wc -l <file>`) equals the count, and you have written the count down.
 
@@ -248,7 +256,7 @@ read -rs OPEN_PASSWORD
 DATABASE_URL="postgresql://open:${OPEN_PASSWORD}@<pg host>:25060/open?sslmode=verify-full&sslrootcert=<path to ca.pem>" DIRECT_DATABASE_URL= DATABASE_POOLED= uv run python manage.py migrate
 ```
 
-Keep `OPEN_PASSWORD` set until step 22.
+Keep `OPEN_PASSWORD` set until step 22. If you stop anywhere between this step and step 22, `unset OPEN_PASSWORD` first.
 
 Check: it ends without error, and its last lines show the release's last migrations applied.
 
@@ -260,16 +268,18 @@ Check: it ends without error and prints no notice.
 
 ### 19. Load the issued codes again
 
-As `open`:
+Load them through a temporary table, and merge, so a code already in the table is kept once. As `open`, in one session:
 
 ```sql
-\copy public_ids_issuedcode (code, issued_at) FROM '<file>' WITH (FORMAT csv)
+CREATE TEMP TABLE issued_codes_in (code varchar(32), issued_at timestamptz);
+\copy issued_codes_in FROM '<file>' WITH (FORMAT csv)
+INSERT INTO public_ids_issuedcode (code, issued_at) SELECT code, issued_at FROM issued_codes_in ON CONFLICT (code) DO NOTHING;
 SELECT count(*) FROM public_ids_issuedcode;
 ```
 
-Then delete the file.
+`code` is unique, so `ON CONFLICT (code)` skips a code the table already holds.
 
-Check: the count equals the one written down in step 11, and the file is gone.
+Check: the count is at least the one written down in step 11, and equals it on the first run.
 
 ### 20. The backup user
 
@@ -313,7 +323,7 @@ unset OPEN_PASSWORD
 
 It prints the migrations, tables, and audit triggers checks and each table's row count, never a row ([Restore](restore.md), section 3).
 
-Check: the migrations, tables, and audit triggers checks pass. Beat has not run on the new database yet, so every row count equals the rehearsal's (step 5), except `public_ids_issuedcode`, which equals the count from step 11. In particular `accounts_user`, `players_player`, `clubs_organizer`, `events_event`, `matches_match`, `ratings_ratingstate`, and `audit_auditevent` are 0.
+Check: the migrations, tables, and audit triggers checks pass. Beat has not run on the new database yet, so every row count equals the rehearsal's (step 5, on the same release tag), except `public_ids_issuedcode`, which equals the count from step 11. In particular `accounts_user`, `players_player`, `clubs_organizer`, `events_event`, `matches_match`, `ratings_ratingstate`, and `audit_auditevent` are 0.
 
 ### 23. Clear Valkey
 
@@ -401,7 +411,7 @@ Check: `https://api.openpb.org/api/v1/health/ready` answers 200, `https://api.op
 
 ### 31. The new wording
 
-Merge and ship the release prepared in step 6 (openpickleball/frontend#778). In the same hour, set the backend versions: `TERMS_OF_SERVICE_VERSION` and `PRIVACY_POLICY_VERSION` as app-level environment variables in the console, or a backend release that moves the defaults in `config/settings.py`. Staff who accepted the old versions in step 29 accept the new ones (the API answers 403 `agreements_required` until they do). This ends the freeze from step 2.
+Merge and ship the release prepared in step 6 (openpickleball/frontend#778). The same day, merge the backend pull request from step 6 and ship it as that week's backend release (a new tag, deployed by the Deploy workflow), so the code defaults of `TERMS_OF_SERVICE_VERSION` and `PRIVACY_POLICY_VERSION` move with the published pages. Never set them in the console. Staff who accepted the old versions in step 29 accept the new ones (the API answers 403 `agreements_required` until they do). This ends the freeze from step 2.
 
 Check: openpb.org and the app show the new Privacy Policy and Terms versions, and the staff Accounts have accepted them.
 
@@ -438,20 +448,20 @@ Check: each is done and noted on #711, within 30 days of the drop.
 
 ## Rollback
 
-Remove your address (step 28) whenever you stop.
+Remove your address (step 28) whenever you stop, and `unset OPEN_PASSWORD` if it is set. At the end of every path, delete every saved codes file and dump file.
 
-- **a. Before step 12** (the pool and the database exist): restore the app as in step 26. Nothing is lost.
-- **b. The pool is deleted, the database is not dropped:** create the pool again (step 15), set `DATABASE_URL` again (step 25), and restore the app (step 26). Nothing is lost.
-- **c. The database is dropped, the app is still archived:** fix forward: redo the failed step. To start over, go back to step 12 (the pool first, then the database). If `open_backup` was already created, skip its create in step 20 and run only its role settings and grants.
-- **d. The app is restored, and no real record exists:** archive the app again first (step 9). Check, as `open`, that `SELECT count(*) FROM accounts_user;` prints 0 (no admin needed). If it does not, someone real signed up: go to stage f. Otherwise do as in stage c, and clear Valkey again (step 23).
+- **a. Before step 12** (the pool and the database exist): restore the app as in step 26, and delete step 11's file if it exists. Nothing is lost.
+- **b. The pool is deleted, the database is not dropped:** create the pool again (step 15), set `DATABASE_URL` again (step 25), and restore the app (step 26). Delete step 11's file. Nothing is lost.
+- **c. The database is dropped, the app is still archived:** fix forward: redo the failed step. To start over, go back to step 12 (the pool first, then the database). If step 19 has run, first save the recreated database's codes again (step 11, a new file), and load that file in step 19. If `open_backup` was already created, skip its create in step 20 and run only its role settings and grants.
+- **d. The app is restored, and no real record exists:** archive the app again first (step 9). Check, as `open`, that `SELECT count(*) FROM accounts_user WHERE NOT is_staff;` prints 0 (no admin needed). The maintainers' own staff Accounts do not count, as in step 1. If it does not print 0, someone real signed up: go to stage f. Otherwise do as in stage c, and clear Valkey again (step 23).
 - **e. Going back to the old data**, if the reset is called off before any real record, within seven days of T0:
   1. Fork the cluster at T0 ([Restore](restore.md), section 1), and replace the fork's trusted sources at once with only your address.
   2. Dump database `open` from the fork as `open`, into a directory only you can read (`umask 077`): `pg_dump --format=custom --file=<dump file> --dbname="host=<fork host> port=25060 dbname=open user=open sslmode=verify-full sslrootcert=<path to the fork's ca.pem>"`.
-  3. Archive the app again if it is live (step 9), then do steps 12 to 16 on production.
-  4. Restore as `open`: `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction --dbname="host=<pg host> port=25060 dbname=open user=open sslmode=verify-full sslrootcert=<path to ca.pem>" <dump file>`. The dump holds the old `public_ids_issuedcode`, so skip step 19.
+  3. Archive the app again if it is live (step 9). Save the recreated database's codes (step 11, a new file). Then do steps 12 to 16 on production.
+  4. Restore as `open`: `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction --dbname="host=<pg host> port=25060 dbname=open user=open sslmode=verify-full sslrootcert=<path to ca.pem>" <dump file>`. Then merge the file from point 3 into the restored `public_ids_issuedcode` (step 19), so the codes issued since the reset stay issued.
   5. Run the grants file again (step 18), and the backup grants file only if `open_backup` exists. Run `check_restore` (step 22) and compare its counts with the fork's.
   6. Clear Valkey (step 23), set `DATABASE_URL` (step 25), and restore the app (step 26). Its `migrate` job finds nothing to apply.
-  7. Delete the fork and the dump file.
+  7. Delete the fork, the dump file, and the codes files.
 
   The profile pictures do not come back. They were made-up test data.
 - **f. After the first real record** (a sign-up or a match from a real person): never go back to the old data. Fix forward. The Ledger from here on is never reset again.
