@@ -275,7 +275,7 @@ A small page that OPEN hosts and any website can show in a frame: one Player's O
 _Avoid_: widget, badge.
 
 **Percentile**:
-The share of the other players in an Official Rating's Ranking population whose current Rating is lower, a whole number from 0 to 100 (ADR 0109). The population is the players who could appear in that Ranking, with no area, whose Rating is not provisional, and it needs at least 5 players. A player outside it (a player not in Rankings, which includes every player aged 13 to 17 while the ranking setting is locked before 18, or a Rating that is not established or is provisional) has none, and no Category Stat has one. It is a stat, not a Rating: it counts the engine's stored values and computes nothing, and it never shows a rank or a position. Backend: `ratings.RatingPercentile`, `apps.ratings.percentiles`, `percentile` in the rating lookup.
+The share of the other players in an Official Rating's Ranking population whose current Rating is lower, a whole number from 0 to 100 (ADR 0109). The population is the players who could appear in that Ranking, with no area, whose Rating is not provisional, and it needs at least 20 players. A player outside it (a player not in Rankings, which includes every player aged 13 to 17 while the ranking setting is locked before 18, or a Rating that is not established or is provisional) has none, and no Category Stat has one. It is a stat, not a Rating: it counts the engine's stored values and computes nothing, and it never shows a rank or a position. Backend: `ratings.RatingPercentile`, `apps.ratings.percentiles`, `percentile` in the rating lookup.
 _Avoid_: rank, position, standing.
 
 **Match Prediction**:

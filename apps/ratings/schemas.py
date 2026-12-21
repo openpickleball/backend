@@ -227,7 +227,7 @@ _PERCENTILE = (
     "population: a rating that is not established or is provisional, a "
     "player not in rankings (a player aged 13 to 17 is not, while the "
     "ranking setting is locked before 18), or a rating format with fewer "
-    "than 5 players in it. Refreshed every 15 minutes, so "
+    "than 20 players in it. Refreshed every 15 minutes, so "
     "it can lag the rating; it turns null at once when the player leaves "
     "the population. Every viewer gets the same value."
 )

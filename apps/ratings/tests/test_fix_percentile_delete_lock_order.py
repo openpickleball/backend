@@ -62,7 +62,7 @@ def _is_row_lock(sql: str) -> bool:
 
 
 def test_account_deletions_rows_are_locked_by_id_before_the_delete() -> None:
-    players = [_rated(float(value)) for value in range(6)]
+    players = [_rated(float(value)) for value in range(21)]
     refresh_percentiles()
     target = players[2]
 
@@ -79,7 +79,7 @@ def test_account_deletions_rows_are_locked_by_id_before_the_delete() -> None:
 
 
 def test_the_refresh_locks_every_row_it_deletes_by_id_in_one_statement() -> None:
-    players = [_rated(float(value)) for value in range(7)]
+    players = [_rated(float(value)) for value in range(22)]
     refresh_percentiles()
     # One player leaves rankings, so both of their rows are removed.
     update_privacy(

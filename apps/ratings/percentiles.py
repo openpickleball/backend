@@ -65,9 +65,10 @@ from apps.ratings.rankings import ranking_candidates
 
 logger = logging.getLogger(__name__)
 
-# The smallest population that stores percentiles, the same size as the
-# area ranking minimum, so a value never describes a handful of players.
-PERCENTILE_MINIMUM_POPULATION: Final = 5
+# The smallest population that stores percentiles (#729): among a handful of
+# players a value says little and comes close to naming a rank. Not the area
+# ranking minimum, which guards a list of the players in one area.
+PERCENTILE_MINIMUM_POPULATION: Final = 20
 # The lookup annotation's name on a RatingState.
 SHOWN_PERCENTILE: Final = "shown_percentile"
 # A fixed Postgres advisory lock key (signed 64 bits) that serializes
