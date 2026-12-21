@@ -35,7 +35,6 @@ from config import celery_app, status_page_alert
 from config.celery import check_status_page_runs
 from config.status_page_alert import (
     LAST_CHECK_CACHE_KEY,
-    LAST_CHECK_CACHE_SECONDS,
     LATE_AFTER,
     RUNS_URL,
     UNREADABLE_SINCE_CACHE_KEY,
@@ -236,7 +235,7 @@ def test_the_alert_names_only_the_time_and_the_last_read(
     [record] = [r for r in caplog.records if r.name == LOGGER]
     assert record.getMessage() == (
         "The status page checks look stopped: no finished check since "
-        "2026-12-21 12:34 UTC (last read of GitHub: ok)."
+        "2026-12-21 12:34 UTC has succeeded (last read of GitHub: ok)."
     )
 
 
@@ -417,32 +416,40 @@ def test_a_broken_cache_and_a_failed_read_only_warn(
     assert set(_levels(caplog)) == {logging.WARNING}
 
 
-def test_the_time_is_kept_for_seven_days(
+def test_every_run_keeps_its_time_for_two_hours(
     github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Longer than LATE_AFTER and a few missed runs, and no more: after a
+    # long pause, one failed read must not alert from a time days old.
+    stored: dict[str, Any] = {}
     calls: list[tuple[str, Any, Any]] = []
 
     class Spy:
-        def get(self, key: str) -> None:
-            return None
+        def get(self, key: str) -> Any:
+            return stored.get(key)
 
         def set(self, key: str, value: Any, timeout: Any = None) -> None:
+            stored[key] = value
             calls.append((key, value, timeout))
 
         def delete(self, key: str) -> None:
-            pass
+            stored.pop(key, None)
 
     monkeypatch.setattr(status_page_alert, "cache", Spy())
-    github.finished(NOW - 5 * MINUTE)
+    failed = OutboundRequestFailed(FailureReason.TIMEOUT)
+    github.answer = failed
     check_runs(NOW)
-    github.answer = OutboundRequestFailed(FailureReason.TIMEOUT)
-    check_runs(NOW)
+    check_runs(NOW + 15 * MINUTE)
+    github.finished(NOW + 20 * MINUTE)
+    check_runs(NOW + 30 * MINUTE)
+    github.answer = failed
+    check_runs(NOW + 45 * MINUTE)
 
-    assert LAST_CHECK_CACHE_SECONDS == 7 * 24 * 60 * 60
-    # The stand-in remembers nothing, so the failed read starts a spell.
-    known = (LAST_CHECK_CACHE_KEY, NOW - 5 * MINUTE, LAST_CHECK_CACHE_SECONDS)
-    spell = (UNREADABLE_SINCE_CACHE_KEY, NOW, LAST_CHECK_CACHE_SECONDS)
-    assert calls == [known, spell]
+    two_hours = 2 * 60 * 60
+    spell = (UNREADABLE_SINCE_CACHE_KEY, NOW, two_hours)
+    known = (LAST_CHECK_CACHE_KEY, NOW + 20 * MINUTE, two_hours)
+    assert calls == [spell, spell, known, known]
+    assert stored == {LAST_CHECK_CACHE_KEY: NOW + 20 * MINUTE}
 
 
 # The request ----------------------------------------------------------------

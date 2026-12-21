@@ -910,7 +910,7 @@ def test_a_late_status_page_check_sends_one_error_event_per_run(
     ] * 2
     assert events[0]["logentry"]["formatted"] == (
         "The status page checks look stopped: no finished check since "
-        "2026-12-21 12:34 UTC (last read of GitHub: ok)."
+        "2026-12-21 12:34 UTC has succeeded (last read of GitHub: ok)."
     )
 
 
