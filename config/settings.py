@@ -997,7 +997,7 @@ INSTALLED_APPS = [
     # organizers, events, and partners (#580, ADR 0143).
     "apps.network",
     # A player's insights about their own matches, such as the activity
-    # calendar (#726). No models.
+    # calendar (#726), and the published prediction results (#724). No models.
     "apps.insights",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",

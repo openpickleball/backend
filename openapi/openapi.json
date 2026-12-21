@@ -8244,6 +8244,76 @@
         "title": "PlayerUpdateIn",
         "type": "object"
       },
+      "PredictionGroupOut": {
+        "description": "The matches the engine gave a similar chance, and how they turned out.\n\nEvery chance and rate is a fraction from 0 to 1, as published.",
+        "properties": {
+          "chance_from": {
+            "description": "The lower edge of the group's predicted chances.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Chance From",
+            "type": "number"
+          },
+          "chance_to": {
+            "description": "The upper edge of the group's predicted chances.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Chance To",
+            "type": "number"
+          },
+          "matches_count": {
+            "description": "How many matches are in the group.",
+            "minimum": 1,
+            "title": "Matches Count",
+            "type": "integer"
+          },
+          "predicted_chance": {
+            "description": "The mean chance of winning the engine gave, for one team in each match.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Predicted Chance",
+            "type": "number"
+          },
+          "small": {
+            "description": "True when the group has fewer than 20 matches, so its win rate says little. Show this with the group.",
+            "title": "Small",
+            "type": "boolean"
+          },
+          "win_rate": {
+            "description": "How often that team won: the share of the group's matches, each counted once, from 0 to 1.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Win Rate",
+            "type": "number"
+          },
+          "win_rate_high": {
+            "description": "The high end of the win rate's 95% range.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Win Rate High",
+            "type": "number"
+          },
+          "win_rate_low": {
+            "description": "The low end of the win rate's 95% range.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Win Rate Low",
+            "type": "number"
+          }
+        },
+        "required": [
+          "chance_from",
+          "chance_to",
+          "predicted_chance",
+          "win_rate",
+          "win_rate_low",
+          "win_rate_high",
+          "matches_count",
+          "small"
+        ],
+        "title": "PredictionGroupOut",
+        "type": "object"
+      },
       "PredictionPlayerOut": {
         "description": "One player in a prediction, with the rating it used.",
         "properties": {
@@ -8279,6 +8349,81 @@
           "rating"
         ],
         "title": "PredictionPlayerOut",
+        "type": "object"
+      },
+      "PredictionResultsOut": {
+        "description": "How the engine's predictions turned out in the published evaluation.",
+        "properties": {
+          "clubs_count": {
+            "description": "How many clubs the matches come from.",
+            "title": "Clubs Count",
+            "type": "integer"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat",
+            "description": "The only match format the results cover."
+          },
+          "groups": {
+            "description": "The published table, lowest predicted chance first.",
+            "items": {
+              "$ref": "#/components/schemas/PredictionGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "limits": {
+            "description": "What the results do not show, in short plain sentences. Show them with the results.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Limits",
+            "type": "array"
+          },
+          "matches_count": {
+            "description": "How many matches the results cover.",
+            "title": "Matches Count",
+            "type": "integer"
+          },
+          "method_url": {
+            "description": "How the evaluation was done.",
+            "title": "Method Url",
+            "type": "string"
+          },
+          "production_configuration": {
+            "description": "Whether the results are for the engine settings OPEN uses now.",
+            "title": "Production Configuration",
+            "type": "boolean"
+          },
+          "report_url": {
+            "description": "The published report the table is from.",
+            "title": "Report Url",
+            "type": "string"
+          },
+          "small_group_matches": {
+            "description": "A group with fewer matches than this is marked small.",
+            "title": "Small Group Matches",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "demonstration",
+          "matches_count",
+          "clubs_count",
+          "format",
+          "production_configuration",
+          "limits",
+          "report_url",
+          "method_url",
+          "small_group_matches",
+          "groups"
+        ],
+        "title": "PredictionResultsOut",
         "type": "object"
       },
       "PrivacyIn": {
@@ -12273,6 +12418,76 @@
         "summary": "Ready",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/v1/insights/predictions": {
+      "get": {
+        "description": "How often the engine's predictions came true in the published evaluation.\n\nA fixed table from OPEN's published evaluation report, the same for\neveryone. Each group holds the matches the engine gave a similar\nchance, with the mean chance it gave, how often that came true, and the\n95% range of that rate. Chances and rates are fractions from 0 to 1.\n\nIt covers doubles matches at one club, with engine settings tuned for\nthe test that are not the ones OPEN uses now. It is not about your\nmatches or about matches recorded in OPEN. Show the limits with the\nresults, and mark a small group: its win rate says little. Not stored\nby clients: the answer is sent with Cache-Control: no-store.",
+        "operationId": "get_prediction_results",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PredictionResultsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Prediction Results",
+        "tags": [
+          "insights"
         ]
       }
     },
@@ -26327,7 +26542,7 @@
       "name": "ratings"
     },
     {
-      "description": "The signed-in player's own matches per day, for an activity calendar. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "description": "The signed-in player's own matches per day, for an activity calendar, and how the engine's published predictions turned out. Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "insights"
     },
     {
