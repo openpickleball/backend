@@ -1,6 +1,6 @@
 # Pilot reset
 
-How to recreate production's database once, just before the pilot opens (issue #711, ADR 0151). Production still holds made-up Accounts, Players, and matches from #62. The Ledger is append-only, so nothing can delete those matches later, and the first official ratings will be calculated from the whole Ledger (#548). So the database `open` is dropped and created again, empty, on the same cluster, while the app is archived, and everything outside Postgres that points at the old records is cleared. From then on every record is real, and the Ledger is never reset again.
+How to recreate production's database once, just before the pilot opens (issue #711, ADR 0152). Production still holds made-up Accounts, Players, and matches from #62. The Ledger is append-only, so nothing can delete those matches later, and the first official ratings will be calculated from the whole Ledger (#548). So the database `open` is dropped and created again, empty, on the same cluster, while the app is archived, and everything outside Postgres that points at the old records is cleared. From then on every record is real, and the Ledger is never reset again.
 
 **When:** on or after January 19, 2027, once the 30-day comment period on openpickleball/.github#63 has ended and its outcome is recorded there, and before the opening date is posted. No league or partner platform sends a real match before the reset is done. Allow about two hours for Part 2.
 
@@ -468,7 +468,7 @@ Remove your address (step 28) whenever you stop, and `unset OPEN_PASSWORD` if it
 
 ## If a new cluster is used instead
 
-ADR 0151 chose the same cluster. If it cannot be used, a new cluster needs these steps on top of the ones above:
+ADR 0152 chose the same cluster. If it cannot be used, a new cluster needs these steps on top of the ones above:
 
 - Create its database, users, pool, and grants from nothing ([Data store access](data-store-access.md), section 3), and set Valkey's settings if Valkey is new too (README, "Before the first deploy").
 - Its trusted sources start empty: add the app's rule. Add the backup Droplet's `ip_addr` rule only once the Droplet exists ([Off-platform backup setup](offsite-backup-setup.md), step 6).

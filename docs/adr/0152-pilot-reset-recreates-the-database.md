@@ -1,4 +1,4 @@
-# 0151. The pilot reset recreates the database on the same cluster
+# 0152. The pilot reset recreates the database on the same cluster
 
 - Status: Proposed
 - Date: 2026-12-21
