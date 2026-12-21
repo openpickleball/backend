@@ -173,30 +173,34 @@ def _is_refusal(response: "HttpResponseBase") -> bool:
 
 
 class RedirectToProviderView(BaseRedirectToProviderView):
-    """allauth's redirect to the provider, with connect's reauthentication
-    checked first.
+    """allauth's redirect to the provider, with connect's sign-in and
+    reauthentication checked first.
 
     allauth checks it only at the callback, after the provider round trip.
     Here a signed-in connect without a recent reauthentication goes back to
     the web app's callback URL with allauth's own error
     (``reauthentication_required``, ``error_process=connect``) and never
-    reaches the provider. An Account with no usable password and no MFA
-    can never reauthenticate, so it never connects (decision 1).
+    reaches the provider. A signed-out connect goes back with
+    ``permission_denied``, the callback's own answer. An Account with no
+    usable password and no MFA can never reauthenticate, so it never
+    connects (decision 1).
     """
 
     def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
         form = RedirectToProviderForm(request.POST)
-        if (
-            form.is_valid()
-            and form.cleaned_data["process"] == AuthProcess.CONNECT
-            and request.user.is_authenticated
-            and is_reauthentication_required(request, app="allauth.socialaccount")
-        ):
-            url = add_query_params(
-                form.cleaned_data["callback_url"],
-                {"error": "reauthentication_required", "error_process": "connect"},
-            )
-            return HttpResponseRedirect(url)
+        if form.is_valid() and form.cleaned_data["process"] == AuthProcess.CONNECT:
+            error = None
+            if not request.user.is_authenticated:
+                # Only a signed-in session connects: the callback's answer.
+                error = "permission_denied"
+            elif is_reauthentication_required(request, app="allauth.socialaccount"):
+                error = "reauthentication_required"
+            if error is not None:
+                url = add_query_params(
+                    form.cleaned_data["callback_url"],
+                    {"error": error, "error_process": "connect"},
+                )
+                return HttpResponseRedirect(url)
         response: HttpResponse = super().post(request, *args, **kwargs)
         return response
 
