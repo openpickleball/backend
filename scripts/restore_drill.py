@@ -111,6 +111,10 @@ def target_from(environ: Mapping[str, str]) -> Target:
         raise DrillError(f"{URL_VARIABLE} must start with postgres:// or postgresql://")
     if not parts.hostname or not parts.username:
         raise DrillError(f"{URL_VARIABLE} needs a host and a user")
+    if "," in parts.hostname:
+        # libpq reads a comma-separated list and tries each host: the
+        # production guards would check only the first.
+        raise DrillError(f"{URL_VARIABLE} must name one host")
     name = urllib.parse.unquote(parts.path.removeprefix("/"))
     if not name or "/" in name:
         raise DrillError(f"{URL_VARIABLE} must name exactly one database")
