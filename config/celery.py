@@ -106,8 +106,8 @@ def check_status_page_runs() -> None:
     """Log an error when the public status page's checks have stopped.
 
     Off unless ``STATUS_CHECKS_ALERT_ENABLED`` is on (#544, ADR 0112). It
-    reads one public URL and overwrites one cache key, so a second run (a
-    redelivery) is harmless.
+    reads one public URL, writes one of two cache keys, and may delete the
+    other, so a second run (a redelivery) is harmless.
     """
     from django.conf import settings
 

@@ -5,18 +5,24 @@ the public repository openpickleball/status, which a timer workflow there
 starts about every 5 minutes. If the timer stops, the page keeps showing
 old results. So, while ``STATUS_CHECKS_ALERT_ENABLED`` is on, beat sends
 ``config.check_status_page_runs`` every 15 minutes, and ``check_runs``
-asks GitHub's public API when a check last finished.
+asks GitHub's public API when a check last succeeded. A check that
+finished but failed does not count.
 
 - When that is more than ``LATE_AFTER`` ago, it logs one error per run,
   which Sentry (config/sentry.py) turns into an event. The event's
-  fingerprint holds the last check's time, so every event of one incident
-  joins one issue and the next incident opens a new one.
-- A read that fails is a warning, not an alert. The newest check seen is
-  remembered in the cache, so reads that fail for over an hour alert too.
+  fingerprint holds the last successful check's time, so the events that
+  name the same check join one issue.
+- A failed read is a warning. The newest successful check seen is
+  remembered in the cache and grows older meanwhile. Once it is more than
+  ``LATE_AFTER`` old, a failed read alerts too, even the first one: for
+  example, when a gap of nearly 50 minutes is followed by a failed read.
 - With no check known at all, the hour counts from the first failed read.
   That time is kept apart from the checks' times and dropped once a real
   check is known, so it never passes for one. An alert that rests on it
-  says so and has its own fingerprint.
+  says so and has its own fingerprint. So one stoppage opens a second
+  issue when a later read shows the real last check.
+- Both times are kept for ``CACHE_SECONDS`` and renewed by each run that
+  uses them, so after a longer pause of the task nothing old counts.
 
 The request needs no token and sends nothing about OPEN's data. No log
 line holds any of GitHub's answer except the check's time and the HTTP
@@ -55,7 +61,10 @@ LAST_CHECK_CACHE_KEY: Final = "operations:status-page-last-check"
 # The first failed read of a spell in which no check is known. Never the
 # time of a check.
 UNREADABLE_SINCE_CACHE_KEY: Final = "operations:status-page-unreadable-since"
-LAST_CHECK_CACHE_SECONDS: Final = 7 * 24 * 60 * 60
+# How long either time is kept after the last run that used it. Longer than
+# LATE_AFTER and a few missed runs, and short, so that one failed read
+# after a long pause does not alert from an old time.
+CACHE_SECONDS: Final = 2 * 60 * 60
 
 FINGERPRINT: Final = "status-page-checks-late"
 UNREADABLE_FINGERPRINT: Final = "status-page-checks-unreadable"
@@ -154,7 +163,7 @@ def _load(key: str, now: datetime) -> datetime | None:
 def _store(key: str, time: datetime, *, forget: str | None = None) -> None:
     """Store ``time`` under ``key``, and delete ``forget``."""
     try:
-        cache.set(key, time, LAST_CHECK_CACHE_SECONDS)
+        cache.set(key, time, CACHE_SECONDS)
         if forget is not None:
             cache.delete(forget)
     except Exception as exc:  # A broken cache must not hide a late timer.
@@ -171,7 +180,7 @@ def _alert(message: str, fingerprint: str, since: datetime, result: str) -> None
 
 
 def check_runs(now: datetime) -> None:
-    """Log an error when no check has finished for more than ``LATE_AFTER``."""
+    """Log an error when no check has succeeded for more than ``LATE_AFTER``."""
     found, result = _read(now)
     if found is None:
         logger.warning("Status page alert: the runs could not be read (%s).", result)
@@ -185,7 +194,7 @@ def check_runs(now: datetime) -> None:
         if now - last > LATE_AFTER:
             _alert(
                 "The status page checks look stopped: no finished check since "
-                "%s UTC (last read of GitHub: %s).",
+                "%s UTC has succeeded (last read of GitHub: %s).",
                 FINGERPRINT,
                 last,
                 result,
