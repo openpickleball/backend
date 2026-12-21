@@ -189,7 +189,7 @@ One worker sends every event, beside all other tasks. The endpoints of one appli
 
 ### The status page checks stopped
 
-The Sentry issue "The status page checks look stopped" comes from the `check-status-page-runs` task (#544, ADR 0112). It runs every 15 minutes, only while `STATUS_PAGE_ALERT_ENABLED` is on. It means one of two things:
+The Sentry issue "The status page checks look stopped" comes from the `check-status-page-runs` task (#544, ADR 0112). It runs every 15 minutes, only while `STATUS_CHECKS_ALERT_ENABLED` is on. It means one of two things:
 
 - No check of the public status page has finished for over an hour, so the page may show old results.
 - OPEN could not read GitHub's public API for over an hour, so it does not know.

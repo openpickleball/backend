@@ -105,13 +105,13 @@ def heartbeat() -> None:
 def check_status_page_runs() -> None:
     """Log an error when the public status page's checks have stopped.
 
-    Off unless ``STATUS_PAGE_ALERT_ENABLED`` is on (#544, ADR 0112). It
+    Off unless ``STATUS_CHECKS_ALERT_ENABLED`` is on (#544, ADR 0112). It
     reads one public URL and overwrites one cache key, so a second run (a
     redelivery) is harmless.
     """
     from django.conf import settings
 
-    if not settings.STATUS_PAGE_ALERT_ENABLED:
+    if not settings.STATUS_CHECKS_ALERT_ENABLED:
         return
     from config.status_page_alert import check_runs
 

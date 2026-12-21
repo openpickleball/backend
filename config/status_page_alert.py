@@ -3,7 +3,7 @@
 The status page (ADR 0112) shows the results of the Uptime CI workflow in
 the public repository openpickleball/status, which a timer workflow there
 starts about every 5 minutes. If the timer stops, the page keeps showing
-old results. So, while ``STATUS_PAGE_ALERT_ENABLED`` is on, beat sends
+old results. So, while ``STATUS_CHECKS_ALERT_ENABLED`` is on, beat sends
 ``config.check_status_page_runs`` every 15 minutes, and ``check_runs``
 asks GitHub's public API when a check last finished.
 

@@ -192,7 +192,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 | `SENTRY_RELEASE` | The release events carry: the full commit SHA the image was built from. Empty means none. | no | no | `0123456789abcdef0123456789abcdef01234567` | image |
 | `SENTRY_TRACES_SAMPLE_RATE` | The share of requests and tasks traced, 0 to 1. Default 0.05. | no | no | `0.05` | default |
 | `SENTRY_ENABLE_LOGS` | Sends application log records to Sentry as logs. Default off. | no | no | `false` | default |
-| `STATUS_PAGE_ALERT_ENABLED` | Turns on the alert for stopped checks of the public status page (#544, ADR 0112): the worker reads GitHub's public API every 15 minutes. The alert goes out through Sentry. Default off: no request is made. | no | no | `false` | spec |
+| `STATUS_CHECKS_ALERT_ENABLED` | Turns on the alert for stopped checks of the public status page (#544, ADR 0112): the worker reads GitHub's public API every 15 minutes. The alert goes out through Sentry. Default off: no request is made. | no | no | `false` | spec |
 | `PORT` | gunicorn's port. Default 8000. Process environment only. | no | no | `8000` | App Platform |
 | `WEB_CONCURRENCY` | gunicorn worker processes. Default 2. Process environment only. | no | no | `2` | default |
 
@@ -517,7 +517,7 @@ Sentry never receives personal data (ADR 0009). `config/sentry.py` turns off the
 
 Cron monitors report scheduled work that stops. Each entry in `CELERY_BEAT_SCHEDULE` except `check-status-page-runs` becomes a monitor named after the entry: beat checks in when it sends the task and the worker when the task ends, so a job that is not sent, never reaches a worker, or fails shows as a failed monitor. The `replay-ratings` task checks in itself, with a maximum runtime of 30 minutes, and only for the runs beat sends, so a replay queued after a match change cannot hide a stopped beat. `recompute_ratings` checks in to `recompute-ratings`, with a maximum runtime of 60 minutes; it is run by hand, so its schedule is a year, and a year with no run shows as missed. Only runs that write check in: a dry run, and a run refused for options only a dry run takes, send nothing, so neither can mark the monitor ok after a failure. The `worker-heartbeat` monitor runs every 5 minutes. A stopped beat shows as a missed check-in within about 5 minutes. A stopped worker leaves the check-in in progress until the monitor's maximum runtime (30 minutes by default), so the Operations page's "late" after 15 minutes is the quicker sign there. Sentry creates each monitor at its first check-in. Set alerts for them in Sentry.
 
-With `STATUS_PAGE_ALERT_ENABLED` on, the `check-status-page-runs` entry logs an error when no check of the public status page has finished for over an hour (#544, ADR 0112). Sentry opens one issue for each incident. The setting is off by default. A value in `.do/production.yaml` does not reach production by itself: a maintainer adds it to the live spec once a release has the entry (see [Releases and deploys](#releases-and-deploys)).
+With `STATUS_CHECKS_ALERT_ENABLED` on, the `check-status-page-runs` entry logs an error when no check of the public status page has finished for over an hour (#544, ADR 0112). Sentry opens one issue for each incident. The setting is off by default. A value in `.do/production.yaml` does not reach production by itself: a maintainer adds it to the live spec once a release has the entry (see [Releases and deploys](#releases-and-deploys)).
 
 ## Test data
 

@@ -1,7 +1,7 @@
 """The alert for a stopped status page check timer (#544, ADR 0112).
 
 Beat sends ``config.check_status_page_runs`` every 15 minutes. With
-``STATUS_PAGE_ALERT_ENABLED`` on, it reads the newest Uptime CI runs from
+``STATUS_CHECKS_ALERT_ENABLED`` on, it reads the newest Uptime CI runs from
 GitHub's public API and logs one error when no check has finished for
 over an hour. ``_get`` is the one seam to the network; every test
 replaces it or the outbound client. ``test_sentry.py`` checks what
@@ -44,7 +44,7 @@ from config.status_page_alert import (
 from config.test_runner import _TEST_OVERRIDES
 from config.tests.test_settings import LOCAL_DEBUG, PRODUCTION_LIKE, _run
 
-NAME = "STATUS_PAGE_ALERT_ENABLED"
+NAME = "STATUS_CHECKS_ALERT_ENABLED"
 NOW = datetime(2026, 12, 21, 15, 0, tzinfo=UTC)
 MINUTE = timedelta(minutes=1)
 LOGGER = "config.status_page_alert"
@@ -524,7 +524,7 @@ def test_the_task_does_nothing_while_the_setting_is_off(
 def test_the_task_checks_against_the_current_time_when_on(
     github: FakeGitHub, caplog: pytest.LogCaptureFixture, settings: Any
 ) -> None:
-    settings.STATUS_PAGE_ALERT_ENABLED = True
+    settings.STATUS_CHECKS_ALERT_ENABLED = True
     # Another zone on this machine must not shift the comparison.
     zone = timezone(timedelta(hours=-5))
     github.finished((datetime.now(zone) - 59 * MINUTE).astimezone(UTC))
@@ -559,4 +559,4 @@ def test_it_is_off_unless_turned_on(base: dict[str, str]) -> None:
 
 def test_tests_run_with_it_off_whatever_the_environment_says() -> None:
     assert _TEST_OVERRIDES[NAME] is False
-    assert settings.STATUS_PAGE_ALERT_ENABLED is False
+    assert settings.STATUS_CHECKS_ALERT_ENABLED is False

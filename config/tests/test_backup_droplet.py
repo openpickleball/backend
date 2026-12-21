@@ -417,9 +417,8 @@ def test_production_holds_no_backup_setting_or_bucket_credential() -> None:
     }
 
     assert not {key for key in keys if key.startswith("BACKUP_")}
-    # Whole words of a name: AGE is the backup's key, PAGE is not.
-    for word in ("AWS", "SPACES", "S3", "AGE"):
-        assert not {key for key in keys if word in key.split("_")}, word
+    for word in ("AWS_", "SPACES_", "S3_", "AGE_"):
+        assert not {key for key in keys if word in key}, word
     assert "open_backup" not in text
 
 

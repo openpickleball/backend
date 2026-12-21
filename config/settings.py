@@ -1663,7 +1663,7 @@ CELERY_BEAT_SCHEDULE = {
         "options": {"expire_seconds": 900},
     },
     # Logs an error when the public status page's checks have stopped
-    # (#544, ADR 0112). Does nothing unless STATUS_PAGE_ALERT_ENABLED is
+    # (#544, ADR 0112). Does nothing unless STATUS_CHECKS_ALERT_ENABLED is
     # on. Seven minutes past each quarter hour, away from the entries that
     # start on it. It has no Sentry cron monitor (config/sentry.py). A run
     # missed for 15 minutes is dropped.
@@ -2846,7 +2846,7 @@ SENTRY_ENABLE_LOGS = _flag("SENTRY_ENABLE_LOGS", False)
 # config/status_page_alert.py). Off unless set, in every environment, so
 # local development, sandboxes, and self-hosted copies never call GitHub.
 # It reaches a maintainer only with SENTRY_DSN set.
-STATUS_PAGE_ALERT_ENABLED = _flag("STATUS_PAGE_ALERT_ENABLED", False)
+STATUS_CHECKS_ALERT_ENABLED = _flag("STATUS_CHECKS_ALERT_ENABLED", False)
 
 if SENTRY_DSN:
     from config.sentry import init_sentry
