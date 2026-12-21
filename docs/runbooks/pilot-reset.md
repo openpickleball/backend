@@ -163,10 +163,10 @@ shows no `open` session, and every `open_app` session is `idle` with a `state_ch
 
 Write down, in your own notes, the UTC time of step 9's check. This is T0: no write reached the database after it, and it is the point the rollback goes back to. Then list the backups again.
 
-A sign-up can land between step 8's look and the archive. As `open`, on the old database, count the Accounts that are not staff and joined after step 8's look:
+A sign-up can land between step 8's look and the archive. As `open`, on the old database, count the Accounts that are not staff and joined after step 8's look. Use the time written down in step 8, rounded down, not up, in UTC:
 
 ```sql
-SELECT count(*) FROM accounts_user WHERE NOT is_staff AND date_joined > '<time of step 8, UTC>';
+SELECT count(*) FROM accounts_user WHERE NOT is_staff AND date_joined > '<time of step 8>+00';
 ```
 
 Check: T0 is written down, `doctl databases backups <pg-cluster-id>` shows a backup under 24 hours old, and the count is 0. If it is not 0, someone signed up in the window: stop before step 12, restore the app (Rollback, stage a), and email them first, as in step 1.
@@ -411,7 +411,7 @@ Check: `https://api.openpb.org/api/v1/health/ready` answers 200, `https://api.op
 
 ### 31. The new wording
 
-Merge and ship the release prepared in step 6 (openpickleball/frontend#778). The same day, merge the backend pull request from step 6 and ship it as that week's backend release (a new tag, deployed by the Deploy workflow), so the code defaults of `TERMS_OF_SERVICE_VERSION` and `PRIVACY_POLICY_VERSION` move with the published pages. Never set them in the console. Staff who accepted the old versions in step 29 accept the new ones (the API answers 403 `agreements_required` until they do). This ends the freeze from step 2.
+Merge and ship the release prepared in step 6 (openpickleball/frontend#778). In the same hour, merge the backend pull request from step 6 and ship it as that week's backend release (a new tag, deployed by the Deploy workflow), so the code defaults of `TERMS_OF_SERVICE_VERSION` and `PRIVACY_POLICY_VERSION` move with the published pages. Never set them in the console. A sign-up between the two releases records the old versions, and is then held with 403 `agreements_required` until it accepts again, so keep the gap short. Staff who accepted the old versions in step 29 accept the new ones (the API answers 403 `agreements_required` until they do). This ends the freeze from step 2.
 
 Check: openpb.org and the app show the new Privacy Policy and Terms versions, and the staff Accounts have accepted them.
 
@@ -457,9 +457,9 @@ Remove your address (step 28) whenever you stop, and `unset OPEN_PASSWORD` if it
 - **e. Going back to the old data**, if the reset is called off before any real record, within seven days of T0:
   1. Fork the cluster at T0 ([Restore](restore.md), section 1), and replace the fork's trusted sources at once with only your address.
   2. Dump database `open` from the fork as `open`, into a directory only you can read (`umask 077`): `pg_dump --format=custom --file=<dump file> --dbname="host=<fork host> port=25060 dbname=open user=open sslmode=verify-full sslrootcert=<path to the fork's ca.pem>"`.
-  3. Archive the app again if it is live (step 9). Save the recreated database's codes (step 11, a new file). Then do steps 12 to 16 on production.
-  4. Restore as `open`: `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction --dbname="host=<pg host> port=25060 dbname=open user=open sslmode=verify-full sslrootcert=<path to ca.pem>" <dump file>`. Then merge the file from point 3 into the restored `public_ids_issuedcode` (step 19), so the codes issued since the reset stay issued.
-  5. Run the grants file again (step 18), and the backup grants file only if `open_backup` exists. Run `check_restore` (step 22) and compare its counts with the fork's.
+  3. Archive the app again if it is live (step 9). Before the drop, check as `open` (after `read -rs OPEN_PASSWORD` if a command needs the password) that `SELECT count(*) FROM accounts_user WHERE NOT is_staff;` prints 0. If it does not, someone real signed up: go to stage f. If step 19 has run (the table exists), save the recreated database's codes (step 11, a new file); otherwise skip the save. Then do steps 12 to 16 on production.
+  4. Restore as `open`: `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction --dbname="host=<pg host> port=25060 dbname=open user=open sslmode=verify-full sslrootcert=<path to ca.pem>" <dump file>`. Then, if point 3 saved a file, merge it into the restored `public_ids_issuedcode` (step 19), so the codes issued since the reset stay issued.
+  5. `read -rs OPEN_PASSWORD` (step 22's command uses it). Run the grants file again (step 18), and the backup grants file only if `open_backup` exists. Run `check_restore` (step 22) and compare its counts with the fork's. `public_ids_issuedcode` may hold more rows than the fork's by design: the codes issued after the reset.
   6. Clear Valkey (step 23), set `DATABASE_URL` (step 25), and restore the app (step 26). Its `migrate` job finds nothing to apply.
   7. Delete the fork, the dump file, and the codes files.
 
