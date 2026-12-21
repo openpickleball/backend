@@ -4,6 +4,7 @@ in real transactions on two connections. Made-up data only."""
 import threading
 import time
 from collections.abc import Callable
+from contextlib import ExitStack
 from datetime import timedelta
 from functools import partial
 from typing import Any
@@ -25,9 +26,9 @@ from apps.webhooks.tests.builders import failing_event, match_event
 from apps.webhooks.tests.receiver import Answer, FakeReceiver
 from apps.webhooks.tests.resolver import uncounted
 from apps.webhooks.tests.test_delivery_races import (
-    HOLD_SECONDS,
     _elsewhere,
     _held,
+    _held_until_released,
     _Other,
 )
 
@@ -251,21 +252,19 @@ def test_the_turn_off_waits_for_no_account_and_no_application(
         "account": get_user_model().objects.filter(email=OWNER),
         "application": PartnerApplication.objects.all(),
     }[held]
-    running: list[_Other] = []
-    started: list[float] = []
+    with ExitStack() as holds:
 
-    def during() -> Answer:
-        running.append(_held(lambda: list(rows.select_for_update())))
-        started.append(time.monotonic())
-        return 404
+        def during() -> Answer:
+            holds.enter_context(
+                _held_until_released(lambda: list(rows.select_for_update()))
+            )
+            return 404
 
-    webhook_receiver.answers = [during]
-    tasks.deliver_event(event.pk)
+        webhook_receiver.answers = [during]
+        tasks.deliver_event(event.pk)
 
-    assert time.monotonic() - started[0] < HOLD_SECONDS / 2
     assert _endpoint().is_off_by_open
     assert QueuedEmail.objects.count() == 1
-    running[0].join()
 
 
 def test_a_broker_outage_keeps_the_email_and_the_sweep_queues_it(

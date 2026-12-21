@@ -25,12 +25,16 @@ so no window edge falls between two requests (#616).
 period edge falls between making a code and using it (#642).
 `_no_cached_oauth_server` makes OPEN's OAuth views build their server again in
 every test.
+`_task_results_can_be_read` turns Celery's join flag off in every test, so
+reading a task's result does not depend on the tests that ran before it (#146).
 """
 
 import time
+from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from celery.result import allow_join_result
 from django.core.cache import cache
 from django.test import Client
 from ninja.testing import TestClient
@@ -161,6 +165,20 @@ def _no_cached_oauth_server() -> None:
         # The class's own attribute only, and none before its first request.
         if "_oauthlib_core" in vars(view):
             delattr(view, "_oauthlib_core")
+
+
+@pytest.fixture(autouse=True)
+def _task_results_can_be_read() -> Iterator[None]:
+    """Start every test with Celery's join flag off.
+
+    Celery keeps one flag for the whole process, and while it is on,
+    ``result.get()`` raises. A task run at once turns it on and then puts
+    the old value back, so two that overlap in two threads, as in the
+    webhook race tests, can leave it on. A test that reads a result later
+    in the same process would then fail (#146).
+    """
+    with allow_join_result():
+        yield
 
 
 @pytest.fixture(autouse=True)
