@@ -14,7 +14,9 @@ it is only ever set on records this DEBUG-only command makes.
 (#727, ``apps.devdata.insights``) in place of the default set, for an
 empty database. ``--seed N`` seeds Faker and factory_boy's shared random
 generator, so two runs with one seed on empty databases on the same day
-make the same records, apart from OPEN Codes, row ids, and secrets.
+make the same records, apart from OPEN Codes, row ids, and secrets. On
+the default path a seed also sets the ratings from one full replay after
+the last match, as every Insights level does.
 """
 
 from argparse import ArgumentParser
@@ -80,7 +82,11 @@ class Command(BaseCommand):
             "--seed",
             type=int,
             default=None,
-            help="Seed the random data, so a run on an empty database repeats.",
+            help=(
+                "Seed the random data, so a run on an empty database repeats. "
+                "Without --insights, the ratings then come from one full "
+                "replay at the end."
+            ),
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
@@ -130,6 +136,7 @@ class Command(BaseCommand):
             players=players,
             password=DEV_PASSWORD,
             first_sequence=None if options["seed"] is None else 1,
+            replay=options["seed"] is not None,
         )
         self.stdout.write(
             f"Added {summary.players} players, {summary.clubs} clubs, "

@@ -52,6 +52,7 @@ from apps.matches.models import (
 from apps.matches.services import earliest_played_on, record_match
 from apps.players.models import Player
 from apps.players.tests.factories import PlayerFactory
+from apps.ratings.services import recompute_ratings
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import _User
@@ -251,7 +252,11 @@ def build_sources(
 
 
 def seed(
-    *, players: int, password: str, first_sequence: int | None = None
+    *,
+    players: int,
+    password: str,
+    first_sequence: int | None = None,
+    replay: bool = False,
 ) -> SeedSummary:
     """Add one set of made-up records and return what was added.
 
@@ -262,6 +267,11 @@ def seed(
     one each, so the engine orders a day's matches the same way in every
     run (it breaks a tie by OPEN Code otherwise, which is random). Without
     it every match has sequence 0, as before.
+
+    With ``replay``, one ``recompute_ratings()`` after the last match sets
+    every rating from the whole ledger, so the ratings do not depend on
+    the order a worker ran the live updates in. Without it the ratings
+    come from those live updates only, as before.
 
     Each Match is recorded in its own ``record_match()`` call with no outer
     transaction, because its advisory locks last until the outermost
@@ -309,6 +319,8 @@ def seed(
         )
         if not recorded.created or recorded.match.status != MatchStatus.CONFIRMED:
             raise RuntimeError("A seeded match was not created confirmed.")
+    if replay:
+        recompute_ratings()
 
     return SeedSummary(
         players=players,
