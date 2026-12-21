@@ -25,7 +25,7 @@ Two kinds of chart:
 
 The published predictions table (#724) is neither. It is copied from a public evaluation report and counts no OPEN player or match, so only CS23 and CS24 apply to it.
 
-The size rules run in this order: CS14 merges, CS10 and CS12 decide which groups are large enough, CS15 hides one more, then CS11 and CS16 decide whether the chart shows.
+The size rules run in this order: CS14 merges, using the limits CS10 and CS12 set, then those two decide which groups are large enough, CS15 hides one more, then CS11 and CS16 decide whether the chart shows.
 
 A test for a rule names its number, for example `test_cs12_...`. A number is never reused. A rule changes only through a new record.
 
@@ -81,7 +81,7 @@ A detail chart has no minimum of its own beyond CS10 and CS16.
 
 **CS13. Rounding.** A count is rounded down to the nearest 10. A detail chart never gives a count, only one of these sizes: 20 to 49, 50 to 99, 100 to 249, 250 to 499, 500 to 999, or 1,000 or more. A rating statistic is a median and a middle half (the 25th and 75th percentiles). Each is a stored rating, picked and never averaged: with the group's ratings in order, lowest first, it is the one at position 25, 50, or 75 percent of the group size, rounded up to a whole position. It is then rounded to 0.1, with a half rounded up. In a group of 25, those are the 7th, 13th, and 19th ratings.
 
-**CS14. Merge first.** Age bands and rating bands that are too small merge with a neighbor before anything is hidden. Start at the lowest band. A band that is too small joins the next one up, until the group is large enough. If the last one is still too small, it joins the group below it, until it is large enough. An empty band merges like any other. No other kind of group merges.
+**CS14. Merge first.** Age bands and rating bands that are too small merge with a neighbor before anything is hidden. Start at the lowest band. A band is too small when it is under the limit for a group with exactly its ends: 10 for a rating band, and for an age band 25, or 20 if the chart's last release had that group. A band that is too small joins the next one up, until the group is large enough. If the last one is still too small, it joins the group below it, until it is large enough. An empty band merges like any other. No other kind of group merges.
 
 **CS15. Hide a second group.** When a player chart hides a group, it also hides the smallest group that would have shown. If two are equally small, the one that comes first in the chart's fixed order is hidden. States are in alphabetical order. An empty group is a hidden group: a state with no players looks the same as a state with 19.
 
@@ -109,7 +109,7 @@ A detail chart has no minimum of its own beyond CS10 and CS16.
 
 The plan did not settle these, or it and the issues disagree:
 
-- **Match charts are exempt from CS15 and CS16 (CS20).** The plan hides a second group and withholds a chart with fewer than three groups, with no exception for matches. Then singles against doubles could never show, and matches by month would not open at 10 matches, as #722 asks.
+- **Match charts are exempt from CS15 and CS16 (CS20).** The plan hides a second group and withholds a chart with fewer than three groups, with no exception for matches. Then singles against doubles could never show, and matches by month would not open at 10 matches, as #722 asks. CS20 also says which month, weekday, format, hour, or group of predictions is under its minimum. #722 and #735 ask for no hint of that, but a missing bar would say the same.
 - **The rating spread shows rounded counts, not percentages (CS13, CS19).** #723 lets a band show at 10 players, while the plan asks for 20 behind a percentage.
 - **The state chart needs four states (CS15).** #734 says three states with 20 players. But some state is always too small, so a second one is always hidden, and three must still be left.
 - **The division and state charts check for 18 on the release day (CS3).** The plan says that they check the age, not on which date. January 1 would leave out a player who is in rankings and turned 18 this year. Comparing the state chart with an area ranking could then reveal their hidden age.
