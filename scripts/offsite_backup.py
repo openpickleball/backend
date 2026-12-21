@@ -24,6 +24,15 @@ What it does:
    BACKUP_HEARTBEAT_FAIL_URL and exits 1. Both are optional, https only,
    with a 10 second timeout.
 
+With `--check` (`open-backup-run --check` on the Droplet), it reads and
+checks the same settings, then connects as the backup user the same way
+pg_dump would (PG* variables, verify-full against the CA) and runs
+`psql -c "SHOW default_transaction_read_only"`, which must answer `on`.
+It logs `check ok` lines that name the steps only, and exits 0 when both
+pass, 1 otherwise. It dumps nothing, uploads nothing, and requests no
+heartbeat: a check is not a backup, and a failed check during setup must
+not alert anyone. Any other argument exits 2.
+
 Settings:
 
 - BACKUP_DATABASE_URL: postgres:// or postgresql:// with a host, user,
@@ -250,6 +259,18 @@ def pg_environment(
     }
 
 
+def check_command() -> list[str]:
+    return [
+        "psql",
+        "--no-psqlrc",
+        "--no-password",
+        "--tuples-only",
+        "--no-align",
+        "--command",
+        "SHOW default_transaction_read_only",
+    ]
+
+
 def dump_command() -> list[str]:
     return [
         "pg_dump",
@@ -278,6 +299,53 @@ class Process(Protocol):
 Popen = Callable[..., Process]
 
 
+def write_ca_file(config: Config, work: Path) -> Path:
+    """Write the CA certificate to a new file only this user can read."""
+    ca_path = work / "ca.pem"
+    descriptor = os.open(ca_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(config.ca_cert)
+    return ca_path
+
+
+def check_settings(
+    config: Config,
+    popen: Popen,
+    temp_root: Path | None,
+    base_env: Mapping[str, str],
+) -> None:
+    """Connect as pg_dump would; require a read-only session.
+
+    Raises BackupError when psql fails or the session can write.
+    """
+    work = Path(tempfile.mkdtemp(prefix="offsite-backup-check-", dir=temp_root))
+    try:
+        ca_path = write_ca_file(config, work)
+        try:
+            psql = popen(
+                check_command(),
+                stdout=subprocess.PIPE,
+                env=pg_environment(config.database, ca_path, base_env),
+            )
+        except OSError as error:
+            raise BackupError(
+                f"could not start psql ({type(error).__name__})"
+            ) from None
+        answer = psql.stdout.read() if psql.stdout is not None else b""
+        if psql.stdout is not None:
+            psql.stdout.close()
+        code = psql.wait()
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if code != 0:
+        raise BackupError(f"psql could not connect as the backup user (exit {code})")
+    if answer.decode("utf-8", "replace").strip() != "on":
+        raise BackupError(
+            "the backup user's session is not read-only: "
+            "default_transaction_read_only is not on"
+        )
+
+
 def dump_and_encrypt(
     config: Config,
     work: Path,
@@ -286,10 +354,7 @@ def dump_and_encrypt(
     base_env: Mapping[str, str],
 ) -> None:
     """Run pg_dump into age. Raises BackupError when either fails."""
-    ca_path = work / "ca.pem"
-    descriptor = os.open(ca_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(config.ca_cert)
+    ca_path = write_ca_file(config, work)
     try:
         dump = popen(
             dump_command(),
@@ -550,8 +615,11 @@ def main(
     connect: Connect = https_connection,
     temp_root: Path | None = None,
     clock: Clock = utc_now,
+    check: bool = False,
 ) -> int:
     env = os.environ if environ is None else environ
+    if check:
+        return _check(env, popen, temp_root)
     fail_url = _fail_heartbeat_url(env)
     try:
         config = load_config(env)
@@ -572,11 +640,32 @@ def main(
     return 0
 
 
+def _check(environ: Mapping[str, str], popen: Popen, temp_root: Path | None) -> int:
+    """Check the settings and the database connection. No heartbeat."""
+    try:
+        config = load_config(environ)
+        logger.info("check ok: settings")
+        check_settings(config, popen, temp_root, environ)
+        logger.info("check ok: the backup user's session is read-only")
+    except BackupError as error:
+        logger.error("check failed: %s", error)
+        return 1
+    except Exception as error:
+        # Only the class: an unexpected message might quote a value.
+        logger.error("check failed (%s)", type(error).__name__)
+        return 1
+    return 0
+
+
 if __name__ == "__main__":
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
-    if len(sys.argv) > 1:
-        logger.error("offsite_backup.py takes no arguments; it reads the environment")
+    arguments = sys.argv[1:]
+    if arguments not in ([], ["--check"]):
+        logger.error(
+            "offsite_backup.py takes no argument or --check alone; "
+            "it reads the environment"
+        )
         sys.exit(2)
-    sys.exit(main())
+    sys.exit(main(check=arguments == ["--check"]))
