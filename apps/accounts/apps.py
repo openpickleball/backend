@@ -22,6 +22,7 @@ class AccountsConfig(AppConfig):
         from apps.accounts.social_adapter import (
             clear_extra_data,
             install_frontend_callback_urls,
+            lock_before_update,
             record_connect,
         )
 
@@ -34,6 +35,13 @@ class AccountsConfig(AppConfig):
             clear_extra_data,
             sender=SocialAccount,
             dispatch_uid="apps.accounts.clear_extra_data",
+        )
+        # And an existing row is saved only under the Account lock, then
+        # its own, so a login never writes back a row deleted meanwhile.
+        pre_save.connect(
+            lock_before_update,
+            sender=SocialAccount,
+            dispatch_uid="apps.accounts.lock_before_update",
         )
         install_frontend_callback_urls()
         social_account_added.connect(

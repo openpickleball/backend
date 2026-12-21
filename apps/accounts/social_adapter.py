@@ -18,6 +18,7 @@ from allauth.socialaccount.providers.base.constants import AuthProcess
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 
 from apps.accounts.validators import normalize_email_address
 from apps.audit.models import AuditAction
@@ -85,6 +86,42 @@ def clear_extra_data(sender: object, instance: Any, **kwargs: Any) -> None:
     nothing of it (decision 4, ADR 0151).
     """
     instance.extra_data = {}
+
+
+def lock_before_update(sender: object, instance: Any, **kwargs: Any) -> None:
+    """Lock the Account, then the provider account, before an existing
+    provider account is saved, and refuse a row gone or moved meanwhile.
+
+    A ``pre_save`` receiver on ``SocialAccount``. allauth's
+    ``SocialLogin._lookup_by_socialaccount`` reads the row without a lock
+    and saves it on every login. Without this, a row a reset, a
+    disconnect, or Account deletion deleted in between would be inserted
+    again (Django inserts when its UPDATE matches nothing), and the save
+    would lock the row before the Account, the reverse of those three. So
+    the save needs a transaction (the callback views run in one), locks
+    the Account row ``FOR UPDATE`` first, as they do, then the row, and
+    raises ``PermissionDenied`` (allauth's headless callback answers
+    ``error=permission_denied``) when the row is gone or another
+    Account's. A new row (a signup or a connect) is not checked here.
+    """
+    from allauth.socialaccount.models import SocialAccount
+
+    if instance._state.adding:
+        return
+    if not transaction.get_connection().in_atomic_block:
+        raise RuntimeError(
+            "Save an existing provider account inside a transaction, so its "
+            "Account and row are locked until the save commits."
+        )
+    lock_account(instance.user_id)
+    stored = (
+        SocialAccount.objects.select_for_update()
+        .filter(pk=instance.pk)
+        .values_list("user_id", flat=True)
+        .first()
+    )
+    if stored is None or stored != instance.user_id:
+        raise PermissionDenied
 
 
 def lock_account(pk: int) -> None:
