@@ -97,7 +97,7 @@ A detail chart has no minimum of its own beyond CS10 and CS16.
 
 ### Releases
 
-**CS21. Weekly and monthly.** The rating spread and the match charts are released once a week, and detail charts once a month, never live. A run that failed may be repeated, but a period that already has a release never gets another. A changed setting never causes one. A release found to be wrong or unsafe is withdrawn, and its chart is withheld until the next period.
+**CS21. Weekly and monthly.** The rating spread and the match charts are released once a week, and detail charts once a month, never live. A run that failed may be repeated, but a period that already has a release never gets another. A changed setting never causes one. A release found to be wrong or unsafe is withdrawn: its chart is left out of the answer until the next period, not shown as sparse, and its groups start again at 25 (CS12).
 
 **CS22. One way out.** One module, `apps/insights/disclosure.py`, turns raw counts into published tables. No other code may. A raw count, a decrypted value, or the count of a group too small to show is never stored, logged, returned, or put in a task's arguments or result. A release holds only published values, the version of these methods, the engine and parameter version, the date, and the names of the groups that were large enough, including one that CS15 hid. Those names are for CS12. They hold no count and are never returned. Each chart keeps only its latest release: a weekly run leaves the monthly charts' releases as they are.
 
@@ -138,7 +138,7 @@ Also:
 - A provisional rating is not counted, and a match makes a rating provisional until the next replay. So a player who has just played may be missing from a release. The weekly release should run soon after the scheduled replay, which is due every 7 days with today's engine config (ADR 0060).
 - With few players the charts stay closed for a long time, and early ones are coarse. The rating spread needs 50 players and three merged bands.
 - The Privacy Policy must describe community stats before any chart goes live, match charts included (openpickleball/frontend#796). The settings screen must explain the way out before any player chart does (openpickleball/frontend#795).
-- Who may be counted stays in `ranking_candidates()` and `percentile_population()`. #733 and #734 add the detail settings and the age check there, or update `.claude/rules/ratings.md`, which today allows no other code to read the ranking settings and no age filter.
+- Who may be counted starts from `percentile_population()`. #733 and #734 add the detail settings and the age check on top of it, without changing who rankings and percentiles count, and update `.claude/rules/ratings.md`, which today allows neither.
 - `apps/insights/disclosure.py` is security-sensitive. A way around it is a security bug.
 
 ## Alternatives considered
