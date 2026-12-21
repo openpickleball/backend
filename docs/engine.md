@@ -67,6 +67,44 @@ plain data. It does no rating math.
   engine gives the same answer for the same ratings, so an upgrade that
   changes this fails it.
 
+## New players and their opponents
+
+A new player's rating is uncertain. This is what engine 1.0.0 does with a
+match between a new player and an established one (issue #51):
+
+- **The result counts in full.** It is not discounted because an opponent or
+  a partner is new. It is not enlarged either.
+- **Each player moves by their own uncertainty.** In the same match, a new
+  player's rating moves far and an established player's moves little. The
+  established player's change is exactly what it would be if the new player
+  had the same rating and a long record.
+- **The other players' ratings do matter.** The engine judges a result
+  against the ratings each side holds. A new player starts at the default
+  rating, so the first opponents of a strong newcomer are judged as if they
+  had played someone at the default.
+- **A replay does not look back.** It takes the matches in date order and
+  uses the ratings held at each match. It does not judge an early match again
+  from what later matches show about the new player.
+
+This section says "new player", not "provisional". In this repository a
+provisional rating is one from a live update between replays (hard rule 3,
+ADR 0025).
+
+In the engine's code, the step is in
+[`_apply_update`](https://github.com/openpickleball/engine/blob/v1.0.0/src/open_engine/_engine.py#L1358)
+and the uncertainty it reads is in
+[`player_k`](https://github.com/openpickleball/engine/blob/v1.0.0/src/open_engine/_math.py#L124).
+The model document says the same under
+["K"](https://github.com/openpickleball/engine/blob/v1.0.0/docs/model.md#k).
+[openpickleball/engine#14](https://github.com/openpickleball/engine/issues/14)
+is where this came from: before it, a new opponent made an established player
+move more.
+
+`apps/ratings/tests/test_uncertain_opponents.py` checks the first three
+points against the installed engine (for the third, that an opponent's rating
+changes the step), so an upgrade that changes them fails it. Whether new
+players need more than this is still open in issue #51.
+
 ## The rating spec version
 
 `OPEN_RATING_SPEC_VERSION` in `config/settings.py` names the
