@@ -84,6 +84,12 @@ envs:
   - key: SENTRY_DSN
     type: SECRET
     scope: RUN_TIME
+  # The alert for stopped status page checks (#544, ADR 0112). It goes out
+  # through Sentry. Deploys keep the live spec, so it is on only once an
+  # owner sets it there.
+  - key: STATUS_CHECKS_ALERT_ENABLED
+    value: "true"
+    scope: RUN_TIME
   # Player profile pictures (#169, ADR 0107), in the private Space
   # open-storage. Keep all five storage variables set even if pictures are
   # turned off again: removed pictures are deleted only while the Space is

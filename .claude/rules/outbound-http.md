@@ -3,6 +3,7 @@ paths:
   - "apps/outbound_http/**"
   - "apps/webhooks/**"
   - "apps/**/tasks.py"
+  - "config/status_page_alert.py"
 ---
 
 ## Outbound HTTP
@@ -17,4 +18,5 @@ paths:
 - The Organizer evidence checks (#373, `apps/clubs/verification_checks.py`) are a caller: every fetch goes through `_fetch` (`request("GET", url)`) and a redirect target's check through `_public_destination` (`validate_destination`), catching `OutboundHTTPError` and `ValueError`. An `http` link or a redirect is a failed result with a plain reason; the client is not loosened for it (the maintainer's decision on #373). Tests replace both seams for every test (the root `conftest.py`'s `verification_network`).
 - Webhook endpoint registration (#84, ADR 0134) is a caller: `apps.webhooks.services` checks a URL with `validate_destination` (its `_public_destination` seam) at create and when the URL changes, outside any transaction. Tests replace the seam for every test (the root `conftest.py`'s `webhook_resolver`). Sending an event (#86, ADR 0136) is another: `apps.webhooks.delivery._post` calls `request("POST", ..., read_body=False)` with no transaction open (the `webhook_receiver` fixture replaces it). See Webhook endpoints.
 - Web push (#369, ADR 0075) is a caller: a subscription's endpoint is checked at registration with `validate_destination` (the `_public_destination` seam in `apps.notifications.subscriptions`) and the fixed `PUSH_SERVICE_HOST_SUFFIXES` allowlist, and each push is sent with `request("POST", ...)` (the `_post` seam in `apps.notifications.push`) after the allowlist is checked again. Tests replace both seams for every test (the root `conftest.py`'s `push_service`). See Notifications.
+- The status page alert (#544, ADR 0112) is a caller with one fixed URL: `config/status_page_alert.py` reads GitHub's public API through its `_get` seam, with no token, only while `STATUS_CHECKS_ALERT_ENABLED` is on (off in tests). It logs the status code or the client's reason, never the answer.
 - The DNS TXT lookup for Organizer domain control (#373) is not HTTP and is outside this client: `_txt_strings` uses dnspython's `Resolver()` from the system configuration only, never a nameserver, port, or resolver from input, with `ORGANIZER_CHECK_DNS_TIMEOUT_SECONDS` and `ORGANIZER_CHECK_DNS_LIFETIME_SECONDS` (fixed in settings) and `search=False`; any `DNSException` fails that method.
