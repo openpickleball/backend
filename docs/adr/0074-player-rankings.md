@@ -9,6 +9,7 @@
 - Amended by: [ADR 0123](0123-players-aged-13-to-17-in-partner-sharing.md) (#535: partner sharing no longer excludes players aged 13 to 17; a partner ranking still needs its own decision)
 - Amended by: [ADR 0140](0140-public-rating-card.md) (#96: an adult who turns on the public rating card shows their current ratings without sign-in; rankings still need it)
 - Amended by: [ADR 0143](0143-public-network-stats.md) (#580: the public network stats show how many players have a rating, rounded down to the nearest 10; a ranking still holds no count)
+- Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: no setting; the current ratings of a player who linked an app, aged 13 to 17 as well as an adult, show without an OPEN sign-in on that app's registered sites, to whoever the app lets see it; rankings still need sign-in; not built yet)
 
 This record answers issue #259. It was drafted with options and a recommendation for each decision. The project owner accepted it on 2026-11-30 with every recommendation (the decision comment on #259). Each decision below keeps its options and tradeoffs, and "Decisions on the open questions" at the end lists the answers. Issue #322 (leaving rankings, ADR 0077) builds on it.
 

@@ -18,6 +18,7 @@
 - Amended by: [ADR 0139](0139-deleted-and-inactive-player-labels.md) (#659: another player whose Account is inactive shows as "Deleted player" or "Inactive player", no longer as "Private player"; no key changes, so `format_version` stays `"4"`)
 - Amended by: [ADR 0064](0064-organizer-and-application-vetting.md) (#674: each item of `organizer_verification_requests` no longer holds `attests_no_players_under_13`, so `format_version` is `"5"`)
 - Amended by: [ADR 0140](0140-public-rating-card.md) (#96: `profile.privacy` gains `public_card`, with no `format_version` change)
+- Amended by: [ADR 0149](0149-rating-card-only-on-linked-apps.md) (#717: `profile.privacy` loses `public_card`, so `format_version` is `"6"`, not built yet)
 
 ## Context
 
