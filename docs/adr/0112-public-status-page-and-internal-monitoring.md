@@ -9,11 +9,13 @@ Amended in place on 2026-12-06, by the owner's decisions on openpickleball/statu
 
 Amended in place on 2026-12-07, by the owner's decision on #139: the status repository publishes its page with GitHub's own Pages actions (`actions/upload-pages-artifact` and `actions/deploy-pages`), not with a third-party action that pushes a `gh-pages` branch.
 
-Amended in place on 2026-12-15, by #604 and openpickleball/status#12: the readiness check's public body says only `ok` or `unavailable` and names no dependency; the page shows one API component in place of Results API and Ratings API; Partner docs is back on the page; the "not yet launched" label is gone, since the pilot opened (#68); and the versions in the rating status are not internal detail.
+Amended in place on 2026-12-15, by #604 and openpickleball/status#12: the readiness check's public body says only `ok` or `unavailable` and names no dependency; the page shows one API component in place of Results API and Ratings API; Partner docs is back on the page; the "not yet launched" label is gone; and the versions in the rating status are not internal detail.
 
 Amended in place on 2026-12-16, by #605: the email and webhook status operations exist, so Email and Webhooks join the components, and ratings read, submission, and general worker signals were considered and not added.
 
 Amended in place on 2026-12-19, by the owner's decision on #544 and openpickleball/status#17: a timer workflow in the status repository starts the checks, because GitHub starts scheduled runs hours late.
+
+Amended in place on 2026-12-21, by #743 and openpickleball/status#18: the pilot hasn't opened. This record said it had, and gave that as the reason the "not yet launched" label is gone. The opening date will be posted on openpickleball/.github#63.
 
 ## Context
 
@@ -54,7 +56,7 @@ OPEN already has detailed monitoring for maintainers: App Platform insights and 
 - **Who may post incidents.** Only people with write access to `openpickleball/status`: the organization owners and the `maintainers` team (Write role). No other team gets any role there, not even triage, because adding a label is enough to publish an incident. For a security incident, the incident response plan's disclosure decision (`docs/security/incident-response.md`) decides what is posted and when.
 - **Alerts.** When a check fails, Upptime's incident issue notifies everyone watching the repository, and Upptime emails the maintainers. The email goes through Resend SMTP from the sending domain `mail.openpb.org` (`docs/email.md`), with a separate send-only Resend key for the status repository, never the backend's key. No alert goes to a chat service. The key and the SMTP settings live only in the status repository's secrets, never in a file.
 - **License.** The status repository is licensed Apache-2.0. Upptime's MIT notice is kept in its `LICENSE-MIT`.
-- **Pilot.** The pilot is open (#68), so the "not yet launched" label is gone. The page says OPEN is in a pilot and every rating is a demonstration rating.
+- **Pilot.** The pilot hasn't opened. The opening date will be posted on openpickleball/.github#63. Until then the page says OPEN's pilot hasn't opened yet and every rating is a demonstration rating. The wording changes when the pilot opens, to say OPEN is in a pilot, and again when official ratings open (#548). Until official ratings open, it keeps saying every rating is a demonstration rating.
 
 ## Consequences
 
