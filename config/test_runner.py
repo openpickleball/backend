@@ -71,6 +71,7 @@ _TEST_OVERRIDES: dict[str, Any] = {
     # Off whatever .env says: tests turn them on where they need them.
     "PROFILE_PICTURES_ENABLED": False,
     "RATING_CHANGE_EMAILS_ENABLED": False,
+    "MATCH_PREDICTIONS_ENABLED": False,
     "PASSWORD_HASHERS": [
         "django.contrib.auth.hashers.MD5PasswordHasher",
         *global_settings.PASSWORD_HASHERS,

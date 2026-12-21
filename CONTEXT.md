@@ -278,6 +278,10 @@ _Avoid_: widget, badge.
 The share of the other players in an Official Rating's Ranking population whose current Rating is lower, a whole number from 0 to 100 (ADR 0109). The population is the players who could appear in that Ranking, with no area, whose Rating is not provisional, and it needs at least 5 players. A player outside it (a player not in Rankings, which includes every player aged 13 to 17 while the ranking setting is locked before 18, or a Rating that is not established or is provisional) has none, and no Category Stat has one. It is a stat, not a Rating: it counts the engine's stored values and computes nothing, and it never shows a rank or a position. Backend: `ratings.RatingPercentile`, `apps.ratings.percentiles`, `percentile` in the rating lookup.
 _Avoid_: rank, position, standing.
 
+**Match Prediction**:
+The chance that a signed-in player's team wins a match they would play in, singles or doubles, side-out scoring, as a whole percent from 1 to 99 (ADR 0146). No Match record is involved: it is asked for with OPEN Codes and a game format. The engine works it out from the players' stored current Ratings, in a small engine that holds only those players, each time it is asked; the backend computes no rating and stores nothing. It answers only when every player is one whose Ratings the player can already see, and gives the same 404 as an unknown OPEN Code otherwise. When a player has no Rating in the format, there is no percent and that player is named. When every player has a Rating but one of them comes from another engine or config than the loaded one, it answers 503. It is an estimate from demonstration ratings, not a promise. The setting `MATCH_PREDICTIONS_ENABLED` is off unless set; turn it on only after a published Privacy Policy describes predictions. Engine: `RatingEngine.predict_win_probability`. Backend: `GET /api/v1/me/match-prediction`, `apps.ratings.predictions`.
+_Avoid_: forecast.
+
 **Seed**:
 A Player's starting Rating before any OPEN matches, either provisional or imported from an External Rating Snapshot.
 

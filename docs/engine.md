@@ -60,6 +60,12 @@ plain data. It does no rating math.
   rule 4). `rating_summary()` keeps imported reliability apart from
   OPEN-earned reliability (hard rule 5), and `apps.ratings.services` stores
   its values (ADR 0025).
+- `predict_match_win()` answers a match prediction (#261, ADR 0146). It
+  builds an empty engine, adds only the players in the match, each a
+  provisional seed of their stored rating, and returns the engine's own win
+  probability. It never loads the engine snapshot. A test checks that a full
+  engine gives the same answer for the same ratings, so an upgrade that
+  changes this fails it.
 
 ## The rating spec version
 
@@ -133,7 +139,9 @@ leave it alone (`.github/dependabot.yml`): follow the steps below.
 6. Open one pull request with the bump, the changelog notes from step 1, what
    you checked in step 2, and the backtest result.
 7. Once it is merged and deployed, run the recompute (below), so every
-   published rating comes from it (hard rule 3).
+   published rating comes from it (hard rule 3). From the deploy until the
+   recompute ends, match predictions answer 503: the stored ratings name the
+   old engine version or config (ADR 0146).
 
 ## The recompute
 

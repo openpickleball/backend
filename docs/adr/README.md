@@ -191,7 +191,7 @@ Add each record here when it merges.
 - [0143. Public network stats show rounded counts, and none under 10](0143-public-network-stats.md) (issue #580)
 - [0144. Volunteers tune the engine on a de-identified copy of the counted matches](0144-de-identified-engine-dataset.md) (issue #485)
 - [0145. One daily email about a player's rating changes, off until the Privacy Policy lists it](0145-rating-change-emails.md) (issue #58)
-- [0146. Match predictions use only ratings the player can already see](0146-match-prediction.md) (issue #261, not built yet)
+- [0146. Match predictions use only ratings the player can already see](0146-match-prediction.md) (issue #261)
 - [0147. Signed-in players see a Club's Events, not who runs them](0147-club-events-list.md) (issue #260)
 - [0148. Two matches of the same teams on one day both count](0148-repeat-matches-on-one-day.md) (issue #712)
 - [0149. The rating card shows only on apps the player linked](0149-rating-card-only-on-linked-apps.md) (issue #717, not built yet)

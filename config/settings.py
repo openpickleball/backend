@@ -2652,6 +2652,11 @@ EMAIL_BUDGET_WARNING_PERCENT = _whole_number("EMAIL_BUDGET_WARNING_PERCENT", 80,
 # once the published Privacy Policy lists this email.
 RATING_CHANGE_EMAILS_ENABLED = _flag("RATING_CHANGE_EMAILS_ENABLED", False)
 
+# Match predictions (#261, ADR 0146). Off unless set, in every environment,
+# and while off the operation answers every request with the same 404.
+# Turn it on only once a published Privacy Policy describes predictions.
+MATCH_PREDICTIONS_ENABLED = _flag("MATCH_PREDICTIONS_ENABLED", False)
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 

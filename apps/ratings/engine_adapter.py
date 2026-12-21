@@ -37,6 +37,11 @@ Converting a Match (``to_engine_match``):
   matches. The backend's own status is confirmation state, and which
   matches count is ``Match.objects.counted()``, not this conversion.
 
+A match prediction (``predict_match_win``, #261, ADR 0146) builds an
+empty engine, adds only the players in the match with their stored
+ratings, and returns the engine's own win probability. It never loads the
+``EngineSnapshot``.
+
 Every value goes through an explicit table. A value a table does not know
 raises ``EngineMappingError``, whose message names the field. A table
 takes only a ``str`` (or a ``str`` choice) for a text value and an
@@ -45,7 +50,7 @@ engine refuses subclasses, so every value passed is a plain ``str``,
 ``int``, ``date``, ``tuple``, or ``frozenset``.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
@@ -685,4 +690,67 @@ def run_replay(matches: list[open_engine.Match], as_of: date) -> ReplayRun:
         summaries=tuple(summaries),
         snapshot=snapshot,
         **vars(labels),
+    )
+
+
+# Match predictions (#261, ADR 0146).
+
+_PREDICTION = "prediction"
+
+
+def _seeded_player(
+    code: str, rating: float, rating_format: open_engine.RatingFormat, rd: float
+) -> open_engine.Player:
+    """A provisional seed holding only ``rating``, as the engine's seed rules
+    allow: the new player rating deviation, every other field its default."""
+    return open_engine.Player(
+        id=str(code),
+        ratings={rating_format: open_engine.RatingState(rating=float(rating), rd=rd)},
+    )
+
+
+def predict_match_win(
+    rating_format: str,
+    team: Sequence[tuple[str, float]],
+    opponents: Sequence[tuple[str, float]],
+    *,
+    scoring_type: str,
+    game_target: int,
+    win_by: int,
+    best_of: int,
+) -> float:
+    """The engine's probability that ``team`` wins a match against ``opponents``.
+
+    Each side is ``(OPEN Code, stored rating)`` pairs. The engine is a new,
+    empty one holding only these players, each a provisional seed with the
+    stored rating: the engine's prediction reads only the ratings, so this
+    answers as an engine that replayed the ledger would for the same
+    ratings (a test checks it). The ``EngineSnapshot`` is never loaded.
+    Every value goes through the tables above, and one a table does not
+    know raises ``EngineMappingError``. The engine's own errors propagate.
+    """
+    engine_format = _look_up(
+        _RATING_FORMATS, rating_format, "rating format", _PREDICTION
+    )
+    game_format = open_engine.GameFormat(
+        scoring=_look_up(_SCORING_TYPES, scoring_type, "scoring type", _PREDICTION),
+        points_to=_look_up_number(
+            _GAME_TARGETS, game_target, "game target", _PREDICTION
+        ),
+        win_by=_look_up_number(_WIN_BY, win_by, "win by", _PREDICTION),
+    )
+    matches = _look_up_number(_BEST_OF, best_of, "best of", _PREDICTION)
+    cfg = load_config()
+    engine = open_engine.RatingEngine(cfg)
+    rd = float(cfg.new_player_rd)
+    for code, rating in (*team, *opponents):
+        engine.add_player(_seeded_player(code, rating, engine_format, rd))
+    return float(
+        engine.predict_win_probability(
+            tuple(str(code) for code, _ in team),
+            tuple(str(code) for code, _ in opponents),
+            engine_format,
+            game_format,
+            matches,
+        )
     )
