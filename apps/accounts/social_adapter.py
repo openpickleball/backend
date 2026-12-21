@@ -168,14 +168,17 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
     def pre_social_login(
         self, request: "HttpRequest", sociallogin: "SocialLogin"
     ) -> None:
-        """Drop the provider's profile before the login is used or held in
-        the session for a pending signup (decision 4).
+        """Drop the provider's profile and token before the login is used or
+        held in the session for a pending signup (decision 4).
 
         A connect locks the signed-in Account's row first, as Account
         deletion does, and refuses an Account no longer active, so no
         provider account is added to an Account a deletion just cleared.
         """
         sociallogin.account.extra_data = {}
+        # Nor the provider's token: serialize() keeps it, so a pending
+        # signup or a stashed connect would hold it in the session.
+        sociallogin.token = None
         if sociallogin.state.get("process") != AuthProcess.CONNECT:
             return
         user = getattr(request, "user", None)
