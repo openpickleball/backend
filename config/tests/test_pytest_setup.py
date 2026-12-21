@@ -90,6 +90,7 @@ def test_settings_module_overrides_only_the_test_runner_overrides() -> None:
         "PROFILE_PICTURES_ENABLED",
         "RATING_CHANGE_EMAILS_ENABLED",
         "MATCH_PREDICTIONS_ENABLED",
+        "STATUS_PAGE_ALERT_ENABLED",
     }
     assert set(_TEST_OVERRIDES) - may_match <= changed
 

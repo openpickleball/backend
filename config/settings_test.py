@@ -50,6 +50,7 @@ STORAGES = {
 PROFILE_PICTURES_ENABLED = False
 RATING_CHANGE_EMAILS_ENABLED = False
 MATCH_PREDICTIONS_ENABLED = False
+STATUS_PAGE_ALERT_ENABLED = False
 
 # Settings hash passwords with Django's default, PBKDF2, at production
 # strength: about 80 ms per hash, which made hashing most of the run time.

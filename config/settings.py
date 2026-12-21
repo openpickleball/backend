@@ -1631,7 +1631,7 @@ CELERY_BEAT_SCHEDULE = {
         "options": {"expire_seconds": 3600},
     },
     # Stores the time a worker last ran a task, for the staff Operations
-    # page (#66). Like every entry, it is also a Sentry cron monitor
+    # page (#66). Like most entries, it is also a Sentry cron monitor
     # (#65). A run missed for 5 minutes is dropped.
     "worker-heartbeat": {
         "task": "config.heartbeat",
@@ -1660,6 +1660,16 @@ CELERY_BEAT_SCHEDULE = {
     "refresh-network-snapshot": {
         "task": "apps.network.tasks.refresh_network_snapshot",
         "schedule": crontab(minute="10-59/15"),
+        "options": {"expire_seconds": 900},
+    },
+    # Logs an error when the public status page's checks have stopped
+    # (#544, ADR 0112). Does nothing unless STATUS_PAGE_ALERT_ENABLED is
+    # on. Seven minutes past each quarter hour, away from the entries that
+    # start on it. It has no Sentry cron monitor (config/sentry.py). A run
+    # missed for 15 minutes is dropped.
+    "check-status-page-runs": {
+        "task": "config.check_status_page_runs",
+        "schedule": crontab(minute="7-59/15"),
         "options": {"expire_seconds": 900},
     },
 }
@@ -2832,6 +2842,11 @@ SENTRY_RELEASE = _sentry_name("SENTRY_RELEASE", _SENTRY_RELEASE, "") or None
 SENTRY_TRACES_SAMPLE_RATE = _sample_rate("SENTRY_TRACES_SAMPLE_RATE", 0.05)
 # Sends application log records to Sentry as logs. Default off.
 SENTRY_ENABLE_LOGS = _flag("SENTRY_ENABLE_LOGS", False)
+# The alert for a stopped status page check timer (#544, ADR 0112,
+# config/status_page_alert.py). Off unless set, in every environment, so
+# local development, sandboxes, and self-hosted copies never call GitHub.
+# It reaches a maintainer only with SENTRY_DSN set.
+STATUS_PAGE_ALERT_ENABLED = _flag("STATUS_PAGE_ALERT_ENABLED", False)
 
 if SENTRY_DSN:
     from config.sentry import init_sentry
