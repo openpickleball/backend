@@ -46,6 +46,9 @@ def test_frontend_urls_are_built_from_the_origin() -> None:
             "https://app.example.org/account/password/reset/key/{key}"
         ),
         "account_signup": "https://app.example.org/account/signup",
+        "socialaccount_login_error": (
+            "https://app.example.org/account/provider/callback"
+        ),
     }
 
 

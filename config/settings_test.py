@@ -7,7 +7,7 @@ in-memory cache, with Celery tasks run eagerly in the caller and an
 in-memory broker, with plain static file storage, with a fast password hasher, with the
 admin at admin/, with a field encryption key and a VAPID key generated at import, and
 with the breached password check pointed at a local port nothing listens
-on. The overrides live in the settings module, so
+on, and with allauth's dummy social login provider installed. The overrides live in the settings module, so
 every process that loads it, parallel workers included, gets them. A test
 fails if the two sets of overrides drift apart.
 """
@@ -74,3 +74,7 @@ VAPID_SUBJECT = _test_runner._TEST_OVERRIDES["VAPID_SUBJECT"]
 # it at a local port nothing listens on; conftest.py also replaces its
 # transport for every test.
 PASSWORD_BREACH_API_URL = _test_runner._TEST_OVERRIDES["PASSWORD_BREACH_API_URL"]
+
+# Social login (#176, ADR 0151): allauth's dummy provider, for tests only.
+INSTALLED_APPS = _test_runner._TEST_OVERRIDES["INSTALLED_APPS"]
+SOCIALACCOUNT_PROVIDERS = _test_runner._TEST_OVERRIDES["SOCIALACCOUNT_PROVIDERS"]

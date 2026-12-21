@@ -3,6 +3,7 @@ from typing import Any
 
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
+from allauth.socialaccount.models import SocialAccount, SocialApp, SocialToken
 from allauth.usersessions.models import UserSession
 from django import forms
 from django.contrib import admin
@@ -68,6 +69,12 @@ admin.site.unregister(Authenticator)
 # player sees them in the session list; staff have no need to.
 # allauth.usersessions also comes before apps.accounts.
 admin.site.unregister(UserSession)
+# allauth.socialaccount registers admins for provider accounts (the uid, an
+# identifying field, and the provider's profile data), provider apps (a
+# client secret), and provider tokens (secrets), #176, ADR 0151. OPEN
+# writes no SocialApp or SocialToken row, and staff have no need to see a
+# provider account. allauth.socialaccount also comes before apps.accounts.
+admin.site.unregister((SocialAccount, SocialApp, SocialToken))
 # Django's Group admin, replaced below: only a superuser changes groups.
 # django.contrib.auth also comes before apps.accounts.
 admin.site.unregister(Group)

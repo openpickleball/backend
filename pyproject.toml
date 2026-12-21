@@ -8,7 +8,7 @@ dependencies = [
     "certifi>=2026.10.23",
     "cryptography>=50.0.2",
     "django>=5.2,<5.3",
-    "django-allauth[headless,headless-spec,mfa]>=65.22,<66",
+    "django-allauth[headless,headless-spec,mfa,socialaccount]>=65.22,<66",
     "django-anymail[resend]>=15.2",
     "django-celery-beat>=2.9.0",
     "django-cors-headers>=4.9.0",
@@ -147,6 +147,8 @@ module = [
     "apps.accounts.headless_views",
     "apps.accounts.mfa_views",
     "apps.accounts.session_views",
+    "apps.accounts.social_adapter",
+    "apps.accounts.social_views",
     "apps.accounts.token_strategy",
     "config.auth",
 ]
