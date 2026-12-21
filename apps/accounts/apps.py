@@ -9,6 +9,7 @@ class AccountsConfig(AppConfig):
         from allauth.account import signals as account_signals
         from allauth.mfa import signals as mfa_signals
         from allauth.socialaccount.models import SocialAccount
+        from allauth.socialaccount.signals import social_account_added
         from django.contrib.auth.signals import user_logged_out
         from django.core import checks
         from django.db.models.signals import pre_save
@@ -21,6 +22,7 @@ class AccountsConfig(AppConfig):
         from apps.accounts.social_adapter import (
             clear_extra_data,
             install_frontend_callback_urls,
+            record_connect,
         )
 
         checks.register(check_webauthn_origins)
@@ -34,6 +36,9 @@ class AccountsConfig(AppConfig):
             dispatch_uid="apps.accounts.clear_extra_data",
         )
         install_frontend_callback_urls()
+        social_account_added.connect(
+            record_connect, dispatch_uid="apps.accounts.record_connect"
+        )
 
         user_logged_out.connect(
             forget_session_on_logout, dispatch_uid="apps.accounts.forget_session"

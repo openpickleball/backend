@@ -14,9 +14,14 @@ from urllib.parse import urlsplit, urlunsplit
 from allauth.account.models import EmailAddress
 from allauth.account.utils import user_email
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
+from allauth.socialaccount.providers.base.constants import AuthProcess
 from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
 
 from apps.accounts.validators import normalize_email_address
+from apps.audit.models import AuditAction
+from apps.audit.services import record_event
 
 if TYPE_CHECKING:
     from allauth.socialaccount.models import SocialLogin
@@ -82,6 +87,38 @@ def clear_extra_data(sender: object, instance: Any, **kwargs: Any) -> None:
     instance.extra_data = {}
 
 
+def lock_account(pk: int) -> None:
+    """Take the Account row ``FOR UPDATE``, as Account deletion does first,
+    so a connect or disconnect and a deletion never interleave."""
+    list(
+        get_user_model()
+        ._default_manager.select_for_update()
+        .filter(pk=pk)
+        .values_list("pk", flat=True)
+    )
+
+
+def record_social_change(action: AuditAction, account: Any, social: Any) -> None:
+    """One ``social.*`` event: the Account as actor and target, and the
+    provider id only, never the provider's uid or an address."""
+    record_event(
+        action=action,
+        target=account,
+        actor=account,
+        after={"provider": social.provider},
+    )
+
+
+def record_connect(
+    sender: object, request: Any, sociallogin: Any, **kwargs: Any
+) -> None:
+    """``social_account_added`` receiver: record a connect in its own
+    transaction (the callback views run in ``transaction.atomic``)."""
+    record_social_change(
+        AuditAction.SOCIAL_CONNECT, sociallogin.user, sociallogin.account
+    )
+
+
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
     """allauth's social account adapter, with OPEN's rules."""
 
@@ -110,8 +147,22 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         self, request: "HttpRequest", sociallogin: "SocialLogin"
     ) -> None:
         """Drop the provider's profile before the login is used or held in
-        the session for a pending signup (decision 4)."""
+        the session for a pending signup (decision 4).
+
+        A connect locks the signed-in Account's row first, as Account
+        deletion does, and refuses an Account no longer active, so no
+        provider account is added to an Account a deletion just cleared.
+        """
         sociallogin.account.extra_data = {}
+        if sociallogin.state.get("process") != AuthProcess.CONNECT:
+            return
+        user = getattr(request, "user", None)
+        if user is None or not user.is_authenticated:
+            return
+        lock_account(user.pk)
+        manager = get_user_model()._default_manager
+        if not manager.filter(pk=user.pk, is_active=True).exists():
+            raise PermissionDenied
 
     def save_user(
         self,

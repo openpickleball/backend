@@ -8,9 +8,14 @@ provider paths, and the provider token endpoint on both clients, answer
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from allauth.account.adapter import get_adapter
+from allauth.account.internal.flows.reauthentication import (
+    is_reauthentication_required,
+)
 from allauth.account.models import EmailAddress
+from allauth.core.internal.httpkit import add_query_params
 from allauth.decorators import rate_limit
 from allauth.headless.base.response import ConflictResponse
+from allauth.headless.socialaccount.forms import RedirectToProviderForm
 from allauth.headless.socialaccount.inputs import SignupInput as BaseSignupInput
 from allauth.headless.socialaccount.views import (
     ManageProvidersView as BaseManageProvidersView,
@@ -22,8 +27,9 @@ from allauth.headless.socialaccount.views import (
     RedirectToProviderView as BaseRedirectToProviderView,
 )
 from allauth.socialaccount.internal import flows
+from allauth.socialaccount.providers.base.constants import AuthProcess
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, HttpResponseRedirect
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
@@ -36,6 +42,7 @@ from apps.accounts.headless_views import (
     _signup_not_allowed,
     is_any_accounts_login,
 )
+from apps.accounts.social_adapter import lock_account, record_social_change
 from apps.audit.models import AuditAction
 from apps.audit.services import record_event
 from apps.players.signup import (
@@ -166,8 +173,57 @@ def _is_refusal(response: "HttpResponseBase") -> bool:
 
 
 class RedirectToProviderView(BaseRedirectToProviderView):
-    pass
+    """allauth's redirect to the provider, with connect's reauthentication
+    checked first.
+
+    allauth checks it only at the callback, after the provider round trip.
+    Here a signed-in connect without a recent reauthentication goes back to
+    the web app's callback URL with allauth's own error
+    (``reauthentication_required``, ``error_process=connect``) and never
+    reaches the provider. An Account with no usable password and no MFA
+    can never reauthenticate, so it never connects (decision 1).
+    """
+
+    def post(self, request: "HttpRequest", *args: Any, **kwargs: Any) -> "HttpResponse":
+        form = RedirectToProviderForm(request.POST)
+        if (
+            form.is_valid()
+            and form.cleaned_data["process"] == AuthProcess.CONNECT
+            and request.user.is_authenticated
+            and is_reauthentication_required(request, app="allauth.socialaccount")
+        ):
+            url = add_query_params(
+                form.cleaned_data["callback_url"],
+                {"error": "reauthentication_required", "error_process": "connect"},
+            )
+            return HttpResponseRedirect(url)
+        response: HttpResponse = super().post(request, *args, **kwargs)
+        return response
 
 
+@method_decorator(transaction.atomic, name="dispatch")
 class ManageProvidersView(BaseManageProvidersView):
-    pass
+    """allauth's provider account list and disconnect, audited.
+
+    The disconnect locks the Account row first (as Account deletion does),
+    then records one ``social.disconnect`` event (the provider id only) in
+    a savepoint before allauth's delete, so allauth's reauthentication
+    refusal rolls the event back.
+    """
+
+    def dispatch(
+        self, request: "HttpRequest", *args: Any, **kwargs: Any
+    ) -> "HttpResponseBase":
+        if request.method == "DELETE" and request.user.is_authenticated:
+            lock_account(request.user.pk)
+        response: HttpResponseBase = super().dispatch(request, *args, **kwargs)
+        return response
+
+    def delete(
+        self, request: "HttpRequest", *args: Any, **kwargs: Any
+    ) -> "HttpResponse":
+        social = self.input.cleaned_data["account"]
+        with transaction.atomic():
+            record_social_change(AuditAction.SOCIAL_DISCONNECT, request.user, social)
+            response: HttpResponse = super().delete(request, *args, **kwargs)
+        return response
