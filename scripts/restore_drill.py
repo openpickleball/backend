@@ -15,8 +15,9 @@ custom-format dump), piping it straight into
 `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction`,
 then runs `manage.py check_restore` against the target. It refuses a target
 that already has a table in schema public, so it never restores over a
-live database. `check` runs only the checks, for a cluster restored by
-point-in-time recovery.
+live database. `check` restores nothing and runs only the checks, for a
+cluster restored by point-in-time recovery. Both commands first inspect
+the target, under the production guards below.
 
 The target's URL comes from RESTORE_DATABASE_URL, never the command line,
 and reaches pg_restore through PG* variables. The drill refuses to run
@@ -64,7 +65,9 @@ TLS_MODES = frozenset({"require", "verify-ca", "verify-full"})
 ALLOWED_OPTIONS = {"sslmode": "PGSSLMODE", "sslrootcert": "PGSSLROOTCERT"}
 KEPT_VARIABLES = ("PATH", "HOME", "LANG", "LC_ALL", "TZ")
 PRODUCTION_SPEC = BASE_DIR / ".do" / "production.yaml"
-CLUSTER_NAME = re.compile(r"^\s*cluster_name:\s*(\S+)", re.MULTILINE)
+CLUSTER_NAME = re.compile(
+    r"^[ \t]*(?:-[ \t]+)?cluster_name:[ \t]*([^\s#]+)", re.MULTILINE
+)
 PRODUCTION_WORDS = frozenset({"production", "prod"})
 # DigitalOcean's connection pool port; the database itself listens on 25060.
 POOL_PORT = 25061
@@ -189,13 +192,26 @@ class Inspection:
 def production_cluster_names(path: Path) -> list[str]:
     """The cluster_name values in the production spec, or none without it.
 
-    Read with a regex: pyyaml is a dev dependency only.
+    Read with a regex: pyyaml is a dev dependency only. A spec that exists
+    but cannot be read or decoded, or names no cluster, fails closed.
     """
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return []
-    return [name.strip("'\"") for name in CLUSTER_NAME.findall(text)]
+    except (OSError, UnicodeDecodeError) as error:
+        raise DrillError(
+            f".do/production.yaml could not be read ({type(error).__name__}): "
+            "the drill needs production's cluster names from it"
+        ) from None
+    names = [name.strip("'\"") for name in CLUSTER_NAME.findall(text)]
+    names = [name for name in names if name]
+    if not names:
+        raise DrillError(
+            ".do/production.yaml names no cluster_name: the drill needs "
+            "production's cluster names from it"
+        )
+    return names
 
 
 def refuse_production_target(target: Target, cluster_names: list[str]) -> None:
