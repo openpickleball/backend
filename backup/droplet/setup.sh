@@ -108,4 +108,4 @@ docker builder prune -f || true
 systemctl daemon-reload
 systemctl enable --now open-backup.timer
 
-echo "setup.sh: done. Put backup.env and ca.pem in /etc/open-backup (mode 600), then run: systemctl start open-backup.service"
+echo "setup.sh: done. Put backup.env and ca.pem in /etc/open-backup (mode 600), then run: open-backup-run --check, then: systemctl start open-backup.service"

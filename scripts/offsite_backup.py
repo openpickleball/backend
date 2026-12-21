@@ -28,8 +28,11 @@ With `--check` (`open-backup-run --check` on the Droplet), it reads and
 checks the same settings, then connects as the backup user the same way
 pg_dump would (PG* variables, verify-full against the CA) and runs
 `psql -c "SHOW default_transaction_read_only"`, which must answer `on`.
-It logs `check ok` lines that name the steps only, and exits 0 when both
-pass, 1 otherwise. It dumps nothing, uploads nothing, and requests no
+Its own lines (`check ok`, `check failed`) name steps and settings only,
+never a value. psql's own error, which reaches the log, can name the
+database's host, its IP address, the port, and the user: it is the
+diagnosis, so it is kept, but summarize it rather than paste it into an
+issue. It exits 0 when both pass, 1 otherwise. It dumps nothing, uploads nothing, and requests no
 heartbeat: a check is not a backup, and a failed check during setup must
 not alert anyone. Any other argument exits 2.
 

@@ -27,11 +27,14 @@ When that database is lost, which is the off-platform copy's main case, its audi
 
 `scripts/restore_drill.py` refuses, for both `restore` and `check`, a target that looks like production. Its message never holds the URL or the password. Before it connects, it refuses:
 
-- a host whose first label (less a leading `private-`) is, or starts with, a `cluster_name` in `.do/production.yaml` followed by `-`;
+- a URL that names more than one host (a comma in the host): libpq would try each;
+- a host whose first label (less a leading `private-`) is, or starts with, a `cluster_name` in `.do/production.yaml` followed by `-`. When that file exists but cannot be read or names no `cluster_name`, the drill stops and names the file;
 - a host with a label part `production` or `prod` (the host split on `.`, `-`, and `_`);
 - port 25061, DigitalOcean's connection pool. Connect to the database directly, on port 25060, or locally.
 
-Then, in the read-only connection that counts the target's tables, it refuses a target with any other session from `open_app` or `open_backup`, the app's and the backup job's users: "the target has sessions from the app or the backup job: it looks like production". A throwaway cluster has no such session once its trusted sources hold only your address. So name a throwaway `open-restore-<yyyymmdd>`, never with `prod` in it, and connect on port 25060. Once the app connects to a restored cluster, the drill refuses it, so run the drill's check before section 4.
+Then, in the read-only connection that counts the target's tables, it refuses a target with any other session from `open_app` or `open_backup`, the app's and the backup job's users: "the target has sessions from the app or the backup job: it looks like production". A throwaway cluster has no such session once its trusted sources hold only your address. So name a throwaway `open-restore-<yyyymmdd>`, never with `prod` in it, and connect on port 25060. A real recovery's replacement cluster also takes a new name without `prod`; section 4 then updates the spec's `cluster_name` to it.
+
+If the drill refuses a fork for sessions from `open_app`, the pool the fork kept may hold server connections. Delete the fork's pool, `doctl databases pool delete <new-cluster-id> open-pool`, and run the drill again. Never do this on production's cluster. Once the app connects to a restored cluster, the drill refuses it, so run the drill's check before section 4.
 
 ## 1. Point-in-time recovery or the latest managed backup
 
@@ -90,7 +93,7 @@ The script refuses a database that already has a table in schema `public`, and a
 - **audit triggers**: `audit_auditevent_no_update_delete` and `audit_auditevent_no_truncate` exist on `audit_auditevent`, are enabled, and call `audit_auditevent_append_only` (ADR 0007).
 - **nonempty TABLE**: each table named with `--nonempty` has a row.
 
-It prints each table's row count, never a row. Compare the counts with the same command run against production as `open`, to see that nothing is missing.
+It prints each table's row count, never a row. Compare the counts with production's, to see that nothing is missing: run `uv run python manage.py check_restore` itself with `DATABASE_URL` set to production's direct connection string as `open` (port 25060, not the pool). The drill script refuses production, so it cannot do this step.
 
 `check_restore` does not decrypt anything, so it cannot tell whether the encrypted fields can be read. To check that, run `reencrypt_fields` against the restored database with the keys of the backup's time (ADR 0046). It decrypts every encrypted value and writes it back with the newest key, which is fine on a throwaway database, and it stops, naming the model and row id, at a value no key decrypts:
 
@@ -128,5 +131,10 @@ Recovery times measured:
 | Date | Drill | Backup | Cluster size | Fork | Check |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-07 | Point-in-time recovery, one hour back | 2026-12-07 02:40 UTC | `db-s-1vcpu-1gb`, about 50 MB | 465 s | 5.1 s |
+
+Off-platform drills, with the times `restore_drill.py restore` prints:
+
+| Date | Backup | Cluster size | Decrypt and restore | Check | Total |
+| --- | --- | --- | --- | --- | --- |
 
 Run the check from a checkout of the commit production runs (its release tag), not main: main may hold migrations production has not applied yet, and the migrations check would fail.

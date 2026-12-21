@@ -39,6 +39,8 @@ ADR 0009 allows 30 days, and the rule is set one day short. Leave versioning off
 
 Check: `s3cmd getlifecycle s3://<backup-bucket>` shows one rule of 29 days, the bucket's settings show versioning off, and the key's page names this bucket only.
 
+Check again a month after the first run (step 10): the oldest copy in the bucket is 29 or 30 days old. It is the only check of how soon Spaces deletes an expired object, and ADR 0009 allows 30 days. Record the result on #67.
+
 ## 3. The age key pair
 
 On a trusted machine you control, not a Droplet:
@@ -55,7 +57,7 @@ Check: both offline copies exist, and `age-keygen -y` on each prints the same pu
 
 In the backup account, create a Droplet: Basic, `s-1vcpu-512mb-10gb`, image `debian-13-x64`, with an SSH key and no password. Put a DigitalOcean cloud firewall in front of it with no inbound rule at all. Outbound stays open: the job reaches Postgres, Spaces, Sentry, and Debian's archive.
 
-For a task that needs a shell, add one inbound SSH rule from your own current address only. Add it now for steps 5 to 11, and remove it in step 12. The Droplet Console needs that rule too.
+For a task that needs a shell, add one inbound SSH rule from your own current address only. Add it now for steps 5 to 11, and remove it in step 12. The Droplet Console needs that rule too. The Recovery Console works without it, but needs a root password login, and the Droplet has none: using it means resetting the root password from the control panel first. Keep it for recovery.
 
 Check: the firewall lists the Droplet, and its only inbound rule is SSH from your address.
 
@@ -107,9 +109,9 @@ Check: `ls -l /etc/open-backup` shows both files owned by root with mode `-rw---
 open-backup-run --check
 ```
 
-It reads the same settings as a backup run and refuses a missing or bad one by name. Then it connects as `open_backup` the way `pg_dump` will, with `sslmode=verify-full` against `ca.pem`, and asks whether the session is read-only. It dumps nothing, uploads nothing, and sends no check-in, so it never marks the monitor ok and never alerts. Do not run it while a backup runs: both use the container name `open-backup`, so docker refuses the second.
+It reads the same settings as a backup run and refuses a missing or bad one by name. Then it connects as `open_backup` the way `pg_dump` will, with `sslmode=verify-full` against `ca.pem`, and asks whether the session is read-only. It dumps nothing, uploads nothing, and sends no check-in, so it never marks the monitor ok and never alerts. Do not run it while a backup runs: both use the container name `open-backup`, so docker refuses the second. Do not run it near 03:17 UTC either: the timer's run first removes any container named `open-backup`, which ends a check in progress.
 
-Check: it prints `check ok: settings` and `check ok: the backup user's session is read-only`, and `echo $?` prints `0`. On a failure it names the step or the setting, never a value: fix that and run it again.
+Check: it prints `check ok: settings` and `check ok: the backup user's session is read-only`, and `echo $?` prints `0`. On a failure, the script's own `check failed` line names the step or the setting, never a value. psql's own error, printed above it, can name the database's host, its IP address, the port, and the user: use it to find the cause, but never paste it into an issue; summarize it instead. Fix the cause and run the check again.
 
 ## 10. The first run, by hand
 
@@ -117,7 +119,7 @@ Check: it prints `check ok: settings` and `check ok: the backup user's session i
 systemctl start open-backup.service && journalctl -u open-backup.service -n 20 --no-pager
 ```
 
-This also shows what DigitalOcean's documentation leaves open: that the Droplet's traffic leaves from its public address, that the trusted source accepts it, and that the upload works.
+This also shows what DigitalOcean's documentation leaves open: that the Droplet's traffic leaves from its public address, that the trusted source accepts it, and that the upload works. It is the first test of Spaces with the job's path-style requests and its single PUT (up to 5 GiB).
 
 Check: the journal shows `uploaded open/...`, `s3cmd ls -r s3://<backup-bucket>/open/` shows one `.dump.age` object, and the Sentry monitor shows an ok check-in.
 
@@ -131,7 +133,7 @@ Check: the drill exits 0 and prints the restore, check, and total times, and the
 
 ## 12. Record it and close SSH
 
-Record on #67, as a comment: the date, that this was the first off-platform drill, the backup's date, the cluster size, the times the drill printed, and whether every check passed. Add a row to the table in [Restore](restore.md), section 5. Record no data, no counts that could identify a player, and no connection string. Then remove the inbound SSH rule from the Droplet's cloud firewall.
+Record on #67, as a comment: the date, that this was the first off-platform drill, the backup's date, the cluster size, the times the drill printed, and whether every check passed. Add a row to the off-platform drills table in [Restore](restore.md), section 5, with the decrypt and restore, check, and total times. Record no data, no counts that could identify a player, and no connection string. Then remove the inbound SSH rule from the Droplet's cloud firewall.
 
 Check: the comment is on #67, and the cloud firewall has no inbound rule.
 
@@ -140,11 +142,23 @@ Check: the comment is on #67, and the cloud firewall has no inbound rule.
 To stop the copy, or to roll it back:
 
 1. On the Droplet: `systemctl disable --now open-backup.timer`.
-2. In production's team: remove the Droplet's `ip_addr` rule from Postgres's trusted sources (`doctl databases firewalls remove <pg-cluster-id> --uuid <rule-uuid>`), and delete the user `open_backup`.
-3. In the backup account: destroy the Droplet. Its address is released for good.
-4. Pause or delete the Sentry cron monitor, or it alerts on the next missed run.
+2. In production's team: remove the Droplet's `ip_addr` rule from Postgres's trusted sources (`doctl databases firewalls remove <pg-cluster-id> --uuid <rule-uuid>`).
+3. Remove the backup user's grants, or the user cannot be deleted while it holds them. As `open`, from a machine in the trusted sources:
 
-The bucket keeps the copies already written until the lifecycle rule deletes them, 29 days after each was written. Keep the bucket and the age identity until then, so those copies can still be restored. To delete them sooner, delete the objects by hand.
+   ```sql
+   REVOKE ALL ON ALL TABLES IN SCHEMA public FROM open_backup;
+   REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM open_backup;
+   ALTER DEFAULT PRIVILEGES FOR ROLE open IN SCHEMA public REVOKE ALL ON TABLES FROM open_backup;
+   ALTER DEFAULT PRIVILEGES FOR ROLE open IN SCHEMA public REVOKE ALL ON SEQUENCES FROM open_backup;
+   REVOKE USAGE ON SCHEMA public FROM open_backup;
+   REVOKE CONNECT ON DATABASE open FROM open_backup;
+   ```
+
+   Then delete the user: `doctl databases user delete <pg-cluster-id> open_backup`. Whether doctl's delete needs more than these revokes is unchecked: if it fails, note why on #67.
+4. In the backup account: destroy the Droplet. Its address is released for good.
+5. Pause or delete the Sentry cron monitor, or it alerts on the next missed run.
+
+The bucket keeps the copies already written until the lifecycle rule deletes them, 29 days after each was written. Keep the bucket and the age identity until then, so those copies can still be restored. To delete them sooner, delete the objects by hand. Then delete the bucket once it is empty, or at once if no copy needs keeping: the Spaces subscription ($5.00 a month) bills while any bucket exists.
 
 ## When production's cluster changes
 
