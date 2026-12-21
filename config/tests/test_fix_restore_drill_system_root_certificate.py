@@ -40,7 +40,7 @@ def test_system_passes_the_file_check(
             ["check"],
             environ={"RESTORE_DATABASE_URL": URL},
             popen=popen,
-            count_tables=lambda target: 0,
+            inspect=lambda target: drill.Inspection(tables=0, app_sessions=0),
         )
 
     assert code == 0, out.getvalue()
