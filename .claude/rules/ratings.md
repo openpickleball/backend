@@ -106,3 +106,12 @@ ADR 0144 (#485) records these decisions. A mistake here discloses players' match
 - Random values come from `secrets` only. Never store, print, or log the date offset, or which player has which code.
 - The policy says "No copy has been made yet". That line must change, in a published version, before the first copy is made.
 - Never run it against production data except by `docs/runbooks/engine-dataset.md`, and never commit, upload, or paste a file it made.
+
+### Match predictions
+
+ADR 0146 (#261) records these decisions. A prediction can be turned back into a rating, so a mistake here leaks a hidden rating.
+
+- `predict_match()` in `apps/ratings/predictions.py` is the one service. Keep its order: a request wrong in itself (team sizes, a repeated code, the caller's own Player not on `team`) is a 422 with fixed text that never repeats a code, reading only the caller's own Player code; then all the players in one query, and one 404 (`PredictionNotFound`, the unknown-code body) for an unknown player or one `PlayerPrivacy.shown_to_signed_in` refuses; only then the ratings, in one query. No rating is read and no engine is built before the 404, so a hidden player and an unknown code do the same work (a test counts the queries). If a later decision hides a rating, this service must hide it too.
+- A player with no rating in the format gives `win_percent` null, before the provenance check. Any rating whose `engine_version`, `config_version`, or `parameter_fingerprint` differs from the loaded engine's is the 503 `prediction_unavailable`.
+- The engine does the math (hard rule 2): `engine_adapter.predict_match_win()` builds an empty engine with only these players, each a provisional seed of the stored rating (`rd` the config's `new_player_rd`), and never loads the `EngineSnapshot`. A test checks that a full engine gives the same answer for the same ratings. The backend only rounds the probability to a whole percent and clamps it to 1 to 99 (ADR 0146), which is presentation.
+- No age is read: players aged 13 to 17 are answered for like adults. Nothing is stored or logged about who asked or about whom.
