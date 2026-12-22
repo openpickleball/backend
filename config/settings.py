@@ -1074,7 +1074,8 @@ INSTALLED_APPS = [
     # organizers, events, and partners (#580, ADR 0143).
     "apps.network",
     # A player's insights about their own matches, such as the activity
-    # calendar (#726), and the published prediction results (#724). No models.
+    # calendar (#726), the published prediction results (#724), and the
+    # stored releases of the community charts (#722, ADR 0153).
     "apps.insights",
     # Development only: the seed_dev_data command. No models.
     "apps.devdata",
@@ -1476,6 +1477,8 @@ CELERY_TASK_ROUTES = {
     # before any pattern.
     "apps.ratings.tasks.send_rating_notices": {"queue": "email"},
     "apps.ratings.tasks.*": {"queue": "ratings"},
+    # The community charts (#722), after the replays they follow.
+    "apps.insights.tasks.*": {"queue": "ratings"},
     "apps.emails.tasks.*": {"queue": "email"},
     "apps.webhooks.tasks.*": {"queue": "webhooks"},
     # Web push goes to outside URLs that can be slow (ADR 0075).
@@ -1741,6 +1744,17 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.network.tasks.refresh_network_snapshot",
         "schedule": crontab(minute="10-59/15"),
         "options": {"expire_seconds": 900},
+    },
+    # Releases the weekly community charts (#722, ADR 0153). The charts are
+    # weekly, but the entry is daily: the first run of a week, from Monday
+    # in UTC, releases them, and later runs that week do nothing. So a run
+    # that failed or was missed is repeated the next day, not a week later.
+    # After the scheduled replay at 03:45. A run missed for an hour is
+    # dropped.
+    "release-community-charts": {
+        "task": "apps.insights.tasks.release_weekly_charts",
+        "schedule": crontab(hour=5, minute=5),
+        "options": {"expire_seconds": 3600},
     },
     # Logs an error when the public status page's checks have stopped
     # (#544, ADR 0112). Does nothing unless STATUS_CHECKS_ALERT_ENABLED is

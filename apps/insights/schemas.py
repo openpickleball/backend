@@ -1,7 +1,7 @@
 """Schemas of the insights operations (``apps.insights.api``)."""
 
 from datetime import date
-from typing import Literal
+from typing import Final, Literal, get_args
 
 from ninja import Schema
 from pydantic import Field
@@ -303,4 +303,76 @@ class PredictionResultsOut(Schema):
     )
     groups: list[PredictionGroupOut] = Field(
         description="The published table, lowest predicted chance first."
+    )
+
+
+class RoundedCountOut(Schema):
+    """A rounded number of matches. Exactly one of the two is set."""
+
+    at_least: int | None = Field(
+        description="The count rounded down to the nearest 10: show 30 as "
+        '"30 or more". Null when fewer_than is set.'
+    )
+    fewer_than: int | None = Field(
+        description='The count is under this, zero included: show 10 as "fewer '
+        'than 10". Null when at_least is set.'
+    )
+
+
+class CommunityGroupOut(Schema):
+    """One group of a chart, and how many matches it has."""
+
+    name: str = Field(
+        description="A month as YYYY-MM, a weekday in English from monday to "
+        "sunday, or singles or doubles."
+    )
+    count: RoundedCountOut
+
+
+class CommunityProgressOut(Schema):
+    """How close a sparse chart is to its minimum."""
+
+    so_far: RoundedCountOut
+    minimum: int = Field(description="How many matches the chart needs to show.")
+
+
+ServedChart = Literal["matches_by_month", "matches_by_weekday", "matches_by_format"]
+# The charts the operation gives, in the order it gives them.
+SERVED_CHARTS: Final[tuple[ServedChart, ...]] = get_args(ServedChart)
+
+
+class CommunityChartOut(Schema):
+    """One community chart, as of its last release."""
+
+    chart: ServedChart
+    status: Literal["published", "sparse"] = Field(
+        description="published: show the groups. sparse: OPEN has too few "
+        "matches for this chart yet, so show the progress."
+    )
+    released_on: date = Field(
+        description="The UTC date the chart was made. The numbers do not change "
+        "until the next release."
+    )
+    methods_version: str = Field(
+        description="The version of the rounding and hiding rules that made it."
+    )
+    demonstration: bool = Field(
+        description="Whether the chart shows demonstration ratings or "
+        "predictions. False for a chart of plain match counts."
+    )
+    progress: CommunityProgressOut | None = Field(
+        description="Set only on a sparse chart, and null there once the "
+        "minimum is met."
+    )
+    groups: list[CommunityGroupOut] = Field(
+        description="Every group of the chart, in the order to show them. Empty "
+        "when the chart is sparse."
+    )
+
+
+class CommunityInsightsOut(Schema):
+    """The community charts, the same for everyone."""
+
+    charts: list[CommunityChartOut] = Field(
+        description="The released charts. One that has no release now is left out."
     )

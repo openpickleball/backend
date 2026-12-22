@@ -23,7 +23,9 @@ frequent partner is a number of matches, never named.
 ``router`` holds what is the same for everyone. The prediction results
 (``get_prediction_results``) are a fixed table copied from the published
 evaluation (``apps.insights.published_predictions``), so the answer reads
-no match and no player.
+no match and no player. The community charts (``get_community_insights``,
+#722, ADR 0153) are the last weekly release of rounded match counts over all
+of OPEN, read from the stored release and never from the matches.
 """
 
 from django.http import HttpRequest
@@ -33,6 +35,7 @@ from ninja.decorators import decorate_view
 from ninja.errors import ValidationError as NinjaValidationError
 
 from apps.insights import published_predictions
+from apps.insights.community import community_insights
 from apps.insights.personal import (
     ActivityRangeRefused,
     activity_range,
@@ -44,6 +47,7 @@ from apps.insights.schemas import (
     ActivityDayOut,
     ActivityOut,
     ActivityQuery,
+    CommunityInsightsOut,
     InsightsSummaryOut,
     PredictionGroupOut,
     PredictionResultsOut,
@@ -197,3 +201,34 @@ def get_prediction_results(request: HttpRequest) -> PredictionResultsOut:
             PredictionGroupOut.from_orm(group) for group in published_predictions.GROUPS
         ],
     )
+
+
+@router.get(
+    "/community",
+    response=CommunityInsightsOut,
+    operation_id="get_community_insights",
+)
+@decorate_view(never_cache)
+def get_community_insights(request: HttpRequest) -> CommunityInsightsOut:
+    """Charts about OPEN as a whole: matches by month, weekday, and format.
+
+    The same for everyone signed in. The charts count every match that
+    counts toward ratings, singles and doubles together, and name nobody.
+    matches_by_month covers 12 calendar months. The last one was not over
+    on released_on, so mark it as so far. The other two charts cover every
+    match so far. Each match goes by the date played as recorded with it.
+
+    Every count is rounded, and comes in one of two forms: at_least 30 means
+    "30 or more", and fewer_than 10 means "fewer than 10", which can be
+    none. Do not show it as zero, and do not add the counts up: the total
+    would be wrong.
+
+    The charts are made at most once a week and never live, so a new match
+    shows up with the next release. A chart is sparse until OPEN has enough
+    matches for it. A chart that is missing from the list has no release
+    now, because none was made yet or because it was withdrawn: say that it
+    is not available, not that there are too few matches. The list can be
+    empty. Not stored by clients: the answer is sent with Cache-Control:
+    no-store.
+    """
+    return community_insights()

@@ -1,0 +1,247 @@
+"""Releases of the community charts (#722, ADR 0153).
+
+``release_weekly_charts()`` (the beat task) counts the matches, passes the
+counts through ``apps.insights.disclosure``, and replaces the one weekly
+``CommunityRelease`` row. The exact counts never leave it: they are not
+stored, returned, or logged (CS22).
+
+A period (a week from Monday, or a calendar month, in UTC) that has a
+release never gets another (CS21). A run that fails leaves the last release
+in place and may be repeated. ``withdraw_chart()`` takes a wrong or unsafe
+chart out of the answer until its next release.
+
+``community_insights()`` is the answer of ``GET /api/v1/insights/community``.
+It reads the stored rows and never a match, and it is cached until a release
+or a withdrawal commits.
+"""
+
+import hashlib
+import logging
+from collections import Counter
+from collections.abc import Callable, Sequence
+from dataclasses import asdict
+from datetime import UTC, date, timedelta
+from typing import Any, Final
+
+from django.db import connection, transaction
+from django.db.models import Count
+from django.utils import timezone
+
+from apps.insights.disclosure import (
+    METHODS_VERSION,
+    CommunityChart,
+    Disclosure,
+    matches_by_format,
+    matches_by_month,
+    matches_by_weekday,
+)
+from apps.insights.models import CommunityRelease, ReleaseCadence
+from apps.insights.schemas import (
+    SERVED_CHARTS,
+    CommunityChartOut,
+    CommunityInsightsOut,
+)
+from apps.matches.models import Match
+from apps.ratings.cache import cached_schema, invalidate_on_commit
+
+logger = logging.getLogger(__name__)
+
+# How many calendar months the months chart shows, the current one included.
+MONTHS_SHOWN: Final = 12
+
+# The cache scope of everything read from a release.
+COMMUNITY_SCOPE: Final = "insights:community"
+
+# A fixed Postgres advisory lock key (signed 64 bits) that serializes
+# releases and withdrawals of every cadence. Taken from a digest, like the
+# percentile refresh's, so it shares no value with another lock.
+_LOCK_KEY: Final = int.from_bytes(
+    hashlib.sha256(b"open:insights:community-release").digest()[:8],
+    "big",
+    signed=True,
+)
+
+type Build = Callable[[date], Sequence[Disclosure]]
+
+
+def period_start(cadence: ReleaseCadence, day: date) -> date:
+    """The first day of ``day``'s week, a Monday, or of its month."""
+    if cadence == ReleaseCadence.WEEKLY:
+        return day - timedelta(days=day.weekday())
+    return day.replace(day=1)
+
+
+def _first_month(today: date) -> date:
+    """The first month of the months chart. Fixed by the date alone, never by
+    the matches (``matches_by_month``)."""
+    months = today.year * 12 + today.month - MONTHS_SHOWN
+    return date(months // 12, months % 12 + 1, 1)
+
+
+def match_charts(today: date) -> list[Disclosure]:
+    """Counted matches (CS4) by month, weekday, and format.
+
+    One query, so the charts cannot disagree about a match. Singles and
+    doubles count together (CS6). The months are the 12 that end with
+    ``today``'s, which is not over. A match can be dated tomorrow in UTC, so
+    one in the next month is left out of that chart, like one from before
+    the first month. The other two charts cover every counted match ever.
+    """
+    first, last = _first_month(today), today.replace(day=1)
+    months: Counter[date] = Counter()
+    weekdays: Counter[int] = Counter()
+    formats: Counter[str] = Counter()
+    rows = (
+        Match.objects.counted()
+        .order_by()
+        .values_list("played_on", "format")
+        .annotate(matches=Count("pk"))
+    )
+    for played_on, match_format, matches in rows:
+        month = played_on.replace(day=1)
+        if first <= month <= last:
+            months[month] += matches
+        weekdays[played_on.weekday()] += matches
+        formats[match_format] += matches
+    return [
+        matches_by_month(months, first=first, last=last),
+        matches_by_weekday(weekdays),
+        matches_by_format(formats),
+    ]
+
+
+def _lock() -> None:
+    """Hold the release lock until the transaction ends."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [_LOCK_KEY])
+
+
+def _large_enough(disclosures: Sequence[Disclosure]) -> dict[str, list[str]]:
+    """The groups that were large enough, by chart and format (CS12)."""
+    return {
+        _chart_key(found.chart.chart, found.chart.rating_format): list(
+            found.large_enough
+        )
+        for found in disclosures
+        if found.large_enough
+    }
+
+
+def _chart_key(chart: CommunityChart, rating_format: str | None) -> str:
+    return str(chart) if rating_format is None else f"{chart}:{rating_format}"
+
+
+def release_charts(
+    cadence: ReleaseCadence, build: Build, today: date | None = None
+) -> None:
+    """Replace ``cadence``'s release with ``build(today)``, once a period.
+
+    Does nothing when the period has a release (CS21). The lock comes before
+    the row is read and the day is taken, so of two runs at once, the second
+    sees the first one's release. An error rolls back and leaves the last
+    release. Returns nothing and logs fixed text (CS22). ``today`` is the UTC
+    date unless one is given.
+    """
+    with transaction.atomic():
+        _lock()
+        if today is None:
+            today = timezone.now().astimezone(UTC).date()
+        released_on = (
+            CommunityRelease.objects.filter(cadence=cadence)
+            .values_list("released_on", flat=True)
+            .first()
+        )
+        if released_on is not None and (
+            period_start(cadence, released_on) >= period_start(cadence, today)
+        ):
+            logger.info("Community charts already released for this period.")
+            return
+        disclosures = build(today)
+        CommunityRelease.objects.update_or_create(
+            cadence=cadence,
+            defaults={
+                "released_on": today,
+                "methods_version": METHODS_VERSION,
+                # The chart alone: the rest of a Disclosure names hidden
+                # groups.
+                "charts": [asdict(found.chart) for found in disclosures],
+                "large_enough": _large_enough(disclosures),
+            },
+        )
+        invalidate_on_commit(COMMUNITY_SCOPE)
+    logger.info("Community charts released.")
+
+
+def release_weekly_charts() -> None:
+    """This week's release of the match charts, unless it has one."""
+    release_charts(ReleaseCadence.WEEKLY, match_charts)
+
+
+def withdraw_chart(chart: CommunityChart) -> bool:
+    """Delete ``chart``, every format of it, from every release that has it.
+
+    For a chart found to be wrong or unsafe (CS21). Its values are deleted,
+    not marked, and so are its large enough groups, which then start again
+    (CS12). A release keeps its date, so the chart comes back with the first
+    run of a period that has no release: the next period when the release is
+    from this one, or the next run when it is older. False when no release
+    has the chart.
+    """
+    withdrawn = False
+    with transaction.atomic():
+        _lock()
+        for release in CommunityRelease.objects.all():
+            kept: list[dict[str, Any]] = [
+                stored for stored in release.charts if stored["chart"] != chart
+            ]
+            if len(kept) == len(release.charts):
+                continue
+            release.charts = kept
+            release.large_enough = {
+                key: names
+                for key, names in release.large_enough.items()
+                if key.split(":")[0] != chart
+            }
+            release.save(update_fields=["charts", "large_enough"])
+            invalidate_on_commit(COMMUNITY_SCOPE)
+            withdrawn = True
+    if withdrawn:
+        logger.info("Community chart withdrawn.")
+    return withdrawn
+
+
+def _stored_charts() -> CommunityInsightsOut:
+    """The stored charts, in the order of ``SERVED_CHARTS``.
+
+    Never loads ``large_enough`` (CS22). A chart this version does not serve
+    is left out: after a rollback, a newer version may have stored one.
+    """
+    charts = [
+        CommunityChartOut(
+            chart=stored["chart"],
+            status=stored["status"],
+            released_on=release["released_on"],
+            methods_version=release["methods_version"],
+            demonstration=stored["demonstration"],
+            progress=stored.get("progress"),
+            groups=stored.get("groups", []),
+        )
+        for release in CommunityRelease.objects.values(
+            "released_on", "methods_version", "charts"
+        )
+        for stored in release["charts"]
+        if stored["chart"] in SERVED_CHARTS
+    ]
+    charts.sort(key=lambda found: SERVED_CHARTS.index(found.chart))
+    return CommunityInsightsOut(charts=charts)
+
+
+def community_insights() -> CommunityInsightsOut:
+    """Every released community chart, the same for every Account."""
+    return cached_schema(
+        namespace="community-insights",
+        scopes=(COMMUNITY_SCOPE,),
+        variant="account",
+        schema=CommunityInsightsOut,
+        build=_stored_charts,
+    )
