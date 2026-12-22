@@ -87,6 +87,7 @@ def play(
     on: date = DAY,
     status: MatchStatus = MatchStatus.CONFIRMED,
     rating_format: RatingFormat | None = None,
+    **values: Any,
 ) -> Match:
     """A match of ``me`` on ``team`` with ``games`` as (team A, team B).
 
@@ -102,6 +103,7 @@ def play(
         format=match_format,
         rating_format=rating_format or match_format.value,
         played_on=on,
+        **values,
     )
     other = Team.B if team == Team.A else Team.A
     mine = [me] + ([partner or PlayerFactory.create()] if doubles else [])
@@ -258,6 +260,58 @@ def test_matches_are_oldest_first_with_result_and_points(
             "points_lost": 16,
         },
     ]
+
+
+def at(hour: int) -> dict[str, Any]:
+    """A time of play on DAY, in UTC."""
+    return {
+        "played_at": datetime(2026, 6, 1, hour, 0, tzinfo=UTC),
+        "played_at_utc_offset": 0,
+    }
+
+
+def test_matches_on_one_day_are_in_the_order_played_not_recorded(
+    client: Client, me: Player
+) -> None:
+    afternoon = play(me, games=LOST, **at(15))
+    morning = play(me, games=WON, **at(9))
+    untimed = play(me, games=WON)
+
+    body = summary(client)
+
+    # Untimed first, then by the time played, as the ledger orders them.
+    assert [m["code"] for m in body["matches"]] == [
+        untimed.public_code,
+        morning.public_code,
+        afternoon.public_code,
+    ]
+    assert body["streaks"]["current_result"] == "loss"
+    assert body["streaks"]["current_length"] == 1
+
+
+def test_untimed_matches_on_one_day_follow_their_sequence(
+    client: Client, me: Player
+) -> None:
+    second = play(me, games=LOST, sequence=2)
+    first = play(me, games=WON, sequence=1)
+
+    body = summary(client)
+
+    assert [m["code"] for m in body["matches"]] == [
+        first.public_code,
+        second.public_code,
+    ]
+    assert body["streaks"]["current_result"] == "loss"
+
+
+def test_matches_with_one_time_and_sequence_follow_their_code(
+    client: Client, me: Player
+) -> None:
+    played = [play(me, **at(10)) for _ in range(4)]
+
+    codes = [m["code"] for m in summary(client)["matches"]]
+
+    assert codes == sorted(m.public_code for m in played)
 
 
 def test_a_match_with_no_game_is_neither_with_no_points(
