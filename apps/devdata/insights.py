@@ -9,8 +9,9 @@ levels, so each Insights state can be seen:
   four counted matches, so no rating is established.
 - ``full``: past every launch chart's minimum in the Insights proposal
   and ADR 0153, with room to spare: established singles and doubles
-  ratings for well over 50 players, spread over four 0.5 rating bands
-  (each player has a hidden level that sets their games' point shares),
+  ratings for well over 50 players, in at least four rating groups after
+  ADR 0153 merges its bands (each player has a hidden level that sets
+  their games' point shares),
   over 100 counted matches in each format across the past year, and at
   least 30 players in each gender division, in each of five regions (the
   state chart hides one more beside the empty states, and four stay), and
