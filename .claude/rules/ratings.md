@@ -111,8 +111,7 @@ ADR 0144 (#485) records these decisions. A mistake here discloses players' match
 
 - `year_ratings()` (`apps/ratings/year_ratings.py`, #737) gives the season recap a player's stored `singles` and `doubles` ratings before and after a calendar year, as `RatingHistory` rows returned as they are. Never add a difference between them (hard rule 2, ADR 0101).
 - A row belongs to a year by its `last_played`, never by `created_at`, which is when OPEN stored it.
-- Never show a row that fails the ledger check (`_matches_ledger()`): it rests on a match that no longer counts. When the year's newest row fails, the format is left out and never falls back to an older row. It comes back after a replay only while the player has no counted match in that format in a later year.
-- When the newest row from before the year fails, the format is left out too, unless no counted match in the format from before the year is left. The player is then first rated in the year (`first_rated`), like one with no earlier row, and `before` is the oldest row of the year that passes the check. The module docstring gives the check's accepted limit.
+- Never show a row that fails the ledger check (`_matches_ledger()`): it rests on a match that no longer counts. Never put an older row in place of the year's newest one. The module docstring and `_chosen()` say when a format is left out and when a player is first rated; keep the cases there, not here.
 
 ### Match predictions
 

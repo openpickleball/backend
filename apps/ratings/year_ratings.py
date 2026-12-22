@@ -13,7 +13,8 @@ A rating that rests on a match that no longer counts is never shown: the
 row must pass the ledger check (``_matches_ledger``), or the format is
 left out. A replay stores a new row for the year only while the player has
 no counted match in the format in a later year: after that every new row
-belongs to the later year, and the format stays out of this year for good.
+belongs to the later year, and the format stays out of this year unless
+the match counts again.
 One case is not left out: when no counted match in the format is left from
 before the year, a stale row from then is no rating to start from, and the
 player counts as first rated in the year.
