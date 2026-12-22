@@ -511,23 +511,51 @@ def test_cs02_a_state_needs_both_place_settings(region: bool, area: bool) -> Non
     assert states(short, extra=(state_player("Ohio"),)) != states(short)
 
 
-def test_cs03_nobody_under_18_is_counted() -> None:
-    short = EVEN_AGES | {"18 to 29": 24}
-    seventeen = AgePlayer(birth_year=born(17), rating=3.0, shows_age=True)
-    eighteen = AgePlayer(birth_year=born(18), rating=3.0, shows_age=True)
-    assert ages(short, extra=(seventeen,)) == ages(short)
-    assert ages(short, extra=(eighteen,)) == ages(EVEN_AGES)
+def test_cs03_nobody_under_18_is_counted_by_age() -> None:
+    # 30 with other ratings: enough to change any band they would be put in,
+    # the oldest included, and what is kept for the next release.
+    def with_30_aged(age: int) -> Disclosure:
+        player = AgePlayer(birth_year=born(age), rating=8.0, shows_age=True)
+        return ages(EVEN_AGES, extra=(player,) * 30)
 
-    minor = DivisionPlayer(
-        division="womens", rating=3.0, shows_division=True, adult_on_release_day=False
-    )
-    withheld(divisions({"mens": 25, "womens": 24}, extra=(minor,)))
-    published(divisions({"mens": 25, "womens": 25}))
+    without = ages(EVEN_AGES)
+    published(without)
+    for age in (0, 13, 17):
+        assert with_30_aged(age).chart == without.chart
+        assert with_30_aged(age).large_enough == without.large_enough
+    assert with_30_aged(18).chart != without.chart
+    assert with_30_aged(70).chart != without.chart
+    assert with_30_aged(70).large_enough != without.large_enough
 
-    under_18 = state_player("Ohio", adult=False)
-    fewer = FOUR_STATES | {"Ohio": 24}
-    assert states(fewer, extra=(under_18,)) == states(fewer)
-    assert states(fewer, extra=(state_player("Ohio"),)) == states(FOUR_STATES)
+
+def test_cs03_nobody_under_18_is_counted_by_division() -> None:
+    def with_30(*, adult: bool) -> Disclosure:
+        player = DivisionPlayer(
+            division="womens",
+            rating=8.0,
+            shows_division=True,
+            adult_on_release_day=adult,
+        )
+        return divisions(counts, extra=(player,) * 30)
+
+    # A chart that shows, and one that 30 more women would open.
+    for counts in ({"mens": 25, "womens": 25}, {"mens": 25, "womens": 24}):
+        without = divisions(counts)
+        assert with_30(adult=False).chart == without.chart
+        assert with_30(adult=False).large_enough == without.large_enough
+        assert with_30(adult=True).chart != without.chart
+
+
+def test_cs03_nobody_under_18_is_counted_by_state() -> None:
+    def with_30(state: str, *, adult: bool) -> Disclosure:
+        return states(FOUR_STATES, extra=(state_player(state, adult=adult),) * 30)
+
+    without = states(FOUR_STATES)
+    # Ohio is the state that CS15 hides, Texas shows, and Iowa is empty.
+    for state in ("Ohio", "Texas", "Iowa"):
+        assert with_30(state, adult=False).chart == without.chart
+        assert with_30(state, adult=False).large_enough == without.large_enough
+        assert with_30(state, adult=True).chart != without.chart
 
 
 @pytest.mark.parametrize(

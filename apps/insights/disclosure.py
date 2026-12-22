@@ -569,10 +569,10 @@ def upset_rate(groups: Sequence[PredictedMatches]) -> Disclosure:
     The groups are ``UPSET_CHANCE_GROUPS``, so one above 50 is refused. A
     shared end belongs to the group above it: a chance of 40 is in 40 to 50.
     An even match, with a chance of exactly 50, has no team with the lower
-    chance, so leave it out. Each match counts once. A group that is not passed shows like an empty one
-    (CS20), but pass at least one, since the version comes from it. All must
-    be of one engine and parameter version (CS11). The percentages are about
-    matches, so CS19 does not cap them.
+    chance, so leave it out. Each match counts once. A group that is not
+    passed shows like an empty one (CS20), but pass at least one, since the
+    version comes from it. All must be of one engine and parameter version
+    (CS11). The percentages are about matches, so CS19 does not cap them.
     """
     return _predictions(CommunityChart.UPSET_RATE, groups, chances=UPSET_CHANCE_GROUPS)
 
