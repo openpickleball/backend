@@ -139,8 +139,8 @@ text) for a change the state does not allow. Every transition writes one
 Audit Event in its transaction; a repeated action that changes nothing
 writes none. The exception is the bulk services (``void_submission_batch``,
 ``void_submitter_matches``), which record one ``match.bulk_void`` every
-run, even a rerun that voids nothing, as an Organizer's run does. They void each match in its own
-transaction, so never call them inside an outer ``transaction.atomic()``:
+run, even a rerun that voids nothing, as an Organizer's run does. They
+void each match in its own transaction, so never call them inside an outer ``transaction.atomic()``:
 that would hold every match's lineup lock until it ends. Signals
 (``apps.matches.signals``) are sent inside the transaction, after the rows
 and the Audit Event.
