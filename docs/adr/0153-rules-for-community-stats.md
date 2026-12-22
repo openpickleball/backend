@@ -4,7 +4,7 @@
 - Date: 2026-12-21
 - Amends: [ADR 0009](0009-personal-data.md) (a new purpose for the birth year and month, gender division, and region), [ADR 0074](0074-player-rankings.md) (decision 7 rejected a count of ranked players), [ADR 0077](0077-leaving-rankings.md) (the ranking settings also decide who community stats count), [ADR 0080](0080-profile-age-group-and-gender-division.md) (the age group and gender division settings also decide who a community chart by age or division counts), [ADR 0109](0109-rating-percentiles.md) (the percentile population is counted in more places, and a rounded count of it is shown), and [ADR 0132](0132-a-players-age-and-what-partners-see.md) (an age may be used in a list of groups, never in a list of players)
 
-This answers issue #720. It is part of the Insights epic (#719). No player chart or match chart is built yet.
+This answers issue #720. It is part of the Insights epic (#719). The match charts by month, weekday, and format are built (#722). No other chart is built yet.
 
 ## Context
 

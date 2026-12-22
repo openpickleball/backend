@@ -17,7 +17,7 @@ A second purpose covers these fields only (#485, [ADR 0144](../adr/0144-de-ident
 
 ## Community stats
 
-Not built yet. Another purpose is planned for these fields only (#719, [ADR 0153](../adr/0153-rules-for-community-stats.md)): charts about OPEN as a whole, for signed-in players.
+Another purpose of these fields only (#719, [ADR 0153](../adr/0153-rules-for-community-stats.md)): charts about OPEN as a whole, for signed-in players. The match charts by month, weekday, and format are built (#722) and read `matches.Match.played_on` and `matches.Match.format`. The player charts, the time of day, the upset rate, and the live predictions are still planned.
 
 - **Charts about players:** `ratings.RatingState.rating`, and for a chart by that detail, `players.Player.birth_year`, `players.Player.gender_division`, or `players.Player.region`.
 - **Charts about matches:** `matches.Match.played_on`, `matches.Match.played_at`, `matches.Match.played_at_utc_offset` (the local hour), `matches.Match.format`, and, for the upset rate and live predictions, `matches.MatchParticipant.team` and the scores in `matches.Game`, from every counted match. Those two charts also need a stored win chance for each match, which does not exist yet (#55).
