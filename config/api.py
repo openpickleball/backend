@@ -82,7 +82,11 @@ OPEN token (`apps.platform_links.player_api.linked_player_router`, #75)
 is at /api/v1/me, /api/v1/me/eligibility (#563), and
 /api/v1/me/platform-link, with `PartnerAuth`. The signed-in player's
 match prediction (`apps.ratings.api.me_router`, #261) is at
-/api/v1/me/match-prediction.
+/api/v1/me/match-prediction, and their matches per day
+(`apps.insights.api.me_router`, #726) at /api/v1/me/insights/activity.
+How the engine's published predictions turned out
+(`apps.insights.api.router`, #724), the same for everyone signed in, is
+at /api/v1/insights/predictions.
 
 An app may add a second router when some of its operations belong under a
 different prefix. `apps.matches.api.me_router` does this: it holds the
@@ -173,6 +177,8 @@ from apps.clubs.club_api import club_router
 from apps.events.api import router as events_router
 from apps.events.club_api import club_events_router
 from apps.exports.api import me_router as exports_me_router
+from apps.insights.api import me_router as insights_me_router
+from apps.insights.api import router as insights_router
 from apps.matches.api import me_router
 from apps.matches.api import organizer_router as matches_organizer_router
 from apps.matches.api import partner_router as matches_partner_router
@@ -743,6 +749,8 @@ api.add_router("me/", partners_me_router)
 api.add_router("me/", partners_link_router)
 api.add_router("me/", partners_linked_apps_router)
 api.add_router("me/", ratings_me_router)
+api.add_router("me/", insights_me_router)
+api.add_router("insights/", insights_router)
 api.add_router("push/", push_router)
 api.add_router("organizer/", events_router)
 api.add_router("organizer/", matches_organizer_router)

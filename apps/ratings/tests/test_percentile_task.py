@@ -77,7 +77,7 @@ def test_the_beat_entry_runs_every_15_minutes_after_the_replay() -> None:
 def test_the_task_stores_percentiles_and_returns_counts_only(
     ratings_logs: pytest.LogCaptureFixture,
 ) -> None:
-    players = [PlayerFactory.create() for _ in range(5)]
+    players = [PlayerFactory.create() for _ in range(20)]
     for value, player in enumerate(players):
         make_state(
             player,
@@ -89,8 +89,8 @@ def test_the_task_stores_percentiles_and_returns_counts_only(
 
     result = tasks.refresh_percentiles.delay().get()
 
-    assert result == {"stored": 5, "changed": 5, "removed": 0}
-    assert RatingPercentile.objects.count() == 5
+    assert result == {"stored": 20, "changed": 20, "removed": 0}
+    assert RatingPercentile.objects.count() == 20
     for record in ratings_logs.records:
         for player in players:
             assert player.public_code not in record.getMessage()

@@ -50,7 +50,7 @@ def test_the_check_gets_the_absolute_root_certificate(
                 "RESTORE_DATABASE_URL": f"{REMOTE}?sslmode=verify-full&sslrootcert=ca.pem"
             },
             popen=popen,
-            count_tables=lambda target: 0,
+            inspect=lambda target: drill.Inspection(tables=0, app_sessions=0),
         )
 
     assert code == 0
@@ -74,7 +74,7 @@ def test_a_missing_root_certificate_is_refused_by_option_name(
                 )
             },
             popen=popen,
-            count_tables=lambda target: 0,
+            inspect=lambda target: drill.Inspection(tables=0, app_sessions=0),
         )
 
     assert code == 1

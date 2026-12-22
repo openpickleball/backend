@@ -146,6 +146,13 @@ API_TAGS: list[dict[str, str]] = [
         ),
     },
     {
+        "name": "insights",
+        "description": _app_only(
+            "The signed-in player's own matches per day, for an activity "
+            "calendar, and how the engine's published predictions turned out."
+        ),
+    },
+    {
         "name": "rankings",
         "description": _app_only(
             "Player rankings by official rating, for a signed-in Account."

@@ -4,9 +4,9 @@ A percentile is a count over stored ratings, never a rating: the share of
 the other players in a format's population whose stored rating is
 strictly lower, as a whole number from 0 to 100. The population is the
 ranking candidates (``ranking_candidates``, the one eligibility function)
-whose rating is not provisional. Only singles and doubles have one. A
-format with fewer than ``PERCENTILE_MINIMUM_POPULATION`` players stores
-none. Made-up data only.
+whose rating is not provisional. Only singles and doubles have one. The
+minimum population is tested in ``test_percentile_minimum.py``. Made-up
+data only.
 """
 
 from collections.abc import Callable, Iterator
@@ -28,7 +28,6 @@ from apps.ratings import percentiles
 from apps.ratings.cache import PERCENTILES_SCOPE
 from apps.ratings.models import RatingPercentile, RatingState
 from apps.ratings.percentiles import (
-    PERCENTILE_MINIMUM_POPULATION,
     delete_percentiles_for_player,
     percentile_population,
     refresh_percentiles,
@@ -48,6 +47,16 @@ def _clear_cache() -> Iterator[None]:
     cache.clear()
     yield
     cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _small_minimum(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Five players are enough here, so each expected value stays readable.
+
+    These tests check the arithmetic and who counts on a handful of players.
+    The real minimum is tested in ``test_percentile_minimum.py``.
+    """
+    monkeypatch.setattr(percentiles, "PERCENTILE_MINIMUM_POPULATION", 5)
 
 
 def rated(
@@ -91,10 +100,6 @@ def set_privacy(player: Player, **changes: str) -> None:
 
 
 # The definition
-
-
-def test_the_minimum_population_is_five() -> None:
-    assert PERCENTILE_MINIMUM_POPULATION == 5
 
 
 def test_the_share_of_others_rated_strictly_lower() -> None:
@@ -171,40 +176,6 @@ def test_a_category_format_never_has_one(rating_format: str) -> None:
 def test_the_population_refuses_a_category_format() -> None:
     with pytest.raises(ValueError, match=CATEGORY_RANKING_MESSAGE):
         percentile_population(RatingFormat.MIXED_DOUBLES)
-
-
-# The minimum population
-
-
-def test_fewer_than_five_store_nothing() -> None:
-    for value in range(4):
-        rated(float(value))
-
-    outcome = refresh_percentiles()
-
-    assert stored() == {}
-    assert outcome.stored == 0
-
-
-def test_five_store_a_value_each() -> None:
-    for value in range(5):
-        rated(float(value))
-
-    outcome = refresh_percentiles()
-
-    assert len(stored()) == 5
-    assert outcome.stored == 5
-
-
-def test_a_format_that_falls_under_the_minimum_loses_every_value() -> None:
-    players = [rated(float(value)) for value in range(5)]
-    refresh_percentiles()
-    set_privacy(players[0], ranking_visibility="private")
-
-    outcome = refresh_percentiles()
-
-    assert stored() == {}
-    assert outcome.removed == 5
 
 
 # Who is in the population

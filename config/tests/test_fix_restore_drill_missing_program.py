@@ -41,7 +41,7 @@ def test_a_missing_program_is_named(tmp_path: Path, program: str) -> None:
             ["restore", "--identity", str(identity), str(dump)],
             environ=ENVIRON,
             popen=Missing(program),
-            count_tables=lambda target: 0,
+            inspect=lambda target: drill.Inspection(tables=0, app_sessions=0),
         )
 
     assert code == 1

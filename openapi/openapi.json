@@ -16,6 +16,94 @@
         "title": "AcceptAgreementsIn",
         "type": "object"
       },
+      "ActivityDayOut": {
+        "description": "One day you played, and how many matches.",
+        "properties": {
+          "matches_played": {
+            "description": "Your matches that day that count toward ratings.",
+            "minimum": 1,
+            "title": "Matches Played",
+            "type": "integer"
+          },
+          "played_on": {
+            "description": "The date played, as recorded with the matches.",
+            "format": "date",
+            "title": "Played On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "played_on",
+          "matches_played"
+        ],
+        "title": "ActivityDayOut",
+        "type": "object"
+      },
+      "ActivityOut": {
+        "description": "Your matches per day in a range of dates.",
+        "properties": {
+          "days": {
+            "description": "The days you played, oldest first. A day with no match that counts is left out.",
+            "items": {
+              "$ref": "#/components/schemas/ActivityDayOut"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "end_date": {
+            "description": "The last day counted.",
+            "format": "date",
+            "title": "End Date",
+            "type": "string"
+          },
+          "start_date": {
+            "description": "The first day counted.",
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date",
+          "days"
+        ],
+        "title": "ActivityOut",
+        "type": "object"
+      },
+      "ActivityQuery": {
+        "description": "The dates to count matches on, both included.",
+        "properties": {
+          "end_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last day to count. Left out, it is the latest date it is now anywhere on Earth, which can be a day ahead of yours.",
+            "title": "End Date"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first day to count. Left out, the range is the 366 days up to end_date.",
+            "title": "Start Date"
+          }
+        },
+        "title": "ActivityQuery",
+        "type": "object"
+      },
       "Agreement": {
         "description": "The legal agreements sign-up requires accepting (#222, ADR 0026).",
         "enum": [
@@ -3753,7 +3841,7 @@
                 "type": "null"
               }
             ],
-            "description": "The share of the other players in this rating's population whose rating is lower, from 0 to 100: 100 only when the rating is above every other player's in the population, 0 when no other rating is lower; equal ratings get the same value. A stat, not a rating, counted from demonstration ratings. Only singles and doubles have one. Null on mixed, men's, and women's doubles, and whenever the player is not in the population: a rating that is not established or is provisional, a player not in rankings (a player aged 13 to 17 is not, while the ranking setting is locked before 18), or a rating format with fewer than 5 players in it. Refreshed every 15 minutes, so it can lag the rating; it turns null at once when the player leaves the population. Every viewer gets the same value.",
+            "description": "The share of the other players in this rating's population whose rating is lower, from 0 to 100: 100 only when the rating is above every other player's in the population, 0 when no other rating is lower; equal ratings get the same value. A stat, not a rating, counted from demonstration ratings. Only singles and doubles have one. Null on mixed, men's, and women's doubles, and whenever the player is not in the population: a rating that is not established or is provisional, a player not in rankings (a player aged 13 to 17 is not, while the ranking setting is locked before 18), or a rating format with fewer than 20 players in it. Refreshed every 15 minutes, so it can lag the rating; it turns null at once when the player leaves the population. Every viewer gets the same value.",
             "title": "Percentile"
           },
           "provisional": {
@@ -8189,6 +8277,76 @@
         "title": "PlayerUpdateIn",
         "type": "object"
       },
+      "PredictionGroupOut": {
+        "description": "The matches the engine gave a similar chance, and how they turned out.\n\nEvery chance and rate is a fraction from 0 to 1, as published.",
+        "properties": {
+          "chance_from": {
+            "description": "The lower edge of the group's predicted chances.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Chance From",
+            "type": "number"
+          },
+          "chance_to": {
+            "description": "The upper edge of the group's predicted chances.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Chance To",
+            "type": "number"
+          },
+          "matches_count": {
+            "description": "How many matches are in the group.",
+            "minimum": 1,
+            "title": "Matches Count",
+            "type": "integer"
+          },
+          "predicted_chance": {
+            "description": "The mean chance of winning the engine gave, for one team in each match.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Predicted Chance",
+            "type": "number"
+          },
+          "small": {
+            "description": "True when the group has fewer than 20 matches, so its win rate says little. Show this with the group.",
+            "title": "Small",
+            "type": "boolean"
+          },
+          "win_rate": {
+            "description": "How often that team won: the share of the group's matches, each counted once, from 0 to 1.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Win Rate",
+            "type": "number"
+          },
+          "win_rate_high": {
+            "description": "The high end of the win rate's 95% range.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Win Rate High",
+            "type": "number"
+          },
+          "win_rate_low": {
+            "description": "The low end of the win rate's 95% range.",
+            "maximum": 1,
+            "minimum": 0,
+            "title": "Win Rate Low",
+            "type": "number"
+          }
+        },
+        "required": [
+          "chance_from",
+          "chance_to",
+          "predicted_chance",
+          "win_rate",
+          "win_rate_low",
+          "win_rate_high",
+          "matches_count",
+          "small"
+        ],
+        "title": "PredictionGroupOut",
+        "type": "object"
+      },
       "PredictionPlayerOut": {
         "description": "One player in a prediction, with the rating it used.",
         "properties": {
@@ -8224,6 +8382,81 @@
           "rating"
         ],
         "title": "PredictionPlayerOut",
+        "type": "object"
+      },
+      "PredictionResultsOut": {
+        "description": "How the engine's predictions turned out in the published evaluation.",
+        "properties": {
+          "clubs_count": {
+            "description": "How many clubs the matches come from.",
+            "title": "Clubs Count",
+            "type": "integer"
+          },
+          "demonstration": {
+            "const": true,
+            "description": "Always true: the rating engine is a demonstration package.",
+            "title": "Demonstration",
+            "type": "boolean"
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat",
+            "description": "The only match format the results cover."
+          },
+          "groups": {
+            "description": "The published table, lowest predicted chance first.",
+            "items": {
+              "$ref": "#/components/schemas/PredictionGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "limits": {
+            "description": "What the results do not show, in short plain sentences. Show them with the results.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Limits",
+            "type": "array"
+          },
+          "matches_count": {
+            "description": "How many matches the results cover.",
+            "title": "Matches Count",
+            "type": "integer"
+          },
+          "method_url": {
+            "description": "How the evaluation was done.",
+            "title": "Method Url",
+            "type": "string"
+          },
+          "production_configuration": {
+            "description": "Whether the results are for the engine settings OPEN uses now.",
+            "title": "Production Configuration",
+            "type": "boolean"
+          },
+          "report_url": {
+            "description": "The published report the table is from.",
+            "title": "Report Url",
+            "type": "string"
+          },
+          "small_group_matches": {
+            "description": "A group with fewer matches than this is marked small.",
+            "title": "Small Group Matches",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "demonstration",
+          "matches_count",
+          "clubs_count",
+          "format",
+          "production_configuration",
+          "limits",
+          "report_url",
+          "method_url",
+          "small_group_matches",
+          "groups"
+        ],
+        "title": "PredictionResultsOut",
         "type": "object"
       },
       "PrivacyIn": {
@@ -12221,6 +12454,76 @@
         ]
       }
     },
+    "/api/v1/insights/predictions": {
+      "get": {
+        "description": "How often the engine's predictions came true in the published evaluation.\n\nA fixed table from OPEN's published evaluation report, the same for\neveryone. Each group holds the matches the engine gave a similar\nchance, with the mean chance it gave, how often that came true, and the\n95% range of that rate. Chances and rates are fractions from 0 to 1.\n\nIt covers doubles matches at one club, with engine settings tuned for\nthe test that are not the ones OPEN uses now. It is not about your\nmatches or about matches recorded in OPEN. Show the limits with the\nresults, and mark a small group: its win rate says little. Not stored\nby clients: the answer is sent with Cache-Control: no-store.",
+        "operationId": "get_prediction_results",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PredictionResultsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Prediction Results",
+        "tags": [
+          "insights"
+        ]
+      }
+    },
     "/api/v1/matches/": {
       "post": {
         "description": "Submit a match you played in. It counts as your team's confirmation.\n\nThe match stays pending until a player on the other team confirms it.\nPlayers are given by OPEN Code. A missing game target means 11, a\nmissing scoring type means side-out, a missing win-by means 2, a\nmissing score cap means none, and a missing best-of is inferred from\nthe games.\n\nA match with the same two teams, date, and scores as an earlier one is\na 409 `duplicate_match`. If the teams played twice that day, send it\nagain with the earlier codes in `separate_from`. Both count once the\nother team confirms each.",
@@ -14189,6 +14492,125 @@
         "summary": "Download Data Export",
         "tags": [
           "data export"
+        ]
+      }
+    },
+    "/api/v1/me/insights/activity": {
+      "get": {
+        "description": "How many matches you played on each day, for an activity calendar.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out. Singles and doubles count together.\nEach day is the date played as recorded with the match, with no time\nof day. Only days with a match are listed, oldest first, so the list\nis empty when you played none or have no player yet.\n\nLeave out both dates for the last year. A range is at most 366 days,\nboth ends included. A longer one, or an end before its start, gets\n422. It covers your own matches only. Not stored by clients: the\nanswer is sent with Cache-Control: no-store.",
+        "operationId": "get_my_activity",
+        "parameters": [
+          {
+            "description": "The first day to count. Left out, the range is the 366 days up to end_date.",
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first day to count. Left out, the range is the 366 days up to end_date.",
+              "title": "Start Date"
+            }
+          },
+          {
+            "description": "The last day to count. Left out, it is the latest date it is now anywhere on Earth, which can be a day ahead of yours.",
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The last day to count. Left out, it is the latest date it is now anywhere on Earth, which can be a day ahead of yours.",
+              "title": "End Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not authenticated."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Code `mfa_required`: an Account that must have two-factor authentication (staff, superusers, moderators, and owners of a production application) and has none, or an Account with it whose session did not pass it, such as a password-only session. It can still use allauth's endpoints to set it up or sign in with it. Code `reauthentication_required`: the operation needs a recent reauthentication, or for an admin change to an Organizer or Club and a results upload a recent two-factor step (any sign-in step for an Account without two-factor authentication); confirm through allauth's `auth/2fa/reauthenticate`, `auth/webauthn/reauthenticate`, or `auth/reauthenticate`, then retry. Only operations whose description says so return it. Code `agreements_required`: the Account has not accepted the current version of the Terms of Service or the Privacy Policy. Read `get_agreements`, show the pending ones, accept them with `accept_agreements`, then retry."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many requests. Retry after the seconds in Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the request can be allowed again: when the refusing limit resets, or when a later limit that is already used up resets.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get My Activity",
+        "tags": [
+          "insights"
         ]
       }
     },
@@ -25181,7 +25603,7 @@
     },
     "/api/v1/players/{code}/ratings": {
       "get": {
-        "description": "A player's current Ratings, one per rating format the player has.\n\nSingles and doubles are the two official OPEN ratings. Mixed, men's,\nand women's doubles are category stats, not official OPEN ratings:\neach item's official says which, so the app can show the category\nstats apart. Every signed-in player sees them, players aged 13 to 17\nincluded. Anyone else gets the mixed, men's, and women's doubles\ncategory stats only while the player's gender division setting shows\nthem the division, since those formats name it; otherwise only singles\nand doubles. Each rating comes\nwith its reliability: the OPEN standard requires any app that shows an\nOPEN rating to show its reliability next to it. A rating that is not\nestablished is shown as provisional. Confirmed self-reported matches\ncount, but less than matches from an organized event. The reliability\nrules for players with only self-reported matches will tighten later, so\ntheir reliability may drop. Every rating is a demonstration rating while\nthe engine is a demonstration package. Each rating also gives how many\nmatches it rests on and the date of the latest one: the player sees\nboth, except in a preview with view_as; anyone else sees them only on\nthe singles and doubles ratings, and gets null on mixed, men's, and\nwomen's doubles. An unknown or malformed code and a player whose Account\nis inactive get the same 404. With ``view_as=signed_in``, the player\nsees their own ratings as another signed-in player sees them.\n\nSingles and doubles also carry a percentile: the share of the other\nplayers in that rating's population rated lower, from 0 to 100: 100\nonly when the rating is above every other player's in the population,\n0 when no other rating is lower; equal ratings get the same value. It is\na stat, not a rating, refreshed every 15 minutes, and the same for\nevery viewer. It is null on mixed, men's, and women's doubles, and\nwhenever the player is not in the population: a rating that is not\nestablished or is provisional, a player not in rankings, or fewer\nthan 5 players in the rating format. A player aged 13 to 17 is not in\nrankings, because the ranking setting is private and locked before\n18.",
+        "description": "A player's current Ratings, one per rating format the player has.\n\nSingles and doubles are the two official OPEN ratings. Mixed, men's,\nand women's doubles are category stats, not official OPEN ratings:\neach item's official says which, so the app can show the category\nstats apart. Every signed-in player sees them, players aged 13 to 17\nincluded. Anyone else gets the mixed, men's, and women's doubles\ncategory stats only while the player's gender division setting shows\nthem the division, since those formats name it; otherwise only singles\nand doubles. Each rating comes\nwith its reliability: the OPEN standard requires any app that shows an\nOPEN rating to show its reliability next to it. A rating that is not\nestablished is shown as provisional. Confirmed self-reported matches\ncount, but less than matches from an organized event. The reliability\nrules for players with only self-reported matches will tighten later, so\ntheir reliability may drop. Every rating is a demonstration rating while\nthe engine is a demonstration package. Each rating also gives how many\nmatches it rests on and the date of the latest one: the player sees\nboth, except in a preview with view_as; anyone else sees them only on\nthe singles and doubles ratings, and gets null on mixed, men's, and\nwomen's doubles. An unknown or malformed code and a player whose Account\nis inactive get the same 404. With ``view_as=signed_in``, the player\nsees their own ratings as another signed-in player sees them.\n\nSingles and doubles also carry a percentile: the share of the other\nplayers in that rating's population rated lower, from 0 to 100: 100\nonly when the rating is above every other player's in the population,\n0 when no other rating is lower; equal ratings get the same value. It is\na stat, not a rating, refreshed every 15 minutes, and the same for\nevery viewer. It is null on mixed, men's, and women's doubles, and\nwhenever the player is not in the population: a rating that is not\nestablished or is provisional, a player not in rankings, or fewer\nthan 20 players in the rating format. A player aged 13 to 17 is not in\nrankings, because the ranking setting is private and locked before\n18.",
         "operationId": "get_player_ratings",
         "parameters": [
           {
@@ -26151,6 +26573,10 @@
     {
       "description": "A player's ratings, rating history, stats, and records, and the signed-in player's match prediction, for a signed-in Account (partners read ratings under partner). Used by the OPEN app. Not part of the partner contract; may change without notice.",
       "name": "ratings"
+    },
+    {
+      "description": "The signed-in player's own matches per day, for an activity calendar, and how the engine's published predictions turned out. Used by the OPEN app. Not part of the partner contract; may change without notice.",
+      "name": "insights"
     },
     {
       "description": "Player rankings by official rating, for a signed-in Account. Used by the OPEN app. Not part of the partner contract; may change without notice.",

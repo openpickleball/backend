@@ -175,6 +175,8 @@ LITERALS = {
     "PROFILE_PICTURES_BUCKET": "open-storage",
     "PROFILE_PICTURES_REGION": "sfo3",
     "PROFILE_PICTURES_ENDPOINT_URL": "https://sfo3.digitaloceanspaces.com",
+    # The alert for a stopped status page check timer (#544, ADR 0112).
+    "STATUS_CHECKS_ALERT_ENABLED": "true",
 }
 FRONTEND_URL = "https://app.openpb.org"
 API_HOST = "api.openpb.org"

@@ -5,7 +5,7 @@ is accepted. Anything else fails at startup naming DATABASE_URL and never
 echoes the value.
 """
 
-from django.test import SimpleTestCase
+import pytest
 
 from config.tests.test_settings import LOCAL_DEBUG, PRODUCTION_LIKE, _check, _settings
 
@@ -24,33 +24,32 @@ BAD_URLS = (
 )
 
 
-class MalformedDatabaseUrlTests(SimpleTestCase):
-    def test_malformed_urls_fail_naming_the_variable(self) -> None:
-        for url in BAD_URLS:
-            with self.subTest(url=url.replace(SENTINEL_PASSWORD, "<password>")):
-                result = _check({**PRODUCTION_LIKE, "DATABASE_URL": url})
-                self.assertNotEqual(result.returncode, 0, result.stdout)
-                self.assertIn("ImproperlyConfigured", result.stderr)
-                self.assertIn("DATABASE_URL", result.stderr)
-                self.assertNotIn(SENTINEL_PASSWORD, result.stderr)
-                self.assertNotIn(SENTINEL_PASSWORD, result.stdout)
+def test_malformed_urls_fail_naming_the_variable(subtests: pytest.Subtests) -> None:
+    for url in BAD_URLS:
+        with subtests.test(url=url.replace(SENTINEL_PASSWORD, "<password>")):
+            result = _check({**PRODUCTION_LIKE, "DATABASE_URL": url})
+            assert result.returncode != 0, result.stdout
+            assert "ImproperlyConfigured" in result.stderr
+            assert "DATABASE_URL" in result.stderr
+            assert SENTINEL_PASSWORD not in result.stderr
+            assert SENTINEL_PASSWORD not in result.stdout
 
 
-class ValidDatabaseUrlTests(SimpleTestCase):
-    def test_env_example_url_loads(self) -> None:
-        values = _settings(LOCAL_DEBUG)
-        self.assertEqual(values["DB_ENGINE"], "django.db.backends.postgresql")
-        self.assertEqual(values["DB_NAME"], "open")
+def test_env_example_url_loads() -> None:
+    values = _settings(LOCAL_DEBUG)
+    assert values["DB_ENGINE"] == "django.db.backends.postgresql"
+    assert values["DB_NAME"] == "open"
 
-    def test_full_url_with_password_loads(self) -> None:
-        values = _settings(
-            {
-                **PRODUCTION_LIKE,
-                "DATABASE_URL": "postgres://user:pass@host:5432/db?sslmode=require",
-            }
-        )
-        self.assertEqual(values["DB_ENGINE"], "django.db.backends.postgresql")
-        self.assertEqual(values["DB_NAME"], "db")
-        self.assertEqual(values["DB_USER"], "user")
-        self.assertEqual(values["DB_HOST"], "host")
-        self.assertEqual(values["DB_PORT"], "5432")
+
+def test_full_url_with_password_loads() -> None:
+    values = _settings(
+        {
+            **PRODUCTION_LIKE,
+            "DATABASE_URL": "postgres://user:pass@host:5432/db?sslmode=require",
+        }
+    )
+    assert values["DB_ENGINE"] == "django.db.backends.postgresql"
+    assert values["DB_NAME"] == "db"
+    assert values["DB_USER"] == "user"
+    assert values["DB_HOST"] == "host"
+    assert values["DB_PORT"] == "5432"

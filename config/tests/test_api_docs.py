@@ -33,6 +33,7 @@ TAG_ORDER = [
     "status",
     "health",
     "ratings",
+    "insights",
     "rankings",
     "players",
     "matches",

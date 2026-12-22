@@ -37,6 +37,7 @@ from apps.partners.tests.factories import approved_application
 from apps.players.models import Player
 from apps.players.services import update_privacy
 from apps.players.tests.factories import PlayerFactory
+from apps.ratings import percentiles
 from apps.ratings.models import RatingChangeKind, RatingPercentile
 from apps.ratings.percentiles import refresh_percentiles
 from apps.ratings.services import apply_rating, record_replay
@@ -56,6 +57,16 @@ def _clear_cache() -> Iterator[None]:
     cache.clear()
     yield
     cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _small_minimum(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Five players are enough here, so each expected value stays readable.
+
+    These tests check what the lookup shows for a handful of players.
+    The real minimum is tested in ``test_percentile_minimum.py``.
+    """
+    monkeypatch.setattr(percentiles, "PERCENTILE_MINIMUM_POPULATION", 5)
 
 
 def rated(
@@ -246,16 +257,6 @@ def test_an_adult_who_left_rankings_is_null(
     refresh(django_capture_on_commit_callbacks)
 
     assert percentile(viewer(), player) is None
-
-
-def test_a_population_under_five_is_null(
-    django_capture_on_commit_callbacks: CaptureOnCommit,
-) -> None:
-    players = [rated(value) for value in (1.0, 2.0, 3.0, 4.0)]
-    refresh(django_capture_on_commit_callbacks)
-    client = viewer()
-
-    assert [percentile(client, player) for player in players] == [None] * 4
 
 
 # Leaving shows null at once, before any refresh
@@ -516,3 +517,5 @@ def test_only_the_lookup_documents_it() -> None:
     assert "percentile" in schemas["LookupRatingOut"]["required"]
     assert {"type": "integer", "minimum": 0, "maximum": 100} in field["anyOf"]
     assert {"type": "null"} in field["anyOf"]
+    assert "fewer than 20 players" in field["description"]
+    assert "fewer than 20 players" in " ".join(lookup["description"].split())
