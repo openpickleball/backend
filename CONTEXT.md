@@ -315,8 +315,12 @@ A Player's record in each Rating Format, from the Matches that count: matches, w
 _Avoid_: rating breakdown (stats do not explain the engine's calculation).
 
 **Personal Insights**:
-What a signed-in player sees about their own counted Matches, and nobody else's: the matches played on each day, and in singles or doubles their close games (games won by 1 or 2 points), points won and lost, streaks (runs of wins or losses in the Ledger's order; a Match with equal games won ends a run), and how many different partners and opponents they played (#725, #726). Plain counts of stored results and scores, worked out on request and never stored; no Rating is read. Each part shows plain counts until it reaches its minimum. Backend: `apps/insights/personal.py`.
+What a signed-in player sees about their own counted Matches, and nobody else's: the matches played on each day, and in singles or doubles their close games (games won by 1 or 2 points), points won and lost, streaks (runs of wins or losses in the Ledger's order; a Match with equal games won ends a run), and how many different partners and opponents they played (#725, #726), and a Season Recap (#737). Plain counts of stored results and scores, worked out on request and never stored; no Rating is read, except the stored ones a Season Recap shows. Each part shows plain counts until it reaches its minimum. Backend: `apps/insights/personal.py`.
 _Avoid_: clutch (close games measure results, not nerve), analytics.
+
+**Season Recap**:
+A signed-in player's own counted Matches of one calendar year, singles and doubles together, by the date played: matches, days played, longest run of wins, close games, and how often they played with their most frequent partner, who is never named. From 5 Matches it also shows their stored singles and doubles Ratings before and after the year, with no difference worked out between them (#737). Backend: `apps/insights/recap.py`, `apps/ratings/year_ratings.py`.
+_Avoid_: rating change for the year (it shows two stored Ratings).
 
 **Frozen**:
 The engine's label for a player in a Match dated on or before an external rating they started from. OPEN takes no external rating, so no player is Frozen (ADR 0150). Engine: `MatchResult.frozen`.

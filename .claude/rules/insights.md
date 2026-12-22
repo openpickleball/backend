@@ -5,7 +5,7 @@ paths:
 
 ## Community stats
 
-ADR 0153 (#720) sets the rules, CS1 to CS25. They are the one protection every community chart has, so a way around them is a security bug (hard rule 8). The operations in `apps/insights` are in "API".
+ADR 0153 (#720) sets the rules, CS1 to CS25. They are the one protection every community chart has, so a way around them is a security bug (hard rule 8). The operations in `apps/insights` are in "API". What a player sees about their own matches (the activity calendar, summary, and season recap) is not a community stat, so these rules do not cover it.
 
 - `apps/insights/disclosure.py` is the one way out (CS22, #721). No other code may merge, hide, round, or withhold a group, or turn a raw count into a published one. It reads no row, clock, or setting, and it never logs. A new import or a `raise` with anything but a fixed text fails a test.
 - The caller reads the rows. A player chart takes `percentile_population(format)` and nothing wider (CS1), with each player's own settings as `True` or `False` (CS2). A match chart takes `Match.objects.counted()` (CS4). `matches_by_month` takes the caller's own fixed first and last month, never the first match's. A prediction chart counts each match once, for one team, never once per team: 100 matches entered for both teams would pass CS11's 200. Its groups are fixed, and one that is not passed shows as "fewer than 20".

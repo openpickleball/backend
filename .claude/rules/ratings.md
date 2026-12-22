@@ -107,6 +107,12 @@ ADR 0144 (#485) records these decisions. A mistake here discloses players' match
 - The policy says "No copy has been made yet". That line must change, in a published version, before the first copy is made.
 - Never run it against production data except by `docs/runbooks/engine-dataset.md`, and never commit, upload, or paste a file it made.
 
+### Ratings before and after a year
+
+- `year_ratings()` (`apps/ratings/year_ratings.py`, #737) gives the season recap a player's stored `singles` and `doubles` ratings before and after a calendar year, as `RatingHistory` rows returned as they are. Never add a difference between them (hard rule 2, ADR 0101).
+- A row belongs to a year by its `last_played`, never by `created_at`, which is when OPEN stored it.
+- Never show a row that fails the ledger check (`_matches_ledger()`): it rests on a match that no longer counts. Never put an older row in place of the year's newest one. The module docstring and `_chosen()` say when a format is left out and when a player is first rated; keep the cases there, not here.
+
 ### Match predictions
 
 ADR 0146 (#261) records these decisions. A prediction can be turned back into a rating, so a mistake here leaks a hidden rating.
