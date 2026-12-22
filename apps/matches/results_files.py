@@ -47,8 +47,8 @@ included), calls ``record_match()`` only when there is none, and stores
 the row's result in the file's report, keyed by sequence. So results
 survive a run that stops, and a rerun never records a row twice: a row
 whose match exists is reported as recorded, or as ``voided``, with the
-voided match's code, when it was voided (by a moderator or a
-correction).
+voided match's code, when it was voided (by the Event's Organizer, a
+moderator, or a correction).
 
 A moderator's bulk void of the batch (``void_submission_batch``), and the
 void of the file by a member of its Event's Organizer

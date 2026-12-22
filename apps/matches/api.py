@@ -955,9 +955,11 @@ def dispute_match_void(request: HttpRequest, code: MatchCode) -> MatchOut:
     """Dispute an organizer's decision to void a match you played in.
 
     For a match the organizer of its event voided itself, up to 30 days
-    after the void. The match stays voided while the organizer looks at
-    it. The organizer then keeps the void, restores the match, or corrects
-    it. When nobody settles the dispute within the dispute period
+    after the void. The match stays voided meanwhile. The organizer then
+    keeps the void, restores the match, or corrects it, except during the
+    organizer's trial and for a match recorded in it: then only a
+    withdrawal or the dispute period ends the dispute, and the void
+    stands. When nobody settles the dispute within the dispute period
     (30 days by default), it ends and the void stands. ``void_dispute`` in the
     response shows its state and its dates.
 
@@ -1938,6 +1940,12 @@ def void_results_file(
     still being read stops first, with the error voided, and records no
     more rows.
 
+    A match played more than 30 days before the new upload (UTC) cannot be
+    recorded again: its row fails there with `too_old`, though the void
+    succeeds. Correct such a match with correct_event_match instead of
+    voiding the file. That is not possible during the organizer's trial,
+    or for a match recorded during it.
+
     Each match is voided under the rules of void_event_match, and one you
     may not void is left as it is and counted as refused. That is a match
     you played in that is disputed or whose dispute was settled: another
@@ -1957,8 +1965,9 @@ def void_results_file(
     for all their matches in the file: one email, and one push where the
     player turned it on, with an in-app notification for each match. For
     30 days a player can dispute the void of a match
-    (dispute_match_void), unless it settled a dispute of the match.
-    Refusals: 403 reauthentication_required when the session's latest
+    (dispute_match_void), unless it settled a dispute of the match. Nobody
+    can settle such a dispute for a match recorded during the organizer's
+    trial, so its void stands. Refusals: 403 reauthentication_required when the session's latest
     two-factor step is older than a few minutes, before any lookup:
     confirm through auth/2fa/reauthenticate or
     auth/webauthn/reauthenticate, then retry; 404 for anyone else or an

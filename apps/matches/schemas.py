@@ -431,8 +431,8 @@ class VoidDisputeOut(Schema):
 
     open: bool = Field(
         description=(
-            "Whether a player's dispute waits for the organizer. The match "
-            "stays voided meanwhile."
+            "Whether a player's dispute of the void is open. The match stays "
+            "voided meanwhile."
         )
     )
     ends_on: date | None = Field(

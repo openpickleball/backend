@@ -8,12 +8,13 @@ only.
 """
 
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import count
 from typing import Any
 from unittest import mock
 
 import pytest
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.accounts.tests.factories import UserFactory
@@ -40,7 +41,12 @@ from apps.matches.permissions import MatchActionDenied
 from apps.matches.results_files import ChangeWindowClosed, process_results_file
 from apps.matches.tests.clock import PINNED_TODAY, pin_today
 from apps.matches.tests.conftest import WORKFLOW_PLAYED_ON
-from apps.matches.tests.results_file_builders import moderator, organizer_member
+from apps.matches.tests.results_file_builders import (
+    moderator,
+    organizer_member,
+    row,
+    upload,
+)
 from apps.matches.tests.results_file_void_builders import (
     AUTHORITY_LOSSES,
     REASON,
@@ -66,8 +72,8 @@ from apps.matches.workflow import (
     restore_voided_match,
     run_bulk_void,
     start_results_file_void,
+    start_submission_batch_void,
     void_match,
-    void_submission_batch,
 )
 from apps.players.models import Player
 
@@ -138,6 +144,40 @@ def test_any_member_voids_an_upload_and_the_fixed_file_is_recorded(
     assert [r["result"] for r in fixed.report] == ["recorded"] * 3
     assert statuses(fixed) == [C, C, C]
     assert all(match.is_counted() for match in matches_of(fixed))
+
+
+@pytest.mark.match_age_limit
+def test_a_match_too_old_to_upload_again_is_voided_all_the_same(
+    owned: tuple[Event, User],
+) -> None:
+    """The members are told to correct such a match instead."""
+    event, member = owned
+    today = datetime.now(UTC).date()
+    old, recent = today - timedelta(days=40), today - timedelta(days=25)
+    a, b, c, d = pairs(2)
+
+    def rows(loser: int) -> list[list[str]]:
+        made = [row(a, b, loser), row(c, d, loser)]
+        made[0][3], made[1][3] = old.isoformat(), recent.isoformat()
+        return made
+
+    with mock.patch.object(tasks.process_results_file, "delay"):
+        wrong = upload(member, event, rows(7))
+        # Uploaded 20 days ago, when both matches were in time.
+        ResultsFile.objects.filter(pk=wrong.pk).update(
+            created_at=timezone.now() - timedelta(days=20)
+        )
+        process_results_file(wrong.pk)
+        assert statuses(wrong) == [C, C]
+        assert run_bulk_void(start(wrong, member).pk) == BulkVoidResult(2, 0, 0)
+
+        fixed = upload(member, event, rows(4))
+        process_results_file(fixed.pk)
+
+    report = ResultsFile.objects.get(pk=fixed.pk).report
+    assert [line["result"] for line in report] == ["failed", "recorded"]
+    assert [issue["code"] for issue in report[0]["issues"]] == ["too_old"]
+    assert statuses(fixed) == [C]
 
 
 def test_the_stored_run_names_the_member_the_batch_and_the_reason(
@@ -246,6 +286,33 @@ def test_a_pending_file_is_failed_first(owned: tuple[Event, User]) -> None:
     before = Match.objects.count()
     process_results_file(results_file.pk)
     assert Match.objects.count() == before
+
+
+def test_a_file_voided_between_two_rows_records_no_later_row(
+    owned: tuple[Event, User],
+) -> None:
+    event, member = owned
+    results_file = uploaded(member, event, pairs(2), process=False)
+    record_row = results_files._record_row
+
+    def stop_at_the_second(row: Any, *args: Any, **kwargs: Any) -> Any:
+        if row.sequence == 2:
+            raise RuntimeError("Made-up crash of the worker.")
+        return record_row(row, *args, **kwargs)
+
+    with (
+        mock.patch.object(results_files, "_record_row", stop_at_the_second),
+        pytest.raises(RuntimeError, match="Made-up crash"),
+    ):
+        process_results_file(results_file.pk)
+    assert statuses(results_file) == [C]
+    stored = ResultsFile.objects.get(pk=results_file.pk)
+    assert stored.status == ResultsFileStatus.PENDING
+
+    assert run_bulk_void(start(results_file, member).pk) == BulkVoidResult(1, 0, 0)
+
+    process_results_file(results_file.pk)
+    assert statuses(results_file) == [V]
 
 
 def test_a_file_with_no_match_yet_records_none_later(
@@ -595,17 +662,22 @@ def test_a_second_void_waits_for_the_first(owned: tuple[Event, User]) -> None:
     assert BulkVoidRun.objects.get(pk=again.pk).notice_match_ids == []
 
 
-def test_a_moderators_run_does_not_block_it_or_keep_matches_to_tell(
+def test_a_moderators_unfinished_run_does_not_block_it(
     owned: tuple[Event, User],
 ) -> None:
     event, member = owned
-    results_file = uploaded(member, event, pairs(1))
-    void_submission_batch(
+    results_file = uploaded(member, event, pairs(2))
+    moderators = start_submission_batch_void(
         results_file.submission_batch, actor=moderator(), reason=REASON
     )
-    assert BulkVoidRun.objects.get().notice_match_ids == []
+    assert moderators.finished_at is None
 
-    assert run_bulk_void(start(results_file, member).pk) == BulkVoidResult(0, 1, 0)
+    organizers = start(results_file, member)
+
+    assert run_bulk_void(moderators.pk) == BulkVoidResult(2, 0, 0)
+    assert run_bulk_void(organizers.pk) == BulkVoidResult(0, 2, 0)
+    for run in (moderators, organizers):
+        assert BulkVoidRun.objects.get(pk=run.pk).notice_match_ids == []
 
 
 # Corrected versions
