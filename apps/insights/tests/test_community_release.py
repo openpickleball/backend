@@ -32,7 +32,7 @@ MONDAY = date(2026, 6, 29)
 SUNDAY = MONDAY + timedelta(days=6)
 NEXT_MONDAY = MONDAY + timedelta(days=7)
 HIDDEN = "Made-up hidden group"
-SERVED = ["matches_by_month", "matches_by_weekday", "matches_by_format"]
+MATCH_CHARTS = ["matches_by_month", "matches_by_weekday", "matches_by_format"]
 
 
 class MadeUpError(Exception):
@@ -147,7 +147,7 @@ def test_cs21_a_monthly_run_leaves_the_weekly_release_alone() -> None:
 
     assert stored(MONTHLY).released_on == date(2026, 7, 1)
     assert stored().released_on == MONDAY
-    assert _names(stored()) == SERVED
+    assert _names(stored()) == MATCH_CHARTS
 
 
 @pytest.mark.django_db
@@ -160,7 +160,7 @@ def test_the_weekly_release_is_dated_by_the_utc_day(
     release_weekly_charts()
 
     assert stored().released_on == SUNDAY
-    assert _names(stored()) == SERVED
+    assert _names(stored()) == ["rating_spread", "rating_spread", *MATCH_CHARTS]
 
 
 # What is stored and logged

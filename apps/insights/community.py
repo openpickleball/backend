@@ -1,9 +1,13 @@
-"""Releases of the community charts (#722, ADR 0153).
+"""Releases of the community charts (#722, #723, ADR 0153).
 
-``release_weekly_charts()`` (the beat task) counts the matches, passes the
-counts through ``apps.insights.disclosure``, and replaces the one weekly
-``CommunityRelease`` row. The exact counts never leave it: they are not
-stored, returned, or logged (CS22).
+``release_weekly_charts()`` (the beat task) reads the ratings and counts the
+matches, passes them through ``apps.insights.disclosure``, and replaces the
+one weekly ``CommunityRelease`` row. The ratings and the exact counts never
+leave it: they are not stored, returned, or logged (CS22).
+
+The rating spread counts the players of ``percentile_population()`` and
+nobody else (CS1), so a player who leaves rankings is gone at the next
+release (CS5).
 
 A period (a week from Monday, or a calendar month, in UTC) that has a
 release never gets another (CS21). A run that fails leaves the last release
@@ -11,7 +15,7 @@ in place and may be repeated. ``withdraw_chart()`` takes a wrong or unsafe
 chart out of the answer until its next release.
 
 ``community_insights()`` is the answer of ``GET /api/v1/insights/community``.
-It reads the stored rows and never a match, and it is cached until a release
+It reads the stored rows and never a match or a rating, and it is cached until a release
 or a withdrawal commits.
 """
 
@@ -29,11 +33,14 @@ from django.utils import timezone
 
 from apps.insights.disclosure import (
     METHODS_VERSION,
+    MIXED_VERSIONS,
     CommunityChart,
     Disclosure,
+    EngineVersion,
     matches_by_format,
     matches_by_month,
     matches_by_weekday,
+    rating_spread,
 )
 from apps.insights.models import CommunityRelease, ReleaseCadence
 from apps.insights.schemas import (
@@ -41,8 +48,10 @@ from apps.insights.schemas import (
     CommunityChartOut,
     CommunityInsightsOut,
 )
-from apps.matches.models import Match
+from apps.matches.models import Match, OfficialRatingFormat
 from apps.ratings.cache import cached_schema, invalidate_on_commit
+from apps.ratings.models import RatingReplay
+from apps.ratings.percentiles import percentile_population
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +87,58 @@ def _first_month(today: date) -> date:
     return date(months // 12, months % 12 + 1, 1)
 
 
+def _last_replay_version() -> EngineVersion | None:
+    """The versions of the newest replay, or None when none ever ran."""
+    replay = (
+        RatingReplay.objects.order_by("-pk")
+        .values_list("engine_version", "parameter_fingerprint")
+        .first()
+    )
+    if replay is None:
+        return None
+    return EngineVersion(engine_version=replay[0], parameters_version=replay[1])
+
+
+def rating_spreads() -> list[Disclosure]:
+    """The spread of the singles ratings, then of the doubles ratings.
+
+    Only ``percentile_population()`` says who counts (CS1). One query for both
+    formats, which selects no player and no encrypted field. ``all`` keeps
+    equal ratings, which a plain union would count once.
+
+    A replay writes the versions of every rating, and a rating with a later
+    live update is provisional and not counted, so all rows have one version.
+    Two raise, and the last release stays (CS22). With no rating to count, the
+    newest replay gives the version, so that a stored release never tells
+    nobody from fewer than 10 (CS17).
+    """
+    columns = ("rating_format", "rating", "engine_version", "parameter_fingerprint")
+    singles, doubles = (
+        percentile_population(rating_format).order_by().values_list(*columns)
+        for rating_format in (
+            OfficialRatingFormat.SINGLES,
+            OfficialRatingFormat.DOUBLES,
+        )
+    )
+    ratings: dict[str, list[float]] = {
+        OfficialRatingFormat.SINGLES: [],
+        OfficialRatingFormat.DOUBLES: [],
+    }
+    versions: set[EngineVersion] = set()
+    for rating_format, rating, engine, parameters in singles.union(doubles, all=True):
+        ratings[rating_format].append(rating)
+        versions.add(
+            EngineVersion(engine_version=engine, parameters_version=parameters)
+        )
+    if len(versions) > 1:
+        raise ValueError(MIXED_VERSIONS)
+    version = versions.pop() if versions else _last_replay_version()
+    return [
+        rating_spread(found, rating_format=rating_format, version=version)
+        for rating_format, found in ratings.items()
+    ]
+
+
 def match_charts(today: date) -> list[Disclosure]:
     """Counted matches (CS4) by month, weekday, and format.
 
@@ -108,6 +169,11 @@ def match_charts(today: date) -> list[Disclosure]:
         matches_by_weekday(weekdays),
         matches_by_format(formats),
     ]
+
+
+def weekly_charts(today: date) -> list[Disclosure]:
+    """Every chart of the weekly release (CS21)."""
+    return [*rating_spreads(), *match_charts(today)]
 
 
 def _lock() -> None:
@@ -173,8 +239,9 @@ def release_charts(
 
 
 def release_weekly_charts() -> None:
-    """This week's release of the match charts, unless it has one."""
-    release_charts(ReleaseCadence.WEEKLY, match_charts)
+    """This week's release of the rating spread and the match charts, unless
+    it has one."""
+    release_charts(ReleaseCadence.WEEKLY, weekly_charts)
 
 
 def withdraw_chart(chart: CommunityChart) -> bool:
