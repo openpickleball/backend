@@ -5,6 +5,7 @@ service again but not the lost request, so the page never sends anything.
 Most tests here use a stand-in for Chrome, a script that does one thing.
 """
 
+import http.client
 import os
 import signal
 import sys
@@ -14,6 +15,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -208,3 +210,53 @@ def test_a_real_crash_of_the_network_service_is_survived(
     assert len(upstream.requests) == 2
     # What the failed Chrome asked for is not the page's.
     assert len(site.seen) == 1
+
+
+def _get(address: str, path: str) -> int:
+    connection = http.client.HTTPConnection(urlsplit(address).netloc, timeout=30)
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        response.read()
+        return response.status
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/embed/x",
+        "/embed/v1/card.js?v=2",
+        "/embed/v1/card.js?again",
+        "/embed/v1/players/P-7KQ2M9/card?theme=auto&size=compact",
+        "/static/embed/fonts/card.woff2",
+    ],
+)
+def test_a_path_for_open_is_passed_on(upstream: Upstream, path: str) -> None:
+    with serve(upstream.address) as (site, address):
+        assert _get(address, path) == 200
+    assert upstream.requests == [path]
+    assert [seen.path for seen in site.seen] == [path]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        '/embed/a"b',
+        "/embed/{x}",
+        "/embed/a<b>",
+        "/static/a\\b",
+        "/embed/a|b",
+        "/embed/a^b",
+        "/embed/a`b",
+        "/embed/a#b",
+        "/static/a?b[c]",
+    ],
+)
+def test_any_other_path_is_not_passed_on(upstream: Upstream, path: str) -> None:
+    """Only paths of safe URL characters go on to OPEN (#492, code scanning)."""
+    with serve(upstream.address) as (site, address):
+        assert _get(address, path) == 404
+    assert upstream.requests == []
+    assert site.seen == []
