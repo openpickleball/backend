@@ -231,6 +231,12 @@ def _get(address: str, path: str) -> int:
         "/embed/v1/card.js?again",
         "/embed/v1/players/P-7KQ2M9/card?theme=auto&size=compact",
         "/static/embed/fonts/card.woff2",
+        "/static/embed/card.css",
+        "/embed/a.b",
+        "/embed/.hidden",
+        "/embed/...",
+        "/embed/%41b",
+        "/embed/x?a=%2F&b=..",
     ],
 )
 def test_a_path_for_open_is_passed_on(upstream: Upstream, path: str) -> None:
@@ -252,6 +258,24 @@ def test_a_path_for_open_is_passed_on(upstream: Upstream, path: str) -> None:
         "/embed/a`b",
         "/embed/a#b",
         "/static/a?b[c]",
+        # A dot segment, literal or percent-encoded, in any mix.
+        "/embed/../api/v1/x",
+        "/embed/./x",
+        "/embed/x/..",
+        "/embed/x/.",
+        "/embed/..?a",
+        "/static/..",
+        "/embed/%2e%2e/x",
+        "/embed/%2E%2E/x",
+        "/embed/%2e./x",
+        "/embed/.%2E/x",
+        "/embed/%2e/x",
+        # A bare or malformed escape, in the path or the query.
+        "/embed/%",
+        "/embed/%zz",
+        "/embed/%2",
+        "/embed/x?%",
+        "/embed/x?a=%g1",
     ],
 )
 def test_any_other_path_is_not_passed_on(upstream: Upstream, path: str) -> None:
