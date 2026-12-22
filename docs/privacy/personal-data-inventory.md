@@ -15,6 +15,17 @@ A second purpose covers these fields only (#485, [ADR 0144](../adr/0144-de-ident
 - **Who can see a copy:** the approved volunteer it was made for, under a signed agreement, and the maintainer who makes it.
 - **Retention:** each copy is deleted within 90 days. Account deletion does not reach a copy already handed over.
 
+## Community stats
+
+Not built yet. Another purpose is planned for these fields only (#719, [ADR 0153](../adr/0153-rules-for-community-stats.md)): charts about OPEN as a whole, for signed-in players.
+
+- **Charts about players:** `ratings.RatingState.rating`, and for a chart by that detail, `players.Player.birth_year`, `players.Player.gender_division`, or `players.Player.region`.
+- **Charts about matches:** `matches.Match.played_on`, `matches.Match.played_at`, `matches.Match.played_at_utc_offset` (the local hour), `matches.Match.format`, and, for the upset rate and live predictions, `matches.MatchParticipant.team` and the scores in `matches.Game`, from every counted match. Those two charts also need a stored win chance for each match, which does not exist yet (#55).
+- **Read to decide who is counted, never shown:** `players.PlayerPrivacy.ranking_visibility`, `age_group_visibility`, `gender_division_visibility`, `city_region_visibility`, and `area_ranking_visibility`; `accounts.User.is_active`; the birth year and month, which must be set, to leave out players under 18; and whether the rating is established and not provisional.
+- **Who is counted:** only players who show the detail and appear in rankings, and never a player under 18. A match is counted whoever played it.
+- **What is kept:** only the published charts, which hold rounded numbers for groups and name nobody, and the names of the groups that were large enough, with no count, which are never returned. A decrypted value stays in the worker's memory.
+- **Leaving:** a changed setting or a deleted Account takes effect at the chart's next release, within a week or a month unless a run fails.
+
 ## In the code today
 
 | Model and field | Purpose | Who can see it | Retention | Encrypted |

@@ -126,6 +126,8 @@ Under 10, it says "We're just getting started." A chart broken down by age, divi
 
 ## 3. Privacy design
 
+> The rules are now numbered in [ADR 0153](../adr/0153-rules-for-community-stats.md). Where this section differs, the record wins.
+
 ### What we are protecting
 
 Signed-in players can already see each other's ratings. What they cannot always see is age, division, and place. A chart must never help someone learn a detail that a player chose to hide.
