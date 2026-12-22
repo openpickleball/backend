@@ -51,10 +51,13 @@ _CRASH: Final = "Network service crashed"
 # The only requests passed on to OPEN: an origin-form path under /embed/ or
 # /static/, then an optional query, of URL characters that need no quoting
 # (RFC 3986 pchar), with % only as an escape of two hex digits. No path
-# segment may be . or .., literal or percent-encoded. Any other gets a 404
-# here (#492).
+# segment may be . or .., literal or percent-encoded. The path may not
+# escape / or \ (%2f, %5c), which decode to separators, so its segments are
+# the same before and after the live server decodes it. Any other gets a
+# 404 here (#492).
 _PCHAR: Final = r"(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})"
-_SEGMENT: Final = rf"(?!(?:\.|%2[eE]){{1,2}}(?:/|\?|\Z)){_PCHAR}*"
+_PATH_CHAR: Final = rf"(?:(?!%(?:2[fF]|5[cC])){_PCHAR})"
+_SEGMENT: Final = rf"(?!(?:\.|%2[eE]){{1,2}}(?:/|\?|\Z)){_PATH_CHAR}*"
 _PASSED_ON: Final = re.compile(
     rf"/(?:embed|static)/{_SEGMENT}(?:/{_SEGMENT})*(?:\?(?:{_PCHAR}|[/?])*)?"
 )
