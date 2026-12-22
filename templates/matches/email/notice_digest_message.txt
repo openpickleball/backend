@@ -3,7 +3,7 @@
 {% for section in sections %}
 {% if section.kind == "match_voided" %}VOIDED MATCHES
 The organizer that ran the event voided these matches you played in. A voided match no longer counts toward ratings. If you think one should not have been voided, dispute it from its page until the date shown with it. If it shows no date, contact the organizer that ran the event. If you think the organizer is at fault, you can report the organizer to OPEN from the app.{% elif section.kind == "match_void_disputed" %}DISPUTED VOIDS
-Players disputed the organizer's decision to void these matches. Each one stays voided, and does not count, while the dispute is open. The organizer can keep the void, restore the match, or correct it from its page. If nobody settles a dispute first, it ends on the date shown or the next day (UTC), and the match stays voided.{% elif section.kind == "match_disputed" %}DISPUTED MATCHES
+Players disputed the organizer's decision to void these matches. Each one stays voided, and does not count, while the dispute is open.{% if not section.all_final %} {% if section.any_final %}Unless a match below says otherwise, the{% else %}The{% endif %} organizer can keep the void, restore the match, or correct it from its page.{% endif %} If nobody settles a dispute first, it ends on the date shown or the next day (UTC), and the match stays voided.{% elif section.kind == "match_disputed" %}DISPUTED MATCHES
 These matches were disputed. A disputed match does not count while the dispute is open. If nobody settles a dispute first, its match is voided on the date shown or the next day (UTC), and does not count.{% elif section.kind == "match_held" %}MATCHES ON HOLD
 Each of these matches has the same teams and date as another match on OPEN, with other scores. Both are held from counting until each is vouched for, or the hold ends. If it is a separate match, not a repeat, vouch for it from its page. If nobody settles a hold first, the newer of the two matches is voided on the date shown or the next day (UTC), as long as the earlier one is confirmed by then. A match that its players told OPEN about first, and confirmed, keeps that earlier place.{% elif section.kind == "match_confirmation_requested" %}WAITING FOR YOUR CONFIRMATION
 These matches were submitted to OPEN and are waiting for your confirmation. A match counts only once it is confirmed. If a score is wrong, or you did not play in a match, dispute it from its page.{% else %}RECORDED MATCHES
@@ -13,7 +13,8 @@ Match {{ match.code }}, played {{ match.played_on|date:"F j, Y" }}{% if match.as
 Scores: {{ match.scores }}{% if match.ends_on %}
 Ends on its own: {{ match.ends_on|date:"F j, Y" }}{% endif %}{% if match.upheld %}
 A player disputed this void. The organizer reviewed it and kept the void.{% endif %}{% if match.dispute_until %}
-You can dispute this void until {{ match.dispute_until|date:"F j, Y" }} (UTC).{% endif %}{% if match.rating_note %}
+You can dispute this void until {{ match.dispute_until|date:"F j, Y" }} (UTC).{% endif %}{% if match.cannot_return %}
+The organizer cannot bring this match back.{% endif %}{% if match.rating_note %}
 {{ match.rating_note }}{% endif %}
 View the match: {{ match.url }}
 {% endfor %}{% endfor %}{% endblock content %}
