@@ -132,7 +132,10 @@ needs no recent two-factor step.
 An Organizer's own match operations for its Event (#566) are on
 ``organizer_router`` too. ``list_event_matches`` lists every match of the
 Event for a member ``can_manage_events`` allows, trial included, with
-each match's Results File. ``create_event_match`` records a match through
+each match's Results File, filtered by status and by one of the Event's
+Results Files, whose matches come in file order (#762). A code that is
+not one of the Event's files gets one 422, only after the member check.
+``create_event_match`` records a match through
 ``record_match`` for the Event, ``correct_event_match`` corrects one
 through ``workflow.edit_match(as_organizer=True)``, and
 ``void_event_match`` voids one through ``workflow.void_match(as_organizer=
@@ -221,6 +224,7 @@ from django.db.models import Q, QuerySet
 from django.http import Http404, HttpRequest
 from ninja import Field, File, Form, Query, Router, Schema, Status, UploadedFile
 from ninja.errors import HttpError
+from ninja.errors import ValidationError as NinjaValidationError
 from ninja.pagination import paginate
 from ninja.params import FormEx, P
 from ninja.params.functions import Query as QueryParam
@@ -335,6 +339,7 @@ me_router = Router(tags=["matches"], auth=account_auth, throttle=account_throttl
 MatchCode = Annotated[str, PublicCodePath(CodeType.MATCH)]
 
 UNKNOWN_PLAYER_MESSAGE = "No player has this OPEN Code."
+UNKNOWN_RESULTS_FILE_MESSAGE = "This Event has no results file with this OPEN Code."
 
 _BODY_FIELDS = frozenset(MatchCreateIn.model_fields)
 _TEAMS = ("team_a", "team_b")
@@ -1475,7 +1480,9 @@ def list_event_results_files(
     rows were recorded, were duplicates, or failed: a pending file counts
     the rows processed so far. can_read_report is true for a file you
     uploaded: only its uploader can read the report, through
-    get_results_file. Anyone else gets 404, as for an unknown Event.
+    get_results_file. To see the matches a file recorded, pass its code
+    as results_file to list_event_matches. Anyone else gets 404, as for
+    an unknown Event.
     """
     account = request_account(request)
     event = _managed_event(account, code)
@@ -1584,26 +1591,94 @@ def _managed_event(account: "_User", code: str) -> Event:
     return event
 
 
+def _event_results_batch_id(event: Event, raw: str) -> int:
+    """The Submission Batch id of the Event's Results File ``raw`` names,
+    or a fixed 422.
+
+    Another Event's file, an unknown code, and a malformed one get the
+    same 422 on ``query.results_file``, never the code. Call it only after
+    ``_managed_event``, so a refused actor learns nothing about a file.
+    """
+    canonical = normalize(raw, CodeType.RESULTS_FILE)
+    batch_id = (
+        ResultsFile.objects.filter(
+            public_code=canonical, submission_batch__event_id=event.pk
+        )
+        .values_list("submission_batch_id", flat=True)
+        .first()
+        if canonical is not None
+        else None
+    )
+    if batch_id is None:
+        raise NinjaValidationError(
+            [
+                {
+                    "loc": ("query", "results_file"),
+                    "type": "invalid",
+                    "msg": UNKNOWN_RESULTS_FILE_MESSAGE,
+                }
+            ]
+        )
+    return batch_id
+
+
+# Separate query parameters, not one schema, so a refused status is
+# reported at its own name, as ``list_partner_matches``'s filters are.
+_EVENT_STATUS_QUERY = QueryParam(
+    None,
+    description=(
+        "List only matches with this status. Repeat it to list matches with "
+        "any of several statuses. Leave it out to list every status."
+    ),
+)
+_EVENT_RESULTS_FILE_QUERY = QueryParam(
+    None,
+    description=(
+        "The OPEN Code of one of the Event's results files: list only the "
+        "matches it recorded, in the order of the file. A correction is not "
+        "part of the file, so the file lists the voided match and not its "
+        "correction. It combines with status: a match must meet both."
+    ),
+)
+
+
 @organizer_router.get(
     "/events/{code}/matches",
     response={200: list[EventMatchOut], 404: ErrorResponse},
     operation_id="list_event_matches",
 )
 @paginate(EventMatchPagination)
-def list_event_matches(request: HttpRequest, code: EventCode) -> QuerySet[Match]:
-    """Every match of your Event, in any status, newest first.
+def list_event_matches(
+    request: HttpRequest,
+    code: EventCode,
+    status: list[MatchStatus] | None = _EVENT_STATUS_QUERY,
+    results_file: str | None = _EVENT_RESULTS_FILE_QUERY,
+) -> QuerySet[Match]:
+    """The matches of your Event, filtered by status and results file.
+
+    Without a filter, every match is listed, in any status, newest first.
+    With results_file, only the matches that file recorded are listed, in
+    the order of the file. A code that is not one of this Event's results
+    files gets 422, and so does an unknown status.
 
     For a member, either role, of the verified organizer that runs the
     Event, with two-factor authentication. This works during the
     organizer's trial too. Each match is shown as elsewhere, plus
-    results_file: the OPEN Code of the CSV results file that recorded it,
-    or null. Anyone else gets 404, as for an unknown Event.
+    results_file, the OPEN Code of the CSV results file that recorded it,
+    or null, and event_label, its label, such as a round or a bracket
+    name. Anyone else gets 404, as for an unknown Event.
     """
     account = request_account(request)
     event = _managed_event(account, code)
-    return with_event_match_details(
-        Match.objects.filter(event_id=event.pk), account
-    ).order_by("-played_on", "-created_at", "-pk")
+    matches = Match.objects.filter(event_id=event.pk)
+    order = ["-played_on", "-created_at", "-pk"]
+    if results_file is not None:
+        batch_id = _event_results_batch_id(event, results_file)
+        matches = matches.filter(submission_batch_id=batch_id)
+        order = ["sequence", "pk"]
+    if status:
+        matches = matches.filter(status__in=status)
+    return with_event_match_details(matches, account).order_by(*order)
 
 
 @organizer_router.post(

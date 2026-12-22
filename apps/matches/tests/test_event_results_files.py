@@ -7,7 +7,7 @@ file and by status (``list_event_matches``). Anyone else gets the same
 """
 
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -27,11 +27,15 @@ from apps.clubs.tests.factories import OrganizerMemberFactory, verified_organize
 from apps.events.models import Event
 from apps.events.tests.factories import EventFactory
 from apps.matches.models import (
+    Match,
+    MatchFormat,
     ResultsFile,
     ResultsFileStatus,
     SubmissionBatch,
 )
 from apps.matches.results_files import process_results_file
+from apps.matches.services import record_match
+from apps.matches.tests.factories import void_for_test
 from apps.matches.tests.results_file_builders import row, upload
 from apps.players.tests.factories import PlayerFactory
 from apps.public_ids.codes import CodeType, generate
@@ -361,3 +365,223 @@ def test_an_old_two_factor_step_may_read(
     age_mfa_steps(client.session, settings.ORGANIZER_STEP_UP_SECONDS + 1)
 
     assert read(client, event).status_code == 200
+
+
+# An Event's matches by file and by status.
+
+
+def _processed(event: Event, member: User, rows: list[list[str]]) -> ResultsFile:
+    file = upload(member, event, rows)
+    process_results_file(file.pk)
+    return file
+
+
+def _single_match(event: Event, member: User, played_on: date) -> Match:
+    """A match of the Event that no file recorded."""
+    return record_match(
+        format=MatchFormat.SINGLES,
+        team_a=[PlayerFactory.create()],
+        team_b=[PlayerFactory.create()],
+        games=((11, 4),),
+        played_on=played_on,
+        submitted_by_user=member,
+        event=event,
+    ).match
+
+
+def _in_file_order(file: ResultsFile) -> list[Match]:
+    return list(
+        Match.objects.filter(submission_batch_id=file.submission_batch_id).order_by(
+            "sequence"
+        )
+    )
+
+
+def _public(matches: list[Match]) -> list[str]:
+    return [match.public_code for match in matches]
+
+
+def _mixed_dates() -> list[list[str]]:
+    """Rows whose order in the file is not newest first."""
+    return [_row(played_on=day) for day in ("2026-05-30", "2026-06-01", "2026-05-31")]
+
+
+def test_a_file_s_matches_come_in_the_order_of_the_file(
+    event: Event, member: User
+) -> None:
+    file = _processed(event, member, _mixed_dates())
+    _processed(event, member, [_row()])
+    _single_match(event, member, date(2026, 6, 1))
+
+    response = _matches(_client(member), event, results_file=file.public_code)
+
+    matches = _in_file_order(file)
+    assert len(matches) == 3
+    assert _codes(response) == _public(matches)
+    assert response.json()["count"] == 3
+    assert {item["results_file"] for item in response.json()["items"]} == {
+        file.public_code
+    }
+
+
+def test_without_a_filter_every_match_is_listed_newest_first(
+    event: Event, member: User
+) -> None:
+    file = _processed(event, member, _mixed_dates())
+    single = _single_match(event, member, date(2026, 5, 29))
+
+    response = _matches(_client(member), event)
+
+    first, second, third = _in_file_order(file)
+    assert _codes(response) == _public([second, third, first, single])
+
+
+def test_a_status_lists_only_its_matches_newest_first(
+    event: Event, member: User
+) -> None:
+    first, second, third = _in_file_order(_processed(event, member, _mixed_dates()))
+    void_for_test(second)
+    client = _client(member)
+
+    voided = _matches(client, event, status="voided")
+    confirmed = _matches(client, event, status="confirmed")
+
+    assert _codes(voided) == [second.public_code]
+    assert _codes(confirmed) == _public([third, first])
+
+
+def test_several_statuses_list_the_matches_in_any_of_them(
+    event: Event, member: User
+) -> None:
+    first, second, third = _in_file_order(_processed(event, member, _mixed_dates()))
+    void_for_test(second)
+    client = _client(member)
+
+    either = _matches(client, event, status=["voided", "confirmed"])
+    neither = _matches(client, event, status=["pending", "disputed"])
+
+    assert _codes(either) == _public([second, third, first])
+    assert _codes(neither) == []
+
+
+def test_a_file_and_a_status_combine_as_and(event: Event, member: User) -> None:
+    file = _processed(event, member, _mixed_dates())
+    first, second, third = _in_file_order(file)
+    void_for_test(second)
+    void_for_test(_single_match(event, member, date(2026, 6, 1)))
+    client = _client(member)
+
+    voided = _matches(client, event, results_file=file.public_code, status="voided")
+    confirmed = _matches(
+        client, event, results_file=file.public_code, status="confirmed"
+    )
+
+    assert _codes(voided) == [second.public_code]
+    assert _codes(confirmed) == _public([first, third])
+
+
+def test_a_file_that_recorded_nothing_lists_no_match(
+    event: Event, member: User
+) -> None:
+    pending = upload(member, event, [_row()])
+    _single_match(event, member, date(2026, 6, 1))
+
+    response = _matches(_client(member), event, results_file=pending.public_code)
+
+    assert _codes(response) == []
+
+
+def test_a_file_s_code_may_be_typed_loosely(event: Event, member: User) -> None:
+    file = _processed(event, member, [_row()])
+    typed = file.public_code.lower().replace("-", " ")
+
+    response = _matches(_client(member), event, results_file=typed)
+
+    assert _codes(response) == _public(_in_file_order(file))
+
+
+def test_every_code_that_is_not_the_event_s_file_gets_one_answer(
+    event: Event, member: User
+) -> None:
+    # The same Organizer and the same uploader: only the Event differs.
+    other_event: Event = EventFactory.create(organizer=event.organizer)
+    others = _processed(other_event, member, [_row()])
+    client = _client(member)
+
+    for code in (
+        others.public_code,
+        generate(CodeType.RESULTS_FILE),
+        event.public_code,
+        "not-a-code",
+        "",
+    ):
+        response = _matches(client, event, results_file=code)
+        assert response.status_code == 422
+        assert response.json() == {
+            "code": "validation_error",
+            "message": "The request is not valid.",
+            "errors": [
+                {
+                    "field": "query.results_file",
+                    "code": "invalid",
+                    "message": "This Event has no results file with this OPEN Code.",
+                }
+            ],
+        }
+
+
+def test_an_unknown_status_is_a_422(event: Event, member: User) -> None:
+    response = _matches(_client(member), event, status=["voided", "made-up"])
+
+    assert response.status_code == 422
+    [error] = response.json()["errors"]
+    assert error["field"] == "query.status.1"
+    assert error["code"] == "invalid_choice"
+
+
+def test_a_refused_actor_learns_nothing_about_a_file(
+    event: Event, member: User
+) -> None:
+    file = _processed(event, member, [_row()])
+
+    for account in _refused(event):
+        client = _client(account)
+        for code in (file.public_code, generate(CodeType.RESULTS_FILE), "not-a-code"):
+            response = _matches(client, event, results_file=code)
+            assert response.status_code == 404
+            assert response.json() == NOT_FOUND
+
+
+# LIST_QUERIES of test_organizer_event_matches.py and the file's lookup.
+FILTERED_LIST_QUERIES = 15
+
+
+@pytest.mark.parametrize("size", [1, 4])
+def test_a_filtered_list_takes_a_fixed_number_of_queries(
+    event: Event, member: User, django_assert_num_queries: Any, size: int
+) -> None:
+    file = _processed(event, member, [_row() for _ in range(size)])
+    _single_match(event, member, date(2026, 6, 1))
+    client = _client(member)
+
+    with django_assert_num_queries(FILTERED_LIST_QUERIES):
+        response = _matches(
+            client, event, results_file=file.public_code, status="confirmed"
+        )
+
+    assert response.json()["count"] == size
+
+
+def test_a_filtered_list_never_loads_a_file_or_its_report(
+    event: Event, member: User
+) -> None:
+    file = _processed(event, member, [_row()])
+    client = _client(member)
+
+    with CaptureQueriesContext(connection) as queries:
+        response = _matches(client, event, results_file=file.public_code)
+
+    assert _codes(response) == _public(_in_file_order(file))
+    for query in queries.captured_queries:
+        assert '"matches_resultsfile"."content"' not in query["sql"]
+        assert '"matches_resultsfile"."report"' not in query["sql"]

@@ -19239,7 +19239,7 @@
     },
     "/api/v1/organizer/events/{code}/matches": {
       "get": {
-        "description": "Every match of your Event, in any status, newest first.\n\nFor a member, either role, of the verified organizer that runs the\nEvent, with two-factor authentication. This works during the\norganizer's trial too. Each match is shown as elsewhere, plus\nresults_file: the OPEN Code of the CSV results file that recorded it,\nor null. Anyone else gets 404, as for an unknown Event.",
+        "description": "The matches of your Event, filtered by status and results file.\n\nWithout a filter, every match is listed, in any status, newest first.\nWith results_file, only the matches that file recorded are listed, in\nthe order of the file. A code that is not one of this Event's results\nfiles gets 422, and so does an unknown status.\n\nFor a member, either role, of the verified organizer that runs the\nEvent, with two-factor authentication. This works during the\norganizer's trial too. Each match is shown as elsewhere, plus\nresults_file, the OPEN Code of the CSV results file that recorded it,\nor null, and event_label, its label, such as a round or a bracket\nname. Anyone else gets 404, as for an unknown Event.",
         "operationId": "list_event_matches",
         "parameters": [
           {
@@ -19259,6 +19259,45 @@
               ],
               "title": "Code",
               "type": "string"
+            }
+          },
+          {
+            "description": "List only matches with this status. Repeat it to list matches with any of several statuses. Leave it out to list every status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/MatchStatus"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "List only matches with this status. Repeat it to list matches with any of several statuses. Leave it out to list every status.",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "The OPEN Code of one of the Event's results files: list only the matches it recorded, in the order of the file. A correction is not part of the file, so the file lists the voided match and not its correction. It combines with status: a match must meet both.",
+            "in": "query",
+            "name": "results_file",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The OPEN Code of one of the Event's results files: list only the matches it recorded, in the order of the file. A correction is not part of the file, so the file lists the voided match and not its correction. It combines with status: a match must meet both.",
+              "title": "Results File"
             }
           },
           {
@@ -19516,7 +19555,7 @@
     },
     "/api/v1/organizer/events/{code}/results-files": {
       "get": {
-        "description": "The results files uploaded for your Event, newest first.\n\nFor a member, either role, of the verified organizer that runs the\nEvent, with two-factor authentication. This works during the\norganizer's trial too. Each file has its status and how many of its\nrows were recorded, were duplicates, or failed: a pending file counts\nthe rows processed so far. can_read_report is true for a file you\nuploaded: only its uploader can read the report, through\nget_results_file. Anyone else gets 404, as for an unknown Event.",
+        "description": "The results files uploaded for your Event, newest first.\n\nFor a member, either role, of the verified organizer that runs the\nEvent, with two-factor authentication. This works during the\norganizer's trial too. Each file has its status and how many of its\nrows were recorded, were duplicates, or failed: a pending file counts\nthe rows processed so far. can_read_report is true for a file you\nuploaded: only its uploader can read the report, through\nget_results_file. To see the matches a file recorded, pass its code\nas results_file to list_event_matches. Anyone else gets 404, as for\nan unknown Event.",
         "operationId": "list_event_results_files",
         "parameters": [
           {
