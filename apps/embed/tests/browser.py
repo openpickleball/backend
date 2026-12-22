@@ -2,9 +2,10 @@
 
 ``Site`` is one local server that answers under two names. A test's page is
 at ``http://127.0.0.1:<port>``, and OPEN is at ``http://localhost:<port>``,
-which passes ``/embed/`` and ``/static/`` on to pytest's ``live_server``. A
-browser takes the two names for two sites. The page's own name passes them on
-too, so a page can also load a card it is allowed to look inside.
+which passes safe paths under ``/embed/`` and ``/static/`` on to pytest's
+``live_server`` and answers 404 to any other path under them. A browser takes
+the two names for two sites. The page's own name passes them on too, so a page
+can also load a card it is allowed to look inside.
 
 A page posts what it found to ``/result`` as JSON, so nothing here waits a
 fixed time. A Chrome that fails before that is started again.
@@ -49,9 +50,14 @@ _STARTS: Final = 3
 _CRASH: Final = "Network service crashed"
 # The only requests passed on to OPEN: an origin-form path under /embed/ or
 # /static/, then an optional query, of URL characters that need no quoting
-# (RFC 3986 pchar). Any other gets a 404 here (#492).
-_PCHAR: Final = r"[A-Za-z0-9._~%!$&'()*+,;=:@/-]"
-_PASSED_ON: Final = re.compile(rf"/(?:embed|static)/{_PCHAR}*(?:\?(?:{_PCHAR}|\?)*)?")
+# (RFC 3986 pchar), with % only as an escape of two hex digits. No path
+# segment may be . or .., literal or percent-encoded. Any other gets a 404
+# here (#492).
+_PCHAR: Final = r"(?:[A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})"
+_SEGMENT: Final = rf"(?!(?:\.|%2[eE]){{1,2}}(?:/|\?|\Z)){_PCHAR}*"
+_PASSED_ON: Final = re.compile(
+    rf"/(?:embed|static)/{_SEGMENT}(?:/{_SEGMENT})*(?:\?(?:{_PCHAR}|[/?])*)?"
+)
 
 # Helpers every page has.
 _LIBRARY: Final = """
