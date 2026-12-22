@@ -28,7 +28,18 @@ from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated
 
-from django.db.models import Case, CharField, F, Prefetch, QuerySet, When
+from django.db.models import (
+    Case,
+    CharField,
+    F,
+    Func,
+    IntegerField,
+    JSONField,
+    Prefetch,
+    QuerySet,
+    Value,
+    When,
+)
 from ninja import Schema
 from pydantic import AfterValidator, BeforeValidator, Field
 from pydantic_core import PydanticCustomError
@@ -818,10 +829,18 @@ def match_out(match: Match, viewer: "_User | None") -> MatchOut:
 
 class EventMatchOut(MatchOut):
     """A match of the Organizer's Event, as ``list_event_matches`` shows it
-    (#566): ``MatchOut`` and ``results_file``, the OPEN Code of the CSV
-    results file that recorded it, null for any other match."""
+    (#566): ``MatchOut``, ``results_file``, the OPEN Code of the CSV
+    results file that recorded it, null for any other match, and
+    ``event_label`` (#762), its label, empty when it has none."""
 
     results_file: str | None
+    event_label: str = Field(
+        description=(
+            "The match's label, such as a round, from the event column of a "
+            "results file or from the app that sent the match. Empty when "
+            "there is none."
+        )
+    )
 
 
 def with_event_match_details(
@@ -852,7 +871,11 @@ def event_match_out(match: Match, viewer: "_User | None") -> EventMatchOut:
         except ResultsFile.DoesNotExist:
             # A partner's bulk request has a batch and no file.
             results_file = None
-    return EventMatchOut(**dict(match_out(match, viewer)), results_file=results_file)
+    return EventMatchOut(
+        **dict(match_out(match, viewer)),
+        results_file=results_file,
+        event_label=match.event_label,
+    )
 
 
 class HoldOut(Schema):
@@ -948,4 +971,73 @@ def results_file_out(results_file: ResultsFile) -> ResultsFileOut:
         duplicates=count(ResultRow.DUPLICATE),
         failed=count(ResultRow.FAILED),
         rows=rows,
+    )
+
+
+class ResultsFileSummaryOut(Schema):
+    """A results file of the Organizer's Event, without its rows (#762).
+
+    ``status``, ``error``, and the counts are as in ``ResultsFileOut``: a
+    pending file counts the rows processed so far. ``can_read_report`` is
+    true when the signed-in Account uploaded the file: only its uploader
+    reads the report (``get_results_file``). The uploader is never named.
+    """
+
+    code: str
+    status: ResultsFileStatus
+    error: str | None
+    created_at: datetime
+    processed_at: datetime | None
+    recorded: int
+    duplicates: int
+    failed: int
+    can_read_report: bool
+
+
+def _rows_with(result: ResultRow) -> Func:
+    """How many rows of a Results File's report have ``result``, in SQL."""
+    rows = Func(
+        F("report"),
+        Value(f'$[*] ? (@.result == "{result.value}")'),
+        function="jsonb_path_query_array",
+        # The cast is the path's, the last argument.
+        template="%(function)s(%(expressions)s::jsonpath)",
+        output_field=JSONField(),
+    )
+    return Func(rows, function="jsonb_array_length", output_field=IntegerField())
+
+
+def with_results_file_counts(
+    queryset: QuerySet[ResultsFile],
+) -> QuerySet[ResultsFile]:
+    """Load what ``results_file_summary_out`` reads, in one query. The rows
+    are counted in SQL: the raw file and the report are never loaded."""
+    return (
+        queryset.annotate(
+            recorded_rows=_rows_with(ResultRow.RECORDED),
+            duplicate_rows=_rows_with(ResultRow.DUPLICATE),
+            failed_rows=_rows_with(ResultRow.FAILED),
+        )
+        .select_related("submission_batch")
+        .defer("content", "report")
+    )
+
+
+def results_file_summary_out(
+    results_file: ResultsFile, viewer: "_User"
+) -> ResultsFileSummaryOut:
+    """``results_file`` as ``viewer`` sees it in a list. Load it through
+    ``with_results_file_counts`` first: this runs no query."""
+    return ResultsFileSummaryOut(
+        code=results_file.public_code,
+        status=ResultsFileStatus(results_file.status),
+        error=results_file.error_code or None,
+        created_at=results_file.created_at,
+        processed_at=results_file.processed_at,
+        recorded=results_file.recorded_rows,  # type: ignore[attr-defined]
+        duplicates=results_file.duplicate_rows,  # type: ignore[attr-defined]
+        failed=results_file.failed_rows,  # type: ignore[attr-defined]
+        can_read_report=(
+            results_file.submission_batch.submitted_by_user_id == viewer.pk
+        ),
     )

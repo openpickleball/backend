@@ -1,10 +1,11 @@
-"""Limit and offset paging of match lists, newest first.
+"""Limit and offset paging of match lists and an Event's results files.
 
 Shared by a player's match history (``apps/players/api.py``), the
 matches awaiting the signed-in player's confirmation, the held matches
 the signed-in Account may vouch for, and an Organizer's Event matches
-(#566) (all in ``apps/matches/api.py``). It lives here, not in either API module,
-because ``apps.players.api`` imports ``apps.matches.api``.
+(#566) and results files (#762) (all in ``apps/matches/api.py``). Each view
+sets its own order. It lives here, not in either API module, because
+``apps.players.api`` imports ``apps.matches.api``.
 """
 
 from typing import TYPE_CHECKING, Any, cast
@@ -14,8 +15,13 @@ from django.http import HttpRequest
 from ninja import Field, Schema
 from ninja.pagination import LimitOffsetPagination
 
-from apps.matches.models import Match
-from apps.matches.schemas import HoldOut, event_match_out, match_out
+from apps.matches.models import Match, ResultsFile
+from apps.matches.schemas import (
+    HoldOut,
+    event_match_out,
+    match_out,
+    results_file_summary_out,
+)
 from apps.matches.workflow import matches_vouched_at_own_level
 
 if TYPE_CHECKING:
@@ -90,6 +96,29 @@ class EventMatchPagination(MatchHistoryPagination):
         viewer = _page_viewer(request)
         page[self.items_attribute] = [
             event_match_out(match, viewer) for match in page[self.items_attribute]
+        ]
+        return page
+
+
+class ResultsFilePagination(MatchHistoryPagination):
+    """``MatchHistoryPagination``'s limits for an Event's Results Files
+    (#762), whose items are ``ResultsFileSummaryOut``. Load the queryset
+    through ``with_results_file_counts``."""
+
+    def paginate_queryset(
+        self,
+        queryset: QuerySet[Any],
+        pagination: Any,
+        request: HttpRequest,
+        **params: Any,
+    ) -> Any:
+        page = LimitOffsetPagination.paginate_queryset(
+            self, queryset, pagination, request, **params
+        )
+        viewer = _page_viewer(request)
+        files: list[ResultsFile] = page[self.items_attribute]
+        page[self.items_attribute] = [
+            results_file_summary_out(results_file, viewer) for results_file in files
         ]
         return page
 

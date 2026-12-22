@@ -162,6 +162,10 @@ An upload of more than 100 match rows (by default, `UNUSUAL_SUBMISSION_BATCH_SIZ
 
 A whole file can also fail: `too_many_rows`, the file errors above, `expired` when it could not be processed within three days, or `voided` when a moderator voided the upload or the uploader's matches. The rows processed before it stopped stay in the report as they were then: after a void, a row can still read `recorded` though its match is voided.
 
+Every member who may manage the Event's matches can list its results files, also after the upload closes, newest first, with each file's status and counts (`GET /api/v1/organizer/events/{code}/results-files`, #762). The list says whether you can read each report: only the member who uploaded the file can. It never says who that was.
+
+To see the matches a file recorded, as they are now, list the Event's matches with `results_file` set to the file's OPEN Code (`GET /api/v1/organizer/events/{code}/matches`). They come in the order of the file, with the file's `event` column as `event_label`. A match that was corrected later shows as voided. The match that replaced it is not part of the file, and neither is one recorded when a disputed void was restored. A row that was a duplicate, or that failed for any reason but `voided`, adds no match there.
+
 ## Common errors
 
 Each example starts from a valid doubles row and changes one thing.
