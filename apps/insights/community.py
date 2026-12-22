@@ -8,7 +8,7 @@ stored, returned, or logged (CS22).
 A period (a week from Monday, or a calendar month, in UTC) that has a
 release never gets another (CS21). A run that fails leaves the last release
 in place and may be repeated. ``withdraw_chart()`` takes a wrong or unsafe
-chart out of the answer until the next period.
+chart out of the answer until its next release.
 
 ``community_insights()`` is the answer of ``GET /api/v1/insights/community``.
 It reads the stored rows and never a match, and it is cached until a release
@@ -178,13 +178,16 @@ def release_weekly_charts() -> None:
 
 
 def withdraw_chart(chart: CommunityChart) -> bool:
-    """Delete ``chart``, every format of it, from the release that has it.
+    """Delete ``chart``, every format of it, from every release that has it.
 
     For a chart found to be wrong or unsafe (CS21). Its values are deleted,
     not marked, and so are its large enough groups, which then start again
-    (CS12). The release keeps its date, so the chart stays out of the answer
-    until the next period. False when no release has the chart.
+    (CS12). A release keeps its date, so the chart comes back with the first
+    run of a period that has no release: the next period when the release is
+    from this one, or the next run when it is older. False when no release
+    has the chart.
     """
+    withdrawn = False
     with transaction.atomic():
         _lock()
         for release in CommunityRelease.objects.all():
@@ -201,9 +204,10 @@ def withdraw_chart(chart: CommunityChart) -> bool:
             }
             release.save(update_fields=["charts", "large_enough"])
             invalidate_on_commit(COMMUNITY_SCOPE)
-            logger.info("Community chart withdrawn.")
-            return True
-    return False
+            withdrawn = True
+    if withdrawn:
+        logger.info("Community chart withdrawn.")
+    return withdrawn
 
 
 def _stored_charts() -> CommunityInsightsOut:
