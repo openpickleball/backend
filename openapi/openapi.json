@@ -611,6 +611,7 @@
         "properties": {
           "chart": {
             "enum": [
+              "rating_spread",
               "matches_by_month",
               "matches_by_weekday",
               "matches_by_format"
@@ -645,7 +646,18 @@
                 "type": "null"
               }
             ],
-            "description": "Set only on a sparse chart, and null there once the minimum is met."
+            "description": "Set only on a sparse chart. Null there once the minimum is met: a rating_spread stays sparse while its players are in fewer than three bands."
+          },
+          "rating_format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfficialRatingFormat"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which rating a rating_spread is about, singles or doubles: show the one the viewer picks. Null for a chart of matches, which covers both together."
           },
           "released_on": {
             "description": "The UTC date the chart was made. The numbers do not change until the next release.",
@@ -654,7 +666,7 @@
             "type": "string"
           },
           "status": {
-            "description": "published: show the groups. sparse: OPEN has too few matches for this chart yet, so show the progress.",
+            "description": "published: show the groups. sparse: OPEN has too few players or matches for this chart yet, so show the progress if there is any.",
             "enum": [
               "published",
               "sparse"
@@ -665,6 +677,7 @@
         },
         "required": [
           "chart",
+          "rating_format",
           "status",
           "released_on",
           "methods_version",
@@ -676,19 +689,45 @@
         "type": "object"
       },
       "CommunityGroupOut": {
-        "description": "One group of a chart, and how many matches it has.",
+        "description": "One group of a chart, and how many players or matches it has.",
         "properties": {
           "count": {
             "$ref": "#/components/schemas/RoundedCountOut"
           },
           "name": {
-            "description": "A month as YYYY-MM, a weekday in English from monday to sunday, or singles or doubles.",
+            "description": "A rating band such as 3.0 to 3.5, a month as YYYY-MM, a weekday in English from monday to sunday, or singles or doubles.",
             "title": "Name",
             "type": "string"
+          },
+          "rating_from": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lower end of a rating band, which the band holds. Null in a chart of matches.",
+            "title": "Rating From"
+          },
+          "rating_to": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The upper end of a rating band. A rating of exactly this is in the next band, except that the last band also holds 8.0. Null in a chart of matches.",
+            "title": "Rating To"
           }
         },
         "required": [
           "name",
+          "rating_from",
+          "rating_to",
           "count"
         ],
         "title": "CommunityGroupOut",
@@ -716,7 +755,7 @@
         "description": "How close a sparse chart is to its minimum.",
         "properties": {
           "minimum": {
-            "description": "How many matches the chart needs to show.",
+            "description": "How many the chart needs to show: players for rating_spread, matches for the others.",
             "title": "Minimum",
             "type": "integer"
           },
@@ -8874,7 +8913,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. It also decides the community stats: private leaves the player out of the rating spread (GET /api/v1/insights/community) from its next weekly release. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
           },
           "search_visibility": {
             "anyOf": [
@@ -8939,7 +8978,7 @@
           },
           "ranking_visibility": {
             "$ref": "#/components/schemas/Visibility",
-            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
+            "description": "Whether the player appears in any ranking (GET /api/v1/rankings): signed_in to be listed for signed-in players when their rating qualifies, private to be left out of every ranking, whatever area_ranking_visibility says. Rankings exist only for the two official OPEN ratings, singles and doubles. Leaving a ranking changes no rating and hides no match: the ranking just skips the player, and the player's current ratings are still shown to signed-in players. It also decides the rating percentile: while it is private, the player has no percentile and their rating is not counted in anyone else's. An adult starts with signed_in, a player aged 13 to 17 with private, kept at 18 until they change it. Only the player can change it. It also decides the community stats: private leaves the player out of the rating spread (GET /api/v1/insights/community) from its next weekly release. Not to signed_in while name_format_locked is true (the player is 13 to 17), so a player aged 13 to 17 is in no ranking. Changing it to private and sending the stored value are always accepted."
           },
           "search_visibility": {
             "$ref": "#/components/schemas/Visibility",
@@ -10066,7 +10105,7 @@
         "type": "object"
       },
       "RoundedCountOut": {
-        "description": "A rounded number of matches. Exactly one of the two is set.",
+        "description": "A rounded number of players or matches. Exactly one of the two is set.",
         "properties": {
           "at_least": {
             "anyOf": [
@@ -13372,7 +13411,7 @@
     },
     "/api/v1/insights/community": {
       "get": {
-        "description": "Charts about OPEN as a whole: matches by month, weekday, and format.\n\nThe same for everyone signed in. The charts count every match that\ncounts toward ratings, singles and doubles together, and name nobody.\nmatches_by_month covers 12 calendar months. The last one was not over\non released_on, so mark it as so far. The other two charts cover every\nmatch so far. Each match goes by the date played as recorded with it.\n\nEvery count is rounded, and comes in one of two forms: at_least 30 means\n\"30 or more\", and fewer_than 10 means \"fewer than 10\", which can be\nnone. Do not show it as zero, and do not add the counts up: the total\nwould be wrong.\n\nThe charts are made at most once a week and never live, so a new match\nshows up with the next release. A chart is sparse until OPEN has enough\nmatches for it. A chart that is missing from the list has no release\nnow, because none was made yet or because it was withdrawn: say that it\nis not available, not that there are too few matches. The list can be\nempty. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
+        "description": "Charts about OPEN as a whole: how ratings are spread, and matches played.\n\nThe same for everyone signed in, and no chart names anybody.\n\nrating_spread comes twice, for singles and for doubles (rating_format),\nand counts players by rating in bands. Only players in the rankings with\nan established rating that is up to date count: a rating that changed\nsince the last full recalculation is left out until the next one. A\nplayer leaves the chart by setting ranking_visibility to private, from\nthe next release on. Players aged 13 to 17 are never in it. These are\ndemonstration ratings, so label them.\n\nA band holds its lower end, and the last one also holds 8.0. A band with\ntoo few players is merged with its neighbor, so bands can differ in width\nand change from one release to the next: read rating_from and rating_to.\nUse them to mark where the viewer's own rating falls.\n\nThe other charts count every match that counts toward ratings, singles\nand doubles together. matches_by_month covers 12 calendar months. The\nlast one was not over on released_on, so mark it as so far. The other\ntwo match charts cover every match so far. Each match goes by the date\nplayed as recorded with it.\n\nEvery count is rounded, and comes in one of two forms: at_least 30 means\n\"30 or more\", and fewer_than 10 means \"fewer than 10\", which can be\nnone. Do not show it as zero, and do not add the counts up: the total\nwould be wrong.\n\nThe charts are made at most once a week and never live, so a new match\nor rating shows up with the next release. A chart is sparse until OPEN\nhas enough players or matches for it. A chart that is missing from the\nlist has no release now, because none was made yet or because it was\nwithdrawn: say that it is not available, not that there are too few\nplayers or matches. The list can be empty. Not stored by clients: the\nanswer is sent with Cache-Control: no-store.",
         "operationId": "get_community_insights",
         "parameters": [],
         "responses": {

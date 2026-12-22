@@ -496,4 +496,11 @@ def test_the_key_version_moved_when_the_lookup_lost_the_imported_reliability() -
     # Issue #746 removed imported_reliability from the lookup's ratings, so
     # entries cached under version 3 still hold it and must never be read
     # after the deploy.
-    assert ratings_cache.KEY_VERSION == 4
+    assert ratings_cache.KEY_VERSION >= 4
+
+
+def test_the_key_version_moved_when_the_community_charts_gained_the_spread() -> None:
+    # Issue #723 added rating_format and the band ends to the community
+    # charts, so entries cached under version 4 lack them and must never be
+    # read after the deploy.
+    assert ratings_cache.KEY_VERSION == 5

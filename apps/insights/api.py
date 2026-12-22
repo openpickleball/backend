@@ -24,8 +24,9 @@ frequent partner is a number of matches, never named.
 (``get_prediction_results``) are a fixed table copied from the published
 evaluation (``apps.insights.published_predictions``), so the answer reads
 no match and no player. The community charts (``get_community_insights``,
-#722, ADR 0153) are the last weekly release of rounded match counts over all
-of OPEN, read from the stored release and never from the matches.
+#722, #723, ADR 0153) are the last weekly release of how the ratings are
+spread and of rounded match counts, over all of OPEN, read from the stored
+release and never from a rating or a match.
 """
 
 from django.http import HttpRequest
@@ -210,13 +211,28 @@ def get_prediction_results(request: HttpRequest) -> PredictionResultsOut:
 )
 @decorate_view(never_cache)
 def get_community_insights(request: HttpRequest) -> CommunityInsightsOut:
-    """Charts about OPEN as a whole: matches by month, weekday, and format.
+    """Charts about OPEN as a whole: how ratings are spread, and matches played.
 
-    The same for everyone signed in. The charts count every match that
-    counts toward ratings, singles and doubles together, and name nobody.
-    matches_by_month covers 12 calendar months. The last one was not over
-    on released_on, so mark it as so far. The other two charts cover every
-    match so far. Each match goes by the date played as recorded with it.
+    The same for everyone signed in, and no chart names anybody.
+
+    rating_spread comes twice, for singles and for doubles (rating_format),
+    and counts players by rating in bands. Only players in the rankings with
+    an established rating that is up to date count: a rating that changed
+    since the last full recalculation is left out until the next one. A
+    player leaves the chart by setting ranking_visibility to private, from
+    the next release on. Players aged 13 to 17 are never in it. These are
+    demonstration ratings, so label them.
+
+    A band holds its lower end, and the last one also holds 8.0. A band with
+    too few players is merged with its neighbor, so bands can differ in width
+    and change from one release to the next: read rating_from and rating_to.
+    Use them to mark where the viewer's own rating falls.
+
+    The other charts count every match that counts toward ratings, singles
+    and doubles together. matches_by_month covers 12 calendar months. The
+    last one was not over on released_on, so mark it as so far. The other
+    two match charts cover every match so far. Each match goes by the date
+    played as recorded with it.
 
     Every count is rounded, and comes in one of two forms: at_least 30 means
     "30 or more", and fewer_than 10 means "fewer than 10", which can be
@@ -224,11 +240,11 @@ def get_community_insights(request: HttpRequest) -> CommunityInsightsOut:
     would be wrong.
 
     The charts are made at most once a week and never live, so a new match
-    shows up with the next release. A chart is sparse until OPEN has enough
-    matches for it. A chart that is missing from the list has no release
-    now, because none was made yet or because it was withdrawn: say that it
-    is not available, not that there are too few matches. The list can be
-    empty. Not stored by clients: the answer is sent with Cache-Control:
-    no-store.
+    or rating shows up with the next release. A chart is sparse until OPEN
+    has enough players or matches for it. A chart that is missing from the
+    list has no release now, because none was made yet or because it was
+    withdrawn: say that it is not available, not that there are too few
+    players or matches. The list can be empty. Not stored by clients: the
+    answer is sent with Cache-Control: no-store.
     """
     return community_insights()

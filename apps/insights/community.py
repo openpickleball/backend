@@ -46,6 +46,7 @@ from apps.insights.models import CommunityRelease, ReleaseCadence
 from apps.insights.schemas import (
     SERVED_CHARTS,
     CommunityChartOut,
+    CommunityGroupOut,
     CommunityInsightsOut,
 )
 from apps.matches.models import Match, OfficialRatingFormat
@@ -278,20 +279,31 @@ def withdraw_chart(chart: CommunityChart) -> bool:
 
 
 def _stored_charts() -> CommunityInsightsOut:
-    """The stored charts, in the order of ``SERVED_CHARTS``.
+    """The stored charts, in the order of ``SERVED_CHARTS``, and singles before
+    doubles, as they are stored.
 
-    Never loads ``large_enough`` (CS22). A chart this version does not serve
+    Never loads ``large_enough``, and leaves out the stored versions (CS22). A chart this version does not serve
     is left out: after a rollback, a newer version may have stored one.
     """
     charts = [
         CommunityChartOut(
             chart=stored["chart"],
+            rating_format=stored["rating_format"],
             status=stored["status"],
             released_on=release["released_on"],
             methods_version=release["methods_version"],
             demonstration=stored["demonstration"],
             progress=stored.get("progress"),
-            groups=stored.get("groups", []),
+            groups=[
+                CommunityGroupOut(
+                    name=group["name"],
+                    # Only a rating band has ends.
+                    rating_from=group.get("rating_from"),
+                    rating_to=group.get("rating_to"),
+                    count=group["count"],
+                )
+                for group in stored.get("groups", [])
+            ],
         )
         for release in CommunityRelease.objects.values(
             "released_on", "methods_version", "charts"

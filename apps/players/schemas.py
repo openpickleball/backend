@@ -170,7 +170,9 @@ _RANKING_VISIBILITY = (
     "area_ranking_visibility says. Rankings exist only for the two official "
     "OPEN ratings, singles and doubles."
     + _RANKING_NOTE
-    + " Not to signed_in while name_format_locked is true (the player is 13 "
+    + " It also decides the community stats: private leaves the player out of "
+    "the rating spread (GET /api/v1/insights/community) from its next weekly "
+    "release. Not to signed_in while name_format_locked is true (the player is 13 "
     "to 17), so a player aged 13 to 17 is in no ranking. Changing it to "
     "private and sending the stored value are always accepted."
 )
