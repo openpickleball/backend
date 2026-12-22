@@ -118,6 +118,7 @@ uv run python manage.py collectstatic --noinput   # before serving with DEBUG of
 uv run python manage.py reencrypt_fields          # after a new key is put first in FIELD_ENCRYPTION_KEYS; prints counts only
 uv run python manage.py recompute_ratings --dry-run  # full replay of the counted ledger; drop --dry-run to write (after an engine or spec version change)
 uv run python manage.py export_engine_dataset --recipient 1 --approved-by 2 --output /tmp/d.json   # de-identified match copy for one approved volunteer; personal data, never publish; docs/runbooks/engine-dataset.md
+uv run python manage.py withdraw_community_chart matches_by_month   # delete a wrong or unsafe community chart until its next release; docs/runbook.md
 uv run python manage.py check_restore --nonempty accounts_user   # check a restored database (DATABASE_URL); counts only; docs/runbooks/restore.md
 uv run gunicorn                           # serve with gunicorn.conf.py (PORT, WEB_CONCURRENCY)
 docker build -t open-backend:dev .        # production image: gunicorn by default; override the command for migrate, worker, beat
