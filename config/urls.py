@@ -20,6 +20,7 @@ from django.contrib import admin
 from django.urls import include, path
 
 from apps.accounts.headless_views import headless_urlpatterns
+from apps.accounts.social_urls import provider_callback_urlpatterns
 from config.api import api
 from config.security_txt import security_txt
 
@@ -37,6 +38,11 @@ urlpatterns = [
     # OPEN's replacements for some allauth headless views, at allauth's own
     # paths, so they must come first (apps/accounts/headless_views.py).
     path("_allauth/", include(headless_urlpatterns())),
+    # Social login's provider callbacks only, for example
+    # /_allauth/accounts/google/login/callback/ (#176, ADR 0151): never
+    # allauth's per-provider login pages, allauth.urls, or
+    # allauth.socialaccount.urls (apps/accounts/social_urls.py).
+    path("_allauth/accounts/", include(provider_callback_urlpatterns())),
     # allauth's headless JSON API (sign-up, login, email verification,
     # password reset) for the browser and app clients, and its OpenAPI
     # document. allauth.urls (server-rendered pages) is never mounted.

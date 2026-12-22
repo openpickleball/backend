@@ -5,8 +5,9 @@ one, runs Celery tasks eagerly, stores static files without the
 collectstatic manifest, hashes passwords with a fast hasher, serves the
 admin at admin/, encrypts personal data fields with a key generated
 when this module is imported, signs web push with a VAPID key generated
-the same way, and points the breached password check at
-a local port nothing listens on, so the tests need no cache server,
+the same way, points the breached password check at
+a local port nothing listens on, and installs allauth's dummy social
+login provider, so the tests need no cache server,
 broker, collectstatic step, stored key, or network.
 """
 
@@ -18,6 +19,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from django.conf import global_settings, settings
 from django.test.runner import DiscoverRunner, ParallelTestSuite
 from django.test.utils import override_settings
+
+from config import settings as _base_settings
 
 # With DEBUG off, settings turn on SECURE_SSL_REDIRECT, so every test
 # client request would get a 301 to https. Tests run over plain http.
@@ -39,6 +42,18 @@ from django.test.utils import override_settings
 # point it at a local port nothing listens on, so a test that misses the
 # pytest stand-in (conftest.py) fails open instead of reaching the network.
 _UNREACHABLE_BREACH_API_URL = "http://127.0.0.1:9/range/"
+# Social login (#176, ADR 0151): tests drive allauth's dummy provider,
+# which signs in with a form instead of a real provider. Only the tests
+# install it, right after allauth.socialaccount, and it needs no
+# credentials (it uses no SocialApp). Production settings never list it,
+# and a test checks that.
+DUMMY_PROVIDER_APP = "allauth.socialaccount.providers.dummy"
+
+
+def _with_dummy_provider(apps: list[str]) -> list[str]:
+    """``apps`` with the dummy provider right after allauth.socialaccount."""
+    after = apps.index("allauth.socialaccount") + 1
+    return [*apps[:after], DUMMY_PROVIDER_APP, *apps[after:]]
 
 
 def generate_vapid_private_key() -> str:
@@ -81,6 +96,8 @@ _TEST_OVERRIDES: dict[str, Any] = {
     "PASSWORD_BREACH_API_URL": _UNREACHABLE_BREACH_API_URL,
     "VAPID_PRIVATE_KEY": generate_vapid_private_key(),
     "VAPID_SUBJECT": "mailto:push@example.org",
+    "INSTALLED_APPS": _with_dummy_provider(_base_settings.INSTALLED_APPS),
+    "SOCIALACCOUNT_PROVIDERS": {**_base_settings.SOCIALACCOUNT_PROVIDERS, "dummy": {}},
 }
 
 
@@ -98,7 +115,13 @@ class HttpParallelTestSuite(ParallelTestSuite):
         # Load settings first. It runs before django.setup(), and enabling an
         # override on settings not yet loaded would hide all of them.
         settings.SECURE_SSL_REDIRECT  # noqa: B018
-        override_settings(**_TEST_OVERRIDES).enable()
+        overrides = dict(_TEST_OVERRIDES)
+        installed_apps = overrides.pop("INSTALLED_APPS")
+        override_settings(**overrides).enable()
+        # override_settings swaps INSTALLED_APPS only in a ready app
+        # registry. This runs before django.setup(), which then reads the
+        # value set here.
+        settings.INSTALLED_APPS = installed_apps
 
 
 class HttpTestRunner(DiscoverRunner):

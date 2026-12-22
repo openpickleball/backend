@@ -31,6 +31,7 @@ from urllib.parse import urlsplit
 
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
+from allauth.socialaccount.models import SocialAccount
 from allauth.usersessions.models import UserSession
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
@@ -70,6 +71,7 @@ from apps.exports.schemas import (
     ExportAuditEventOut,
     ExportClubRoleOut,
     ExportConfirmationOut,
+    ExportConnectedProviderOut,
     ExportEmailAddressOut,
     ExportLinkConsentOut,
     ExportLinkedAppOut,
@@ -155,6 +157,7 @@ def build_export(account: "_User", *, now: datetime | None = None) -> DataExport
         email_addresses=_email_addresses(account),
         sessions=_sessions(account),
         mfa_methods=_mfa_methods(account),
+        connected_providers=_connected_providers(account),
         agreements=_agreements(account),
         profile=_profile(player),
         profile_picture=_profile_picture(player),
@@ -208,6 +211,16 @@ def _email_addresses(account: "_User") -> list[ExportEmailAddressOut]:
     return [
         ExportEmailAddressOut(
             email=row.email, verified=row.verified, primary=row.primary
+        )
+        for row in rows
+    ]
+
+
+def _connected_providers(account: "_User") -> list[ExportConnectedProviderOut]:
+    rows = SocialAccount.objects.filter(user_id=account.pk).order_by("pk")
+    return [
+        ExportConnectedProviderOut(
+            provider=row.provider, uid=row.uid, connected_at=row.date_joined
         )
         for row in rows
     ]

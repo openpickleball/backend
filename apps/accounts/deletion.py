@@ -5,7 +5,8 @@
 
 - the Account's sessions (each ``UserSession`` row and the Django session
   it names, the app client's token session included), allauth's
-  ``EmailAddress`` rows, MFA authenticators, accepted agreement rows,
+  ``EmailAddress`` rows, MFA authenticators, its provider accounts
+  (``SocialAccount``, #176), accepted agreement rows,
   its stored signup details (``SignupHold``, #476), OAuth tokens and
   grants issued to it, its pending Log in with OPEN requests
   (``LinkRequest``, #75) and remembered consents (``LinkConsent``, #76),
@@ -107,6 +108,7 @@ from typing import TYPE_CHECKING, Any
 
 from allauth.account.models import EmailAddress
 from allauth.mfa.models import Authenticator
+from allauth.socialaccount.models import SocialAccount
 from allauth.usersessions.models import UserSession
 from django.conf import settings
 from django.contrib.admin.models import LogEntry
@@ -290,6 +292,9 @@ def delete_account(
             delete_access_row(role, actor=event_actor)
         EmailAddress.objects.filter(user_id=locked.pk).delete()
         Authenticator.objects.filter(user_id=locked.pk).delete()
+        # Its provider accounts (#176, ADR 0151), on the kept-Account path
+        # too, so a kept Account never signs in through a provider again.
+        SocialAccount.objects.filter(user_id=locked.pk).delete()
         AgreementAcceptance.objects.filter(account_id=locked.pk).delete()
         # The details kept from signup until the Player exists (#476,
         # ADR 0094), on the kept-Account path too.

@@ -199,6 +199,7 @@ No secret is committed. `.env` is ignored by git, `.env.example` holds placehold
 `.env.example` explains each value's format and range, and `.claude/rules/settings.md` gives the details. These are not read from the environment:
 
 - OAuth scopes, grant types, PKCE, the code lifetime (60 seconds), and the refresh token grace period (0) are fixed in `OAUTH2_PROVIDER` in `config/settings.py` (#28, #75), and so are Log in with OPEN's pending request lifetime and the PWA's sign-in and consent routes (ADR 0115), not read from the environment.
+- Social login (#176, ADR 0151) is installed with no provider. Each provider issue adds three variables, `<PROVIDER>_LOGIN_ENABLED` (default off), `<PROVIDER>_CLIENT_ID`, and `<PROVIDER>_SECRET` (a secret, set in the console), read in `config/settings.py` and passed to `_social_provider()`, and adds them to this table. Settings refuse a provider turned on without both credentials, and one credential set without the other. Until then, settings read none of them.
 - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION` are read by boto3, not settings, and only if email moves to Amazon SES (see [Email](#email)).
 
 The PWA's static site (`app` in `.do/production.yaml`) gets two variables at build time only. The frontend reads them, not Django. `.do/sites.yaml` sets no variables.

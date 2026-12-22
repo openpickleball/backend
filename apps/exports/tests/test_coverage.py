@@ -15,6 +15,7 @@ from apps.players.models import Player
 EXPORTED: dict[tuple[str, str], str] = {
     ("account.EmailAddress", "user"): "email_addresses",
     ("mfa.Authenticator", "user"): "mfa_methods",
+    ("socialaccount.SocialAccount", "user"): "connected_providers",
     ("usersessions.UserSession", "user"): "sessions",
     ("accounts.AgreementAcceptance", "account"): "agreements",
     ("players.Player", "account"): "profile",

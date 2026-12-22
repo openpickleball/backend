@@ -740,6 +740,11 @@ mfa = [
     { name = "fido2" },
     { name = "qrcode" },
 ]
+socialaccount = [
+    { name = "oauthlib" },
+    { name = "pyjwt", extra = ["crypto"] },
+    { name = "requests" },
+]
 
 [[package]]
 name = "django-anymail"
@@ -1458,7 +1463,7 @@ dependencies = [
     { name = "certifi" },
     { name = "cryptography" },
     { name = "django" },
-    { name = "django-allauth", extra = ["headless", "headless-spec", "mfa"] },
+    { name = "django-allauth", extra = ["headless", "headless-spec", "mfa", "socialaccount"] },
     { name = "django-anymail", extra = ["resend"] },
     { name = "django-celery-beat" },
     { name = "django-cors-headers" },
@@ -1507,7 +1512,7 @@ requires-dist = [
     { name = "certifi", specifier = ">=2026.10.23" },
     { name = "cryptography", specifier = ">=50.0.2" },
     { name = "django", specifier = ">=5.2,<5.3" },
-    { name = "django-allauth", extras = ["headless", "headless-spec", "mfa"], specifier = ">=65.22,<66" },
+    { name = "django-allauth", extras = ["headless", "headless-spec", "mfa", "socialaccount"], specifier = ">=65.22,<66" },
     { name = "django-anymail", extras = ["resend"], specifier = ">=15.2" },
     { name = "django-celery-beat", specifier = ">=2.9.0" },
     { name = "django-cors-headers", specifier = ">=4.9.0" },

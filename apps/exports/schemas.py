@@ -81,6 +81,18 @@ class ExportEmailAddressOut(Schema):
     primary: bool
 
 
+class ExportConnectedProviderOut(Schema):
+    """One provider account connected to the Account (#176, ADR 0151).
+
+    ``uid`` is the provider's id for the player. OPEN keeps nothing else
+    from the provider.
+    """
+
+    provider: str
+    uid: str
+    connected_at: datetime
+
+
 class ExportSessionOut(Schema):
     """One signed-in session, as the session list records it."""
 
@@ -473,6 +485,7 @@ class DataExportOut(Schema):
     email_addresses: list[ExportEmailAddressOut]
     sessions: list[ExportSessionOut]
     mfa_methods: list[ExportMFAMethodOut]
+    connected_providers: list[ExportConnectedProviderOut]
     agreements: list[ExportAgreementOut]
     profile: MyPlayerOut | None
     profile_picture: ExportProfilePictureOut | None = Field(

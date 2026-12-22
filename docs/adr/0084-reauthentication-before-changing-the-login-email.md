@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Amended by: [ADR 0105](0105-two-factor-reauthentication-before-adding-a-login-email.md) (#464: an Account with MFA can add an address when its latest reauthentication within the timeout was a two-factor one; a password reauthentication alone gets the 401; MFA changes of an Account with MFA also need a two-factor reauthentication)
+- Amended by: [ADR 0151](0151-social-login-shared-setup.md) (#176: a provider signup makes an Account with no usable password and no MFA; it reauthenticates only after it sets a password by reset)
 - Date: 2026-11-30
 
 This answers issue #427.
@@ -31,7 +32,7 @@ MFA changes already need a reauthentication through their own setting, `MFA_REAU
 - A change of address added before this decision shipped stays pending: its holder can still resend the verification email (`PUT account/email`, which allauth does not gate) and confirm it, without a reauthentication. The player can remove it, after a reauthentication. The project owner accepted this risk on 2026-12-01 (comment on issue #427): no cleanup of pending changes and no gate on the resend, since the app has no email change screen yet, so few or no changes are pending, and the old address still gets the change notice (ADR 0081).
 - Changing the email takes one more step: a client that gets this 401 (signed in, `meta.is_authenticated` true) must ask for the password, a code, or a passkey (the flows it lists) and send the request again, not treat it as signed out. Cancelling a pending change asks too.
 - On `account/email`, allauth validates the input before it checks the reauthentication, so an invalid or refused address still gets allauth's 400 first, without a reauthentication. With `ACCOUNT_PREVENT_ENUMERATION` on, that 400 never says another Account has the address.
-- An Account with no usable password and no MFA would get a 401 it cannot clear, with no flow, on every gated action (allauth offers it no reauthentication flow). No such Account can sign in today; it would use a password reset instead.
+- An Account with no usable password and no MFA would get a 401 it cannot clear, with no flow, on every gated action (allauth offers it no reauthentication flow). No such Account could sign in when this was decided; since ADR 0151 a provider signup makes one, and it sets a password by reset first.
 - For an Account with MFA, a password reauthentication is enough for marking an address as primary or removing one, unlike OPEN's MFA management views. It cannot add an address at all, and only a verified address can become primary.
 
 ## Alternatives considered

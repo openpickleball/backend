@@ -5,11 +5,12 @@
 - Amended by: [ADR 0045](0045-harden-the-admin.md) (the admin login is allauth's headless login with MFA; Django's admin login form is gone)
 - Amended by: [ADR 0047](0047-account-security-limits-and-sessions.md) (rate limits from settings on OPEN's client IP, session and token lifetimes, a session list, and sessions ended on a password change)
 - Amended by: [ADR 0084](0084-reauthentication-before-changing-the-login-email.md) (adding, marking as primary, or removing an address, and setting a first password, need a recent reauthentication)
+- Amended by: [ADR 0151](0151-social-login-shared-setup.md) (social login on the browser client only; a provider login signs in only to an Account its provider account is connected to)
 - Date: 2026-11-17
 
 [ADR 0061](0061-pwa-and-subdomain-layout.md) sets the client and domain choices this record left open: a PWA at `app.openpb.org` is the MVP's only first-party client, using the browser client same-origin, and native apps (Expo) come later on the app client. Where this record names an Expo app, read it as a later native app. This record's decisions stand.
 
-Social login (Google and Facebook) is now planned for the PWA, in issue #176. Until it lands, this record's "No social login" still describes what is installed. #176 adds the record that amends this one, with the rules for signup, linking, and reauthentication.
+Social login is installed for the PWA (issue #176, [ADR 0151](0151-social-login-shared-setup.md)), with no provider until a provider issue turns one on. This record's "No social login" no longer holds; ADR 0151 has the rules for signup, linking, and reauthentication.
 
 ## Context
 

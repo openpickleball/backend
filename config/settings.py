@@ -751,6 +751,63 @@ def _vapid_subject(name: str, *, required: bool) -> str:
     return value
 
 
+def _social_provider(
+    providers: dict[str, dict[str, Any]],
+    apps: list[str],
+    *,
+    provider_id: str,
+    app_path: str,
+    enabled: bool,
+    enabled_var: str,
+    client_id: str,
+    client_id_var: str,
+    secret: str,
+    secret_var: str,
+) -> None:
+    """Turn on one social login provider (#176, ADR 0151), or leave it off.
+
+    The caller reads the three variables itself, each by its literal name,
+    and passes the values with the names (the names only for errors):
+
+        _social_provider(
+            SOCIALACCOUNT_PROVIDERS,
+            SOCIAL_LOGIN_PROVIDER_APPS,
+            provider_id="google",
+            app_path="allauth.socialaccount.providers.google",
+            enabled=_flag("GOOGLE_LOGIN_ENABLED", False),
+            enabled_var="GOOGLE_LOGIN_ENABLED",
+            client_id=_raw("GOOGLE_CLIENT_ID").strip(),
+            client_id_var="GOOGLE_CLIENT_ID",
+            secret=_raw("GOOGLE_SECRET").strip(),
+            secret_var="GOOGLE_SECRET",
+        )
+
+    The provider is on only with its flag on and both credentials set: its
+    app is added to ``apps`` and its settings to ``providers``, with the
+    credentials as an ``APPS`` entry (no ``SocialApp`` row). Exactly one
+    credential set, or the flag on without both, stops startup. Errors name
+    the variables, never a value. The provider's issue adds its ``SCOPE``
+    and ``AUTH_PARAMS``; nothing here sets ``VERIFIED_EMAIL``.
+    """
+    if bool(client_id) != bool(secret):
+        missing = secret_var if client_id else client_id_var
+        raise ImproperlyConfigured(
+            f"Set {missing} too, or leave both {client_id_var} and "
+            f"{secret_var} empty (see .env.example)."
+        )
+    if not enabled:
+        return
+    if not client_id:
+        raise ImproperlyConfigured(
+            f"Set {client_id_var} and {secret_var} when {enabled_var} is on "
+            "(see .env.example)."
+        )
+    apps.append(app_path)
+    providers[provider_id] = {
+        "APPS": [{"client_id": client_id, "secret": secret, "key": ""}],
+    }
+
+
 def _celery_broker_url(url: str) -> str:
     """Return a checked REDIS_URL in the form kombu reads as one broker.
 
@@ -918,6 +975,21 @@ if not DEBUG:
     _require_redis_tls(REDIS_URL)
 
 
+# Social login providers (#176, ADR 0151). Each provider's issue (#177 for
+# the first) turns its provider on with one _social_provider() call here,
+# reading three variables by their literal names: a flag
+# (<PROVIDER>_LOGIN_ENABLED, off by default) and the client id and secret
+# (<PROVIDER>_CLIENT_ID, <PROVIDER>_SECRET). The call adds the provider's
+# app to SOCIAL_LOGIN_PROVIDER_APPS (installed right after
+# allauth.socialaccount) and its credentials to SOCIALACCOUNT_PROVIDERS,
+# only when the flag is on and both credentials are set. With every flag
+# off, no provider is installed or listed, and nothing else changes.
+# Never set VERIFIED_EMAIL: OPEN trusts only the email_verified claim the
+# provider sends for the address (apps/accounts/social_adapter.py).
+SOCIAL_LOGIN_PROVIDER_APPS: list[str] = []
+SOCIALACCOUNT_PROVIDERS: dict[str, dict[str, Any]] = {}
+
+
 # Application definition
 
 # First-party apps live under apps/ and are added as apps.<name>.
@@ -952,9 +1024,14 @@ INSTALLED_APPS = [
     # authentication with TOTP, recovery codes, and passkeys (allauth.mfa,
     # ADR 0043, ADR 0056),
     # and the list of a player's sessions (allauth.usersessions, #100,
-    # ADR 0047). No social login: see the Accounts section below.
+    # ADR 0047). Social login (allauth.socialaccount, #176, ADR 0151) on the
+    # browser client only, with each provider's app added only when its
+    # issue turns it on (SOCIAL_LOGIN_PROVIDER_APPS, see the Accounts
+    # section below).
     "allauth",
     "allauth.account",
+    "allauth.socialaccount",
+    *SOCIAL_LOGIN_PROVIDER_APPS,
     "allauth.mfa",
     "allauth.headless",
     # Before apps.accounts, whose admin module unregisters its admin.
@@ -2164,6 +2241,42 @@ ACCOUNT_RATE_LIMITS = {
 # explicitly) and ends the Account's other sessions (OPEN's change view,
 # #100). A reset from a key ends every session.
 ACCOUNT_LOGOUT_ON_PASSWORD_CHANGE = False
+# allauth's security notification emails (password changed, email added,
+# provider account connected or removed) stay off (allauth's default, set
+# explicitly): OPEN has no templates for them (see Email).
+ACCOUNT_EMAIL_NOTIFICATIONS = False
+
+# Social login (allauth.socialaccount, #176, ADR 0151). Each provider comes
+# from SOCIALACCOUNT_PROVIDERS above; none is on yet. A provider login never
+# creates an Account by itself: a new player always finishes OPEN's own
+# provider signup (the age screen, the signup details, and the agreements,
+# apps/accounts/social_views.py).
+SOCIALACCOUNT_ADAPTER = "apps.accounts.social_adapter.SocialAccountAdapter"
+SOCIALACCOUNT_AUTO_SIGNUP = False
+# A provider's address never signs in to an existing Account, or connects
+# to one, whether or not the provider verified it: only a provider account
+# the player connected while signed in does (identity linking, hard rule 8).
+SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
+SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = False
+# Ask the provider for the address, and require one at provider signup.
+SOCIALACCOUNT_QUERY_EMAIL = True
+SOCIALACCOUNT_EMAIL_REQUIRED = True
+# No provider access or refresh token is ever stored (no SocialToken row).
+SOCIALACCOUNT_STORE_TOKENS = False
+# Connecting and disconnecting a provider account need a reauthentication
+# within ACCOUNT_REAUTHENTICATION_TIMEOUT, like an email change (allauth's
+# default follows ACCOUNT_REAUTHENTICATION_REQUIRED; set explicitly).
+SOCIALACCOUNT_REAUTHENTICATION_REQUIRED = True
+
+
+def _socialaccount_str(account: Any) -> str:
+    """A provider account's text (``SocialAccount.__str__``): its provider id
+    alone, never the uid or the player's name or address (CLAUDE.md,
+    Personal data). allauth takes a callable here, not a path."""
+    return str(account.provider)
+
+
+SOCIALACCOUNT_SOCIALACCOUNT_STR = _socialaccount_str
 
 # The player's session list (allauth.usersessions, #100, ADR 0047). A row
 # per signed-in session holds OPEN's client IP and the user agent, only
@@ -2261,6 +2374,10 @@ HEADLESS_FRONTEND_URLS = {
         f"{FRONTEND_URL}/account/password/reset/key/{{key}}"
     ),
     "account_signup": f"{FRONTEND_URL}/account/signup",
+    # Where a provider login that fails before OPEN knows the web app's
+    # callback_url (an unknown or expired state) lands, with ?error= added
+    # (#176, ADR 0151).
+    "socialaccount_login_error": f"{FRONTEND_URL}/account/provider/callback",
 }
 # The web app's routes the Log in with OPEN authorize step
 # (/oauth/authorize/, #75) sends the browser to. Both are fixed, derived

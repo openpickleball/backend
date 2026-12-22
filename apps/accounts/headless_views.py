@@ -560,11 +560,16 @@ class OpenAPIYAMLView(BaseOpenAPIYAMLView):
 
 def headless_urlpatterns() -> list[URLPattern]:
     """OPEN's views at allauth's paths, for each enabled headless client,
-    and its own age and password checks under allauth's sign-up.
+    and its own age and password checks under allauth's sign-up, and
+    social login's views (browser client only, #176).
 
     The MFA views assume ``MFA_SUPPORTED_TYPES`` holds TOTP, recovery
     codes, and WebAuthn, with passkey login on and passkey signup off
     (settings, ADR 0043, ADR 0056), as allauth would mount them."""
+    # Imported here: the social views reuse sign-up's helpers from this
+    # module.
+    from apps.accounts.social_views import not_served
+
     patterns = []
     if settings.HEADLESS_SERVE_SPECIFICATION:
         patterns += [
@@ -643,5 +648,32 @@ def headless_urlpatterns() -> list[URLPattern]:
                 f"{prefix}webauthn/login",
                 LoginWebAuthnView.as_api_view(client=client),
             ),
+            # Never served: a provider's token from a native app (#176,
+            # ADR 0151).
+            path(f"{prefix}provider/token", not_served),
         ]
+        patterns += _social_urlpatterns(client)
     return patterns
+
+
+def _social_urlpatterns(client: Client) -> list[URLPattern]:
+    """Social login (#176, ADR 0151): OPEN's views on the browser client,
+    and a 404 at each of allauth's provider paths on the app client."""
+    from apps.accounts.social_views import (
+        ManageProvidersView,
+        ProviderSignupView,
+        RedirectToProviderView,
+        not_served,
+    )
+
+    prefix = f"{client.value}/v1/"
+    routes: dict[str, type[APIView]] = {
+        f"{prefix}auth/provider/signup": ProviderSignupView,
+        f"{prefix}auth/provider/redirect": RedirectToProviderView,
+        f"{prefix}account/providers": ManageProvidersView,
+    }
+    if client != Client.BROWSER:
+        return [path(route, not_served) for route in routes]
+    return [
+        path(route, view.as_api_view(client=client)) for route, view in routes.items()
+    ]
