@@ -88,8 +88,8 @@ their insights summary (#725) at /api/v1/me/insights/summary, and their
 season recap (#737) at /api/v1/me/insights/recap.
 How the engine's published predictions turned out
 (`apps.insights.api.router`, #724), the same for everyone signed in, is
-at /api/v1/insights/predictions, and the weekly community charts (#722) are
-at /api/v1/insights/community.
+at /api/v1/insights/predictions, and the weekly community charts (#722,
+#723) are at /api/v1/insights/community.
 
 An app may add a second router when some of its operations belong under a
 different prefix. `apps.matches.api.me_router` does this: it holds the

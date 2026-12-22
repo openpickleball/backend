@@ -15,8 +15,8 @@ in place and may be repeated. ``withdraw_chart()`` takes a wrong or unsafe
 chart out of the answer until its next release.
 
 ``community_insights()`` is the answer of ``GET /api/v1/insights/community``.
-It reads the stored rows and never a match or a rating, and it is cached until a release
-or a withdrawal commits.
+It reads the stored rows and never a match or a rating, and it is cached
+until a release or a withdrawal commits.
 """
 
 import hashlib
@@ -282,8 +282,9 @@ def _stored_charts() -> CommunityInsightsOut:
     """The stored charts, in the order of ``SERVED_CHARTS``, and singles before
     doubles, as they are stored.
 
-    Never loads ``large_enough``, and leaves out the stored versions (CS22). A chart this version does not serve
-    is left out: after a rollback, a newer version may have stored one.
+    Never loads ``large_enough``, and leaves out the stored versions (CS22).
+    A chart this version does not serve is left out: after a rollback, a
+    newer version may have stored one.
     """
     charts = [
         CommunityChartOut(

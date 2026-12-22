@@ -226,7 +226,9 @@ def get_community_insights(request: HttpRequest) -> CommunityInsightsOut:
     A band holds its lower end, and the last one also holds 8.0. A band with
     too few players is merged with its neighbor, so bands can differ in width
     and change from one release to the next: read rating_from and rating_to.
-    Use them to mark where the viewer's own rating falls.
+    Use them to mark where the viewer's own rating falls. Compare the rating
+    as the API gives it, before rounding it for display: a rating of 3.496
+    is in 3.0 to 3.5, even when the app shows it as 3.50.
 
     The other charts count every match that counts toward ratings, singles
     and doubles together. matches_by_month covers 12 calendar months. The

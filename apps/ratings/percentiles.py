@@ -29,8 +29,9 @@ shows a stored value only while the player is in the population now
 (``with_shown_percentile()``), so a player who leaves loses it at once,
 while other players' values move at the next refresh.
 
-No response holds a position, a rank, or the size of this population
-(ADR 0074 decision 1). The public network stats hold a rounded count of
+No response holds a position, a rank, or the exact size of this population
+(ADR 0074 decision 1). The community rating spread counts it in rounded
+numbers (ADR 0153, #723). The public network stats hold a rounded count of
 all rated players, a wider population (ADR 0143). Logs hold counts only,
 never a player.
 """
