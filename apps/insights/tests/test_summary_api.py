@@ -133,10 +133,6 @@ def summary(client: Client, match_format: str = "singles") -> dict[str, Any]:
     return body
 
 
-def results(body: dict[str, Any]) -> list[str]:
-    return [m["result"] for m in body["matches"]]
-
-
 # The format
 
 
