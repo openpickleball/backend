@@ -247,7 +247,13 @@ def document() -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    "name", ["RatingOut", "RatingHistoryItemOut", "PartnerRatingHistoryItemOut"]
+    "name",
+    [
+        "RatingOut",
+        "RatingHistoryItemOut",
+        "PartnerRatingHistoryItemOut",
+        "StoredRatingOut",
+    ],
 )
 def test_every_rating_item_requires_official(
     document: dict[str, Any], name: str

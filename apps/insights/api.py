@@ -153,8 +153,8 @@ def get_my_season_recap(
     or ready, with how many more matches it needs. The ratings before and
     after the year are stored demonstration ratings, each with its
     reliability. OPEN works out no difference between them. A format is
-    left out when it was not rated in the year, or while its stored rating
-    holds a match that no longer counts.
+    left out when OPEN has no stored rating for that time that still
+    matches your matches.
 
     It covers your own matches only, and is empty when you have no player
     yet. Not stored by clients: the answer is sent with Cache-Control:

@@ -220,8 +220,8 @@ class SeasonRecapOut(Schema):
     )
     ratings: list[YearRatingOut] = Field(
         description="Your singles and doubles ratings before and after the "
-        "year. A format is left out when no match in it was rated in the year, "
-        "or while its stored rating holds a match that no longer counts. "
+        "year. A format is left out when OPEN has no stored rating for that "
+        "time that still matches your matches. "
         "Empty unless state is ready."
     )
 

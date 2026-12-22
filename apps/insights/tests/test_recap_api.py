@@ -411,6 +411,7 @@ def stored(row: RatingHistory) -> dict[str, Any]:
         "established": row.established,
         "spec_version": row.spec_version,
         "demonstration": True,
+        "official": True,
         "recorded_at": row.created_at,
     }
 

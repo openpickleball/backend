@@ -11,13 +11,22 @@ player's latest match the engine had counted. A row with none is ignored.
 
 A rating that rests on a match that no longer counts is never shown: the
 row must pass the ledger check (``_matches_ledger``), or the format is
-left out until a replay stores a new row. A rating with fewer matches
-than count now is fine: a match recorded or confirmed later is simply not
-in it.
+left out. A replay stores a new row for the year only while the player has
+no counted match in the format in a later year: after that every new row
+belongs to the later year, and the format stays out of this year for good.
+One case is not left out: when no counted match in the format is left from
+before the year, a stale row from then is no rating to start from, and the
+player counts as first rated in the year.
 
-Accepted limit: the check compares numbers of matches, so a voided match
-can be hidden by another match recorded before the row and confirmed
-after it. The next replay stores the right rating.
+A rating with fewer matches than count now is fine: a match recorded or
+confirmed later is simply not in it. A match confirmed after one of a
+later year was rated is never in this year's rating.
+
+Accepted limit: the check compares numbers of matches, so a match that no
+longer counts can be hidden by one that counts now and is not in the row.
+That is a match recorded before the row and confirmed after it, or a match
+held during a replay that counts again before the next one. A new row for
+the year ends this, so for a past year it can be permanent, as above.
 """
 
 from collections.abc import Sequence
@@ -38,8 +47,8 @@ class YearRating:
 
     ``after`` is the newest rating of the year. ``before`` is the newest
     one before it or, when the player was first rated in the year
-    (``first_rated``), the year's first. None then means that the first
-    and the newest are the same row.
+    (``first_rated``), the year's first that rests only on matches that
+    count. None then means that the first and the newest are the same row.
     """
 
     rating_format: RatingFormat
@@ -96,20 +105,29 @@ def _matches_ledger(row: _Row, counted: Sequence[_CountedMatch]) -> bool:
 
 
 def _chosen(
-    earlier: _Row | None, in_year: Sequence[_Row], counted: Sequence[_CountedMatch]
+    earlier: _Row | None,
+    in_year: Sequence[_Row],
+    counted: Sequence[_CountedMatch],
+    first_day: date,
 ) -> tuple[int | None, int, bool] | None:
     """The ids of the rows before and after, and whether first rated.
 
-    ``in_year`` is oldest first and not empty. None leaves the format out.
+    ``in_year`` is oldest first and not empty, and ``first_day`` is the
+    year's. None leaves the format out.
     """
     after = in_year[-1]
     # Never an older row instead: it is not the year's last rating.
     if after["kind"] == RatingChangeKind.REMOVED or not _matches_ledger(after, counted):
         return None
     if earlier is not None and earlier["kind"] != RatingChangeKind.REMOVED:
-        if not _matches_ledger(earlier, counted):
+        if _matches_ledger(earlier, counted):
+            return earlier["id"], after["id"], False
+        if any(
+            match.format == after["rating_format"] and match.played_on < first_day
+            for match in counted
+        ):
+            # There was a rating before the year, but none stored is right.
             return None
-        return earlier["id"], after["id"], False
     first = next(
         row
         for row in in_year
@@ -157,7 +175,9 @@ def year_ratings(account: "_User", year: int) -> list[YearRating]:
         for rating_format in (RatingFormat.SINGLES, RatingFormat.DOUBLES)
         if rating_format in in_year
         and (
-            ids := _chosen(earlier.get(rating_format), in_year[rating_format], counted)
+            ids := _chosen(
+                earlier.get(rating_format), in_year[rating_format], counted, first_day
+            )
         )
     }
     stored = RatingHistory.objects.in_bulk(

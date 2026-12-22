@@ -625,7 +625,11 @@ class StoredRatingOut(Schema):
     established: bool = Field(description=_ESTABLISHED)
     spec_version: str = Field(description=_SPEC_VERSION)
     demonstration: Literal[True] = Field(description=_DEMONSTRATION)
-    recorded_at: datetime = Field(description="When the rating was recorded.")
+    official: bool = Field(description=_OFFICIAL)
+    recorded_at: datetime = Field(
+        description="When the rating was recorded. It can be after the year "
+        "ends, because a recalculation records the rating again."
+    )
 
 
 class YearRatingOut(Schema):
@@ -638,8 +642,9 @@ class YearRatingOut(Schema):
         description="The official rating: singles or doubles."
     )
     first_rated: bool = Field(
-        description="True when you had no rating in this format before the "
-        "year. before is then your first rating of the year."
+        description="True when OPEN has no rating of yours in this format from "
+        "before the year, or only one from matches that no longer count. "
+        "before is then your first rating of the year."
     )
     before: StoredRatingOut | None = Field(
         description="The last rating from matches played before the year, or "
@@ -647,7 +652,9 @@ class YearRatingOut(Schema):
         "that first rating is also the one in after."
     )
     after: StoredRatingOut = Field(
-        description="The last rating from matches played in the year."
+        description="The last rating recorded while your latest rated match "
+        "was in the year. A match confirmed late, after a match of a later "
+        "year was rated, is not in it."
     )
 
 
@@ -663,6 +670,7 @@ def stored_rating_out(row: RatingHistory) -> StoredRatingOut:
         established=row.established,
         spec_version=row.spec_version,
         demonstration=DEMONSTRATION_RATINGS,
+        official=row.rating_format in OFFICIAL_RATING_FORMATS,
         recorded_at=row.created_at,
     )
 

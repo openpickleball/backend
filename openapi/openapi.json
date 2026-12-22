@@ -9821,7 +9821,7 @@
             "description": "Your most frequent doubles partner, as numbers only. Null when you played no doubles in the year."
           },
           "ratings": {
-            "description": "Your singles and doubles ratings before and after the year. A format is left out when no match in it was rated in the year, or while its stored rating holds a match that no longer counts. Empty unless state is ready.",
+            "description": "Your singles and doubles ratings before and after the year. A format is left out when OPEN has no stored rating for that time that still matches your matches. Empty unless state is ready.",
             "items": {
               "$ref": "#/components/schemas/YearRatingOut"
             },
@@ -9941,6 +9941,11 @@
             "title": "Established",
             "type": "boolean"
           },
+          "official": {
+            "description": "True for the two official OPEN ratings, singles and doubles. False for mixed, men's, and women's doubles: those are category stats, not official OPEN ratings, and have no ranking. Show them as stats, apart from the official ratings.",
+            "title": "Official",
+            "type": "boolean"
+          },
           "provisional": {
             "description": "True when the rating holds live updates not yet confirmed by a replay of the ledger, or was never replayed. A provisional rating can change at the next replay. This is apart from established: a rating that is not established is shown as provisional too.",
             "title": "Provisional",
@@ -9952,7 +9957,7 @@
             "type": "number"
           },
           "recorded_at": {
-            "description": "When the rating was recorded.",
+            "description": "When the rating was recorded. It can be after the year ends, because a recalculation records the rating again.",
             "format": "date-time",
             "title": "Recorded At",
             "type": "string"
@@ -9980,6 +9985,7 @@
           "established",
           "spec_version",
           "demonstration",
+          "official",
           "recorded_at"
         ],
         "title": "StoredRatingOut",
@@ -10805,7 +10811,7 @@
         "properties": {
           "after": {
             "$ref": "#/components/schemas/StoredRatingOut",
-            "description": "The last rating from matches played in the year."
+            "description": "The last rating recorded while your latest rated match was in the year. A match confirmed late, after a match of a later year was rated, is not in it."
           },
           "before": {
             "anyOf": [
@@ -10819,7 +10825,7 @@
             "description": "The last rating from matches played before the year, or your first rating of the year when first_rated is true. Null when that first rating is also the one in after."
           },
           "first_rated": {
-            "description": "True when you had no rating in this format before the year. before is then your first rating of the year.",
+            "description": "True when OPEN has no rating of yours in this format from before the year, or only one from matches that no longer count. before is then your first rating of the year.",
             "title": "First Rated",
             "type": "boolean"
           },
@@ -15180,7 +15186,7 @@
     },
     "/api/v1/me/insights/recap": {
       "get": {
-        "description": "One calendar year of your matches, with your ratings before and after.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. The year goes by the date played as recorded with the match,\nand the year now under way is answered with what there is so far.\n\nA close game is one won by 1 or 2 points. partner is how many doubles\nmatches you played with your most frequent partner: a number only, the\npartner is never named.\n\nThe state is empty, sparse (under 5 matches: plain counts, no ratings),\nor ready, with how many more matches it needs. The ratings before and\nafter the year are stored demonstration ratings, each with its\nreliability. OPEN works out no difference between them. A format is\nleft out when it was not rated in the year, or while its stored rating\nholds a match that no longer counts.\n\nIt covers your own matches only, and is empty when you have no player\nyet. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
+        "description": "One calendar year of your matches, with your ratings before and after.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Singles and doubles count\ntogether. The year goes by the date played as recorded with the match,\nand the year now under way is answered with what there is so far.\n\nA close game is one won by 1 or 2 points. partner is how many doubles\nmatches you played with your most frequent partner: a number only, the\npartner is never named.\n\nThe state is empty, sparse (under 5 matches: plain counts, no ratings),\nor ready, with how many more matches it needs. The ratings before and\nafter the year are stored demonstration ratings, each with its\nreliability. OPEN works out no difference between them. A format is\nleft out when OPEN has no stored rating for that time that still\nmatches your matches.\n\nIt covers your own matches only, and is empty when you have no player\nyet. Not stored by clients: the answer is sent with Cache-Control:\nno-store.",
         "operationId": "get_my_season_recap",
         "parameters": [
           {

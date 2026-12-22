@@ -290,11 +290,14 @@ def test_an_after_with_a_held_match_leaves_the_format_out(me: Player) -> None:
 def test_a_before_with_a_match_that_stopped_counting_leaves_the_format_out(
     me: Player,
 ) -> None:
+    # Another match still counts from before the year, so there was a
+    # rating then, and none stored is right.
+    single(me, LAST_YEAR)
     gone = single(me, LAST_YEAR)
-    row(me, LAST_YEAR, 1)
+    row(me, LAST_YEAR, 2)
     single(me, SPRING)
     # The replay's row: right for the ledger as it is now.
-    row(me, SPRING, 1)
+    row(me, SPRING, 2)
     raw_update(gone, status=MatchStatus.VOIDED)
 
     assert of(me) == []
