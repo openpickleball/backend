@@ -4,6 +4,7 @@
 - Date: 2026-11-25
 - Amended by: [ADR 0126](0126-organizer-match-management.md), issue #585 (an upload is refused after the Organizer change window; see ADR 0126's "Amendment: CSV uploads")
 - Amended by: [ADR 0133](0133-matches-older-than-30-days-are-refused.md) (issue #594: a row too old by the day of the upload fails with `too_old`, so uploading a file again later does not list it as a duplicate)
+- Amended by: [ADR 0154](0154-organizers-void-a-results-upload.md) (issue #761: the organizer's void of a file also fails it as `voided` while it is pending)
 
 ## Context
 

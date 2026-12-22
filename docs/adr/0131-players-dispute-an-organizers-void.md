@@ -8,6 +8,7 @@
 - Amends: [ADR 0130](0130-organizer-members-change-matches-they-played-in.md) (a settled void dispute counts as a settled dispute, and a void does have a dispute)
 - Amends: [ADR 0037](0037-organizer-reports.md) (the moderators' review of an Organizer also counts void disputes)
 - Amends: [ADR 0051](0051-player-data-export.md) (a `void_disputes` section lists the player's own disputes of voids, and each match carries `void_dispute`)
+- Amended by: [ADR 0154](0154-organizers-void-a-results-upload.md) (issue #761: the void of a whole results file makes voids that players may dispute too; a trial match can now be voided this way, and nobody settles a dispute of that void)
 
 This answers issue #586. The project owner's decisions are on the issue.
 

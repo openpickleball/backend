@@ -4,6 +4,7 @@
 - Date: 2026-12-10
 - Amends: [ADR 0032](0032-submission-batches-and-bulk-void.md) (how the admin runs a bulk void, and what a run that stops partway does)
 - Amended by: [ADR 0128](0128-approved-apps-submit-matches-directly.md), 2026-12-13 (#559: revoking an app stores a run too, with a third scope, `revocation`, for its trial matches still waiting for confirmation; that run does not check that the moderator is still a match moderator, and voids even a match they played in, or one that holds a match they played in)
+- Amended by: [ADR 0154](0154-organizers-void-a-results-upload.md) (issue #761: a member of an Event's Organizer stores a run too, with a fourth scope, `organizer`, for one results file; each match follows the Organizer's rules, never the moderator's, and the run tells each player once when it finishes)
 
 This answers issue #542.
 
