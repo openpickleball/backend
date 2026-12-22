@@ -125,6 +125,9 @@ else, and an unknown Event or file, gets the same 404. An upload more
 than 30 days after the Event's end date gets the 409
 ``change_window_closed`` (``permissions.change_window_closed``, #585),
 during the Organizer's trial too. Only the uploader reads a report.
+``list_event_results_files`` (#762) lists the Event's files for every such
+member, without their rows and without naming who uploaded them, and
+needs no recent two-factor step.
 
 An Organizer's own match operations for its Event (#566) are on
 ``organizer_router`` too. ``list_event_matches`` lists every match of the
@@ -239,6 +242,7 @@ from apps.matches.pagination import (
     EventMatchPagination,
     HoldPagination,
     MatchHistoryPagination,
+    ResultsFilePagination,
 )
 from apps.matches.partner_reads import (
     EXTERNAL_ID_FILTER_ID_LENGTH,
@@ -286,12 +290,14 @@ from apps.matches.schemas import (
     MatchSubmitIn,
     MatchVoidIn,
     ResultsFileOut,
+    ResultsFileSummaryOut,
     VoidDisputeResolutionIn,
     VoidResolution,
     match_out,
     results_file_out,
     with_event_match_details,
     with_match_details,
+    with_results_file_counts,
 )
 from apps.matches.services import MatchIssue, MatchValidationError, record_match
 from apps.matches.submission_format import (
@@ -1450,6 +1456,32 @@ def create_results_file(
         .get(pk=results_file.pk)
     )
     return Status(202, results_file_out(stored))
+
+
+@organizer_router.get(
+    "/events/{code}/results-files",
+    response={200: list[ResultsFileSummaryOut], 404: ErrorResponse},
+    operation_id="list_event_results_files",
+)
+@paginate(ResultsFilePagination)
+def list_event_results_files(
+    request: HttpRequest, code: EventCode
+) -> QuerySet[ResultsFile]:
+    """The results files uploaded for your Event, newest first.
+
+    For a member, either role, of the verified organizer that runs the
+    Event, with two-factor authentication. This works during the
+    organizer's trial too. Each file has its status and how many of its
+    rows were recorded, were duplicates, or failed: a pending file counts
+    the rows processed so far. can_read_report is true for a file you
+    uploaded: only its uploader can read the report, through
+    get_results_file. Anyone else gets 404, as for an unknown Event.
+    """
+    account = request_account(request)
+    event = _managed_event(account, code)
+    return with_results_file_counts(
+        ResultsFile.objects.filter(submission_batch__event_id=event.pk)
+    ).order_by("-created_at", "-pk")
 
 
 @organizer_router.get(
