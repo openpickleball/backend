@@ -5,7 +5,7 @@ Match {{ code }}, played {{ played_on|date:"F j, Y" }}
 Scores: {{ scores }}
 View the match: {{ url }}
 
-{% if as_organizer %}As a member of the organizer, you can keep the void, restore the match, or correct it from its page, with a reason.{% elif organizer_settles %}The event's organizer can keep the void, restore the match, or correct it. If the match comes back, OPEN tells you.{% else %}The organizer cannot bring this match back.{% endif %}
+{% if as_organizer %}As a member of the organizer, you can keep the void, restore the match, or correct it from its page, with a reason.{% elif organizer_settles %}The event's organizer can keep the void, restore the match, or correct it. If the match comes back, OPEN tells you.{% else %}The organizer cannot bring this match back right now.{% endif %}
 
 If nobody settles the dispute first, it ends on {{ ends_on|date:"F j, Y" }} or the next day (UTC), and the match stays voided.{% endblock content %}
 {% block reason %}{% if as_organizer %}You received this email because you are a member of the organizer that ran this match's event.{% else %}You received this email because the void of a match you played in was disputed on OPEN.{% endif %}{% endblock reason %}

@@ -417,7 +417,8 @@ def render_void_notice(
     they can (#586), else with the organizer, or by reporting the
     organizer to OPEN. It says so when the organizer reviewed a dispute and
     kept the void. When no member can settle a dispute of it
-    (``_organizer_settles``), it says that the match cannot come back, and
+    (``_organizer_settles``), it says that the organizer cannot bring it
+    back right now, and
     promises no review. All of it is read from the stored match, so the same
     notice is right whenever it is sent. It names no player, location, submitter, Event,
     Club, or Organizer, and never quotes the Organizer's reason.
@@ -480,8 +481,8 @@ def render_void_dispute_notice(
     As ``render_dispute_notice``: ``team`` is None for a member of the
     Event's Organizer who may settle it. ``ends_on`` is the date the
     dispute ends on its own; the void then stands. When no member can
-    settle it (``_organizer_settles``), a player is told that the match
-    cannot come back. It names no player,
+    settle it (``_organizer_settles``), a player is told that the
+    organizer cannot bring the match back right now. It names no player,
     location, Event, Club, or Organizer, never says who disputed, and
     quotes no reason.
 
@@ -534,8 +535,9 @@ def render_notice_digest(
     paragraph drawn from its notice's own email, then each match's OPEN
     Code, date, scores (the recipient's team first, or team A first for
     an Organizer member), the date a dispute or hold ends on its own, the
-    last day to dispute a void (#586), that a disputed void cannot be
-    undone when no member can settle it (``_organizer_settles``), the line
+    last day to dispute a void (#586), that the organizer cannot
+    bring a match back right now when no member can settle its dispute
+    (``_organizer_settles``), the line
     on rating a
     recorded report (``_rating_note``), and ``match_url``. Only the
     recorded section says where to turn its emails off (``settings_url``,

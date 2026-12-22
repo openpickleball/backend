@@ -15,7 +15,7 @@
 {% elif match.as_organizer %}<p style="margin: 0 0 4px;">An event of your organizer</p>
 {% endif %}{% if match.upheld %}<p style="margin: 0 0 4px;">A player disputed this void. The organizer reviewed it and kept the void.</p>
 {% endif %}{% if match.dispute_until %}<p style="margin: 0 0 4px;">You can dispute this void until {{ match.dispute_until|date:"F j, Y" }} (UTC).</p>
-{% endif %}{% if match.cannot_return %}<p style="margin: 0 0 4px;">The organizer cannot bring this match back.</p>
+{% endif %}{% if match.cannot_return %}<p style="margin: 0 0 4px;">The organizer cannot bring this match back right now.</p>
 {% endif %}{% include "emails/match_card.html" with code=match.code played_on=match.played_on scores=match.scores url=match.url note=match.rating_note label="View the match" %}
 {% endfor %}
 {% endfor %}

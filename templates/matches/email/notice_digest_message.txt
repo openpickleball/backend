@@ -14,7 +14,7 @@ Scores: {{ match.scores }}{% if match.ends_on %}
 Ends on its own: {{ match.ends_on|date:"F j, Y" }}{% endif %}{% if match.upheld %}
 A player disputed this void. The organizer reviewed it and kept the void.{% endif %}{% if match.dispute_until %}
 You can dispute this void until {{ match.dispute_until|date:"F j, Y" }} (UTC).{% endif %}{% if match.cannot_return %}
-The organizer cannot bring this match back.{% endif %}{% if match.rating_note %}
+The organizer cannot bring this match back right now.{% endif %}{% if match.rating_note %}
 {{ match.rating_note }}{% endif %}
 View the match: {{ match.url }}
 {% endfor %}{% endfor %}{% endblock content %}

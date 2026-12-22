@@ -956,10 +956,10 @@ def dispute_match_void(request: HttpRequest, code: MatchCode) -> MatchOut:
 
     For a match the organizer of its event voided itself, up to 30 days
     after the void. The match stays voided meanwhile. The organizer then
-    keeps the void, restores the match, or corrects it, except during the
-    organizer's trial and for a match recorded in it: then only a
-    withdrawal or the dispute period ends the dispute, and the void
-    stands. When nobody settles the dispute within the dispute period
+    keeps the void, restores the match, or corrects it, except while the
+    organizer is in its trial or not verified, and for a match recorded
+    during its trial: then only a withdrawal or the dispute period ends
+    the dispute, and the void stands. When nobody settles the dispute within the dispute period
     (30 days by default), it ends and the void stands. ``void_dispute`` in the
     response shows its state and its dates.
 
