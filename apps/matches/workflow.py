@@ -812,6 +812,7 @@ def resolve_dispute(
     outcome: str,
     reason: str,
     as_organizer: bool = False,
+    notify: bool = True,
 ) -> Match:
     """Resolve a disputed match as confirmed or voided.
 
@@ -835,7 +836,9 @@ def resolve_dispute(
     ``permissions.manages_event_matches`` must also hold, first and again
     under the locks. A voided outcome for an Account, on either path,
     sends the void notice after commit to each participant whose Account
-    is active (#566); a partner application's sends none.
+    is active (#566); a partner application's sends none. With
+    ``notify=False`` none is sent here: the void of a whole results upload
+    tells each player once, when it finishes (#761).
     """
     _saved(match)
 
@@ -897,7 +900,7 @@ def resolve_dispute(
             match_confirmed.send(sender=Match, match=locked)
         else:
             match_voided.send(sender=Match, match=locked)
-            if not isinstance(actor, get_application_model()):
+            if notify and not isinstance(actor, get_application_model()):
                 # A member voided it: each active player is told after
                 # commit (#566). A partner application's void is unchanged.
                 schedule_void_notice(locked)
@@ -1000,7 +1003,12 @@ def _hold_direct_change(locked: Match, *, under_club: bool) -> None:
 
 
 def void_match(
-    match: Match, *, actor: Actor, reason: str = "", as_organizer: bool = False
+    match: Match,
+    *,
+    actor: Actor,
+    reason: str = "",
+    as_organizer: bool = False,
+    upload: bool = False,
 ) -> Match:
     """Void one match. Returns the stored match (#33).
 
@@ -1059,10 +1067,20 @@ def void_match(
     can dispute (#586, ADR 0131). Either
     way, each participant whose Account is active gets the void notice
     after commit (``notices.schedule_void_notice``).
+
+    ``upload=True``, only with ``as_organizer=True`` (else ``ValueError``),
+    is one match of the void of a whole results upload (#761,
+    ``_void_as_organizer``). Every rule above holds, with one exception:
+    the Organizer's trial, and a trial match, do not refuse a match that
+    is pending under the locks. A confirmed or disputed one is refused
+    (``MatchActionDenied``). It queues no notice: the run tells each
+    player once, when it finishes.
     """
+    if upload and not as_organizer:
+        raise ValueError("Void a match of an upload as its Organizer.")
     _saved(match)
     if as_organizer:
-        if not manages_event_matches(actor, match=match):
+        if not manages_event_matches(actor, match=match, pending_in_trial=upload):
             raise MatchActionDenied
     elif not can_void_match(actor, match):
         raise MatchActionDenied
@@ -1088,7 +1106,7 @@ def void_match(
     if status == MatchStatus.DISPUTED:
         if (
             as_organizer
-            and organizer_change_refusal(actor, match=match)
+            and organizer_change_refusal(actor, match=match, pending_in_trial=upload)
             == OrganizerChangeRefusal.DENIED
         ):
             # A dispute that committed since the first check refuses a
@@ -1106,6 +1124,7 @@ def void_match(
             outcome=MatchStatus.VOIDED,
             reason=reason,
             as_organizer=as_organizer,
+            notify=not upload,
         )
     _check_reason(as_organizer, reason)
     with transaction.atomic():
@@ -1125,8 +1144,12 @@ def void_match(
         if as_organizer:
             # The Organizer's rule again under the Organizer row's share
             # lock (#566): a trial, unverify, or membership change that
-            # committed since the first check refuses the void.
-            if trial or not manages_event_matches(actor, match=locked):
+            # committed since the first check refuses the void. For an
+            # upload's void the rule alone reads the trial, with the
+            # status, since a pending match may still be voided (#761).
+            if (trial and not upload) or not manages_event_matches(
+                actor, match=locked, pending_in_trial=upload
+            ):
                 raise MatchActionDenied
         elif not can_void_match(actor, locked):
             raise MatchActionDenied
@@ -1140,7 +1163,7 @@ def void_match(
             # Only this void may be disputed afterward (#586, ADR 0131).
             rule=ORGANIZER_VOID_RULE if as_organizer else None,
         )
-        if as_organizer:
+        if as_organizer and not upload:
             schedule_void_notice(locked)
         return locked
 

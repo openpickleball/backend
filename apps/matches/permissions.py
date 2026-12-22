@@ -195,7 +195,9 @@ it overturns that, and no one settles a dispute on their own result
 (``settles_dispute``'s rule, ADR 0034). A dispute its players withdrew
 does not count. ``manages_event_matches``
 is True when it refuses nothing. ``workflow.edit_match`` and
-``workflow.void_match`` apply it with ``as_organizer=True``. Its window
+``workflow.void_match`` apply it with ``as_organizer=True``. The void of
+a whole results upload (#761, ``pending_in_trial``) is the one caller the
+trial does not stop for a match that is still pending. Its window
 rule (``window_closed_after``, on the end date it reads with the trial in
 one query) is a public helper. The CSV upload
 (``apps.matches.results_files``) applies only the window, through
@@ -1225,6 +1227,7 @@ def organizer_change_refusal(
     match: Match | None = None,
     new_player_ids: Collection[int] = (),
     today: date | None = None,
+    pending_in_trial: bool = False,
 ) -> OrganizerChangeRefusal | None:
     """Why ``actor`` may not change an Event's matches as its Organizer, or
     None when it may (#566).
@@ -1247,7 +1250,10 @@ def organizer_change_refusal(
       match they play in (#596), so a new match's ``new_player_ids`` are
       not read.
     - ``TRIAL``: the Organizer is in its trial, or the stored match is a
-      trial match.
+      trial match. With ``pending_in_trial`` (only the void of a whole
+      results upload passes it, #761) this does not refuse a stored
+      ``match`` that is pending: it counts for nothing yet. A confirmed
+      or disputed one, which its players spoke on, is refused as ever.
     - ``WINDOW_CLOSED``: ``today`` (UTC, today by default) is more than
       ``ORGANIZER_CHANGE_WINDOW_DAYS`` days after the Event's end date.
 
@@ -1260,6 +1266,7 @@ def organizer_change_refusal(
         return OrganizerChangeRefusal.DENIED
     trial_match = False
     disputed = False
+    trial_allowed = False
     if match is not None:
         if match.pk is None:
             return OrganizerChangeRefusal.DENIED
@@ -1275,6 +1282,7 @@ def organizer_change_refusal(
         event_id = stored["event_id"]
         trial_match = bool(stored["organizer_trial"])
         disputed = stored["status"] == MatchStatus.DISPUTED
+        trial_allowed = pending_in_trial and stored["status"] == MatchStatus.PENDING
     if event_id is None or not _account_event_authority(account, event_id):
         return OrganizerChangeRefusal.DENIED
     if match is not None:
@@ -1295,7 +1303,8 @@ def organizer_change_refusal(
     )
     if stored_event is None:
         return OrganizerChangeRefusal.DENIED
-    if trial_match or stored_event["organizer__trial_ended_at"] is None:
+    in_trial = trial_match or stored_event["organizer__trial_ended_at"] is None
+    if in_trial and not trial_allowed:
         # Event authority above needs the Organizer verified, so an empty
         # trial end means it is in its trial (#371).
         return OrganizerChangeRefusal.TRIAL
@@ -1311,6 +1320,7 @@ def manages_event_matches(
     match: Match | None = None,
     new_player_ids: Collection[int] = (),
     today: date | None = None,
+    pending_in_trial: bool = False,
 ) -> bool:
     """True when ``organizer_change_refusal`` refuses nothing (#566)."""
     return (
@@ -1320,6 +1330,7 @@ def manages_event_matches(
             match=match,
             new_player_ids=new_player_ids,
             today=today,
+            pending_in_trial=pending_in_trial,
         )
         is None
     )
