@@ -156,7 +156,9 @@ class InsightsSummaryOut(Schema):
 
     format: MatchFormat = Field(description="The match format summed up.")
     matches: list[SummaryMatchOut] = Field(
-        description="Your matches that count toward ratings, oldest first."
+        description="Your matches that count toward ratings, in the order "
+        "played: by date, then on one day those with no time first and the "
+        "rest by time played, then by sequence."
     )
     close_games: CloseGamesOut
     points: PointsOut

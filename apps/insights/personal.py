@@ -281,7 +281,9 @@ def insights_summary(account: "_User", match_format: MatchFormat) -> InsightsSum
     """``account``'s Player's summary over its counted matches in ``match_format``.
 
     A doubles match of any rating format counts under doubles. Matches are
-    oldest first. An Account with no Player, or no match, gets every part
+    in the ledger's order of play: by date, then within a day untimed
+    before timed and by the time played, then sequence, then OPEN Code.
+    Streaks follow that order. An Account with no Player, or no match, gets every part
     empty. Two queries, however many matches; one when there is no match.
     """
     # One row per participation: the games join cannot repeat a match.
@@ -299,7 +301,15 @@ def insights_summary(account: "_User", match_format: MatchFormat) -> InsightsSum
             b_close=Count("match__games", filter=_close_won(Team.B)),
             **games_won(),
         )
-        .order_by("match__played_on", "match__created_at", "match__pk")
+        # The ledger's order of play, as the engine's ``ledger_order``:
+        # date, untimed before timed then the instant played (stored in
+        # UTC), sequence, then the OPEN Code (the engine's match id).
+        .order_by(
+            "match__played_on",
+            F("match__played_at").asc(nulls_first=True),
+            "match__sequence",
+            "match__public_code",
+        )
     )
     matches: list[SummaryMatch] = []
     close_won = close_lost = 0

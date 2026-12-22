@@ -3632,7 +3632,7 @@
             "description": "The match format summed up."
           },
           "matches": {
-            "description": "Your matches that count toward ratings, oldest first.",
+            "description": "Your matches that count toward ratings, in the order played: by date, then on one day those with no time first and the rest by time played, then by sequence.",
             "items": {
               "$ref": "#/components/schemas/SummaryMatchOut"
             },
@@ -14943,7 +14943,7 @@
     },
     "/api/v1/me/insights/summary": {
       "get": {
-        "description": "Your matches in one format, with close games, points, streaks, and variety.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Doubles counts every\ndoubles match, mixed, men's, and women's included. Matches are listed\noldest first, each with its result and points.\n\nA close game is one won by 1 or 2 points. Streaks are runs of wins or\nlosses in the order played; a match that is neither ends a run.\nVariety counts the different partners and opponents you played.\n\nEach part has a state: empty, sparse (under its minimum: show the\nplain counts only, and share is null), or ready, with how many more\nit needs. No rating is read or worked out. It covers your own\nmatches only, and every part is empty when you have no player yet.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
+        "description": "Your matches in one format, with close games, points, streaks, and variety.\n\nCounts your matches that count toward ratings: a pending, disputed,\nheld, or voided match is left out everywhere. Doubles counts every\ndoubles match, mixed, men's, and women's included. Matches are listed\nin the order played (date, then time, then sequence), each with its\nresult and points.\n\nA close game is one won by 1 or 2 points. Streaks are runs of wins or\nlosses in the order played; a match that is neither ends a run.\nVariety counts the different partners and opponents you played.\n\nEach part has a state: empty, sparse (under its minimum: show the\nplain counts only, and share is null), or ready, with how many more\nit needs. No rating is read or worked out. It covers your own\nmatches only, and every part is empty when you have no player yet.\nNot stored by clients: the answer is sent with Cache-Control: no-store.",
         "operationId": "get_my_insights",
         "parameters": [
           {

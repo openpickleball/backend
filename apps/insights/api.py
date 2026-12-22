@@ -104,7 +104,8 @@ def get_my_insights(
     Counts your matches that count toward ratings: a pending, disputed,
     held, or voided match is left out everywhere. Doubles counts every
     doubles match, mixed, men's, and women's included. Matches are listed
-    oldest first, each with its result and points.
+    in the order played (date, then time, then sequence), each with its
+    result and points.
 
     A close game is one won by 1 or 2 points. Streaks are runs of wins or
     losses in the order played; a match that is neither ends a run.
