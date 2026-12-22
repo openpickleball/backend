@@ -367,6 +367,19 @@ def test_close_games_under_the_minimum_are_sparse_with_no_share(
     }
 
 
+def test_exactly_five_close_games_are_ready(client: Client, me: Player) -> None:
+    play(me, games=((11, 9), (9, 11), (11, 10), (12, 10), (13, 11)))
+
+    assert summary(client)["close_games"] == {
+        "state": "ready",
+        "minimum": 5,
+        "needed": 0,
+        "won": 4,
+        "lost": 1,
+        "share": 4 / 5,
+    }
+
+
 def test_no_close_game_is_empty(client: Client, me: Player) -> None:
     play(me, games=((11, 3),))
 
@@ -444,6 +457,27 @@ def test_the_current_streak_is_the_newest_run(client: Client, me: Player) -> Non
         "current_length": 3,
         "best_win": 3,
     }
+
+
+def test_exactly_three_matches_make_streaks_and_variety_ready(
+    client: Client, me: Player
+) -> None:
+    streaks = streaks_of(client, me, LOST, WON, WON)
+    variety = summary(client)["variety"]
+
+    assert streaks == {
+        "state": "ready",
+        "minimum": 3,
+        "needed": 0,
+        "current_result": "win",
+        "current_length": 2,
+        "best_win": 2,
+    }
+    assert (variety["state"], variety["needed"], variety["opponents"]) == (
+        "ready",
+        0,
+        3,
+    )
 
 
 def test_a_newest_match_that_is_neither_has_no_current_streak(
