@@ -214,15 +214,23 @@ def test_sparse(capsys: pytest.CaptureFixture[str]) -> None:
     assert RatingState.objects.exists()
     charts = _community_charts()
     assert charts["matches_by_weekday"] == charts["matches_by_format"] == "sparse"
+    assert charts["rating_spread:singles"] == "sparse"
+    assert charts["rating_spread:doubles"] == "sparse"
     _assert_special_cases(out)
     assert len(_printed_logins(out)) == DEV_LOGINS
     assert f"{counted.count()} counted matches" in out
 
 
 def _community_charts() -> dict[str, str]:
-    """The status of each chart of the weekly community release (#722)."""
+    """The status of each chart of the weekly community release (#722), with
+    the format after the name of a rating spread (#723)."""
     release = CommunityRelease.objects.get(cadence=ReleaseCadence.WEEKLY)
-    return {chart["chart"]: chart["status"] for chart in release.charts}
+    return {
+        ":".join(filter(None, (chart["chart"], chart["rating_format"]))): chart[
+            "status"
+        ]
+        for chart in release.charts
+    }
 
 
 def _assert_special_cases(out: str) -> None:
@@ -387,6 +395,8 @@ def test_full(capsys: pytest.CaptureFixture[str]) -> None:
     ).exists()
     assert NetworkSnapshot.objects.exists()
     assert _community_charts() == {
+        "rating_spread:singles": "published",
+        "rating_spread:doubles": "published",
         "matches_by_month": "published",
         "matches_by_weekday": "published",
         "matches_by_format": "published",
