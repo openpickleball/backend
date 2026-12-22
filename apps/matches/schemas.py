@@ -818,10 +818,17 @@ def match_out(match: Match, viewer: "_User | None") -> MatchOut:
 
 class EventMatchOut(MatchOut):
     """A match of the Organizer's Event, as ``list_event_matches`` shows it
-    (#566): ``MatchOut`` and ``results_file``, the OPEN Code of the CSV
-    results file that recorded it, null for any other match."""
+    (#566): ``MatchOut``, ``results_file``, the OPEN Code of the CSV
+    results file that recorded it, null for any other match, and
+    ``event_label`` (#762), its label, empty when it has none."""
 
     results_file: str | None
+    event_label: str = Field(
+        description=(
+            "The match's label, such as a round or a bracket name: the event "
+            "column of a results file. Empty when it has none."
+        )
+    )
 
 
 def with_event_match_details(
@@ -852,7 +859,11 @@ def event_match_out(match: Match, viewer: "_User | None") -> EventMatchOut:
         except ResultsFile.DoesNotExist:
             # A partner's bulk request has a batch and no file.
             results_file = None
-    return EventMatchOut(**dict(match_out(match, viewer)), results_file=results_file)
+    return EventMatchOut(
+        **dict(match_out(match, viewer)),
+        results_file=results_file,
+        event_label=match.event_label,
+    )
 
 
 class HoldOut(Schema):

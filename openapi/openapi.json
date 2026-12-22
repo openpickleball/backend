@@ -1153,7 +1153,7 @@
         "type": "string"
       },
       "EventMatchOut": {
-        "description": "A match of the Organizer's Event, as ``list_event_matches`` shows it\n(#566): ``MatchOut`` and ``results_file``, the OPEN Code of the CSV\nresults file that recorded it, null for any other match.",
+        "description": "A match of the Organizer's Event, as ``list_event_matches`` shows it\n(#566): ``MatchOut``, ``results_file``, the OPEN Code of the CSV\nresults file that recorded it, null for any other match, and\n``event_label`` (#762), its label, empty when it has none.",
         "properties": {
           "another_match": {
             "description": "The player who reported this match said it is another match than one already reported for the same teams and date (separate_from). Show it to the other team before they confirm. Always false for a match an organizer or an app sent.",
@@ -1211,6 +1211,11 @@
                 "type": "null"
               }
             ]
+          },
+          "event_label": {
+            "description": "The match's label, such as a round or a bracket name: the event column of a results file. Empty when it has none.",
+            "title": "Event Label",
+            "type": "string"
           },
           "format": {
             "$ref": "#/components/schemas/MatchFormat"
@@ -1346,7 +1351,8 @@
           "void_dispute",
           "can_dispute",
           "can_withdraw_dispute",
-          "results_file"
+          "results_file",
+          "event_label"
         ],
         "title": "EventMatchOut",
         "type": "object"
