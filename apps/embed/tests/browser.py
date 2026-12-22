@@ -13,6 +13,7 @@ fixed time. A Chrome that fails before that is started again.
 import http.client
 import os
 import queue
+import re
 import shutil
 import subprocess
 import tempfile
@@ -46,6 +47,11 @@ _SECONDS: Final = 90
 _STEP: Final = 0.25
 _STARTS: Final = 3
 _CRASH: Final = "Network service crashed"
+# The only requests passed on to OPEN: an origin-form path under /embed/ or
+# /static/, then an optional query, of URL characters that need no quoting
+# (RFC 3986 pchar). Any other gets a 404 here (#492).
+_PCHAR: Final = r"[A-Za-z0-9._~%!$&'()*+,;=:@/-]"
+_PASSED_ON: Final = re.compile(rf"/(?:embed|static)/{_PCHAR}*(?:\?(?:{_PCHAR}|\?)*)?")
 
 # Helpers every page has.
 _LIBRARY: Final = """
@@ -133,8 +139,12 @@ class Site:
 def _handler(site: Site) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            if self.path.startswith(("/embed/", "/static/")):
-                self._pass_on()
+            path = self.path
+            if path.startswith(("/embed/", "/static/")):
+                if _PASSED_ON.fullmatch(path):
+                    self._pass_on(path)
+                else:
+                    self._answer(404, {}, b"")
                 return
             page = site.pages.get(urlsplit(self.path).path)
             if page is None:
@@ -148,13 +158,13 @@ def _handler(site: Site) -> type[BaseHTTPRequestHandler]:
             site.results.put(loads(self.rfile.read(length)))
             self._answer(204, {}, b"")
 
-        def _pass_on(self) -> None:
+        def _pass_on(self, path: str) -> None:
             site.seen.append(
-                Seen(self.headers["Host"], self.path, dict(self.headers.items()))
+                Seen(self.headers["Host"], path, dict(self.headers.items()))
             )
             upstream = http.client.HTTPConnection(site.upstream, timeout=30)
             try:
-                upstream.request("GET", self.path)
+                upstream.request("GET", path)
                 response = upstream.getresponse()
                 kept = {
                     name: value
