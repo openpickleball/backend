@@ -276,6 +276,12 @@ def test_a_path_for_open_is_passed_on(upstream: Upstream, path: str) -> None:
         "/embed/%2",
         "/embed/x?%",
         "/embed/x?a=%g1",
+        # An escaped / or \ in the path, which decodes to a separator.
+        "/embed/%2e%2e%2fapi/v1/x",
+        "/embed/x%2f..",
+        "/embed/x%2F%2e",
+        "/embed/a%5cb",
+        "/embed/a%5C..",
     ],
 )
 def test_any_other_path_is_not_passed_on(upstream: Upstream, path: str) -> None:
