@@ -149,7 +149,9 @@ API_TAGS: list[dict[str, str]] = [
         "name": "insights",
         "description": _app_only(
             "The signed-in player's own matches per day, for an activity "
-            "calendar, and how the engine's published predictions turned out."
+            "calendar, their summary of close games, points, streaks, and "
+            "variety of play, and how the engine's published predictions "
+            "turned out."
         ),
     },
     {

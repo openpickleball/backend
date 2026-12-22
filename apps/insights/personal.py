@@ -1,20 +1,26 @@
 """Personal insights: what a player may see about their own matches.
 
 The activity calendar (issue #726) counts the matches that count toward
-ratings (``Match.objects.counted()``) on each day the player played.
-Every value is a plain count. Nothing here is rating math (hard rule 2).
+ratings (``Match.objects.counted()``) on each day the player played. The
+summary (issue #725) lists the player's counted matches in one format,
+with their close games, points, streaks, and variety of play.
+Every value is a plain count of stored results and game scores, or a
+plain fraction of two counts. Nothing here is rating math (hard rule 2),
+and no rating is read.
 The caller (``apps.insights.api``) passes the signed-in Account, so only
 its own Player is ever read.
 """
 
 from dataclasses import dataclass
 from datetime import date, timedelta
+from enum import StrEnum
 from typing import TYPE_CHECKING, TypedDict
 
-from django.db.models import Count
+from django.db.models import Count, F, OuterRef, Q, Subquery, Sum
 
-from apps.matches.models import Match
+from apps.matches.models import Match, MatchFormat, MatchParticipant, Team
 from apps.matches.services import latest_played_on
+from apps.ratings.stats import Outcome, games_won, outcome
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -95,4 +101,275 @@ def matches_per_day(account: "_User", start: date, end: date) -> "Iterable[DayCo
         .values("played_on")
         .annotate(matches_played=Count("pk"))
         .order_by("played_on")
+    )
+
+
+# The summary's minimums: under one, a part shows plain counts only.
+CLOSE_GAMES_MINIMUM = 5
+POINTS_MINIMUM = 5
+STREAKS_MINIMUM = 3
+VARIETY_MINIMUM = 3
+# A close game is one its winner won by at most this many points.
+CLOSE_GAME_MARGIN = 2
+
+
+class ShownState(StrEnum):
+    """How much a summary part has to show."""
+
+    EMPTY = "empty"
+    SPARSE = "sparse"
+    READY = "ready"
+
+
+class MatchResult(StrEnum):
+    """A counted match's result from the player's side (``Outcome``)."""
+
+    WIN = Outcome.WIN.value
+    LOSS = Outcome.LOSS.value
+    NEITHER = Outcome.NEITHER.value
+
+
+@dataclass(frozen=True, slots=True)
+class Shown:
+    """A part's state for ``count`` against its ``minimum``."""
+
+    state: ShownState
+    minimum: int
+    needed: int
+
+    @classmethod
+    def of(cls, count: int, minimum: int) -> "Shown":
+        if not count:
+            state = ShownState.EMPTY
+        elif count < minimum:
+            state = ShownState.SPARSE
+        else:
+            state = ShownState.READY
+        return cls(state=state, minimum=minimum, needed=max(minimum - count, 0))
+
+    @property
+    def ready(self) -> bool:
+        return self.state == ShownState.READY
+
+
+@dataclass(frozen=True, slots=True)
+class SummaryMatch:
+    """One counted match, from the player's side."""
+
+    code: str
+    played_on: date
+    result: MatchResult
+    points_won: int
+    points_lost: int
+
+
+@dataclass(frozen=True, slots=True)
+class CloseGames:
+    state: ShownState
+    minimum: int
+    needed: int
+    won: int
+    lost: int
+    share: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class Points:
+    state: ShownState
+    minimum: int
+    needed: int
+    won: int
+    lost: int
+    share: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class Streaks:
+    state: ShownState
+    minimum: int
+    needed: int
+    current_result: MatchResult | None
+    current_length: int
+    best_win: int
+
+
+@dataclass(frozen=True, slots=True)
+class Variety:
+    state: ShownState
+    minimum: int
+    needed: int
+    partners: int | None
+    opponents: int
+
+
+@dataclass(frozen=True, slots=True)
+class InsightsSummary:
+    """A player's summary in one match format."""
+
+    format: MatchFormat
+    matches: list[SummaryMatch]
+    close_games: CloseGames
+    points: Points
+    streaks: Streaks
+    variety: Variety
+
+
+def _share(won: int, lost: int, shown: Shown) -> float | None:
+    """The won fraction, only for a part that is ready and has a total."""
+    if not shown.ready or not won + lost:
+        return None
+    return won / (won + lost)
+
+
+def _close_won(team: Team) -> Q:
+    """A game of a Match Participant row's match that ``team`` won closely."""
+    own, other = (
+        ("team_a_score", "team_b_score")
+        if team == Team.A
+        else ("team_b_score", "team_a_score")
+    )
+    other_score = F(f"match__games__{other}")
+    return Q(
+        **{
+            f"match__games__{own}__gt": other_score,
+            f"match__games__{own}__lte": other_score + CLOSE_GAME_MARGIN,
+        }
+    )
+
+
+def _streaks(results: list[MatchResult]) -> tuple[MatchResult | None, int, int]:
+    """The current run (result and length) and the longest run of wins.
+
+    A match that is neither a win nor a loss ends a run and starts none.
+    """
+    best_win = run = 0
+    for index, result in enumerate(results):
+        if result == MatchResult.NEITHER:
+            run = 0
+        elif index and results[index - 1] == result:
+            run += 1
+        else:
+            run = 1
+        if result == MatchResult.WIN:
+            best_win = max(best_win, run)
+    if not results or results[-1] == MatchResult.NEITHER:
+        return None, 0, best_win
+    return results[-1], run, best_win
+
+
+def _variety(account: "_User", match_format: MatchFormat) -> tuple[int, int]:
+    """Distinct teammates and opponents over the counted matches. One query."""
+    subject_team = MatchParticipant.objects.filter(
+        match=OuterRef("match"), player__account=account
+    ).values("team")[:1]
+    counted = Match.objects.counted().filter(
+        participants__player__account=account, format=match_format
+    )
+    found = (
+        MatchParticipant.objects.filter(match__in=counted)
+        .exclude(player__account=account)
+        .annotate(subject_team=Subquery(subject_team))
+        .aggregate(
+            partners=Count("player", distinct=True, filter=Q(team=F("subject_team"))),
+            opponents=Count("player", distinct=True, filter=~Q(team=F("subject_team"))),
+        )
+    )
+    return found["partners"], found["opponents"]
+
+
+def insights_summary(account: "_User", match_format: MatchFormat) -> InsightsSummary:
+    """``account``'s Player's summary over its counted matches in ``match_format``.
+
+    A doubles match of any rating format counts under doubles. Matches are
+    in the ledger's order of play: by date, then within a day untimed
+    before timed and by the time played, then sequence, then OPEN Code.
+    Streaks follow that order. An Account with no Player, or no match, gets every part
+    empty. Two queries, however many matches; one when there is no match.
+    """
+    # One row per participation: the games join cannot repeat a match.
+    rows = (
+        MatchParticipant.objects.filter(
+            player__account=account,
+            match__in=Match.objects.counted(),
+            match__format=match_format,
+        )
+        .values("pk", "team", "match__public_code", "match__played_on")
+        .annotate(
+            a_points=Sum("match__games__team_a_score"),
+            b_points=Sum("match__games__team_b_score"),
+            a_close=Count("match__games", filter=_close_won(Team.A)),
+            b_close=Count("match__games", filter=_close_won(Team.B)),
+            **games_won(),
+        )
+        # The ledger's order of play, as the engine's ``ledger_order``:
+        # date, untimed before timed then the instant played (stored in
+        # UTC), sequence, then the OPEN Code (the engine's match id).
+        .order_by(
+            "match__played_on",
+            F("match__played_at").asc(nulls_first=True),
+            "match__sequence",
+            "match__public_code",
+        )
+    )
+    matches: list[SummaryMatch] = []
+    close_won = close_lost = 0
+    for row in rows:
+        on_a = row["team"] == Team.A
+        a_points, b_points = row["a_points"] or 0, row["b_points"] or 0
+        a_close, b_close = row["a_close"], row["b_close"]
+        close_won += a_close if on_a else b_close
+        close_lost += b_close if on_a else a_close
+        matches.append(
+            SummaryMatch(
+                code=row["match__public_code"],
+                played_on=row["match__played_on"],
+                result=MatchResult(outcome(row).value),
+                points_won=a_points if on_a else b_points,
+                points_lost=b_points if on_a else a_points,
+            )
+        )
+    partners, opponents = _variety(account, match_format) if matches else (0, 0)
+
+    played = len(matches)
+    close = Shown.of(close_won + close_lost, CLOSE_GAMES_MINIMUM)
+    points = Shown.of(played, POINTS_MINIMUM)
+    streaks = Shown.of(played, STREAKS_MINIMUM)
+    variety = Shown.of(played, VARIETY_MINIMUM)
+    points_won = sum(m.points_won for m in matches)
+    points_lost = sum(m.points_lost for m in matches)
+    current, length, best_win = _streaks([m.result for m in matches])
+    return InsightsSummary(
+        format=match_format,
+        matches=matches,
+        close_games=CloseGames(
+            state=close.state,
+            minimum=close.minimum,
+            needed=close.needed,
+            won=close_won,
+            lost=close_lost,
+            share=_share(close_won, close_lost, close),
+        ),
+        points=Points(
+            state=points.state,
+            minimum=points.minimum,
+            needed=points.needed,
+            won=points_won,
+            lost=points_lost,
+            share=_share(points_won, points_lost, points),
+        ),
+        streaks=Streaks(
+            state=streaks.state,
+            minimum=streaks.minimum,
+            needed=streaks.needed,
+            current_result=current,
+            current_length=length,
+            best_win=best_win,
+        ),
+        variety=Variety(
+            state=variety.state,
+            minimum=variety.minimum,
+            needed=variety.needed,
+            partners=None if match_format == MatchFormat.SINGLES else partners,
+            opponents=opponents,
+        ),
     )

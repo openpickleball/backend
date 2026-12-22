@@ -6,7 +6,12 @@ from typing import Literal
 from ninja import Schema
 from pydantic import Field
 
-from apps.insights.personal import ACTIVITY_MAX_DAYS
+from apps.insights.personal import (
+    ACTIVITY_MAX_DAYS,
+    CLOSE_GAME_MARGIN,
+    MatchResult,
+    ShownState,
+)
 from apps.insights.published_predictions import SMALL_GROUP_MATCHES
 from apps.matches.models import MatchFormat
 
@@ -46,6 +51,119 @@ class ActivityOut(Schema):
         description="The days you played, oldest first. A day with no match "
         "that counts is left out."
     )
+
+
+class SummaryQuery(Schema):
+    """The match format to sum up."""
+
+    format: MatchFormat = Field(
+        description="singles or doubles. Doubles counts every doubles match: "
+        "mixed, men's, and women's included."
+    )
+
+
+_STATE = (
+    "empty with nothing to show, sparse under the minimum (show the plain "
+    "counts only), or ready at the minimum or above."
+)
+_MINIMUM = "How many it takes for the part to be ready."
+_NEEDED = "How many more it takes to be ready: 0 once it is."
+
+
+class SummaryMatchOut(Schema):
+    """One of your matches that count toward ratings."""
+
+    code: str = Field(description="The match's OPEN Code.")
+    played_on: date = Field(description="The date played, as recorded.")
+    result: MatchResult = Field(
+        description="win when your team won more games, loss when it won fewer, "
+        "neither when both won as many, or the match has no game."
+    )
+    points_won: int = Field(ge=0, description="Your team's points in the match.")
+    points_lost: int = Field(ge=0, description="The other team's points.")
+
+
+class CloseGamesOut(Schema):
+    """Your close games: those won by 1 or 2 points."""
+
+    state: ShownState = Field(description=f"Counts close games: {_STATE}")
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    won: int = Field(
+        ge=0,
+        description=f"Close games your team won, by {CLOSE_GAME_MARGIN} points "
+        "or fewer.",
+    )
+    lost: int = Field(ge=0, description="Close games your team lost.")
+    share: float | None = Field(
+        ge=0,
+        le=1,
+        description="The close games you won, as a fraction from 0 to 1. Null "
+        "unless the part is ready.",
+    )
+
+
+class PointsOut(Schema):
+    """The points of your matches."""
+
+    state: ShownState = Field(description=f"Counts matches: {_STATE}")
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    won: int = Field(ge=0, description="Your team's points over the matches.")
+    lost: int = Field(ge=0, description="The other teams' points.")
+    share: float | None = Field(
+        ge=0,
+        le=1,
+        description="The points you won, as a fraction from 0 to 1. Null unless "
+        "the part is ready and a point was played.",
+    )
+
+
+class StreaksOut(Schema):
+    """Your runs of wins and losses, in the order played.
+
+    A match that is neither a win nor a loss ends a run and starts none.
+    """
+
+    state: ShownState = Field(description=f"Counts matches: {_STATE}")
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    current_result: MatchResult | None = Field(
+        description="The result of your newest run, win or loss. Null when your newest match "
+        "is neither or you have none."
+    )
+    current_length: int = Field(
+        ge=0, description="How many matches the newest run has, 0 with none."
+    )
+    best_win: int = Field(ge=0, description="Your longest run of wins.")
+
+
+class VarietyOut(Schema):
+    """How many different players you played with and against."""
+
+    state: ShownState = Field(description=f"Counts matches: {_STATE}")
+    minimum: int = Field(description=_MINIMUM)
+    needed: int = Field(ge=0, description=_NEEDED)
+    partners: int | None = Field(
+        ge=0, description="Different partners. Null for singles."
+    )
+    opponents: int = Field(ge=0, description="Different opponents.")
+
+
+class InsightsSummaryOut(Schema):
+    """Your matches in one format, with close games, points, streaks, and
+    variety of play. Plain counts only, no rating."""
+
+    format: MatchFormat = Field(description="The match format summed up.")
+    matches: list[SummaryMatchOut] = Field(
+        description="Your matches that count toward ratings, in the order "
+        "played: by date, then on one day those with no time first and the "
+        "rest by time played, then by sequence."
+    )
+    close_games: CloseGamesOut
+    points: PointsOut
+    streaks: StreaksOut
+    variety: VarietyOut
 
 
 class PredictionGroupOut(Schema):

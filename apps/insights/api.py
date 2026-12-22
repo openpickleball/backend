@@ -10,6 +10,11 @@ The activity calendar (``get_my_activity``) gives the counted matches on
 each day played, as plain counts with no rating. An Account with no
 Player gets an empty list, like one that has not played.
 
+The summary (``get_my_insights``, #725) gives the counted matches in one
+format with their close games, points, streaks, and variety of play, as
+plain counts with no rating. Each part says whether it is empty, sparse
+(under its minimum, plain counts only), or ready.
+
 ``router`` holds what is the same for everyone. The prediction results
 (``get_prediction_results``) are a fixed table copied from the published
 evaluation (``apps.insights.published_predictions``), so the answer reads
@@ -26,14 +31,17 @@ from apps.insights import published_predictions
 from apps.insights.personal import (
     ActivityRangeRefused,
     activity_range,
+    insights_summary,
     matches_per_day,
 )
 from apps.insights.schemas import (
     ActivityDayOut,
     ActivityOut,
     ActivityQuery,
+    InsightsSummaryOut,
     PredictionGroupOut,
     PredictionResultsOut,
+    SummaryQuery,
 )
 from apps.matches.api import request_account
 from apps.ratings.schemas import DEMONSTRATION_RATINGS
@@ -81,6 +89,36 @@ def get_my_activity(request: HttpRequest, query: Query[ActivityQuery]) -> Activi
             ActivityDayOut(**day)
             for day in matches_per_day(request_account(request), asked.start, asked.end)
         ],
+    )
+
+
+@me_router.get(
+    "/insights/summary", response=InsightsSummaryOut, operation_id="get_my_insights"
+)
+@decorate_view(never_cache)
+def get_my_insights(
+    request: HttpRequest, query: Query[SummaryQuery]
+) -> InsightsSummaryOut:
+    """Your matches in one format, with close games, points, streaks, and variety.
+
+    Counts your matches that count toward ratings: a pending, disputed,
+    held, or voided match is left out everywhere. Doubles counts every
+    doubles match, mixed, men's, and women's included. Matches are listed
+    in the order played (date, then time, then sequence), each with its
+    result and points.
+
+    A close game is one won by 1 or 2 points. Streaks are runs of wins or
+    losses in the order played; a match that is neither ends a run.
+    Variety counts the different partners and opponents you played.
+
+    Each part has a state: empty, sparse (under its minimum: show the
+    plain counts only, and share is null), or ready, with how many more
+    it needs. No rating is read or worked out. It covers your own
+    matches only, and every part is empty when you have no player yet.
+    Not stored by clients: the answer is sent with Cache-Control: no-store.
+    """
+    return InsightsSummaryOut.from_orm(
+        insights_summary(request_account(request), query.format)
     )
 
 

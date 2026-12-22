@@ -314,6 +314,10 @@ _Avoid_: audit log (each change also records an Audit Event, a different thing).
 A Player's record in each Rating Format, from the Matches that count: matches, wins, losses, games, and points, and in doubles formats the mean current Rating of their partners and opponents. Plain counts and means of stored scores and Ratings, never engine math. Shown to others by the stats Privacy Setting, and to them only in singles and overall doubles (ADR 0073). A Player's partner records (matches, wins, and losses with each doubles partner) and head-to-head record against one opponent (overall, singles, and overall doubles) are part of their stats too, never split by doubles category, and shown to others only when the stats Privacy Setting shows them (for a head-to-head, both players' settings, ADR 0097). The two players of a head-to-head always see it, whatever either one's settings, while the other's Account is active (ADR 0078). Here a partner is a doubles teammate, not a Partner. Backend: `apps.ratings.stats.player_stats`, `apps.ratings.records`.
 _Avoid_: rating breakdown (stats do not explain the engine's calculation).
 
+**Personal Insights**:
+What a signed-in player sees about their own counted Matches, and nobody else's: the matches played on each day, and in singles or doubles their close games (games won by 1 or 2 points), points won and lost, streaks (runs of wins or losses in the Ledger's order; a Match with equal games won ends a run), and how many different partners and opponents they played (#725, #726). Plain counts of stored results and scores, worked out on request and never stored; no Rating is read. Each part shows plain counts until it reaches its minimum. Backend: `apps/insights/personal.py`.
+_Avoid_: clutch (close games measure results, not nerve), analytics.
+
 **Frozen**:
 The engine's label for a player in a Match dated on or before an external rating they started from. OPEN takes no external rating, so no player is Frozen (ADR 0150). Engine: `MatchResult.frozen`.
 
