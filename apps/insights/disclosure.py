@@ -69,6 +69,8 @@ MATCH_FORMATS: Final[tuple[str, ...]] = tuple(MatchFormat.values)
 HOURS: Final = tuple(str(hour) for hour in range(24))
 # The win chances, in whole percents, a group of predicted matches covers.
 CHANCE_GROUPS: Final = tuple((low, low + 10) for low in range(0, 100, 10))
+# The upset rate groups by the chance of the team with the lower chance.
+UPSET_CHANCE_GROUPS: Final = CHANCE_GROUPS[:5]
 DIVISIONS: Final[tuple[str, ...]] = tuple(GenderDivision.values)
 # CS8: the 50 states and the District of Columbia, by full name. Alphabetical,
 # which is also the order that settles a tie in CS15.
@@ -141,10 +143,11 @@ DIVISION_NOTE: Final = "Players who hide their gender division are left out."
 BAD_COUNT: Final = "A count must be a whole number that is possible."
 DUPLICATE_GROUP: Final = "A group is given twice."
 MIXED_VERSIONS: Final = "Predictions of two versions are never mixed."
-NO_GROUPS: Final = "Give every group of the chart, the empty ones too."
+NO_GROUPS: Final = "Give at least one group: the version comes from it."
 BAD_FLAG: Final = "A setting must be True or False."
 BAD_FORMAT: Final = "A player chart covers singles or doubles only."
 BAD_MONTHS: Final = "Give the first day of the first month and of the last."
+BAD_PREVIOUS: Final = "Give a list of the names of the last release."
 BAD_RATING: Final = "A rating must be from 2.0 to 8.0."
 BAD_ROUNDED_COUNT: Final = "A rounded count holds one rounded number."
 UNKNOWN_GROUP: Final = "A group is not in the chart's fixed list."
@@ -367,7 +370,10 @@ class StatePlayer:
 class PredictedMatches:
     """The counted matches with a predicted chance from ``chance_from`` to
     ``chance_to``, one of ``CHANCE_GROUPS``. ``hits`` of them were upsets, or
-    wins for the team with that chance."""
+    wins for the team with that chance.
+
+    Count each match once, for one team, never once per team: a match counted
+    for both would pass the minimums with half the matches (CS10, CS11)."""
 
     chance_from: int = field(repr=False)
     chance_to: int = field(repr=False)
@@ -377,7 +383,8 @@ class PredictedMatches:
 
 
 def _checked(count: int) -> int:
-    if not isinstance(count, int) or count < 0:
+    # A bool is an int to isinstance().
+    if type(count) is not int or count < 0:
         raise ValueError(BAD_COUNT)
     return count
 
@@ -427,11 +434,15 @@ def matches_by_month(
     """The matches played in each month from ``first`` to ``last``.
 
     ``counts`` is keyed by the first day of the month. ``first`` and ``last``
-    are the caller's own fixed dates. Never take them from the matches: a
+    are the caller's own fixed dates, before December 9999. Never take them from the matches: a
     chart that starts at the first match would tell an empty month from one
     with 9 (CS20).
     """
-    if first.day != 1 or last.day != 1 or first > last:
+    # A datetime is a date to isinstance(), and does not compare with one.
+    if type(first) is not date or type(last) is not date:
+        raise ValueError(BAD_MONTHS)
+    # The month after the last one must exist.
+    if first.day != 1 or last.day != 1 or not first <= last < date(9999, 12, 1):
         raise ValueError(BAD_MONTHS)
     months = []
     month = first
@@ -488,22 +499,36 @@ def _whole_percent(part: int, whole: int) -> int:
 
 
 def _predictions(
-    chart: CommunityChart, groups: Sequence[PredictedMatches]
+    chart: CommunityChart,
+    groups: Sequence[PredictedMatches],
+    *,
+    chances: Sequence[tuple[int, int]],
 ) -> Disclosure:
-    """CS10, CS11, CS13, CS17, and CS20 for a chart of predicted matches."""
+    """CS10, CS11, CS13, CS17, and CS20 for a chart of predicted matches.
+
+    Every group of ``chances`` shows, one that was not passed with 0 matches.
+    """
     if not groups:
         raise ValueError(NO_GROUPS)
     version = groups[0].version
     if any(group.version != version for group in groups):
         raise ValueError(MIXED_VERSIONS)
-    by_chance = {(group.chance_from, group.chance_to): group for group in groups}
-    if not set(by_chance) <= set(CHANCE_GROUPS):
-        raise ValueError(UNKNOWN_GROUP)
-    if len(by_chance) != len(groups):
-        raise ValueError(DUPLICATE_GROUP)
-    if any(_checked(group.hits) > _checked(group.matches) for group in groups):
-        raise ValueError(BAD_COUNT)
-    progress = _progress(sum(group.matches for group in groups), MINIMUM_PREDICTIONS)
+    by_chance: dict[tuple[int, int], tuple[int, int]] = {}
+    for group in groups:
+        chance = (group.chance_from, group.chance_to)
+        # 50.0 and False equal a whole number in the list, so check the type.
+        if any(type(end) is not int for end in chance) or chance not in chances:
+            raise ValueError(UNKNOWN_GROUP)
+        if chance in by_chance:
+            raise ValueError(DUPLICATE_GROUP)
+        if _checked(group.hits) > _checked(group.matches):
+            raise ValueError(BAD_COUNT)
+        by_chance[chance] = (group.matches, group.hits)
+    counts = [
+        (f"{low} to {high}", *by_chance.get((low, high), (0, 0)))
+        for low, high in chances
+    ]
+    progress = _progress(sum(matches for _, matches, _ in counts), MINIMUM_PREDICTIONS)
     if progress is not None:
         return Disclosure(
             chart=WithheldChart(
@@ -521,15 +546,15 @@ def _predictions(
             demonstration=DEMONSTRATION_RATINGS,
             groups=tuple(
                 PredictionGroup(
-                    name=f"{chance[0]} to {chance[1]}",
-                    matches=_rounded(group.matches, MINIMUM_PREDICTED),
+                    name=name,
+                    matches=_rounded(matches, MINIMUM_PREDICTED),
                     percentage=(
-                        _whole_percent(group.hits, group.matches)
-                        if group.matches >= MINIMUM_PREDICTED
+                        _whole_percent(hits, matches)
+                        if matches >= MINIMUM_PREDICTED
                         else None
                     ),
                 )
-                for chance, group in sorted(by_chance.items())
+                for name, matches, hits in counts
             ),
             version=version,
         )
@@ -537,19 +562,24 @@ def _predictions(
 
 
 def upset_rate(groups: Sequence[PredictedMatches]) -> Disclosure:
-    """How often the team with the lower chance won.
+    """How often the team with the lower chance won, by that team's chance.
 
-    Pass every group the chart covers, an empty one with 0 matches: a group
-    left out would say that it is empty (CS20). All must be of one engine and
-    parameter version (CS11). The percentages are about matches, so CS19 does
-    not cap them.
+    The groups are ``UPSET_CHANCE_GROUPS``, so one above 50 is refused. Each
+    match counts once. A group that is not passed shows like an empty one
+    (CS20), but pass at least one, since the version comes from it. All must
+    be of one engine and parameter version (CS11). The percentages are about
+    matches, so CS19 does not cap them.
     """
-    return _predictions(CommunityChart.UPSET_RATE, groups)
+    return _predictions(CommunityChart.UPSET_RATE, groups, chances=UPSET_CHANCE_GROUPS)
 
 
 def live_predictions(groups: Sequence[PredictedMatches]) -> Disclosure:
-    """How often a team with each predicted chance won. See ``upset_rate``."""
-    return _predictions(CommunityChart.LIVE_PREDICTIONS, groups)
+    """How often a team with each predicted chance won, in ``CHANCE_GROUPS``.
+
+    Each match counts once, for one team, never once per team. Otherwise as
+    for ``upset_rate``.
+    """
+    return _predictions(CommunityChart.LIVE_PREDICTIONS, groups, chances=CHANCE_GROUPS)
 
 
 # Player charts
@@ -578,6 +608,9 @@ def _official(rating_format: str) -> str:
 
 def _detail_limit(previous: Collection[str]) -> _Limit:
     """CS12: 20 for a group the last release had by exactly this name, or 25."""
+    # A str is a collection too, of characters.
+    if isinstance(previous, str):
+        raise ValueError(BAD_PREVIOUS)
     kept = frozenset(previous)
     return lambda name: STAYS_AT if name in kept else APPEARS_AT
 
@@ -853,6 +886,7 @@ def people_percentage(
     must use this, so that it is never extreme (CS19). ``was_large_enough``
     says whether the last release of the chart had this group (CS12).
     """
+    _check_flags(was_large_enough)
     if _checked(part) > _checked(group_size):
         raise ValueError(BAD_COUNT)
     if group_size < (STAYS_AT if was_large_enough else APPEARS_AT):

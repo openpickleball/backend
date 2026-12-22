@@ -10,6 +10,10 @@ CS15 is not caught this way. A chart shows size ranges and no total (CS13,
 CS18), so even one hidden state cannot be worked out. CS15 is checked
 directly instead, here for every case and in ``test_disclosure.py``.
 ``test_the_search_finds_a_leak`` shows that the search can fail.
+
+The searches of merged bands are weak evidence. They do not catch a chart
+that shows exact counts or statistics that are not rounded, or one that
+shows with two groups (CS16). The direct tests in ``test_disclosure.py`` do.
 """
 
 import random

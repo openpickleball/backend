@@ -914,9 +914,9 @@ Predictions = Callable[[list[PredictedMatches]], Disclosure]
 
 @PREDICTION_CHARTS
 def test_cs11_a_prediction_chart_opens_at_200_matches(publish: Predictions) -> None:
-    before = withheld(publish([predicted(50, 100), predicted(60, 99)]))
+    before = withheld(publish([predicted(0, 100), predicted(10, 99)]))
     assert before.progress == Progress(so_far=at_least(190), minimum=200)
-    published(publish([predicted(50, 100), predicted(60, 100)]))
+    published(publish([predicted(0, 100), predicted(10, 100)]))
 
 
 @PREDICTION_CHARTS
@@ -924,21 +924,21 @@ def test_cs11_two_versions_are_never_mixed(publish: Predictions) -> None:
     other = PredictionVersion(engine_version="1.2.3", parameters_version="open-2")
 
     with pytest.raises(ValueError, match=disclosure.MIXED_VERSIONS):
-        publish([predicted(50, 200), predicted(60, 200, version=other)])
-    chart = published(publish([predicted(50, 200, version=other)]))
+        publish([predicted(0, 200), predicted(10, 200, version=other)])
+    chart = published(publish([predicted(0, 200, version=other)]))
     assert chart.version == other
 
 
 @PREDICTION_CHARTS
 def test_cs10_a_group_of_predictions_needs_20_matches(publish: Predictions) -> None:
     chart = published(
-        publish([predicted(50, 200, 90), predicted(60, 19, 19), predicted(70, 20, 5)])
+        publish([predicted(0, 200, 90), predicted(10, 19, 19), predicted(20, 20, 5)])
     )
 
-    assert chart.groups == (
-        PredictionGroup("50 to 60", at_least(200), 45),
-        PredictionGroup("60 to 70", RoundedCount(at_least=None, fewer_than=20), None),
-        PredictionGroup("70 to 80", at_least(20), 25),
+    assert chart.groups[:3] == (
+        PredictionGroup("0 to 10", at_least(200), 45),
+        PredictionGroup("10 to 20", RoundedCount(at_least=None, fewer_than=20), None),
+        PredictionGroup("20 to 30", at_least(20), 25),
     )
 
 
@@ -946,9 +946,9 @@ def test_cs10_a_group_of_predictions_needs_20_matches(publish: Predictions) -> N
 def test_cs20_an_empty_prediction_group_looks_like_one_with_19(
     publish: Predictions,
 ) -> None:
-    full = predicted(50, 200, 90)
+    full = predicted(0, 200, 90)
 
-    assert publish([full, predicted(60, 0)]) == publish([full, predicted(60, 19, 7)])
+    assert publish([full, predicted(10, 0)]) == publish([full, predicted(10, 19, 7)])
 
 
 @pytest.mark.parametrize(
@@ -959,7 +959,7 @@ def test_cs13_a_match_percentage_is_whole_with_a_half_up(
 ) -> None:
     # 0.5, 22.5, 33.5, and 99.5 percent round up. CS19 is about people, so
     # nothing stops at 5 or 95 here.
-    group = published(upset_rate([predicted(50, 200, hits)])).groups[0]
+    group = published(upset_rate([predicted(0, 200, hits)])).groups[0]
 
     assert isinstance(group, PredictionGroup)
     assert group.percentage == percentage
@@ -967,19 +967,23 @@ def test_cs13_a_match_percentage_is_whole_with_a_half_up(
 
 @PREDICTION_CHARTS
 def test_cs25_a_prediction_chart_is_a_demonstration(publish: Predictions) -> None:
-    assert publish([predicted(50, 200)]).chart.demonstration is True
-    assert withheld(publish([predicted(50, 0)])).demonstration is True
-    assert publish([predicted(50, 200)]).large_enough == ()
+    assert publish([predicted(0, 200)]).chart.demonstration is True
+    assert withheld(publish([predicted(0, 0)])).demonstration is True
+    assert publish([predicted(0, 200)]).large_enough == ()
 
 
-@PREDICTION_CHARTS
-def test_cs24_prediction_groups_come_from_a_fixed_list(publish: Predictions) -> None:
-    every = [predicted(chance, 20) for chance in range(0, 100, 10)]
+@pytest.mark.parametrize(
+    ("publish", "end"), [(upset_rate, 50), (live_predictions, 100)]
+)
+def test_cs24_prediction_groups_come_from_a_fixed_list(
+    publish: Predictions, end: int
+) -> None:
+    every = [predicted(chance, 40) for chance in range(0, end, 10)]
     assert names(publish(every[::-1])) == [
-        f"{chance} to {chance + 10}" for chance in range(0, 100, 10)
+        f"{chance} to {chance + 10}" for chance in range(0, end, 10)
     ]
 
-    for chance_from, chance_to in ((50, 65), (55, 65), (60, 50), (100, 110)):
+    for chance_from, chance_to in ((0, 15), (5, 15), (10, 0), (100, 110)):
         odd = PredictedMatches(
             chance_from=chance_from,
             chance_to=chance_to,
@@ -994,12 +998,12 @@ def test_cs24_prediction_groups_come_from_a_fixed_list(publish: Predictions) -> 
 @PREDICTION_CHARTS
 def test_a_prediction_chart_refuses_bad_groups(publish: Predictions) -> None:
     with pytest.raises(ValueError, match=disclosure.DUPLICATE_GROUP):
-        publish([predicted(50, 200), predicted(50, 200)])
+        publish([predicted(0, 200), predicted(0, 200)])
     with pytest.raises(ValueError, match=disclosure.NO_GROUPS):
         publish([])
     for matches, hits in ((200, 201), (200, -1), (-1, 0)):
         with pytest.raises(ValueError, match=disclosure.BAD_COUNT):
-            publish([predicted(50, matches, hits)])
+            publish([predicted(0, matches, hits)])
 
 
 # Percentages about people
@@ -1032,7 +1036,7 @@ def test_cs12_a_percentage_about_people_uses_the_25_and_20_limits(
         (39, 41, 95, "exact"),
         (40, 41, 95, "over"),
         (41, 41, 95, "over"),
-        # 9.5 and 90.5 percent are rounded before the cap (CS13).
+        # 9.5 and 94.5 percent are rounded before the cap (CS13).
         (19, 200, 10, "exact"),
         (189, 200, 95, "exact"),
     ],
@@ -1067,7 +1071,6 @@ ALLOWED_MODULES = {
     "datetime",
     "decimal",
     "enum",
-    "math",
     "typing",
 }
 # Every value a caller passes in is one of these, and none may come back.
@@ -1128,7 +1131,7 @@ def test_cs22_an_input_does_not_show_its_values() -> None:
             adult_on_release_day=True,
         ),
         state_player("Ohio"),
-        predicted(50, 4447, 23),
+        predicted(0, 4447, 23),
     )
 
     assert [repr(value) for value in inputs] == [
@@ -1158,8 +1161,8 @@ def every_chart() -> list[Disclosure]:
         matches_by_weekday({0: 23}),
         matches_by_format({"singles": 4447}),
         matches_by_hour({0: 4447, 1: 23}),
-        upset_rate([predicted(50, 4447, 23), predicted(60, 23, 7)]),
-        live_predictions([predicted(50, 4447, 23), predicted(60, 23, 7)]),
+        upset_rate([predicted(0, 4447, 23), predicted(10, 23, 7)]),
+        live_predictions([predicted(0, 4447, 23), predicted(10, 23, 7)]),
     ]
 
 
