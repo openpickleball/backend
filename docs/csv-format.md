@@ -177,10 +177,10 @@ When you uploaded the wrong file, you can void all its matches at once (`POST /a
 Check these first:
 
 - **Matches played more than 30 days ago.** They can be voided, but a new upload refuses them with `too_old`, so you cannot get them back this way. Correct those matches instead of voiding the file. During your organizer's trial, and for a match recorded in it, you cannot correct a match.
-- **Refused matches.** A match you may not void stays as it is and is counted as `refused`. That is a match you played in that is disputed, or whose dispute was settled: another member can void it. During your organizer's trial, and for a match recorded in it, only a match still waiting for confirmation is voided. One that players confirmed or disputed stays.
+- **Refused matches.** A match you may not void stays as it is and is counted as `refused`. That is a match you played in that is disputed, or whose dispute was settled: another member can void it. During your organizer's trial, and for a match recorded in it, only a match still waiting for confirmation is voided. One that players confirmed or disputed stays. If you lose your access, or the 30 days end, while the void runs, the rest is refused too.
 - **Corrected matches.** A match you corrected before is voided already, and the match that replaced it keeps counting. `corrected_matches` lists the OPEN Codes of those that still stand. Void each one by hand if it is wrong too.
 
-When the void has finished, each player gets one notice for all their matches in the file. A player can dispute the void of a match for 30 days, unless the void settled a dispute. If a void stops partway, it goes on by itself. You can void a file again, for example after another member's void refused some matches: a match already voided is only counted.
+When the void has finished, each player gets one email for all their matches in the file. A player can dispute the void of a match for 30 days, unless the void settled a dispute. If a void stops partway, it goes on by itself. You can void a file again, for example after another member's void refused some matches: a match already voided is only counted.
 
 ## Common errors
 
