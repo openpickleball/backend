@@ -54,6 +54,10 @@
 # Ratings and the engine adapter: rating changes (hard rule 8).
 /apps/ratings/ @openpickleball/maintainers
 
+# Community stats: disclosure.py is the one way raw counts leave OPEN, so
+# a way around it could reveal a detail that a player hides (ADR 0153).
+/apps/insights/ @openpickleball/maintainers
+
 # The player data export: every personal data field of an Account, and
 # its single-use download key (ADR 0051).
 /apps/exports/ @openpickleball/maintainers

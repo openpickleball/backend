@@ -32,6 +32,7 @@ The detailed rules for each area live in `.claude/rules/`, one file per section,
 - "Events": `.claude/rules/events.md`
 - "Matches": `.claude/rules/matches.md`
 - "Ratings": `.claude/rules/ratings.md`
+- "Community stats": `.claude/rules/insights.md`
 - "Partner applications": `.claude/rules/partner-applications.md`
 - "Platform player links": `.claude/rules/platform-links.md`
 - "Partner sandbox": `.claude/rules/sandbox.md`
