@@ -125,7 +125,7 @@ def _first_match_day(start: date, today: date) -> date:
     return max(start, earliest_played_on(today) + timedelta(days=1))
 
 
-def game_winners(rng: Random, best_of: int) -> list[Team]:
+def _game_winners(rng: Random, best_of: int) -> list[Team]:
     """Each game's winner, ending on the game that decides the match."""
     needed = best_of // 2 + 1
     winner = rng.choice([Team.A, Team.B])
@@ -138,7 +138,7 @@ def game_winners(rng: Random, best_of: int) -> list[Team]:
 def _games(rng: Random, best_of: int) -> list[tuple[int, int]]:
     """Scores to 11, each loser 2 or more behind."""
     games = []
-    for winner in game_winners(rng, best_of):
+    for winner in _game_winners(rng, best_of):
         loser_score = rng.randint(0, GameTarget.ELEVEN - 2)
         if winner == Team.A:
             games.append((int(GameTarget.ELEVEN), loser_score))

@@ -59,7 +59,6 @@ from apps.devdata.seed import (
     DevLogin,
     Source,
     build_sources,
-    game_winners,
     reset_account_sequence,
     verify_login_address,
 )
@@ -91,7 +90,7 @@ if TYPE_CHECKING:
 # Four regions and four age groups (age on January 1, lowest and highest),
 # so each group chart has enough groups. The ages stay a year inside each
 # group, and the youngest is 19, an adult on every day of the year.
-REGIONS = 4
+REGIONS = 5
 AGE_GROUPS = ((19, 28), (31, 38), (41, 48), (51, 58))
 # The minors' ages today. The factory's own minor may be 13 today and 12
 # a year ago, and full dates matches up to a year back, so the seeded
@@ -101,6 +100,15 @@ MINOR_AGES = (15, 16)
 DIVISIONS = (GenderDivision.MENS, GenderDivision.WOMENS)
 # A close game is won by 2 (the Insights proposal).
 CLOSE_LOSER_SCORE = int(GameTarget.ELEVEN) - 2
+# Each Player's hidden level, drawn evenly from this range, sets each
+# game's point share, so ratings spread out as they would among real
+# players. Only the scores are made here; the engine does the rating math
+# from them (hard rule 2). A level gap of LEVEL_ODDS_GAP gives the stronger
+# side about 10 points to every 1 of the other's, and each game's share
+# varies around that by SHARE_NOISE.
+LEVELS = (2.0, 6.0)
+LEVEL_ODDS_GAP = 1.0
+SHARE_NOISE = 0.08
 # The uncounted matches are played this many days ago, at most and least.
 RECENT_DAYS = (20, 2)
 
@@ -173,7 +181,7 @@ PRESETS = {
         uncounted=True,
     ),
     Level.FULL: _Preset(
-        adults=144,
+        adults=180,
         minors=8,
         opted_out=7,
         deleted=1,
@@ -230,12 +238,14 @@ class _Builder:
         self.used: set[_LineupKey] = set()
         self.matches: list[int] = []
         self.login_matches: dict[int, int] = {}
+        self.level: dict[int, float] = {}
 
     # Players
 
     def _player(self, **fields: object) -> Player:
         player: Player = PlayerFactory.create(account__password=self.password, **fields)
         verify_login_address(player.account)
+        self.level[player.pk] = self.rng.uniform(*LEVELS)
         return player
 
     def players(self) -> tuple[list[Player], list[Player], list[Player], list[Player]]:
@@ -308,14 +318,38 @@ class _Builder:
                 self.used.add(key)
                 return played_on
 
-    def _games(self, best_of: int, close: bool) -> list[tuple[int, int]]:
-        """Scores to 11, won by 2 when ``close``, else by 2 or more."""
-        games = []
-        for winner in game_winners(self.rng, best_of):
+    def _share(self, team_a: Sequence[Player], team_b: Sequence[Player]) -> float:
+        """Team A's usual share of the points, from the teams' mean levels."""
+
+        def mean(team: Sequence[Player]) -> float:
+            return sum(self.level[player.pk] for player in team) / len(team)
+
+        gap = mean(team_b) - mean(team_a)
+        return 1 / (1 + 10 ** (gap / LEVEL_ODDS_GAP))
+
+    def _games(self, best_of: int, share: float, close: bool) -> list[tuple[int, int]]:
+        """Scores to 11, game by game until a team has won the match.
+
+        Each game's share of points for team A varies around ``share``;
+        the side over half wins the game, and the loser's points follow
+        from the share. A game is won by 2 when ``close``.
+        """
+        needed = best_of // 2 + 1
+        win = int(GameTarget.ELEVEN)
+        games: list[tuple[int, int]] = []
+        won = {Team.A: 0, Team.B: 0}
+        while max(won.values()) < needed:
+            game_share = min(max(self.rng.gauss(share, SHARE_NOISE), 0.01), 0.99)
+            winner = Team.A if game_share >= 0.5 else Team.B
+            winner_share = max(game_share, 1 - game_share)
             loser = (
-                CLOSE_LOSER_SCORE if close else self.rng.randint(0, CLOSE_LOSER_SCORE)
+                CLOSE_LOSER_SCORE
+                if close
+                else min(
+                    round(win * (1 - winner_share) / winner_share), CLOSE_LOSER_SCORE
+                )
             )
-            win = int(GameTarget.ELEVEN)
+            won[winner] += 1
             games.append((win, loser) if winner == Team.A else (loser, win))
         return games
 
@@ -346,7 +380,9 @@ class _Builder:
             format=match_format,
             team_a=team_a,
             team_b=team_b,
-            games=self._games(best_of, self._close(team_a, team_b)),
+            games=self._games(
+                best_of, self._share(team_a, team_b), self._close(team_a, team_b)
+            ),
             played_on=played_on,
             best_of=best_of,
             game_target=GameTarget.ELEVEN,
