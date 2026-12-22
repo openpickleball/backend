@@ -50,6 +50,10 @@ MINIMUM_BY_MONTH: Final = 10
 MINIMUM_BY_WEEKDAY: Final = 100
 MINIMUM_BY_FORMAT: Final = 100
 MINIMUM_BY_HOUR: Final = 200
+MINIMUM_PREDICTIONS: Final = 200
+# CS19: a percentage about people stops at 10 and 90 in a group of up to this
+# many, and at 5 and 95 in a larger one.
+SMALL_PEOPLE_GROUP: Final = 40
 
 # CS24: fixed lists of names, each in the order a chart shows them.
 WEEKDAYS: Final = (
@@ -63,6 +67,8 @@ WEEKDAYS: Final = (
 )
 MATCH_FORMATS: Final[tuple[str, ...]] = tuple(MatchFormat.values)
 HOURS: Final = tuple(str(hour) for hour in range(24))
+# The win chances, in whole percents, a group of predicted matches covers.
+CHANCE_GROUPS: Final = tuple((low, low + 10) for low in range(0, 100, 10))
 DIVISIONS: Final[tuple[str, ...]] = tuple(GenderDivision.values)
 # CS8: the 50 states and the District of Columbia, by full name. Alphabetical,
 # which is also the order that settles a tie in CS15.
@@ -133,6 +139,9 @@ DIVISION_NOTE: Final = "Players who hide their gender division are left out."
 
 # The texts of every error. None holds a value.
 BAD_COUNT: Final = "A count must be a whole number that is possible."
+DUPLICATE_GROUP: Final = "A group is given twice."
+MIXED_VERSIONS: Final = "Predictions of two versions are never mixed."
+NO_GROUPS: Final = "Give every group of the chart, the empty ones too."
 BAD_FLAG: Final = "A setting must be True or False."
 BAD_FORMAT: Final = "A player chart covers singles or doubles only."
 BAD_MONTHS: Final = "Give the first day of the first month and of the last."
@@ -217,7 +226,25 @@ class RatingGroup:
     middle_high: float
 
 
-type Group = CountGroup | SizeGroup | RatingGroup
+@dataclass(frozen=True, slots=True)
+class PredictionGroup:
+    """Matches with a similar predicted chance, and the percentage of them
+    that were upsets or wins. None in a group that is too small (CS20)."""
+
+    name: str
+    matches: RoundedCount
+    percentage: int | None
+
+
+type Group = CountGroup | SizeGroup | RatingGroup | PredictionGroup
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PredictionVersion:
+    """The engine and the parameters that made a chart's predictions."""
+
+    engine_version: str
+    parameters_version: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -237,6 +264,7 @@ class PublishedChart:
     demonstration: bool
     groups: tuple[Group, ...]
     note: str | None = None
+    version: PredictionVersion | None = None
     status: Literal["published"] = field(default="published", init=False)
 
 
@@ -252,6 +280,7 @@ class WithheldChart:
     rating_format: str | None
     demonstration: bool
     progress: Progress | None
+    version: PredictionVersion | None = None
     status: Literal["sparse"] = field(default="sparse", init=False)
 
 
@@ -269,6 +298,15 @@ class Disclosure:
 
     chart: PublishedChart | WithheldChart
     large_enough: tuple[str, ...] = field(default=(), repr=False)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PeoplePercentage:
+    """A percentage about people: ``percent`` itself, or only that it is under
+    or over it (CS19)."""
+
+    percent: int
+    bound: Literal["exact", "under", "over"]
 
 
 # What a caller passes for each player of the population (CS1). These are
@@ -323,6 +361,19 @@ class StatePlayer:
         _check_flags(
             self.shows_region, self.shows_in_area_rankings, self.adult_on_release_day
         )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PredictedMatches:
+    """The counted matches with a predicted chance from ``chance_from`` to
+    ``chance_to``, one of ``CHANCE_GROUPS``. ``hits`` of them were upsets, or
+    wins for the team with that chance."""
+
+    chance_from: int = field(repr=False)
+    chance_to: int = field(repr=False)
+    matches: int = field(repr=False)
+    hits: int = field(repr=False)
+    version: PredictionVersion = field(repr=False)
 
 
 def _checked(count: int) -> int:
@@ -429,6 +480,76 @@ def matches_by_hour(counts: Mapping[int, int]) -> Disclosure:
         [(name, counts.get(hour, 0)) for hour, name in enumerate(HOURS)],
         minimum=MINIMUM_BY_HOUR,
     )
+
+
+def _whole_percent(part: int, whole: int) -> int:
+    """CS13: a whole percentage, with a half rounded up, in integer math."""
+    return (200 * part + whole) // (2 * whole)
+
+
+def _predictions(
+    chart: CommunityChart, groups: Sequence[PredictedMatches]
+) -> Disclosure:
+    """CS10, CS11, CS13, CS17, and CS20 for a chart of predicted matches."""
+    if not groups:
+        raise ValueError(NO_GROUPS)
+    version = groups[0].version
+    if any(group.version != version for group in groups):
+        raise ValueError(MIXED_VERSIONS)
+    by_chance = {(group.chance_from, group.chance_to): group for group in groups}
+    if not set(by_chance) <= set(CHANCE_GROUPS):
+        raise ValueError(UNKNOWN_GROUP)
+    if len(by_chance) != len(groups):
+        raise ValueError(DUPLICATE_GROUP)
+    if any(_checked(group.hits) > _checked(group.matches) for group in groups):
+        raise ValueError(BAD_COUNT)
+    progress = _progress(sum(group.matches for group in groups), MINIMUM_PREDICTIONS)
+    if progress is not None:
+        return Disclosure(
+            chart=WithheldChart(
+                chart=chart,
+                rating_format=None,
+                demonstration=DEMONSTRATION_RATINGS,
+                progress=progress,
+                version=version,
+            )
+        )
+    return Disclosure(
+        chart=PublishedChart(
+            chart=chart,
+            rating_format=None,
+            demonstration=DEMONSTRATION_RATINGS,
+            groups=tuple(
+                PredictionGroup(
+                    name=f"{chance[0]} to {chance[1]}",
+                    matches=_rounded(group.matches, MINIMUM_PREDICTED),
+                    percentage=(
+                        _whole_percent(group.hits, group.matches)
+                        if group.matches >= MINIMUM_PREDICTED
+                        else None
+                    ),
+                )
+                for chance, group in sorted(by_chance.items())
+            ),
+            version=version,
+        )
+    )
+
+
+def upset_rate(groups: Sequence[PredictedMatches]) -> Disclosure:
+    """How often the team with the lower chance won.
+
+    Pass every group the chart covers, an empty one with 0 matches: a group
+    left out would say that it is empty (CS20). All must be of one engine and
+    parameter version (CS11). The percentages are about matches, so CS19 does
+    not cap them.
+    """
+    return _predictions(CommunityChart.UPSET_RATE, groups)
+
+
+def live_predictions(groups: Sequence[PredictedMatches]) -> Disclosure:
+    """How often a team with each predicted chance won. See ``upset_rate``."""
+    return _predictions(CommunityChart.LIVE_PREDICTIONS, groups)
 
 
 # Player charts
@@ -721,3 +842,25 @@ def players_by_state(
         ],
         large_enough=large,
     )
+
+
+def people_percentage(
+    part: int, group_size: int, *, was_large_enough: bool
+) -> PeoplePercentage | None:
+    """The share of a group of players, or None when the group is too small.
+
+    No chart planned today shows a percentage about people. One that does
+    must use this, so that it is never extreme (CS19). ``was_large_enough``
+    says whether the last release of the chart had this group (CS12).
+    """
+    if _checked(part) > _checked(group_size):
+        raise ValueError(BAD_COUNT)
+    if group_size < (STAYS_AT if was_large_enough else APPEARS_AT):
+        return None
+    percent = _whole_percent(part, group_size)
+    lowest = 10 if group_size <= SMALL_PEOPLE_GROUP else 5
+    if percent < lowest:
+        return PeoplePercentage(percent=lowest, bound="under")
+    if percent > 100 - lowest:
+        return PeoplePercentage(percent=100 - lowest, bound="over")
+    return PeoplePercentage(percent=percent, bound="exact")

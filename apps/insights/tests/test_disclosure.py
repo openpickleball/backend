@@ -4,11 +4,15 @@ Each ``test_csNN_`` test is named for the rule it checks, and
 ``test_every_rule_has_a_test`` finds a rule with none. Made-up counts only.
 """
 
+import ast
+import re
 from collections.abc import Callable
-from dataclasses import fields
+from dataclasses import fields, is_dataclass
 from datetime import date, datetime
+from pathlib import Path
 
 import pytest
+from django.conf import settings
 
 from apps.insights import disclosure
 from apps.insights.disclosure import (
@@ -18,6 +22,10 @@ from apps.insights.disclosure import (
     CountGroup,
     Disclosure,
     DivisionPlayer,
+    PeoplePercentage,
+    PredictedMatches,
+    PredictionGroup,
+    PredictionVersion,
     Progress,
     PublishedChart,
     RatingGroup,
@@ -26,14 +34,17 @@ from apps.insights.disclosure import (
     SizeRange,
     StatePlayer,
     WithheldChart,
+    live_predictions,
     matches_by_format,
     matches_by_hour,
     matches_by_month,
     matches_by_weekday,
+    people_percentage,
     players_by_state,
     rating_spread,
     ratings_by_age,
     ratings_by_division,
+    upset_rate,
 )
 
 JANUARY = date(2026, 1, 1)
@@ -806,6 +817,7 @@ def test_cs18_a_player_chart_never_says_that_a_group_is_missing() -> None:
         "demonstration",
         "groups",
         "note",
+        "version",
         "status",
     ]
     for result in (
@@ -871,3 +883,349 @@ def test_cs02_a_setting_passed_as_its_level_is_refused(
     # "private" is truthy, so it would count a player who hides the detail.
     with pytest.raises(ValueError, match=disclosure.BAD_FLAG):
         make("private")
+
+
+# Predictions
+
+VERSION = PredictionVersion(engine_version="1.2.3", parameters_version="open-1")
+
+
+def predicted(
+    chance_from: int,
+    matches: int,
+    hits: int = 0,
+    *,
+    version: PredictionVersion = VERSION,
+) -> PredictedMatches:
+    return PredictedMatches(
+        chance_from=chance_from,
+        chance_to=chance_from + 10,
+        matches=matches,
+        hits=hits,
+        version=version,
+    )
+
+
+PREDICTION_CHARTS = pytest.mark.parametrize(
+    "publish", [upset_rate, live_predictions], ids=["upsets", "live"]
+)
+Predictions = Callable[[list[PredictedMatches]], Disclosure]
+
+
+@PREDICTION_CHARTS
+def test_cs11_a_prediction_chart_opens_at_200_matches(publish: Predictions) -> None:
+    before = withheld(publish([predicted(50, 100), predicted(60, 99)]))
+    assert before.progress == Progress(so_far=at_least(190), minimum=200)
+    published(publish([predicted(50, 100), predicted(60, 100)]))
+
+
+@PREDICTION_CHARTS
+def test_cs11_two_versions_are_never_mixed(publish: Predictions) -> None:
+    other = PredictionVersion(engine_version="1.2.3", parameters_version="open-2")
+
+    with pytest.raises(ValueError, match=disclosure.MIXED_VERSIONS):
+        publish([predicted(50, 200), predicted(60, 200, version=other)])
+    chart = published(publish([predicted(50, 200, version=other)]))
+    assert chart.version == other
+
+
+@PREDICTION_CHARTS
+def test_cs10_a_group_of_predictions_needs_20_matches(publish: Predictions) -> None:
+    chart = published(
+        publish([predicted(50, 200, 90), predicted(60, 19, 19), predicted(70, 20, 5)])
+    )
+
+    assert chart.groups == (
+        PredictionGroup("50 to 60", at_least(200), 45),
+        PredictionGroup("60 to 70", RoundedCount(at_least=None, fewer_than=20), None),
+        PredictionGroup("70 to 80", at_least(20), 25),
+    )
+
+
+@PREDICTION_CHARTS
+def test_cs20_an_empty_prediction_group_looks_like_one_with_19(
+    publish: Predictions,
+) -> None:
+    full = predicted(50, 200, 90)
+
+    assert publish([full, predicted(60, 0)]) == publish([full, predicted(60, 19, 7)])
+
+
+@pytest.mark.parametrize(
+    ("hits", "percentage"), [(0, 0), (1, 1), (45, 23), (67, 34), (199, 100), (200, 100)]
+)
+def test_cs13_a_match_percentage_is_whole_with_a_half_up(
+    hits: int, percentage: int
+) -> None:
+    # 0.5, 22.5, 33.5, and 99.5 percent round up. CS19 is about people, so
+    # nothing stops at 5 or 95 here.
+    group = published(upset_rate([predicted(50, 200, hits)])).groups[0]
+
+    assert isinstance(group, PredictionGroup)
+    assert group.percentage == percentage
+
+
+@PREDICTION_CHARTS
+def test_cs25_a_prediction_chart_is_a_demonstration(publish: Predictions) -> None:
+    assert publish([predicted(50, 200)]).chart.demonstration is True
+    assert withheld(publish([predicted(50, 0)])).demonstration is True
+    assert publish([predicted(50, 200)]).large_enough == ()
+
+
+@PREDICTION_CHARTS
+def test_cs24_prediction_groups_come_from_a_fixed_list(publish: Predictions) -> None:
+    every = [predicted(chance, 20) for chance in range(0, 100, 10)]
+    assert names(publish(every[::-1])) == [
+        f"{chance} to {chance + 10}" for chance in range(0, 100, 10)
+    ]
+
+    for chance_from, chance_to in ((50, 65), (55, 65), (60, 50), (100, 110)):
+        odd = PredictedMatches(
+            chance_from=chance_from,
+            chance_to=chance_to,
+            matches=200,
+            hits=0,
+            version=VERSION,
+        )
+        with pytest.raises(ValueError, match=disclosure.UNKNOWN_GROUP):
+            publish([odd])
+
+
+@PREDICTION_CHARTS
+def test_a_prediction_chart_refuses_bad_groups(publish: Predictions) -> None:
+    with pytest.raises(ValueError, match=disclosure.DUPLICATE_GROUP):
+        publish([predicted(50, 200), predicted(50, 200)])
+    with pytest.raises(ValueError, match=disclosure.NO_GROUPS):
+        publish([])
+    for matches, hits in ((200, 201), (200, -1), (-1, 0)):
+        with pytest.raises(ValueError, match=disclosure.BAD_COUNT):
+            publish([predicted(50, matches, hits)])
+
+
+# Percentages about people
+
+
+@pytest.mark.parametrize(
+    ("size", "was", "shows"),
+    [(24, False, False), (25, False, True), (19, True, False), (20, True, True)],
+)
+def test_cs12_a_percentage_about_people_uses_the_25_and_20_limits(
+    size: int, was: bool, shows: bool
+) -> None:
+    result = people_percentage(size // 2, size, was_large_enough=was)
+
+    assert (result is not None) is shows
+
+
+@pytest.mark.parametrize(
+    ("part", "size", "percent", "bound"),
+    [
+        (0, 40, 10, "under"),
+        (3, 40, 10, "under"),
+        (4, 40, 10, "exact"),
+        (36, 40, 90, "exact"),
+        (37, 40, 90, "over"),
+        (40, 40, 90, "over"),
+        (0, 41, 5, "under"),
+        (1, 41, 5, "under"),
+        (2, 41, 5, "exact"),
+        (39, 41, 95, "exact"),
+        (40, 41, 95, "over"),
+        (41, 41, 95, "over"),
+        # 9.5 and 90.5 percent are rounded before the cap (CS13).
+        (19, 200, 10, "exact"),
+        (189, 200, 95, "exact"),
+    ],
+)
+def test_cs19_a_percentage_about_people_stops_at_its_limits(
+    part: int, size: int, percent: int, bound: str
+) -> None:
+    result = people_percentage(part, size, was_large_enough=False)
+
+    assert result == PeoplePercentage(percent=percent, bound=bound)  # type: ignore[arg-type]
+
+
+def test_a_percentage_about_people_refuses_an_impossible_part() -> None:
+    for part, size in ((31, 30), (-1, 30), (0, -1)):
+        with pytest.raises(ValueError, match=disclosure.BAD_COUNT):
+            people_percentage(part, size, was_large_enough=False)
+
+
+# CS22: one way out
+
+SOURCE = Path(disclosure.__file__)
+# Each one is a fixed list or a flag. None reads a row.
+ALLOWED_APP_NAMES = {
+    ("apps.matches.models", "MatchFormat"),
+    ("apps.matches.models", "OfficialRatingFormat"),
+    ("apps.players.models", "GenderDivision"),
+    ("apps.ratings.schemas", "DEMONSTRATION_RATINGS"),
+}
+ALLOWED_MODULES = {
+    "collections.abc",
+    "dataclasses",
+    "datetime",
+    "decimal",
+    "enum",
+    "math",
+    "typing",
+}
+# Every value a caller passes in is one of these, and none may come back.
+PRIVATE_NUMBERS = (23, 4447, 1961, 5.4321, 6.7891)
+
+
+def test_cs22_the_module_cannot_log_or_read_a_row() -> None:
+    tree = ast.parse(SOURCE.read_text())
+    imported: set[tuple[str, str]] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported |= {(alias.name, "") for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0
+            imported |= {(node.module or "", alias.name) for alias in node.names}
+    from_apps = {name for name in imported if name[0].startswith("apps.")}
+
+    assert from_apps <= ALLOWED_APP_NAMES
+    assert {module for module, _ in imported - from_apps} <= ALLOWED_MODULES
+    called = {
+        node.func.id if isinstance(node.func, ast.Name) else node.func.attr
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name | ast.Attribute)
+    }
+    assert called.isdisjoint(
+        {"print", "today", "now", "open", "__import__", "getLogger"}
+    )
+    assert not any(
+        isinstance(node, ast.Attribute) and node.attr == "objects"
+        for node in ast.walk(tree)
+    )
+
+
+def test_cs22_every_error_has_a_fixed_text() -> None:
+    raised = [
+        node.exc
+        for node in ast.walk(ast.parse(SOURCE.read_text()))
+        if isinstance(node, ast.Raise)
+    ]
+
+    assert raised
+    for error in raised:
+        assert isinstance(error, ast.Call)
+        assert isinstance(error.func, ast.Name)
+        assert error.func.id == "ValueError"
+        assert [type(argument) for argument in error.args] == [ast.Name]
+        assert isinstance(getattr(disclosure, error.args[0].id), str)  # type: ignore[attr-defined]
+
+
+def test_cs22_an_input_does_not_show_its_values() -> None:
+    inputs = (
+        AgePlayer(birth_year=1961, rating=5.4321, shows_age=True),
+        DivisionPlayer(
+            division="womens",
+            rating=5.4321,
+            shows_division=True,
+            adult_on_release_day=True,
+        ),
+        state_player("Ohio"),
+        predicted(50, 4447, 23),
+    )
+
+    assert [repr(value) for value in inputs] == [
+        "AgePlayer()",
+        "DivisionPlayer()",
+        "StatePlayer()",
+        "PredictedMatches()",
+    ]
+
+
+def test_cs22_the_names_kept_for_the_next_release_are_not_in_a_repr() -> None:
+    assert "Ohio" not in repr(states(FOUR_STATES))
+
+
+def every_chart() -> list[Disclosure]:
+    """Every chart published, from counts and ratings that are not round."""
+    men = division_players("mens", 23, rating=5.4321)
+    men += division_players("mens", 4, rating=6.7891)
+    return [
+        spread({2.0: 23, 3.0: 47, 5.4321: 61}),
+        spread({5.4321: 23}),
+        ages({"18 to 29": 27, "30 to 39": 53, "40 to 49": 111}),
+        divisions({"womens": 27}, extra=tuple(men)),
+        states({"Florida": 27, "Ohio": 53, "Texas": 111, "Utah": 1003}),
+        one_month(4447),
+        matches_by_weekday({0: 4447, 1: 23}),
+        matches_by_weekday({0: 23}),
+        matches_by_format({"singles": 4447}),
+        matches_by_hour({0: 4447, 1: 23}),
+        upset_rate([predicted(50, 4447, 23), predicted(60, 23, 7)]),
+        live_predictions([predicted(50, 4447, 23), predicted(60, 23, 7)]),
+    ]
+
+
+def numbers_in(value: object) -> list[float]:
+    """Every number anywhere in a chart, group names left out."""
+    if is_dataclass(value):
+        return [n for f in fields(value) for n in numbers_in(getattr(value, f.name))]
+    if isinstance(value, tuple):
+        return [n for item in value for n in numbers_in(item)]
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return []
+    return [value]
+
+
+def test_cs22_no_raw_count_or_stored_rating_is_in_a_chart(
+    caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    caplog.set_level(0)
+    for result in every_chart():
+        for group in getattr(result.chart, "groups", ()):
+            if isinstance(group, RatingGroup):
+                assert numbers_in(group) == [round(n, 1) for n in numbers_in(group)]
+            elif isinstance(group, PredictionGroup):
+                assert group.percentage in (None, 1, 30)
+        assert set(numbers_in(result.chart)).isdisjoint(PRIVATE_NUMBERS)
+
+    assert caplog.records == []
+    assert capsys.readouterr() == ("", "")
+
+
+def test_cs22_a_release_can_store_the_version_of_these_methods() -> None:
+    assert disclosure.METHODS_VERSION == "1"
+
+
+def test_cs24_every_chart_has_a_fixed_name_and_fixed_groups() -> None:
+    fixed = (
+        set(US_STATES)
+        | {"mens", "womens", "singles", "doubles"}
+        | set(names(matches_by_weekday({0: 100})))
+        | {str(hour) for hour in range(24)}
+        | {"2026-01"}
+        | {f"{chance} to {chance + 10}" for chance in range(0, 100, 10)}
+        | {f"{low / 2} to {high / 2}" for low in range(4, 16) for high in range(5, 17)}
+        | {
+            f"{low} to {high}"
+            for low in (18, 30, 40, 50, 60)
+            for high in (29, 39, 49, 59, 69)
+        }
+        | {f"{low} and over" for low in (18, 30, 40, 50, 60, 70)}
+    )
+    results = every_chart()
+
+    assert {result.chart.chart for result in results} == set(CommunityChart)
+    for result in results:
+        shown = [group.name for group in getattr(result.chart, "groups", ())]
+        assert {*shown, *result.large_enough} <= fixed
+
+
+def test_every_rule_has_a_test() -> None:
+    record = next((settings.BASE_DIR / "docs/adr").glob("0153-*.md")).read_text()
+    rules = {int(number) for number in re.findall(r"^\*\*CS(\d+)\.", record, re.M)}
+    tested = {
+        int(number)
+        for path in Path(__file__).parent.glob("test_*.py")
+        for number in re.findall(r"^def test_cs(\d\d)_", path.read_text(), re.M)
+    }
+
+    assert rules == set(range(1, 26))
+    assert tested == rules
