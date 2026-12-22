@@ -90,6 +90,7 @@ def spread() -> Disclosure:
     return rating_spread(
         percentile_population("doubles").values_list("rating", flat=True),
         rating_format="doubles",
+        version=None,
     )
 
 
@@ -146,6 +147,7 @@ def test_cs01_singles_and_doubles_are_counted_apart() -> None:
     singles = rating_spread(
         percentile_population("singles").values_list("rating", flat=True),
         rating_format="singles",
+        version=None,
     )
 
     assert not is_published(singles)

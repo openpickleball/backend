@@ -18,14 +18,15 @@ from apps.insights import disclosure
 from apps.insights.disclosure import (
     US_STATES,
     AgePlayer,
+    BandGroup,
     CommunityChart,
     CountGroup,
     Disclosure,
     DivisionPlayer,
+    EngineVersion,
     PeoplePercentage,
     PredictedMatches,
     PredictionGroup,
-    PredictionVersion,
     Progress,
     PublishedChart,
     RatingGroup,
@@ -51,6 +52,7 @@ JANUARY = date(2026, 1, 1)
 FEBRUARY = date(2026, 2, 1)
 MARCH = date(2026, 3, 1)
 UNDER_10 = RoundedCount(at_least=None, fewer_than=10)
+VERSION = EngineVersion(engine_version="1.2.3", parameters_version="open-1")
 
 
 def at_least(count: int) -> RoundedCount:
@@ -274,11 +276,26 @@ def test_cs13_a_rounded_count_can_only_hold_a_rounded_count(
 # The rating spread
 
 
-def spread(counts: dict[float, int], rating_format: str = "doubles") -> Disclosure:
+def spread(
+    counts: dict[float, int],
+    rating_format: str = "doubles",
+    *,
+    version: EngineVersion | None = VERSION,
+) -> Disclosure:
     """A spread of ``counts`` players at each rating."""
     return rating_spread(
         [rating for rating, count in counts.items() for _ in range(count)],
         rating_format=rating_format,
+        version=version,
+    )
+
+
+def band(rating_from: float, rating_to: float, count: int) -> BandGroup:
+    return BandGroup(
+        name=f"{rating_from:.1f} to {rating_to:.1f}",
+        rating_from=rating_from,
+        rating_to=rating_to,
+        count=at_least(count),
     )
 
 
@@ -294,22 +311,19 @@ def test_cs11_a_rating_spread_opens_at_50_players() -> None:
 
 
 def test_cs09_a_band_holds_its_lower_end_and_the_last_also_holds_8() -> None:
-    edges = [2.0 + 0.5 * band for band in range(12)]
+    edges = [2.0 + 0.5 * number for number in range(12)]
     chart = published(spread(dict.fromkeys(edges, 10) | {8.0: 10}))
 
     assert chart.groups == (
-        *(
-            CountGroup(f"{edge:.1f} to {edge + 0.5:.1f}", at_least(10))
-            for edge in edges[:-1]
-        ),
-        CountGroup("7.5 to 8.0", at_least(20)),
+        *(band(edge, edge + 0.5, 10) for edge in edges[:-1]),
+        band(7.5, 8.0, 20),
     )
 
 
 def test_cs09_a_rating_just_under_an_edge_is_in_the_band_below() -> None:
     chart = published(spread({2.0: 30, 2.4999999999: 10, 2.5: 20, 3.0: 20}))
 
-    assert chart.groups[0] == CountGroup("2.0 to 2.5", at_least(40))
+    assert chart.groups[0] == band(2.0, 2.5, 40)
 
 
 @pytest.mark.parametrize(
@@ -330,16 +344,16 @@ def test_cs14_a_small_band_joins_the_next_ones_up_until_large_enough() -> None:
     result = spread({2.0: 4, 2.5: 4, 3.0: 2, 3.5: 30, 4.0: 30})
 
     assert published(result).groups == (
-        CountGroup("2.0 to 3.5", at_least(10)),
-        CountGroup("3.5 to 4.0", at_least(30)),
-        CountGroup("4.0 to 8.0", at_least(30)),
+        band(2.0, 3.5, 10),
+        band(3.5, 4.0, 30),
+        band(4.0, 8.0, 30),
     )
 
 
 def test_cs14_the_last_small_band_joins_the_group_below() -> None:
     result = spread({2.0: 20, 3.0: 20, 4.0: 20, 7.5: 9})
 
-    assert published(result).groups[-1] == CountGroup("3.5 to 8.0", at_least(20))
+    assert published(result).groups[-1] == band(3.5, 8.0, 20)
 
 
 def test_cs16_a_spread_needs_three_groups() -> None:
@@ -363,7 +377,26 @@ def test_cs17_charts_sparse_for_different_reasons_are_equal() -> None:
 def test_cs19_the_spread_shows_rounded_counts_only() -> None:
     chart = published(spread({2.0: 10, 3.0: 45, 4.0: 45}))
 
-    assert {type(group) for group in chart.groups} == {CountGroup}
+    assert {type(group) for group in chart.groups} == {BandGroup}
+
+
+def test_cs09_a_group_gives_its_ends_as_numbers_that_match_its_name() -> None:
+    # The app marks "you are here" from the ends (CS24), so a merged group
+    # gives the ends of the bands in it, and the outer ones reach 2.0 and 8.0.
+    groups = published(spread({2.5: 20, 3.5: 9, 4.5: 20, 5.0: 20, 5.5: 3})).groups
+
+    assert groups == (band(2.0, 3.0, 20), band(3.0, 5.0, 20), band(5.0, 8.0, 20))
+
+
+@pytest.mark.parametrize("version", [VERSION, None])
+def test_cs22_a_spread_carries_the_version_of_its_ratings(
+    version: EngineVersion | None,
+) -> None:
+    shown = spread({2.0: 20, 3.0: 20, 4.0: 20}, version=version)
+    sparse = spread({2.0: 20}, version=version)
+
+    assert published(shown).version == version
+    assert withheld(sparse).version == version
 
 
 @pytest.mark.parametrize(
@@ -915,15 +948,13 @@ def test_cs02_a_setting_passed_as_its_level_is_refused(
 
 # Predictions
 
-VERSION = PredictionVersion(engine_version="1.2.3", parameters_version="open-1")
-
 
 def predicted(
     chance_from: int,
     matches: int,
     hits: int = 0,
     *,
-    version: PredictionVersion = VERSION,
+    version: EngineVersion = VERSION,
 ) -> PredictedMatches:
     return PredictedMatches(
         chance_from=chance_from,
@@ -949,7 +980,7 @@ def test_cs11_a_prediction_chart_opens_at_200_matches(publish: Predictions) -> N
 
 @PREDICTION_CHARTS
 def test_cs11_two_versions_are_never_mixed(publish: Predictions) -> None:
-    other = PredictionVersion(engine_version="1.2.3", parameters_version="open-2")
+    other = EngineVersion(engine_version="1.2.3", parameters_version="open-2")
 
     with pytest.raises(ValueError, match=disclosure.MIXED_VERSIONS):
         publish([predicted(0, 200), predicted(10, 200, version=other)])

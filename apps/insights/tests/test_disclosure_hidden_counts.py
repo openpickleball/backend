@@ -97,7 +97,7 @@ def spread_chart(counts: Counts) -> Chart:
     ratings = [
         float(band.split()[0]) for band, count in counts.items() for _ in range(count)
     ]
-    return rating_spread(ratings, rating_format="doubles").chart
+    return rating_spread(ratings, rating_format="doubles", version=None).chart
 
 
 def shown_in(chart: Chart) -> set[str]:

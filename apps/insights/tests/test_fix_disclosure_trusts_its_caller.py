@@ -14,9 +14,9 @@ import pytest
 from apps.insights import disclosure
 from apps.insights.disclosure import (
     Disclosure,
+    EngineVersion,
     PredictedMatches,
     PredictionGroup,
-    PredictionVersion,
     PublishedChart,
     RoundedCount,
     live_predictions,
@@ -29,7 +29,7 @@ from apps.insights.disclosure import (
     upset_rate,
 )
 
-VERSION = PredictionVersion(engine_version="1.2.3", parameters_version="open-1")
+VERSION = EngineVersion(engine_version="1.2.3", parameters_version="open-1")
 LOWER_HALF = [f"{chance} to {chance + 10}" for chance in range(0, 50, 10)]
 UPPER_HALF = [f"{chance} to {chance + 10}" for chance in range(50, 100, 10)]
 CHARTS = pytest.mark.parametrize(
