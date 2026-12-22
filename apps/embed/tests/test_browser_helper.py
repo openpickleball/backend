@@ -5,6 +5,7 @@ service again but not the lost request, so the page never sends anything.
 Most tests here use a stand-in for Chrome, a script that does one thing.
 """
 
+import http.client
 import os
 import signal
 import sys
@@ -14,6 +15,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -208,3 +210,83 @@ def test_a_real_crash_of_the_network_service_is_survived(
     assert len(upstream.requests) == 2
     # What the failed Chrome asked for is not the page's.
     assert len(site.seen) == 1
+
+
+def _get(address: str, path: str) -> int:
+    connection = http.client.HTTPConnection(urlsplit(address).netloc, timeout=30)
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        response.read()
+        return response.status
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/embed/x",
+        "/embed/v1/card.js?v=2",
+        "/embed/v1/card.js?again",
+        "/embed/v1/players/P-7KQ2M9/card?theme=auto&size=compact",
+        "/static/embed/fonts/card.woff2",
+        "/static/embed/card.css",
+        "/embed/a.b",
+        "/embed/.hidden",
+        "/embed/...",
+        "/embed/%41b",
+        "/embed/x?a=%2F&b=..",
+    ],
+)
+def test_a_path_for_open_is_passed_on(upstream: Upstream, path: str) -> None:
+    with serve(upstream.address) as (site, address):
+        assert _get(address, path) == 200
+    assert upstream.requests == [path]
+    assert [seen.path for seen in site.seen] == [path]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        '/embed/a"b',
+        "/embed/{x}",
+        "/embed/a<b>",
+        "/static/a\\b",
+        "/embed/a|b",
+        "/embed/a^b",
+        "/embed/a`b",
+        "/embed/a#b",
+        "/static/a?b[c]",
+        # A dot segment, literal or percent-encoded, in any mix.
+        "/embed/../api/v1/x",
+        "/embed/./x",
+        "/embed/x/..",
+        "/embed/x/.",
+        "/embed/..?a",
+        "/static/..",
+        "/embed/%2e%2e/x",
+        "/embed/%2E%2E/x",
+        "/embed/%2e./x",
+        "/embed/.%2E/x",
+        "/embed/%2e/x",
+        # A bare or malformed escape, in the path or the query.
+        "/embed/%",
+        "/embed/%zz",
+        "/embed/%2",
+        "/embed/x?%",
+        "/embed/x?a=%g1",
+        # An escaped / or \ in the path, which decodes to a separator.
+        "/embed/%2e%2e%2fapi/v1/x",
+        "/embed/x%2f..",
+        "/embed/x%2F%2e",
+        "/embed/a%5cb",
+        "/embed/a%5C..",
+    ],
+)
+def test_any_other_path_is_not_passed_on(upstream: Upstream, path: str) -> None:
+    """Only paths of safe URL characters go on to OPEN (#492, code scanning)."""
+    with serve(upstream.address) as (site, address):
+        assert _get(address, path) == 404
+    assert upstream.requests == []
+    assert site.seen == []

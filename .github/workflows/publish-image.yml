@@ -12,8 +12,10 @@ name: Publish image
 # whatever started CI. The job's guard lets only a green CI run of a push
 # to main in this repository through, never a pull request's run. The
 # guard compares names, and a tag push reports the tag's name as its
-# branch, so the step right after the checkout fails unless the commit is
-# on the branch main, before the job logs in to GHCR (#492).
+# branch, so the job checks out the branch main, not a value from the
+# event, then fails unless the commit is a full SHA on main, and only then
+# checks out the commit from the history it already has, all before it
+# logs in to GHCR (#492).
 on:
   workflow_run:
     workflows: [CI]
@@ -55,20 +57,37 @@ jobs:
       IMAGE: ghcr.io/openpickleball/backend
       COMMIT: ${{ github.event.workflow_run.head_sha }}
     steps:
-      # This job holds a write token, so it restores no cache. The full
-      # history, so the commit can be found on main.
+      # This job holds a write token, so it restores no cache. The branch
+      # main, never a ref from the event, with the full history, so the
+      # commit can be found on main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
-      # The full ref name: a tag or branch named origin/main would be found
-      # before the remote branch if the name were shorter.
+      # Only a full commit SHA: a name such as main could be a tag on
+      # another commit. The full ref name: a tag or branch named
+      # origin/main would be found before the remote branch if the name
+      # were shorter.
       - name: The commit is on main
         run: |
+          if [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The commit is not a full commit SHA."
+            exit 1
+          fi
           git rev-parse --verify --quiet refs/remotes/origin/main > /dev/null
           if ! git merge-base --is-ancestor "$COMMIT" refs/remotes/origin/main; then
             echo "::error::The commit $COMMIT is not on main."
+            exit 1
+          fi
+      # The commit CI tested, from the history fetched with main. Nothing is
+      # fetched here.
+      - name: Check out the commit
+        run: |
+          git -c advice.detachedHead=false checkout --quiet --detach "$COMMIT"
+          head=$(git rev-parse HEAD)
+          if [[ "$head" != "$COMMIT" ]]; then
+            echo "::error::The work tree is at $head, not the commit $COMMIT."
             exit 1
           fi
       # Values come in through env, never ${{ }} inside run (script injection).

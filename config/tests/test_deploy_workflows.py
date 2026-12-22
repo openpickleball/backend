@@ -13,6 +13,7 @@ pasted into a shell script.
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -90,7 +91,16 @@ def test_publish_builds_the_ci_commit() -> None:
     assert job["env"]["COMMIT"] == "${{ github.event.workflow_run.head_sha }}"
     checkout = job["steps"][0]
     assert checkout["uses"].startswith("actions/checkout@")
-    assert checkout["with"]["ref"] == "${{ github.event.workflow_run.head_sha }}"
+    # The trusted branch, never a value from the event (#492). The next
+    # steps check the commit is on it, then check the commit out.
+    assert checkout["with"]["ref"] == "refs/heads/main"
+    for step in job["steps"]:
+        if step.get("uses", "").startswith("actions/checkout@"):
+            for value in step.get("with", {}).values():
+                assert "github.event" not in str(value)
+    # The commit comes from the history main's checkout fetched, never from
+    # a fetch of an event value.
+    assert not re.search(r"git\s+(fetch|pull)", _runs(workflow))
 
 
 def test_publish_may_write_packages_and_nothing_else() -> None:
