@@ -1929,22 +1929,26 @@ class ResultsFile(_LinkMessagesModel, _CleanedTextModel):
 
 
 class BulkVoidScope(models.TextChoices):
-    """What a bulk void reaches (ADR 0032): what a moderator chose, or the
-    trial matches of an application a moderator revoked (#559, ADR 0128)."""
+    """What a bulk void reaches (ADR 0032): what a moderator chose, the
+    trial matches of an application a moderator revoked (#559, ADR 0128),
+    or one results upload its Event's Organizer voids (#761)."""
 
     BATCH = "batch", "Upload batch"
     SUBMITTER = "submitter", "Submitter since a date"
     REVOCATION = "revocation", "Trial matches of a revoked application"
+    ORGANIZER = "organizer", "Results upload, by its organizer"
 
 
 class BulkVoidRun(models.Model):
-    """One moderator bulk void, run in the background (#542, ADR 0125).
+    """One bulk void, run in the background (#542, ADR 0125).
 
     The match admin creates the run when the moderator confirms, or the
-    revocation of a Partner Application does (#559), and the
+    revocation of a Partner Application does (#559), or a member of an
+    Event's Organizer voids one of its results files (#761), and the
     ``run_bulk_void`` task reads it by row id, so only the id passes
-    through the broker. The scope is fixed when the run is created:
-    ``submission_batch``, or one submitter (``submitted_by_user`` or
+    through the broker. ``requested_by`` is that moderator or member. The
+    scope is fixed when the run is created: ``submission_batch`` (a
+    moderator's or an Organizer's run), or one submitter (``submitted_by_user`` or
     ``submitted_by_application``) with ``recorded_since``, or the trial
     matches of a revoked ``submitted_by_application``, and only
     matches with a row id up to ``last_match_id`` (the largest in scope
@@ -1957,6 +1961,9 @@ class BulkVoidRun(models.Model):
     queued again by the sweep), so the sweep finds a run that stalled.
     ``notice_batch_ids`` holds the batches whose Results Files the run
     failed, whose recorded match notices are sent once it finishes.
+    ``notice_match_ids`` holds the matches an Organizer's run voided, whose
+    players get one void notice when it finishes (#761), stored with each
+    void; it stays empty for every other scope.
     ``finished_at`` is set, with the run's one ``match.bulk_void`` Audit
     Event, when it finishes. The row is not part of the ledger: only the
     progress fields change. ``__str__`` names no submitter or requester.
@@ -1995,6 +2002,11 @@ class BulkVoidRun(models.Model):
     skipped = models.PositiveIntegerField(default=0)
     refused = models.PositiveIntegerField(default=0)
     notice_batch_ids = models.JSONField(default=list, blank=True)
+    # ``db_default`` lets the release before this one insert rows during a
+    # deploy.
+    notice_match_ids = models.JSONField(
+        default=list, db_default=Value([], models.JSONField()), blank=True
+    )
     created_at = models.DateTimeField(default=timezone.now, editable=False)
     progressed_at = models.DateTimeField(default=timezone.now)
     finished_at = models.DateTimeField(null=True, blank=True)
@@ -2003,7 +2015,7 @@ class BulkVoidRun(models.Model):
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(
                 condition=(
-                    Q(scope=BulkVoidScope.BATCH)
+                    Q(scope__in=(BulkVoidScope.BATCH, BulkVoidScope.ORGANIZER))
                     & Q(submission_batch__isnull=False)
                     & Q(submitted_by_user__isnull=True)
                     & Q(submitted_by_application__isnull=True)

@@ -153,6 +153,22 @@ def render_confirmation_request(
     return render_email(TEMPLATE_PREFIX, player.account.email, {"matches": lines})
 
 
+def _organizer_settles(match: Match) -> bool:
+    """True when the stored ``match`` has an Organizer level now: its Event's
+    Organizer is verified and out of its trial, and the match was not
+    recorded during one (#371, ADR 0064).
+
+    Otherwise ``settles_dispute`` and ``settles_void_dispute`` refuse every
+    member, so an email must not say that the organizer settles a dispute.
+    """
+    return Match.objects.filter(
+        pk=match.pk,
+        organizer_trial=False,
+        event__organizer__verified_at__isnull=False,
+        event__organizer__trial_ended_at__isnull=False,
+    ).exists()
+
+
 def _notice(
     prefix: str,
     account: "_User",
@@ -178,14 +194,7 @@ def _notice(
         # someone can do: the Event's verified Organizer settles a
         # dispute, and the players correct a self-reported match. Only
         # the dispute notice uses them.
-        # As settles_dispute: never for a trial match, nor while the
-        # Organizer is in its trial (#371, ADR 0064).
-        context["organizer_level"] = Match.objects.filter(
-            pk=match.pk,
-            organizer_trial=False,
-            event__organizer__verified_at__isnull=False,
-            event__organizer__trial_ended_at__isnull=False,
-        ).exists()
+        context["organizer_level"] = _organizer_settles(match)
         # As permissions._self_reported: the self_reported type too, so
         # never a direct match, which its players do not correct (#555).
         context["self_reported"] = Match.objects.filter(
@@ -407,7 +416,10 @@ def render_void_notice(
     how to raise a wrong void: by disputing it until the date shown, when
     they can (#586), else with the organizer, or by reporting the
     organizer to OPEN. It says so when the organizer reviewed a dispute and
-    kept the void. All of it is read from the stored match, so the same
+    kept the void. When no member can settle a dispute of it
+    (``_organizer_settles``), it says that the organizer cannot bring it
+    back right now, and
+    promises no review. All of it is read from the stored match, so the same
     notice is right whenever it is sent. It names no player, location, submitter, Event,
     Club, or Organizer, and never quotes the Organizer's reason.
 
@@ -428,6 +440,7 @@ def render_void_notice(
         "played_on": match.played_on,
         "scores": scores,
         "url": match_url(match),
+        "organizer_settles": _organizer_settles(match),
         **_void_context(account, match),
     }
     return render_email(VOID_NOTICE, account.email, context)
@@ -467,7 +480,9 @@ def render_void_dispute_notice(
 
     As ``render_dispute_notice``: ``team`` is None for a member of the
     Event's Organizer who may settle it. ``ends_on`` is the date the
-    dispute ends on its own; the void then stands. It names no player,
+    dispute ends on its own; the void then stands. When no member can
+    settle it (``_organizer_settles``), a player is told that the
+    organizer cannot bring the match back right now. It names no player,
     location, Event, Club, or Organizer, never says who disputed, and
     quotes no reason.
 
@@ -491,6 +506,7 @@ def render_void_dispute_notice(
         "url": match_url(match),
         "ends_on": ends_on,
         "as_organizer": team is None,
+        "organizer_settles": _organizer_settles(match),
     }
     return render_email(VOID_DISPUTE_NOTICE, account.email, context)
 
@@ -519,7 +535,10 @@ def render_notice_digest(
     paragraph drawn from its notice's own email, then each match's OPEN
     Code, date, scores (the recipient's team first, or team A first for
     an Organizer member), the date a dispute or hold ends on its own, the
-    last day to dispute a void (#586), the line on rating a
+    last day to dispute a void (#586), that the organizer cannot
+    bring a match back right now when no member can settle its dispute
+    (``_organizer_settles``), the line
+    on rating a
     recorded report (``_rating_note``), and ``match_url``. Only the
     recorded section says where to turn its emails off (``settings_url``,
     #303). It names no player, location, submitter, Event,
@@ -538,6 +557,16 @@ def render_notice_digest(
     any_player = any_organizer = False
     for kind in DIGEST_SECTION_ORDER:
         lines = []
+        # The disputed voids no member can settle, by row id (#761).
+        final = (
+            {
+                line.match.pk
+                for line in sections.get(kind, ())
+                if not _organizer_settles(line.match)
+            }
+            if kind == "match_void_disputed"
+            else set()
+        )
         # Only the recorded section says when a match is rated (#558).
         waits = (
             _rating_waits([line.match for line in sections.get(kind, ())])
@@ -559,6 +588,7 @@ def render_notice_digest(
                     "url": match_url(line.match),
                     "ends_on": line.ends_on,
                     "as_organizer": line.team is None,
+                    "cannot_return": line.match.pk in final,
                     "rating_note": _rating_note(
                         line.match, line.team, waits, mixed=mixed
                     ),
@@ -581,6 +611,8 @@ def render_notice_digest(
                     and any(_is_direct(line.match) for line in sections[kind]),
                     "any_reports": bool(waits),
                     "mixed_reports": mixed,
+                    "any_final": any(line["cannot_return"] for line in lines),
+                    "all_final": all(line["cannot_return"] for line in lines),
                 }
             )
     context = {

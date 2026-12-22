@@ -57,7 +57,8 @@ EXCLUDED: dict[tuple[str, str], str] = {
         "organizer.verify event in audit_events."
     ),
     ("matches.BulkVoidRun", "requested_by"): (
-        "A staff action on another submitter's matches (#542), shown as the "
+        "A staff action on another submitter's matches (#542), or an "
+        "Organizer member's void of its Event's upload (#761), shown as the "
         "Account's own match.bulk_void event in audit_events once the run "
         "finishes; an unfinished run is passing operational state."
     ),

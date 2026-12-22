@@ -140,6 +140,8 @@ A moderator's bulk void runs in the background (ADR 0125). The match's admin pag
 
 Revoking a Partner Application stores such a run too, for its trial matches still waiting for confirmation (ADR 0128). It shows as "application revoked" on the admin page of each match the application sent, and "left alone" counts the trial matches it reached and did not void, such as confirmed ones. It stops at the last match that was pending or disputed at the revocation, so later confirmed ones are not counted. A confirmed one on hold counts if its hold ends. Until it has finished, no player can confirm one of the matches it will void.
 
+A member of an Event's organizer can void a whole results file, which stores such a run too (ADR 0154). It shows as "upload voided by its organizer". A refused match there is one the member may not void: during the organizer's trial that is every confirmed or disputed match, so a high number is not a fault. The players get their void notice only when the run finishes.
+
 A run that still shows "queued or running" after that keeps failing. Look in the worker's runtime logs for "Bulk void run N failed" or "Bulk void run N could not be queued", with the run's number and the error class, and check that the worker and beat are running and the worker reads the `default` queue. Once the cause is fixed, the next sweep finishes the run. To queue it at once, run this from a console on the `worker` component, with the run's number for `N`:
 
 `python manage.py shell -c "from apps.matches.tasks import run_bulk_void; run_bulk_void.delay(N)"`

@@ -104,6 +104,10 @@ States and transitions:
   ones still waiting for confirmation: the pending ones, and the disputed
   ones that were pending when their dispute began. A confirmed one stays,
   and one on hold still counts when its hold ends.
+- ``start_results_file_void`` (#761): stores such a run for a member of
+  an Event's Organizer that voids every match of one of its results
+  files. No moderator rule applies: each match goes through
+  ``void_match`` as the Organizer, under all its rules.
 - ``release_submission_batch``, ``release_organizer_matches`` (#371,
   ADR 0064), and ``release_application_matches`` (#557, ADR 0128): a
   moderator confirms the pending trial matches of one Submission Batch,
@@ -135,8 +139,8 @@ text) for a change the state does not allow. Every transition writes one
 Audit Event in its transaction; a repeated action that changes nothing
 writes none. The exception is the bulk services (``void_submission_batch``,
 ``void_submitter_matches``), which record one ``match.bulk_void`` every
-run, even a rerun that voids nothing. They void each match in its own
-transaction, so never call them inside an outer ``transaction.atomic()``:
+run, even a rerun that voids nothing, as an Organizer's run does. They
+void each match in its own transaction, so never call them inside an outer ``transaction.atomic()``:
 that would hold every match's lineup lock until it ends. Signals
 (``apps.matches.signals``) are sent inside the transaction, after the rows
 and the Audit Event.
@@ -215,6 +219,7 @@ from apps.matches.models import (
     MatchStatus,
     MatchType,
     MatchVouch,
+    ResultsFile,
     SubmissionBatch,
     Team,
     VoidDispute,
@@ -229,6 +234,7 @@ from apps.matches.models import (
 )
 from apps.matches.notices import (
     schedule_batch_notices,
+    schedule_bulk_void_notices,
     schedule_dispute_notices,
     schedule_recorded_notice,
     schedule_release_notices,
@@ -246,7 +252,9 @@ from apps.matches.permissions import (
     can_confirm_as_organizer,
     can_correct_as_player,
     can_create_match,
+    can_manage_events,
     can_void_match,
+    change_window_closed,
     corrects_as_player,
     direct_app_vouch_q,
     in_direct_trial,
@@ -812,6 +820,7 @@ def resolve_dispute(
     outcome: str,
     reason: str,
     as_organizer: bool = False,
+    notify: bool = True,
 ) -> Match:
     """Resolve a disputed match as confirmed or voided.
 
@@ -835,7 +844,9 @@ def resolve_dispute(
     ``permissions.manages_event_matches`` must also hold, first and again
     under the locks. A voided outcome for an Account, on either path,
     sends the void notice after commit to each participant whose Account
-    is active (#566); a partner application's sends none.
+    is active (#566); a partner application's sends none. With
+    ``notify=False`` none is sent here: the void of a whole results upload
+    tells each player once, when it finishes (#761).
     """
     _saved(match)
 
@@ -897,7 +908,7 @@ def resolve_dispute(
             match_confirmed.send(sender=Match, match=locked)
         else:
             match_voided.send(sender=Match, match=locked)
-            if not isinstance(actor, get_application_model()):
+            if notify and not isinstance(actor, get_application_model()):
                 # A member voided it: each active player is told after
                 # commit (#566). A partner application's void is unchanged.
                 schedule_void_notice(locked)
@@ -1000,7 +1011,12 @@ def _hold_direct_change(locked: Match, *, under_club: bool) -> None:
 
 
 def void_match(
-    match: Match, *, actor: Actor, reason: str = "", as_organizer: bool = False
+    match: Match,
+    *,
+    actor: Actor,
+    reason: str = "",
+    as_organizer: bool = False,
+    upload: bool = False,
 ) -> Match:
     """Void one match. Returns the stored match (#33).
 
@@ -1059,10 +1075,20 @@ def void_match(
     can dispute (#586, ADR 0131). Either
     way, each participant whose Account is active gets the void notice
     after commit (``notices.schedule_void_notice``).
+
+    ``upload=True``, only with ``as_organizer=True`` (else ``ValueError``),
+    is one match of the void of a whole results upload (#761,
+    ``_void_as_organizer``). Every rule above holds, with one exception:
+    the Organizer's trial, and a trial match, do not refuse a match that
+    is pending under the locks. A confirmed or disputed one is refused
+    (``MatchActionDenied``). It queues no notice: the run tells each
+    player once, when it finishes.
     """
+    if upload and not as_organizer:
+        raise ValueError("Void a match of an upload as its Organizer.")
     _saved(match)
     if as_organizer:
-        if not manages_event_matches(actor, match=match):
+        if not manages_event_matches(actor, match=match, pending_in_trial=upload):
             raise MatchActionDenied
     elif not can_void_match(actor, match):
         raise MatchActionDenied
@@ -1088,7 +1114,7 @@ def void_match(
     if status == MatchStatus.DISPUTED:
         if (
             as_organizer
-            and organizer_change_refusal(actor, match=match)
+            and organizer_change_refusal(actor, match=match, pending_in_trial=upload)
             == OrganizerChangeRefusal.DENIED
         ):
             # A dispute that committed since the first check refuses a
@@ -1106,6 +1132,7 @@ def void_match(
             outcome=MatchStatus.VOIDED,
             reason=reason,
             as_organizer=as_organizer,
+            notify=not upload,
         )
     _check_reason(as_organizer, reason)
     with transaction.atomic():
@@ -1125,8 +1152,12 @@ def void_match(
         if as_organizer:
             # The Organizer's rule again under the Organizer row's share
             # lock (#566): a trial, unverify, or membership change that
-            # committed since the first check refuses the void.
-            if trial or not manages_event_matches(actor, match=locked):
+            # committed since the first check refuses the void. For an
+            # upload's void the rule alone reads the trial, with the
+            # status, since a pending match may still be voided (#761).
+            if (trial and not upload) or not manages_event_matches(
+                actor, match=locked, pending_in_trial=upload
+            ):
                 raise MatchActionDenied
         elif not can_void_match(actor, locked):
             raise MatchActionDenied
@@ -1140,7 +1171,7 @@ def void_match(
             # Only this void may be disputed afterward (#586, ADR 0131).
             rule=ORGANIZER_VOID_RULE if as_organizer else None,
         )
-        if as_organizer:
+        if as_organizer and not upload:
             schedule_void_notice(locked)
         return locked
 
@@ -3323,6 +3354,10 @@ class BulkVoidResult:
     not), or disputed after it was confirmed. The run ends at the last
     match that was pending or disputed at the revocation, so later
     confirmed ones are not counted. ``refused`` is always 0.
+
+    For an Organizer's run (#761), ``skipped`` is only already voided
+    matches, and ``refused`` is what the rules of the Organizer's single
+    void refuse the member (``_void_as_organizer``).
     """
 
     voided: int
@@ -3547,6 +3582,116 @@ def start_revocation_void(
     )
 
 
+class BulkVoidRunning(MatchStateError):
+    """An Organizer's void of this results file has not finished (#761), so
+    another cannot start. Fixed text, with ``MatchStateError``'s code."""
+
+    message = (
+        "The matches of this results file are already being voided. "
+        "Wait until that has finished."
+    )
+
+
+def start_results_file_void(
+    results_file: ResultsFile, *, actor: "_User", reason: str
+) -> BulkVoidRun:
+    """Check a member's void of every match of one of its Organizer's
+    results files (#761) and create its run, voiding nothing yet.
+
+    ``actor`` must be allowed to manage the Events of the Organizer of the
+    file's stored Event (``can_manage_events``), whoever uploaded the
+    file: anyone else, a moderator included, gets ``MatchActionDenied``
+    before anything else is checked. Then ``results_files.ChangeWindowClosed``
+    past the change window, and ``ReasonRequired`` for a blank reason. The
+    Organizer's trial does not refuse the run: ``void_match`` decides that
+    for each match.
+
+    In one transaction, under the Results File's row lock, so two requests
+    cannot both start one: an unfinished run of this kind on the file's
+    batch raises ``BulkVoidRunning``. A file still pending fails as
+    ``voided`` (``results_files.fail_for_void``), so no later row of it is
+    recorded, and the run is stored, its scope ending at the batch's
+    largest match row id. A moderator's run on the same batch does not
+    stop it: the two take turns (``apps.matches.tasks.bulk_void_lock_key``).
+
+    The caller queues the run on commit
+    (``apps.matches.tasks.queue_bulk_void``). ``run_bulk_void`` asks every
+    rule again for each match, so this check grants nothing by itself.
+    """
+    # Imported here: results_files imports the services this module uses.
+    from apps.matches.results_files import ChangeWindowClosed, fail_for_void
+
+    with transaction.atomic():
+        batch = SubmissionBatch.objects.select_related("event").get(
+            pk=results_file.submission_batch_id
+        )
+        event = batch.event
+        if event is None or not can_manage_events(actor, event.organizer_id):
+            raise MatchActionDenied
+        if change_window_closed(event.pk):
+            raise ChangeWindowClosed
+        if not reason.strip():
+            raise ReasonRequired
+        ResultsFile.objects.select_for_update().only("pk").get(pk=results_file.pk)
+        if BulkVoidRun.objects.filter(
+            scope=BulkVoidScope.ORGANIZER,
+            submission_batch_id=batch.pk,
+            finished_at__isnull=True,
+        ).exists():
+            raise BulkVoidRunning
+        failed = fail_for_void(batch.pk)
+        return _create_run(
+            submission_batch_matches(batch),
+            actor=actor,
+            reason=reason,
+            notice_batch_ids=failed,
+            scope=BulkVoidScope.ORGANIZER,
+            submission_batch=batch,
+        )
+
+
+def corrected_versions(batch_id: int, event_id: int) -> list[Match]:
+    """The matches that took the place of the batch's voided ones and are
+    not voided themselves (#761). Read only.
+
+    A match that corrected one of the batch's, or restored a void its
+    players disputed, belongs to no batch, so an upload's void never
+    reaches it and it keeps counting. For each voided match of the batch
+    this follows ``corrected_by`` to the newest version, and lists it when
+    it is not voided and is in the Event, in the order of the file. One
+    query for each level of corrections.
+    """
+    # The newest version found so far of each voided match, by its row id.
+    tips: dict[int, Match] = {}
+    # The match to look for a correction of: the voided match it began at.
+    roots: dict[int, int] = {
+        pk: pk
+        for pk in Match.objects.filter(
+            submission_batch_id=batch_id, status=MatchStatus.VOIDED
+        )
+        .order_by("sequence", "pk")
+        .values_list("pk", flat=True)
+    }
+    order = list(roots)
+    while roots:
+        following: dict[int, int] = {}
+        for newer in Match.objects.filter(corrects_id__in=list(roots)).only(
+            "public_code", "status", "event_id", "corrects_id"
+        ):
+            assert newer.corrects_id is not None  # noqa: S101 - for mypy: the filter above
+            root = roots[newer.corrects_id]
+            tips[root] = newer
+            following[newer.pk] = root
+        roots = following
+    return [
+        tips[pk]
+        for pk in order
+        if pk in tips
+        and tips[pk].status != MatchStatus.VOIDED
+        and tips[pk].event_id == event_id
+    ]
+
+
 def _create_run(
     matches: QuerySet[Match],
     *,
@@ -3579,7 +3724,7 @@ def bulk_void_run_matches(run: BulkVoidRun) -> QuerySet[Match]:
     a status can change during the run, so each match is decided under its
     own locks (``_void_for_revocation``).
     """
-    if run.scope == BulkVoidScope.BATCH:
+    if run.scope in (BulkVoidScope.BATCH, BulkVoidScope.ORGANIZER):
         matches = Match.objects.filter(submission_batch_id=run.submission_batch_id)
     elif run.scope == BulkVoidScope.REVOCATION:
         matches = Match.objects.filter(
@@ -3623,7 +3768,10 @@ def run_bulk_void(
     match left in scope that is not voided counts as refused. A
     revocation's run (#559) skips this check: its voids follow from the
     revocation, so they go on when the moderator who revoked the
-    application loses that role.
+    application loses that role. An Organizer's run (#761) skips it too:
+    being a moderator gives its requester nothing, and each match is
+    decided by the Organizer's own rules (``_void_as_organizer``), so a
+    member who loses that authority partway has the rest refused.
 
     Otherwise each match goes through ``_void_one`` in its own
     transaction, with the run's progress. When none is left, the run
@@ -3633,13 +3781,17 @@ def run_bulk_void(
     counts, with the moderator's reason, and ``finished_at`` is set.
     The recorded match notices of the batches whose Results Files the
     run failed are queued in the same transaction, on commit
-    (``_notify_left_counting``).
+    (``_notify_left_counting``), and so are the void notices of the matches
+    an Organizer's run voided (``notices.schedule_bulk_void_notices``).
     """
     run = BulkVoidRun.objects.select_related("requested_by").get(pk=run_id)
     if run.finished_at is not None:
         return _run_result(run)
     actor = run.requested_by
-    if run.scope != BulkVoidScope.REVOCATION and not is_moderator(actor):
+    if run.scope not in (
+        BulkVoidScope.REVOCATION,
+        BulkVoidScope.ORGANIZER,
+    ) and not is_moderator(actor):
         with transaction.atomic():
             run = BulkVoidRun.objects.select_for_update().get(pk=run_id)
             remaining = bulk_void_run_matches(run)
@@ -3674,13 +3826,16 @@ def _void_one(run: BulkVoidRun, match: Match, *, actor: Actor) -> None:
     parts of one run can never lose a count, and a match at or before the
     stored progress is left alone (another part already did it). A match
     already voided in the page counts as skipped without a call.
-    Otherwise ``_void_as_moderator``, or ``_void_for_revocation`` for a
-    revocation's run, runs in a savepoint: ``MatchStateError`` (voided
+    Otherwise ``_void_as_moderator``, ``_void_for_revocation`` for a
+    revocation's run, or ``_void_as_organizer`` for an Organizer's run,
+    runs in a savepoint: ``MatchStateError`` (voided
     meanwhile, or left alone by the revocation) counts as skipped, and
     ``MatchActionDenied`` as refused, and either rolls back only that
     savepoint. The transaction holds this match's locks only, never
     another's. Any other error propagates and rolls back the match and
-    its progress, so a rerun tries it again. ``run`` is updated in place.
+    its progress, so a rerun tries it again. A match an Organizer's run
+    voided is added to ``notice_match_ids`` with the count, so its players
+    are told exactly for what the run voided. ``run`` is updated in place.
     """
     with transaction.atomic():
         locked = BulkVoidRun.objects.select_for_update().get(pk=run.pk)
@@ -3688,11 +3843,13 @@ def _void_one(run: BulkVoidRun, match: Match, *, actor: Actor) -> None:
             if match.status == MatchStatus.VOIDED:
                 locked.skipped += 1
             else:
-                void = (
-                    _void_for_revocation
-                    if locked.scope == BulkVoidScope.REVOCATION
-                    else _void_as_moderator
-                )
+                match locked.scope:
+                    case BulkVoidScope.REVOCATION:
+                        void = _void_for_revocation
+                    case BulkVoidScope.ORGANIZER:
+                        void = _void_as_organizer
+                    case _:
+                        void = _void_as_moderator
                 try:
                     void(match, actor=actor, reason=locked.reason)
                 except MatchStateError:
@@ -3701,6 +3858,8 @@ def _void_one(run: BulkVoidRun, match: Match, *, actor: Actor) -> None:
                     locked.refused += 1
                 else:
                     locked.voided += 1
+                    if locked.scope == BulkVoidScope.ORGANIZER:
+                        locked.notice_match_ids.append(match.pk)
             locked.done_through_match_id = match.pk
             locked.progressed_at = timezone.now()
             locked.save(
@@ -3710,6 +3869,7 @@ def _void_one(run: BulkVoidRun, match: Match, *, actor: Actor) -> None:
                     "refused",
                     "done_through_match_id",
                     "progressed_at",
+                    "notice_match_ids",
                 ]
             )
     for field in ("voided", "skipped", "refused", "done_through_match_id"):
@@ -3760,6 +3920,9 @@ def _finish_run(run_id: int) -> BulkVoidResult:
         # Queued on commit, so the notices go out exactly when the run's
         # finish does, and never for a finish that rolled back.
         _notify_left_counting([int(batch_id) for batch_id in run.notice_batch_ids])
+        if run.notice_match_ids:
+            # An Organizer's run (#761) tells each player once, here.
+            schedule_bulk_void_notices(run.pk)
     return _run_result(run)
 
 
@@ -3842,6 +4005,37 @@ def _void_as_moderator(match: Match, *, actor: Actor, reason: str) -> None:
         if not all(moderates(actor, other) for other in others):
             raise MatchActionDenied
         _void(locked, action=AuditAction.MATCH_VOID, actor=actor, reason=reason)
+
+
+# How often a match that changes between a void's checks is tried again.
+_ORGANIZER_VOID_TRIES = 3
+
+
+def _void_as_organizer(match: Match, *, actor: Actor, reason: str) -> None:
+    """Void one match of a results file as its Organizer (#761).
+
+    ``void_match`` with ``as_organizer=True`` and ``upload=True``, so every
+    rule of the single void is checked for this match, again under its
+    locks: ``MatchActionDenied`` when one refuses the member.
+
+    ``MatchStateError`` leaves here only for a match that is voided
+    already. Any other means its status changed between the checks and the
+    lock (a dispute was opened or withdrawn), so it is tried again. A match
+    that is still not decided after ``_ORGANIZER_VOID_TRIES`` tries is
+    refused, never reported as voided. Each try takes its locks in its own
+    savepoint and gives them back when it fails.
+    """
+    for _ in range(_ORGANIZER_VOID_TRIES):
+        try:
+            void_match(
+                match, actor=actor, reason=reason, as_organizer=True, upload=True
+            )
+        except MatchStateError:
+            if Match.objects.filter(pk=match.pk, status=MatchStatus.VOIDED).exists():
+                raise
+        else:
+            return
+    raise MatchActionDenied
 
 
 def _void_for_revocation(match: Match, *, actor: Actor, reason: str) -> None:

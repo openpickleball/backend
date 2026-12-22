@@ -199,3 +199,4 @@ Add each record here when it merges.
 - [0151. Social login: the shared setup](0151-social-login-shared-setup.md) (issue #176)
 - [0152. The pilot reset recreates the database on the same cluster](0152-pilot-reset-recreates-the-database.md) (issue #711)
 - [0153. Rules for community stats](0153-rules-for-community-stats.md) (issue #720; the match charts by month, weekday, and format are built, #722)
+- [0154. An organizer voids a whole results upload](0154-organizers-void-a-results-upload.md) (issue #761)

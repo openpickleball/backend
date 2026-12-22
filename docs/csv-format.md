@@ -100,7 +100,7 @@ Check these before you upload. OPEN cannot see them:
 - **A file you upload again after a change on OPEN.** Change the file first:
   - You corrected a score. Without numbers, the old score is recorded again, and both matches are held, as before. With its number, the row is a `duplicate`.
   - You corrected a date or a player. The row is recorded again as it was, with or without a number, and both count, as before.
-  - You voided a match. The row is recorded again and counts, as before. Take it out of the file.
+  - You voided a match. The row is recorded again and counts, as before. Take it out of the file. If you voided the whole file, see "Voiding a file".
 
 ## Values set once per upload
 
@@ -160,11 +160,27 @@ During an Organizer's trial (ADR 0064), the matches an upload records wait for a
 
 An upload of more than 100 match rows (by default, `UNUSUAL_SUBMISSION_BATCH_SIZE`), counting every row, failed ones included, has each of its matches flagged as an unusual submission. So are an Organizer's first matches after it is verified and a submitter's matches past a daily number (ADR 0049), and a match that takes one of its players past a daily number of matches on its date (`UNUSUAL_SUBMISSION_PLAYER_DAILY_MATCHES`, 30 by default, ADR 0052). These flags are signals only: they do not stop a match counting, and the report does not show them.
 
-A whole file can also fail: `too_many_rows`, the file errors above, `expired` when it could not be processed within three days, or `voided` when a moderator voided the upload or the uploader's matches. The rows processed before it stopped stay in the report as they were then: after a void, a row can still read `recorded` though its match is voided.
+A whole file can also fail: `too_many_rows`, the file errors above, `expired` when it could not be processed within three days, or `voided` when the organizer or a moderator voided the upload while it was still being processed, or a moderator voided the uploader's matches then. The rows processed before it stopped stay in the report as they were then: after a void, a row can still read `recorded` though its match is voided.
 
 Every member who may manage the Event's matches can list its results files, also after the upload closes, newest first, with each file's status and counts (`GET /api/v1/organizer/events/{code}/results-files`, #762). The list says whether you can read each report: only the member who uploaded the file can. It never says who that was.
 
 To see the matches a file recorded, as they are now, list the Event's matches with `results_file` set to the file's OPEN Code (`GET /api/v1/organizer/events/{code}/matches`). They come in the order of the file, with the file's `event` column as `event_label`. A match that was corrected later shows as voided. The match that replaced it is not part of the file, and neither is one recorded when a disputed void was restored. A row that was a duplicate, or that failed for any reason but `voided`, adds no match there.
+
+## Voiding a file
+
+When you uploaded the wrong file, you can void all its matches at once (`POST /api/v1/organizer/results-files/{code}/void`, #761, ADR 0154). Any member who may manage the Event's matches can do it, not only the member who uploaded the file. It needs a reason and a recent two-factor step, and works until 30 days after the Event's end date (UTC). Nothing is deleted: a voided match stays on OPEN and no longer counts.
+
+1. Void the file. If OPEN is still reading it, it stops first and records no more rows.
+2. Wait until the void has finished (`GET` on the same path shows `status`, `total`, and the counts). It runs in the background. Until it has finished, a row of your new file can still be a duplicate of an old match.
+3. Upload the right file.
+
+Check these first:
+
+- **Matches played more than 30 days ago.** They can be voided, but a new upload refuses them with `too_old`, so you cannot get them back this way. Correct those matches instead of voiding the file. During your organizer's trial, and for a match recorded in it, you cannot correct a match.
+- **Refused matches.** A match you may not void stays as it is and is counted as `refused`. That is a match you played in that is disputed, or whose dispute was settled: another member can void it. During your organizer's trial, and for a match recorded in it, only a match still waiting for confirmation is voided. One that players confirmed or disputed stays. If you lose your access, or the 30 days end, while the void runs, the rest is refused too.
+- **Corrected matches.** A match you corrected before is voided already, and the match that replaced it keeps counting. `corrected_matches` lists the OPEN Codes of those that still stand. Void each one by hand if it is wrong too.
+
+When the void has finished, each player gets one email for all their matches in the file. A player can dispute the void of a match for 30 days, unless the void settled a dispute. If a void stops partway, it goes on by itself. You can void a file again, for example after another member's void refused some matches: a match already voided is only counted.
 
 ## Common errors
 

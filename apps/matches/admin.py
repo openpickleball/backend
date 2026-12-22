@@ -429,7 +429,9 @@ class MatchAdmin(admin.ModelAdmin[Match]):
         ids, dates, and counts only, never a name, an email, or a reason.
         The run of a revoked application (#559) has no date, and its
         skipped matches are the trial matches it left alone, most of them
-        confirmed, not only voided ones.
+        confirmed, not only voided ones. A run the Event's Organizer
+        started for its own upload (#761) is named apart from a
+        moderator's.
         """
         reach = Q(pk__in=[])
         if match.submission_batch_id is not None:
@@ -444,6 +446,8 @@ class MatchAdmin(admin.ModelAdmin[Match]):
             skipped = "already voided"
             if run.scope == BulkVoidScope.BATCH:
                 what = "upload batch"
+            elif run.scope == BulkVoidScope.ORGANIZER:
+                what = "upload voided by its organizer"
             elif run.scope == BulkVoidScope.REVOCATION:
                 what = "application revoked"
                 skipped = "left alone"

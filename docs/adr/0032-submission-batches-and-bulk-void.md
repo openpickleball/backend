@@ -5,6 +5,7 @@
 - Amended by: [ADR 0034](0034-lowest-level-resolution.md) (a player's correction of a self-reported match has the correcting player as its submitter. #273 removed the single void action and `void_match`'s moderator path; #327 removed `void_match`. The bulk void now voids each match through `_void_as_moderator`. It applies `moderates` to each match and records the same `match.void` event.)
 - Amended by: [ADR 0090](0090-partner-match-correction-and-void.md) (`void_match` is back under `can_void_match`, with the partner DELETE as its only caller; the bulk void is unchanged)
 - Amended by: [ADR 0125](0125-bulk-void-in-the-background.md) (the admin stores a run and a background task voids its matches in parts, with its progress, a lock per scope, and one `match.bulk_void` event when it finishes; the gap below about the web request is closed)
+- Amended by: [ADR 0154](0154-organizers-void-a-results-upload.md) (issue #761: an Event's organizer voids the matches of one of its results files too, under its own rules)
 - Date: 2026-11-24
 
 ## Context
