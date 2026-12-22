@@ -21,6 +21,7 @@ from apps.accounts.deleted import is_deleted_email
 from apps.clubs.models import Club, Organizer
 from apps.devdata.management.commands.seed_dev_data import DEV_LOGINS
 from apps.events.models import Event, EventKind
+from apps.insights.models import CommunityRelease, ReleaseCadence
 from apps.matches.models import (
     Match,
     MatchFormat,
@@ -211,9 +212,17 @@ def test_sparse(capsys: pytest.CaptureFixture[str]) -> None:
     assert max(per_player.values()) <= 4
     assert not RatingState.objects.filter(established=True).exists()
     assert RatingState.objects.exists()
+    charts = _community_charts()
+    assert charts["matches_by_weekday"] == charts["matches_by_format"] == "sparse"
     _assert_special_cases(out)
     assert len(_printed_logins(out)) == DEV_LOGINS
     assert f"{counted.count()} counted matches" in out
+
+
+def _community_charts() -> dict[str, str]:
+    """The status of each chart of the weekly community release (#722)."""
+    release = CommunityRelease.objects.get(cadence=ReleaseCadence.WEEKLY)
+    return {chart["chart"]: chart["status"] for chart in release.charts}
 
 
 def _assert_special_cases(out: str) -> None:
@@ -377,4 +386,9 @@ def test_full(capsys: pytest.CaptureFixture[str]) -> None:
         Q(calculated_as_of__isnull=True) | Q(live_updates_since_recalculation__gt=0)
     ).exists()
     assert NetworkSnapshot.objects.exists()
+    assert _community_charts() == {
+        "matches_by_month": "published",
+        "matches_by_weekday": "published",
+        "matches_by_format": "published",
+    }
     _assert_special_cases(out)
